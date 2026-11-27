@@ -127,7 +127,7 @@
             {% endfor %}
           </div>
         </div>
-        {% for kind, label, list_ep, entry_ep, icon in [('agent', 'Agents', 'agents_page', 'agent_page', 'agent'), ('capability', 'Modules', 'features_page', 'feature_page', 'capability')] %}
+        {% for kind, label, list_ep, entry_ep, icon in [('agent', 'Agents', 'agents_page', 'agent_page', 'agent'), ('module', 'Modules', 'features_page', 'feature_page', 'module')] %}
         {% set tree_open = ep in (list_ep, entry_ep) %}
         <div class="nav-tree{{ '' if tree_open else ' folded' }}" data-tree="nav-{{ kind }}">
           <div class="nav-row">

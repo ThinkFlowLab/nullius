@@ -59,7 +59,7 @@ class Problems(unittest.TestCase):
     def test_a_bundled_pattern_has_an_example_only_beside_a_word_default(self):
         """"200 e.g. 100" reads as two defaults: an example only where the default is a word (default, none)."""
         number = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?$")
-        for kind in ("benchmark", "agent", "capability"):
+        for kind in ("benchmark", "agent", "module"):
             for d in definitions.load(kind, root=definitions.CATALOGUE, every=True)[0]:
                 for n, o in (d.get("options") or {}).items():
                     if "pattern" in o:
@@ -176,7 +176,7 @@ class ABenchmarksOwn(unittest.TestCase):
 
     def test_an_agent_without_it_or_another_kind_runs_as_it_is(self):
         self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(options={}), _kind="agent")), ({}, []))
-        self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(), _kind="capability")), ({"effort": "medium"}, []))
+        self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(), _kind="module")), ({"effort": "medium"}, []))
 
     def test_a_value_the_agent_does_not_allow_is_said(self):
         bench = dict(self.BENCH, agent_options={"effort": "max"})
@@ -246,7 +246,7 @@ class Conform(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp)
         root = os.path.join(tmp, "catalogue")
         shutil.copytree(ROOT, root)
-        path = os.path.join(root, "capabilities", "fakemem", "capability.json")
+        path = os.path.join(root, "modules", "fakemem", "capability.json")
         with open(path) as f:
             d = json.load(f)
         d["proven"]["fidelity"] = {"verdict": "same", "on": "2026-10-12"}
@@ -254,16 +254,16 @@ class Conform(unittest.TestCase):
             json.dump(d, f)
         home, install.HOME = install.HOME, os.path.join(tmp, "home")
         try:
-            conform.check(definitions.get("capability", "fakemem", root), model="m", provider="custom", which=["cap.memory/v1"],
+            conform.check(definitions.get("module", "fakemem", root), model="m", provider="custom", which=["cap.memory/v1"],
                           jobs_root=os.path.join(tmp, "jobs"), say=lambda s: None, env={"MODEL_API_URL": "http://127.0.0.1:9/v1"})
         finally:
             install.HOME = home
-        self.assertEqual(definitions.get("capability", "fakemem", root)["proven"]["fidelity"]["verdict"], "same")
+        self.assertEqual(definitions.get("module", "fakemem", root)["proven"]["fidelity"]["verdict"], "same")
 
 
 class Builder(unittest.TestCase):
     def defs(self):
-        d = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "capability")}
+        d = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "module")}
         d["agent"] = [dict(a, options={"effort": dict(EFFORT)}) for a in d["agent"]]
         return d
 

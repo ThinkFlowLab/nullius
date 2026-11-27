@@ -2,7 +2,7 @@
 
 One document owns one entry's evidence, keyed by the declared version (the
 empty string for a definition without a version). A version block holds
-``proven`` and, for a flat agent or capability, its generated ``offers``.
+``proven`` and, for a flat agent or Module, its generated ``offers``.
 Versioned participants derive offers from their own proven ports as before.
 
 An existing document replaces all embedded evidence; an absent document keeps
@@ -34,7 +34,7 @@ def blocks(d: dict) -> dict:
 
 def document(d: dict, kind: str) -> dict:
     """Extract evidence without modifying the combined definition."""
-    return {"schema": SCHEMA, "kind": names.kind(kind), "key": d["key"],
+    return {"schema": SCHEMA, "kind": names.wire(names.kind(kind)), "key": d["key"],
             "versions": {v: {f: copy.deepcopy(b[f]) for f in FIELDS if f in b}
                          for v, b in blocks(d).items()}}
 
@@ -58,7 +58,7 @@ def validate(value: dict, d: dict, kind: str) -> None:
         refuse("a JSON object")
     expected = {"schema": SCHEMA, "kind": names.kind(kind), "key": d.get("key")}
     for field, wanted in expected.items():
-        if value.get(field) != wanted:
+        if (names.kind(value.get(field)) if field == "kind" else value.get(field)) != wanted:
             refuse(f"{field}: expected {wanted!r}")
     if set(value) != {*expected, "versions"}:
         refuse("only schema, kind, key and versions are allowed")

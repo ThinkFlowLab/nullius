@@ -1,4 +1,4 @@
-"""Conformance: run a port's kit against an agent or a capability, and write down
+"""Conformance: run a port's kit against an agent or a Module, and write down
 what passed.
 
 A port is offered only once its kit has passed (``definitions.problems``
@@ -44,7 +44,7 @@ def candidates(other: dict) -> List[str]:
     can only ever offer the ports its form allows."""
     fam = other["_kind"]
     out = [p for p, s in ports.PORTS.items() if ports.family(p) == fam and s["kit"]]
-    if fam == "capability":
+    if fam == "module":
         out = [p for p in out if p.split(".", 1)[1].split("/")[0] == other.get("kind")]
     if fam == "agent" and "command" in (other.get("start") or {}):
         out = [p for p in out if p in ("agent.task/v1", "agent.workspace/v1", "agent.search/v1")]

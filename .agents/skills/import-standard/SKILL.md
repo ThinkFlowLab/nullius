@@ -68,7 +68,7 @@ References below to `app/nullius/` mean those modules in a checkout, or
 their resolved installed files for reading. Path APIs return **strings**;
 use `os.path.join` or `Path(value)` when joining. Resolve the selected entry
 with `definitions.entry_dir(kind, key)` (`kind` is `benchmark`, `agent` or
-`capability`); do not derive it from the package directory. Before a manual edit,
+`module`); do not derive it from the package directory. Before a manual edit,
 call `definitions.writable_dir(kind, key)` in the same settings-loaded
 interpreter: it copies a bundled entry's whole folder to the user catalogue
 and returns the writable path. For a new key, create the returned directory,
@@ -79,7 +79,7 @@ copies too. Never edit `site-packages`.
 
 Default to a personal import in `paths.catalogue_dir()` (Linux default:
 `~/.local/share/nullius/catalogue/`), in `benchmarks/KEY`, `agents/KEY` or
-`capabilities/KEY`. It needs no source checkout, repository tests, generated docs
+`modules/KEY`. It needs no source checkout, repository tests, generated docs
 or sprite edit. A requested **bundled contribution** instead ends in
 `app/nullius/catalogue/<group>/KEY/`: author and prove in a writable user or
 scratch catalogue, then copy only the intended entry files into the checkout.
@@ -118,7 +118,7 @@ subagent), report it as an open question and leave it unwritten.
 | what the user has | kind | route |
 |---|---|---|
 | tasks and a way to score them, meant for any agent | benchmark, `agent` family | driver + `standard.json` |
-| questions over a history, meant for a memory or retriever | benchmark, `capability` family | driver with `produce` + `standard.json` |
+| questions over a history, meant for a memory or retriever | benchmark, `module` family | driver with `produce` + `standard.json` |
 | a program that does tasks with a model (CLI agent, coding agent) | agent | the `import-agent` skill (`.agents/skills/import-agent/SKILL.md`); its Agent part below if invoked here |
 | a component a benchmark calls (memory, retriever) | Module | the `import-module` skill (`.agents/skills/import-module/SKILL.md`); its Module part below if invoked here |
 | a benchmark Harbor already runs, for Harbor agents | not this skill | `import-benchmark` |
@@ -154,7 +154,7 @@ never a second key. Preserve both routes when it already runs through Harbor.
 
 ## 3. Build
 
-**Benchmark.** `cli new benchmark KEY [--family capability --port cap.memory/v1]`
+**Benchmark.** `cli new benchmark KEY [--family module --port cap.memory/v1]`
 prints the writable folder under the active user catalogue. Work there, then:
 - pin `upstream.repository`, `upstream.tag` (its latest release, when it has
   one) and `upstream.tested` (the tag's full commit, else a commit of the
@@ -319,7 +319,7 @@ prints the writable folder under the active user catalogue. Work there, then:
   --unsandboxed` (`docs/standard.md`, "Options", "Fidelity").
 
 **Module** (the `import-module` skill has the full procedure).
-`cli new capability KEY`, then wrap the real component in `capability.py`, calls
+`cli new module KEY`, then wrap the real component in `capability.py`, calls
 into its library and nothing of its logic rewritten: `add` stores, `recall` returns text. Packages pinned in
 `install.pip`; one that lives in a repository installs from it
 (`upstream` + `install.project`, `extras`, `python`, `indexes`, `prefetch`;

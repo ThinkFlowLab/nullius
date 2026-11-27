@@ -1,4 +1,4 @@
-"""The model endpoint every agent, driver and capability of a run is given.
+"""The model endpoint every agent, driver and Module of a run is given.
 
 It listens on 127.0.0.1, holds the real key and adds it on the way out, so
 what it relays for never holds one: their requests carry a placeholder. Each
@@ -19,7 +19,7 @@ key's usage compared with the relay's sum would show one billed after all.
 What the relay changes on the way is kept small, so a call through it costs
 what the same call made directly would: the connection to the provider is
 kept open between calls; the caller's headers go on as they came - an agent's session
-and capability headers are the provider's to read - except the credentials,
+and Module headers are the provider's to read - except the credentials,
 which the relay replaces with its own key, and the headers of the hop itself;
 the provider's headers come back the same way (its request id, its rate
 limits). It never answers for the provider: a 429 reaches the caller and the

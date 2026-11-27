@@ -6,17 +6,17 @@
 {% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ 'agents' if kind == 'agent' else 'Modules' }}</a> / {{ e.d.key }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
-{# One of the standard's agents (or capabilities): its definition, the ports it proved, what it can run. docs/standard.md #}
+{# One of the standard's agents (or Modules): its definition, the ports it proved, what it can run. docs/standard.md #}
 <div class="std-index">
   {% set d = e.d %}
   {% set tags %}
-    {% if kind == 'capability' %}<span class="cat-tag">{{ d.kind }}</span>{% endif %}
+    {% if kind == 'module' %}<span class="cat-tag">{{ d.kind }}</span>{% endif %}
     <span class="std-tag">{{ e.protocol }}</span>
     {% if kind == 'agent' %}<span class="origin-tag {{ origin }}">{{ origin|capitalize }}</span>{% endif %}
     {% if d.example %}<span class="std-tag" title="Nullius's own, to read or copy - not an agent to compare">example</span>{% endif %}
     {% if versions %}<span class="std-tag">{{ 'default version' if d._version == d._default else 'not the default version' }}</span>{% endif %}
   {% endset %}
-  {% set actions %}{% if restore_bundle and local %}{{ use_bundle('agents' if kind == 'agent' else 'capabilities', d.key, csrf) }}{% endif %}{% endset %}
+  {% set actions %}{% if restore_bundle and local %}{{ use_bundle('agents' if kind == 'agent' else 'modules', d.key, csrf) }}{% endif %}{% endset %}
   {% set mark %}<span class="std-mark">{{ agent_mark(kind, d.key, d.label) }}</span>{% endset %}
   {{ page_head(d.label, sub=tags, actions=actions, mark=mark, id='std-' ~ d.key) }}
   <section class="std-card" id="{{ d.key }}" aria-labelledby="std-{{ d.key }}">

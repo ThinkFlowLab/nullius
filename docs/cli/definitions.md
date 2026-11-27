@@ -7,7 +7,7 @@ nullius standard list
 nullius standard check [path]
 nullius standard fit <benchmark>
 nullius standard pins <benchmark> [--tag TAG] [--limit N]
-nullius standard new {benchmark,agent,capability} <key> [--family {agent,capability}] [--port PORT]
+nullius standard new {benchmark,agent,module} <key> [--family {agent,module}] [--port PORT]
 nullius standard new version <key> <version>
 ```
 
@@ -17,8 +17,8 @@ nullius standard new version <key> <version>
 | `check [path]` | The definitions, or one file, against the catalogue and the kits |
 | `fit <benchmark>` | What can run it, and why the rest cannot |
 | `pins <benchmark>` | Compare `images.json`, or literal image pins in `driver.py`, with registry tags; report same, moved (both digests), gone, or not checked |
-| `new benchmark KEY` | `standard.json` and `driver.py` under `benchmarks/<key>/` in the user catalogue; `--family capability --port PORT` for a Module benchmark |
-| `new agent KEY`, `new capability KEY` | A definition to fill in, in its user catalogue folder |
+| `new benchmark KEY` | `standard.json` and `driver.py` under `benchmarks/<key>/` in the user catalogue; `--family module --port PORT` for a Module benchmark |
+| `new agent KEY`, `new module KEY` | A definition to fill in, in its user catalogue folder |
 | `new version KEY VERSION` | The default's block repinned, nothing proven; a file without `versions` becomes one, proofs kept |
 
 `nullius paths` locates the user catalogue. `new`, `prove`, `conform` and

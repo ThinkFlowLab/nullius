@@ -857,7 +857,7 @@ class StandardOnHost(HostBase):
         gaia = definitions.get("benchmark", "gaia")
         out = recipe.compile({"version": 1, "harness": "standard", "name": "gaia-nop", "title": "t", "benchmark": "gaia",
                               "dataset": "gaia-validation", "other": "nop", "provider": "openai", "model": "", "limit": 1,
-                              "concurrency": 1, "unsandboxed": False, "where": "local"}, {"benchmark": [gaia], "agent": [], "capability": []})
+                              "concurrency": 1, "unsandboxed": False, "where": "local"}, {"benchmark": [gaia], "agent": [], "module": []})
         self.assertEqual(out["licences"], {"benchmark": "gaia", "names": ["HF_TOKEN"], "providers": {"HF_TOKEN": "huggingface"}})
         secrets.set("gaia", "HF_TOKEN", "hf-stale-not-real")
         secrets.set(secrets.HUGGINGFACE, "HF_TOKEN", "hf-synthetic-not-real")

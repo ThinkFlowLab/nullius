@@ -1,4 +1,4 @@
-"""An agent or a capability may hold several versions in its one file: each is
+"""An agent or a Module may hold several versions in its one file: each is
 named ``key@version``, resolved flat, matched on its own proofs, and proven
 into its own block."""
 from __future__ import annotations
@@ -277,7 +277,7 @@ class BenchmarkVersions(unittest.TestCase):
     def test_match_and_the_recipe_name_a_version(self):
         from nullius.standard.pages import recipe
         defs = {"benchmark": definitions.load("benchmark", self.root, every=True)[0],
-                "agent": definitions.load("agent", self.root, every=True)[0], "capability": []}
+                "agent": definitions.load("agent", self.root, every=True)[0], "module": []}
         self.assertEqual(set(match.table(defs["benchmark"], defs["agent"], [])), {"toy", "toy@2"})
         r = {"name": "x", "benchmark": "toy@2", "dataset": "hard", "other": "flat", "provider": "openai", "model": "m",
              "limit": 1, "concurrency": 1, "unsandboxed": True}

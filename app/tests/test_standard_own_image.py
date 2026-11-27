@@ -51,7 +51,7 @@ class Schema(unittest.TestCase):
         self.assertTrue(any(".dockerfile: not with an own image" in p for p in self.problems({"task": dict(own, dockerfile="D")})))
         self.assertTrue(any(".local_ok: an own image runs only in a container" in p for p in self.problems({"task": dict(own, local_ok=True)})))
         self.assertTrue(any(".image: 'own'" in p for p in self.problems({"task": dict(own, image="theirs")})))
-        self.assertTrue(any("a Module benchmark has none" in p for p in self.problems({"task": own}, family="capability")))
+        self.assertTrue(any("a Module benchmark has none" in p for p in self.problems({"task": own}, family="module")))
 
     def test_its_image_is_the_units_to_name(self):
         with self.assertRaises(ValueError):

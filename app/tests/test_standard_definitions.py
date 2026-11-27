@@ -34,7 +34,7 @@ AGENT = {
     "proven": {"agent.task/v1": {"on": "2026-10-10", "passed": "1/1"},
                "agent.workspace/v1": {"on": "2026-10-10", "passed": "1/1"}},
 }
-CAPABILITY = {
+MODULE = {
     "schema": "nullius.capability/v1", "key": "mem", "label": "Mem", "summary": "A memory.",
     "kind": "memory", "start": {"command": ["python3", "{here}/capability.py"]},
     "offers": ["cap.memory/v1"], "proven": {"cap.memory/v1": {"on": "2026-10-10", "passed": "1/1"}},
@@ -54,23 +54,23 @@ class Problems(unittest.TestCase):
 
     def test_caches_stay_inside_the_home(self):
         self.assertEqual(definitions.problems(dict(AGENT, caches=["{home}/.codex/.tmp", "{home}/.npm"]), "agent"), [])
-        self.assertEqual(definitions.problems(dict(CAPABILITY, caches=["{home}/.cache/x"]), "capability"), [])
+        self.assertEqual(definitions.problems(dict(MODULE, caches=["{home}/.cache/x"]), "module"), [])
         for c in (["{home}"], ["{home}/"], ["{home}/../out"], ["{home}/a/../../b"], ["/tmp/x"], ["{install}/x"], "{home}/.npm"):
             self.bad(dict(AGENT, caches=c), "agent", lambda d: None, "caches: a list of paths under {home}/")
 
     def test_a_project_install_needs_its_upstream_and_a_pinned_shape(self):
         up = {"repository": "https://example.org/x/y", "tested": "a" * 40, "license": "MIT"}
-        ok = dict(CAPABILITY, upstream=up, env={"HF_HUB_OFFLINE": "1", "WHERE": "{install}/x"},
+        ok = dict(MODULE, upstream=up, env={"HF_HUB_OFFLINE": "1", "WHERE": "{install}/x"},
                   install={"python": "3.12", "project": "services/a", "extras": ["search"],
                            "indexes": [{"url": "https://download.pytorch.org/whl/cpu", "packages": ["torch"]}], "prefetch": ["BAAI/bge-small-en-v1.5"]})
-        self.assertEqual(definitions.problems(ok, "capability"), [])
-        self.bad(ok, "capability", lambda d: d.pop("upstream"), "install.project: needs upstream")
-        self.bad(ok, "capability", lambda d: d["install"].update(project="../out"), "install.project: a folder")
-        self.bad(ok, "capability", lambda d: d["install"].update(prefetch=["not a model"]), "install.prefetch")
-        self.bad(ok, "capability", lambda d: d["install"].update(indexes=[{"url": "http://x"}]), "install.indexes[0]")
-        self.bad(ok, "capability", lambda d: d["install"].pop("project"), "install.extras: extras of install.project")
-        self.bad(ok, "capability", lambda d: d["env"].update(X="{key}"), "env.X: {key} is not a slot")
-        self.bad(ok, "capability", lambda d: d["env"].update(X="$(rm -rf ~)"), "env.X: a variable name and a plain template")
+        self.assertEqual(definitions.problems(ok, "module"), [])
+        self.bad(ok, "module", lambda d: d.pop("upstream"), "install.project: needs upstream")
+        self.bad(ok, "module", lambda d: d["install"].update(project="../out"), "install.project: a folder")
+        self.bad(ok, "module", lambda d: d["install"].update(prefetch=["not a model"]), "install.prefetch")
+        self.bad(ok, "module", lambda d: d["install"].update(indexes=[{"url": "http://x"}]), "install.indexes[0]")
+        self.bad(ok, "module", lambda d: d["install"].pop("project"), "install.extras: extras of install.project")
+        self.bad(ok, "module", lambda d: d["env"].update(X="{key}"), "env.X: {key} is not a slot")
+        self.bad(ok, "module", lambda d: d["env"].update(X="$(rm -rf ~)"), "env.X: a variable name and a plain template")
 
     def test_install_commands_are_plain_words_naming_only_the_install(self):
         cmds = [["uv", "pip", "install", "--python", "{install}/.venv/bin/python", "{install}/src/svc[geo,web]"],
@@ -84,11 +84,11 @@ class Problems(unittest.TestCase):
 
     def test_a_wheel_by_url_is_pinned_by_its_digest(self):
         wheel = {"url": "https://example.org/r/model-1.0-py3-none-any.whl", "sha256": "a" * 64}
-        ok = dict(CAPABILITY, install={"pip": ["lib==1.0"], "wheels": [wheel]})
-        self.assertEqual(definitions.problems(ok, "capability"), [])
+        ok = dict(MODULE, install={"pip": ["lib==1.0"], "wheels": [wheel]})
+        self.assertEqual(definitions.problems(ok, "module"), [])
         for bad in ({"url": wheel["url"]}, dict(wheel, sha256="abc"), dict(wheel, url="http://example.org/r/m.whl"),
                     dict(wheel, url="https://example.org/r/model.tar.gz"), "model==1.0"):
-            self.bad(ok, "capability", lambda d, bad=bad: d["install"].update(wheels=[bad]), "install.wheels[0]")
+            self.bad(ok, "module", lambda d, bad=bad: d["install"].update(wheels=[bad]), "install.wheels[0]")
 
     def test_a_python_git_dependency_requires_https_and_a_full_commit(self):
         base = "sdk @ git+https://example.org/team/sdk.git@"
@@ -116,7 +116,7 @@ class Problems(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(AGENT, example=True), "agent"), [])
         self.bad(AGENT, "agent", lambda d: d.update(example="yes"), "example: true or false")
         self.bad(BENCH, "benchmark", lambda d: d.update(example=True), "example: true or false")
-        self.assertIs(definitions.get("capability", "keyword-memory", definitions.CATALOGUE).get("example"), True)
+        self.assertIs(definitions.get("module", "keyword-memory", definitions.CATALOGUE).get("example"), True)
 
     def test_task_parts_require_distinct_names_and_task_prefixes(self):
         part = {"id": "office", "label": "Office tasks", "prefixes": ["writer__"]}
@@ -156,8 +156,8 @@ class Problems(unittest.TestCase):
         self.bad(AGENT, "agent", lambda d: d["model"]["env"].update(X="{password}"), "is not a slot")
         self.bad(AGENT, "agent", lambda d: d["model"].update(files={"/etc/passwd": "t.toml"}), "is a path under {home}/")
         self.bad(AGENT, "agent", lambda d: d.update(model={"apis": ["chat"]}), "env or files")
-        self.assertEqual(definitions.problems(dict(CAPABILITY, model={"apis": ["chat"], "env": {"API_BASE": "{base_url}"}}), "capability"), [])
-        self.bad(CAPABILITY, "capability", lambda d: d.update(model={"apis": ["chat"], "env": {"API_BASE": "{secret}"}}), "is not a slot")
+        self.assertEqual(definitions.problems(dict(MODULE, model={"apis": ["chat"], "env": {"API_BASE": "{base_url}"}}), "module"), [])
+        self.bad(MODULE, "module", lambda d: d.update(model={"apis": ["chat"], "env": {"API_BASE": "{secret}"}}), "is not a slot")
 
     def test_side_models_are_model_names_each_once(self):
         ok = json.loads(json.dumps(AGENT))
@@ -167,7 +167,7 @@ class Problems(unittest.TestCase):
             self.bad(AGENT, "agent", lambda d, s=side: d["model"].update(side_models=s), "model.side_models")
 
     def test_feature_offers_ports_of_its_kind(self):
-        self.bad(CAPABILITY, "capability", lambda d: d.update(kind="retriever"), "not a port of its kind")
+        self.bad(MODULE, "module", lambda d: d.update(kind="retriever"), "not a port of its kind")
 
     def test_every_port_name_is_well_formed_and_every_kit_exists(self):
         names = {k["key"] for k in definitions.kits()}
@@ -272,11 +272,11 @@ class Fit(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(AGENT, only_for=["toy"]), "agent"), [])
 
     def test_feature_never_runs_an_agent_benchmark(self):
-        self.assertIn("takes an agent", match.fit(BENCH, loaded(CAPABILITY, "capability"))[0])
+        self.assertIn("takes an agent", match.fit(BENCH, loaded(MODULE, "module"))[0])
 
     def test_table_offers_each_family_its_own(self):
-        fb = dict(BENCH, key="fb", family="capability", needs=["cap.memory/v1"])
-        t = match.table([BENCH, fb], [loaded(AGENT, "agent")], [loaded(CAPABILITY, "capability")])
+        fb = dict(BENCH, key="fb", family="module", needs=["cap.memory/v1"])
+        t = match.table([BENCH, fb], [loaded(AGENT, "agent")], [loaded(MODULE, "module")])
         self.assertEqual(t, {"toy": {"bot": []}, "fb": {"mem": []}})
 
 

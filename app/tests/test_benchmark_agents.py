@@ -115,14 +115,14 @@ class Fits(unittest.TestCase):
         self.assertEqual(t["osworld1"]["osworld1:openai-cua"], [])
         self.assertEqual(t["osworld2"]["osworld1:openai-cua"], ["OpenAI CUA belongs to OSWorld1"])
         self.assertEqual(t["gsm8k"]["osworld2:muse-spark"], ["Muse Spark belongs to OSWorld2"])
-        self.assertNotIn("osworld1:openai-cua", t.get("locomo", {}))       # a capability benchmark takes none
+        self.assertNotIn("osworld1:openai-cua", t.get("locomo", {}))       # a Module benchmark takes none
 
     def test_one_entry_list_whose_fits_are_the_builders(self):
         # recipe.entries: the Agents page's list and the builder's Agent step grid; its fits are the builder payload's
         every = definitions.load("benchmark", every=True)[0]
         c = recipe.choices()
-        fits, offered = c["fits"], {o["key"] for o in c["agents"] + c["capabilities"]}     # the builder never offers an example
-        for kind in ("agent", "capability"):
+        fits, offered = c["fits"], {o["key"] for o in c["agents"] + c["modules"]}     # the builder never offers an example
+        for kind in ("agent", "module"):
             for b in (x for x in every if x["family"] == kind):
                 ref = definitions.ref_of(b) if "_version" in b else b["key"]
                 with self.subTest(ref):

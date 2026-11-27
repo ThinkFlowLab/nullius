@@ -1,4 +1,4 @@
-"""The container backend: each unit's agent, or capability, in a container of its
+"""The container backend: each unit's agent, or Module, in a container of its
 own, and its relay in another beside it. This module shells out to the
 engine's program (:data:`DOCKER`) and imports nothing outside the standard
 library. That is ``docker``, or ``podman`` on a machine without Docker or
@@ -38,7 +38,7 @@ only, as an owner-only file under :func:`key_root`, mounted read-only and
 removed from this machine once the relay listens: never on an argument list
 (``ps``) or in the container's environment (``docker inspect``). The relay
 publishes its port on 127.0.0.1 so the driver (on the machine for
-agent/capability runs) reaches the judge's route and a capability
+agent/Module runs) reaches the judge's route and a Module
 benchmark's reader. Its record folder is mounted read-write, so the host
 reads each call as the local relay's are read. On podman the default bridge
 is Nullius's own (:data:`BRIDGE`, :func:`way_out`). A model endpoint on this machine's loopback is reached by the relays alone (:class:`Loopback`).
@@ -625,7 +625,7 @@ def env_args(env: Dict[str, str], path: str) -> Tuple[List[str], List[str]]:
 def run_argv(image: str, cmd: List[str], *, name: str, network: str, job: str, workdir: str,
              mounted: List[Tuple[str, bool]], env: Dict[str, str], path: str, interactive: bool = True,
              binds: Iterable[Tuple[str, str]] = ()) -> List[str]:
-    """``docker run`` for a unit's agent or capability, its environment as
+    """``docker run`` for a unit's agent or Module, its environment as
     :func:`env_args` gives it. ``binds``: (a file on this machine, its path
     inside), each read-only - a licence file where its environment says the
     software looks for it. The machine's constraints: :func:`capped`."""

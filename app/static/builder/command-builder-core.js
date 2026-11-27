@@ -27,7 +27,7 @@
   const RUNNER_GONE = schema.runnerGone || 'Only Harbor and Nullius recipes are supported.';
   // The standard's choices and why a pair does not fit come with the schema; the server compiles the recipe.
   const isStandard = r => !!(r && r.harness === 'standard');
-  const standard = () => schema.standard || {benchmarks: [], agents: [], capabilities: [], fits: {}, ports: {}};
+  const standard = () => schema.standard || {benchmarks: [], agents: [], modules: [], fits: {}, ports: {}};
   // A recipe names a benchmark by its key (its default version) or key@version, one of the page's versions.
   // The entry is the default version's; another version's own page (its upstream, datasets, proofs, setups) is what a
   // recipe naming it reads. standardBase is the entry itself, with the list of versions.
@@ -38,7 +38,7 @@
     const v = b && (b.versions || []).find(x => x.ref === r.benchmark && !x.default && x.page);
     return v ? v.page : b;
   };
-  // Every agent (or capability) a benchmark of the standard could take, each with the reasons it does not fit: none, it fits.
+  // Every agent (or Module) a benchmark of the standard could take, each with the reasons it does not fit: none, it fits.
   // Then the controls it declares (nop, oracle): no agent, no model, always runnable - each with its source
   // (official, adapter, nullius) and, per dataset, its proof.
   // A benchmark's own agents (recipe.py, _other_page: its `benchmark`), each run by its driver as its Original setup.
@@ -49,18 +49,18 @@
     const why = standard().fits[r.benchmark] || standard().fits[b.key] || {};
     const controls = (b.controls || []).map(c => ({key: c.key, label: c.label, summary: c.from, protocol: 'no agent', source: c.source,
       version: '', offers: [], proven: {}, options: {}, control: true, why: []}));
-    // its setups (recipe.py, _bench_page): the benchmark as published, run by its own code - beside the agents or capabilities;
+    // its setups (recipe.py, _bench_page): the benchmark as published, run by its own code - beside the agents or Modules;
     // a benchmark with agents of its own runs them in its Original setup instead, first among the agents
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
     const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], proven: {}, options: {}, setup: true, why: []}));
-    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key) : standard().capabilities;
+    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key) : standard().modules;
     return own.concat(rest.map(o => ({...o, why: why[o.key] || []})), setups, controls);
   }
   // the chosen ones of a benchmark's own agents, and what each choice runs as: its own agent, its Original setup
   const ownChosen = r => ownAgentsOf(standardBench(r)).filter(a => chosenOf(r).includes(a.key));
   const runsOf = r => { const own = ownAgentsOf(standardBench(r)); return [...new Set(chosenOf(r).map(k => own.some(a => a.key === k) ? 'original' : k))]; };
   // A control that calls no model at all - on a benchmark with no judge - needs no key to run.
-  // The agents, capabilities and controls a standard recipe runs, each its own job of the one run.
+  // The agents, Modules and controls a standard recipe runs, each its own job of the one run.
   const chosenOf = r => Array.isArray(r.others) ? r.others : (r.other ? [r.other] : []);
   // A participant ticked or unticked; the selected version's procedure is one of them, on by default and back when
   // none is left.
@@ -395,7 +395,7 @@
   // chat, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
-    const b = standardBench(r), all = standard().agents.concat(standard().capabilities);
+    const b = standardBench(r), all = standard().agents.concat(standard().modules);
     const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || {}).apis || ['chat']);
     if (judgesRun(r)) out.push(['chat']);
     return out.length ? out : [['chat']];
@@ -895,7 +895,7 @@
       ...(lost.length ? ['Not carried: ' + lost.join('; ') + '.'] : []), ...notes]};
   }
   function prefill(query) {
-    // ?standard=<benchmark>[&other=<agent or capability>]: the standard's recipe for that pair (the Agents and Capabilities pages link here).
+    // ?standard=<benchmark>[&other=<agent or Module>]: the standard's recipe for that pair (the Agents and Modules pages link here).
     if(query.standard) {
       const r = createStandard(query.standard, query.other || '');
       if ((standardBench(r)?.datasets || []).some(d => d.id === query.dataset)) {

@@ -92,7 +92,7 @@ from nullius.standard.contract import definitions
 from nullius.standard.runner import run
 cli._exit_on_term()
 b=definitions.get('benchmark','fakememo',{ROOT!r})
-o=definitions.get('capability','fakemem',{ROOT!r})
+o=definitions.get('module','fakemem',{ROOT!r})
 o=dict(o,start={{'command':[{sys.executable!r},{str(root / 'memory.py')!r}]}})
 run.run(b,o,model='m',provider='custom',jobs_root={tmp!r},name='stopped',env={{'MODEL_API_URL':'http://127.0.0.1:9/v1'}},say=lambda s:None)
 """

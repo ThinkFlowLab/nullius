@@ -3,9 +3,9 @@
 - a **benchmark**: ``catalogue/benchmarks/<key>/standard.json``
   (``nullius.benchmark/v1``) beside the catalogue's own ``benchmark.json``;
 - an **agent**: ``catalogue/agents/<key>/agent.json`` (``nullius.agent/v1``);
-- a **capability**: ``catalogue/capabilities/<key>/capability.json`` (``nullius.capability/v1``).
+- a **Module**: ``catalogue/modules/<key>/capability.json`` (``nullius.capability/v1``).
 
-An agent or a capability may hold several **versions** in its one file:
+An agent or a Module may hold several **versions** in its one file:
 ``versions`` maps each version to what differs in it - its ``upstream``
 (package, licence), ``install``, and optionally ``start``, ``model``, ``env``,
 ``options`` (added to the shared ones), ``fidelity``; ``default`` names the
@@ -33,7 +33,7 @@ answer (and, for a workspace, files) the driver's ``oracle`` op gives. Each
 says who wrote it - ``source``, one of ``SOURCES`` - and where it comes from
 (``from``, a sentence), and may hold it to a bound (``expect``). A control
 is run as the other side of a pair (:func:`control`), with no agent, no
-capability and no model of its own; ``nop`` and ``oracle`` are the words Harbor
+Module and no model of its own; ``nop`` and ``oracle`` are the words Harbor
 calls its controls by, so the runs pages read the jobs as controls. A
 benchmark's ``proven`` is what ``cli prove`` found, per dataset
 (``standard/proofs/prove.py``).
@@ -74,7 +74,7 @@ safe alphabet, ports that exist, an https upstream at a full commit, every
 dataset with its sha256. The placeholders a command may hold are named here
 (``SLOTS``) and filled by the runner, quoted, never by a shell.
 
-An agent or a capability may have **options** (``options``): what a run may set
+An agent or a Module may have **options** (``options``): what a run may set
 of its own behaviour, each with its allowed values and a default that is the
 vendor's own, filled into its templates as ``{opt_<name>}`` (:func:`options_of`).
 An agent may name its own non-interactive command (``fidelity.command``), which
@@ -113,7 +113,7 @@ KITS = os.path.join(STANDARD, "kits")
 KINDS = {
     "benchmark": {"schema": "nullius.benchmark/v1", "dir": "benchmarks", "file": "standard.json"},
     "agent": {"schema": "nullius.agent/v1", "dir": "agents", "file": "agent.json"},
-    "capability": {"schema": "nullius.capability/v1", "dir": "capabilities", "file": "capability.json"},
+    "module": {"schema": "nullius.capability/v1", "dir": "modules", "file": "capability.json"},
 }
 
 # What a command word may be: a literal from a safe alphabet, or one slot.
@@ -134,7 +134,7 @@ _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-
 _NPM = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
 _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
-FAMILIES = ("agent", "capability")
+FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 APIS = ("chat", "responses", "messages")
 SCORES = ("pass", "score")
@@ -193,7 +193,7 @@ SECRET_FIELDS = ("name", "to", "summary", "kind", "path", "env", "provider")
 _ABS = re.compile(r"^(?:/[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*)+$")
 _NOT_UNDER = ("/proc", "/sys", "/dev")       # where a licence file is never mounted: the kernel's own
 BASE_ENV = "base"                    # the name no environment may take: the base image itself
-# An option of an agent or a capability (``options``): a name a template may
+# An option of an agent or a Module (``options``): a name a template may
 # carry as ``{opt_<name>}``, its values a plain word each - they are written
 # into variables and config files, so never a quote, a space or a newline.
 _OPTION = re.compile(r"^[a-z][a-z_]{0,39}$")
@@ -339,7 +339,7 @@ def _in_home(path) -> bool:
 
 
 def _caches(d: dict) -> List[str]:
-    """``caches``: what the agent or capability fills its home with and no one
+    """``caches``: what the agent or Module fills its home with and no one
     reads after the unit (a package cache, a synced repository) - removed
     when the unit ends, so a job keeps its evidence and not a copy of the
     same download per unit. Paths under ``{home}/``, nowhere else."""
@@ -572,7 +572,7 @@ def _bench_options(d: dict) -> List[str]:
     ``when`` it applies: another option's values (a retriever's, only with a retrieval). ``limit``:
     a bound the upstream has of its own (its steps, its errors), offered with the run's limits; ``by``:
     its default under each value of another option (an agent's own steps), for a default of ``default``; ``yours``: the value
-    an agent's or a capability's run gets for it (the steps of a port's loop). ``names``: a name for some of its values, shown in their place. ``step``: ``where`` for a choice of where the work runs, ``dataset`` for one its datasets need, the builder step that asks it."""
+    an agent's or a Module's run gets for it (the steps of a port's loop). ``names``: a name for some of its values, shown in their place. ``step``: ``where`` for a choice of where the work runs, ``dataset`` for one its datasets need, the builder step that asks it."""
     opts = d.get("options")
     if opts is None:
         return []
@@ -701,11 +701,11 @@ def _host(d: dict) -> List[str]:
 def bench_options_of(bench: dict, dataset: str, given: Optional[dict] = None, setup: str = "yours",
                      kind: Optional[str] = None) -> Tuple[dict, List[str]]:
     """The benchmark's options for one run on ``dataset`` in ``setup`` (original, model, or yours: an
-    agent or a capability in its port): each that applies to both, at the value ``given`` or its default;
+    agent or a Module in its port): each that applies to both, at the value ``given`` or its default;
     and what is wrong with the given ones. An option given for a dataset or a setup it does not apply
     to is ignored - a run of several carries one choice for all. An option applies to an agent's or a
-    capability's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
-    whose ``kind`` is an agent, never to a capability's or a control's."""
+    Module's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
+    whose ``kind`` is an agent, never to a Module's or a control's."""
     opts = {n: o for n, o in (bench.get("options") or {}).items()
             if dataset in (o.get("datasets") or [dataset])
             and (setup in (o.get("setups") or ["yours"]) or (kind == "agent" and setup == "yours" and "agent" in (o.get("setups") or [])))}
@@ -1788,7 +1788,7 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _own_agents(d)
         bad += _environments(d.get("environments"), d.get("_here"))
         envs = d.get("environments") if isinstance(d.get("environments"), dict) else {}
-        if d.get("family") == "capability":
+        if d.get("family") == "module":
             bad += [f"environments.{n}.image: an own image holds an agent's work; a Module benchmark has none"
                     for n, e in envs.items() if own_image(e)]
         for i, x in enumerate(ds if isinstance(ds, list) else []):
@@ -1838,13 +1838,13 @@ def problems(d: dict, kind: str) -> List[str]:
         if not _KEY.match(str(d.get("kind", ""))):
             bad.append("kind: what kind of Module (memory, ...)")
         bad += _command("start.command", (d.get("start") or {}).get("command"), {"here", "install"})
-        bad += _ports("offers", d.get("offers") or [], "capability")
+        bad += _ports("offers", d.get("offers") or [], "module")
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))
         bad += _options(d)
         bad += _caches(d)
-        if d.get("model") is not None:                 # a capability that calls a model of its own: the relay, as an agent's
+        if d.get("model") is not None:                 # a Module that calls a model of its own: the relay, as an agent's
             bad += _model(d["model"], d.get("_here"))
         for p in d.get("offers") or []:
             if ports.known(p) and p.split(".", 1)[1].split("/")[0] != d.get("kind"):
@@ -1915,7 +1915,7 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
     back to the bundled definition.
     A loaded definition carries ``_here``, its folder, and ``_kind``, and is
     resolved (:func:`resolve`) to its default version, or, with ``every``, to
-    each of its versions in turn - a benchmark as an agent or a capability."""
+    each of its versions in turn - a benchmark as an agent or a Module."""
     kind = names.kind(kind)
     name = KINDS[kind]["file"]
     selected = storage.folders(KINDS[names.kind(kind)]["dir"], CATALOGUE, root)
@@ -2061,14 +2061,14 @@ def _skills(d: dict) -> List[str]:
 
 def said(kind: str) -> str:
     """A kind as a message names it."""
-    return "Module" if kind == "capability" else kind
+    return "Module" if kind == "module" else kind
 
 
 def definition_path(folder: str, kind: str) -> str:
     kind = names.kind(kind)
     path = os.path.join(folder, KINDS[kind]["file"])
     legacy = os.path.join(folder, "feature.json")
-    return legacy if kind == "capability" and not os.path.exists(path) and os.path.isfile(legacy) else path
+    return legacy if kind == "module" and not os.path.exists(path) and os.path.isfile(legacy) else path
 
 
 def path_of(d: dict) -> str:
@@ -2098,8 +2098,9 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
     # Explicit fixture roots remain local. Only a loaded bundled entry needs
     # copying; helpers and model files beside its definition must follow it.
     folder = d["_here"]
-    bundled = os.path.join(CATALOGUE, KINDS[d["_kind"]]["dir"], d["key"])
-    if os.path.realpath(folder) == os.path.realpath(bundled):
+    inside = os.path.realpath(folder).startswith(os.path.join(os.path.realpath(CATALOGUE), ""))   # never scan the bundle for a user entry
+    bundled = inside and entry_dir(d["_kind"], d["key"], root=CATALOGUE)      # under any of a Module's folder names
+    if bundled and os.path.realpath(folder) == os.path.realpath(bundled):
         d["_here"] = writable_dir(d["_kind"], d["key"])
     storage.ensure_writable(d["_here"], CATALOGUE)
     path = path_of(d)

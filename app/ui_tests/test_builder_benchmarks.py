@@ -1,5 +1,5 @@
 """The builder's Benchmark step grid (/new-run/benchmarks): the Benchmarks page's cards as single-choice pick cards,
-with what each benchmark evaluates, agents or capabilities, as a menu of its own."""
+with what each benchmark evaluates, agents or Modules, as a menu of its own."""
 import json
 import os
 import re

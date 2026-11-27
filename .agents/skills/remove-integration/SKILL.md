@@ -19,7 +19,8 @@ the user's requested scope, including logs and stored data when requested.
   `--hidden --no-ignore`, excluding `.git`; include bytecode and archive
   contents where relevant. Print matching paths rather than private log contents.
 - Catalogue entries live under `app/nullius/catalogue/`. Modules can also
-  have leftover folders under the legacy `features/` directory. Remove the
+  have leftover folders under the legacy `features/` and `capabilities/`
+  directories. Remove the
   whole entry folder: an empty folder can still be selected by the loader.
 - A benchmark's own agents are entries of its folder's `agents.json`: they go
   with the benchmark. Removing one agent alone is removing its entry, and its
