@@ -24,7 +24,7 @@ LISTING = {
                 "input_cost_per_token_above_200k_tokens": 6e-06, "output_cost_per_token_above_200k_tokens": 2.25e-05,
                 "cache_read_input_token_cost_above_200k_tokens": 6e-07, "cache_creation_input_token_cost_above_200k_tokens": 7.5e-06,
                 "cache_creation_input_token_cost_above_1hr_above_200k_tokens": 1.2e-05, "input_cost_per_token_above_200k_tokens_priority": 1e-05},
-    "embedder": {"input_cost_per_token": 2e-08, "output_cost_per_token": 0.0},
+    "embedder": {"input_cost_per_token": 2e-08, "output_cost_per_token": 0.0, "input_cost_per_token_above_0k_tokens": 4e-08},
     "picture-model": {"output_cost_per_image": 0.04},
 }
 
@@ -247,22 +247,23 @@ class Apart(Profile):
 
     def test_a_row_that_cannot_price_is_kept_and_said(self):
         os.makedirs(os.path.dirname(prices.own_path()))
+        sized = lambda above, **more: {"input": 1, "output": 2, **more, "above": above}
+        priced = {"output": sized([{"tokens": 100, "output": 10}]), "cache": sized([{"tokens": 100, "cached": 0.5}], cached=0.1)}
+        unread = {"sized": [{"tokens": "100", "input": 5}], "bare": [{"tokens": 100}], "word": [{"tokens": 100, "output": "bad"}],
+                  "twice": [{"tokens": 100, "input": 5}, {"tokens": 100, "input": 9}], "zero": [{"tokens": 0, "output": 10}],
+                  "negative": [{"tokens": -1, "output": 10}], "boolean": [{"tokens": True, "output": 10}],
+                  "null": None, "object": {"tokens": 100, "output": 10}}
         with open(prices.own_path(), "w") as f:
-            json.dump({"own": {"typo": {"input": "1", "output": 2}, "fine": {"input": 1, "output": 2},
-                               "sized": {"input": 1, "output": 2, "above": [{"tokens": "100", "input": 5}]},
-                               "bare": {"input": 1, "output": 2, "above": [{"tokens": 100}]},
-                               "twice": {"input": 1, "output": 2, "above": [{"tokens": 100, "input": 5}, {"tokens": 100, "input": 9}]},
-                               "output": {"input": 1, "output": 2, "above": [{"tokens": 100, "output": 10}]}}}, f)
-        self.assertEqual(prices.table(), {"fine": {"input": 1, "output": 2},
-                                          "output": {"input": 1, "output": 2, "above": [{"tokens": 100, "output": 10}]}})
-        self.assertEqual(prices.state()["problems"], ["bare prices nothing: its rates past a prompt size do not read",
-                                                      "sized prices nothing: its rates past a prompt size do not read",
-                                                      "twice prices nothing: its rates past a prompt size do not read",
-                                                      "typo prices nothing: set its input and output prices again"])
+            json.dump({"own": {"typo": {"input": "1", "output": 2}, "fine": {"input": 1, "output": 2}, **priced,
+                               **{n: sized(above) for n, above in unread.items()}}}, f)
+        self.assertEqual(prices.table(), {"fine": {"input": 1, "output": 2}, **priced})
+        self.assertEqual(prices.state()["problems"], sorted([f"{n} prices nothing: its rates past a prompt size do not read" for n in unread]
+                                                            + ["typo prices nothing: set its input and output prices again"]))
         alone = prices.table()["output"]                                               # a size may leave out the input rate too
         self.assertEqual({k: prices.rates(alone, 101)[k] for k in ("input", "output")}, {"input": 1, "output": 10})
+        self.assertEqual([prices.rates(prices.table()["cache"], n)["cached"] for n in (100, 101)], [0.1, 0.5])     # or give a cache rate alone
         self.assertEqual(prices.parse("m=" + prices.text(alone))[1]["above"], [{"tokens": 100, "input": 1.0, "output": 10.0}])
-        for n in ("sized", "bare", "twice"):
+        for n in unread:                                                                 # each kept as written
             self.assertTrue(prices.remove_own(n))
         prices.set_own("more", prices.row(3, 4))
         with open(prices.own_path()) as f:

@@ -110,7 +110,7 @@ def problems(env=None) -> list:
 
 
 def _usable(r) -> bool:
-    return _rated(r) and (r.get("above") is None or isinstance(r["above"], list) and all(
+    return _rated(r) and ("above" not in r or isinstance(r["above"], list) and all(
         isinstance(a, dict) and type(a.get("tokens")) is int and a["tokens"] > 0 and any(k in a for k in RATES)
         and all(_number(a[k]) for k in RATES if k in a) for a in r["above"])
         and len({a["tokens"] for a in r["above"]}) == len(r["above"]))          # one set of rates a size
@@ -228,7 +228,7 @@ def convert(listing) -> Dict[str, dict]:
         for key, v in e.items():                 # a size is named by any of its rates, not by the input's alone
             over = _ABOVE.match(key)
             rate = next((k for k in RATES if _LISTED[k] == over.group(1)), None) if over else None
-            if rate and _number(v):
+            if rate and _number(v) and int(over.group(2)) > 0:     # a size of none is no size: left out, the row kept
                 tokens = int(over.group(2)) * (1000 if over.group(3) else 1)
                 sizes.setdefault(tokens, {"tokens": tokens})[rate] = round(v * 1e6, 6)
         if sizes:
