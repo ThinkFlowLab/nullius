@@ -1,7 +1,7 @@
 """The Supported pages, generated from the catalogue.
 
 Under `docs/agents/supported/`, `docs/benchmarks/supported/` and
-`docs/capabilities/supported/`, a `README.md` holds a block between two markers
+`docs/modules/supported/`, a `README.md` holds a block between two markers
 and every entry has a page of its own, `<key>.md`, written whole. All of it
 is rendered from explicit bundled roots under `app/nullius/catalogue/`,
 independent of personal catalogue overlays, so the documentation names exactly
@@ -38,7 +38,7 @@ INDEX = "README.md"
 SECTIONS = {
     "agents": os.path.join(REPO, "docs", "agents", "supported"),
     "benchmarks": os.path.join(REPO, "docs", "benchmarks", "supported"),
-    "capabilities": os.path.join(REPO, "docs", "capabilities", "supported"),
+    "capabilities": os.path.join(REPO, "docs", "modules", "supported"),
 }
 YES, NO, NONE, UNTESTED = "✓", "✗", "–", "not tested"
 MARK = {YES: '<span class="mark">✓</span>', NO: '<span class="mark no">✗</span>', NONE: '<span class="mark none">–</span>',
@@ -346,7 +346,7 @@ def render_features_index() -> str:
     capabilities = _load("capability")
     real = [f for f in capabilities if not f.get("example")]
     examples = [f for f in capabilities if f.get("example")]
-    out = ["### Available capabilities", ""]
+    out = ["### Available Modules", ""]
     seen, rows = set(), []
     for f in real:
         if f["key"] in seen:
@@ -355,7 +355,7 @@ def render_features_index() -> str:
         versions = [x for x in real if x["key"] == f["key"]]
         rows.append([_link(f.get("label", ""), _page_of(f)), _chips(_ref(v) for v in versions), f.get("summary", ""),
                      _chips(_offered(f)) or "none", _from(f) or "this repository", _licence(f) or "not stated"])
-    out += [_table(["Capability", "Versions (bare key: the default)", "What it is", "Port proven", "From", "Licence"], rows), ""]
+    out += [_table(["Module", "Versions (bare key: the default)", "What it is", "Port proven", "From", "Licence"], rows), ""]
     if examples:
         out += ["- Examples, never offered for a run: "
                 + "; ".join(f"`{_ref(f)}` ({f.get('label')}: {f.get('summary')})" for f in examples), ""]
@@ -365,8 +365,8 @@ def render_features_index() -> str:
     kitted = _kitted(feature_ports)
     rows = [[f'<a href="{_page_of(f)}"><code>{_ref(f)}</code></a>' if not f.get("example") else f"<code>{_ref(f)}</code>",
              *_port_row(f, kitted, [], "")] for f in capabilities]
-    out += [_grouped([("Capability", ["Capability"]), ("Ports", [port["label"] for _, port in kitted])], rows), "", LEGEND, ""]
-    out += ["### Benchmarks each capability fits", ""]
+    out += [_grouped([("Module", ["Module"]), ("Ports", [port["label"] for _, port in kitted])], rows), "", LEGEND, ""]
+    out += ["### Benchmarks each Module fits", ""]
     benches = [b for b in _load("benchmark", every=False) if b.get("family") == "capability"]
     out += _fit_block(benches, capabilities, lambda o: _page_of(o) if not o.get("example") else "")
     return "\n".join(out).rstrip() + "\n"
@@ -511,7 +511,7 @@ def render_benchmarks_index() -> str:
                      MARK[YES], MARK[YES if pipeline else NONE], MARK[YES if your_model else NONE]])
     out += [_grouped([("Benchmark", ["Benchmark"]), ("Needs, ports proven", ["Needs, ports proven"]),
                       ("Controls, written by", list(definitions.CONTROLS)),
-                      ("Runs with, any model", ["your agent or capability", "as published", "as published, your model"])], rows), "",
+                      ("Runs with, any model", ["your agent or Module", "as published", "as published, your model"])], rows), "",
             "- Nullius wrote a control where the upstream published none."
             + (" On Harbor alone, `nop` is Harbor's own agent and `oracle` applies the task's reference solution."
                if any(b.key not in by_key for b in entries) else ""),

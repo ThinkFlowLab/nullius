@@ -74,7 +74,7 @@ def validate(value: dict, d: dict, kind: str) -> None:
         if "offers" in block:
             offers = block["offers"]
             if kind == "benchmark":
-                refuse(f"versions.{v}.offers: only an agent or capability stores offers")
+                refuse(f"versions.{v}.offers: only an agent or Module stores offers")
             if not isinstance(offers, list) or not all(isinstance(p, str) for p in offers) or len(set(offers)) != len(offers):
                 refuse(f"versions.{v}.offers: a list of distinct port names")
         proven = block.get("proven", {})

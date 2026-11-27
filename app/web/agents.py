@@ -129,7 +129,7 @@ def agents_page():
 
 
 @app.route("/features")
-@app.route("/capabilities")
+@app.route("/modules")
 def features_page():
     return _page("capability")
 
@@ -140,7 +140,7 @@ def agent_page(key):
 
 
 @app.route("/features/<key>")
-@app.route("/capabilities/<key>")
+@app.route("/modules/<key>")
 def feature_page(key):
     return _entry("capability", key)
 
@@ -183,9 +183,17 @@ def agent_check(key):
 
 
 @app.route("/features/<key>/check", methods=["POST"])
-@app.route("/capabilities/<key>/check", methods=["POST"])
+@app.route("/modules/<key>/check", methods=["POST"])
 def feature_check(key):
     return _check("capability", key)
+
+
+@app.route("/capabilities", defaults={"rest": ""})
+@app.route("/capabilities/<path:rest>", methods=["GET", "POST"])
+def capabilities_redirect(rest):
+    """A Module page's earlier address, its query kept; 308 keeps a check's POST."""
+    query = request.query_string.decode()
+    return redirect(request.script_root + "/modules" + (f"/{rest}" if rest else "") + (f"?{query}" if query else ""), code=308)
 
 
 def _kit_entries():
@@ -206,7 +214,7 @@ def _kit_card(e: dict) -> dict:
     checks = d.get("check_details", {})
     return {"href": url_for("kit_page", key=d["key"]), "keys": d["key"],
             "search": " ".join([e["label"], e["port"], d["summary"], *checks, *(str(v) for c in checks.values() for v in c.values())]),
-            "family": d["family"], "version": f"v{e['version']}", "title": e["label"], "port": e["port"],
+            "family": {"text": "Module", "value": d["family"]} if d["family"] == "capability" else d["family"], "version": f"v{e['version']}", "title": e["label"], "port": e["port"],
             "checks": sum(x["units"] for x in d["datasets"])}
 
 

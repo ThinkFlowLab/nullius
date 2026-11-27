@@ -1,6 +1,6 @@
 ---
 name: remove-integration
-description: Remove a benchmark, agent or capability from the whole Nullius application, including its adapter, catalogue, proofs, documentation, tests and generated artifacts. Use for deleting or retiring an integration, not merely hiding its card or restoring a bundled entry.
+description: Remove a benchmark, agent or Module from the whole Nullius application, including its adapter, catalogue, proofs, documentation, tests and generated artifacts. Use for deleting or retiring an integration, not merely hiding its card or restoring a bundled entry.
 ---
 
 # Remove an integration
@@ -18,7 +18,7 @@ the user's requested scope, including logs and stored data when requested.
   fixtures and workflow files. Then scan ignored/generated files with
   `--hidden --no-ignore`, excluding `.git`; include bytecode and archive
   contents where relevant. Print matching paths rather than private log contents.
-- Catalogue entries live under `app/nullius/catalogue/`. Capabilities can also
+- Catalogue entries live under `app/nullius/catalogue/`. Modules can also
   have leftover folders under the legacy `features/` directory. Remove the
   whole entry folder: an empty folder can still be selected by the loader.
 - A benchmark's own agents are entries of its folder's `agents.json`: they go

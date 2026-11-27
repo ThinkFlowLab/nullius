@@ -177,8 +177,8 @@ def steps(kind: str) -> list:
          "code": _json(FEATURE_FROM_REPO)},
         {"title": "Check, then prove its port", "lang": "shell", "text": "Or use <i>Prove its ports</i> on its page.",
          "code": f"{CLI} check\n# ok\n{CLI} conform my-memory --model gpt-5-mini\n# cap.memory/v1: passed 2/2"},
-        {"title": "Run a capability benchmark with it", "lang": "shell",
-         "text": "Or from the Run builder: runner <i>Nullius</i>, a benchmark that takes its port, then your capability on "
+        {"title": "Run a Module benchmark with it", "lang": "shell",
+         "text": "Or from the Run builder: runner <i>Nullius</i>, a benchmark that takes its port, then your Module on "
                  "the step named after its kind (Memory for a memory).",
          "code": f"{CLI} run BENCHMARK my-memory --model gpt-5-mini --limit 10"},
     ]
@@ -202,8 +202,9 @@ def prompt(kind: str) -> str:
         "agent": "Ask before running unsandboxed. Verify native capabilities and supported extensions.\n",
         "capability": "Verify its callable operations and proven ports.\n",
     }[kind]
-    return (f'Add the {kind} "{{name}}" to Nullius.\nSource: {{source}}\nRemark: {{remark}}\n\n'
-            f"Follow /import-{kind}, or .agents/skills/import-{kind}/SKILL.md in the source checkout, "
+    word, skill = ("Module", "module") if kind == "capability" else (kind, kind)
+    return (f'Add the {word} "{{name}}" to Nullius.\nSource: {{source}}\nRemark: {{remark}}\n\n'
+            f"Follow /import-{skill}, or .agents/skills/import-{skill}/SKILL.md in the source checkout, "
             "with docs/standard.md and AGENTS.md. If unavailable, ask for the checkout.\n"
             f"Write to {target}, even when the skill names package paths. "
             "For an existing bundled entry, copy its whole folder there first; never edit installed files. "

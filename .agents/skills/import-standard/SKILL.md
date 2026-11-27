@@ -1,17 +1,17 @@
 ---
 name: import-standard
 description: >-
-  Bring a benchmark, an agent or a capability into Nullius through the Nullius
-  standard (docs/standard.md): ports a benchmark needs and an agent or capability
+  Bring a benchmark, an agent or a Module into Nullius through the Nullius
+  standard (docs/standard.md): ports a benchmark needs and an agent or Module
   proves, ACP to drive agents, MCP for environments, JSON-lines drivers, the
   relay for every model call. Finds the kind and the ports, writes the
   definition and its driver or wrapper, pins and checks it, runs a two-unit
   trial and the conformance kits, and reports decision first. Calls the
   upstream's own code at a pinned commit; never re-implements it without the
   user's yes. Use whenever someone wants to add, import, onboard or wrap a
-  benchmark meant for any agent or any capability - even if they never say
-  "standard" or "port". An agent goes to import-agent, a capability to
-  import-capability (this skill still works for them). Not for Harbor benchmarks
+  benchmark meant for any agent or any Module - even if they never say
+  "standard" or "port". An agent goes to import-agent, a Module to
+  import-module (this skill still works for them). Not for Harbor benchmarks
   run by Harbor agents (import-benchmark), nor for converting existing run
   output (nullius.importers).
 ---
@@ -91,7 +91,7 @@ profile and an empty user catalogue so an overlay cannot hide the contribution.
 its loader, prompts, tools, user simulator, scorer, library, CLI or ACP
 adapter - called or imported at the pinned commit or version, never copied
 or rewritten. Its dependencies live in its own environment (the driver's,
-the agent's, the capability's install), never in the app (Flask only) and never
+the agent's, the Module's install), never in the app (Flask only) and never
 in the agent's environment for a benchmark's needs. Our code is glue only: a
 thin driver or wrapper that calls the upstream, the pins, the install, the
 relay, the ACP client, the kits, reading results.
@@ -120,7 +120,7 @@ subagent), report it as an open question and leave it unwritten.
 | tasks and a way to score them, meant for any agent | benchmark, `agent` family | driver + `standard.json` |
 | questions over a history, meant for a memory or retriever | benchmark, `capability` family | driver with `produce` + `standard.json` |
 | a program that does tasks with a model (CLI agent, coding agent) | agent | the `import-agent` skill (`.agents/skills/import-agent/SKILL.md`); its Agent part below if invoked here |
-| a component a benchmark calls (memory, retriever) | capability | the `import-capability` skill (`.agents/skills/import-capability/SKILL.md`); its Capability part below if invoked here |
+| a component a benchmark calls (memory, retriever) | Module | the `import-module` skill (`.agents/skills/import-module/SKILL.md`); its Module part below if invoked here |
 | a benchmark Harbor already runs, for Harbor agents | not this skill | `import-benchmark` |
 | the user's own source of a benchmark already here (a fork with a fix, any repository, private included) | a version of that benchmark | `versions.<name>.upstream`, below |
 
@@ -171,7 +171,7 @@ prints the writable folder under the active user catalogue. Work there, then:
   `$NULLIUS_UPSTREAM` at the pinned commit - the driver translates JSON lines
   to those calls and back, nothing more. When the upstream needs packages of
   its own, the driver gets an environment of them: an `install` block shaped
-  like a capability's (`pip` pinned, or `project` from the upstream, `python`,
+  like a Module's (`pip` pinned, or `project` from the upstream, `python`,
   `indexes`), its command using `{install}`; read the current schema
   (`cli check`, `docs/standard.md`) for the exact form before writing it.
   An MCP server of the environment's tools is the upstream's tools served
@@ -204,8 +204,8 @@ prints the writable folder under the active user catalogue. Work there, then:
     pipeline) with the paper's models is the `original` setup, every mode the
     paper reports a row of it (whole context and retrieval alike); the same
     pipeline with another model is the `model` setup; a pipeline the paper
-    measures as a memory or retriever is also offered as a reference capability,
-    so other capabilities compare with it. Models the upstream's code asks
+    measures as a memory or retriever is also offered as a reference Module,
+    so other Modules compare with it. Models the upstream's code asks
     besides the answerer (an extraction or summary model) are the original's
     `side_models`, sent as the provider names them (`served_as`), never as
     the reader;
@@ -224,7 +224,7 @@ prints the writable folder under the active user catalogue. Work there, then:
     the machine's own hardware (a CUDA GPU) is a `host` requirement with a
     `check` (`nvidia-smi`) and no `install`. An option's `setups` says which
     ways of running it belongs to (`original`, `model`, or `yours`, the agent
-    or capability under test); an
+    or Module under test); an
     option that only matters under another's values (a top-k, only with a
     retrieval) names them in `when`; `label` when the name does not read
     (an acronym, a run-together word); `summary` one sentence (a tooltip),
@@ -309,7 +309,7 @@ prints the writable folder under the active user catalogue. Work there, then:
   so its calls reach the relay. Prove it: after a trial,
   `agent/calls.jsonl` holds its calls. Empty means it went around the relay -
   declare the relay as a provider of its own in a config file.
-- A new release of an agent or a capability already in the catalogue is a
+- A new release of an agent or a Module already in the catalogue is a
   version, not a new folder: `cli new version KEY VERSION`, check its pins,
   then `cli conform KEY@VERSION` (`docs/standard.md`, "Versions"). An adapter
   whose core floats (a caret range) gets the core pinned in `install` too.
@@ -318,7 +318,7 @@ prints the writable folder under the active user catalogue. Work there, then:
   own gets `fidelity.command`, then `cli fidelity KEY --model <cheap model>
   --unsandboxed` (`docs/standard.md`, "Options", "Fidelity").
 
-**Capability** (the `import-capability` skill has the full procedure).
+**Module** (the `import-module` skill has the full procedure).
 `cli new capability KEY`, then wrap the real component in `capability.py`, calls
 into its library and nothing of its logic rewritten: `add` stores, `recall` returns text. Packages pinned in
 `install.pip`; one that lives in a repository installs from it
@@ -330,11 +330,11 @@ output to stderr: stdout carries the JSON lines.
 ## 4. Prove
 
 1. `cli check` - no problems.
-2. A benchmark: `cli run KEY <a proven agent or capability> --model <cheap model> --limit 2 [--unsandboxed]`
+2. A benchmark: `cli run KEY <a proven agent or Module> --model <cheap model> --limit 2 [--unsandboxed]`
    (2 units, 3 at most: a trial shows the pipe works, it does not measure);
    each of its setups, `cli run KEY original --model <a paper's model> --limit 2`
    (and `model`); then `cli prove KEY` (its controls, units, no leak).
-   An agent or capability: `cli conform KEY --model <cheap model> [--unsandboxed]`.
+   An agent or Module: `cli conform KEY --model <cheap model> [--unsandboxed]`.
    A value that needs a `host` requirement this machine lacks (a GPU) is
    proven on a machine that has it: choose a host from Settings and
    launch the short trial from the builder's Review step. A host run sends the current standard runtime and effective catalogue, user additions included; settings and credentials are never in entry folders or payloads.
@@ -353,7 +353,7 @@ output to stderr: stdout carries the JSON lines.
 4. Open the job in the app (`nullius serve /absolute/path/to/jobs_standard
    --no-debug`, using the same profile/catalogue) and look at the trial page.
    From a checkout: `uv run --no-project --with-requirements app/requirements.txt
-   app/app.py /absolute/path/to/jobs_standard --no-debug`. Check the new definition is offered where it should be: the Agents or Capabilities tab, the builder's *Nullius* runner. Use a focused browser
+   app/app.py /absolute/path/to/jobs_standard --no-debug`. Check the new definition is offered where it should be: the Agents or Modules tab, the builder's *Nullius* runner. Use a focused browser
    check; `/ui-sweep --only KEY` is available when that skill and its script
    are present.
 5. **Personal import:** `cli check`, the authorized proofs/trials above, and
@@ -380,8 +380,8 @@ if the instructions you were given already say yes.
 ```
 <kind> <key>: <fits | does not fit yet>   route: <one line>
 destination: <personal catalogue folder | bundled contribution folder>
-needs: <ports>      fits: <agents or capabilities `cli fit` offers>        (a benchmark)
-offers: <ports>     proven: <port passed n/n, ...>                      (an agent or a capability)
+needs: <ports>      fits: <agents or Modules `cli fit` offers>        (a benchmark)
+offers: <ports>     proven: <port passed n/n, ...>                      (an agent or a Module)
 trial: <job name>  <n> units  <result>  <tokens, cost>
 proven on: <host requirement: machine, value by value - works | fails (whose)>   (a value needing a machine's setup)
 ours: <file: what it does, why the upstream could not do it>, ...   (every piece of our own code)

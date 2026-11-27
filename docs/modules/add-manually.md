@@ -1,4 +1,4 @@
-# Add a capability manually
+# Add a Module manually
 
 Wrap a memory library behind `cap.memory/v1`: scaffold, try, connect, validate, prove.
 
@@ -103,7 +103,7 @@ and refresh `python3 app/tests/catalogue_docs.py --write`.
 
 <div class="grid cards" markdown>
 
-- [Supported capabilities](supported/README.md)
+- [Supported Modules](supported/README.md)
 
 - [The memory port](../standard.md#the-ports-version-1)
 

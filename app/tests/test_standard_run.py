@@ -1065,7 +1065,7 @@ class RunTest(unittest.TestCase):
                     unsandboxed=True, max_calls=5)
 
     def test_a_pair_that_does_not_fit_is_refused_before_anything_starts(self):
-        with self.assertRaisesRegex(run.Refused, "takes a capability"):
+        with self.assertRaisesRegex(run.Refused, "takes a Module"):
             self.go("fakememo", "fake")
         self.assertEqual(os.listdir(self.tmp), [])
 

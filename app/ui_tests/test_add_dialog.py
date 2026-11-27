@@ -47,11 +47,11 @@ class AddPrompt(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_input_trims_values_and_omits_an_empty_remark(self):
-        for kind in ("agent", "capability", "benchmark"):
+        for kind, word in (("agent", "agent"), ("capability", "Module"), ("benchmark", "benchmark")):
             with self.subTest(kind=kind):
                 result = self.build(kind, name="  My item ", source=" https://example.invalid/x.git\n", remark="  ")
                 text = result["after"]["text"]
-                self.assertTrue(text.startswith(f'Add the {kind} "My item" to Nullius'))
+                self.assertTrue(text.startswith(f'Add the {word} "My item" to Nullius'))
                 self.assertIn("Source: https://example.invalid/x.git\n", text)
                 self.assertNotIn("Remark", text)
                 self.assertNotIn("{", text)

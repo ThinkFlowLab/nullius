@@ -121,7 +121,7 @@ def _all():
 def _other(key):
     o = definitions.get("agent", key) or definitions.get("capability", key)
     if not o:
-        sys.exit(f"no agent or capability {key!r}: {[d['_ref'] for k in ('agent', 'capability') for d in definitions.load(k, every=True)[0]]}")
+        sys.exit(f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'capability') for d in definitions.load(k, every=True)[0]]}")
     return o
 
 
@@ -207,7 +207,7 @@ def cmd_pins(a):
 def cmd_list(a):
     got, bad = _all()
     for kind in definitions.KINDS:
-        print(definitions.KINDS[kind]["dir"] + ":")
+        print(("Modules" if kind == "capability" else definitions.KINDS[kind]["dir"]) + ":")
         for d in got[kind]:
             side = d.get("needs") if kind == "benchmark" else d.get("offers")
             print(f"  {d.get('_ref') or d['key']:<18} {('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'nothing proven yet'}"
@@ -282,7 +282,7 @@ def cmd_fit(a):
     b = definitions.get("benchmark", a.benchmark)
     if not b:
         sys.exit(f"no benchmark {a.benchmark!r}")
-    print(f"{b['label']} ({b['family']} benchmark) needs: " + ", ".join(b["needs"]))
+    print(f"{b['label']} ({definitions.said(b['family'])} benchmark) needs: " + ", ".join(b["needs"]))
     for p in b["needs"]:
         print(f"  {p}: {ports.PORTS[p]['summary']}")
         have = definitions.port_skills(p)
@@ -325,7 +325,7 @@ def units(dataset):
 
 def setup(unit, dir):
     # fill dir, the unit's workspace; return the prompt (agent family) or
-    # {{"memory": {{"add": [...], "recall": [...]}}}} (a memory capability)
+    # {{"memory": {{"add": [...], "recall": [...]}}}} (a memory Module)
     return {{"prompt": ""}}
 {extra}
 
@@ -354,7 +354,7 @@ for line in sys.stdin:
     },
     "capability": {
         "capability.json": {
-            "schema": "nullius.capability/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT THE CAPABILITY KEEPS AND WHAT IT GIVES BACK.",
+            "schema": "nullius.capability/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT THE MODULE KEEPS AND WHAT IT GIVES BACK.",
             "kind": "memory", "start": {"command": ["python3", "{here}/capability.py"]},
         },
         "capability.py": '''"""{key}: cap.memory/v1 in JSON lines.
@@ -384,7 +384,7 @@ for line in sys.stdin:
 PRODUCE = '''
 
 def produce(unit, dir, recalled, model, base_url, key):
-    # a capability benchmark's own step: answer from what the capability recalled,
+    # a Module benchmark's own step: answer from what the Module recalled,
     # calling the model at base_url (the relay) with key (a placeholder)
     return {{"answer": ""}}
 '''
@@ -397,12 +397,12 @@ def new_version(key: str, version: str) -> str:
     as it was. Existing evidence stays in ``proofs.json``; the new version has
     none. Returns the definition's path."""
     if not definitions._KEY.match(key):
-        sys.exit(f"no agent, capability or benchmark {key!r}")
+        sys.exit(f"no agent, Module or benchmark {key!r}")
     kind = next((k for k in ("agent", "capability", "benchmark")
                  if (folder := definitions.entry_dir(k, key))
                  and os.path.isfile(definitions.definition_path(folder, k))), None)
     if not kind:
-        sys.exit(f"no agent, capability or benchmark {key!r}")
+        sys.exit(f"no agent, Module or benchmark {key!r}")
     if not definitions._VERSION.match(version):
         sys.exit("a version is letters, digits and . + _ -")
     source = definitions.definition_path(definitions.entry_dir(kind, key), kind)
@@ -591,7 +591,7 @@ def cmd_run(a):
             print("refused:", why)
             return 2
     elif not a.model:
-        sys.exit("--model: the model the agent or the capability is run with")
+        sys.exit("--model: the model the agent or the Module is run with")
     else:
         other = _other(a.other)
     given = constraint_values(a.constraint)
@@ -1411,7 +1411,7 @@ def main(argv=None):
         p = sub.add_parser(name, help=helps[name])
         if name == "run":
             p.add_argument("benchmark")
-        p.add_argument("other", help="an agent or a capability: KEY (its default version) or KEY@VERSION"
+        p.add_argument("other", help="an agent or a Module: KEY (its default version) or KEY@VERSION"
                        + ("; or nop, oracle: a control the benchmark declares; or original, model: one of its setups" if name == "run" else ""))
         p.add_argument("--model", required=name == "conform",
                        help="the model (a control needs none; original takes one of the paper's, its first by default)" if name == "run" else None)
@@ -1430,7 +1430,7 @@ def main(argv=None):
         p.add_argument("--from-run", action="store_true",
                        help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
         p.add_argument("--option", action="append", metavar="NAME=VALUE",
-                       help="one of the agent's or capability's options (repeatable); the rest keep their defaults")
+                       help="one of the agent's or Module's options (repeatable); the rest keep their defaults")
         if name == "fidelity":
             p.add_argument("--passes", type=int, default=2, help="runs of each way (default 2: the second shows the noise)")
         elif name == "conform":

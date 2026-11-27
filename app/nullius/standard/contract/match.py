@@ -29,7 +29,7 @@ def fit(bench: dict, other: dict) -> List[str]:
         declared = (bench.get("controls") or {}).get(other.get("key"))
         return [] if declared else [f"{bench['label']} declares no {other.get('key')} control"]
     if kind != side:
-        return [f"{bench['label']} takes {'an agent' if side == 'agent' else 'a capability'}, and {other['label']} is {'an agent' if kind == 'agent' else 'a capability'}"]
+        return [f"{bench['label']} takes {'an agent' if side == 'agent' else 'a Module'}, and {other['label']} is {'an agent' if kind == 'agent' else 'a Module'}"]
     offers, proven = set(other.get("offers") or []), other.get("proven") or {}
     version = str((other.get("upstream") or {}).get("version") or "")
     name = f"{other['label']} {version}" if "@" in str(other.get("_ref") or "") else other["label"]

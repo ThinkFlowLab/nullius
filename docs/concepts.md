@@ -14,21 +14,23 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | List of units | The tasks a standard run takes by their ids, from a file ([`--units FILE`](cli/run.md#a-list-of-units)) |
 | Task set | A named, frozen list of a dataset's units that a run can take ([`--set NAME`](cli/task-sets.md)) |
 | Verifier | The benchmark's own scoring: tests, an exact answer, a judge model |
-| Setup | Who answers: `original` (the published pipeline and models), `model` (that pipeline, your model), or your agent or capability |
+| Setup | Who answers: `original` (the published pipeline and models), `model` (that pipeline, your model), or your agent or Module |
 | Control | A run with no agent: `nop` does nothing, `oracle` applies the reference solution |
 
 !!! note "Controls check the benchmark, not the agent"
     A passing `nop` or a failing `oracle` means the verifier cannot be trusted on that dataset ([Controls and proofs](standard.md#controls-and-proofs)).
 
-## Agent, model, capability
+## Agent, model, Module
 
 | Term | Definition |
 | --- | --- |
 | Agent | The program that attempts a task; on the standard, driven over ACP or a command |
 | Model | The model the agent calls, chosen separately |
-| Capability | A component a benchmark calls through a port, such as a memory |
-| Port | A versioned contract such as `agent.workspace/v1`; a benchmark needs ports, an agent or capability proves them |
+| Module | A component a benchmark calls through a port, such as a memory |
+| Port | A versioned contract such as `agent.workspace/v1`; a benchmark needs ports, an agent or Module proves them |
 | Proof | A conformance kit's record; only a proven port counts |
+
+A capital **Module**, or "catalogue module", is this catalogue kind; a lowercase "Python module" is a code file.
 
 ```bash title="Which agents fit a benchmark"
 nullius standard fit humaneval
@@ -38,7 +40,7 @@ nullius standard fit humaneval
 
 | Runner | Runs | Pairs |
 | --- | --- | --- |
-| Nullius standard | Benchmarks, agents and capabilities matched by [proven ports](standard.md#the-ports-version-1); a benchmark's own scripts as Original | Any agent or capability that fits |
+| Nullius standard | Benchmarks, agents and Modules matched by [proven ports](standard.md#the-ports-version-1); a benchmark's own scripts as Original | Any agent or Module that fits |
 | Harbor | Harbor task environments through the Harbor the recipe pins | Harbor's own agents |
 
 Importing results needs no runner.

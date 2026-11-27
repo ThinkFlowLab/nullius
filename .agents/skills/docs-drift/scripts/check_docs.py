@@ -26,9 +26,9 @@ KNOWN_ABSENT = {
     "app/nullius/catalogue/benchmarks/my-benchmark/standard.json":
         "docs/benchmarks/add-manually.md: created by the preceding new benchmark command",
     "app/nullius/catalogue/capabilities/my-memory/capability.py":
-        "docs/capabilities/add-manually.md: created by the preceding new capability command",
+        "docs/modules/add-manually.md: created by the preceding new capability command",
     "app/nullius/catalogue/capabilities/my-memory/capability.json":
-        "docs/capabilities/add-manually.md: created by the preceding new capability command",
+        "docs/modules/add-manually.md: created by the preceding new capability command",
     ".claude/environment.local.md":
         "AGENTS.md: gitignored and per checkout, so absent by design",
     "app/.env":
