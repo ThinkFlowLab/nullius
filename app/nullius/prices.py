@@ -49,7 +49,7 @@ RATES = ("input", "output", "cached", "cache_write", "cache_write_1h")   # USD p
 _LISTED = {"input": "input_cost_per_token", "output": "output_cost_per_token",
            "cached": "cache_read_input_token_cost", "cache_write": "cache_creation_input_token_cost",
            "cache_write_1h": "cache_creation_input_token_cost_above_1hr"}
-_ABOVE = re.compile(r"^input_cost_per_token_above_(\d+)(k?)_tokens$")      # the list's rates past a prompt size
+_ABOVE = re.compile(r"^(.+)_above_(\d+)(k?)_tokens$")        # a listed rate past a prompt size: output_cost_per_token_above_100k_tokens
 _MOST = 64 * 1024 * 1024                                        # a list larger than this is not a price list
 
 
@@ -111,8 +111,9 @@ def problems(env=None) -> list:
 
 def _usable(r) -> bool:
     return _rated(r) and (r.get("above") is None or isinstance(r["above"], list) and all(
-        isinstance(a, dict) and type(a.get("tokens")) is int and a["tokens"] > 0 and _number(a.get("input"))
-        and all(_number(a[k]) for k in RATES if k in a) for a in r["above"]))
+        isinstance(a, dict) and type(a.get("tokens")) is int and a["tokens"] > 0 and any(k in a for k in RATES)
+        and all(_number(a[k]) for k in RATES if k in a) for a in r["above"])
+        and len({a["tokens"] for a in r["above"]}) == len(r["above"]))          # one set of rates a size
 
 
 def _rated(r) -> bool:
@@ -223,18 +224,15 @@ def convert(listing) -> Dict[str, dict]:
         for k in ("cached", "cache_write", "cache_write_1h"):
             if _number(e.get(_LISTED[k])):
                 r[k] = round(e[_LISTED[k]] * 1e6, 6)
-        sizes = []
-        for key, v in e.items():                 # input_cost_per_token_above_100k_tokens, and each rate's beside it
+        sizes = {}
+        for key, v in e.items():                 # a size is named by any of its rates, not by the input's alone
             over = _ABOVE.match(key)
-            if over and _number(v):
-                size = {"tokens": int(over.group(1)) * (1000 if over.group(2) else 1)}
-                for k in RATES:
-                    got = e.get(f"{_LISTED[k]}_above_{over.group(1)}{over.group(2)}_tokens")
-                    if _number(got):
-                        size[k] = round(got * 1e6, 6)
-                sizes.append(size)
+            rate = next((k for k in RATES if _LISTED[k] == over.group(1)), None) if over else None
+            if rate and _number(v):
+                tokens = int(over.group(2)) * (1000 if over.group(3) else 1)
+                sizes.setdefault(tokens, {"tokens": tokens})[rate] = round(v * 1e6, 6)
         if sizes:
-            r["above"] = sorted(sizes, key=lambda a: a["tokens"])
+            r["above"] = [sizes[n] for n in sorted(sizes)]
         limit = e.get("max_output_tokens")
         if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0:
             r["max_output"] = limit

@@ -18,7 +18,7 @@ from nullius.standard.runner import run
 LISTING = {
     "sample_spec": {"input_cost_per_token": "a number", "max_output_tokens": "a number"},
     "model-a": {"input_cost_per_token": 2.5e-06, "output_cost_per_token": 1e-05, "cache_read_input_token_cost": 1.25e-06,
-                "max_output_tokens": 16384, "litellm_provider": "one"},
+                "max_output_tokens": 16384, "litellm_provider": "one", "output_cost_per_token_above_100k_tokens": 2e-05},
     "model-b": {"input_cost_per_token": 3e-06, "output_cost_per_token": 1.5e-05, "cache_read_input_token_cost": 3e-07,
                 "cache_creation_input_token_cost": 3.75e-06, "cache_creation_input_token_cost_above_1hr": 6e-06, "max_output_tokens": 128000,
                 "input_cost_per_token_above_200k_tokens": 6e-06, "output_cost_per_token_above_200k_tokens": 2.25e-05,
@@ -66,7 +66,7 @@ class Update(Profile):
         got = prices.update(fetch=self.fetch(), today="2026-11-10")
         self.assertEqual(got, {"n": 3, "from": prices.SOURCE, "on": "2026-11-10"})
         self.assertEqual(prices.table(), {
-            "model-a": {"input": 2.5, "output": 10.0, "cached": 1.25, "max_output": 16384},
+            "model-a": {"input": 2.5, "output": 10.0, "cached": 1.25, "max_output": 16384, "above": [{"tokens": 100000, "output": 20.0}]},
             "model-b": {"input": 3.0, "output": 15.0, "cached": 0.3, "cache_write": 3.75, "cache_write_1h": 6.0, "max_output": 128000,
                         "above": [{"tokens": 200000, "input": 6.0, "output": 22.5, "cached": 0.6, "cache_write": 7.5, "cache_write_1h": 12.0}]},
             "embedder": {"input": 0.02, "output": 0.0}})
@@ -162,6 +162,8 @@ class Own(Profile):
         rated = lambda n, row=r: {k: prices.rates(row, n).get(k) for k in prices.RATES}
         self.assertEqual(rated(101), {"input": 5.0, "output": 10.0, "cached": 0.1, "cache_write": None, "cache_write_1h": None})
         self.assertEqual(rated(301), {"input": 9.0, "output": 18.0, "cached": 0.1, "cache_write": 20.0, "cache_write_1h": None})
+        between = prices.row(1, 2, cached=0.1, above=["100=5,10,0.5", "300=9,18"])
+        self.assertEqual(prices.rates(between, 301)["cached"], 0.5)           # left out past 300: the rate past 100, not the row's
         again = prices.parse("m=" + prices.text(r))[1]                         # a row as --price takes it reads back the same
         self.assertEqual([rated(n, again) for n in (100, 101, 301)], [rated(n) for n in (100, 101, 301)])
         self.assertEqual(prices.text({"input": 1.0, "output": 2.0, "cache_write": 1.25}), "1.0,2.0,,1.25")    # without a size, as before
@@ -247,11 +249,21 @@ class Apart(Profile):
         os.makedirs(os.path.dirname(prices.own_path()))
         with open(prices.own_path(), "w") as f:
             json.dump({"own": {"typo": {"input": "1", "output": 2}, "fine": {"input": 1, "output": 2},
-                               "sized": {"input": 1, "output": 2, "above": [{"tokens": "100", "input": 5}]}}}, f)
-        self.assertEqual(prices.table(), {"fine": {"input": 1, "output": 2}})
-        self.assertEqual(prices.state()["problems"], ["sized prices nothing: its rates past a prompt size do not read",
+                               "sized": {"input": 1, "output": 2, "above": [{"tokens": "100", "input": 5}]},
+                               "bare": {"input": 1, "output": 2, "above": [{"tokens": 100}]},
+                               "twice": {"input": 1, "output": 2, "above": [{"tokens": 100, "input": 5}, {"tokens": 100, "input": 9}]},
+                               "output": {"input": 1, "output": 2, "above": [{"tokens": 100, "output": 10}]}}}, f)
+        self.assertEqual(prices.table(), {"fine": {"input": 1, "output": 2},
+                                          "output": {"input": 1, "output": 2, "above": [{"tokens": 100, "output": 10}]}})
+        self.assertEqual(prices.state()["problems"], ["bare prices nothing: its rates past a prompt size do not read",
+                                                      "sized prices nothing: its rates past a prompt size do not read",
+                                                      "twice prices nothing: its rates past a prompt size do not read",
                                                       "typo prices nothing: set its input and output prices again"])
-        self.assertTrue(prices.remove_own("sized"))
+        alone = prices.table()["output"]                                               # a size may leave out the input rate too
+        self.assertEqual({k: prices.rates(alone, 101)[k] for k in ("input", "output")}, {"input": 1, "output": 10})
+        self.assertEqual(prices.parse("m=" + prices.text(alone))[1]["above"], [{"tokens": 100, "input": 1.0, "output": 10.0}])
+        for n in ("sized", "bare", "twice"):
+            self.assertTrue(prices.remove_own(n))
         prices.set_own("more", prices.row(3, 4))
         with open(prices.own_path()) as f:
             self.assertEqual(json.load(f)["own"]["typo"], {"input": "1", "output": 2})     # still there

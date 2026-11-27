@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import math
 import os
 import shutil
 import socket
@@ -415,7 +416,8 @@ class CapTest(unittest.TestCase):
         self.assertLess(second["booked_usd"], first["booked_usd"])
 
     def test_a_call_over_a_prices_size_is_booked_at_its_rates_and_not_sent_when_they_pass_the_cap(self):
-        """The same request under the same cap: let out at the first rates, refused before it is sent at the second."""
+        """The same request under the same cap: let out at the first rates, refused before it is sent at the second;
+        under a cap that holds it, booked at the second, its output too."""
         body = {"model": "m", "messages": [{"role": "user", "content": "x" * 3000}]}
         sized = {"m": dict(self.PRICES["m"], above=[{"tokens": 100, "input": 5.0, "output": 50.0}])}
         least = ledger.bound(body, json.dumps(body).encode(), self.PRICES["m"], output=False)
@@ -427,6 +429,10 @@ class CapTest(unittest.TestCase):
         status, headers, _ = self.post(r, "u1", body)
         self.assertEqual((status, headers.get("X-Nullius-Refused"), r.calls("u1")[-1]["refused"]), (402, "cap", "cap"))
         self.assertEqual((len(Upstream.seen), led.state()["spent_usd"]), (sent + 1, 0.0))
+        r, _ = self.capped(1.0, sized)
+        self.assertEqual(self.post(r, "u1", body)[0], 200)
+        raw = json.dumps(body).encode()                  # by hand: its characters over three, and the output booked before a reply
+        self.assertAlmostEqual(r.calls("u1")[-1]["booked_usd"], (math.ceil(len(raw) / 3) * 5.0 + ledger.OUTPUT * 50.0) / 1e6)
 
     def test_a_units_own_cap_refuses_its_calls_and_its_simulated_users_not_its_judges_nor_another_units(self):
         tmp = tempfile.mkdtemp()
