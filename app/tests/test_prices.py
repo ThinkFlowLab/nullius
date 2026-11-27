@@ -20,7 +20,10 @@ LISTING = {
     "model-a": {"input_cost_per_token": 2.5e-06, "output_cost_per_token": 1e-05, "cache_read_input_token_cost": 1.25e-06,
                 "max_output_tokens": 16384, "litellm_provider": "one"},
     "model-b": {"input_cost_per_token": 3e-06, "output_cost_per_token": 1.5e-05, "cache_read_input_token_cost": 3e-07,
-                "cache_creation_input_token_cost": 3.75e-06, "cache_creation_input_token_cost_above_1hr": 6e-06, "max_output_tokens": 128000},
+                "cache_creation_input_token_cost": 3.75e-06, "cache_creation_input_token_cost_above_1hr": 6e-06, "max_output_tokens": 128000,
+                "input_cost_per_token_above_200k_tokens": 6e-06, "output_cost_per_token_above_200k_tokens": 2.25e-05,
+                "cache_read_input_token_cost_above_200k_tokens": 6e-07, "cache_creation_input_token_cost_above_200k_tokens": 7.5e-06,
+                "cache_creation_input_token_cost_above_1hr_above_200k_tokens": 1.2e-05, "input_cost_per_token_above_200k_tokens_priority": 1e-05},
     "embedder": {"input_cost_per_token": 2e-08, "output_cost_per_token": 0.0},
     "picture-model": {"output_cost_per_image": 0.04},
 }
@@ -64,7 +67,8 @@ class Update(Profile):
         self.assertEqual(got, {"n": 3, "from": prices.SOURCE, "on": "2026-11-10"})
         self.assertEqual(prices.table(), {
             "model-a": {"input": 2.5, "output": 10.0, "cached": 1.25, "max_output": 16384},
-            "model-b": {"input": 3.0, "output": 15.0, "cached": 0.3, "cache_write": 3.75, "cache_write_1h": 6.0, "max_output": 128000},
+            "model-b": {"input": 3.0, "output": 15.0, "cached": 0.3, "cache_write": 3.75, "cache_write_1h": 6.0, "max_output": 128000,
+                        "above": [{"tokens": 200000, "input": 6.0, "output": 22.5, "cached": 0.6, "cache_write": 7.5, "cache_write_1h": 12.0}]},
             "embedder": {"input": 0.02, "output": 0.0}})
         self.assertEqual(prices.path(), os.path.join(self.tmp, "config", "prices.json"))
 
@@ -117,10 +121,12 @@ class Own(Profile):
         prices.update(fetch=self.fetch())
         prices.set_own("model-a", prices.row(1, 2))
         prices.set_own("my-gateway/model", prices.row("0.5", "1.5", cached="0.05", max_output="4096"))
+        prices.set_own("long", prices.row(0.1, 0.5, above=["100000=0.5,2.5"]))
         prices.update(fetch=self.fetch())
         t = prices.table()
         self.assertEqual(t["model-a"], {"input": 1.0, "output": 2.0})
         self.assertEqual(t["my-gateway/model"], {"input": 0.5, "output": 1.5, "cached": 0.05, "max_output": 4096})
+        self.assertEqual(t["long"], {"input": 0.1, "output": 0.5, "above": [{"tokens": 100000, "input": 0.5, "output": 2.5}]})
         self.assertTrue(prices.remove_own("model-a"))
         self.assertFalse(prices.remove_own("model-a"))
         self.assertEqual(prices.table()["model-a"]["input"], 2.5)             # the list's again
@@ -140,9 +146,25 @@ class Own(Profile):
         self.assertEqual(prices.parse("m=1,2,0.1,1.25,2"),
                          ("m", {"input": 1.0, "output": 2.0, "cached": 0.1, "cache_write": 1.25, "cache_write_1h": 2.0}))
         self.assertEqual(prices.parse("m=1,2,,1.25")[1], {"input": 1.0, "output": 2.0, "cache_write": 1.25})
-        for bad in ("m", "m=1", "=1,2", "m=1,2,3,4,5,6", "m=1,x", "m=1,", "m=-1,2", "m=1,2,,1,-2"):
+        self.assertEqual(prices.parse("m=0.1,0.5,0.01,0.125,0.2/100000=0.5,2.5,0.05,0.625,1")[1],
+                         {"input": 0.1, "output": 0.5, "cached": 0.01, "cache_write": 0.125, "cache_write_1h": 0.2,
+                          "above": [{"tokens": 100000, "input": 0.5, "output": 2.5, "cached": 0.05, "cache_write": 0.625, "cache_write_1h": 1.0}]})
+        self.assertEqual(prices.parse("org/m=1,2/300=4,8/100=2,4")[1]["above"],
+                         [{"tokens": 100, "input": 2.0, "output": 4.0}, {"tokens": 300, "input": 4.0, "output": 8.0}])
+        for bad in ("m", "m=1", "=1,2", "m=1,2,3,4,5,6", "m=1,x", "m=1,", "m=-1,2", "m=1,2,,1,-2",
+                    "m=1,2/", "m=1,2/100", "m=1,2/100=1", "m=1,2/0=1,2", "m=1,2/x=1,2", "m=1,2/100=-1,2", "m=1,2/100=1,2/100=3,4"):
             with self.assertRaises(ValueError, msg=bad):
                 prices.parse(bad)
+
+    def test_over_a_rows_size_a_call_is_priced_at_its_rates_and_a_rate_it_leaves_out_is_the_one_below(self):
+        r = prices.row(1, 2, cached=0.1, above=["300=9,18,,20", "100=5,10"])
+        self.assertIs(prices.rates(r, 100), r)                                 # at the size, not over it: the row's own
+        rated = lambda n, row=r: {k: prices.rates(row, n).get(k) for k in prices.RATES}
+        self.assertEqual(rated(101), {"input": 5.0, "output": 10.0, "cached": 0.1, "cache_write": None, "cache_write_1h": None})
+        self.assertEqual(rated(301), {"input": 9.0, "output": 18.0, "cached": 0.1, "cache_write": 20.0, "cache_write_1h": None})
+        again = prices.parse("m=" + prices.text(r))[1]                         # a row as --price takes it reads back the same
+        self.assertEqual([rated(n, again) for n in (100, 101, 301)], [rated(n) for n in (100, 101, 301)])
+        self.assertEqual(prices.text({"input": 1.0, "output": 2.0, "cache_write": 1.25}), "1.0,2.0,,1.25")    # without a size, as before
 
     def test_another_file_is_named_by_the_environment(self):
         other = os.path.join(self.tmp, "sent", "prices.json")
@@ -224,9 +246,12 @@ class Apart(Profile):
     def test_a_row_that_cannot_price_is_kept_and_said(self):
         os.makedirs(os.path.dirname(prices.own_path()))
         with open(prices.own_path(), "w") as f:
-            json.dump({"own": {"typo": {"input": "1", "output": 2}, "fine": {"input": 1, "output": 2}}}, f)
+            json.dump({"own": {"typo": {"input": "1", "output": 2}, "fine": {"input": 1, "output": 2},
+                               "sized": {"input": 1, "output": 2, "above": [{"tokens": "100", "input": 5}]}}}, f)
         self.assertEqual(prices.table(), {"fine": {"input": 1, "output": 2}})
-        self.assertEqual(prices.state()["problems"], ["typo prices nothing: set its input and output prices again"])
+        self.assertEqual(prices.state()["problems"], ["sized prices nothing: its rates past a prompt size do not read",
+                                                      "typo prices nothing: set its input and output prices again"])
+        self.assertTrue(prices.remove_own("sized"))
         prices.set_own("more", prices.row(3, 4))
         with open(prices.own_path()) as f:
             self.assertEqual(json.load(f)["own"]["typo"], {"input": "1", "output": 2})     # still there
@@ -280,6 +305,9 @@ class Cli(Profile):
         self.assertEqual(prices.table()["m"], {"input": 1.0, "output": 2.0, "cache_write": 1.25, "cache_write_1h": 2.0})
         self.assertEqual(prices.table()["old"], {"input": 1.0, "output": 2.0})
         self.assertIn("cache write 1h 2", self.say("list", "m")[1])
+        self.assertEqual(self.say("set", "h", "0.1", "0.5", "--above", "100000=0.5,2.5")[0], 0)
+        self.assertEqual(prices.table()["h"]["above"], [{"tokens": 100000, "input": 0.5, "output": 2.5}])
+        self.assertIn("own  h: input 0.1, output 0.5; over 100000 tokens, input 0.5, output 2.5", self.say("list")[1])
         with open(prices.own_path()) as f:
             doc = json.load(f)
         doc["own"]["typo"] = {"input": 1}

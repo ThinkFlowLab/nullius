@@ -18,7 +18,8 @@ A host is sent the list and the user's rows as such a file.
 
 A row is USD per million tokens: ``input`` and ``output``, optionally
 ``cached`` (input a cache served), ``cache_write``, ``cache_write_1h``, and ``max_output``,
-the model's output limit in tokens. A model is priced by exactly its name or
+the model's output limit in tokens; and ``above``, the rates of a call whose prompt
+is over a size, ``[{"tokens": 100000, "input": 0.5, ...}]`` (:func:`rates`). A model is priced by exactly its name or
 not at all: a name that only starts like another's is another model.
 
 A run reads the file; ``cli run`` fetches the list first when the run has a spending cap.
@@ -27,6 +28,7 @@ A run reads the file; ``cli run`` fetches the list first when the run has a spen
     nullius prices list MODEL ...      # those models' rows
     nullius prices update [--from URL-or-file]
     nullius prices set MODEL INPUT OUTPUT [--cached X] [--cache-write X] [--cache-write-1h X] [--max-output N]
+                       [--above TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H] ...]
     nullius prices remove MODEL
 """
 from __future__ import annotations
@@ -35,6 +37,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import time
 import urllib.request
 from typing import Callable, Dict, Iterable, Optional, Tuple
@@ -46,6 +49,7 @@ RATES = ("input", "output", "cached", "cache_write", "cache_write_1h")   # USD p
 _LISTED = {"input": "input_cost_per_token", "output": "output_cost_per_token",
            "cached": "cache_read_input_token_cost", "cache_write": "cache_creation_input_token_cost",
            "cache_write_1h": "cache_creation_input_token_cost_above_1hr"}
+_ABOVE = re.compile(r"^input_cost_per_token_above_(\d+)(k?)_tokens$")      # the list's rates past a prompt size
 _MOST = 64 * 1024 * 1024                                        # a list larger than this is not a price list
 
 
@@ -100,12 +104,29 @@ def load(env=None) -> dict:
 def problems(env=None) -> list:
     """What keeps one of the user's rows from pricing, one line each: kept as written, never dropped."""
     rows, why = _own(env)
-    return ([why] if why else []) + [f"{n} prices nothing: set its input and output prices again"
+    return ([why] if why else []) + [f"{n} prices nothing: " + ("its rates past a prompt size do not read" if _rated(r)
+                                                                else "set its input and output prices again")
                                      for n, r in sorted(rows.items()) if not _usable(r)]
 
 
 def _usable(r) -> bool:
+    return _rated(r) and (r.get("above") is None or isinstance(r["above"], list) and all(
+        isinstance(a, dict) and type(a.get("tokens")) is int and a["tokens"] > 0 and _number(a.get("input"))
+        and all(_number(a[k]) for k in RATES if k in a) for a in r["above"]))
+
+
+def _rated(r) -> bool:
     return isinstance(r, dict) and all(_number(r.get(k)) for k in ("input", "output"))
+
+
+def rates(r: dict, prompt: int) -> dict:
+    """Row ``r``'s rates for a call whose prompt, cache reads and writes in, is ``prompt`` tokens: past each
+    ``above`` it is over, that size's rates; a rate a size leaves out, the one below it. ``r`` itself under them all."""
+    out = r
+    for a in sorted(r.get("above") or (), key=lambda a: a["tokens"]):
+        if prompt > a["tokens"]:
+            out = {**out, **{k: a[k] for k in RATES if k in a}}
+    return out
 
 
 def _number(v) -> bool:
@@ -131,8 +152,9 @@ def given(names: Iterable[Optional[str]], prices: Optional[Dict[str, dict]]) -> 
     return {n: prices[n] for n in dict.fromkeys(n for n in names if n) if n in prices}
 
 
-def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_write_1h=None) -> dict:
-    """One row, checked: rates are numbers not below zero, the limit a whole number above it."""
+def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_write_1h=None, above=()) -> dict:
+    """One row, checked: rates are numbers not below zero, the limit a whole number above it.
+    ``above``: ``TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]`` each, the rates of a prompt over TOKENS."""
     out = {}
     for name, v in (("input", input), ("output", output), ("cached", cached), ("cache_write", cache_write), ("cache_write_1h", cache_write_1h)):
         if v is None:
@@ -152,25 +174,43 @@ def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_
         if n <= 0:
             raise ValueError(f"max_output: the model's output limit in tokens, not {max_output!r}")
         out["max_output"] = n
+    sizes = []
+    for size in above or ():
+        tokens, eq, rest = str(size).partition("=")
+        bits = [b.strip() for b in rest.split(",")] if eq else []
+        if not tokens.strip().isdecimal() or not int(tokens) > 0 or not 2 <= len(bits) <= 5 or not all(bits[:2]):
+            raise ValueError(f"above {size!r}: TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H], a prompt size and its rates")
+        if int(tokens) in (a["tokens"] for a in sizes):
+            raise ValueError(f"above {size!r}: a second set of rates for {int(tokens)} tokens")
+        sizes.append({"tokens": int(tokens), **row(**{k: v or None for k, v in zip(RATES, bits)})})
+    if sizes:
+        out["above"] = sorted(sizes, key=lambda a: a["tokens"])
     return out
 
 
 def parse(text: str) -> Tuple[str, dict]:
-    """``MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]``, a run's ``--price``.
-    Optional rates may be left empty; existing two/three-rate rows keep their meaning."""
+    """``MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]``, a run's ``--price``: after
+    each ``/``, the rates of a prompt over TOKENS. Optional rates may be left empty; existing two/three-rate rows keep their meaning."""
     name, eq, rest = str(text).partition("=")
-    bits = [b.strip() for b in rest.split(",")] if eq else []
+    first, *sizes = rest.split("/")
+    bits = [b.strip() for b in first.split(",")] if eq else []
     if not name.strip() or not 2 <= len(bits) <= 5 or not all(bits[:2]):
-        raise ValueError(f"--price {text!r}: MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H], in USD per million tokens")
+        raise ValueError(f"--price {text!r}: MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...], in USD per million tokens")
     try:
-        return name.strip(), row(**{k: v or None for k, v in zip(RATES, bits)})
+        return name.strip(), row(**{k: v or None for k, v in zip(RATES, bits)}, above=sizes)
     except ValueError as e:
         raise ValueError(f"--price {text!r}: {e}")
 
 
+def text(r: dict) -> str:
+    """Row ``r`` as ``--price`` takes it after ``MODEL=``, each size with the rates it prices at."""
+    said = lambda x: ",".join(str(x.get(k, "")) for k in RATES).rstrip(",")
+    return "/".join([said(r)] + [f"{a['tokens']}={said(rates(r, a['tokens'] + 1))}" for a in r.get("above") or ()])
+
+
 def convert(listing) -> Dict[str, dict]:
-    """LiteLLM's list as rows: its costs are per token, a row's per million.
-    An entry with no input price is not a priced model (the list's own
+    """LiteLLM's list as rows: its costs are per token, a row's per million; its
+    ``..._above_<N>k_tokens`` costs, a row's ``above``. An entry with no input price is not a priced model (the list's own
     sample, an image model priced per picture) and is left out."""
     if not isinstance(listing, dict):
         raise ValueError("not a price list: a JSON object of models was expected")
@@ -183,6 +223,18 @@ def convert(listing) -> Dict[str, dict]:
         for k in ("cached", "cache_write", "cache_write_1h"):
             if _number(e.get(_LISTED[k])):
                 r[k] = round(e[_LISTED[k]] * 1e6, 6)
+        sizes = []
+        for key, v in e.items():                 # input_cost_per_token_above_100k_tokens, and each rate's beside it
+            over = _ABOVE.match(key)
+            if over and _number(v):
+                size = {"tokens": int(over.group(1)) * (1000 if over.group(2) else 1)}
+                for k in RATES:
+                    got = e.get(f"{_LISTED[k]}_above_{over.group(1)}{over.group(2)}_tokens")
+                    if _number(got):
+                        size[k] = round(got * 1e6, 6)
+                sizes.append(size)
+        if sizes:
+            r["above"] = sorted(sizes, key=lambda a: a["tokens"])
         limit = e.get("max_output_tokens")
         if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0:
             r["max_output"] = limit
@@ -268,12 +320,12 @@ def state(env=None) -> dict:
 
 
 def said(name: str, r: dict) -> str:
-    bits = [f"input {r['input']:g}", f"output {r['output']:g}"]
-    bits += [f"{label} {r[k]:g}" for k, label in (("cached", "cached"), ("cache_write", "cache write"),
-                                               ("cache_write_1h", "cache write 1h")) if k in r]
+    each = lambda x: [f"{label} {x[k]:g}" for k, label in (("input", "input"), ("output", "output"), ("cached", "cached"),
+                                                          ("cache_write", "cache write"), ("cache_write_1h", "cache write 1h")) if k in x]
+    bits = each(r)
     if "max_output" in r:
         bits.append(f"output limit {r['max_output']}")
-    return f"{name}: " + ", ".join(bits)
+    return f"{name}: " + "; ".join([", ".join(bits)] + [f"over {a['tokens']} tokens, " + ", ".join(each(a)) for a in r.get("above") or ()])
 
 
 def main(argv=None) -> int:
@@ -293,6 +345,8 @@ def main(argv=None) -> int:
     st.add_argument("--cache-write")
     st.add_argument("--cache-write-1h")
     st.add_argument("--max-output")
+    st.add_argument("--above", action="append", metavar="TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]",
+                    help="the rates of a call whose prompt, cache reads and writes in, is over TOKENS (repeatable)")
     rm = sub.add_parser("remove", help="remove one of the user's own prices")
     rm.add_argument("model")
     a = ap.parse_args(argv)
@@ -302,7 +356,7 @@ def main(argv=None) -> int:
             print(f"{got['n']} models priced, from {got['from']}")
             return 0
         if a.cmd == "set":
-            r = row(a.input, a.output, a.cached, a.cache_write, a.max_output, cache_write_1h=a.cache_write_1h)
+            r = row(a.input, a.output, a.cached, a.cache_write, a.max_output, cache_write_1h=a.cache_write_1h, above=a.above)
             set_own(a.model, r)
             print(said(a.model.strip(), r))
             return 0
