@@ -459,6 +459,23 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         html = self.page("/job/r1?view=results")
         self.assertNotIn('id="cap-stopped"', html)
 
+    def test_after_a_later_run_the_cap_s_not_run_names_the_tasks_still_never_begun(self):
+        d = self.run_of()
+        self.interrupted(d)                                                      # t-2 begun and killed, t-3 and t-4 never begun
+        (d / "t-3__u0003").mkdir()                                               # then a later run ran t-3
+        job.write_trial(str(d / "t-3__u0003"), job="r1", bench=BENCH, other=AGENT, model="m-1", unit="t-3", t0=1_760_000_100.0,
+                        t1=1_760_000_105.0, produce=(1_760_000_100.0, 1_760_000_104.0), score={"reward": 1.0}, exception=None,
+                        calls=[], trajectory=None)
+        self.capped(d, {"max_usd": 2.0, "spent_usd": 0.5, "stopped": True, "cut_off": [], "not_run": ["t-3", "t-4"],
+                        "spent_total_usd": 0.6, "closed": False},
+                    reruns=[{"at": "2026-11-20T20:41:00+00:00", "trials": ["t-3__u0003"], "replaced": [],
+                             "begun": [{"trial": "t-3__u0003", "unit": "t-3", "now": {"reward": 1.0}}],
+                             "max_usd": 2.0, "left_usd": 1.5, "spent_usd": 0.1}])
+        self.open(d.parent)
+        html = self.page("/job/r1?view=results")
+        self.assertEqual(text(html, r'<summary aria-label="The units not run">.*?</details>'), "1 not run t-4")
+        self.assertEqual(text(html, r'<a class="fx" data-o="no_result".*?</a>'), "No result 2")
+
     def test_a_cap_equal_to_the_spend_the_page_shows_is_refused(self):
         d = self.run_of()
         noisy = 0.0
