@@ -115,7 +115,11 @@ class StandardWhere(CompilerCase):
                 tile = re.search(r'<button [^>]*data-std-backend="container"[^>]*>', html).group(0)
                 self.assertIn('title="Not on this machine: docker is not installed"', tile)
                 self.assertEqual(html.count("Not on this machine"), 1)
-                self.assertNotIn("disabled", re.search(r'<button [^>]*data-std-backend="container"[^>]*>', here[name]).group(0))
+                offered = re.search(r'<button [^>]*data-std-backend="container"[^>]*>', here[name]).group(0)
+                if name.split()[0] == "medagentbench":              # its Original starts a server in Docker, out of a container's reach
+                    self.assertIn("Docker for the FHIR server cannot be provided in a container", offered)
+                    continue
+                self.assertNotIn("disabled", offered)
 
     def test_a_setup_whose_option_needs_what_no_image_installs_is_not_offered_the_container(self):
         tile = lambda html: re.search(r'<button [^>]*data-std-backend="container"[^>]*>', html).group(0)
