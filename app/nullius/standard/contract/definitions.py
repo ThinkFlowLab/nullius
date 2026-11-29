@@ -1729,6 +1729,10 @@ def problems(d: dict, kind: str) -> List[str]:
         elif j is not None and not isinstance(j.get("retired", False), bool):
             bad.append("score.judge.retired: true when the official judge can no longer be called")
         bad += _served_as("score.judge", j)
+        x = s.get("experiment_judge")
+        if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")
+                              or not _MODEL_NAME.match(str(x.get("model", "")))):
+            bad.append("score.experiment_judge: {label, model: the one its source used, says}, on a benchmark with no official judge")
         sim = d.get("simulator")
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):
