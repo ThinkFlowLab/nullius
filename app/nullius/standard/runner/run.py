@@ -144,13 +144,12 @@ def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tupl
     """What a unit's ``setup`` is sent besides the unit and its folder, and how long it may take, for a unit that
     ``kind`` runs (agent, capability, control): ``attempt`` when the benchmark tells attempts apart
     (``limits.attempts``), ``participant`` when its driver asks (``driver.participant``); the benchmark's
-    ``limits.setup_seconds`` for an agent's unit,
-    ``DRIVER_SECONDS`` for any other."""
+    ``limits.setup_seconds``, else ``DRIVER_SECONDS``, whoever runs the unit: a control's setup stages what an agent's does."""
     limits, drv = bench.get("limits") or {}, bench.get("driver") or {}
     sent = {"attempt": attempt} if attempt and limits.get("attempts") else {}
     if drv.get("participant"):
         sent["participant"] = kind
-    return sent, (limits.get("setup_seconds") if kind == "agent" else None) or DRIVER_SECONDS
+    return sent, limits.get("setup_seconds") or DRIVER_SECONDS
 
 
 def provider_endpoint(provider: str, env=os.environ) -> tuple:

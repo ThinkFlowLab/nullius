@@ -217,10 +217,11 @@ def _bench_page(b: dict) -> dict:
             "attempts": (b.get("limits") or {}).get("attempts", ""),
             "retries": (b.get("limits") or {}).get("retries", 0),
             # what a unit's time limits and a conversation's length are when the recipe forces none
-            "timeouts": {"setup": run.DRIVER_SECONDS, "setup_agent": (b.get("limits") or {}).get("setup_seconds") or run.DRIVER_SECONDS, "image": run.IMAGE_SECONDS, "score": (b.get("limits") or {}).get("score_seconds") or run.DRIVER_SECONDS,
+            "timeouts": {"setup": (b.get("limits") or {}).get("setup_seconds") or run.DRIVER_SECONDS, "image": run.IMAGE_SECONDS, "score": (b.get("limits") or {}).get("score_seconds") or run.DRIVER_SECONDS,
                          "agent": (b.get("limits") or {}).get("turn_seconds") or run.TURN_SECONDS,
                          "turns": (b.get("limits") or {}).get("turns") or run.MAX_TURNS,
-                         "catalogue": [k for k, f in (("agent", "turn_seconds"), ("turns", "turns"), ("score", "score_seconds")) if (b.get("limits") or {}).get(f)]},
+                         "catalogue": [k for k, f in (("agent", "turn_seconds"), ("turns", "turns"), ("setup", "setup_seconds"), ("score", "score_seconds"))
+                                       if (b.get("limits") or {}).get(f)]},
             "options": {n: {"label": o.get("label") or n.replace("_", " ").capitalize(), "summary": o["summary"], "datasets": o.get("datasets") or [],
                             "setups": o.get("setups") or ["yours"],
                             **({"values": o["values"]} if "values" in o else {"pattern": o["pattern"], "example": o.get("example")}), "default": o.get("default"), "about": o.get("about") or {}, "names": o.get("names") or {}, "needs": o.get("needs") or {}, "when": o.get("when") or {},

@@ -449,7 +449,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `leaderboard` | `{says, simulator?, judge?, bench_options?, repeat?}`: what the upstream's leaderboard fixes besides the ranked model, from its own submission rules - the user simulator's and judge's models, the benchmark's options it sets and the fewest attempts per unit. The builder then offers **Like the leaderboard** |
 | `limits.turns` | At most this many agent turns in a conversation (default 20; `cli run --max-turns` forces another) |
 | `limits.turn_seconds` | The agent's whole work on a unit, every turn of a conversation included (default 900; a task's `agent_seconds`, a setup's own `turn_seconds` or `cli run --timeout agent=` before it) |
-| `limits.setup_seconds` | How long `setup` may take, in seconds, for a unit an agent runs; every other unit keeps 600; `cli run --timeout setup=` forces either. A driver's own bound still applies |
+| `limits.setup_seconds` | How long `setup` may take, in seconds, for every unit, a control's too (default 600; `cli run --timeout setup=` forces another). A driver's own bound still applies |
 | `limits.score_seconds` | How long `score` may take (default 600; `cli run --timeout score=` before it) |
 | `limits.call_seconds` | How long the relay waits for one model call's reply (default 900). A benchmark whose agent waits longer for a call sets it above that agent's own wait, so the agent's client, not the relay, ends a long call |
 | `driver.participant` | `true`: `setup` is also sent `participant`, the kind of what runs the unit, for a driver that starts something only an agent uses |
