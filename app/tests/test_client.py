@@ -107,6 +107,7 @@ class Calls(Case):
                 (lambda: self.nx.start("nightly"), "POST", "/runs", "", {"recipe": "nightly"}),      # no yes unless asked for
                 (lambda: self.nx.start("nightly", where=["local", "bench"], name="n-1", confirm=True), "POST", "/runs", "",
                  {"recipe": "nightly", "where": ["local", "bench"], "name": "n-1", "confirm": True}),
+                (lambda: self.nx.start("nightly", workspace="trials"), "POST", "/runs", "", {"recipe": "nightly", "workspace": "trials"}),
                 (lambda: self.nx.runs(), "GET", "/runs", "", None),
                 (lambda: self.nx.run("r1"), "GET", "/runs/r1", "", None),
                 (lambda: self.nx.run("r1", since=40), "GET", "/runs/r1", "since=40", None),
@@ -289,8 +290,8 @@ class Remote(Case):
                 path = os.path.join(tmp, "r.json")
                 with open(path, "w") as fh:
                     json.dump(doc, fh)
-                self.remote("run", path, "--where", "bench", "--name", "g-1", "--yes")
-                self.assertEqual(self.last()["body"], {"recipe": recipe, "where": "bench", "name": "g-1", "confirm": True})
+                self.remote("run", path, "--where", "bench", "--name", "g-1", "--workspace", "trials", "--yes")
+                self.assertEqual(self.last()["body"], {"recipe": recipe, "where": "bench", "name": "g-1", "workspace": "trials", "confirm": True})
             with open(path, "w") as fh:
                 fh.write("{not json")
             self.assertEqual(self.remote("run", path)[0], 2)
@@ -368,6 +369,8 @@ class McpTools(Case):
         self.assertEqual(self.last()["body"], {"recipe": "nightly"})
         self.call("start_run", {"recipe": "nightly", "confirm": True})
         self.assertEqual(self.last()["body"], {"recipe": "nightly", "confirm": True})
+        self.call("start_run", {"recipe": "nightly", "workspace": "trials"})
+        self.assertEqual(self.last()["body"], {"recipe": "nightly", "workspace": "trials"})
         asked = len(self.server.asked)
         for yes in ("false", "true", 1, [0]):                                  # only true is a yes
             self.assertEqual(self.call("start_run", {"recipe": "nightly", "confirm": yes})["error"]["code"], -32602, yes)
