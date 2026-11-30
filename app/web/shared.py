@@ -16,7 +16,7 @@ from nullius.runs import parse
 from nullius import execution
 from nullius.catalogue import catalog
 from nullius import workspace
-from nullius import settings, paths
+from nullius import settings, paths, ondisk
 from nullius.redact import redact
 
 from .core import app
@@ -347,9 +347,17 @@ def adopt_runs(runs, into=""):
     """Runs just started: their jobs into a workspace as ``adopt_roots`` puts
     them - ``into``, made under that name when there is none, the open one
     left as it is - each record naming it for a restart to put them back."""
-    if into and workspace.load(WS_HOME, into) is None:
-        workspace.create(WS_HOME, [], into, opened=False)
-    ws = adopt_roots([ex.jobs for ex in runs], into=into)
+    roots = [ex.jobs for ex in runs]
+    if into:
+        os.makedirs(WS_HOME, exist_ok=True)
+        with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
+            ws = workspace.load(WS_HOME, into) or workspace.create(WS_HOME, [], into, opened=False, exact=True)
+            ws.roots = list(ws.roots) + [r for r in roots if r not in ws.roots]
+            workspace.save(ws)
+            if STATE["workspace"] and STATE["workspace"].name == into:
+                open_workspace(ws)
+    else:
+        ws = adopt_roots(roots)
     for ex in runs:
         ex.file_under(ws.name)
 

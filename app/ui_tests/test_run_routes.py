@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import ExitStack
@@ -441,6 +442,59 @@ class ReopenAtStart(unittest.TestCase):
         web.shared.open_workspace(destination)
         self.assertTrue(workspace.load(self.home, destination.name).opened)
         self.assertEqual(self.restart().name, destination.name)
+
+    def test_concurrent_starts_keep_both_jobs_without_using_a_suffixed_link(self):
+        for delayed in ("save", "create"):
+            with self.subTest(delayed=delayed):
+                home = self.tmp / delayed
+                home.mkdir()
+                outside = self.tmp / (delayed + "-outside")
+                outside.mkdir()
+                (home / "trials-2").symlink_to(outside, target_is_directory=True)
+                waiting, second_done = threading.Event(), threading.Event()
+                outcomes, errors = [], []
+                real = getattr(workspace, delayed)
+
+                def delay(*args, **kwargs):
+                    if threading.current_thread().name == "first" and not waiting.is_set():
+                        waiting.set()
+                        second_done.wait(1)
+                    return real(*args, **kwargs)
+
+                def start(name):
+                    try:
+                        outcomes.append(web.execute.begin([execution.Plan(name=name, script="true")], "trials"))
+                    except BaseException as error:
+                        errors.append(error)
+                    finally:
+                        if name == "second":
+                            second_done.set()
+
+                with patch.object(web.shared, "WS_HOME", str(home)), patch.dict(execution.EXECUTIONS, clear=True), \
+                        patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / (delayed + "-runs"))}), \
+                        patch.object(execution.Plan, "check", return_value=""), \
+                        patch.object(execution.Execution, "_main", lambda ex: None), patch.object(workspace, delayed, delay):
+                    first = threading.Thread(target=start, args=("first",), name="first")
+                    second = threading.Thread(target=start, args=("second",), name="second")
+                    first.start()
+                    try:
+                        self.assertTrue(waiting.wait(5))
+                        second.start()
+                    finally:
+                        first.join(5)
+                        if second.ident is not None:
+                            second.join(5)
+                        for ex in list(execution.EXECUTIONS.values()):
+                            ex.thread.join(5)
+                    self.assertFalse(first.is_alive() or second.is_alive())
+                    self.assertEqual(errors, [])
+                    self.assertEqual([outcome[2] for outcome in outcomes], [200, 200])
+                    self.assertFalse((outside / "workspace.json").exists())
+                    runs = list(execution.EXECUTIONS.values())
+                    self.assertEqual(len(runs), 2)
+                    self.assertEqual({ex.workspace for ex in runs}, {"trials"})
+                    self.assertEqual(set(workspace.load(str(home), "trials").roots), {ex.jobs for ex in runs})
+                    self.assertIsNone(web.shared.STATE["workspace"])
 
     def test_a_second_server_on_the_runs_folder_stops_with_one_line(self):
         refused = execution.Followed("another Nullius follows the runs in /r: stop it before starting this one")
