@@ -513,7 +513,8 @@ class Sends(ReplayCase):
         self.assertEqual((out / "request.json").read_bytes(), prep.raw)
         whole = exchanges.lines(str(out / "relay" / "exchanges"), "r001")
         self.assertEqual(json.loads(whole[0]["reply"]["body"]), reply_of(3), "each answer whole, as it arrived")
-        self.assertEqual(sorted(p.name for p in out.iterdir()), ["answers.jsonl", "ledger", "relay", "replay.json", "request.json"])
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["answers.jsonl", "ledger", "recorded.json", "relay", "replay.json", "request.json"])
 
     def test_the_cap_stops_the_sends(self):
         """Each send is booked at the most it can cost, three in flight at once: the first that does not fit is

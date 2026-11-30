@@ -15,7 +15,8 @@ A run that saves its exchange record (``exchanges``) holds each call of its agen
 
 Everything is kept in one folder per replay, never in the run's tree: ``replay.json`` (the source call, the
 changes, the cap, the rule, the spend, the counts; written before the first send and again at the end),
-``request.json`` (the bytes sent), ``answers.jsonl`` (each answer read, one line per send), ``relay/`` (the
+``request.json`` (the bytes sent), ``recorded.json`` (the reply the job recorded for them, which a later run of
+the job may replace), ``answers.jsonl`` (each answer read, one line per send), ``relay/`` (the
 replay relay's call record and exchange record: each answer whole, as it arrived) and ``ledger/``.
 
 A request that names a conversation stored at the provider (``previous_response_id``, ``conversation``, an
@@ -889,6 +890,8 @@ def send(prep: Prepared, times: int, max_usd: float, out: str, *, rule: Optional
     os.makedirs(os.path.join(out, "ledger"), exist_ok=True)
     with open(os.path.join(out, "request.json"), "wb") as f:
         f.write(prep.raw)
+    # the reply recorded for it, as a recount reads it: a later run of the job puts a newer try in the trial's place
+    _write_json(os.path.join(out, "recorded.json"), exchanges._cut_key(prep.source.reply, (key,)))
     recorded = _read_rule(rule, answer_of(prep.source.path, prep.source.reply), (key,))
     doc = {"schema": SCHEMA, **prep.summary(times, cap), "request_file": "request.json", "concurrency": concurrency,
            "rule": dict(getattr(rule, "rule", None) or {"name": getattr(rule, "__name__", "rule")}),

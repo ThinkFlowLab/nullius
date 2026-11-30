@@ -613,8 +613,10 @@ def recount(folder: str, rule: Optional[rp.Rule] = None, yes: Optional[str] = No
         if compare:
             raise Refused("compare: a replay has one arm; a study compares two")
         s = kept.get("source") or {}
+        reply = _read_json(os.path.join(folder, "recorded.json"))     # kept with the replay; an older one reads its job
         try:
-            line = rp.recorded(s.get("job_dir") or "", s.get("trial") or "").get(s.get("call"))
+            line = (rp.answer_of(s.get("path") or "", reply) if reply is not None
+                    else rp.recorded(s.get("job_dir") or "", s.get("trial") or "").get(s.get("call")))
         except (NotFound, NotWhole):
             line = None
         recorded = rule(line) if line else None

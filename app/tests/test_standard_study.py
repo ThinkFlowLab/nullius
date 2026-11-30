@@ -531,6 +531,19 @@ class Recount(StudyCase):
         with self.assertRaisesRegex(study.NotFound, "holds no study"):
             study.recount(self.tmp)
 
+    def test_a_kept_replay_counted_again_after_its_task_ran_again_reads_the_answer_it_replayed(self):
+        Upstream.plan = [3, 4]
+        Model.answers = {}
+        prep = replay.prepare(replay.source(self.job, "task-a__u0001", 2), [], endpoint=self.base, env=self.env)
+        kept = replay.send(prep, 2, 1.0, os.path.join(self.tmp, "r1"), env=self.env)
+        # the task run again in its job: the try replayed kept in retried/, a new try answered otherwise in its place
+        os.makedirs(os.path.join(self.job, "retried"))
+        os.replace(os.path.join(self.job, "task-a__u0001"), os.path.join(self.job, "retried", "task-a__u0001.try-1"))
+        Upstream.plan = [5]
+        self.record_trial("task-a__u0001", calls=3)
+        doc = study.recount(kept["out"])
+        self.assertEqual((doc["recorded_answer"], doc["same_as_recorded"]), ('click {"x":3}', 1))
+
 
 class CommandLine(StudyCase):
     def main(self, cmd, *args, env=None):
