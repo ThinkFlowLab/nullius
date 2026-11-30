@@ -455,7 +455,7 @@ class Recipe(unittest.TestCase):
         self.assertIn("--bench-option retrieval=none", both["script"])
         self.assertIn("--bench-option retrieval=dialog", both["script"])
         rows = [r[2] for r in both["review"] if r[1] == "Retrieval"]
-        self.assertEqual(rows, ["none (its default) · its own procedure", "dialog (its default) · Mem0"])
+        self.assertEqual(rows, ["none (its default) · its own procedure", "dialog (its default) · Mem0 2.2.1"])
         said = [e["message"] for e in self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "none"})["errors"]]
         self.assertIn("Option retrieval: none is for original and model alone, never an agent or a Module.", said)
         summary = self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "summary"})
