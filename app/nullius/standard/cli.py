@@ -829,8 +829,8 @@ def cmd_set_create(a):
     listed = filtered or a.sample is not None
     if a.seed is not None and a.sample is None:
         raise sets.Refused("--seed draws --sample's tasks: give it with --sample")
-    if sum((a.units is not None, a.from_job is not None, listed)) != 1:
-        raise sets.Refused("set create: --units FILE, --from-job JOB_DIR, or --search, --category and --sample")
+    if sum((a.units is not None, a.questions is not None, a.from_job is not None, listed)) != 1:
+        raise sets.Refused("set create: --units FILE, --questions FILE, --from-job JOB_DIR, or --search, --category and --sample")
     if a.from_job is None and (a.outcome or a.unit):
         raise sets.Refused("--outcome and --unit choose a job's trials: give them with --from-job")
     seed = None
@@ -838,7 +838,10 @@ def cmd_set_create(a):
     if a.units is None and len(given) > 1:
         raise sets.Refused("--dataset once, but with --units: a set of several datasets is each --dataset D --units FILE")
     a.dataset = given[0] if given else None
-    if a.units is not None:
+    if a.questions is not None:
+        got = sets.from_questions(b, sets._dataset(b, a.dataset), _listed_units(a.questions))
+        got["note"] = "questions from " + os.path.basename(a.questions)
+    elif a.units is not None:
         # each --units FILE the ids of the --dataset beside it, in order: two or more pairs make a mixed set
         if len(a.units) != max(1, len(given)) or (len(a.units) > 1 and len(set(given)) != len(given)):
             raise sets.Refused("--dataset D --units FILE for each dataset of the set, each dataset once")
@@ -866,9 +869,9 @@ def cmd_set_create(a):
         if a.dataset and a.dataset != got["dataset"]:
             raise sets.Refused(f"--dataset {a.dataset}: the job ran the dataset {got['dataset']}")
     if "parts" in got:
-        entry = sets.create(b, a.label, parts=got["parts"], description=a.description, note=got["note"])
+        entry = sets.create(b, a.label, parts=got["parts"], questions=got.get("questions"), description=a.description, note=got["note"])
     else:
-        entry = sets.create(b, a.label, dataset=got["dataset"], units=got["units"], description=a.description, note=got["note"])
+        entry = sets.create(b, a.label, dataset=got["dataset"], units=got["units"], questions=got.get("questions"), description=a.description, note=got["note"])
     n = sets.size(entry)
     print(f"wrote {sets.path_of(entry['benchmark'], entry['name'])}: {_named(entry)}, "
           f"{n} {b['units']['nouns'] if n != 1 else b['units']['noun']} of "
@@ -906,7 +909,7 @@ def cmd_set_show(a):
     if a.json:
         listed = {"parts": got["parts"]} if "parts" in got else {"units": got["units"]}
         print(json.dumps({**{k: entry[k] for k in sets.HEADER if k in entry}, "label": sets.label_of(entry),
-                          "date": got["date"], "note": got["note"], "hash": got["hash"], **listed}, indent=2))
+                          "date": got["date"], "note": got["note"], "hash": got["hash"], **({"questions": got["questions"]} if got.get("questions") else {}), **listed}, indent=2))
         return 0
     bench = _find_bench(a.benchmark)
     each = sets.parts(entry, got)
@@ -921,6 +924,8 @@ def cmd_set_show(a):
         print(f"units of {d}:" if len(each) > 1 else "units:")
         for u in ids:
             print(f"  {u}")
+            for q in got.get("questions", {}).get(d, {}).get(u, []):
+                print(f"    {q}")
     return 0
 
 
@@ -1204,6 +1209,7 @@ def main(argv=None):
     source = sc.add_mutually_exclusive_group()
     source.add_argument("--units", action="append", metavar="FILE",
                         help="the units a file lists, one id a line (# starts a comment): the ids of the --dataset beside it")
+    source.add_argument("--questions", metavar="FILE", help="question ids, one per line; keep their conversations as units")
     source.add_argument("--from-job", metavar="JOB_DIR", help="the units a standard job ran (each trial's full unit id)")
     sc.add_argument("--outcome", action="append", metavar="O,...",
                     help="with --from-job: the trials of these outcomes (the pages' names, or passed, failed, infra)")

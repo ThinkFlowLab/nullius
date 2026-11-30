@@ -1014,6 +1014,8 @@ class Run:
             raise Refused("a run takes its units from a file or from a task set, not both")
         self.units_file = units_file
         self.task_set = task_set
+        if (task_set or {}).get("questions") and not (bench.get("driver") or {}).get("questions"):
+            raise Refused(f"{bench['key']} does not offer the task set's question selection")
         self.repeat = max(1, int(repeat or 1))
         self.retries = max(0, int(retries or 0))
         self.retry_if = retry_if or retryable
@@ -1081,6 +1083,11 @@ class Run:
         self.drivers: List[jsonl.Proc] = []
         self._stopped = threading.Event()
 
+    def question_env(self) -> dict:
+        """The selected questions of this job's dataset, for local or container drivers."""
+        chosen = (getattr(self, "task_set", None) or {}).get("questions", {}).get(self.ds["id"], {})
+        return {"NULLIUS_TASK_QUESTIONS": json.dumps(chosen)} if chosen else {}
+
     def driver(self) -> jsonl.Proc:
         d = getattr(self.local, "driver", None)
         if d is not None and d.p is not None and d.p.poll() is not None:
@@ -1094,7 +1101,7 @@ class Run:
                 os.makedirs(cwd, exist_ok=True)
                 env = {"HOME": home, "NULLIUS_UPSTREAM": self.up or "", "NULLIUS_DATASET": self.data or "",
                        "NULLIUS_DATASET_ID": self.ds["id"], "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
-                       **option_env(self.bench_options), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets()}
+                       **option_env(self.bench_options), **self.question_env(), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets()}
                 files = [h["path"] for s in definitions.secrets_of(self.bench)
                          if s.get("to") == "driver" and s.get("kind") == "file"
                          for h in [self.licences.get(s["name"])] if h] + list(self.file_env.values())
@@ -1114,7 +1121,7 @@ class Run:
                             "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                             "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
                             **({container.CHECK_IMAGE: self.image, **container.check_env()} if self.image else {}),
-                            **option_env(getattr(self, "bench_options", {})), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets(),
+                            **option_env(getattr(self, "bench_options", {})), **self.question_env(), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets(),
                             **limits.environment(getattr(self, "constraints", {}))})
             os.makedirs(env["HOME"], exist_ok=True)
             # its working directory is the job's, never its catalogue folder: an upstream that writes

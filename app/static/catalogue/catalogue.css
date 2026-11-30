@@ -497,3 +497,11 @@ a.std-need { font-size: .78rem; color: var(--text-dim); text-decoration: underli
   .tasks-table th, .tasks-table td { padding: .55rem .4rem; }
   .tasks-page .bench-delete-ask { left: 0; right: auto; }
 }
+
+.tasks-questions { margin-top: 8px; }
+.tasks-questions label { display: flex; align-items: baseline; gap: 8px; margin-block: 8px; }
+.tasks-questions input { flex: 0 0 auto; }
+.tasks-questions span { white-space: normal; }
+
+.tasks-question-list { max-height: 20rem; overflow-y: auto; }
+.tasks-table tr:has(.tasks-questions) > .tasks-tick { vertical-align: top; }
