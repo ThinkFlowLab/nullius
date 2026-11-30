@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -54,11 +55,14 @@ class Problems(unittest.TestCase):
             o = dict(pattern, example=example)
             self.assertIn("options.effort.example: a value its pattern allows besides its default, shown in its place", definitions.problems(agent(options={"effort": o}), "agent"))
 
-    def test_every_bundled_pattern_carries_an_example(self):
+    def test_a_bundled_pattern_has_an_example_only_beside_a_word_default(self):
+        """"200 e.g. 100" reads as two defaults: an example only where the default is a word (default, none)."""
+        number = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?$")
         for kind in ("benchmark", "agent", "capability"):
             for d in definitions.load(kind, root=definitions.CATALOGUE, every=True)[0]:
                 for n, o in (d.get("options") or {}).items():
-                    self.assertTrue("pattern" not in o or "example" in o, f"{d['_ref']} {n}")
+                    if "pattern" in o:
+                        self.assertEqual("example" in o, not number.match(str(o.get("default"))), f"{d['_ref']} {n}")
 
     def test_a_name_and_a_summary(self):
         bad = definitions.problems(agent(options={"Effort": dict(EFFORT), "effort": dict(EFFORT, summary="")}), "agent")

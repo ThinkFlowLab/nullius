@@ -169,6 +169,7 @@ _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 # What a version may say for itself; the rest of the file is shared.
 VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven")
+MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "task_parts", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
                    "options", "host", "setups", "proven", "leaderboard")
@@ -1699,6 +1700,9 @@ def problems(d: dict, kind: str) -> List[str]:
                     v = lim.get(f)
                     if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 100000):
                         bad.append(f"limits.{f}: a whole number from 1")
+                r = lim.get("retries")
+                if r is not None and (isinstance(r, bool) or not isinstance(r, int) or not 0 <= r <= MAX_RETRIES):
+                    bad.append(f"limits.retries: the upstream's own retries of a failed unit, a whole number from 0 to {MAX_RETRIES}")
                 cuts = lim.get("scored_cuts")
                 if cuts is not None and (not isinstance(cuts, list) or not cuts or len(set(map(str, cuts))) != len(cuts)
                                          or any(c not in CUTS for c in cuts)):
@@ -1720,6 +1724,9 @@ def problems(d: dict, kind: str) -> List[str]:
         j = s.get("judge")
         if j is not None and (not isinstance(j, dict) or not _MODEL_NAME.match(str(j.get("model", ""))) or not j.get("says")):
             bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
+        elif j is not None and not isinstance(j.get("retired", False), bool):
+            bad.append("score.judge.retired: true when the official judge can no longer be called")
+        bad += _served_as("score.judge", j)
         x = s.get("experiment_judge")
         if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")
                               or not _MODEL_NAME.match(str(x.get("model", "")))):
@@ -1730,6 +1737,7 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("simulator: {model: the official simulated user's model, as the provider names it; says: whom it plays}")
             elif "agent.conversation/v1" not in (needs if isinstance(needs, list) else []):
                 bad.append("simulator: only a benchmark that needs agent.conversation/v1 has a user to simulate")
+            bad += _served_as("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
         bad += _setups(d.get("setups"))
@@ -1965,6 +1973,18 @@ def skills_shown(port: str, record: Optional[dict]) -> List[str]:
     if isinstance(record.get("skills"), dict):
         return [s for s, r in record["skills"].items() if isinstance(r, dict) and r.get("ok")]
     return list(port_skills(port)) if on_current_kit(port, record) else []
+
+
+def _served_as(w: str, spec) -> List[str]:
+    """An official judge's or simulated user's ``served_as``: {provider: the name that provider serves it as}."""
+    sa = spec.get("served_as") if isinstance(spec, dict) else None
+    if sa is None:
+        return []
+    from nullius.providers import PROVIDERS
+    if not isinstance(sa, dict) or not sa or any(p not in PROVIDERS or not _MODEL_NAME.match(str(m))
+                                                  for p, m in sa.items()):
+        return [f"{w}.served_as: {{provider: the name it serves the model as}}"]
+    return []
 
 
 def _skills(d: dict) -> List[str]:
