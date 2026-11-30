@@ -331,6 +331,13 @@ class ServedInTheCore(CompilerCase):
         self.assertEqual(roles['openrouter'], ['model'] + (['simulator'] if simulated else []) + ['judge'])
         self.assertEqual((roles['openai'], roles['custom']), ([], []))
 
+    def test_an_experiment_judge_gets_its_fields_once_named(self):
+        out = self.js('const b=C.standard().benchmarks.find(x=>x.experiment_judge&&!x.judge);'
+                      'const r=C.createStandard(b.key);r.model_choice="any";C.setChoice(r,"openrouter");const got=[];'
+                      'for(const m of ["","maker/model"]){r.judge_model=m;got.push([C.servedRoles(r),C.reasoningRoles(r)]);}'
+                      'process.stdout.write(JSON.stringify(got));')
+        self.assertEqual(out, [[['model'], ['model']], [['model', 'judge'], ['model', 'judge']]])
+
     def test_a_saved_recipe_keeps_its_pins_and_another_provider_drops_them(self):
         raw = {'version': 1, 'harness': 'standard', 'benchmark': '', 'provider': 'openrouter', 'model': 'meta-llama/llama-3.3-70b-instruct',
                'served_by': {'model': ['deepinfra/fp8', ' together '], 'judge': ['bad slug'], 'agent': ['x'], 'simulator': []}}
