@@ -518,7 +518,8 @@ class Sends(ReplayCase):
         self.assertEqual((out / "request.json").read_bytes(), prep.raw)
         whole = exchanges.lines(str(out / "relay" / "exchanges"), "r001")
         self.assertEqual(json.loads(whole[0]["reply"]["body"]), reply_of(3), "each answer whole, as it arrived")
-        self.assertEqual(sorted(p.name for p in out.iterdir()), ["answers.jsonl", "ledger", "relay", "replay.json", "request.json"])
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["answers.jsonl", "ledger", "recorded.json", "relay", "replay.json", "request.json"])
 
     def test_a_job_price_past_a_prompt_size_counts_a_send_at_that_sizes_rates(self):
         config = Path(self.job, "config.json")
