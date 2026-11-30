@@ -17,7 +17,7 @@ Mem0's memory layer: an LLM extracts facts from conversations, recalled by hybri
 <table>
 <thead><tr><th rowspan="2">Version</th><th rowspan="2">Upstream</th><th colspan="1" class="group">Ports</th></tr><tr><th>Memory</th></tr></thead>
 <tbody>
-<tr><td><code>mem0@observation-date</code></td><td><code>observation-date</code></td><td><span class="mark none">–</span></td></tr>
+<tr><td><code>mem0@observation-date</code></td><td><code>observation-date</code></td><td><span class="mark">✓</span></td></tr>
 <tr><td><code>mem0@2.2.1</code> (default)</td><td><code>2.2.1</code></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>
 
@@ -39,8 +39,6 @@ Mem0's memory layer: an LLM extracts facts from conversations, recalled by hybri
 <table>
 <thead><tr><th rowspan="2"></th><th colspan="1" class="group"><a href="../../benchmarks/supported/locomo.md">LoCoMo</a></th><th colspan="1" class="group"><a href="../../benchmarks/supported/longmemeval.md">LongMemEval</a></th></tr><tr><th>Memory</th><th>Memory</th></tr></thead>
 <tbody>
-<tr><td><code>mem0@observation-date</code></td><td><abbr class="mark no" title="lacks `cap.memory/v1`">✗</abbr></td><td><abbr class="mark no" title="lacks `cap.memory/v1`">✗</abbr></td></tr>
+<tr><td><code>mem0@observation-date</code></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 <tr><td><code>mem0@2.2.1</code></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>
-
-- ✗: the missing port, on hover.
