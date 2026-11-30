@@ -179,7 +179,7 @@ class CatalogueCommands(unittest.TestCase):
         self.assertEqual(standard_cli.main(["new", "agent", "fresh"]), 0)
         self.assertTrue((self.user / "agents" / "fresh" / "agent.json").is_file())
         self.assertFalse((self.bundled / "agents" / "fresh").exists())
-        with self.assertRaisesRegex(SystemExit, "no agent, capability or benchmark"):
+        with self.assertRaisesRegex(SystemExit, "no agent, Module or benchmark"):
             standard_cli.new_version("missing", "2")
 
 

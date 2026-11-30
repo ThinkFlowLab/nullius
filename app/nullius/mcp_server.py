@@ -29,7 +29,7 @@ _WORKSPACE = {"workspace": dict(_S, description="the workspace its jobs go into,
 TOOLS = {
     "server_info": ("The server's version, this token's scope, and the machines a run can go to.", {}, [],
                     lambda nx, a: nx.info()),
-    "catalogue": ("Benchmarks with their datasets, task sets and what fits each, agents and capabilities.", {}, [],
+    "catalogue": ("Benchmarks with their datasets, task sets and what fits each, agents and Modules.", {}, [],
                   lambda nx, a: nx.catalogue()),
     "list_jobs": ("The jobs of the open workspace: dataset, agent, model, outcome counts, raw and adjusted solve rate.", {}, [],
                   lambda nx, a: nx.jobs()),

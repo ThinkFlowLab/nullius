@@ -26,7 +26,7 @@ uses the generated sitemap.
   each folder a section. Edit those Markdown files directly; their edit links
   point back to the originals. A
   navigation entry naming a folder's README.md lists that folder's generated
-  pages under it (`hooks.py`), so a new benchmark, agent or capability needs no
+  pages under it (`hooks.py`), so a new benchmark, agent or Module needs no
   change to `mkdocs.yml`.
 - The PNG favicon and Apple touch icon are rendered from `assets/favicon.svg`.
 - Fonts and their licences come from `app/static/fonts/`. No external font

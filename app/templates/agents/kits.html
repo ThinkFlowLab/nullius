@@ -20,7 +20,7 @@
     {% if control %}<div><dt>{{ label }}</dt><dd>{{ control['from'] }}</dd></div>{% endif %}
     {% endfor %}
   </dl></section>{% endif %}
-  <p>Run this kit from {{ 'an' if d.family == 'agent' else 'a' }} <a href="{{ url_for('agents_page' if d.family == 'agent' else 'features_page') }}">{{ 'agent' if d.family == 'agent' else 'capability' }}</a>’s <b>Prove its ports</b> section.</p>
+  <p>Run this kit from {{ 'an' if d.family == 'agent' else 'a' }} <a href="{{ url_for('agents_page' if d.family == 'agent' else 'features_page') }}">{{ 'agent' if d.family == 'agent' else 'Module' }}</a>’s <b>Prove its ports</b> section.</p>
 </section>
   {% if d.get('check_details') %}
   <section class="std-card kit-checks" aria-labelledby="kit-checks-title">
@@ -45,7 +45,7 @@
   {% set cols = [dict(key='title', label='Name', card='title'), dict(key='family', label='Family', card='tag', class='std-tag', filter='pills'),
                  dict(key='port', label='Port', card='text', style='code'), dict(key='checks', label='Checks', card='stat', type='num'),
                  dict(key='version', label='Version', card='meta')] %}
-  {{ cards('kits', cols, items, search='Name, port, check', choices={'family': [('agent', 'Agents'), ('capability', 'Capabilities')]}, sort=['title', 'port', 'checks'], empty='No kits match.', noun='kits', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}
+  {{ cards('kits', cols, items, search='Name, port, check', choices={'family': [('agent', 'Agents'), ('capability', 'Modules')]}, sort=['title', 'port', 'checks'], empty='No kits match.', noun='kits', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}
 </div>
 {% endif %}
 {% endblock %}

@@ -598,11 +598,11 @@ def _bench_options(d: dict) -> List[str]:
                 and all(option_problem(o, v) is None for v in m.values()) for k, m in by.items())):
             bad.append(f"{w}.by: another option -> its every value -> this one's default under it")
         if "yours" in o and (by is None or o["yours"] == o.get("default") or option_problem(o, o["yours"])):
-            bad.append(f"{w}.yours: beside by, the value an agent's or a capability's run gets for a default of default")
+            bad.append(f"{w}.yours: beside by, the value an agent's or a Module's run gets for a default of default")
         # agent: an agent's run alone, on a benchmark agents run, and never beside another scope
         if on is not None and (not isinstance(on, list) or not on or any(x not in SETUPS + ("yours", "agent") for x in on)
                                or "agent" in on and (on != ["agent"] or d.get("family") != "agent")):
-            bad.append(f"{w}.setups: where it applies - some of original, model, yours (an agent or a capability); "
+            bad.append(f"{w}.setups: where it applies - some of original, model, yours (an agent or a Module); "
                        "or agent alone (an agent's run), on a benchmark agents run")
         when = o.get("when") or {}
         if not _when_valid(name, when, opts):
@@ -1636,7 +1636,7 @@ def problems(d: dict, kind: str) -> List[str]:
         if not isinstance(d.get(f), str) or not d[f].strip():
             bad.append(f"{f}: say it")
     if "example" in d and (kind == "benchmark" or not isinstance(d["example"], bool)):
-        bad.append("example: true or false, an agent's or a capability's")
+        bad.append("example: true or false, an agent's or a Module's")
     if "company" in d and (kind != "agent" or not isinstance(d["company"], str) or not d["company"].strip()):
         bad.append("company: nonempty text on an agent definition")
     bad += _upstream(d.get("upstream"))
@@ -1789,7 +1789,7 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _environments(d.get("environments"), d.get("_here"))
         envs = d.get("environments") if isinstance(d.get("environments"), dict) else {}
         if d.get("family") == "capability":
-            bad += [f"environments.{n}.image: an own image holds an agent's work; a capability benchmark has none"
+            bad += [f"environments.{n}.image: an own image holds an agent's work; a Module benchmark has none"
                     for n, e in envs.items() if own_image(e)]
         for i, x in enumerate(ds if isinstance(ds, list) else []):
             if isinstance(x, dict) and "environment" in x and x["environment"] not in envs:
@@ -1836,7 +1836,7 @@ def problems(d: dict, kind: str) -> List[str]:
                     bad.append("fidelity.command: carries {prompt}")
     else:
         if not _KEY.match(str(d.get("kind", ""))):
-            bad.append("kind: what kind of capability (memory, ...)")
+            bad.append("kind: what kind of Module (memory, ...)")
         bad += _command("start.command", (d.get("start") or {}).get("command"), {"here", "install"})
         bad += _ports("offers", d.get("offers") or [], "capability")
         bad += _proven(d)
@@ -1877,16 +1877,16 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
         if kind == "benchmark":
             d = _with_agents(d, os.path.dirname(path))
     except (OSError, ValueError, TypeError, AttributeError) as e:
-        return None, [f"{kind} {key}: {e}"]
+        return None, [f"{said(kind)} {key}: {e}"]
     try:
         found = problems(dict(d, _here=os.path.dirname(path)) if isinstance(d, dict) else d, kind)
     except Exception as e:                       # a field of the wrong type the checks do not expect: left out, said
         found = [f"malformed ({type(e).__name__}: {e}); a field holds a value of the wrong type"]
-    bad = [f"{kind} {key}: {p}" for p in found]
+    bad = [f"{said(kind)} {key}: {p}" for p in found]
     if isinstance(d, dict) and d.get("key") != key:
-        bad.append(f"{kind} {key}: key {d.get('key')!r} is not its folder's name")
+        bad.append(f"{said(kind)} {key}: key {d.get('key')!r} is not its folder's name")
     if kind == "agent" and isinstance(d, dict) and "driver" in (d.get("start") or {}):
-        bad.append(f"{kind} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
+        bad.append(f"{said(kind)} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
     if bad:
         return None, bad
     d = dict(d, _here=os.path.dirname(path), _kind=kind)
@@ -1924,7 +1924,7 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
         path = definition_path(folder, kind)
         if not os.path.isfile(path):
             if kind != "benchmark":  # a Harbor-only benchmark needs no standard definition
-                bad.append(f"{kind} {n}: missing {name}")
+                bad.append(f"{said(kind)} {n}: missing {name}")
             continue
         d, why = _read(path, kind, n)
         bad += why
@@ -2057,6 +2057,11 @@ def _skills(d: dict) -> List[str]:
             have = port_skills(p)
             bad += [f"{w}: {x!r} is not a skill of its kit ({', '.join(have) or 'it has none'})" for x in ids if x not in have]
     return bad
+
+
+def said(kind: str) -> str:
+    """A kind as a message names it."""
+    return "Module" if kind == "capability" else kind
 
 
 def definition_path(folder: str, kind: str) -> str:

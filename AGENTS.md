@@ -18,7 +18,7 @@ list, no history.
   an issue.
 - **Nearby code over assumptions.** Remove the code and comments your change makes
   obsolete.
-- **Facilitator, not re-implementer.** A benchmark, agent or capability runs its
+- **Facilitator, not re-implementer.** A benchmark, agent or Module runs its
   upstream's code at a pin, in its own environment. Ask before writing more
   than glue.
 - **Reuse before adding**, for example `ondisk`, `redact`, `paths`, `providers`.
@@ -164,7 +164,7 @@ Short and plain: issues, pull requests, their comments, docs.
 | Any page | `.claude/rules/ui.md`; `/ui-sweep` only when asked |
 | Vocabulary | `docs/concepts.md` |
 | The standard, its ports and kits | `docs/standard.md` |
-| Adding an entry | `/import-benchmark`, `/import-standard`, `/import-agent`, `/import-capability`; by hand, `add-manually.md` under its `docs/` folder |
+| Adding an entry | `/import-benchmark`, `/import-standard`, `/import-agent`, `/import-module`; by hand, `add-manually.md` under its `docs/` folder |
 | Removing an entry | `/remove-integration` |
 | The run builder | `docs/builder.md`; `app/nullius/recipes/launch.py`; `app/static/builder/command-builder-core.js` |
 | A whole design | Docstrings of `execution.py`, `catalogue/catalog.py`, `harbor/source.py`, `runs/live.py` |

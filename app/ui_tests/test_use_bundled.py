@@ -38,7 +38,7 @@ class UseBundled(unittest.TestCase):
     def test_all_entry_pages_restore_their_bundle_and_clear_the_action(self):
         for group, key, filename in self.entries:
             with self.subTest(group=group):
-                page = f"/{group}/{key}"
+                page = f"/{'modules' if group == 'capabilities' else group}/{key}"
                 self.assertNotIn(b"Use bundled entry", self.client.get(page).data)
                 folder = self.override(group, key, filename)
                 response = self.client.get(page)

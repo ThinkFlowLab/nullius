@@ -4,7 +4,7 @@ Bring anything. Run it. Prove it.
 
 Nullius runs AI evaluations on your machines and opens each score into the
 evidence behind it, so you know whether the agent failed or the benchmark did.\
-Add your own benchmark, agent or capability with a single prompt and iterate
+Add your own benchmark, agent or Module with a single prompt and iterate
 faster.
 
 ## Install and launch
@@ -27,7 +27,7 @@ Release validation targets Linux with Python 3.12.
 
 ## What it does
 
-- Bring benchmarks, agents and capabilities into a catalogue and match them by
+- Bring benchmarks, agents and Modules into a catalogue and match them by
   the ports they have proven.
 - Build evaluation recipes, review their prerequisites, then run locally,
   over SSH or across several machines.

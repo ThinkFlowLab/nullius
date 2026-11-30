@@ -97,7 +97,7 @@ Personal settings and catalogue additions survive package upgrades. A user
 catalogue folder replaces the entire bundled folder of the same kind and key;
 files are never mixed between them. Standard commands that edit a bundled
 definition first copy that entry to the user catalogue. On a customized benchmark,
-agent or capability page, **Use bundled entry** removes that copy and its local
+agent or Module page, **Use bundled entry** removes that copy and its local
 proof records. Saved runs, results and credentials stay unchanged.
 
 ## Migrate an existing checkout
