@@ -1,0 +1,93 @@
+{
+  "key": "claw-eval",
+  "title": "Claw-Eval",
+  "category": "General assistance",
+  "domain": "Personal-assistant tasks over mock services, the web, media and a sandbox.",
+  "scoring": "Task graders",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Each task's grader reads the whole trajectory, the services' audit logs and the sandbox's files. Passed at a task score of 0.75 or more.",
+    "The leaderboard's Pass^3 counts a task when all 3 attempts pass: run 3 attempts per task.",
+    "The judge is gemini-3-flash for General and Multimodal, claude-opus-4.6 for Multi-turn, whose user claude-opus-4.6 plays. Keep them fixed when comparing.",
+    "63 tasks (35 Multi-turn, 25 General, 3 Multimodal) search the live web: add SERP_DEV_KEY in Settings, Custom keys.",
+    "General and Multimodal download a 2.9 GB archive once.",
+    "Two Multimodal tasks (M029, M051) are graded with ffmpeg on the machine: install it first."
+  ],
+  "upstream_limitations": [
+    "No release tag: pinned to main on 2026-08-04.",
+    "At this commit a judge whose name contains gemini is called at a Gemini URL that OpenRouter does not serve.",
+    "The sandbox image's packages are not pinned.",
+    "While a task runs, its mock services listen on all of the machine's network interfaces, and its sandbox has internet access."
+  ],
+  "limitations": [
+    "The judge is asked on the upstream's chat completions path under a neutral name, which Nullius's relay replaces with the judge's own.",
+    "The sandbox image is built from the upstream's Dockerfile with its China mirrors replaced by the default servers.",
+    "Another agent replaces the model in the upstream's loop: it gets the upstream's prompt and tools, plus a paragraph on where its tools are. Each tool call counts as one of the task's turns, parallel ones too.",
+    "Another agent gets a task's attached images from the sandbox, never in its first message.",
+    "Original runs on the local backend only: its driver starts the sandbox with the machine's Docker.",
+    "No reference control: the tasks have no runnable solution."
+  ],
+  "datasets": [
+    {
+      "key": "general",
+      "title": "General",
+      "tasks": 161,
+      "official": "https://huggingface.co/datasets/claw-eval/Claw-Eval",
+      "source": "GitHub and Hugging Face",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own grader at the pinned commit.",
+      "notes": "Published split."
+    },
+    {
+      "key": "multimodal",
+      "title": "Multimodal",
+      "tasks": 101,
+      "official": "https://huggingface.co/datasets/claw-eval/Claw-Eval",
+      "source": "GitHub and Hugging Face",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own grader at the pinned commit.",
+      "notes": "Published split."
+    },
+    {
+      "key": "multi_turn",
+      "title": "Multi-turn",
+      "tasks": 38,
+      "official": "https://huggingface.co/datasets/claw-eval/Claw-Eval",
+      "source": "GitHub and Hugging Face",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own grader at the pinned commit.",
+      "notes": "Published split."
+    }
+  ],
+  "citation": "@misc{ye2026clawevaltrustworthyevaluationautonomous,\n      title={Claw-Eval: Towards Trustworthy Evaluation of Autonomous Agents}, \n      author={Bowen Ye and Rang Li and Qibin Yang and Yuanxin Liu and Linli Yao and Hanglong Lv and Zhihui Xie and Chenxin An and Lei Li and Lingpeng Kong and Qi Liu and Zhifang Sui and Tong Yang},\n      year={2026},\n      eprint={2604.06132},\n      archivePrefix={arXiv},\n      primaryClass={cs.AI},\n      url={https://arxiv.org/abs/2604.06132}, \n}",
+  "citation_source": "https://github.com/claw-eval/claw-eval/blob/5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7/README.md",
+  "task_count": 300,
+  "evidence": [
+    {
+      "label": "Task score",
+      "path": "scores.task_score"
+    },
+    {
+      "label": "Completion",
+      "path": "scores.completion"
+    },
+    {
+      "label": "Robustness",
+      "path": "scores.robustness"
+    },
+    {
+      "label": "Safety",
+      "path": "scores.safety"
+    },
+    {
+      "label": "Turns",
+      "path": "turns"
+    }
+  ]
+}

@@ -70,6 +70,17 @@ class TheRecipe(unittest.TestCase):
         for part in out["parts"]:
             self.assertIn("--served-by openai/gpt-4o-mini=prov-a", part["script"])
 
+    def test_each_datasets_own_judge_is_its_jobs(self):
+        b = judged()
+        first = dict(b["datasets"][0], judge={"model": "openai/gpt-5", "says": "its own"})
+        b = dict(b, datasets=[first, dict(b["datasets"][0], id="more")])
+        out = recipe.compile(a_recipe(datasets=["all", "more"], dataset=None, served_by={"judge": ["prov-j"]}), defs(b))
+        self.assertEqual(out["errors"], [])
+        scripts = [p["script"] for p in out["parts"]]
+        self.assertIn("--served-by openai/gpt-5=prov-j", scripts[0])
+        self.assertIn("--served-by openai/gpt-4o-mini=prov-j", scripts[1])
+        self.assertIn("judge openai/gpt-5, gpt-4o-mini (official)", next(r for r in out["review"] if r[1] == "Model")[2])
+
     def test_a_pin_is_refused_as_the_option_is(self):
         for kw, said in (({"provider": "openai", "model": "gpt-5-mini", "served_by": {"model": ["deepinfra"]}}, "needs OpenRouter"),
                          ({"served_by": {"model": ["bad slug"]}}, "not a serving provider's slug"),

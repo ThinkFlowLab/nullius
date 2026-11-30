@@ -119,6 +119,8 @@ class StandardWhere(CompilerCase):
                 if name.split()[0] == "medagentbench":              # its Original starts a server in Docker, out of a container's reach
                     self.assertIn("Docker for the FHIR server cannot be provided in a container", offered)
                     continue
+                if name.split()[0] == "claw-eval":                  # its Original starts the sandbox with the machine's Docker
+                    continue
                 self.assertNotIn("disabled", offered)
 
     def test_a_setup_whose_option_needs_what_no_image_installs_is_not_offered_the_container(self):

@@ -888,18 +888,6 @@ class Run:
         self.options, bad = definitions.agent_options_of(bench, other, options)
         if bad:
             raise Refused("; ".join(bad))
-        # A benchmark scored by a model: its official judge, or the one asked for; its calls go through the relay
-        # on a route of their own (<tag>-judge), recorded beside the unit's and never counted as the agent's.
-        # The official one is written as its maker spells it; the run's provider may spell it otherwise.
-        # An experiment judge (``score.experiment_judge``) runs only when the run names its model.
-        j = (bench.get("score") or {}).get("judge")
-        # A retired one is never the default: an agent's run names another; a control's run without one sends none.
-        if j and j.get("retired") and not judge_model:
-            if other.get("_kind") != "control":
-                raise Refused(f"{bench.get('label') or bench['key']}'s official judge, {j['model']}, is retired: name another with --judge-model")
-            j = None
-        self.judge_model = ((judge_model or providers.official_as(j, provider)) if j
-                            else judge_model or None if (bench.get("score") or {}).get("experiment_judge") else None)
         # A benchmark whose user a model plays: its driver's turns ask that model the same way, on <tag>-simulator.
         # A control holds no conversation, so it never asks it.
         sim = bench.get("simulator")
@@ -909,6 +897,18 @@ class Run:
         if not ds:
             raise BenchmarkRefused(f"{bench['label']} has no dataset {dataset!r}: {[d['id'] for d in bench['datasets']]}")
         self.ds = ds[0]
+        # A benchmark scored by a model: the dataset's official judge, or the one asked for; its calls go through the relay
+        # on a route of their own (<tag>-judge), recorded beside the unit's and never counted as the agent's.
+        # The official one is written as its maker spells it; the run's provider may spell it otherwise.
+        # An experiment judge (``score.experiment_judge``) runs only when the run names its model.
+        j = definitions.judge_of(bench, self.ds)
+        # A retired one is never the default: an agent's run names another; a control's run without one sends none.
+        if j and j.get("retired") and not judge_model:
+            if other.get("_kind") != "control":
+                raise Refused(f"{bench.get('label') or bench['key']}'s official judge, {j['model']}, is retired: name another with --judge-model")
+            j = None
+        self.judge_model = ((judge_model or providers.official_as(j, provider)) if j
+                            else judge_model or None if (bench.get("score") or {}).get("experiment_judge") else None)
         try:
             _, env_def = definitions.environment_of(bench, None, self.ds)
         except ValueError as e:

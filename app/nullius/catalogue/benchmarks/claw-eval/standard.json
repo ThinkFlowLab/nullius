@@ -1,0 +1,240 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "claw-eval",
+  "label": "Claw-Eval",
+  "summary": "Personal-assistant tasks: the agent works through mock services, the web and a sandbox, some with a simulated user; the authors' graders score its whole trajectory.",
+  "family": "agent",
+  "needs": [
+    "agent.tools/v1",
+    "agent.conversation/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/claw-eval/claw-eval",
+    "branch": "main",
+    "tested": "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7",
+    "tested_date": "2026-11-25",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "pydantic==2.14.3",
+        "pyyaml==6.0.3",
+        "openai==3.49.0",
+        "httpx==0.28.1",
+        "fastapi==0.162.4",
+        "uvicorn==0.54.0",
+        "pypdf==7.0.1",
+        "trafilatura==2.3.1",
+        "requests==2.34.2",
+        "docker==7.2.0",
+        "pillow==13.0.0",
+        "pdf2image==1.17.0",
+        "opencv-python-headless==5.0.0.93",
+        "mcp==1.30.0"
+      ]
+    },
+    "participant": true,
+    "unit_end": true
+  },
+  "mcp_servers": {
+    "tools": {
+      "command": [
+        "{install}/.venv/bin/python",
+        "{here}/mcp_server.py"
+      ],
+      "summary": "The task's tools and the sandbox's, by the upstream's schemas; each call is passed to the driver, where the upstream's loop dispatches it."
+    }
+  },
+  "datasets": [
+    {
+      "id": "general",
+      "label": "General",
+      "summary": "Communication, finance, operations, research and office tasks.",
+      "units": 161,
+      "url": "https://huggingface.co/datasets/claw-eval/Claw-Eval/resolve/ca978fd82edb77d52f26f4ccf3f9684a8df84341/data/fixtures.tar.gz",
+      "sha256": "01c349b8eb3ae8bcd741578d6a7f94ba3f76e0aad74bd98233e02e629e65ff5b"
+    },
+    {
+      "id": "multimodal",
+      "label": "Multimodal",
+      "summary": "Video, images, documents and web pages.",
+      "units": 101,
+      "url": "https://huggingface.co/datasets/claw-eval/Claw-Eval/resolve/ca978fd82edb77d52f26f4ccf3f9684a8df84341/data/fixtures.tar.gz",
+      "sha256": "01c349b8eb3ae8bcd741578d6a7f94ba3f76e0aad74bd98233e02e629e65ff5b"
+    },
+    {
+      "id": "multi_turn",
+      "label": "Multi-turn",
+      "summary": "A simulated user with a persona.",
+      "units": 38,
+      "judge": {
+        "model": "anthropic/claude-opus-4.6",
+        "says": "the same LLMJudge, as config_user_agent.yaml names it"
+      }
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks"
+  },
+  "environments": {
+    "web": {
+      "summary": "Live web search through the authors' search service.",
+      "dockerfile": "env/web.Dockerfile",
+      "local_ok": true,
+      "needs_secrets": [
+        {
+          "name": "SERP_DEV_KEY",
+          "to": "driver",
+          "summary": "Novada search key, for the 63 tasks that search the live web."
+        }
+      ]
+    }
+  },
+  "simulator": {
+    "model": "anthropic/claude-opus-4.6",
+    "says": "the simulated user of the multi-turn tasks: the upstream's UserAgent with the task's persona, temperature 0.7"
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the task's own grader.py on the recorded trajectory, the services' audit logs and the sandbox's files; task score = safety x (0.8 completion + 0.2 robustness), passed at 0.75 or more (compute_task_score, is_pass)",
+    "judge": {
+      "model": "google/gemini-3-flash-preview",
+      "says": "the upstream's LLMJudge, its prompts, temperature 0, on its chat completions path"
+    }
+  },
+  "leaderboard": {
+    "says": "claw-eval.github.io, by the README: Pass^3, a task counts when all three trials pass",
+    "simulator": "anthropic/claude-opus-4.6",
+    "repeat": 3
+  },
+  "limits": {
+    "turn_seconds": 2100,
+    "turns": 50,
+    "setup_seconds": 5400,
+    "score_seconds": 1800,
+    "scored_cuts": [
+      "time",
+      "calls",
+      "end"
+    ]
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: the upstream's loop with an agent that says nothing and calls no tool, then the task's grader."
+    }
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's own agent loop on the run's model: _run_single_task, as claw-eval batch --sandbox runs a trial, with its sandbox, simulated user, graders and judge.",
+      "providers": {
+        "openrouter": "",
+        "custom": ""
+      },
+      "turn_seconds": 7200,
+      "paper": "the Claw-Eval paper (arXiv 2604.06132)",
+      "reference_agent": "Claw-Eval agent"
+    }
+  },
+  "options": {
+    "sandbox": {
+      "label": "Task sandbox",
+      "step": "where",
+      "summary": "--sandbox: each task's shell, files and browser in a container of the upstream's image.",
+      "values": [
+        "docker"
+      ],
+      "default": "docker",
+      "setups": [
+        "original",
+        "yours"
+      ],
+      "about": {
+        "docker": "The upstream's Dockerfile.agent, built once on the machine the driver runs on."
+      },
+      "needs": {
+        "docker": {
+          "host": [
+            "docker"
+          ]
+        }
+      }
+    },
+    "reasoning_effort": {
+      "summary": "Reasoning effort sent to the model; the published configurations send high.",
+      "values": [
+        "high",
+        "medium",
+        "low",
+        "default"
+      ],
+      "default": "high",
+      "setups": [
+        "original"
+      ],
+      "about": {
+        "default": "None sent."
+      }
+    },
+    "temperature": {
+      "summary": "Temperature sent to the model; default sends none.",
+      "pattern": "default|(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?",
+      "example": "1",
+      "default": "0.0",
+      "setups": [
+        "original"
+      ]
+    },
+    "input_modalities": {
+      "label": "Attachments",
+      "summary": "Whether a task's attached images are put in its first message; the upstream's default sends text only.",
+      "values": [
+        "text",
+        "text_image"
+      ],
+      "default": "text",
+      "setups": [
+        "original"
+      ],
+      "about": {
+        "text": "The text; images stay readable in the sandbox.",
+        "text_image": "The images too, for a model that reads them."
+      },
+      "names": {
+        "text": "Text only",
+        "text_image": "Text and images"
+      }
+    },
+    "reasoning_field": {
+      "summary": "The message field that carries earlier reasoning back to the model.",
+      "values": [
+        "reasoning",
+        "reasoning_content"
+      ],
+      "default": "reasoning",
+      "setups": [
+        "original"
+      ],
+      "about": {
+        "reasoning": "OpenRouter.",
+        "reasoning_content": "SGLang, vLLM and others."
+      }
+    }
+  },
+  "host": {
+    "docker": {
+      "label": "Docker for the task sandbox",
+      "summary": "Docker on the machine, usable without sudo: the upstream starts each task's sandbox in it.",
+      "check": [
+        "docker"
+      ]
+    }
+  }
+}
