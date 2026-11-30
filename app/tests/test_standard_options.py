@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import tomllib
 import unittest
 
 from nullius.standard import cli
@@ -63,6 +64,15 @@ class Problems(unittest.TestCase):
                 for n, o in (d.get("options") or {}).items():
                     if "pattern" in o:
                         self.assertEqual("example" in o, not number.match(str(o.get("default"))), f"{d['_ref']} {n}")
+
+    def test_writes_names_some_of_its_values_and_the_text_each_puts_in_its_slot(self):
+        self.assertEqual(definitions.problems(agent(options={"effort": dict(EFFORT, writes={"high": "max", "low": ""})}), "agent"), [])
+        for writes in ({}, {"max": "x"}, {"high": 3}, ["high"]):
+            with self.subTest(writes=writes):
+                self.assertIn("options.effort.writes: {value: the text its slot writes for it}, for some of its values",
+                              definitions.problems(agent(options={"effort": dict(EFFORT, writes=writes)}), "agent"))
+        pattern = {"summary": "s", "pattern": "^[0-9]+$", "default": "40", "writes": {"40": "x"}}
+        self.assertTrue(definitions.problems(agent(options={"effort": pattern}), "agent"))
 
     def test_a_name_and_a_summary(self):
         bad = definitions.problems(agent(options={"Effort": dict(EFFORT), "effort": dict(EFFORT, summary="")}), "agent")
@@ -121,6 +131,67 @@ class Values(unittest.TestCase):
         self.assertEqual(env["BOT_EFFORT"], "medium")                  # nothing set: the vendor's default, written out
 
 
+class Writes(unittest.TestCase):
+    def test_a_value_writes_its_own_text_and_the_others_themselves(self):
+        here, home = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, here)
+        self.addCleanup(shutil.rmtree, home)
+        with open(os.path.join(here, "conf.json"), "w") as f:
+            f.write('{"deny": [{opt_effort}]}')
+        d = agent(_here=here, model={"apis": ["chat"], "env": {"BOT_EFFORT": "{opt_effort}"}, "files": {"{home}/conf.json": "conf.json"}},
+                  options={"effort": dict(EFFORT, writes={"high": '"Web"', "medium": ""})})
+        for value, deny, env in (("high", ["Web"], '"Web"'), ("medium", [], ""), ("low", None, "low")):
+            with self.subTest(value=value):
+                got = run.agent_env(d, here, home, "http://relay/v1", "m-1", {"effort": value})
+                self.assertEqual(got["BOT_EFFORT"], env)
+                with open(os.path.join(home, "conf.json")) as f:
+                    text = f.read()
+                self.assertEqual(json.loads(text)["deny"] if deny is not None else text, deny if deny is not None else '{"deny": [low]}')
+
+    def test_each_bundled_web_switch_keeps_its_file_valid_and_turns_the_tools_off(self):
+        """Claude Code, Codex and OpenCode: what `web_tools` writes into each one's settings, as the vendor reads it."""
+        files = {"claude-code": (".claude/settings.json", json.loads, lambda d: d["permissions"]["deny"], [], ["WebSearch", "WebFetch"]),
+                 "codex": (".codex/config.toml", tomllib.loads, lambda d: d.get("web_search"), None, "disabled"),
+                 "opencode": (".config/opencode/opencode.json", json.loads, lambda d: d["permission"]["webfetch"], "allow", "deny")}
+        for key, (path, parse, switch, on, off) in files.items():
+            for value, expected in (("default", on), ("off", off)):
+                with self.subTest(agent=key, value=value):
+                    home = tempfile.mkdtemp()
+                    self.addCleanup(shutil.rmtree, home)
+                    run.agent_env(definitions.get("agent", key, definitions.CATALOGUE), "/inst", home, "http://relay/u/v1", "m-1", {"web_tools": value})
+                    with open(os.path.join(home, path)) as f:
+                        self.assertEqual(switch(parse(f.read())), expected)
+
+
+class ABenchmarksOwn(unittest.TestCase):
+    """A benchmark whose rules fix an agent setting (``agent_options``): every agent that has it runs with that value."""
+    BENCH = {"key": "fixed", "label": "Fixed", "agent_options": {"effort": "high"}}
+
+    def test_an_agent_that_has_the_option_runs_with_the_benchmarks_value(self):
+        a = dict(agent(), _kind="agent")
+        self.assertEqual(definitions.agent_options_of(self.BENCH, a), ({"effort": "high"}, []))
+        self.assertEqual(definitions.agent_options_of(self.BENCH, a, {"effort": "high"}), ({"effort": "high"}, []))
+        vals, bad = definitions.agent_options_of(self.BENCH, a, {"effort": "low"})
+        self.assertEqual(bad, ["Fixed runs every agent with effort=high, not low"])
+
+    def test_an_agent_without_it_or_another_kind_runs_as_it_is(self):
+        self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(options={}), _kind="agent")), ({}, []))
+        self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(), _kind="capability")), ({"effort": "medium"}, []))
+
+    def test_a_value_the_agent_does_not_allow_is_said(self):
+        bench = dict(self.BENCH, agent_options={"effort": "max"})
+        self.assertEqual(definitions.agent_options_of(bench, dict(agent(), _kind="agent"))[1],
+                         ["option effort: 'max' is not one of low, medium, high, and Fixed runs every agent with effort=max"])
+
+    def test_the_field_is_names_and_plain_words(self):
+        bench = definitions.get("benchmark", "fakebench", ROOT)
+        self.assertEqual(definitions.problems(dict(bench, agent_options={"web_tools": "off"}), "benchmark"), [])
+        for bad in (["web_tools"], {"Web": "off"}, {"web_tools": "a b"}, {"web_tools": 1}):
+            with self.subTest(agent_options=bad):
+                self.assertIn("agent_options: {an agent option's name: the value every agent that has it runs with}",
+                              definitions.problems(dict(bench, agent_options=bad), "benchmark"))
+
+
 class InARun(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -151,6 +222,17 @@ class InARun(unittest.TestCase):
             run.Run(bench, self.fake(), model="m-1", provider="custom", jobs_root=self.tmp, env={"MODEL_API_URL": "http://x/v1"},
                     unsandboxed=True, options={"effort": "max"})
         self.assertIn("'max' is not one of low, medium, high", str(e.exception))
+
+    def test_the_benchmarks_own_value_is_the_runs_and_another_is_refused(self):
+        bench = dict(definitions.get("benchmark", "fakebench", ROOT), agent_options={"effort": "high"})
+        job = run.run(bench, self.fake(), model="m-1", provider="custom", jobs_root=self.tmp, limit=1, concurrency=1,
+                      env={"MODEL_API_URL": "http://127.0.0.1:9/v1"}, say=lambda s: None, unsandboxed=True)
+        with open(os.path.join(job, "config.json")) as f:
+            self.assertEqual(json.load(f)["standard"]["options"], {"effort": "high"})
+        with self.assertRaises(run.Refused) as e:
+            run.Run(bench, self.fake(), model="m-1", provider="custom", jobs_root=self.tmp, env={"MODEL_API_URL": "http://x/v1"},
+                    unsandboxed=True, options={"effort": "low"})
+        self.assertIn("runs every agent with effort=high, not low", str(e.exception))
 
     def test_the_cli_reads_name_equals_value(self):
         self.assertEqual(cli.options(["effort=high", "speed = a"]), {"effort": "high", "speed": "a"})
@@ -207,6 +289,16 @@ class Builder(unittest.TestCase):
         d = self.defs()
         d["agent"] = [dict(a, options={"effort": dict(EFFORT, label="Thinking")}) for a in d["agent"]]
         self.assertIn(["Options", "Thinking medium (its default)"], [r[1:] for r in recipe.compile(self.recipe(), d)["review"]])
+
+    def test_the_benchmarks_own_value_is_shown_fixed_and_never_sent_otherwise(self):
+        d = self.defs()
+        d["benchmark"] = [dict(b, agent_options={"effort": "high"}) for b in d["benchmark"]]
+        label = next(b["label"] for b in d["benchmark"] if b["key"] == "fakebench")
+        out = recipe.compile(self.recipe(options={"effort": "low"}), d)        # a recipe saved before: its value gives way
+        self.assertEqual(out["errors"], [])
+        self.assertNotIn("--option", out["script"])
+        self.assertIn(["Options", f"Effort high ({label}'s)"], [r[1:] for r in out["review"]])
+        self.assertEqual(recipe._bench_page(d["benchmark"][0])["agent_options"], {"effort": "high"})
 
     def test_a_value_it_does_not_allow_is_the_agent_steps_error(self):
         out = recipe.compile(self.recipe(options={"effort": "x; rm -rf"}), self.defs())

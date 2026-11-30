@@ -49,6 +49,19 @@
         "max"
       ],
       "default": "default"
+    },
+    "web_tools": {
+      "label": "Web tools",
+      "summary": "WebSearch and WebFetch, Claude Code's web tools: `off` denies both in its settings, `default` leaves them as it ships.",
+      "values": [
+        "default",
+        "off"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "",
+        "off": "\"WebSearch\", \"WebFetch\""
+      }
     }
   },
   "fidelity": {

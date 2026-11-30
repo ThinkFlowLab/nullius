@@ -172,7 +172,7 @@ VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches"
 MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "task_parts", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
-                   "options", "host", "setups", "proven", "leaderboard")
+                   "options", "host", "setups", "proven", "leaderboard", "agent_options")
 # What a benchmark option may need: embedding and reranker models through the relay,
 # machine requirements (host), and digest-pinned auxiliary files.
 NEED_KEYS = ("embeddings", "reranker", "host", "files")
@@ -546,6 +546,9 @@ def _options(d: dict) -> List[str]:
                 bad.append(f"{w}.example: a value its pattern allows besides its default, shown in its place")
         if option_problem(o, o.get("default")):
             bad.append(f"{w}.default: the vendor's own default, a value it allows")
+        wr = o.get("writes")
+        if wr is not None and not ("values" in o and isinstance(wr, dict) and wr and all(k in o["values"] and isinstance(t, str) for k, t in wr.items())):
+            bad.append(f"{w}.writes: {{value: the text its slot writes for it}}, for some of its values")
     for where, n in _option_slots(d):
         if n not in opts:
             bad.append(f"{where}: {{opt_{n}}} is not an option (options.{n})")
@@ -757,6 +760,32 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
         if why:
             bad.append(f"option {n}: {why}")
     return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
+
+
+def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
+    """:func:`options_of` for a run of ``bench``: an agent that has an option the benchmark sets for every
+    agent (``agent_options``, as its rules require) runs with that value; another value given is refused."""
+    vals, bad = options_of(d, given)
+    if d.get("_kind") != "agent":
+        return vals, bad
+    opts, given = d.get("options") or {}, given or {}
+    for n, v in (bench.get("agent_options") or {}).items():
+        if n not in opts:
+            continue                                     # it has no such setting: nothing of it to set
+        if given.get(n, v) != v:
+            bad.append(f"{bench.get('label') or bench.get('key')} runs every agent with {n}={v}, not {given[n]}")
+        why = option_problem(opts[n], v)
+        if why:
+            bad.append(f"option {n}: {why}, and {bench.get('label') or bench.get('key')} runs every agent with {n}={v}")
+        vals[n] = v
+    return vals, bad
+
+
+def option_slots(d: dict, values: dict) -> Dict[str, str]:
+    """The ``{opt_<name>}`` slots of ``d``'s templates for the run's ``values``: what each option ``writes``
+    for its value, else the value itself."""
+    opts = d.get("options") or {}
+    return {"opt_" + n: str(((opts.get(n) or {}).get("writes") or {}).get(v, v)) for n, v in values.items()}
 
 
 def _command(where: str, cmd, slots=SLOTS, word=_WORD) -> List[str]:
@@ -1635,6 +1664,10 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)
+        ao = d.get("agent_options")
+        if ao is not None and not (isinstance(ao, dict) and all(_OPTION.match(str(n)) and isinstance(v, str) and _OPTION_VALUE.match(v)
+                                                                for n, v in ao.items())):
+            bad.append("agent_options: {an agent option's name: the value every agent that has it runs with}")
         drv = d.get("driver") or {}
         bad += _command("driver.command", drv.get("command") if isinstance(drv, dict) else None, {"here", "install"})
         if isinstance(drv, dict):
