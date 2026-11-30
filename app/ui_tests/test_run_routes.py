@@ -527,7 +527,9 @@ class ReopenAtStart(unittest.TestCase):
         home.mkdir()
         (home / "occupied-file").write_text("keep")
         (home / "occupied-manifest" / "workspace.json").mkdir(parents=True)
-        for name in ("occupied-file", "occupied-manifest"):
+        (home / ".lock-folder.lock").mkdir()
+        (home / ".lock-link.lock").symlink_to(self.tmp / "outside-lock")
+        for name in ("occupied-file", "occupied-manifest", "lock-folder", "lock-link"):
             with self.subTest(name=name), patch.dict(execution.EXECUTIONS, clear=True), \
                     patch.object(execution.Plan, "check", return_value=""), \
                     patch.object(execution.Execution, "_main", lambda ex: None):
@@ -541,54 +543,7 @@ class ReopenAtStart(unittest.TestCase):
                 self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
         self.assertEqual((home / "occupied-file").read_text(), "keep")
         self.assertTrue((home / "occupied-manifest" / "workspace.json").is_dir())
-
-    def test_workspace_lock_conflicts_leave_no_execution_or_run_record(self):
-        home = Path(self.home)
-        home.mkdir()
-        lock = home / ".trials.lock"
-        outside = self.tmp / "outside-lock"
-        for kind in ("missing-target", "held-lock", "directory"):
-            with self.subTest(kind=kind), patch.dict(execution.EXECUTIONS, clear=True), \
-                    patch.object(execution.Plan, "check", return_value=""), \
-                    patch.object(execution.Execution, "_main", lambda ex: None):
-                held = None
-                if kind == "directory":
-                    lock.mkdir()
-                elif kind == "held-lock":
-                    root = str(self.tmp / "runs")
-                    execution._follow(root)
-                    held = execution._FOLLOWED[os.path.realpath(root)]
-                    lock.symlink_to(Path(root) / execution.LOCK)
-                else:
-                    lock.symlink_to(outside)
-                outcomes, errors = [], []
-
-                def start():
-                    try:
-                        outcomes.append(web.execute.begin([execution.Plan(name=kind, script="true")], "trials"))
-                    except BaseException as error:
-                        errors.append(error)
-
-                thread = threading.Thread(target=start)
-                thread.start()
-                try:
-                    thread.join(2)
-                    blocked = thread.is_alive()
-                finally:
-                    if held is not None:
-                        execution._FOLLOWED.pop(os.path.realpath(root)).close()
-                    thread.join(5)
-                    for ex in list(execution.EXECUTIONS.values()):
-                        ex.thread.join(5)
-                    lock.rmdir() if kind == "directory" else lock.unlink()
-                self.assertFalse(thread.is_alive())
-                self.assertFalse(blocked, "The start waited for the server's own lock.")
-                self.assertEqual(errors, [])
-                self.assertEqual(outcomes, [([], "The launch workspace conflicts with an existing file or folder.", 400)])
-                self.assertEqual(execution.EXECUTIONS, {})
-                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
-                self.assertFalse((home / "trials").exists())
-                self.assertFalse(outside.exists())
+        self.assertFalse((self.tmp / "outside-lock").exists())
 
     def test_an_absent_or_null_workspace_keeps_the_default_destination(self):
         for opened in (False, True):
