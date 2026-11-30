@@ -495,13 +495,17 @@
   };
   // The provider is one whose key (an OpenAI-compatible endpoint: its URL) is set in Settings, each endpoint by its
   // name. One is said, nothing to choose; several are a select of those alone; none, every provider. A recipe
-  // naming one whose key is not set keeps it, marked, until another is chosen.
+  // naming one whose key is not set keeps it, marked, until another is chosen. One set in Settings (or, with none
+  // set, any) that cannot serve this recipe is shown greyed, with the part it cannot serve.
   const providerField = (rec, offered) => {
-    const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = C.choiceOf(rec);
-    if (have.length === 1 && current === have[0])
+    const kind = p => p.split(':')[0], set = C.available();
+    const have = set.filter(p => offered.includes(kind(p))), current = C.choiceOf(rec);
+    const refused = (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
+    if (have.length === 1 && current === have[0] && !refused.length)
       return `<div class="nb-field"><span>Provider</span><span class="nb-fixed">${esc(C.labelOf(current))}</span><small>The only one set in Settings.</small></div>`;
-    const shown = !have.length ? offered : [...have, ...(have.includes(current) ? [] : [current])];
-    return select('Provider', 'provider', current, shown.map(p => [p, have.length && !have.includes(p) ? C.labelOf(p) + ' · not set in Settings' : C.labelOf(p)]));
+    const shown = !have.length ? offered : [...have, ...(have.includes(current) || refused.includes(current) ? [] : [current])];
+    return select('Provider', 'provider', current, [...shown.map(p => [p, have.length && !have.includes(p) ? C.labelOf(p) + ' · not set in Settings' : C.labelOf(p)]),
+      ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.unserved(rec, kind(p)), true])]);
   };
   // Show only a missing-provider blocker; configured credentials need no confirmation line.
   const keyLine = rec => {
@@ -1027,7 +1031,7 @@
   const atMost = (el, value) => el.max !== '' && value !== '' && Number(value) > Number(el.max) ? Number(el.max) : value;
   // after: what sits on the input's line, after it (a model's reasoning)
   const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false,after=''}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${after?`<span class="nb-model-line">${input}${after}</span>`:input}${hint?`<small>${hint}</small>`:''}</label>`; };
-  const select = (label,key,value,options) => `<label class="nb-field">${label}<select data-field="${key}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const select = (label,key,value,options) => `<label class="nb-field">${label}<select data-field="${key}">${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
   function customRows(agent = '') {
