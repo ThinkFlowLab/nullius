@@ -73,11 +73,11 @@ class SetupFields(unittest.TestCase):
                 bench = dict(BENCH, driver=dict(BENCH["driver"], participant=True),
                              limits={"attempts": "A seed per attempt.", "setup_seconds": 1800})
                 self.assertEqual(run.setup_request(bench, kind, 2),
-                                 ({"participant": kind, "attempt": 2}, 1800.0 if kind == "agent" else 600.0))
+                                 ({"participant": kind, "attempt": 2}, 1800.0))
                 bench["driver"]["participant"] = False
                 self.assertEqual(run.setup_request(bench, kind, 2)[0], {"attempt": 2})
 
-    def test_the_leak_check_sets_up_a_control_with_the_original_bound(self):
+    def test_the_leak_check_sets_up_a_control_with_the_benchmarks_bound(self):
         bench = dict(BENCH, driver=dict(BENCH["driver"], participant=True), limits={"setup_seconds": 1800})
         with tempfile.TemporaryDirectory() as tmp:
             proc = mock.Mock()
@@ -86,7 +86,7 @@ class SetupFields(unittest.TestCase):
             driver.start.return_value = proc
             prove.leak_check(driver, ["a"], "agent")
         op, kw = proc.request.call_args_list[0].args[0], proc.request.call_args_list[0].kwargs
-        self.assertEqual((op, kw["timeout"], kw["participant"]), ("setup", 600.0, "control"))
+        self.assertEqual((op, kw["timeout"], kw["participant"]), ("setup", 1800.0, "control"))
         proc.close.assert_called_once()
 
 
@@ -399,7 +399,7 @@ class ThroughARun(unittest.TestCase):
         control = definitions.control(dict(BENCH, controls=controls), "nop")
         for other, limits, expected in ((self.fake_agent(), None, 600), (control, None, 600),
                                         (self.fake_agent(), {"setup_seconds": 1800}, 1800),
-                                        (control, {"setup_seconds": 1800}, 600)):
+                                        (control, {"setup_seconds": 1800}, 1800)):
             with self.subTest(kind=other["_kind"], limits=limits):
                 bench = dict(controls=controls, **({"limits": limits} if limits else {}))
                 got = self.env_setup_timeouts(other, **bench)
