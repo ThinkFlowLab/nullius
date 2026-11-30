@@ -169,6 +169,26 @@ class ControlRun(unittest.TestCase):
         with self.assertRaises(run.Refused):
             run.Run(b, definitions.control(b, "nop"), model="", provider="openai", env={})
 
+    def test_a_retired_judge_is_never_the_default(self):
+        b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
+        b["score"] = dict(b["score"], judge={"model": "judge-1", "says": "x", "retired": True})
+        env = {"OPENAI_API_KEY": "k"}
+        with self.assertRaises(run.Refused) as e:
+            run.Run(b, {"_kind": "agent", "key": "a", "label": "A"}, model="m", provider="openai", env=env, unsandboxed=True, proving=True)
+        self.assertIn("judge-1, is retired: name another with --judge-model", str(e.exception))
+        self.assertIsNone(run.Run(b, definitions.control(b, "nop"), model="", provider="openai", env={}).judge_model)
+        self.assertEqual(run.Run(b, definitions.control(b, "nop"), model="", provider="openai", env=env,
+                                 judge_model="judge-2").judge_model, "judge-2")
+
+    def test_a_runs_retries_default_to_the_benchmarks_own(self):
+        b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
+        nop = definitions.control(b, "nop")
+        self.assertEqual(run.Run(b, nop, model="", provider="openai", env={}).retries, 0)
+        b["limits"] = dict(b.get("limits") or {}, retries=3)
+        self.assertEqual([run.Run(b, nop, model="", provider="openai", env={}, retries=r).retries for r in (None, 0, 1)], [3, 0, 1])
+        self.assertIn("limits.retries: the upstream's own retries of a failed unit, a whole number from 0 to 9",
+                      definitions.problems(dict(b, limits={"retries": 10}), "benchmark"))
+
     def test_a_standard_job_named_oracle_without_the_record_is_no_control(self):
         j = parse.parse_job(self.go("agent-task-v1", "oracle"))
         with open(os.path.join(j.dir, "config.json")) as f:
@@ -335,6 +355,13 @@ class Prove(unittest.TestCase):
         self.assertNotIn("limit", proven["oracle"])
         self.assertEqual(definitions.problems(written, "benchmark"), [])
 
+    def test_a_proof_names_the_judge_its_job_ran_with_and_none_without_one(self):
+        b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
+        b["score"] = dict(b["score"], judge={"model": "judge-1", "says": "x", "retired": True})
+        got = self.prove(b, write=False)["kit"]
+        self.assertTrue(got["nop"]["ok"], got)
+        self.assertNotIn("judge", got["nop"])                              # never the retired one it did not ask
+
     def test_a_shard_s_proof_runs_its_controls_on_its_units_and_says_which(self):
         from nullius.standard.runner import shard
         b = kit("agent-workspace-v1", os.path.join(self.tmp, "kits"))
@@ -424,7 +451,8 @@ class ProveOptions(unittest.TestCase):
             src = f.read()
         with open(os.path.join(here, "driver.py"), "w") as f:
             f.write(src.replace('return {"units": list(WORDS)}',
-                                'import os\n    return {"units": list(WORDS) if os.environ.get("NULLIUS_OPTION_SITES") == "on" else []}'))
+                                'import os\n    if os.environ.get("NULLIUS_OPTION_WORDS") == "on" and not os.path.isfile(os.environ.get("NULLIUS_FILE_WORDS", "")):\n        return {"units": []}\n'
+                                '    return {"units": list(WORDS) if os.environ.get("NULLIUS_OPTION_SITES") == "on" else []}'))
         with open(os.path.join(here, "standard.json")) as f:
             d = json.load(f)
         d["options"] = {"sites": {"summary": "The sites.", "values": ["off", "on"], "default": "off"},
@@ -464,6 +492,17 @@ class ProveOptions(unittest.TestCase):
         dflt = self.prove(write=False, stamp="2026-01-02__03-04-06")["kit"]
         self.assertEqual(dflt["units"]["problems"], ["units: no ids"])
         self.assertEqual(dflt["nop"]["problems"], ["the units check failed: the control was not run"])
+
+    def test_the_files_an_option_needs_reach_the_units_driver(self):
+        words = os.path.join(self.tmp, "words.txt")
+        open(words, "w").close()
+        self.b["files"] = {"words": {"url": "https://example.invalid/words.txt", "sha256": "0" * 64}}
+        self.b["options"]["words"] = {"summary": "Words.", "values": ["off", "on"], "default": "off",
+                                      "needs": {"on": {"files": ["words"]}}}
+        with patch.object(install, "download", return_value=words) as got:
+            kit = self.prove(bench_options={"sites": "on", "words": "on"}, write=False)["kit"]
+        self.assertEqual(kit["units"]["units"], 3, kit["units"])
+        self.assertEqual({c.args for c in got.call_args_list}, {("https://example.invalid/words.txt", "0" * 64)})
 
     def test_a_name_or_a_value_the_benchmark_does_not_allow_is_refused_before_anything_runs(self):
         was = json.dumps(self.b.get("proven"))
