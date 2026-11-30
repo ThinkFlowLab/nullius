@@ -23,6 +23,7 @@ _JOB = {"job_id": dict(_S, description="a job id, as list_jobs returns it")}
 _TRIAL = {**_JOB, "trial": dict(_S, description="a trial name of that job, as get_job returns it")}
 _RECIPE = {"recipe": {"description": "a saved recipe's id or name (list_recipes), or a whole recipe object"}}
 _RUN = {"run_id": dict(_S, description="a run id, as start_run or list_runs returns it")}
+_WORKSPACE = {"workspace": dict(_S, description="the workspace its jobs go into, made when there is none; else the open one")}
 
 # name: (description, properties, required, the call)
 TOOLS = {
@@ -56,8 +57,8 @@ TOOLS = {
                   "and the question to confirm.", {**_RECIPE, "where": _S}, ["recipe"],
                   lambda nx, a: nx.check(a["recipe"], a.get("where"))),
     "start_run": ("Start a recipe. It spends model tokens and machine time: call check_run first, and set confirm only "
-                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B}, ["recipe"],
-                  lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True)),
+                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B, **_WORKSPACE}, ["recipe"],
+                  lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True, workspace=a.get("workspace"))),
     "list_runs": ("The runs the server follows: state, stages, job ids.", {}, [], lambda nx, a: nx.runs()),
     "get_run": ("One run: state, stages, and its log lines from `since` on.", {**_RUN, "since": _I}, ["run_id"],
                 lambda nx, a: nx.run(a["run_id"], a.get("since") or 0)),

@@ -474,9 +474,10 @@ def api_run_check():
 @app.route(PREFIX + "/runs", methods=["POST"])
 @api("run")
 def api_run_start():
-    """Start a recipe: ``{"recipe": {...} | "<saved id or name>", "where"?, "name"?, "confirm"?}``. A new run each
+    """Start a recipe: ``{"recipe": {...} | "<saved id or name>", "where"?, "name"?, "confirm"?, "workspace"?}``. A new run each
     time, named by the recipe's name and the second unless ``name`` says; refused with what Review would show
-    when the recipe does not compile, a machine lacks a prerequisite, or its question is not answered."""
+    when the recipe does not compile, a machine lacks a prerequisite, or its question is not answered.
+    ``workspace``: the one its jobs go into, made when there is none, in place of the open one."""
     body = _body()
     post, doc = _checked(_recipe_of(body))
     if doc["errors"]:
@@ -485,6 +486,8 @@ def api_run_start():
         return _error(409, "A machine lacks what this recipe needs: see machines.", **doc)
     if doc["confirm"] and body.get("confirm") is not True:
         return _error(409, doc["confirm"] + " Send \"confirm\": true to start it.", **doc)
+    if "workspace" in body:
+        post["workspace"] = body["workspace"]
     started = execute.start(post)
     out = started[0].get_json() if isinstance(started, tuple) else started.get_json()
     status = started[1] if isinstance(started, tuple) else 200
