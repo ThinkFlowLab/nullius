@@ -121,11 +121,11 @@ def describe(dataset, **_):
     return {"units": out}
 
 
-# What goes into the memory for each session: the run's ``rag_mode`` option, LoCoMo's --rag-mode - dialog
+# What goes into the memory for each session: the run's ``retrieval`` option, LoCoMo's --rag-mode - dialog
 # (the conversation), or the authors' own released extractions, observation (facts per speaker) and
-# summary (one per session). How a fact or a summary is put as a turn is ours: a fact is its speaker's
-# turn, a summary one turn whose role is "summary".
-RAG_MODE = os.environ.get("NULLIUS_OPTION_RAG_MODE", "dialog")
+# summary (one per session); none is the setups' alone. How a fact or a summary is put as a turn is ours:
+# a fact is its speaker's turn, a summary one turn whose role is "summary".
+RAG_MODE = os.environ.get("NULLIUS_OPTION_RETRIEVAL", "dialog")
 
 
 def sessions(conv):

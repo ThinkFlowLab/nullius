@@ -227,7 +227,7 @@ def _bench_page(b: dict) -> dict:
             "options": {n: {"label": o.get("label") or n.replace("_", " ").capitalize(), "summary": o["summary"], "datasets": o.get("datasets") or [],
                             "setups": o.get("setups") or ["yours"],
                             **({"values": o["values"]} if "values" in o else {"pattern": o["pattern"], "example": o.get("example")}), "default": o.get("default"), "about": o.get("about") or {}, "names": o.get("names") or {}, "needs": o.get("needs") or {}, "when": o.get("when") or {},
-                            "limit": bool(o.get("limit")), "step": o.get("step") or "", "by": o.get("by") or {}, "yours": o.get("yours") or ""}
+                            "limit": bool(o.get("limit")), "step": o.get("step") or "", "by": o.get("by") or {}, "yours": o.get("yours") or "", "only": o.get("only") or {}}
                         for n, o in (b.get("options") or {}).items()},
             "host": {n: {"label": hostreq.label(b, n), "summary": r["summary"], "check": r["check"], "install": hostreq.install_lines(b, [n]), "needed_by": r["needed_by"]}
                      for n, r in hostreq.all_of(b).items()},
@@ -628,27 +628,29 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if definitions.own_agents(b):                  # the agent is each pick's own, never the recipe's
         chosen_opts.pop("agent", None)
     agent_of = lambda p: {"agent": p["agent"]["start"]["driver"]["agent"]} if p.get("agent") else {}
-    per_ds, needs = {}, {"embeddings": [], "reranker": [], "host": []}
+    per_ds, per_scope, needs = {}, {}, {"embeddings": [], "reranker": [], "host": []}
     # each participant's scope and kind: an option an agent's run alone takes (setups: agent) is an agent's
     scopes = list(dict.fromkeys((p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
                                 for p in picks)) or [("yours", None, None)]
     for x in dss:
         # Original's retrievers have machine requirements too; collect the
         # options of every participant that the compiled commands will run.
-        vals, bad = {}, []
+        # a participant's values may differ from another's (an option's own default for an agent or a capability):
+        # what they need is each one's
+        vals, bad, per_scope[x["id"]] = {}, [], []
         for scope, kind, agent in scopes:
             chosen, problems = definitions.bench_options_of(b, x["id"], dict(chosen_opts, **({"agent": agent} if agent else {})), scope, kind=kind)
             vals.update(chosen)
+            per_scope[x["id"]].append(((scope, kind, agent), chosen))
             bad.extend(problems)
+            n = definitions.option_needs(b, chosen)
+            for k in needs:
+                needs[k] += [m for m in n[k] if m not in needs[k]]
         for why_not in dict.fromkeys(bad):
             add("dataset", why_not[0].upper() + why_not[1:] + ".")
         if len({a for _, _, a in scopes if a}) > 1:
             vals["agent"] = None                   # several of its own agents: a default by agent is each one's
         per_ds[x["id"]] = vals
-        n = definitions.option_needs(b, vals)
-        needs["embeddings"] += [m for m in n["embeddings"] if m not in needs["embeddings"]]
-        needs["host"] += [h for h in n["host"] if h not in needs["host"]]
-        needs["reranker"] += [m for m in n["reranker"] if m not in needs["reranker"]]
     for m in needs["embeddings"]:
         why = providers.embedding_problem(m, recipe.get("provider") or "openai")
         if why:
@@ -1056,15 +1058,22 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
         proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
         return [STEP["agent"], "Agent" if side == "agent" else "Capability", f"{o['label']} · {protocol(o)} · proven {proven}"]
+    # an option's values by dataset and participant (per_scope), for a Review row per value
+    scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
+    holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])
+    holders = lambda k, v: {sc for sv in per_scope.values() for sc, vals in sv if vals.get(k) == v}
+    values_of = lambda k: {vals[k] for sv in per_scope.values() for _, vals in sv if k in vals}
+    whose = lambda p: "its own procedure" if p.get("setup") else "checks" if p["control"] else p["o"]["label"]
     out["review"] = [[STEP["benchmark"], "Benchmark", f"{b['label']} · needs {', '.join(b['needs'])}"],
                      [STEP["runner"], "Runner", "Nullius"],
                      [STEP["dataset"], "Datasets" if many else "Dataset",
                       ", ".join(f"{x.get('label') or x['id']}" + (f" · task set {set_of[x['id']]['label']} · {set_of[x['id']]['units']} {bench_nouns}"
                                                                    if x["id"] in set_of else f" · {x['units']} {bench_nouns}" if x.get("units") else "") for x in dss)],
                      *[[STEP["limits" if (b.get("options") or {})[k].get("limit") else "dataset" if (b.get("options") or {})[k].get("step") else "agent"], (b.get("options") or {})[k].get("label") or k.replace("_", " ").capitalize(),
-                        _shown((b.get("options") or {})[k], v, per_ds[next(x["id"] for x in dss if per_ds[x["id"]].get(k) == v)]) + ("" if k in chosen_opts else " (its default)")
-                        + ("" if all(per_ds[x["id"]].get(k) == v for x in dss) else f" · {', '.join(x.get('label') or x['id'] for x in dss if per_ds[x['id']].get(k) == v)}")]
-                       for k, v in dict.fromkeys((k, v) for vals in per_ds.values() for k, v in vals.items())     # a row per value: datasets may differ
+                        _shown((b.get("options") or {})[k], v, next(vals for sv in per_scope.values() for _, vals in sv if vals.get(k) == v)) + ("" if k in chosen_opts else " (its default)")
+                        + ("" if all(holds(x, k, v) for x in dss) else f" · {', '.join(x.get('label') or x['id'] for x in dss if holds(x, k, v))}")
+                        + ("" if len(values_of(k)) == 1 else " · " + ", ".join(dict.fromkeys(whose(p) for p in picks if scope_of(p) in holders(k, v))))]
+                       for k, v in dict.fromkeys((k, v) for sv in per_scope.values() for _, vals in sv for k, v in vals.items())     # a row per value: datasets and participants may differ
                        if (b.get("options") or {})[k].get("step") != "where" and not (k == "agent" and definitions.own_agents(b))
                        and not ((b.get("options") or {})[k].get("when") or {}).get("agent")
                        or "agent" in ((b.get("options") or {})[k].get("when") or {}) and any(      # one of its own agents' settings: that agent's

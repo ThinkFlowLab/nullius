@@ -312,7 +312,6 @@ class Recipe(unittest.TestCase):
         for out in (paper, custom):
             self.assertEqual(out["errors"], [])
         self.assertIn("--bench-option retrieval=none", custom["script"])
-        self.assertNotIn("--bench-option rag_mode", custom["script"])
         self.assertIn("run longmemeval original --model gpt-4o --provider openrouter", paper["script"])
         self.assertTrue(self.compiled(others=["original"], model_choice="paper", model="gpt-4-turbo")["errors"])   # none is the paper's now
         self.assertIn("run locomo model --model vendor/their-model", custom["script"])
@@ -427,6 +426,19 @@ class Recipe(unittest.TestCase):
         self.assertEqual(boxed["host"]["needs"], [])
         here = self.compiled(others=["original"], model="vendor/model", bench_options={"retrieval": "dialog"})
         self.assertEqual([n["name"] for n in here["host"]["needs"]], ["cuda_gpu"])
+
+    def test_one_retrieval_for_the_original_and_a_memory_each_at_its_own_default(self):
+        both = self.compiled(others=["original", "mem0"], model="vendor/model")
+        self.assertEqual((both["errors"], both["host"]["needs"]), ([], []))     # the memory's dialog loads no retriever
+        self.assertIn("--bench-option retrieval=none", both["script"])
+        self.assertIn("--bench-option retrieval=dialog", both["script"])
+        rows = [r[2] for r in both["review"] if r[1] == "Retrieval"]
+        self.assertEqual(rows, ["none (its default) · its own procedure", "dialog (its default) · Mem0"])
+        said = [e["message"] for e in self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "none"})["errors"]]
+        self.assertIn("Option retrieval: none is for original and model alone, never an agent or a capability.", said)
+        summary = self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "summary"})
+        self.assertEqual([n["name"] for n in summary["host"]["needs"]], ["cuda_gpu"])
+        self.assertEqual([w for w in ("retrieval=none", "retrieval=dialog", "retrieval=summary") if w in summary["script"]], ["retrieval=summary"])
 
     def test_a_container_setups_image_installs_what_has_an_install(self):
         tau = definitions.get("benchmark", "tau3-bench")

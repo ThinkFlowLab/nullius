@@ -32,8 +32,8 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `locomo@3eb6f2c` (default) | Original · Original memory · Any of your choice | `rag_mode`, `retrieval`, `retriever`, `top_k` |
-| `locomo@full` | Original · Original memory · Any of your choice | `rag_mode`, `retrieval`, `retriever`, `top_k` |
+| `locomo@3eb6f2c` (default) | Original · Original memory · Any of your choice | `retrieval`, `retriever`, `top_k` |
+| `locomo@full` | Original · Original memory · Any of your choice | `retrieval`, `retriever`, `top_k` |
 
 - `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 
@@ -41,20 +41,19 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
-| `rag_mode` | **`dialog`**, `observation`, `summary` | Whether the memory stores conversation turns, extracted facts, or session summaries. | yours |
-| `retrieval` | **`none`**, `dialog`, `observation`, `summary` | Whether the model receives the whole conversation or retrieves relevant turns, extracted facts, or session summaries. | `original`, `model` |
+| `retrieval` | **`none`**, `dialog`, `observation`, `summary` | What the reader retrieves from: conversation turns, extracted facts, or session summaries. LoCoMo's own reader gets the whole conversation by default (none); a memory stores turns by default (dialog). | `original`, `model`, `yours` |
 | `retriever` | **`dragon`**, `dpr` | The embedding model used to find relevant entries when retrieval is enabled. | `original`, `model` |
 | `top_k` | `2`, **`5`**, `10`, `25`, `50` | The maximum number of entries the model receives per question when retrieval is enabled. | `original`, `model` |
 
 | Option | Value | Refused without (`host`: the driver's machine; `embeddings`: a model the provider serves) |
 |---|---|---|
-| `retrieval` | `dialog` | host: NVIDIA GPU |
-| `retrieval` | `observation` | host: NVIDIA GPU |
-| `retrieval` | `summary` | host: NVIDIA GPU |
+| `retriever` | `dragon` | host: NVIDIA GPU |
+| `retriever` | `dpr` | host: NVIDIA GPU |
 
 ## Changes from official
 
 - `locomo@full`: The 446 adversarial questions are asked and scored too, 1,986 in all, with LoCoMo's [open pull request #41](https://github.com/snap-research/locomo/pull/41).
+- `locomo@full`: Any model reads the answers: LoCoMo's own run_chatgpt asks a model it does not name as it asks gpt-4, where it refused it.
 
 ## Good to know
 
@@ -65,7 +64,7 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 ## Upstream limitations
 
 - The 446 adversarial questions are left out, because the published code cannot ask or score them. 1,540 of the 1,986 questions remain. The experiment version, full, includes them.
-- The reader's model name must contain gpt-4 or gpt-3.5, as LoCoMo's own code requires. Any other model fails every question.
+- The reader's model name must contain gpt-4 or gpt-3.5, as LoCoMo's own code requires. Any other model fails every question. The experiment version, full, takes any model.
 - OpenAI has retired gpt-4-turbo and gpt-3.5-turbo, so Original cannot run Like the paper. Choose Any of your choice; its scores do not compare with the paper's.
 - The reader gets 32 tokens per answer. A reasoning model can spend them all reasoning, and that question fails.
 - One unreadable reply stops the whole conversation, because LoCoMo's script writes its answers only at the end.

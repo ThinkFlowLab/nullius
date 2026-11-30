@@ -146,7 +146,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
         jobs.mkdir()
         standard_job(str(jobs), "facts", [1.0, 0.0, None], budget={"max_usd": 0.5, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": []})
         standard_job(str(jobs), "named", [1.0], bench={k: v for k, v in VERSIONED.items() if k != "_version"} | {"key": "locomo", "_ref": "locomo"},
-                     bench_options={"rag_mode": "dialog"}, options={}, served_by=None, timeouts=None, max_turns=None, max_calls=None, retries=0)
+                     bench_options={"retrieval": "dialog"}, options={}, served_by=None, timeouts=None, max_turns=None, max_calls=None, retries=0)
         result = Path(standard_job(str(jobs), "unserved", [1.0], served_by=None)) / "result.json"      # a run that kept no serving record
         result.write_text(json.dumps({k: v for k, v in json.loads(result.read_text()).items() if k != "served"}))
         standard_job(str(jobs), "scored", [1.0, 0.5, 0.0, None], bench=SCORED)
@@ -206,7 +206,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
     def test_names_come_from_the_definitions_and_a_fact_not_recorded_has_no_row(self):
         html = self.page("named")
         self.assertIn("Benchmark LoCoMo", self.text(self.header(html), r".*"))
-        self.assertEqual(self.cards(html), {"Benchmark": [("RAG mode", "dialog")], "fake": [("Provider", "OpenRouter"), ("Answered by", "DeepInfra · 1 call")],
+        self.assertEqual(self.cards(html), {"Benchmark": [("Retrieval", "dialog")], "fake": [("Provider", "OpenRouter"), ("Answered by", "DeepInfra · 1 call")],
                                             "Trials": [("Concurrent", "3"), ("Retries", "0")]})
         self.assertEqual(list(self.cards(self.page("nop"))), ["Benchmark", "Trials"])                     # a control asks no model
         self.assertNotIn("dd-chev", self.header(self.page("harbor")))                                    # nothing recorded: no card opens

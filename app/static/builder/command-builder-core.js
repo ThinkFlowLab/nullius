@@ -157,7 +157,7 @@
   function reasoningRoles(r) {
     const b = standardBench(r);
     if (!b || standardKeyless(r)) return [];
-    return SERVED_ROLES.filter(k => k === 'model' || (k === 'simulator' && b.simulator) || (k === 'judge' && b.judge));
+    return SERVED_ROLES.filter(k => k === 'model' || (k === 'simulator' && b.simulator) || (k === 'judge' && (b.judge || judgesRun(r))));
   }
   function setReasoning(r, role, level) {
     r.reasoning = {...(r.reasoning || {})};

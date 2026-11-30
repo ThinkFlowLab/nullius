@@ -294,18 +294,22 @@ class Retrieval(unittest.TestCase):
                 self.assertEqual(calls[1]["argv"][calls[1]["argv"].index("--rag-mode") + 1], mode)
                 self.assertEqual(score["reward"], 1.0)
 
-    def test_a_retrieval_needs_a_gpu_and_none_does_not(self):
+    def test_a_setups_retrieval_needs_a_gpu_and_a_memorys_does_not(self):
         o = BENCH["options"]
-        self.assertEqual(definitions.option_needs(BENCH, {"retrieval": "none"})["host"], [])
-        for mode in ("dialog", "observation", "summary"):
-            self.assertEqual(definitions.option_needs(BENCH, {"retrieval": mode})["host"], ["cuda_gpu"])
         self.assertEqual(BENCH["host"]["cuda_gpu"]["check"], ["nvidia-smi"])
         self.assertEqual({n for n in o if "original" in (o[n].get("setups") or [])}, {"retrieval", "retriever", "top_k"})
         for n in ("retriever", "top_k"):                                  # shown only with a retrieval
             self.assertEqual(o[n]["when"], {"retrieval": ["dialog", "observation", "summary"]})
-        self.assertEqual(o["rag_mode"]["label"], "RAG mode")
-        vals, bad = definitions.bench_options_of(BENCH, "locomo10", {"retrieval": "dialog"}, "yours")
-        self.assertEqual((vals, bad), ({"rag_mode": "dialog"}, []))       # a memory's run never gets the setups' retrieval
+        for mode in ("none", "dialog", "observation", "summary"):
+            with self.subTest(mode=mode):
+                vals, bad = definitions.bench_options_of(BENCH, "locomo10", {"retrieval": mode}, "original")
+                self.assertEqual((bad, definitions.option_needs(BENCH, vals)["host"]), ([], [] if mode == "none" else ["cuda_gpu"]))
+                vals, bad = definitions.bench_options_of(BENCH, "locomo10", {"retrieval": mode}, "yours")
+                self.assertEqual(definitions.option_needs(BENCH, vals)["host"], [])      # a memory loads no retriever
+                self.assertEqual((vals, bool(bad)), ({"retrieval": mode}, mode == "none"))   # none is the setups' alone
+        # one option, each its own default: the whole conversation for the setups, its turns for a memory
+        self.assertEqual(definitions.bench_options_of(BENCH, "locomo10", {}, "original")[0]["retrieval"], "none")
+        self.assertEqual(definitions.bench_options_of(BENCH, "locomo10", {}, "yours"), ({"retrieval": "dialog"}, []))
 
 
 class When(unittest.TestCase):
