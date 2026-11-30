@@ -131,7 +131,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 
 ## Retries
 
-`--retries N` (at most 9) runs a failed attempt again after the other units; the last try counts.
+`--retries N` (default: 0, or the benchmark's own; at most 9) runs a failed attempt again after the other units; the last try counts.
 
 | Failure | Retried |
 | --- | --- |
