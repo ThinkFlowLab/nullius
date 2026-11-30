@@ -33,8 +33,9 @@ def benchmarks_page():
 
 
 RUNS_WITH = {"standard": ("Nullius", "the Nullius standard"), "harbor": ("Harbor", "Harbor")}
-# what a benchmark evaluates (``recipe.benchmarks``' family): its agents or its capabilities, as a card and its filter say it
-FAMILIES = {"agent": "Agents", "capability": "Capabilities"}
+# what a benchmark evaluates (``recipe.benchmarks``' family): its agents or its Modules, as a card and its filter say it;
+# the filters keep the value saved filters hold (``names.wire``)
+FAMILIES = {"agent": "Agents", "module": "Modules"}
 
 
 def benchmark_cards(cat) -> list:
@@ -58,7 +59,7 @@ def benchmark_choices(cat) -> dict:
         for n, label in (row["host"] or {}).items():
             needs[n] = min(needs.get(n, label), label, key=len)
     return {"category": [(c, c) for c in cat.categories], "runs": [(way, label) for way, (label, _) in RUNS_WITH.items()],
-            "origin": [(o, o.capitalize()) for o in catalog.ORIGINS], "evaluates": list(FAMILIES.items()),
+            "origin": [(o, o.capitalize()) for o in catalog.ORIGINS], "evaluates": [(standard_definitions.names.wire(k), v) for k, v in FAMILIES.items()],
             "needs": [NEEDS_NOTHING, *sorted(needs.items(), key=lambda x: x[1])]}
 
 
@@ -76,7 +77,7 @@ def _card(row, sheet) -> dict:
             "tasks": {"text": tasks, "label": unit.capitalize(), "value": tasks.replace(",", "").split("–")[-1]},
             "versions": {v: {"text": n, "label": u.capitalize()} for v, (n, u) in row["versions"].items()},
             "datasets": {"text": len(ds), "label": "Datasets" if len(ds) != 1 else "Dataset"},
-            "evaluates": {"text": FAMILIES[row["family"]], "value": row["family"], "title": f"{row['kind'].capitalize()} capabilities" if row["kind"] else ""},
+            "evaluates": {"text": FAMILIES[row["family"]], "value": standard_definitions.names.wire(row["family"]), "title": f"{row['kind'].capitalize()} Modules" if row["kind"] else ""},
             "scoring": b.scoring, "blocker": b.blocker[:1].upper() + b.blocker[1:]}
 
 
@@ -314,6 +315,15 @@ def benchmark_tasks_rows(key, dataset):
     if units.state(bench, dataset)["state"] != "cached":
         return jsonify(ok=True, ready=False, tasks=[{"id": u, "title": "", "text": "", "categories": {}} for u in ids], unknown=[])
     have = {t["id"]: t for t in units.listing(bench, dataset)["tasks"]}
+    if (request.get_json(silent=True) or {}).get("resolve"):
+        whole = [u for u in ids if u in have]
+        question_ids = [u for u in ids if u not in have]
+        try:
+            selected = sets.from_questions(bench, dataset, question_ids) if question_ids else {"units": [], "questions": {}}
+        except sets.Refused as e:
+            return jsonify(ok=False, error=str(e)), 400
+        return jsonify(ok=True, units=list(dict.fromkeys(whole + selected["units"])), whole=whole,
+                       questions=selected["questions"].get(dataset, {}))
     return jsonify(ok=True, ready=True, tasks=[have[u] for u in ids if u in have], unknown=[u for u in ids if u not in have])
 
 
@@ -349,7 +359,7 @@ def benchmark_tasks_save(key, dataset):
     if problem:
         return jsonify(ok=False, error=problem), 400
     try:
-        entry = sets.create(bench, label, parts=parts, description=str(body.get("description") or "").strip(),
+        entry = sets.create(bench, label, parts=parts, questions=body.get("questions", {}), description=str(body.get("description") or "").strip(),
                             note=str(body.get("note") or ""))
     except sets.Refused as e:
         return jsonify(ok=False, error=str(e)), 400
@@ -406,7 +416,8 @@ def catalogue_use_bundled(group, key):
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Catalogue entries are changed from a browser on the application host only.")
-    endpoints = {"benchmarks": "benchmark_page", "agents": "agent_page", "capabilities": "feature_page"}
+    endpoints = {"benchmarks": "benchmark_page", "agents": "agent_page", "modules": "feature_page"}
+    group = "modules" if group in storage.LEGACY else group      # a page open since before the rename
     if group not in endpoints:
         abort(404)
     bundled = catalog.ROOT if group == "benchmarks" else standard_definitions.CATALOGUE

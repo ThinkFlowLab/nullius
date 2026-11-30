@@ -9,7 +9,7 @@
 
 Nullius runs AI evaluations on your machines and opens every score into the
 evidence behind it, so you know whether the agent failed or the benchmark did.\
-Add your own benchmark, agent or capability with a single prompt and iterate
+Add your own benchmark, agent or Module with a single prompt and iterate
 faster.
 
 ## Quickstart
@@ -50,16 +50,16 @@ profile. Save provider keys in Settings.
 
 ### Bring anything
 
-*+ Add* on Benchmarks, Agents or Capabilities writes a prompt for your coding assistant. Its import skill pins the upstream, wraps the upstream's own code, proves it and reports what fits; it asks before adding any code of its own. Additions go in your user catalogue and survive application upgrades.
+*+ Add* on Benchmarks, Agents or Modules writes a prompt for your coding assistant. Its import skill pins the upstream, wraps the upstream's own code, proves it and reports what fits; it asks before adding any code of its own. Additions go in your user catalogue and survive application upgrades.
 
 The import skills: `/import-benchmark`,
-`/import-standard`, `/import-agent`, `/import-capability`.
+`/import-standard`, `/import-agent`, `/import-module`.
 
-<img src="docs/assets/nullius/readme/bring.svg" alt="Benchmarks, agents and capabilities come into one catalogue." width="800">
+<img src="docs/assets/nullius/readme/bring.svg" alt="Benchmarks, agents and Modules come into one catalogue." width="800">
 
 ### Prove it fits
 
-A benchmark names the ports it needs; an agent or a capability offers a port once its kit passes. Only pairs that fit are offered; a refusal names the missing port.
+A benchmark names the ports it needs; an agent or a Module offers a port once its kit passes. Only pairs that fit are offered; a refusal names the missing port.
 
 <img src="docs/assets/nullius/readme/fit.svg" alt="A benchmark and an agent connect through a required port that the agent has proven." width="800">
 
@@ -71,7 +71,7 @@ With no agent, the nop control must score nothing and the oracle everything; the
 
 ### Run anywhere
 
-Several agents and datasets in one run. This machine, a host over ssh, or several machines, one shard each, merged into one job by `cli merge`. The container backend gives each unit's agent or capability its own container. On the Nullius standard a relay per unit holds the key, which the agent never sees, and records every model call.
+Several agents and datasets in one run. This machine, a host over ssh, or several machines, one shard each, merged into one job by `cli merge`. The container backend gives each unit's agent or Module its own container. On the Nullius standard a relay per unit holds the key, which the agent never sees, and records every model call.
 
 The Run builder: **Runner → Benchmark → Dataset → Agent → Model → Limits → Where →
 Review**. Review checks each machine before Run; follow each trial in the job's
@@ -97,7 +97,7 @@ The same benchmark before and after a change: the tasks both runs share, the one
 
 | Way in | Runs | Reads |
 |---|---|---|
-| **Nullius standard** | Any agent (over ACP) or capability that proved the ports a benchmark needs; or the benchmark's own scripts as published, its *Original* setup. | Harbor-shaped job directories. |
+| **Nullius standard** | Any agent (over ACP) or Module that proved the ports a benchmark needs; or the benchmark's own scripts as published, its *Original* setup. | Harbor-shaped job directories. |
 | **[Harbor](https://github.com/harbor-framework/harbor)** | Harbor's task folders in containers, with Harbor's agents. | Job directories from any Harbor agent. |
 | **ATIF** trajectories | — | ATIF documents, converted into one job. |
 | **OpenTelemetry** spans | — | OTLP/JSON span exports, converted into one job. |
@@ -145,7 +145,7 @@ site](app/site/README.md).
 | [The Nullius standard](docs/standard.md) | Ports, kits, setups, controls, proofs; importing |
 | [Architecture](docs/how-it-works.md) | Execution paths, a run on disk, the pages |
 | [Settings](docs/settings/README.md) | Providers, Decision, LLM judge, hosts, keys |
-| [Benchmarks](docs/benchmarks/supported/README.md), [Agents](docs/agents/supported/README.md), [Capabilities](docs/capabilities/supported/README.md) | What is supported; adding one |
+| [Benchmarks](docs/benchmarks/supported/README.md), [Agents](docs/agents/supported/README.md), [Modules](docs/modules/supported/README.md) | What is supported; adding one |
 | [CLI](docs/cli/README.md) | Every command, by topic |
 | [Metric field guide](docs/field-guide.md) | Every metric and outcome |
 | [Repository map](AGENTS.md) | Layout, conventions, test commands |
@@ -168,7 +168,7 @@ Copyright 2026 Nullius contributors.
 Nullius is licensed under the [Apache License 2.0](LICENSE), except where
 otherwise noted. Bundled fonts retain their
 [SIL Open Font License 1.1](app/static/fonts/README.md). Third-party benchmarks,
-agents, capabilities and datasets retain their own licenses.
+agents, Modules and datasets retain their own licenses.
 
 ## Credits
 

@@ -109,7 +109,7 @@ def run_chatgpt(query, **k):
 class Driver:
     """The driver over the stand-in, one request at a time."""
 
-    def __init__(self, root, options, version=""):
+    def __init__(self, root, options, version="", data=None, questions=None):
         self.root = root
         up = os.path.join(root, "up")
         os.makedirs(os.path.join(up, "task_eval"))
@@ -120,11 +120,11 @@ class Driver:
         for name, text in files.items():
             with open(os.path.join(up, name), "w") as f:
                 f.write(textwrap.dedent(text))
-        data = os.path.join(root, "locomo10.json")
-        with open(data, "w") as f:
-            json.dump([CONV], f)
+        dataset = os.path.join(root, "locomo10.json")
+        with open(dataset, "w") as f:
+            json.dump(data if data is not None else [CONV], f)
         self.judged = os.path.join(root, "judge.jsonl")
-        env = dict(os.environ, NULLIUS_UPSTREAM=up, NULLIUS_DATASET=data, PYTHONPATH=up, NULLIUS_VERSION=version, JUDGE_LOG=self.judged,
+        env = dict(os.environ, NULLIUS_UPSTREAM=up, NULLIUS_DATASET=dataset, PYTHONPATH=up, NULLIUS_VERSION=version, JUDGE_LOG=self.judged, NULLIUS_TASK_QUESTIONS=json.dumps(questions or {}),
                    **{"NULLIUS_OPTION_" + k.upper(): v for k, v in options.items()})
         self.p = subprocess.Popen([sys.executable, DRIVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
 
@@ -149,11 +149,72 @@ class Listing(unittest.TestCase):
                 setup = driver.ask(op="setup", unit="conv-1", dir=root)
             finally:
                 driver.close()
-        self.assertEqual(got, {"units": {"conv-1": {"title": "A and B", "text": "1 sessions, 1 questions"}}})
+        self.assertEqual(got, {"units": {"conv-1": {"title": "A and B", "text": "1 sessions, 1 questions",
+                                                            "questions": [{"id": "conv-1:0", "text": "What did A say?"}]}}})
         self.assertEqual(list(got["units"]), ids)
         self.assertEqual([s["id"] for s in setup["memory"]["add"]], ["session_1"])       # the conversation, once
         self.assertEqual(setup["memory"]["recall"], [{"id": "conv-1:0", "question": "What did A say?"}])
         self.assertIs(BENCH["driver"].get("describe"), True)
+
+
+    def test_selected_questions_keep_conversations_memory_ids_and_scores(self):
+        data = [dict(CONV, sample_id="conv-2"), CONV]
+        for version in ("", "full"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as root:
+                # Choose out of order: dataset order remains authoritative.
+                selection = {"conv-1": ["conv-1:1" if version else "conv-1:0"], "conv-2": ["conv-2:0"]}
+                d = Driver(root, {}, version, data=data, questions=selection)
+                try:
+                    self.assertEqual(d.ask(op="units", dataset="locomo10")["units"], ["conv-2", "conv-1"])
+                    qid = "conv-1:1" if version else "conv-1:0"
+                    setup = d.ask(op="setup", unit="conv-1", dir=root)["memory"]
+                    self.assertEqual([q["id"] for q in setup["recall"]], [qid])
+                    self.assertEqual(setup["add"][0]["turns"], [{"role": "A", "text": "hi"}])
+                    oracle = d.ask(op="oracle", unit="conv-1", dir=root)["answer"]
+                    self.assertEqual(list(json.loads(oracle)), [qid])
+                    score = d.ask(op="score", unit="conv-1", dir=root, transcript=[], answer=oracle)
+                    self.assertEqual((score["parts"]["n"], score["detail"]["questions"]), (1, 1))
+                    self.assertEqual(score["detail"]["per_question"][0]["id"], qid)
+                    d.ask(op="answer", unit="conv-1", dir=root, setup="original", model="gpt-4", base_url="", key="")
+                    with open(os.path.join(root, "asked.json")) as f:
+                        fed = json.load(f)[0]
+                    self.assertEqual(fed["conversation"], CONV["conversation"])
+                    self.assertEqual(fed["qa"], [CONV["qa"][int(qid.rsplit(":", 1)[1])]])
+                    score = d.ask(op="score", unit="conv-1", dir=root, transcript=[{"asked": "gpt-4"}], answer="", setup="original")
+                    self.assertEqual((score["parts"]["n"], score["detail"]["questions"]), (1, 1))
+                    self.assertEqual(score["detail"]["per_question"][0]["id"], qid)
+                finally:
+                    d.close()
+
+    def test_unrestricted_conversations_keep_all_questions(self):
+        with tempfile.TemporaryDirectory() as root:
+            d = Driver(root, {}, "full", data=[CONV, dict(CONV, sample_id="conv-2")], questions={"conv-1": ["conv-1:1"]})
+            try:
+                self.assertEqual(d.ask(op="units", dataset="locomo10")["units"], ["conv-1", "conv-2"])
+                self.assertEqual(len(d.ask(op="setup", unit="conv-2", dir=root)["memory"]["recall"]), 2)
+            finally:
+                d.close()
+
+    def test_unknown_excluded_and_duplicate_questions_are_refused_when_listing(self):
+        for selection in ({"conv-1": ["conv-1:99"]}, {"missing": ["missing:0"]}, {"conv-1": ["conv-1:1"]},
+                          {"conv-1": ["conv-1:0", "conv-1:0"]}):
+            with self.subTest(selection=selection), tempfile.TemporaryDirectory() as root:
+                d = Driver(root, {}, questions=selection)
+                try:
+                    self.assertIn("task set questions:", d.ask(op="units", dataset="locomo10")["error"])
+                finally:
+                    d.close()
+
+    def test_light_listing_needs_only_the_dataset(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = os.path.join(root, "data.json")
+            with open(data, "w") as f:
+                json.dump([CONV], f)
+            got = subprocess.run([sys.executable, "-S", DRIVER, "--list-only"],
+                                 input=json.dumps({"op": "describe", "dataset": "locomo10"}) + "\n",
+                                 env={"NULLIUS_DATASET": data}, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(got.stdout)["units"]["conv-1"]["questions"],
+                             [{"id": "conv-1:0", "text": "What did A say?"}])
 
 
 class Memory(unittest.TestCase):

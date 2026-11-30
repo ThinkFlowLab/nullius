@@ -16,7 +16,7 @@ import unittest
 from nullius.runs import parse
 from nullius.standard.runner import job
 
-BENCH = {"key": "locomo", "family": "capability", "needs": [], "score": {"kind": "score", "says": "mean token F1"}}
+BENCH = {"key": "locomo", "family": "module", "needs": [], "score": {"kind": "score", "says": "mean token F1"}}
 
 
 class Parts(unittest.TestCase):

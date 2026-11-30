@@ -656,7 +656,7 @@ class Cli(unittest.TestCase):
 
 class Compile(unittest.TestCase):
     def test_each_machine_s_constraints_go_on_its_command(self):
-        defs = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "capability")}
+        defs = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "module")}
         r = {"version": 1, "harness": "standard", "name": "fake-0101-120000", "title": "t", "benchmark": "fakebench",
              "dataset": "all", "other": "fake", "provider": "openai", "model": "gpt-5-mini", "concurrency": 4,
              "unsandboxed": True, "where": ["local", "me@bench"]}

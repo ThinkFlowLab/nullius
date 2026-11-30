@@ -4,10 +4,10 @@
     PYTHONPATH=app python3 -m nullius.standard.cli check [PATH]
     PYTHONPATH=app python3 -m nullius.standard.cli fit BENCHMARK[@VERSION]
     PYTHONPATH=app python3 -m nullius.standard.cli pins BENCHMARK[@VERSION] [--tag TAG] [--limit N]
-    PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|capability KEY [--family F] [--port P]
+    PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
-    PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|CAPABILITY --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|CAPABILITY --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container | --backend boat [--boat-size SIZE]]
+    PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --shard I/N [--launch ID]
@@ -23,10 +23,10 @@
 
 An agent runs commands as you on the local backend, which is not a sandbox:
 an agent's run or conformance check there is refused without ``--unsandboxed``.
-``--backend container`` (``docker`` alias) runs each unit's agent or capability in a container whose
+``--backend container`` (``docker`` alias) runs each unit's agent or Module in a container whose
 only way out is the unit's relay, or a public web proxy when its environment
 declares ``network`` (``standard/backends/container.py``), and needs no such yes.
-``--backend boat`` runs each unit's agent or capability in a boat.dev VM of its
+``--backend boat`` runs each unit's agent or Module in a boat.dev VM of its
 own, whose only way out is a tunnel to the unit's relay on this machine
 (``standard/backends/boat.py``); its API key is Settings → Sandbox's, or ``BOAT_API_KEY``.
 A benchmark's control (``nop``, ``oracle``: its ``controls``) runs no agent
@@ -34,11 +34,11 @@ and calls no model - only a judged benchmark's judge - so it asks for neither.
 ``prove`` runs a benchmark's controls and checks its units and that nothing
 leaks, and writes what passed into its ``proven`` (``standard/proofs/prove.py``).
 
-A benchmark, an agent or a capability is named by its key (its default
+A benchmark, an agent or a Module is named by its key (its default
 version) or ``key@version``. ``list`` shows every definition - each version - and which
 pairs fit; ``check`` checks the
 definitions (or one file); ``new`` writes a definition to fill in, or a new
-version of an agent or a capability (``new version``: the default's pins, with
+version of an agent or a Module (``new version``: the default's pins, with
 the version replaced, and nothing proven); ``fit`` says, for one benchmark, what can run it and
 why the rest cannot; ``conform`` runs the kits and writes what passed into
 ``proofs.json`` - the port, and each skill of its kit shown or not (``--attempts K``:
@@ -59,7 +59,7 @@ keeps a named list of a benchmark's units in the user catalogue, frozen once
 made (``standard/runner/sets.py``), and ``run --set NAME`` runs one: its dataset taken
 from it, the job recording which set ran. ``units`` lists a
 dataset's tasks, searched and counted by category (``standard/runner/units.py``). ``--option``
-sets one of the agent's or capability's options (``options`` in its definition);
+sets one of the agent's or Module's options (``options`` in its definition);
 the rest keep the vendor's defaults, and the job's config records them all.
 ``--served-by [MODEL=]SLUG[,SLUG...]`` lets only those serving providers answer
 a model on OpenRouter, in that order (``run.served_by``); each call's record
@@ -119,9 +119,9 @@ def _all():
 
 
 def _other(key):
-    o = definitions.get("agent", key) or definitions.get("capability", key)
+    o = definitions.get("agent", key) or definitions.get("module", key)
     if not o:
-        sys.exit(f"no agent or capability {key!r}: {[d['_ref'] for k in ('agent', 'capability') for d in definitions.load(k, every=True)[0]]}")
+        sys.exit(f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'module') for d in definitions.load(k, every=True)[0]]}")
     return o
 
 
@@ -207,11 +207,11 @@ def cmd_pins(a):
 def cmd_list(a):
     got, bad = _all()
     for kind in definitions.KINDS:
-        print(definitions.KINDS[kind]["dir"] + ":")
+        print(("Modules" if kind == "module" else definitions.KINDS[kind]["dir"]) + ":")
         for d in got[kind]:
             side = d.get("needs") if kind == "benchmark" else d.get("offers")
             print(f"  {d.get('_ref') or d['key']:<18} {('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'nothing proven yet'}"
-                  + (f" · {definitions.origin_of(d).capitalize()}" if kind != "capability" else ""))
+                  + (f" · {definitions.origin_of(d).capitalize()}" if kind != "module" else ""))
             up = d.get("upstream") or {}
             if up.get("repository"):
                 print(f"  {'':<18}   upstream {up['repository'].removeprefix('https://')} @ "
@@ -220,7 +220,7 @@ def cmd_list(a):
                 print(f"  {'':<18}   and the skills " + "; ".join(f"{', '.join(s)} of {p}" for p, s in d["needs_skills"].items()))
             for note in ([] if kind == "benchmark" else older(d) + skills(d)):
                 print(f"  {'':<18}   {note}")
-    t = match.table(got["benchmark"], got["agent"], got["capability"])
+    t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
         print(f"  {b}: " + ", ".join(f"{o} {'fits' if not why else 'no'}" for o, why in row.items()))
@@ -282,13 +282,13 @@ def cmd_fit(a):
     b = definitions.get("benchmark", a.benchmark)
     if not b:
         sys.exit(f"no benchmark {a.benchmark!r}")
-    print(f"{b['label']} ({b['family']} benchmark) needs: " + ", ".join(b["needs"]))
+    print(f"{b['label']} ({definitions.said(b['family'])} benchmark) needs: " + ", ".join(b["needs"]))
     for p in b["needs"]:
         print(f"  {p}: {ports.PORTS[p]['summary']}")
         have = definitions.port_skills(p)
         for s in (b.get("needs_skills") or {}).get(p) or []:
             print(f"    and its {s} skill: {have.get(s, '')}")
-    others = definitions.load("agent" if b["family"] == "agent" else "capability", every=True)[0]
+    others = definitions.load("agent" if b["family"] == "agent" else "module", every=True)[0]
     for o in others:
         why = match.fit(b, o)
         notes = [] if why else older(o, b["needs"]) + skills(o, b["needs"])
@@ -325,7 +325,7 @@ def units(dataset):
 
 def setup(unit, dir):
     # fill dir, the unit's workspace; return the prompt (agent family) or
-    # {{"memory": {{"add": [...], "recall": [...]}}}} (a memory capability)
+    # {{"memory": {{"add": [...], "recall": [...]}}}} (a memory Module)
     return {{"prompt": ""}}
 {extra}
 
@@ -352,9 +352,9 @@ for line in sys.stdin:
             "model": {"apis": ["chat"], "env": {"OPENAI_BASE_URL": "{base_url}", "OPENAI_API_KEY": "{key}", "MODEL": "{model}"}},
         },
     },
-    "capability": {
+    "module": {
         "capability.json": {
-            "schema": "nullius.capability/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT THE CAPABILITY KEEPS AND WHAT IT GIVES BACK.",
+            "schema": "nullius.capability/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT THE MODULE KEEPS AND WHAT IT GIVES BACK.",
             "kind": "memory", "start": {"command": ["python3", "{here}/capability.py"]},
         },
         "capability.py": '''"""{key}: cap.memory/v1 in JSON lines.
@@ -384,25 +384,25 @@ for line in sys.stdin:
 PRODUCE = '''
 
 def produce(unit, dir, recalled, model, base_url, key):
-    # a capability benchmark's own step: answer from what the capability recalled,
+    # a Module benchmark's own step: answer from what the Module recalled,
     # calling the model at base_url (the relay) with key (a placeholder)
     return {{"answer": ""}}
 '''
 
 
 def new_version(key: str, version: str) -> str:
-    """Add ``version`` to an agent's or a capability's file: a copy of its default
+    """Add ``version`` to an agent's or a Module's file: a copy of its default
     version's block with the old version replaced in its pins, nothing proven.
     A file without ``versions`` is turned into one first, its one version kept
     as it was. Existing evidence stays in ``proofs.json``; the new version has
     none. Returns the definition's path."""
     if not definitions._KEY.match(key):
-        sys.exit(f"no agent, capability or benchmark {key!r}")
-    kind = next((k for k in ("agent", "capability", "benchmark")
+        sys.exit(f"no agent, Module or benchmark {key!r}")
+    kind = next((k for k in ("agent", "module", "benchmark")
                  if (folder := definitions.entry_dir(k, key))
                  and os.path.isfile(definitions.definition_path(folder, k))), None)
     if not kind:
-        sys.exit(f"no agent, capability or benchmark {key!r}")
+        sys.exit(f"no agent, Module or benchmark {key!r}")
     if not definitions._VERSION.match(version):
         sys.exit("a version is letters, digits and . + _ -")
     source = definitions.definition_path(definitions.entry_dir(kind, key), kind)
@@ -434,9 +434,11 @@ def new_version(key: str, version: str) -> str:
         # Old-version evidence is valid for both manifests; publish it first so
         # interruption cannot discard proofs while stripping their legacy fields.
         proofs.write(folder, evidence)
+        if "family" in d:
+            d["family"] = definitions.names.wire(d["family"])
         ondisk.write_whole(path, json.dumps(d, indent=2) + "\n")
     print(f"wrote {path}: {key}@{version} beside {', '.join(v for v in d['versions'] if v != version)} (default still {old})")
-    if kind != "capability":
+    if kind != "module":
         print('a fork, or someone\'s fixes: say "origin": "experiment" in its upstream')
     if kind == "benchmark":
         print(f"next: say what differs in it (upstream, datasets, driver, score, limits, controls, environments), then: "
@@ -457,9 +459,8 @@ def cmd_new(a):
     kind, key = a.kind, a.key
     if not definitions._KEY.match(key):
         sys.exit("a key is lower case letters, digits and dashes")
-    name = definitions.KINDS[kind]["file"]
     selected_dir = definitions.entry_dir(kind, key)
-    selected = os.path.join(selected_dir, name) if selected_dir else None
+    selected = definitions.definition_path(selected_dir, kind) if selected_dir else None
     if selected and os.path.exists(selected):
         sys.exit(f"{selected} exists already")
     folder = definitions.writable_dir(kind, key)
@@ -468,10 +469,10 @@ def cmd_new(a):
     port = a.port or ("agent.task/v1" if family == "agent" else "cap.memory/v1")
     for fname, body in TEMPLATES[kind].items():
         if isinstance(body, dict):
-            text = json.dumps(body, indent=2).replace('"<KEY>"', json.dumps(key)).replace('"{family}"', json.dumps(family)) \
+            text = json.dumps(body, indent=2).replace('"<KEY>"', json.dumps(key)).replace('"{family}"', json.dumps(definitions.names.wire(family))) \
                 .replace('"{port}"', json.dumps(port))
         else:
-            feat = family == "capability"
+            feat = family == "module"
             text = body.format(key=key, extra=PRODUCE.format() if feat else "", handlers=', "produce": produce' if feat else "")
         path = os.path.join(folder, fname)
         if os.path.exists(path):
@@ -484,7 +485,7 @@ def cmd_new(a):
         then = f"cli run {key} goose --model gpt-5-mini --limit 2 --unsandboxed"
     else:
         then = f"cli conform {key} --model gpt-5-mini" + (" --unsandboxed" if kind == "agent" else "")
-    if kind != "capability":
+    if kind != "module":
         print("recommended: an official version first (a tag, branch or commit of the official source), an experiment after it")
     print(f"next: fill in the CAPITALS{', add benchmark.json beside it (the catalogue entry)' if kind == 'benchmark' else ''}, "
           f"then: cli check, and {then}")
@@ -591,7 +592,7 @@ def cmd_run(a):
             print("refused:", why)
             return 2
     elif not a.model:
-        sys.exit("--model: the model the agent or the capability is run with")
+        sys.exit("--model: the model the agent or the Module is run with")
     else:
         other = _other(a.other)
     given = constraint_values(a.constraint)
@@ -837,8 +838,8 @@ def cmd_set_create(a):
     listed = filtered or a.sample is not None
     if a.seed is not None and a.sample is None:
         raise sets.Refused("--seed draws --sample's tasks: give it with --sample")
-    if sum((a.units is not None, a.from_job is not None, listed)) != 1:
-        raise sets.Refused("set create: --units FILE, --from-job JOB_DIR, or --search, --category and --sample")
+    if sum((a.units is not None, a.questions is not None, a.from_job is not None, listed)) != 1:
+        raise sets.Refused("set create: --units FILE, --questions FILE, --from-job JOB_DIR, or --search, --category and --sample")
     if a.from_job is None and (a.outcome or a.unit):
         raise sets.Refused("--outcome and --unit choose a job's trials: give them with --from-job")
     seed = None
@@ -846,7 +847,10 @@ def cmd_set_create(a):
     if a.units is None and len(given) > 1:
         raise sets.Refused("--dataset once, but with --units: a set of several datasets is each --dataset D --units FILE")
     a.dataset = given[0] if given else None
-    if a.units is not None:
+    if a.questions is not None:
+        got = sets.from_questions(b, sets._dataset(b, a.dataset), _listed_units(a.questions))
+        got["note"] = "questions from " + os.path.basename(a.questions)
+    elif a.units is not None:
         # each --units FILE the ids of the --dataset beside it, in order: two or more pairs make a mixed set
         if len(a.units) != max(1, len(given)) or (len(a.units) > 1 and len(set(given)) != len(given)):
             raise sets.Refused("--dataset D --units FILE for each dataset of the set, each dataset once")
@@ -874,9 +878,9 @@ def cmd_set_create(a):
         if a.dataset and a.dataset != got["dataset"]:
             raise sets.Refused(f"--dataset {a.dataset}: the job ran the dataset {got['dataset']}")
     if "parts" in got:
-        entry = sets.create(b, a.label, parts=got["parts"], description=a.description, note=got["note"])
+        entry = sets.create(b, a.label, parts=got["parts"], questions=got.get("questions"), description=a.description, note=got["note"])
     else:
-        entry = sets.create(b, a.label, dataset=got["dataset"], units=got["units"], description=a.description, note=got["note"])
+        entry = sets.create(b, a.label, dataset=got["dataset"], units=got["units"], questions=got.get("questions"), description=a.description, note=got["note"])
     n = sets.size(entry)
     print(f"wrote {sets.path_of(entry['benchmark'], entry['name'])}: {_named(entry)}, "
           f"{n} {b['units']['nouns'] if n != 1 else b['units']['noun']} of "
@@ -914,7 +918,7 @@ def cmd_set_show(a):
     if a.json:
         listed = {"parts": got["parts"]} if "parts" in got else {"units": got["units"]}
         print(json.dumps({**{k: entry[k] for k in sets.HEADER if k in entry}, "label": sets.label_of(entry),
-                          "date": got["date"], "note": got["note"], "hash": got["hash"], **listed}, indent=2))
+                          "date": got["date"], "note": got["note"], "hash": got["hash"], **({"questions": got["questions"]} if got.get("questions") else {}), **listed}, indent=2))
         return 0
     bench = _find_bench(a.benchmark)
     each = sets.parts(entry, got)
@@ -929,6 +933,8 @@ def cmd_set_show(a):
         print(f"units of {d}:" if len(each) > 1 else "units:")
         for u in ids:
             print(f"  {u}")
+            for q in got.get("questions", {}).get(d, {}).get(u, []):
+                print(f"    {q}")
     return 0
 
 
@@ -1411,7 +1417,7 @@ def main(argv=None):
         p = sub.add_parser(name, help=helps[name])
         if name == "run":
             p.add_argument("benchmark")
-        p.add_argument("other", help="an agent or a capability: KEY (its default version) or KEY@VERSION"
+        p.add_argument("other", help="an agent or a Module: KEY (its default version) or KEY@VERSION"
                        + ("; or nop, oracle: a control the benchmark declares; or original, model: one of its setups" if name == "run" else ""))
         p.add_argument("--model", required=name == "conform",
                        help="the model (a control needs none; original takes one of the paper's, its first by default)" if name == "run" else None)
@@ -1430,7 +1436,7 @@ def main(argv=None):
         p.add_argument("--from-run", action="store_true",
                        help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
         p.add_argument("--option", action="append", metavar="NAME=VALUE",
-                       help="one of the agent's or capability's options (repeatable); the rest keep their defaults")
+                       help="one of the agent's or Module's options (repeatable); the rest keep their defaults")
         if name == "fidelity":
             p.add_argument("--passes", type=int, default=2, help="runs of each way (default 2: the second shows the noise)")
         elif name == "conform":
@@ -1534,6 +1540,7 @@ def main(argv=None):
     source = sc.add_mutually_exclusive_group()
     source.add_argument("--units", action="append", metavar="FILE",
                         help="the units a file lists, one id a line (# starts a comment): the ids of the --dataset beside it")
+    source.add_argument("--questions", metavar="FILE", help="question ids, one per line; keep their conversations as units")
     source.add_argument("--from-job", metavar="JOB_DIR", help="the units a standard job ran (each trial's full unit id)")
     sc.add_argument("--outcome", action="append", metavar="O,...",
                     help="with --from-job: the trials of these outcomes (the pages' names, or passed, failed, infra)")

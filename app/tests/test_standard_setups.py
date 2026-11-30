@@ -69,7 +69,7 @@ def bench(root: str, setups=SETUPS) -> dict:
         f.write(DRIVER)
     d = {"schema": "nullius.benchmark/v1", "key": "paperbench", "label": "Paper bench",
          "summary": "Each question is a unit for a memory; the paper answers a conversation at a time.",
-         "family": "capability", "needs": ["cap.memory/v1"], "driver": {"command": ["python3", "{here}/driver.py"]},
+         "family": "module", "needs": ["cap.memory/v1"], "driver": {"command": ["python3", "{here}/driver.py"]},
          "datasets": [{"id": "all", "units": 3}], "units": {"noun": "question", "nouns": "questions"},
          "score": {"kind": "score", "says": "the reply names the unit"}, "limits": {"turn_seconds": 20}}
     if setups is not None:
@@ -340,7 +340,7 @@ class Recipe(unittest.TestCase):
                          (True, False))                          # a control judged needs the key its judge asks with
         self.assertEqual(recipe.page_of("locomo")["experiment_judge"], {"label": "Judge", "model": "gpt-4o-mini"})
 
-    def test_paper_filter_also_applies_to_a_memory_capability(self):
+    def test_paper_filter_also_applies_to_a_memory_module(self):
         longmem = dict(benchmark="longmemeval", datasets=["longmemeval_s"], others=["mem0"], model_choice="paper")
         out = self.compiled(**longmem, model="gpt-4o")
         self.assertEqual(out["errors"], [])
@@ -435,7 +435,7 @@ class Recipe(unittest.TestCase):
         rows = [r[2] for r in both["review"] if r[1] == "Retrieval"]
         self.assertEqual(rows, ["none (its default) · its own procedure", "dialog (its default) · Mem0"])
         said = [e["message"] for e in self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "none"})["errors"]]
-        self.assertIn("Option retrieval: none is for original and model alone, never an agent or a capability.", said)
+        self.assertIn("Option retrieval: none is for original and model alone, never an agent or a Module.", said)
         summary = self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "summary"})
         self.assertEqual([n["name"] for n in summary["host"]["needs"]], ["cuda_gpu"])
         self.assertEqual([w for w in ("retrieval=none", "retrieval=dialog", "retrieval=summary") if w in summary["script"]], ["retrieval=summary"])

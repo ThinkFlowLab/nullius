@@ -1,6 +1,6 @@
 """A program spoken to in JSON lines: one request, one reply.
 
-The benchmark's driver and a capability are both this: a process started from
+The benchmark's driver and a Module are both this: a process started from
 its definition's command, a request written as one JSON line on its stdin
 (``{"op": ..., ...}``), one JSON line back on its stdout. A reply carrying
 ``error`` is raised as :class:`Failed`; anything that is not one JSON object
@@ -117,7 +117,7 @@ class Proc:
 
 
 def serve(handlers: dict, out=None) -> None:
-    """The other side, for a driver or a capability written in Python: read
+    """The other side, for a driver or a Module written in Python: read
     requests from stdin, answer each with ``handlers[op](**request)``.
     An exception becomes ``{"error": ...}`` and the loop goes on.
 

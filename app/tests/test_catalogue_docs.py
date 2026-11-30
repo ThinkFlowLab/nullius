@@ -34,10 +34,10 @@ class SupportedPages(unittest.TestCase):
         for text in (agents, *pages.values()):
             self.assertNotIn("2026-", text, "no proof dates on a page")
         self.assertNotIn("gpt-5-mini", agents, "no proof models on a page")
-        capabilities = catalogue_docs.render_features_index()
-        named("mem0", capabilities)
-        self.assertIn("`cap.memory/v1`", capabilities)
-        self.assertEqual(sorted(catalogue_docs.render_pages("capabilities")), ["mem0.md"])
+        modules = catalogue_docs.render_features_index()
+        named("mem0", modules)
+        self.assertIn("`cap.memory/v1`", modules)
+        self.assertEqual(sorted(catalogue_docs.render_pages("modules")), ["mem0.md"])
         benchmarks = catalogue_docs.render_benchmarks_index()
         pages = catalogue_docs.render_pages("benchmarks")
         for key in ("gsm8k", "humaneval", "locomo", "longmemeval", "swe-bench-verified", "tau3-bench", "terminal-bench"):

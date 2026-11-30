@@ -15,6 +15,8 @@
   },
   "driver": {
     "describe": true,
+    "questions": true,
+    "list_command": ["python3", "{here}/driver.py", "--list-only"],
     "command": [
       "{install}/.venv/bin/python",
       "{here}/driver.py"

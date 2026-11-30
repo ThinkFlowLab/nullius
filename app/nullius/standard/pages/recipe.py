@@ -1,7 +1,7 @@
 """The standard in the run builder: its choices, its recipe, its compile.
 
 A recipe for it carries *choices* - a benchmark, one of its
-datasets, an agent or a capability and any of its options (``options``, name ->
+datasets, an agent or a Module and any of its options (``options``, name ->
 value; the rest keep the vendor's defaults), a provider and a model, a limit,
 how many units at a time, and for an agent the explicit yes to running it
 unsandboxed - and :func:`compile` turns them into one command, here, on the server:
@@ -24,9 +24,9 @@ list of them: one machine is one run, several split it - one shard per
 machine (``shard.py``), each its own run with its own job
 (``<name>-shard-<I>of<N>``), all under one launch id, the recipe's name. A shard's
 ``limit`` is its own. ``backend``: ``local`` processes, or ``container`` - each
-unit's agent or capability in a container, also accepted as ``docker`` - which a
+unit's agent or Module in a container, also accepted as ``docker`` - which a
 host must have Docker or Podman for (``docker`` in the result: the run checks it
-before anything is sent), or ``boat`` - each unit's agent or capability in a
+before anything is sent), or ``boat`` - each unit's agent or Module in a
 boat.dev VM of its own (``boat.py``), started where the run runs, with this
 machine's key.
 Each machine's constraints in Settings (``nullius.constraints``) go on its
@@ -54,7 +54,7 @@ CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic or a custom 
 HARNESS = "standard"
 # The builder's runner card (command-builder-core.js, runners()): not a definition file, so builtin like Harbor's.
 RUNNER = {"key": HARNESS, "label": "Nullius", "builtin": True, "standard": True,
-          "summary": "Any agent or capability that proved the ports a benchmark needs: ACP, MCP and the relay, on this machine."}
+          "summary": "Any agent or Module that proved the ports a benchmark needs: ACP, MCP and the relay, on this machine."}
 MAX_CONCURRENT = 32
 BACKENDS = definitions.names.BACKENDS
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -102,21 +102,21 @@ def _script(command: str) -> str:
 
 
 def _all() -> Dict[str, List[dict]]:
-    return {k: definitions.load(k, every=True)[0] for k in ("benchmark", "agent", "capability")}
+    return {k: definitions.load(k, every=True)[0] for k in ("benchmark", "agent", "module")}
 
 
 def _shown(o: dict, v: str, values: dict) -> str:
     """An option's value as Review shows it: its name, or for ``default`` under ``by`` the value it stands for (an
-    agent's or a capability's run, which takes no value of that other option, gets ``yours``)."""
+    agent's or a Module's run, which takes no value of that other option, gets ``yours``)."""
     by = next(iter((o.get("by") or {}).items()), None)
     if v == "default" and by:
         v = by[1].get(values.get(by[0]), v) if by[0] in values else o.get("yours") or v
     return (o.get("names") or {}).get(v) or v
 
 
-def _capability_kind(b: dict) -> str:
-    """The kind of capability a benchmark runs (``memory``), read from the ports it needs; empty for an agent benchmark."""
-    kinds = sorted({p.split(".", 1)[1].split("/")[0] for p in b.get("needs") or []}) if b.get("family") == "capability" else []
+def _module_kind(b: dict) -> str:
+    """The kind of Module a benchmark runs (``memory``), read from the ports it needs; empty for an agent benchmark."""
+    kinds = sorted({p.split(".", 1)[1].split("/")[0] for p in b.get("needs") or []}) if b.get("family") == "module" else []
     return kinds[0] if kinds else ""
 
 
@@ -125,8 +125,8 @@ def benchmarks(cat) -> List[dict]:
     entries (``Catalog.listed_benchmarks``, whichever runner runs it) as ``b``, with its ``datasets``, its ``tasks``
     and their ``unit`` (``Catalog.tasks_of``), what it needs of a machine (``host``, each name's label, None for nothing: what its options need, and Docker when
     its tasks run in images or Harbor runs it),
-    what it is run with: ``family`` agent or capability (a benchmark only Harbor runs runs agents) and, for a
-    capability, its ``kind``; ``versions``, another version's tasks and unit by version; and ``origins``, its versions'
+    what it is run with: ``family`` agent or Module (a benchmark only Harbor runs runs agents) and, for a
+    Module, its ``kind``; ``versions``, another version's tasks and unit by version; and ``origins``, its versions'
     origins, each once, the default version's first."""
     defs = {d["key"]: d for d in definitions.load("benchmark")[0]}
     out = []
@@ -135,7 +135,7 @@ def benchmarks(cat) -> List[dict]:
         tasks, unit = cat.tasks_of(b)
         out.append({"b": b, "datasets": cat.datasets_of(b), "tasks": tasks, "unit": unit,
                     "host": _machine_needs(b, d),
-                    "family": d.get("family") or "agent", "kind": _capability_kind(d),
+                    "family": d.get("family") or "agent", "kind": _module_kind(d),
                     "origins": origins(d) if d else [b.origin],
                     # another version's tasks, when its datasets count differently (``Catalog.in_version``)
                     "versions": {v: cat.tasks_of(b, cat.in_version(b, v)[1]) for v in b.versions}})
@@ -170,7 +170,7 @@ def procedure_label(b: dict) -> str:
 def _bench_page(b: dict) -> dict:
     """A benchmark as a page shows it. ``controls``: the ones it declares,
     each with who wrote it and where it comes from - what the builder offers
-    beside the agents or capabilities. Each dataset carries the same controls,
+    beside the agents or Modules. Each dataset carries the same controls,
     each with its ``proven`` record on that dataset (None: not proven), and
     ``proofs``, the units and leak checks the same way (``prove.status``)."""
     status = prove.status(b)
@@ -178,7 +178,7 @@ def _bench_page(b: dict) -> dict:
                 for c in (definitions.control(b, w) for w in definitions.CONTROLS) if c]
     versioned = definitions.version_of(b) is not None
     task_sets = sets.rows(b["key"])
-    return {"key": b["key"], "label": b["label"], "summary": b["summary"], "family": b["family"], "kind": _capability_kind(b),
+    return {"key": b["key"], "label": b["label"], "summary": b["summary"], "family": b["family"], "kind": _module_kind(b),
             "procedure": procedure_label(b),
             "origin": definitions.origin_of(b),
             "ref": definitions.ref_of(b) if "_version" in b else b["key"],
@@ -251,7 +251,7 @@ def protocol(o: dict) -> str:
     """How Nullius talks to it, in a word or two for a page, in sentence case as its filter names it."""
     if o["_kind"] == "control":
         return "No agent"
-    if o["_kind"] == "capability":
+    if o["_kind"] == "module":
         return "JSON lines"
     st = o.get("start") or {}
     return "ACP" if "acp" in st else "Its own script" if "driver" in st else "A command"
@@ -314,7 +314,7 @@ def _install_words(o: dict) -> list:
 
 
 def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False, own: bool = False) -> dict:
-    """The agents (or capabilities) as the Agents page and the builder's Agent step list them, each with its ports
+    """The agents (or Modules) as the Agents page and the builder's Agent step list them, each with its ports
     and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family, default versions), and
     the definitions with problems. ``own``: and the benchmarks' own agents (``definitions.benchmark_agents``)."""
     from nullius.standard.proofs import conform
@@ -329,7 +329,7 @@ def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False
         cand = set() if driver else set(conform.candidates(o))
         rows = []
         for p, spec in ports.PORTS.items() if not driver else ():
-            if ports.family(p) != kind or (kind == "capability" and p.split(".", 1)[1].split("/")[0] != o.get("kind")):
+            if ports.family(p) != kind or (kind == "module" and p.split(".", 1)[1].split("/")[0] != o.get("kind")):
                 continue
             rec = (o.get("proven") or {}).get(p) if p in (o.get("offers") or []) else None
             state = "proven" if rec else ("not offered" if p in cand else ("no kit yet" if not spec["kit"] else "not for it"))
@@ -360,8 +360,8 @@ def choices() -> dict:
     return {"benchmarks": [_with_versions(b) for b in defaults],
             # an example (the example memory) is there to read or copy, never to choose
             "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
-            "capabilities": [_other_page(o) for o in d["capability"] if not o.get("example")],
-            "fits": match.table(d["benchmark"], d["agent"], d["capability"]),
+            "modules": [_other_page(o) for o in d["module"] if not o.get("example")],
+            "fits": match.table(d["benchmark"], d["agent"], d["module"]),
             "ports": {p: s["summary"] for p, s in ports.PORTS.items()},
             "providers": list(PROVIDERS)}
 
@@ -395,7 +395,7 @@ def page_of(benchmark: str) -> Optional[dict]:
 
 
 def chosen_of(recipe: dict) -> List[str]:
-    """The agents, capabilities and controls a recipe runs, each once, in its order:
+    """The agents, Modules and controls a recipe runs, each once, in its order:
     ``others``, or the one ``other``."""
     picked = recipe.get("others")
     if not isinstance(picked, list):
@@ -545,15 +545,15 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                            f"{', '.join(sets.datasets_of(entry))}, not {ds_id}.")
             continue
         set_of[ds_id] = {"name": set_name, "label": sets.label_of(entry), "units": len(part), "ids": set(part)}
-    side = "agent" if b["family"] == "agent" else "capability"
-    # A control the benchmark declares (nop, oracle) is a choice beside the agents or capabilities: it runs
+    side = "agent" if b["family"] == "agent" else "module"
+    # A control the benchmark declares (nop, oracle) is a choice beside the agents or Modules: it runs
     # nothing as you and calls no model - a judged benchmark's judge only - so it asks for neither.
     # Several may be chosen: each is its own job of the one run, one after the other.
     backend = definitions.names.backend(recipe.get("backend") or "local")
     if backend not in BACKENDS:
         add("where", "The backend is local processes, a container or Boat.")
         backend = "local"
-    what = "an agent" if side == "agent" else f"a {_bench_page(b)['kind'] or 'capability'}"
+    what = "an agent" if side == "agent" else f"a {_bench_page(b)['kind'] or 'Module'}"
     refs = chosen_of(recipe)
     if not refs:
         add("agent", f"Choose how {b['label']} runs: " + ("as published, " if b.get("setups") else "") + f"with {what}, or a check.")
@@ -635,7 +635,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     for x in dss:
         # Original's retrievers have machine requirements too; collect the
         # options of every participant that the compiled commands will run.
-        # a participant's values may differ from another's (an option's own default for an agent or a capability):
+        # a participant's values may differ from another's (an option's own default for an agent or a Module):
         # what they need is each one's
         vals, bad, per_scope[x["id"]] = {}, [], []
         for scope, kind, agent in scopes:
@@ -833,7 +833,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     guest = max([definitions.vm_memory_gb(b, v) for v in per_ds.values()] or [0])
     if backend == "boat" and not boat.fits(boat_size, guest):
         add("where", f"A {boat.SIZES[boat_size]['label']} VM is too small for {b['label']}, whose units boot a {guest:g} GB VM: choose a larger size.")
-    # on Boat each unit's agent or capability runs in its VM (run.Run refuses the rest): a setup or a check runs
+    # on Boat each unit's agent or Module runs in its VM (run.Run refuses the rest): a setup or a check runs
     # on a machine, and the computer port's socket is on this one, out of a VM's reach
     # A benchmark booting VMs of its own runs each unit whole in a VM (boat_units), with a relay container in each VM
     computer = run.computer_port(b)
@@ -976,7 +976,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                  *(["--max-usd-per-unit", f"{per_unit:.6f}".rstrip("0").rstrip(".")] if per_unit and spends(p) else []),
                  *[w for k, v in forced.items() for w in ("--timeout", f"{k}={v:g}")],
                  *(["--max-turns", str(turns)] if turns else []),
-                 *(["--max-calls", str(calls)] if calls and spends(p) and o.get("_kind") != "capability" else []),
+                 *(["--max-calls", str(calls)] if calls and spends(p) and o.get("_kind") != "module" else []),
                  *(["--exchanges", keep] if keep != exchanges.DEFAULT else []),
                  *(["--exchanges-max-mb", str(keep_mb)] if keep_mb != exchanges.MAX_MB else []),
                  *(["--simulator-model", sim_model] if sim_model and not p["control"] else []),
@@ -1057,7 +1057,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if p.get("setup"):                                                          # the version's own procedure
             return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
         proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
-        return [STEP["agent"], "Agent" if side == "agent" else "Capability", f"{o['label']} · {protocol(o)} · proven {proven}"]
+        return [STEP["agent"], "Agent" if side == "agent" else "Module", f"{o['label']} · {protocol(o)} · proven {proven}"]
     # an option's values by dataset and participant (per_scope), for a Review row per value
     scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
     holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])
@@ -1164,14 +1164,14 @@ def where_label(target: str) -> str:
 
 
 def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: bool, stamp: str, backend: str = "local") -> dict:
-    """The check an Agents or Capabilities page starts: every kit the agent or
-    capability can take, as one command (``cli conform``), the jobs it will
+    """The check an Agents or Modules page starts: every kit the agent or
+    Module can take, as one command (``cli conform``), the jobs it will
     write named ahead (``conform.job_name``). {errors, script, jobs, label}."""
     from nullius.standard.proofs import conform
-    o = definitions.get(kind, key) if kind in ("agent", "capability") else None
+    o = definitions.get(kind, key) if kind in ("agent", "module") else None
     errors = []
     if o is None:
-        return {"errors": [f"no {kind} {key!r}"], "script": "", "jobs": [], "label": key}
+        return {"errors": [f"no {definitions.said(kind)} {key!r}"], "script": "", "jobs": [], "label": key}
     o = dict(o, label=definitions.title(o))
     if provider not in PROVIDERS:
         errors.append(CHOOSE_PROVIDER)

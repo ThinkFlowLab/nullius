@@ -1,4 +1,4 @@
-"""The container backend: each unit's agent, or capability, in a container of its
+"""The container backend: each unit's agent, or Module, in a container of its
 own, and its relay in another beside it. This module shells out to the
 engine's program (:data:`DOCKER`) and imports nothing outside the standard
 library. That is ``docker``, or ``podman`` on a machine without Docker or
@@ -38,7 +38,7 @@ only, as an owner-only file under :func:`key_root`, mounted read-only and
 removed from this machine once the relay listens: never on an argument list
 (``ps``) or in the container's environment (``docker inspect``). The relay
 publishes its port on 127.0.0.1 so the driver (on the machine for
-agent/capability runs) reaches the judge's route and a capability
+agent/Module runs) reaches the judge's route and a Module
 benchmark's reader. Its record folder is mounted read-write, so the host
 reads each call as the local relay's are read. On podman the default bridge
 is Nullius's own (:data:`BRIDGE`, :func:`way_out`). A model endpoint on this machine's loopback is reached by the relays alone (:class:`Loopback`).
@@ -117,7 +117,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from nullius import constraints, ondisk, paths
 from nullius.standard.calls import exchanges as exchange_store
 from nullius.standard.contract import definitions
-from nullius.standard.contract.definitions import step_problems
+from nullius.standard.contract.definitions import mount_problems, step_problems
 from nullius.standard.requirements import install
 
 def _runs_podman(path: str) -> bool:
@@ -625,7 +625,7 @@ def env_args(env: Dict[str, str], path: str) -> Tuple[List[str], List[str]]:
 def run_argv(image: str, cmd: List[str], *, name: str, network: str, job: str, workdir: str,
              mounted: List[Tuple[str, bool]], env: Dict[str, str], path: str, interactive: bool = True,
              binds: Iterable[Tuple[str, str]] = ()) -> List[str]:
-    """``docker run`` for a unit's agent or capability, its environment as
+    """``docker run`` for a unit's agent or Module, its environment as
     :func:`env_args` gives it. ``binds``: (a file on this machine, its path
     inside), each read-only - a licence file where its environment says the
     software looks for it. The machine's constraints: :func:`capped`."""
@@ -1646,18 +1646,24 @@ class Box:
     (unless the task keeps its processes).
 
     **Its limits** are the machine's constraints (:func:`capped`) and the
-    task's own ``cpus`` and ``memory_mb`` (``task``), the lower value of each."""
+    task's own ``cpus`` and ``memory_mb`` (``task``), the lower value of each.
+
+    **A task's staged data is mounted, not copied** (``volumes``, its setup's
+    ``mount``): folders of the upstream at their paths inside for the whole
+    unit, read-only when the path ends in ``:ro``, as its compose file's volume
+    gives them to its service."""
 
     def __init__(self, job: str, tag: str, image: str, *, workdir: str, path: str = IMAGE_PATH,
                  network: Optional[str] = None, mounted: Iterable[Tuple[str, bool]] = (),
-                 runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None):
+                 runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None,
+                 volumes: Optional[Dict[str, str]] = None):
         n = names(job, tag)
         self.job, self.image, self.workdir, self.path = job, image, workdir, path
         self.env = dict(env or {})
         self.name = n["agent"]
         self.net = network or n["network"]
         self.own_net = network is None
-        self.mounted, self.runtimes = list(mounted), dict(runtimes or {})
+        self.mounted, self.runtimes, self.volumes = list(mounted), dict(runtimes or {}), dict(volumes or {})
         self.task, self.app = dict(task or {}), app
         self.up = False
         self.keep: Optional[str] = None          # the keep-alive's PID inside, found at the start
@@ -1667,7 +1673,7 @@ class Box:
     def start(self) -> "Box":
         if self.app:
             app = os.path.abspath(self.app)
-            for p, _ in self.mounted:            # the application's folder holds the keys' file
+            for p in [p for p, _ in self.mounted] + list(self.volumes):     # the application's folder holds the keys' file
                 if app == p or app.startswith(p.rstrip(os.sep) + os.sep):
                     raise ValueError(f"{p} would show the agent this application's folder and its keys")
         try:
@@ -1682,6 +1688,8 @@ class Box:
                 a += ["-v", f"{p}:{p}:{'ro' if ro else 'rw'}"]
             for host, inside in self.runtimes.values():
                 a += ["-v", f"{host}:{inside}:ro"]
+            for host, inside in self.volumes.items():
+                a += ["-v", f"{host}:{inside}" if inside.endswith(":ro") else f"{host}:{inside}:rw"]
             self.up = True
             _docker(a + ["--entrypoint", KEEP_ALIVE[0], self.image] + KEEP_ALIVE[1:], timeout=300)
             self.keep = self.keeper()
