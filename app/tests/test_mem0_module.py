@@ -1,4 +1,4 @@
-"""The mem0 capability's add: what it hands Mem0, with a stand-in for Mem0."""
+"""The mem0 Module's add: what it hands Mem0, with a stand-in for Mem0."""
 import importlib.util
 import os
 import sys
@@ -6,7 +6,7 @@ import types
 import unittest
 
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                    "nullius", "catalogue", "capabilities", "mem0", "capability.py")
+                    "nullius", "catalogue", "modules", "mem0", "capability.py")
 
 
 class FakeMem0:
@@ -24,7 +24,7 @@ class FakeMem0:
 def load():
     out = sys.stdout                       # the module sends stdout to stderr when it loads
     try:
-        spec = importlib.util.spec_from_file_location("mem0_capability_under_test", HERE)
+        spec = importlib.util.spec_from_file_location("mem0_module_under_test", HERE)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
     finally:

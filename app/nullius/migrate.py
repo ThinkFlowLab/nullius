@@ -15,6 +15,7 @@ import stat
 import sys
 
 from nullius import ondisk, paths, settings
+from nullius.catalogue import storage
 
 SKIP = {".git", "__pycache__", ".pytest_cache", ".venv"}
 PATH_SETTINGS = {"RUNS_DIR", "WORKSPACES_DIR", "HARBOR_PINS", "STANDARD_DIR", "STANDARD_DATA_DIR",
@@ -152,7 +153,7 @@ def prepare(checkout: Path, licence_source: Path | None = None):
     bundled = Path(__file__).resolve().parent / "catalogue"
     source_catalogue = checkout / "app" / "nullius" / "catalogue"
     pending.catalogue_snapshot = source_catalogue.resolve() == bundled.resolve()
-    for kind in ("benchmarks", "agents", "features", "capabilities", "sets"):
+    for kind in ("benchmarks", "agents", "features", "capabilities", "modules", "sets"):
         parent = source_catalogue / kind
         _no_symlinks(parent)
         if not parent.exists():
@@ -164,11 +165,17 @@ def prepare(checkout: Path, licence_source: Path | None = None):
             inventory = _inventory(entry, skip=SKIP)
             if any(p.name == ".env" for p in inventory):
                 raise ValueError("A catalogue entry contains .env; move its credentials to Settings before migration.")
-            expected = bundled / kind / entry.name
+            expected = bundled / ("modules" if kind == "capabilities" else kind) / entry.name
             if not pending.catalogue_snapshot and inventory == _inventory(expected, skip=SKIP):
                 continue
             counts["catalogue_entries"] += 1
             dest = catalogue_target / kind / entry.name
+            for alias in storage.LEGACY if kind in storage.LEGACY else ():      # one Module, whichever name its folder has
+                other = catalogue_target / alias / entry.name
+                # absent too: one made before apply would hide this copy
+                pending.catalogue_entries[other] = _inventory(other)
+                if other != dest and pending.catalogue_entries[other] is not None:
+                    dest = other
             destination(dest)
             existing = _inventory(dest)
             if existing is not None and inventory != existing:

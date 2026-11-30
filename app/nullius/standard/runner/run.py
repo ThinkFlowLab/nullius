@@ -1,11 +1,11 @@
-"""A run: a benchmark, an agent or a capability, a model - units, then a job.
+"""A run: a benchmark, an agent or a Module, a model - units, then a job.
 
 The plan is units × stages. The driver names the units (``units``); each is
 set up (``setup``: its workspace filled, its prompt and environment
 returned), produced - the agent driven over ACP in that workspace, or the
-capability driven through its port - and scored (``score``). Units run
+Module driven through its port - and scored (``score``). Units run
 ``concurrency`` at a time, each with a driver process per worker, an agent or
-capability process of its own, a home of its own, and a relay of its own.
+Module process of its own, a home of its own, and a relay of its own.
 
 A relay per unit, not one for the run: a shared relay is one more thing whose
 failure stops every unit, and a network hop for a unit sandboxed elsewhere.
@@ -16,12 +16,12 @@ unit backs off on its own. Its record sits in the trial's
 
 Backends (``backend``). ``local``: processes on this machine, which are
 not a sandbox - what an agent runs, it runs as the user (``docs/standard.md``,
-"Safety"). ``docker``: the agent or the capability in a container of its own on
+"Safety"). ``docker``: the agent or the Module in a container of its own on
 an internal network with the unit's relay beside it (``container``); an
 own-image task may grant a public-address proxy with ``internet: true``, and
 an agent whose environment declares ``network`` gets a public web proxy.
-On docker the agent's or capability's packages are installed in the base image, on the libc and tools its container runs on.
-A third, ``boat``: the agent's or capability's process alone in a Boat VM of
+On docker the agent's or Module's packages are installed in the base image, on the libc and tools its container runs on.
+A third, ``boat``: the agent's or Module's process alone in a Boat VM of
 its own, its relay still here, reached through the VM's tunnel (``boat.Backend``);
 a check or a setup on it runs on local processes.
 The driver, its environment installed here, stays on this machine either
@@ -142,13 +142,13 @@ def computer_port(bench: dict) -> bool:
 
 def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tuple:
     """What a unit's ``setup`` is sent besides the unit and its folder, and how long it may take, for a unit that
-    ``kind`` runs (agent, capability, control): ``attempt`` when the benchmark tells attempts apart
+    ``kind`` runs (agent, Module, control): ``attempt`` when the benchmark tells attempts apart
     (``limits.attempts``), ``participant`` when its driver asks (``driver.participant``); the benchmark's
     ``limits.setup_seconds``, else ``DRIVER_SECONDS``, whoever runs the unit: a control's setup stages what an agent's does."""
     limits, drv = bench.get("limits") or {}, bench.get("driver") or {}
     sent = {"attempt": attempt} if attempt and limits.get("attempts") else {}
     if drv.get("participant"):
-        sent["participant"] = kind
+        sent["participant"] = definitions.names.wire(kind)
     return sent, limits.get("setup_seconds") or DRIVER_SECONDS
 
 
@@ -217,7 +217,7 @@ def forced_timeouts(given: Optional[dict]) -> Dict[str, float]:
 
 
 def key_header(provider: str, other: dict, env=os.environ) -> str:
-    """How the agent's relay sends the key: by the protocol the agent (or capability) speaks on this
+    """How the agent's relay sends the key: by the protocol the agent (or Module) speaks on this
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
     if provider not in providers.offered(apis, env):
@@ -348,7 +348,7 @@ def _render(template: str, slots: Dict[str, str]) -> str:
 
 
 def agent_env(agent: dict, inst: str, home: str, base_url: str, model: str, options: Optional[dict] = None) -> dict:
-    """The environment of an agent - or of a capability that calls a model - and
+    """The environment of an agent - or of a Module that calls a model - and
     its config files written into its home, from its definition's ``model``
     templates; then its own ``env`` (``install.process_env``). ``options``:
     the run's value of each option (``definitions.options_of``), the slots
@@ -753,7 +753,7 @@ class Run:
         ``boat_size``: its VMs' machine type (``boat.SIZES``), refused when the
         account cannot start it.
         ``options``: the
-        agent's or capability's options set for this run, by name; the rest keep
+        agent's or Module's options set for this run, by name; the rest keep
         their defaults, and the job's config records every value.
         ``shard``: (I, N), only the units of shard I of N (``shard``), before
         ``limit``, ``shard_by`` its units' id (by hash) or place (``shard.BY``); ``launch``: the id every
@@ -826,7 +826,7 @@ class Run:
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
-        if backend == "boat" and other.get("_kind") not in ("agent", "capability"):
+        if backend == "boat" and other.get("_kind") not in ("agent", "module"):
             # a setup or a check runs on the machine; on Boat it would run here unasked, beside the VMs
             raise Refused(f"{other['label']} runs on a machine, not in a Boat VM: run it on this machine or a host "
                           "(--backend local or container)")
@@ -1042,8 +1042,8 @@ class Run:
         self.forced_turns = max_turns
         if max_calls is not None and (isinstance(max_calls, bool) or not isinstance(max_calls, int) or not 1 <= max_calls <= 1000000):
             raise Refused(f"--max-calls {max_calls!r}: a whole number of model calls, at least 1")
-        if max_calls is not None and other.get("_kind") == "capability":
-            # a capability's route carries the benchmark's reader too (produce): the cap would charge its calls to the capability
+        if max_calls is not None and other.get("_kind") == "module":
+            # a Module's route carries the benchmark's reader too (produce): the cap would charge its calls to the Module
             raise Refused("--max-calls caps an agent's model calls: a Module's unit route carries the benchmark's reader too")
         self.max_calls = max_calls
         if exchanges not in exchange_store.MODES:
@@ -1505,7 +1505,7 @@ class Run:
         """What the run needs before its first unit, each a stage said as it
         goes - or as there already: the base image (docker), the benchmark's
         upstream, its dataset when it is downloaded, its driver's environment
-        when it declares one (``driver.install``), the agent's or capability's
+        when it declares one (``driver.install``), the agent's or Module's
         packages. Refused when one cannot be had."""
         from ..requirements import network_requirements
         p = self.progress
@@ -1672,7 +1672,7 @@ class Run:
     def over_acp(self) -> bool:
         """Whether the unit's other is an agent driven over ACP: the one kind with a setup of its own,
         its start and its session. A command agent starts and runs in one call, an upstream setup and a
-        control are the driver's, and a capability's process answers nothing until its first request."""
+        control are the driver's, and a Module's process answers nothing until its first request."""
         return self.other["_kind"] == "agent" and "command" not in self.other["start"]
 
     def unit(self, i: int, unit: str, r: int = 1, retry: int = 0) -> Optional[dict]:
@@ -2152,7 +2152,7 @@ class Run:
         """The unit's own relay, started: in this process on the local
         backend, else a sidecar container. Either answers ``url`` (the
         driver's way in, on this machine), ``calls`` and ``stop``;
-        ``unit_url`` is the address the agent or capability is given. ``own``:
+        ``unit_url`` is the address the agent or Module is given. ``own``:
         the unit runs in its own image (:meth:`own_box`), not one of the
         benchmark's layers on the base."""
         if not self.base:
@@ -2329,7 +2329,7 @@ class Run:
         wrote into the workspace, or, in an own image (``box``), the step its
         reply names (``solve``: the reference solution copied in and run in
         the unit's container). Either goes to ``score`` as an agent's answer
-        would; a capability benchmark's skips ``produce``."""
+        would; a Module benchmark's skips ``produce``."""
         if self.other["key"] != "oracle":
             return ""
         try:
@@ -2355,8 +2355,8 @@ class Run:
     # -- an own image: the unit's container ------------------------------------
     @contextmanager
     def unit_vm(self, ws: str, home: str, trial: str, setup: dict):
-        """On the boat backend, the unit's VM while its agent or capability runs (``boat.Backend.unit``),
-        living as long as its work may take: an agent's limit is its whole unit's, a capability's each add's and recall's."""
+        """On the boat backend, the unit's VM while its agent or Module runs (``boat.Backend.unit``),
+        living as long as its work may take: an agent's limit is its whole unit's, a Module's each add's and recall's."""
         if getattr(self, "boat", None) is None:
             yield
             return
@@ -2804,7 +2804,7 @@ class Run:
                   {"t": time.time(), "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": r.stdout}}}]
         return r.stdout.strip(), job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), {}
 
-    # -- a capability, through its port -------------------------------------------
+    # -- a Module, through its port -------------------------------------------
     def drive_feature(self, unit, ws, home, tag, setup, transcript, rl):
         f = self.other
         cmd = install.words(f["start"]["command"], {"here": f["_here"], "install": self.inst})
@@ -2847,7 +2847,7 @@ class Run:
         except jsonl.Failed as e:
             raise _Ended("VerifierError", "the benchmark's reader: " + str(e),
                          job.trajectory_from_exchanges(exchanges, rl.calls(tag), f, self.model, f"{self.name}/{unit}"), retryable=not isinstance(e, jsonl.NoReply))
-        transcript.append({"role": "capability", "recalled": recalled})
+        transcript.append({"role": "capability", "recalled": recalled})     # the word a driver's score reads
         return out.get("answer"), job.trajectory_from_exchanges(exchanges, rl.calls(tag), f, self.model, f"{self.name}/{unit}")
 
 

@@ -1,6 +1,6 @@
-"""A capability's reply in its trajectory: whole, its ``trace`` with it.
+"""A Module's reply in its trajectory: whole, its ``trace`` with it.
 
-A capability may say what its library did beside the port's fields (Mem0: the
+A Module may say what its library did beside the port's fields (Mem0: the
 memories it wrote, each hit's score); a recall of twenty hits with their score
 details runs past ten thousand characters, and a cut reply is no longer JSON.
 """
@@ -12,7 +12,7 @@ import unittest
 from nullius.standard.runner import job
 
 
-class CapabilityTrace(unittest.TestCase):
+class ModuleTrace(unittest.TestCase):
     def test_a_long_reply_with_its_trace_is_kept_whole(self):
         hits = [{"id": f"m{i}", "score": 0.5, "score_details": {"semantic_score": 0.5, "bm25_score": 0.1}, "session": "s1"}
                 for i in range(200)]

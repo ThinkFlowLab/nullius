@@ -172,10 +172,10 @@ class EveryRoute(unittest.TestCase):
                 # `/benchmarks/<key>` shares it with the artifact route but means a benchmark
                 if raw == "/benchmarks/<key>":
                     local["key"] = catalog.load().listed_benchmarks[0].key
-                # an agent's or a capability's page is the standard's definition of that key
+                # an agent's or a Module's page is the standard's definition of that key
                 if raw in ("/agents/<key>", "/modules/<key>", "/features/<key>"):
                     from nullius.standard.contract import definitions
-                    local["key"] = definitions.load("agent" if raw.startswith("/agents") else "capability")[0][0]["key"]
+                    local["key"] = definitions.load("agent" if raw.startswith("/agents") else "module")[0][0]["key"]
                 if raw == "/kits/<key>":
                     from nullius.standard.contract import definitions
                     local["key"] = definitions.kits()[0]["key"]

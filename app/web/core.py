@@ -1,4 +1,4 @@
-"""The Flask application object and its configuration. Every capability module registers its routes on it; nothing else lives here."""
+"""The Flask application object and its configuration. Every area's module registers its routes on it; nothing else lives here."""
 from __future__ import annotations
 
 import hashlib

@@ -47,7 +47,7 @@ class AddPrompt(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_input_trims_values_and_omits_an_empty_remark(self):
-        for kind, word in (("agent", "agent"), ("capability", "Module"), ("benchmark", "benchmark")):
+        for kind, word in (("agent", "agent"), ("module", "Module"), ("benchmark", "benchmark")):
             with self.subTest(kind=kind):
                 result = self.build(kind, name="  My item ", source=" https://example.invalid/x.git\n", remark="  ")
                 text = result["after"]["text"]
@@ -58,7 +58,7 @@ class AddPrompt(unittest.TestCase):
                 self.assertTrue(result["before"]["disabled"])
                 self.assertFalse(result["after"]["disabled"])
                 self.assertTrue(result["after"]["hint"])
-        text = self.build("capability", name="m", source="s", remark=" speaks ACP ")["after"]["text"]
+        text = self.build("module", name="m", source="s", remark=" speaks ACP ")["after"]["text"]
         self.assertIn("Remark: speaks ACP\n", text)
 
     def test_values_with_literal_braces_are_inserted_once(self):

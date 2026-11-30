@@ -37,7 +37,7 @@ class Scratch(unittest.TestCase):
                       mock.patch.object(install, "HOME", str(self.tmp / "home")), mock.patch.object(progress, "ECHO", None)):
             patch.start()
             self.addCleanup(patch.stop)
-        self.defs = {"benchmark": [self.b, self.memo], "agent": [], "capability": []}
+        self.defs = {"benchmark": [self.b, self.memo], "agent": [], "module": []}
 
     def recipe(self, **kw):
         r = {"version": 1, "harness": "standard", "name": "fake-sets", "title": "t", "benchmark": "fakebench", "datasets": ["all"],

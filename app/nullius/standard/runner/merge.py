@@ -9,7 +9,7 @@ verdicts, the earliest start and the latest end - and its ``config.json``
 the shards' with ``shard`` taken out and ``merged_from`` put in.
 
 What is merged must be one launch: the same launch id, benchmark and
-version, dataset, agent or capability and model, the same serving providers
+version, dataset, agent or Module and model, the same serving providers
 pinned for each model (``served_by``), the same reasoning (``reasoning``) and the same number of shards - else it
 is refused, naming what differs, unless ``force``. Two trials of
 one unit are always refused, with the units named: one of them would be

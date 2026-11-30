@@ -1,4 +1,4 @@
-"""Agents and Capabilities list definitions, proven ports and matching benchmarks.
+"""Agents and Modules list definitions, proven ports and matching benchmarks.
 Conformance checks require the form token, a local request, and explicit
 permission to run an agent unsandboxed."""
 from __future__ import annotations
@@ -53,7 +53,7 @@ class Tabs(unittest.TestCase):
         self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
 
-    def test_capability_source_retains_pin_and_install_details(self):
+    def test_module_source_retains_pin_and_install_details(self):
         with patch.object(definitions, "load", _LOAD):
             html = self.get("/modules/mem0").get_data(as_text=True)
         self.assertIn('id="source-title">Source', html)
@@ -65,9 +65,9 @@ class Tabs(unittest.TestCase):
         self.assertNotIn('is a promise a benchmark relies on', html)
         self.assertNotIn("once, in the standard's home", html)
 
-    def test_sidebar_lists_agents_and_capabilities(self):
+    def test_sidebar_lists_agents_and_modules(self):
         html = self.get("/agents").get_data(as_text=True)
-        for kind, route in (("agent", "agents"), ("capability", "modules")):
+        for kind, route in (("agent", "agents"), ("module", "modules")):
             tree = re.search(r'data-tree="nav-' + kind + r'"(.*?)</div>\s*</div>', html, re.S).group(1)
             entries = fixture_load(kind)[0]
             self.assertTrue(entries)
@@ -76,7 +76,7 @@ class Tabs(unittest.TestCase):
             self.assertIn('class="tree-caret"', tree)
 
     def test_active_catalogue_tree_is_open_before_javascript(self):
-        for url, tree in (("/kits/agent-task-v1", "kits"), ("/agents/fake", "agent"), ("/modules/fakemem", "capability")):
+        for url, tree in (("/kits/agent-task-v1", "kits"), ("/agents/fake", "agent"), ("/modules/fakemem", "module")):
             with self.subTest(url=url):
                 html = self.get(url).get_data(as_text=True)
                 self.assertIn(f'<div class="nav-tree" data-tree="nav-{tree}">', html)
@@ -181,7 +181,7 @@ class Tabs(unittest.TestCase):
         n = card[:card.index(">")].split('data-f-runs_on="', 1)[1].split('"', 1)[0].count("&#10;")
         self.assertIn(f"<dt>Benchmarks it runs</dt><dd>{n}/", card)
 
-    def test_agents_capabilities_and_kits_are_cards_by_default_and_a_table_on_request(self):
+    def test_agents_modules_and_kits_are_cards_by_default_and_a_table_on_request(self):
         for url in ("/agents", "/modules", "/kits"):
             html = self.get(url).get_data(as_text=True)
             self.assertIn(f'href="{url}?view=table" aria-label="Table" title="Table" aria-current="false"', html)
@@ -209,7 +209,7 @@ class Tabs(unittest.TestCase):
                 ("/agents", "an agent", ".agents/skills/import-agent/SKILL.md",
                  ("nullius standard new agent my-agent", "--unsandboxed", "&#34;start&#34;: {")),
                 ("/modules", "a Module", ".agents/skills/import-module/SKILL.md",
-                 ("nullius standard new capability my-memory", "&#34;project&#34;", "from my_memory import Store"))):
+                 ("nullius standard new module my-memory", "&#34;project&#34;", "from my_memory import Store"))):
             html = self.get(url).get_data(as_text=True)
             self.assertIn(f'<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog">+ Add {a}</button>', html)
             self.assertIn('<dialog class="std-how" id="std-how"', html)
@@ -220,7 +220,7 @@ class Tabs(unittest.TestCase):
             self.assertNotIn("placeholder=", html[html.index('id="std-how"'):html.index("</dialog>")])
             self.assertNotIn('type="url"', html)
             self.assertIn('id="std-add-copy" disabled>Copy</button>', html)
-            kind = "agent" if url == "/agents" else "capability"
+            kind = "agent" if url == "/agents" else "module"
             self.assertIn(f'<option value="{kind}" selected>', html)
             tpl = html[html.index(f'<template data-add-kind="{kind}">'):]
             tpl = tpl[:tpl.index("</template>")]
@@ -229,7 +229,7 @@ class Tabs(unittest.TestCase):
             hand = html[html.index('id="std-pane-hand"'):]
             for w in words + ('class="std-copy"',):                                          # manual steps
                 self.assertIn(w, hand, (url, w))
-            directory = "agents/my-agent" if url == "/agents" else "capabilities/my-memory"
+            directory = "agents/my-agent" if url == "/agents" else "modules/my-memory"
             target = str(self.tmp / "user catalogue" / directory)
             self.assertIn(target, hand)
             self.assertIn(str(self.tmp / "user catalogue"), tpl)
@@ -243,7 +243,7 @@ class Tabs(unittest.TestCase):
         self.assertIn('<th scope="col">Proven</th>', card)                                           # agent.task/v1's record
         self.assertEqual(card.count("<b>no kit yet</b>"), 1)                             # agent.browser/v1
         self.assertIn('href="/new-run?standard=fakebench&amp;other=fake"', card)         # a fitting pair opens its recipe
-        self.assertNotIn("fakememo", card)                                                # a capability benchmark is not an agent's
+        self.assertNotIn("fakememo", card)                                                # a Module benchmark is not an agent's
 
     def test_the_earlier_capabilities_addresses_redirect_to_modules(self):
         for method, old, new in (("get", "/capabilities?view=table", "/modules?view=table"), ("get", "/capabilities/fakemem", "/modules/fakemem"),
@@ -263,7 +263,7 @@ class Tabs(unittest.TestCase):
         self.assertIn("cap.memory/v1", card)
         self.assertNotIn("agent.task/v1", card)
         self.assertIn('href="/new-run?standard=fakememo&amp;other=fakemem"', card)
-        self.assertNotIn('name="unsandboxed"', card)                                      # a capability runs no commands of its own
+        self.assertNotIn('name="unsandboxed"', card)                                      # a Module runs no commands of its own
 
     def test_a_pair_that_does_not_fit_says_why(self):
         half = dict(_LOAD("agent", ROOT)[0][0], key="half", _ref="half", label="Half agent", offers=["agent.task/v1"],

@@ -84,7 +84,7 @@ class Snapshot(unittest.TestCase):
     def test_separate_proofs_travel_for_each_catalogue_kind_and_kits(self):
         entries = [(self.bench(self.catalogue), "benchmark", "catalogue/benchmarks/sample")]
         for kind, group, filename in (("agent", "agents", "agent.json"),
-                                      ("capability", "capabilities", "capability.json")):
+                                      ("module", "modules", "capability.json")):
             entry = self.catalogue / group / "sample"
             self.write(entry / filename, {"key": "sample"})
             entries.append((entry, kind, f"catalogue/{group}/sample"))

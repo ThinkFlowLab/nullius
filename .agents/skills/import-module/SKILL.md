@@ -48,9 +48,9 @@ PY
 ```
 
 For an installation, resolve `app/nullius/` references to installed modules.
-In the same settings-loaded interpreter, `definitions.entry_dir("capability", key)`
+In the same settings-loaded interpreter, `definitions.entry_dir("module", key)`
 locates the selected entry. Before editing it, use
-`definitions.writable_dir("capability", key)` to copy the entire bundled folder
+`definitions.writable_dir("module", key)` to copy the entire bundled folder
 to the user catalogue. A user folder replaces its bundled counterpart in
 full; keep its wrapper, JSON and other resources together. Never edit
 `site-packages` or the private `_nullius_app` UI package.
@@ -58,7 +58,7 @@ full; keep its wrapper, JSON and other resources together. Never edit
 Default to a personal import: no source checkout, repository tests, generated
 docs or sprite edits are needed. For a requested bundled contribution,
 author/prove in a user or scratch catalogue, then copy only the intended entry
-files into `app/nullius/catalogue/capabilities/<key>/` and use the repository gates
+files into `app/nullius/catalogue/modules/<key>/` and use the repository gates
 below. CLI mutations protect bundled resources in source checkouts too.
 
 ## The rule: facilitator, not re-implementer
@@ -131,7 +131,7 @@ See `docs/standard.md`, "Native capabilities and composition".
 
 ## 2. Scaffold, wrap, fill in
 
-1. `cli new capability KEY` writes `capabilities/KEY/capability.json` under the active
+1. `cli new module KEY` writes `modules/KEY/capability.json` under the active
    user catalogue, and a `capability.py` that already speaks `cap.memory/v1`.
    Use the writable paths the command prints.
 2. **Wrap** in `capability.py` (the shape `FEATURE_PY` in

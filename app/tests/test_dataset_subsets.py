@@ -69,7 +69,7 @@ class Declared(unittest.TestCase):
         b = definitions.get("benchmark", "osworld1@044bc33")
         out = recipe.compile({"version": 1, "harness": "standard", "name": "osw", "title": "t", "benchmark": "osworld1@044bc33",
                               "datasets": ["test_nogdrive"], "others": ["nop"], "provider": "openai", "model": "", "where": "local",
-                              "concurrency": 1}, {"benchmark": [b], "agent": [], "capability": []})
+                              "concurrency": 1}, {"benchmark": [b], "agent": [], "module": []})
         self.assertEqual(out["errors"], [], out["errors"])
         self.assertIn("--dataset test_nogdrive ", out["shards"][0]["command"])
         self.assertEqual(next(r for r in out["review"] if r[1] == "Dataset")[2], "Without Google Drive · 361 tasks")
@@ -78,7 +78,7 @@ class Declared(unittest.TestCase):
         out = recipe.compile({"version": 1, "harness": "standard", "name": "g", "title": "t", "benchmark": "gaia",
                               "datasets": ["gaia-validation-level1", "gaia-validation-level2"], "others": ["nop"],
                               "provider": "openai", "model": "", "where": "local", "concurrency": 1},
-                             {"benchmark": [gaia], "agent": [], "capability": []})
+                             {"benchmark": [gaia], "agent": [], "module": []})
         self.assertIn("Validation · Level 1 and Validation · Level 2 belong to the same dataset: choose one of them.",
                       [e["message"] for e in out["errors"]])
 

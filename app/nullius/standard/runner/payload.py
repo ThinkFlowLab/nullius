@@ -19,13 +19,14 @@ import tempfile
 from pathlib import Path
 
 from nullius import paths
+from nullius.catalogue import storage
 from nullius.standard.contract import definitions
 from nullius.standard.runner import sets as task_sets
 
 PACKAGE = Path(__file__).resolve().parents[2]
 FORMAT = 1
 _KINDS = {"benchmarks": ("benchmark.json", "standard.json"),
-          "agents": ("agent.json",), "capabilities": ("capability.json",)}
+          "agents": ("agent.json",), "modules": ("capability.json",)}
 _DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "capability.json",
               "proofs.json", "upstream-settings.json", "images.json", "data-source.json"}
 _PRIVATE = {"credentials", "credentials.json", "secret", "secret.json", "secrets", "secrets.json", "settings.json",
@@ -225,7 +226,7 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
     files = {}
     for relative in _python(package):
         pieces = Path(relative).parts
-        if ((len(pieces) > 2 and pieces[0] == "catalogue" and pieces[1] in _KINDS)
+        if ((len(pieces) > 2 and pieces[0] == "catalogue" and pieces[1] in (*_KINDS, *storage.LEGACY))
                 or pieces[:2] == ("standard", "kits")):
             continue
         files[relative] = _read(package, relative)
@@ -238,7 +239,7 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
     for kind in _KINDS:
         entries = {}
         for catalogue_root in (bundled, user):
-            for directory in (("features", "capabilities") if kind == "capabilities" else (kind,)):
+            for directory in (storage.LEGACY if kind == "modules" else (kind,)):
                 base = catalogue_root / directory
                 if base.is_symlink():
                     raise ValueError("catalogue folders cannot be symlinks")

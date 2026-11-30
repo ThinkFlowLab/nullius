@@ -409,13 +409,13 @@ commands share the user storage shown by `nullius paths`.
 | `merge` | Merge the shard jobs of one launch into one job |
 
 The user catalogue overlays bundled entries by whole folder: a key in
-`benchmarks/`, `agents/` or `capabilities/` replaces that complete entry, without
+`benchmarks/`, `agents/` or `modules/` replaces that complete entry, without
 mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy and its
 local proof records; saved runs and credentials remain.
 
 ### A benchmark
 
-1. **Scaffold it.** `cli new benchmark KEY` (`--family capability --port cap.memory/v1` for a Module benchmark) writes `benchmarks/<key>/standard.json` and `driver.py` under your user catalogue (`nullius paths`).
+1. **Scaffold it.** `cli new benchmark KEY` (`--family module --port cap.memory/v1` for a Module benchmark) writes `benchmarks/<key>/standard.json` and `driver.py` under your user catalogue (`nullius paths`).
 2. **Pin the data.** `upstream.repository` and `upstream.tested`, a full commit: the latest release tag's (`upstream.tag`; an annotated tag's commit is the `^{}` line of `git ls-remote --tags`), a default-branch commit only without a release. Each dataset: its `path` in the upstream or its `url` at a revision, its `sha256` and `units`; optional `subset_of`, the id of a list cut from none that holds every unit of this one. Installs and upstreams go under `STANDARD_DIR` (`~/.local/share/nullius/standard` on Linux by default), downloaded datasets under its `datasets/` or `STANDARD_DATA_DIR`.
 3. **Choose the needs.** The fewest ports: `agent.workspace/v1` for files, `agent.search/v1` for search and source retrieval, `agent.tools/v1` for MCP tools, `agent.conversation/v1` if a user speaks more than once; a skill the units cannot be done without goes in `needs_skills`.
 4. **Write the driver.** It answers the [ops below](#driver-ops); the dataset file is `$NULLIUS_DATASET` (empty for a dataset with no `path` or `url`), the upstream `$NULLIUS_UPSTREAM`, the version `$NULLIUS_VERSION`. Keep the tests out of the workspace until `score`; prints go to stderr.
@@ -781,19 +781,23 @@ Each `proven` record holds its model, score, kit version, skills shown and, for 
 
 ## Capability naming compatibility
 
-Earlier user catalogues using `features/`, `feature.json`,
-`nullius.feature/v1`, the `feature` family, or `feature.memory/v1` remain
-readable. Within one catalogue root,
-a canonical `capabilities/` folder takes precedence over an older folder of the
-same key; user entries still override bundled entries. A missing or invalid
-user entry never silently falls back to the bundle.
+Earlier user catalogues using `features/` or `capabilities/`, `feature.json`,
+`nullius.feature/v1`, the `feature` or `capability` family, or
+`feature.memory/v1` remain readable, as do proofs and jobs recorded under those
+names. Within one catalogue root, a `modules/` folder takes precedence over an
+older folder of the same key; user entries still override bundled entries. A
+missing or invalid user entry never silently falls back to the bundle.
 
-The older `new feature` command, `--family feature` and
-`--port feature.memory/v1` remain accepted aliases.
+A Module keeps `capability.json`, `capability.py`, `nullius.capability/v1` and
+its `cap.` ports. What is written or handed over still says `capability`: a
+benchmark's `family`, a proof's `kind`, a job's `standard.kind` and
+`standard.family`, a driver's `participant` and transcript role, and
+`agent/capability.log`. An entry under an earlier folder name is edited there.
 
-The catalogue kind earlier called capability is a Module. `/capabilities` pages
-redirect to `/modules`; `/import-capability` and `/import-feature` remain aliases
-of `/import-module`.
+The older `new feature` and `new capability` commands, `--family feature`,
+`--family capability` and `--port feature.memory/v1` remain accepted aliases.
+`/capabilities` pages redirect to `/modules`; `/import-capability` and
+`/import-feature` remain aliases of `/import-module`.
 
 Normal upstream scoring rules and expected use of a chosen model belong in
 `benchmark.json`'s `good_to_know` list, rendered as **Good to know**. Reserve

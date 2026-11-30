@@ -673,7 +673,7 @@ def _identity_names(identity: dict) -> dict:
     key, version = identity.get("benchmark", ""), identity.get("benchmark_version", "")
     bench = standard_definitions.get("benchmark", f"{key}@{version}" if version else key) if key else None
     ref = identity.get("agent", "")
-    other = next((d for d in (standard_definitions.get(kind, ref) for kind in ("agent", "capability")) if d), None) if ref else None
+    other = next((d for d in (standard_definitions.get(kind, ref) for kind in ("agent", "module")) if d), None) if ref else None
 
     def labels(d, given):
         declared = (d or {}).get("options") or {}

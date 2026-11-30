@@ -936,7 +936,7 @@ class TheRun(WithUpstream):
 
 class Recipe(unittest.TestCase):
     def test_a_recipe_takes_them_and_says_them_only_when_not_the_default(self):
-        defs = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "capability")}
+        defs = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "module")}
         base = {"version": 1, "harness": "standard", "name": "fake-0101-120000", "title": "t", "benchmark": "fakebench", "dataset": "all",
                 "other": "fake", "provider": "openai", "model": "gpt-5-mini", "limit": 2, "concurrency": 2, "unsandboxed": True, "where": "local"}
         out = recipe.compile(base, defs)

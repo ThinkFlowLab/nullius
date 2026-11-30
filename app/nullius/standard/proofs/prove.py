@@ -16,7 +16,7 @@ writes into the benchmark version's ``proven`` in ``proofs.json``:
 - ``leak``: after ``setup``, the reference is not already there to read. For
   each unit the driver sets a workspace up, the oracle is run on a copy of
   it, and what the oracle gives - its answer, and the lines it writes into
-  files - is looked for in the prompt (a capability benchmark's: its recall
+  files - is looked for in the prompt (a Module benchmark's: its recall
   questions, since the sessions it adds are meant to hold the evidence) and
   in every file setup wrote. A text shorter than ``SHORT`` characters (a
   number, a name) is not looked for - it would be found by chance - and the
@@ -183,10 +183,10 @@ def leak_check(driver: _Driver, units: List[str], family: str, in_prompt: str = 
                 continue
             after = _files(b)
             asked = {str(q.get("id")): q.get("question", "") for q in (s.get("memory") or {}).get("recall") or []}
-            shown = _flat(" ".join(asked.values()) if family == "capability" else s.get("prompt") or "")
+            shown = _flat(" ".join(asked.values()) if family == "module" else s.get("prompt") or "")
             files = _flat("\n".join(x.decode("utf-8", "replace") for x in before.values()))
             needles = []
-            each = _each(o.get("answer"), asked) if family == "capability" else None
+            each = _each(o.get("answer"), asked) if family == "module" else None
             if each:
                 needles += [(f"{q}'s answer", a, _flat(asked[q]), q) for q, a in each.items() if a.strip()]
             elif str(o.get("answer") or "").strip():
