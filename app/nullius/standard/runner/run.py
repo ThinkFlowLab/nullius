@@ -1640,14 +1640,15 @@ class Run:
             return True
         return False
 
-    def task_given(self, unit: str, ws: str) -> None:
+    def task_given(self, unit: str, ws: str, rl=None, tag: str = "") -> None:
         """A driver that asks for it (``driver.task_given``) is told, and has answered, before the agent is sent its
         task: its first prompt, or its command, which holds it. A computer port closes its window before the task
         there. A failure ends the unit as its environment's, the task never sent."""
         if self.other.get("_kind") != "agent" or not (self.bench.get("driver") or {}).get("task_given"):
             return
         try:
-            self.driver().request("task_given", unit=unit, dir=ws, timeout=END_SECONDS)
+            self.driver().request("task_given", unit=unit, dir=ws, timeout=END_SECONDS,
+                                  **(self.simulator(rl, tag) if rl is not None else {}))
         except jsonl.Failed as e:
             raise _Ended("EnvironmentSetupError", f"the benchmark was not told that the task is given: {e}",
                          retryable=not isinstance(e, jsonl.NoReply))
@@ -2716,7 +2717,7 @@ class Run:
                 # a conversation's turns carry its simulated user's route and its judge's (each when it has one)
                 sim = dict(self.simulator(rl, tag), **self.judge(rl, tag)) if "agent.conversation/v1" in self.bench["needs"] else {}
                 opened = True
-                if self.simulator_model:
+                if self.simulator_model and "agent.conversation/v1" in self.bench["needs"]:
                     # The simulated user speaks first: the first turn, asked with nothing said yet,
                     # follows setup's prompt (what the agent is told before anyone speaks).
                     first = self.driver().request("turn", unit=unit, dir=ws, transcript=[], timeout=600, **sim, **self.attempt_kw())
@@ -2724,7 +2725,7 @@ class Run:
                     if opened:
                         prompt = prompt + "\n\n" + first["message"]
                 if opened:
-                    self.task_given(unit, ws)    # before the first prompt: the window from the session's start closes
+                    self.task_given(unit, ws, rl, tag)    # before the first prompt: the window from the session's start closes
                 if watch is not None:
                     watch.start()
                 for _ in range(self.max_turns if opened else 0):
@@ -2783,7 +2784,7 @@ class Run:
     def _command_agent(self, a, env, ws, home, setup, transcript, log, tag, unit, rl, box=None):
         cmd = install.words(a["start"]["command"], {"here": a["_here"], "install": self.inst, "prompt": setup["prompt"]})
         cmd, env = self.place(rl, cmd, env, ws, home, interactive=False, box=box)
-        self.task_given(unit, ws)                # its command holds its task: its session starts with no window
+        self.task_given(unit, ws, rl, tag)                # its command holds its task: its session starts with no window
         transcript.append({"role": "user", "text": setup["prompt"]})
         t = time.time()
         try:

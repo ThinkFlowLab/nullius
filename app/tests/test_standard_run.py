@@ -1283,6 +1283,29 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "config.json")) as f:
             self.assertNotIn("simulator", json.load(f)["standard"])
 
+    def test_desktop_contacts_get_a_simulator_route_without_opening_a_conversation(self):
+        here = os.path.join(self.tmp, "desktop-contacts")
+        os.makedirs(here)
+        driver = CHAT_DRIVER.replace('def turn(unit, dir, transcript, simulator=None):',
+                                     'def turn(unit, dir, transcript, simulator=None):\n    raise AssertionError("no conversation")')
+        driver = driver.replace('"turn": turn,',
+                                '"turn": turn, "task_given": lambda unit, dir, simulator: {"reply": ask(simulator, "contact")},')
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write(driver)
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here, needs=["agent.computer/v1"],
+                 driver={"command": ["python3", "{here}/driver.py"], "task_given": True},
+                 simulator={"model": "contact-model", "says": "desktop contacts"})
+        o = definitions.get("agent", "fake", ROOT)
+        job_dir = run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
+                          say=lambda s: None, unsandboxed=True, proving=True, limit=1)
+        trial = os.path.join(job_dir, [t for t in os.listdir(job_dir) if "__u" in t][0])
+        with open(os.path.join(trial, "verifier", "score.json")) as f:
+            detail = json.load(f)["detail"]
+        self.assertEqual(detail["said"], ["INTRO"])
+        self.assertEqual(detail["routes"], ["contact-model"])
+        with open(os.path.join(trial, ".work", "relay", "u0000-simulator.jsonl")) as f:
+            self.assertEqual([json.loads(line)["model"] for line in f], ["contact-model"])
+
     def test_a_conversation_the_upstream_starts_again_is_a_new_session(self):
         """A driver's ``turn`` may answer ``restart`` (its upstream retried the
         conversation): the agent gets a new session, told setup's prompt again
@@ -1311,12 +1334,17 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(trial, "agent", "acp.jsonl")) as f:
             self.assertGreaterEqual(json.loads(f.readline())["t"], w["agent_execution"][0])
 
-    def test_a_simulator_is_only_for_a_conversation(self):
+    def test_a_simulator_needs_a_conversation_or_a_desktop_hook(self):
         b = definitions.get("benchmark", "fakebench", ROOT)
         self.assertIn("simulator: only a benchmark that needs agent.conversation/v1",
                       " ".join(definitions.problems(dict(b, simulator={"model": "u", "says": "x"}), "benchmark")))
         self.assertIn("simulator: {model",
                       " ".join(definitions.problems(dict(b, simulator={"model": "a user"}), "benchmark")))
+        desktop = dict(b, needs=["agent.computer/v1"], simulator={"model": "u", "says": "contacts"})
+        self.assertIn("simulator: a desktop benchmark needs driver.task_given",
+                      " ".join(definitions.problems(desktop, "benchmark")))
+        desktop["driver"] = dict(b["driver"], task_given=True)
+        self.assertEqual(definitions.problems(desktop, "benchmark"), [])
         for bad in ({"nowhere": "x/y"}, {"openrouter": "a user"}, {}):
             self.assertIn("score.judge.served_as: {provider",
                           " ".join(definitions.problems(dict(b, score=dict(b["score"], judge={"model": "j", "says": "x", "served_as": bad})), "benchmark")))

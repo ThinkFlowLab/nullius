@@ -1,0 +1,506 @@
+[
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--agent_type",
+    "values": "dummy, claude_cuabash, openai_cuabash, qwen_cuabash, qwen_cua",
+    "default": "claude_cuabash",
+    "nullius": "option:agent"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--agent_type dummy",
+    "values": "dummy",
+    "default": "-",
+    "nullius": "fixed:the null control - its own check, no model"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--interface",
+    "values": "gui",
+    "default": "unset",
+    "nullius": "fixed:unset - picks the agent from the model's name; the Agent option does"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--no-computer",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "option:computer"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--action_space",
+    "values": "pyautogui, computer_13",
+    "default": "pyautogui",
+    "nullius": "fixed:pyautogui - its default; no effect upstream"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--observation_type",
+    "values": "screenshot, a11y_tree, screenshot_a11y_tree",
+    "default": "screenshot",
+    "nullius": "fixed:screenshot - its default; no effect upstream"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--model",
+    "values": "a model",
+    "default": "claude-opus-4-6",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--model (another)",
+    "values": "any",
+    "default": "claude-opus-4-6",
+    "nullius": "setup:model"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--backend",
+    "values": "docker, qemu",
+    "default": "qemu",
+    "nullius": "fixed:docker - QEMU and its firmware come in the image; the same VM"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--qcow2_path",
+    "values": "a VM image",
+    "default": "the managed cache",
+    "nullius": "not offered - the qemu backend's"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--docker_image / --pull always",
+    "values": "an image",
+    "default": "ljang/mypcbench-qemu:latest",
+    "nullius": "fixed:the image's digest of 2026-11-09 - pinned; the upstream's latest moves"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--container_name",
+    "values": "a name",
+    "default": "mypcbench-agent",
+    "nullius": "fixed:one per unit - the container the runner attaches to"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "docker run --privileged",
+    "values": "on",
+    "default": "on",
+    "nullius": "fixed:off - /dev/kvm alone boots the VM"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--persona",
+    "values": "a value",
+    "default": "michael_scott",
+    "nullius": "fixed:michael_scott - its default, the image's own"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--world",
+    "values": "a value",
+    "default": "scranton-office",
+    "nullius": "fixed:scranton-office - its default, the image's own"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--screen_width",
+    "values": "a value",
+    "default": "1280",
+    "nullius": "fixed:1280 - its default, the image's own"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--screen_height",
+    "values": "a value",
+    "default": "800",
+    "nullius": "fixed:800 - its default, the image's own"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--client_password",
+    "values": "a value",
+    "default": "password",
+    "nullius": "fixed:password - its default, the image's own"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--tasks_dir tasks/final",
+    "values": "the graded tasks",
+    "default": "required",
+    "nullius": "dataset:final"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--tasks_dir tasks/final/mypcbench_legacy.json",
+    "values": "the earlier rubrics",
+    "default": "-",
+    "nullius": "dataset:legacy"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--tasks_dir tasks/final/<app>",
+    "values": "one app's tasks",
+    "default": "-",
+    "nullius": "not offered - subsets of the same tasks; a list of units runs one"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--tasks_dir tasks/smoke_one",
+    "values": "one task",
+    "default": "-",
+    "nullius": "not offered - the upstream's own smoke test"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--max_steps",
+    "values": "a number",
+    "default": "100",
+    "nullius": "option:max_steps"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--sleep_after",
+    "values": "seconds",
+    "default": "1.0",
+    "nullius": "option:pause"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--soft-reset",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:off - its default; each task has a fresh VM"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--result_dir",
+    "values": "a folder",
+    "default": "./results",
+    "nullius": "fixed:the unit's folder - its results stay with the trial"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "--timeout",
+    "values": "seconds",
+    "default": "7200",
+    "nullius": "fixed:7200 - its default"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "MYPCBENCH_REUSE_CONTAINER, MYPCBENCH_HOST_API_PORT, MYPCBENCH_HOST_VNC_PORT",
+    "values": "on, off; ports",
+    "default": "off",
+    "nullius": "fixed:on, ports discovered - the runner attaches to the unit's container"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "MYPCBENCH_VM_READY_TIMEOUT",
+    "values": "seconds",
+    "default": "900",
+    "nullius": "fixed:900 - its default"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "MYPCBENCH_REQUIRE_APPS",
+    "values": "0, 1",
+    "default": "1",
+    "nullius": "fixed:1 - its default: a dead app is an error"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "MYPCBENCH_MAX_IMAGE_AGE_HOURS",
+    "values": "hours",
+    "default": "36",
+    "nullius": "fixed:36 - its default; it only warns"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "MYPCBENCH_SKIP_PULL, MYPCBENCH_SKIP_QCOW2_REFRESH, MYPCBENCH_QCOW2, MYPCBENCH_OVMF_*, MYPCBENCH_QEMU_EXTRACTED, MYPCBENCH_VM_HOST, MYPCBENCH_HOST_APP_PORT_*, MYPCBENCH_HOST_SSH_PORT",
+    "values": "host settings",
+    "default": "unset",
+    "nullius": "fixed:unset - its own VM start is not used"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "OPENAI_API_KEY in the VM",
+    "values": "a key",
+    "default": "the environment's",
+    "nullius": "fixed:the simulator relay placeholder - no provider key in the VM"
+  },
+  {
+    "entry": "agent-harness/run_mypcbench.py",
+    "setting": "PERSONA, SANDBOX_LOGIN_EMAIL, PERSONAS_DIR",
+    "values": "a persona",
+    "default": "michael_scott",
+    "nullius": "fixed:michael_scott - the one persona published"
+  },
+  {
+    "entry": "agent-harness/agents/claude_cuabash.py",
+    "setting": "MYPCBENCH_CLAUDE_EFFORT",
+    "values": "low, medium, high, max",
+    "default": "high",
+    "nullius": "option:reasoning_effort"
+  },
+  {
+    "entry": "agent-harness/agents/claude_cuabash.py",
+    "setting": "ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL",
+    "values": "a key, an endpoint",
+    "default": "the environment's",
+    "nullius": "fixed:the unit's relay - it holds the key"
+  },
+  {
+    "entry": "agent-harness/agents/claude_cuabash.py",
+    "setting": "ANTHROPIC_API_KEY_BACKUP",
+    "values": "a key",
+    "default": "unset",
+    "nullius": "fixed:unset - the relay holds the one key"
+  },
+  {
+    "entry": "agent-harness/agents/openai_cuabash.py",
+    "setting": "MYPCBENCH_OPENAI_REASONING_EFFORT",
+    "values": "low, medium, high, ...",
+    "default": "high",
+    "nullius": "option:reasoning_effort"
+  },
+  {
+    "entry": "agent-harness/agents/openai_cuabash.py",
+    "setting": "MYPCBENCH_OPENAI_MAX_OUTPUT_TOKENS",
+    "values": "a number, 0 for none",
+    "default": "1500",
+    "nullius": "fixed:1500 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/openai_cuabash.py",
+    "setting": "OPENAI_API_KEY, OPENAI_BASE_URL",
+    "values": "a key, an endpoint",
+    "default": "the environment's",
+    "nullius": "fixed:the unit's relay - it holds the key"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "OPENAI_API_KEY, OPENAI_BASE_URL",
+    "values": "a key, an endpoint",
+    "default": "a local vLLM",
+    "nullius": "fixed:the unit's relay - it holds the key"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_MAX_TOKENS",
+    "values": "a value",
+    "default": "32768",
+    "nullius": "fixed:32768 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_HISTORY_N",
+    "values": "a value",
+    "default": "100",
+    "nullius": "fixed:100 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_IMAGE_MAX",
+    "values": "a value",
+    "default": "20",
+    "nullius": "fixed:20 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_FOLD_SIZE",
+    "values": "a value",
+    "default": "10",
+    "nullius": "fixed:10 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_TEMPERATURE",
+    "values": "a value",
+    "default": "0.0",
+    "nullius": "fixed:0.0 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_TOP_P",
+    "values": "a value",
+    "default": "0.9",
+    "nullius": "fixed:0.9 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_PRESENCE_PENALTY",
+    "values": "a value",
+    "default": "1.5",
+    "nullius": "fixed:1.5 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_TOP_K",
+    "values": "a value",
+    "default": "20",
+    "nullius": "fixed:20 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_MIN_P",
+    "values": "a value",
+    "default": "0.0",
+    "nullius": "fixed:0.0 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_REPETITION_PENALTY",
+    "values": "a value",
+    "default": "1.0",
+    "nullius": "fixed:1.0 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_ENABLE_THINKING",
+    "values": "a value",
+    "default": "1",
+    "nullius": "fixed:1 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_MAX_PIXELS",
+    "values": "a value",
+    "default": "unset",
+    "nullius": "fixed:unset - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_MIN_PIXELS",
+    "values": "a value",
+    "default": "unset",
+    "nullius": "fixed:unset - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_PRESERVE_REASONING",
+    "values": "a value",
+    "default": "unset",
+    "nullius": "fixed:unset - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_OSWORLD_ENABLE_BASH",
+    "values": "a value",
+    "default": "0",
+    "nullius": "fixed:0 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "MYPCBENCH_QWEN_OSWORLD_INJECT_CONTEXT",
+    "values": "a value",
+    "default": "1",
+    "nullius": "fixed:1 - its default"
+  },
+  {
+    "entry": "agent-harness/agents/qwen_cua.py",
+    "setting": "OSWORLD_ROOT, OSWORLD_HTTP_CONNECT_TIMEOUT, OSWORLD_HTTP_READ_TIMEOUT, OSWORLD_OPENAI_TIMEOUT",
+    "values": "a path; seconds",
+    "default": "~/OSWorld; 10, 120",
+    "nullius": "fixed:its defaults - the vendored agent is the one that runs"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "--result_dir",
+    "values": "a folder",
+    "default": "required",
+    "nullius": "fixed:the unit's results - one task's"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "--force",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:on - a unit scored again is judged again"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "--judge_command / MYPCBENCH_RUBRIC_JUDGE_COMMAND",
+    "values": "a command",
+    "default": "unset",
+    "nullius": "fixed:unset - the paper's judge"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "--timeout",
+    "values": "seconds",
+    "default": "300",
+    "nullius": "fixed:300 - its default"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "MYPCBENCH_RUBRIC_JUDGE_MODEL",
+    "values": "a model",
+    "default": "gemini-3.1-flash-lite-preview",
+    "nullius": "fixed:google/gemini-3.1-flash-lite-preview - the same model by a name sent to its OpenAI-compatible client; the run's judge model replaces it"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "MYPCBENCH_JUDGE_FLAVOR",
+    "values": "full trajectory, per_step",
+    "default": "full trajectory",
+    "nullius": "fixed:full trajectory - its default, the paper's"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "MYPCBENCH_OSWORLD_JUDGE_MAX_IMAGES",
+    "values": "a number, 0 for all",
+    "default": "200",
+    "nullius": "fixed:200 - its default"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "MYPCBENCH_OSWORLD_JUDGE_CONCURRENCY",
+    "values": "a number",
+    "default": "4",
+    "nullius": "fixed:4 - its default"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "GEMINI_API_KEY, GOOGLE_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY",
+    "values": "a key",
+    "default": "the environment's",
+    "nullius": "fixed:the judge route - the relay holds the key"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "MYPCBENCH_RUBRIC_JUDGE_MOCK_SCORE, MYPCBENCH_RUBRIC_JUDGE_MOCK_RESULT",
+    "values": "a score",
+    "default": "unset",
+    "nullius": "not offered - a test's fixed score"
+  },
+  {
+    "entry": "agent-harness/judge_results.py",
+    "setting": "MYPCBENCH_RUBRIC_JUDGE_TIMEOUT, MYPCBENCH_RUBRIC_JUDGE_MAX_TOKENS, MYPCBENCH_JUDGE_CONCURRENCY, MYPCBENCH_JUDGE_STEP_SAMPLE, MYPCBENCH_JUDGE_MAX_STEPS, OPENAI_PROXY_URL",
+    "values": "the per-step judge's",
+    "default": "120, 256, 4, 1, 0, unset",
+    "nullius": "not offered - the per_step judge's alone"
+  },
+  {
+    "entry": "agent-harness/run_parallel_tasks.py",
+    "setting": "--num-vms, --vllm-base-urls, --timeout-per-vm, --port-base, its other flags",
+    "values": "batches",
+    "default": "2 VMs; 3600",
+    "nullius": "not offered - runs run_mypcbench.py side by side; Nullius runs units side by side"
+  },
+  {
+    "entry": "VM chat apps (BuzzChat, WorkBuzz)",
+    "setting": "LLM_BASE_URL",
+    "values": "OpenAI-compatible endpoint",
+    "default": "https://api.openai.com/v1",
+    "nullius": "fixed:the unit’s simulator relay - calls recorded with the task"
+  },
+  {
+    "entry": "VM chat apps (BuzzChat, WorkBuzz)",
+    "setting": "LLM_MODEL",
+    "values": "model ID",
+    "default": "gpt-5.4-mini",
+    "nullius": "fixed:the simulator model - gpt-5.4-mini unless --simulator-model overrides it"
+  }
+]

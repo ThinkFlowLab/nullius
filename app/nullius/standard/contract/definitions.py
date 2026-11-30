@@ -1203,10 +1203,15 @@ def comparable(orig: dict, model: str) -> bool:
     return model in c if isinstance(c, list) else bool(c)
 
 
+def setup_model(orig: dict, model: str, provider: str) -> str:
+    """An original model's served name; direct OpenAI takes no OpenRouter maker prefix."""
+    name = (orig.get("providers") or {}).get(provider, "") + (orig.get("served_as") or {}).get(model, model)
+    return name.removeprefix("openai/") if provider == "openai" else name
+
+
 def upstream_name(orig: dict, model: str, provider: str) -> str:
     """``model`` by the name the original's upstream knows, when given as ``provider`` lists it."""
-    pre = (orig.get("providers") or {}).get(provider, "")
-    names = {pre + (orig.get("served_as") or {}).get(m, m): m for m in orig.get("models") or []}
+    names = {setup_model(orig, m, provider): m for m in orig.get("models") or []}
     return model if model in (orig.get("models") or []) else names.get(model, model)
 
 
@@ -1412,8 +1417,7 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
             return None, (f"the paper's models are not served by {provider}: the original runs on "
                           + " or ".join(orig["providers"]))
         asked = model
-        prefix = orig["providers"].get(provider, "") if provider else ""
-        served = lambda m: prefix + (orig.get("served_as") or {}).get(m, m)
+        served = lambda m: setup_model(orig, m, provider)
         sent = served(model)
         # the other models its code asks, each sent as the provider serves it; one the answerer is served as is its own
         side = [f"{m}={served(m)}" for m in orig.get("side_models") or [] if served(m) != sent]
@@ -1734,8 +1738,10 @@ def problems(d: dict, kind: str) -> List[str]:
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):
                 bad.append("simulator: {model: the official simulated user's model, as the provider names it; says: whom it plays}")
-            elif "agent.conversation/v1" not in (needs if isinstance(needs, list) else []):
-                bad.append("simulator: only a benchmark that needs agent.conversation/v1 has a user to simulate")
+            elif not {"agent.conversation/v1", "agent.computer/v1"}.intersection(needs if isinstance(needs, list) else []):
+                bad.append("simulator: only a benchmark that needs agent.conversation/v1 or agent.computer/v1 has a user to simulate")
+            elif "agent.conversation/v1" not in needs and not (d.get("driver") or {}).get("task_given"):
+                bad.append("simulator: a desktop benchmark needs driver.task_given to receive its route")
             bad += _served_as("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
