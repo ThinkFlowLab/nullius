@@ -39,7 +39,7 @@ SIDES = ("acp", "cli")
 # and that the model does not read.
 IGNORED = ("client_metadata", "metadata", "prompt_cache_key", "user", "safety_identifier", "previous_response_id",
            "conversation")
-MODEL_PATHS = ("/responses", "/chat/completions")
+MODEL_PATHS = ("/responses", "/chat/completions", "/messages")
 ABSENT = "—"
 KIT_PORT = "agent.workspace/v1"
 
@@ -91,7 +91,7 @@ def observe(routes: Dict[str, List[dict]]) -> Dict[str, Dict[str, set]]:
     ``first`` over each unit's first request."""
     every, first = [], []
     for recs in routes.values():
-        asked = [r for r in recs if r.get("fields") and str(r.get("path", "")).endswith(MODEL_PATHS)]
+        asked = [r for r in recs if r.get("fields") and str(r.get("path", "")).split("?")[0].endswith(MODEL_PATHS)]
         every += [flatten(r["fields"]) for r in asked]
         if asked:
             first.append(opening(asked[0]["fields"]))

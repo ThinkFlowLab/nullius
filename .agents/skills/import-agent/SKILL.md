@@ -155,7 +155,8 @@ contents):
   `{here}` (the definition's folder). Without ACP, `start.command` carrying
   `{prompt}`.
 - `model`: `apis`, and `env` and/or `files` (config templates beside the
-  definition, written into its home) with `{base_url}`, `{key}`, `{model}`,
+  definition, written into its home) with `{base_url}` (`{base}` for a
+  client that adds `/v1` itself, as Anthropic's does), `{key}`, `{model}`,
   `{home}`, under the names the agent itself reads, so every call goes to
   the relay. `side_models` only for models its side jobs call that the
   provider serves.
