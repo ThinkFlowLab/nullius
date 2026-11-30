@@ -1,18 +1,18 @@
 # Run a benchmark
 
-One benchmark and one agent, capability, control or setup, into a job.
+One benchmark and one agent, Module, control or setup, into a job.
 
 ```bash title="Run"
 nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [-j N] \
     [--unsandboxed | --backend container|boat] [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
-    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
+    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
     [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
     [--attempts K] [--retries N] [--remove-images] [--judge-model M] [--simulator-model M] [--name NAME] [--jobs DIR] [--provider P]
 ```
 
 ```bash title="Examples"
-nullius standard run humaneval reference --model gpt-5-mini --limit 2 --unsandboxed
+nullius standard run humaneval goose --model gpt-5-mini --limit 2 --unsandboxed
 nullius standard run humaneval oracle --limit 6
 nullius standard run humaneval oracle --units tasks.txt
 nullius standard run humaneval oracle --set first-ten
@@ -32,9 +32,9 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--unsandboxed` | An agent runs as you; else `--backend container` |
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
-| `--option NAME=VALUE` | An agent's or capability's option (repeatable) |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
-| `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
+| `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
 | `--timeout PHASE=SECONDS`, `--max-turns N` | A unit's time limit for a phase, a conversation's most turns, forced: [below](#time-limits) |
 | `--max-calls N` | The most model calls a unit's agent may make: [below](#a-cap-on-model-calls) |
@@ -69,9 +69,9 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 
 | Phase | Default | A unit past it |
 | --- | --- | --- |
-| `setup` | The benchmark's `limits.setup_seconds` for an agent's unit, else 600 s; an own image's `prepare` step its `seconds` | Environment setup error |
+| `setup` | The benchmark's `limits.setup_seconds`, else 600 s; an own image's `prepare` step its `seconds` | Environment setup error |
 | `image` | 3600 s: an own image's pull or build | Environment setup error |
-| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the agent's whole work on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a capability (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Agent timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
+| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the agent's whole work on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a Module (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Agent timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
 | `verify` | The verify step's `seconds`, else the agent's default | Verifier error |
 | `score` | The benchmark's `limits.score_seconds`, else 600 s: the driver's `score` | Verifier error |
 
@@ -79,7 +79,7 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 
 ## A cap on model calls
 
-`--max-calls 60` lets a unit's agent make at most 60 model calls, the whole unit through, every turn of a conversation. Agents only: a capability run refuses it.
+`--max-calls 60` lets a unit's agent make at most 60 model calls, the whole unit through, every turn of a conversation. Agents only: a Module run refuses it.
 
 | Rule | Detail |
 | --- | --- |
@@ -147,6 +147,10 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 
 `--units tasks.txt` runs only the units the file lists.
 
+For LoCoMo, units remain conversations. A [task set](task-sets.md) can select questions
+inside them: `--set NAME` keeps the full memory and asks and scores only those questions.
+
+
 ```text title="tasks.txt"
 # one unit id a line, as the benchmark names it
 HumanEval/0
@@ -170,7 +174,7 @@ HumanEval/12
 On OpenRouter one model is served by several providers. They may differ in precision, speed and price. `--served-by deepinfra` lets only DeepInfra answer the run's model; `--served-by m=deepinfra/fp8,together` lets DeepInfra's fp8 endpoint answer the model `m`, then Together when it cannot.
 
 ```bash title="One provider for the run's model"
-nullius standard run humaneval reference --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
+nullius standard run humaneval goose --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
 ```
 
 | Rule | Detail |
@@ -193,7 +197,7 @@ nullius standard run humaneval reference --provider openrouter --model meta-llam
 | Rule | Detail |
 | --- | --- |
 | A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
-| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages) |
+| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
 | An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
 | Refused before any unit | A model the run does not call; a model named twice; an unknown level |
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |

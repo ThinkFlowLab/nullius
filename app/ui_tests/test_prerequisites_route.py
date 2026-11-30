@@ -27,9 +27,12 @@ class PrerequisitesRoute(unittest.TestCase):
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.started = []
-        self.stack.enter_context(patch.object(execution, "start", lambda plan: self.started.append(plan) or SimpleNamespace(
-            jobs=str(self.tmp), summary=lambda: {"id": "x", "state": "preparing"})))
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs: None))
+        def start(ex):
+            self.started.append(ex.plan)
+            ex.state = "done"
+            return ex
+        self.stack.enter_context(patch.object(execution.Execution, "start", start))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
         r = self.client.get("/new-run"); self.addCleanup(r.close)
         with self.client.session_transaction() as s:

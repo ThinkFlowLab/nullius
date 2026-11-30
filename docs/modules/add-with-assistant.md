@@ -1,8 +1,8 @@
-# Add a capability with an assistant
+# Add a Module with an assistant
 
-Open **Capabilities → Add**. Then
+Open **Modules → Add**. Then
 enter its name and source, then copy the prompt to your coding assistant.
-It uses `/import-capability`. See the [shared import procedure](../standard.md#with-an-assistant).
+It uses `/import-module`. See the [shared import procedure](../standard.md#with-an-assistant).
 
 !!! note "Accept when"
     A recorded pin, approved glue, reported conformance results, a small trial with inspectable jobs, stated gaps.
@@ -12,7 +12,7 @@ It uses `/import-capability`. See the [shared import procedure](../standard.md#w
 
 <div class="grid cards" markdown>
 
-- [Supported capabilities](supported/README.md)
+- [Supported Modules](supported/README.md)
 
 - [Add manually](add-manually.md)
 

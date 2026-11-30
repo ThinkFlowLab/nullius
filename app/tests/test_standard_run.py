@@ -189,7 +189,7 @@ class RunTest(unittest.TestCase):
         b = definitions.get("benchmark", bench, ROOT)
         if kw.get("dataset") == "responding":
             b = dict(b, datasets=[{"id": "responding", "units": 3}])
-        o = definitions.get("agent", other, ROOT) or definitions.get("capability", other, ROOT)
+        o = definitions.get("agent", other, ROOT) or definitions.get("module", other, ROOT)
         return run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=2, env=self.env,
                        say=lambda s: None, unsandboxed=True, **kw)
 
@@ -1024,7 +1024,7 @@ class RunTest(unittest.TestCase):
         got, j = self.outcomes(job_dir)
         self.assertEqual(set(got), {"q1", "q2"})
         self.assertTrue(all(t.outcome == classify.SCORED and t.score == 1.0 for t in got.values()))   # a score, no pass
-        # a capability has no setup of its own: its process answers nothing until its first request
+        # a Module has no setup of its own: its process answers nothing until its first request
         self.assertTrue(all(t.dur_agent_setup is None and t.dur_agent is not None for t in got.values()))
         self.assertEqual(self.windows(job_dir, "q1__")[2], ["env_setup", "agent_run", "verify"])
         trial = [d for d in os.listdir(job_dir) if d.startswith("q1__")][0]
@@ -1041,14 +1041,23 @@ class RunTest(unittest.TestCase):
         # the question's own date reaches the memory; a question without one sends none
         self.assertEqual(asked, {"q1": {"question": "What colour is the bike?", "date": "2023/05/30 (Tue) 23:40"},
                                  "q2": {"question": "What was lunch?"}})
+        # what a job records and a driver is shown keeps the word version 1 fixed
+        with open(os.path.join(job_dir, "config.json")) as f:
+            self.assertEqual(json.load(f)["standard"]["kind"], "capability")
+        with open(os.path.join(job_dir, trial, "result.json")) as f:
+            self.assertEqual(json.load(f)["standard"]["family"], "capability")
+        self.assertTrue(os.path.isfile(os.path.join(job_dir, trial, "agent", "capability.log")))
+        roles = [os.path.join(d, n) for d, _, names in os.walk(os.path.join(job_dir, trial)) for n in names if n == "roles.json"]
+        with open(roles[0]) as f:
+            self.assertEqual(json.load(f)[-1], "capability")
 
-    def test_a_capabilitys_agent_limit_bounds_each_add_and_recall_not_the_whole(self):
+    def test_a_modules_agent_limit_bounds_each_add_and_recall_not_the_whole(self):
         """A memory adds a unit's sessions one by one: three adds of 0.6 s each pass an agent limit of
         1 s, which each fits and their sum does not. A cap on model calls is an agent's alone: a
-        capability's route carries the benchmark's reader too, so a capability run refuses it."""
+        Module's route carries the benchmark's reader too, so a Module run refuses it."""
         here = os.path.join(self.tmp, "slowmem")
         os.makedirs(here)
-        src = definitions.get("capability", "fakemem", ROOT)
+        src = definitions.get("module", "fakemem", ROOT)
         with open(os.path.join(src["_here"], "capability.py")) as f:
             code = f.read()
         with open(os.path.join(here, "capability.py"), "w") as f:
@@ -1065,7 +1074,7 @@ class RunTest(unittest.TestCase):
                     unsandboxed=True, max_calls=5)
 
     def test_a_pair_that_does_not_fit_is_refused_before_anything_starts(self):
-        with self.assertRaisesRegex(run.Refused, "takes a capability"):
+        with self.assertRaisesRegex(run.Refused, "takes a Module"):
             self.go("fakememo", "fake")
         self.assertEqual(os.listdir(self.tmp), [])
 

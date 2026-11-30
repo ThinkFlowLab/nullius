@@ -1,4 +1,4 @@
-# Add a capability manually
+# Add a Module manually
 
 Wrap a memory library behind `cap.memory/v1`: scaffold, try, connect, validate, prove.
 
@@ -9,11 +9,11 @@ and recall operations.
 ## Create the files
 
 ```bash title="Scaffold my-memory in the user catalogue"
-nullius standard new capability my-memory
+nullius standard new module my-memory
 nullius_catalogue=$(nullius paths --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["catalogue"])')
 ```
 
-The new folder is `capabilities/my-memory/` below that catalogue. It survives upgrades.
+The new folder is `modules/my-memory/` below that catalogue. It survives upgrades.
 
 ```json title="capability.json · excerpt of the scaffold"
 {
@@ -25,7 +25,7 @@ The new folder is `capabilities/my-memory/` below that catalogue. It survives up
 ## Try the protocol
 
 ```bash title="Two requests to the scaffold"
-python3 "$nullius_catalogue/capabilities/my-memory/capability.py" <<'JSONL'
+python3 "$nullius_catalogue/modules/my-memory/capability.py" <<'JSONL'
 {"op":"add","session":{"id":"s1","text":"The project codename is Cedar."}}
 {"op":"recall","question":"What is the project codename?"}
 JSONL
@@ -45,7 +45,7 @@ One JSON request per line on stdin, one reply per line on stdout, logs only on s
 | `add` | Stores `session.text`, or text built from `session.turns` | `{}` |
 | `recall` | Searches `question`, as of `date` when given, formats the records as text | `{"memory": "..."}` |
 
-Examples: `app/nullius/catalogue/capabilities/mem0/capability.py` calls an upstream memory library; `app/nullius/catalogue/capabilities/keyword-memory/capability.py` is the protocol alone, BM25 over sessions.
+Examples: `app/nullius/catalogue/modules/mem0/capability.py` calls an upstream memory library; `app/nullius/catalogue/modules/keyword-memory/capability.py` is the protocol alone, BM25 over sessions.
 
 ## Declare dependencies
 
@@ -70,7 +70,7 @@ Examples: `app/nullius/catalogue/capabilities/mem0/capability.py` calls an upstr
 
     ```bash title="Validate the definition"
     nullius standard check \
-      "$nullius_catalogue/capabilities/my-memory/capability.json"
+      "$nullius_catalogue/modules/my-memory/capability.json"
     ```
 
 2. Conformance:
@@ -95,7 +95,7 @@ Examples: `app/nullius/catalogue/capabilities/mem0/capability.py` calls an upstr
 | Scale | Inspect the stored and recalled text before raising the limit |
 
 To contribute the entry to the bundled catalogue, copy its whole folder into
-`app/nullius/catalogue/capabilities/` in a source checkout, run the relevant suites
+`app/nullius/catalogue/modules/` in a source checkout, run the relevant suites
 and refresh `python3 app/tests/catalogue_docs.py --write`.
 
 !!! warning "Conformance and a benchmark make paid model calls"
@@ -103,7 +103,7 @@ and refresh `python3 app/tests/catalogue_docs.py --write`.
 
 <div class="grid cards" markdown>
 
-- [Supported capabilities](supported/README.md)
+- [Supported Modules](supported/README.md)
 
 - [The memory port](../standard.md#the-ports-version-1)
 

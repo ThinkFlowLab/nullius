@@ -3,9 +3,9 @@
 - a **benchmark**: ``catalogue/benchmarks/<key>/standard.json``
   (``nullius.benchmark/v1``) beside the catalogue's own ``benchmark.json``;
 - an **agent**: ``catalogue/agents/<key>/agent.json`` (``nullius.agent/v1``);
-- a **capability**: ``catalogue/capabilities/<key>/capability.json`` (``nullius.capability/v1``).
+- a **Module**: ``catalogue/modules/<key>/capability.json`` (``nullius.capability/v1``).
 
-An agent or a capability may hold several **versions** in its one file:
+An agent or a Module may hold several **versions** in its one file:
 ``versions`` maps each version to what differs in it - its ``upstream``
 (package, licence), ``install``, and optionally ``start``, ``model``, ``env``,
 ``options`` (added to the shared ones), ``fidelity``; ``default`` names the
@@ -33,7 +33,7 @@ answer (and, for a workspace, files) the driver's ``oracle`` op gives. Each
 says who wrote it - ``source``, one of ``SOURCES`` - and where it comes from
 (``from``, a sentence), and may hold it to a bound (``expect``). A control
 is run as the other side of a pair (:func:`control`), with no agent, no
-capability and no model of its own; ``nop`` and ``oracle`` are the words Harbor
+Module and no model of its own; ``nop`` and ``oracle`` are the words Harbor
 calls its controls by, so the runs pages read the jobs as controls. A
 benchmark's ``proven`` is what ``cli prove`` found, per dataset
 (``standard/proofs/prove.py``).
@@ -74,7 +74,7 @@ safe alphabet, ports that exist, an https upstream at a full commit, every
 dataset with its sha256. The placeholders a command may hold are named here
 (``SLOTS``) and filled by the runner, quoted, never by a shell.
 
-An agent or a capability may have **options** (``options``): what a run may set
+An agent or a Module may have **options** (``options``): what a run may set
 of its own behaviour, each with its allowed values and a default that is the
 vendor's own, filled into its templates as ``{opt_<name>}`` (:func:`options_of`).
 An agent may name its own non-interactive command (``fidelity.command``), which
@@ -113,7 +113,7 @@ KITS = os.path.join(STANDARD, "kits")
 KINDS = {
     "benchmark": {"schema": "nullius.benchmark/v1", "dir": "benchmarks", "file": "standard.json"},
     "agent": {"schema": "nullius.agent/v1", "dir": "agents", "file": "agent.json"},
-    "capability": {"schema": "nullius.capability/v1", "dir": "capabilities", "file": "capability.json"},
+    "module": {"schema": "nullius.capability/v1", "dir": "modules", "file": "capability.json"},
 }
 
 # What a command word may be: a literal from a safe alphabet, or one slot.
@@ -134,7 +134,7 @@ _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-
 _NPM = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
 _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
-FAMILIES = ("agent", "capability")
+FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 APIS = ("chat", "responses", "messages")
 SCORES = ("pass", "score")
@@ -160,8 +160,9 @@ def setup_label(bench, which):
 EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # How an agent is told where its model is - the relay - in its definition's
 # own terms: variables of its environment, and files written into the home
-# it is given for the run, each a template with these slots.
-MODEL_SLOTS = {"base_url", "key", "model", "home"}
+# it is given for the run, each a template with these slots: ``base`` is
+# ``base_url`` without its ``/v1``, for a client that adds it (Anthropic's).
+MODEL_SLOTS = {"base_url", "base", "key", "model", "home"}
 _SEG = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")          # a segment of a path in the agent's own home: a dot folder is fine
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
@@ -171,7 +172,7 @@ VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches"
 MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "task_parts", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
-                   "options", "host", "setups", "proven", "leaderboard")
+                   "options", "host", "setups", "proven", "leaderboard", "agent_options")
 # What a benchmark option may need: embedding and reranker models through the relay,
 # machine requirements (host), and digest-pinned auxiliary files.
 NEED_KEYS = ("embeddings", "reranker", "host", "files")
@@ -192,7 +193,7 @@ SECRET_FIELDS = ("name", "to", "summary", "kind", "path", "env", "provider")
 _ABS = re.compile(r"^(?:/[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*)+$")
 _NOT_UNDER = ("/proc", "/sys", "/dev")       # where a licence file is never mounted: the kernel's own
 BASE_ENV = "base"                    # the name no environment may take: the base image itself
-# An option of an agent or a capability (``options``): a name a template may
+# An option of an agent or a Module (``options``): a name a template may
 # carry as ``{opt_<name>}``, its values a plain word each - they are written
 # into variables and config files, so never a quote, a space or a newline.
 _OPTION = re.compile(r"^[a-z][a-z_]{0,39}$")
@@ -338,7 +339,7 @@ def _in_home(path) -> bool:
 
 
 def _caches(d: dict) -> List[str]:
-    """``caches``: what the agent or capability fills its home with and no one
+    """``caches``: what the agent or Module fills its home with and no one
     reads after the unit (a package cache, a synced repository) - removed
     when the unit ends, so a job keeps its evidence and not a copy of the
     same download per unit. Paths under ``{home}/``, nowhere else."""
@@ -545,6 +546,9 @@ def _options(d: dict) -> List[str]:
                 bad.append(f"{w}.example: a value its pattern allows besides its default, shown in its place")
         if option_problem(o, o.get("default")):
             bad.append(f"{w}.default: the vendor's own default, a value it allows")
+        wr = o.get("writes")
+        if wr is not None and not ("values" in o and isinstance(wr, dict) and wr and all(k in o["values"] and isinstance(t, str) for k, t in wr.items())):
+            bad.append(f"{w}.writes: {{value: the text its slot writes for it}}, for some of its values")
     for where, n in _option_slots(d):
         if n not in opts:
             bad.append(f"{where}: {{opt_{n}}} is not an option (options.{n})")
@@ -568,7 +572,7 @@ def _bench_options(d: dict) -> List[str]:
     ``when`` it applies: another option's values (a retriever's, only with a retrieval). ``limit``:
     a bound the upstream has of its own (its steps, its errors), offered with the run's limits; ``by``:
     its default under each value of another option (an agent's own steps), for a default of ``default``; ``yours``: the value
-    an agent's or a capability's run gets for it (the steps of a port's loop). ``names``: a name for some of its values, shown in their place. ``step``: ``where`` for a choice of where the work runs, ``dataset`` for one its datasets need, the builder step that asks it."""
+    an agent's or a Module's run gets for it (the steps of a port's loop). ``names``: a name for some of its values, shown in their place. ``step``: ``where`` for a choice of where the work runs, ``dataset`` for one its datasets need, the builder step that asks it."""
     opts = d.get("options")
     if opts is None:
         return []
@@ -594,11 +598,11 @@ def _bench_options(d: dict) -> List[str]:
                 and all(option_problem(o, v) is None for v in m.values()) for k, m in by.items())):
             bad.append(f"{w}.by: another option -> its every value -> this one's default under it")
         if "yours" in o and (by is None or o["yours"] == o.get("default") or option_problem(o, o["yours"])):
-            bad.append(f"{w}.yours: beside by, the value an agent's or a capability's run gets for a default of default")
+            bad.append(f"{w}.yours: beside by, the value an agent's or a Module's run gets for a default of default")
         # agent: an agent's run alone, on a benchmark agents run, and never beside another scope
         if on is not None and (not isinstance(on, list) or not on or any(x not in SETUPS + ("yours", "agent") for x in on)
                                or "agent" in on and (on != ["agent"] or d.get("family") != "agent")):
-            bad.append(f"{w}.setups: where it applies - some of original, model, yours (an agent or a capability); "
+            bad.append(f"{w}.setups: where it applies - some of original, model, yours (an agent or a Module); "
                        "or agent alone (an agent's run), on a benchmark agents run")
         when = o.get("when") or {}
         if not _when_valid(name, when, opts):
@@ -697,11 +701,11 @@ def _host(d: dict) -> List[str]:
 def bench_options_of(bench: dict, dataset: str, given: Optional[dict] = None, setup: str = "yours",
                      kind: Optional[str] = None) -> Tuple[dict, List[str]]:
     """The benchmark's options for one run on ``dataset`` in ``setup`` (original, model, or yours: an
-    agent or a capability in its port): each that applies to both, at the value ``given`` or its default;
+    agent or a Module in its port): each that applies to both, at the value ``given`` or its default;
     and what is wrong with the given ones. An option given for a dataset or a setup it does not apply
     to is ignored - a run of several carries one choice for all. An option applies to an agent's or a
-    capability's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
-    whose ``kind`` is an agent, never to a capability's or a control's."""
+    Module's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
+    whose ``kind`` is an agent, never to a Module's or a control's."""
     opts = {n: o for n, o in (bench.get("options") or {}).items()
             if dataset in (o.get("datasets") or [dataset])
             and (setup in (o.get("setups") or ["yours"]) or (kind == "agent" and setup == "yours" and "agent" in (o.get("setups") or [])))}
@@ -756,6 +760,32 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
         if why:
             bad.append(f"option {n}: {why}")
     return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
+
+
+def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
+    """:func:`options_of` for a run of ``bench``: an agent that has an option the benchmark sets for every
+    agent (``agent_options``, as its rules require) runs with that value; another value given is refused."""
+    vals, bad = options_of(d, given)
+    if d.get("_kind") != "agent":
+        return vals, bad
+    opts, given = d.get("options") or {}, given or {}
+    for n, v in (bench.get("agent_options") or {}).items():
+        if n not in opts:
+            continue                                     # it has no such setting: nothing of it to set
+        if given.get(n, v) != v:
+            bad.append(f"{bench.get('label') or bench.get('key')} runs every agent with {n}={v}, not {given[n]}")
+        why = option_problem(opts[n], v)
+        if why:
+            bad.append(f"option {n}: {why}, and {bench.get('label') or bench.get('key')} runs every agent with {n}={v}")
+        vals[n] = v
+    return vals, bad
+
+
+def option_slots(d: dict, values: dict) -> Dict[str, str]:
+    """The ``{opt_<name>}`` slots of ``d``'s templates for the run's ``values``: what each option ``writes``
+    for its value, else the value itself."""
+    opts = d.get("options") or {}
+    return {"opt_" + n: str(((opts.get(n) or {}).get("writes") or {}).get(v, v)) for n, v in values.items()}
 
 
 def _command(where: str, cmd, slots=SLOTS, word=_WORD) -> List[str]:
@@ -1576,6 +1606,17 @@ def step_problems(step, *, collect: bool) -> List[str]:
     return bad
 
 
+def mount_problems(mount) -> List[str]:
+    """Validate an own image's ``mount``: folders of the upstream, each at its own absolute path inside,
+    read-only when that path ends in ``:ro``, as a compose file writes it."""
+    inside = [d.removesuffix(":ro") if isinstance(d, str) else d for d in (mount.values() if isinstance(mount, dict) else ())]
+    if (not isinstance(mount, dict) or not mount or len(set(inside)) != len(inside)
+            or not all(isinstance(s, str) and s and not s.startswith("/") for s in mount)
+            or not all(isinstance(d, str) and d.startswith("/") and d != "/" and ":" not in d for d in inside)):
+        return ["mount: {path in the upstream: absolute path inside, :ro after it for read-only}, each path inside once"]
+    return []
+
+
 def problems(d: dict, kind: str) -> List[str]:
     """What is wrong with definition ``d`` of ``kind``; empty when it may be offered."""
     kind = names.kind(kind)
@@ -1599,7 +1640,7 @@ def problems(d: dict, kind: str) -> List[str]:
         if not isinstance(d.get(f), str) or not d[f].strip():
             bad.append(f"{f}: say it")
     if "example" in d and (kind == "benchmark" or not isinstance(d["example"], bool)):
-        bad.append("example: true or false, an agent's or a capability's")
+        bad.append("example: true or false, an agent's or a Module's")
     if "company" in d and (kind != "agent" or not isinstance(d["company"], str) or not d["company"].strip()):
         bad.append("company: nonempty text on an agent definition")
     bad += _upstream(d.get("upstream"))
@@ -1627,6 +1668,10 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)
+        ao = d.get("agent_options")
+        if ao is not None and not (isinstance(ao, dict) and all(_OPTION.match(str(n)) and isinstance(v, str) and _OPTION_VALUE.match(v)
+                                                                for n, v in ao.items())):
+            bad.append("agent_options: {an agent option's name: the value every agent that has it runs with}")
         drv = d.get("driver") or {}
         bad += _command("driver.command", drv.get("command") if isinstance(drv, dict) else None, {"here", "install"})
         if isinstance(drv, dict):
@@ -1640,6 +1685,8 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("driver.unit_end: true or false - whether the driver is told each unit's end")
             if "describe" in drv and not isinstance(drv["describe"], bool):
                 bad.append("driver.describe: true or false - whether the driver answers describe")
+            if "questions" in drv and (not isinstance(drv["questions"], bool) or not drv.get("describe")):
+                bad.append("driver.questions: true or false, with describe: questions selectable within each unit")
             if "list_command" in drv:
                 # a listing's start: the standard library and the dataset's files, never the driver's install
                 bad += _command("driver.list_command", drv["list_command"], {"here"})
@@ -1749,8 +1796,8 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _own_agents(d)
         bad += _environments(d.get("environments"), d.get("_here"))
         envs = d.get("environments") if isinstance(d.get("environments"), dict) else {}
-        if d.get("family") == "capability":
-            bad += [f"environments.{n}.image: an own image holds an agent's work; a capability benchmark has none"
+        if d.get("family") == "module":
+            bad += [f"environments.{n}.image: an own image holds an agent's work; a Module benchmark has none"
                     for n, e in envs.items() if own_image(e)]
         for i, x in enumerate(ds if isinstance(ds, list) else []):
             if isinstance(x, dict) and "environment" in x and x["environment"] not in envs:
@@ -1797,15 +1844,15 @@ def problems(d: dict, kind: str) -> List[str]:
                     bad.append("fidelity.command: carries {prompt}")
     else:
         if not _KEY.match(str(d.get("kind", ""))):
-            bad.append("kind: what kind of capability (memory, ...)")
+            bad.append("kind: what kind of Module (memory, ...)")
         bad += _command("start.command", (d.get("start") or {}).get("command"), {"here", "install"})
-        bad += _ports("offers", d.get("offers") or [], "capability")
+        bad += _ports("offers", d.get("offers") or [], "module")
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))
         bad += _options(d)
         bad += _caches(d)
-        if d.get("model") is not None:                 # a capability that calls a model of its own: the relay, as an agent's
+        if d.get("model") is not None:                 # a Module that calls a model of its own: the relay, as an agent's
             bad += _model(d["model"], d.get("_here"))
         for p in d.get("offers") or []:
             if ports.known(p) and p.split(".", 1)[1].split("/")[0] != d.get("kind"):
@@ -1838,16 +1885,16 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
         if kind == "benchmark":
             d = _with_agents(d, os.path.dirname(path))
     except (OSError, ValueError, TypeError, AttributeError) as e:
-        return None, [f"{kind} {key}: {e}"]
+        return None, [f"{said(kind)} {key}: {e}"]
     try:
         found = problems(dict(d, _here=os.path.dirname(path)) if isinstance(d, dict) else d, kind)
     except Exception as e:                       # a field of the wrong type the checks do not expect: left out, said
         found = [f"malformed ({type(e).__name__}: {e}); a field holds a value of the wrong type"]
-    bad = [f"{kind} {key}: {p}" for p in found]
+    bad = [f"{said(kind)} {key}: {p}" for p in found]
     if isinstance(d, dict) and d.get("key") != key:
-        bad.append(f"{kind} {key}: key {d.get('key')!r} is not its folder's name")
+        bad.append(f"{said(kind)} {key}: key {d.get('key')!r} is not its folder's name")
     if kind == "agent" and isinstance(d, dict) and "driver" in (d.get("start") or {}):
-        bad.append(f"{kind} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
+        bad.append(f"{said(kind)} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
     if bad:
         return None, bad
     d = dict(d, _here=os.path.dirname(path), _kind=kind)
@@ -1876,7 +1923,7 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
     back to the bundled definition.
     A loaded definition carries ``_here``, its folder, and ``_kind``, and is
     resolved (:func:`resolve`) to its default version, or, with ``every``, to
-    each of its versions in turn - a benchmark as an agent or a capability."""
+    each of its versions in turn - a benchmark as an agent or a Module."""
     kind = names.kind(kind)
     name = KINDS[kind]["file"]
     selected = storage.folders(KINDS[names.kind(kind)]["dir"], CATALOGUE, root)
@@ -1885,7 +1932,7 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
         path = definition_path(folder, kind)
         if not os.path.isfile(path):
             if kind != "benchmark":  # a Harbor-only benchmark needs no standard definition
-                bad.append(f"{kind} {n}: missing {name}")
+                bad.append(f"{said(kind)} {n}: missing {name}")
             continue
         d, why = _read(path, kind, n)
         bad += why
@@ -2020,11 +2067,16 @@ def _skills(d: dict) -> List[str]:
     return bad
 
 
+def said(kind: str) -> str:
+    """A kind as a message names it."""
+    return "Module" if kind == "module" else kind
+
+
 def definition_path(folder: str, kind: str) -> str:
     kind = names.kind(kind)
     path = os.path.join(folder, KINDS[kind]["file"])
     legacy = os.path.join(folder, "feature.json")
-    return legacy if kind == "capability" and not os.path.exists(path) and os.path.isfile(legacy) else path
+    return legacy if kind == "module" and not os.path.exists(path) and os.path.isfile(legacy) else path
 
 
 def path_of(d: dict) -> str:
@@ -2054,8 +2106,9 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
     # Explicit fixture roots remain local. Only a loaded bundled entry needs
     # copying; helpers and model files beside its definition must follow it.
     folder = d["_here"]
-    bundled = os.path.join(CATALOGUE, KINDS[d["_kind"]]["dir"], d["key"])
-    if os.path.realpath(folder) == os.path.realpath(bundled):
+    inside = os.path.realpath(folder).startswith(os.path.join(os.path.realpath(CATALOGUE), ""))   # never scan the bundle for a user entry
+    bundled = inside and entry_dir(d["_kind"], d["key"], root=CATALOGUE)      # under any of a Module's folder names
+    if bundled and os.path.realpath(folder) == os.path.realpath(bundled):
         d["_here"] = writable_dir(d["_kind"], d["key"])
     storage.ensure_writable(d["_here"], CATALOGUE)
     path = path_of(d)

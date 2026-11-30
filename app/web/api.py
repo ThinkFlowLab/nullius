@@ -157,7 +157,7 @@ def api_catalogue():
     its datasets (``subset_of``: the list one is cut from, and a recipe takes one of the lists cut from a list), its
     task sets (a recipe's ``task_sets`` names one for a dataset) and what fits it, its own procedure first, by the
     reference a recipe names it with. A benchmark and an agent say their origin."""
-    defs = {kind: definitions.load(kind)[0] for kind in definitions.KINDS}
+    defs = {definitions.names.wire(kind): definitions.load(kind)[0] for kind in definitions.KINDS}   # keyed as the API says them
     fits = match.table(defs["benchmark"], defs["agent"], defs["capability"])
     standard = {b["key"]: b for b in defs["benchmark"]}
     benchmarks = []
@@ -165,7 +165,7 @@ def api_catalogue():
         row = {"key": b.key, "title": b.title, "origin": b.origin, "runners": [r.harness for r in b.usable_routes]}
         s = standard.get(b.key)
         if s:
-            row.update(family=s["family"], needs=s.get("needs") or [],
+            row.update(family=definitions.names.wire(s["family"]), needs=s.get("needs") or [],
                        datasets=[{"id": d["id"], "label": d.get("label"), "units": d.get("units"), "subset_of": d.get("subset_of")}
                                  for d in s["datasets"]],
                        task_sets=_task_sets(b.key),
@@ -474,9 +474,10 @@ def api_run_check():
 @app.route(PREFIX + "/runs", methods=["POST"])
 @api("run")
 def api_run_start():
-    """Start a recipe: ``{"recipe": {...} | "<saved id or name>", "where"?, "name"?, "confirm"?}``. A new run each
+    """Start a recipe: ``{"recipe": {...} | "<saved id or name>", "where"?, "name"?, "confirm"?, "workspace"?}``. A new run each
     time, named by the recipe's name and the second unless ``name`` says; refused with what Review would show
-    when the recipe does not compile, a machine lacks a prerequisite, or its question is not answered."""
+    when the recipe does not compile, a machine lacks a prerequisite, or its question is not answered.
+    ``workspace``: the one its jobs go into, made when there is none, in place of the open one."""
     body = _body()
     post, doc = _checked(_recipe_of(body))
     if doc["errors"]:
@@ -485,6 +486,8 @@ def api_run_start():
         return _error(409, "A machine lacks what this recipe needs: see machines.", **doc)
     if doc["confirm"] and body.get("confirm") is not True:
         return _error(409, doc["confirm"] + " Send \"confirm\": true to start it.", **doc)
+    if "workspace" in body:
+        post["workspace"] = body["workspace"]
     started = execute.start(post)
     out = started[0].get_json() if isinstance(started, tuple) else started.get_json()
     status = started[1] if isinstance(started, tuple) else 200

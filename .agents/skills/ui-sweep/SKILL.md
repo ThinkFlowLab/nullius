@@ -15,7 +15,7 @@ definition checks and inspect the affected pages. No repository tests, generated
 
 The full sweep visits every benchmark in both builder runners, their steps and
 settings tabs, light and dark, the standard runner's Agent step at phone width,
-and the Benchmarks, Agents and Capabilities pages.
+and the Benchmarks, Agents and Modules pages.
 
 ## GitHub Actions
 

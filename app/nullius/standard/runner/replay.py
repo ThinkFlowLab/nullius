@@ -203,7 +203,7 @@ def source(job_dir: str, trial: str, call: int) -> Source:
                   reply=line.get("reply") if isinstance(line.get("reply"), dict) else {},
                   provider=cfg.get("provider") if isinstance(cfg.get("provider"), str) else None,
                   served_by={m: list(s) for m, s in (cfg.get("served_by") or {}).items()} if isinstance(cfg.get("served_by"), dict) else {},
-                  prices={m: {k: v for k, v in r.items() if k in price_list.RATES or k == "max_output"}
+                  prices={m: {k: v for k, v in r.items() if k in price_list.RATES or k in ("max_output", "above")}
                           for m, r in rows.items() if isinstance(r, dict)},
                   record=record)
 
@@ -715,15 +715,17 @@ def most(req: dict, raw: bytes, row: dict, path: str, model_limit: Optional[int]
     """(the most a call can cost in USD, the output tokens that bound it), or (None, None) when nothing bounds its
     answer. The prompt: as the ledger counts it (``ledger.bound``), or ``recorded_input`` tokens where more, at the
     dearest input rate. The answer: the request's limit, else ``model_limit`` (the price list's), the smaller of the
-    two, once for each choice it asks for (``n``), at the output rate."""
+    two, once for each choice it asks for (``n``), at the output rate. Both at the row's rates for the larger prompt."""
     named = next((req[k] for k in ledgers._LIMITS if _whole_number(req.get(k))), None)
     limits = [x for x in (named, model_limit) if _whole_number(x)]
     if not limits:
         return None, None
     tokens = min(limits) * (req["n"] if _whole_number(req.get("n")) else 1)
+    recorded = recorded_input if _whole_number(recorded_input) else 0
+    size = max(math.ceil(max(0, len(raw) - ledgers._blobs(req)) / 3), recorded)
+    row = {k: v for k, v in price_list.rates(row, size).items() if k != "above"}
     rate = max(row["input"], row.get("cached") or 0, row.get("cache_write") or 0, row.get("cache_write_1h") or 0)
-    prompt = max(ledgers.bound(req, raw, dict(row, input=rate), path, output=False),
-                 (recorded_input if _whole_number(recorded_input) else 0) * rate / 1e6)
+    prompt = max(ledgers.bound(req, raw, dict(row, input=rate), path, output=False), recorded * rate / 1e6)
     return prompt + tokens * row["output"] / 1e6, tokens
 
 
@@ -789,7 +791,7 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     if not row:
         raise Refused(f"no price for the model {name!r}: a replay is capped, and sends no call it cannot price: "
                       f"--price {name}=INPUT,OUTPUT, or nullius prices set")
-    row = {k: v for k, v in row.items() if k in price_list.RATES or k == "max_output"}
+    row = {k: v for k, v in row.items() if k in price_list.RATES or k in ("max_output", "above")}
     p = req.get("provider")
     serving = ({name: list(p["order"])} if isinstance(p, dict) and set(p) == {"order", "allow_fallbacks"}
                and p.get("allow_fallbacks") is False and isinstance(p.get("order"), list) and p["order"] else {})

@@ -19,8 +19,8 @@ HERE = Path(__file__).resolve().parent
 class Table(unittest.TestCase):
     def test_every_variable_the_application_reads_is_in_the_table(self):
         # the programs the standard starts - a benchmark's driver, an agent, a
-        # capability, a conformance kit - read their own environment, not Nullius's
-        own = lambda p: not any(part in ("agents", "capabilities", "kits") for part in p.parts) and not (
+        # Module, a conformance kit - read their own environment, not Nullius's
+        own = lambda p: not any(part in ("agents", "modules", "kits") for part in p.parts) and not (
             "benchmarks" in p.parts and p.name != "__init__.py")
         src = (HERE.parent / "app.py").read_text() + "".join(p.read_text() for p in list((HERE.parent / "nullius").rglob("*.py")) + list((HERE.parent / "web").glob("*.py")) if p.name != "settings.py" and own(p))
         import re

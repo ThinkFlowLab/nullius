@@ -11,7 +11,7 @@ description: >-
   agent, an ACP adapter, a new release of an agent already here - including
   a pasted "Add the agent NAME to Nullius. Source: LINK. Remark:
   TEXT." Not for a benchmark (import-standard, import-benchmark), nor a
-  memory or retriever (import-capability).
+  memory or retriever (import-module).
 ---
 
 # Import an agent
@@ -63,9 +63,7 @@ repository gates below. CLI mutations protect the bundled tree in either layout.
 
 - **Run the agent as its vendor ships it.** Its own ACP, or a maintained ACP
   adapter (the vendor's first), or its own non-interactive command. Never an
-  agent loop, tool set, prompt or model client of ours. The reference agent
-  in the catalogue is Nullius's own test agent, not a template for wrapping a
-  real one.
+  agent loop, tool set, prompt or model client of ours.
 - **Its dependencies are its own.** Installed by its `install` block into its
   own folder, pinned; never into the app (Flask only).
 - **Our code is glue.** At most a thin start-up wrapper beside the definition
@@ -106,7 +104,7 @@ Say the route in one line before going on: `<agent> -> ACP itself | adapter
 non-interactive mode, stop: it cannot be driven without a loop of ours, and
 that is the user's question, not a default.
 
-## Native interfaces and agent-capability combinations
+## Native interfaces and agent-Module combinations
 
 Inspect the pinned upstream version for callable native operations and supported
 extension points. Record the interface and source evidence, including settings
@@ -115,7 +113,7 @@ through thin adapters only. Do not replace native memory with conversation
 history, file search, an added retriever or our own implementation and label it
 native. Passing recall does not prove updates, forgetting or persistence.
 
-When asked whether agent X can use capability Y, distinguish **native**,
+When asked whether agent X can use Module Y, distinguish **native**,
 **augmented** (Y is added) and **replacement** (the native path is disabled or
 redirected to Y). Use only upstream-supported configuration, plugins or tools.
 Do not silently fall back to native behavior. Prove Y independently, then check
@@ -124,7 +122,7 @@ Record both pins and the configuration; Y's proof alone does not prove X+Y.
 
 Report **not exposed**, **not tested** or **blocked** separately from a check
 that actually ran and **failed**. These are report terms, not schema fields.
-The current runner and matcher separate agents from capabilities: no generic
+The current runner and matcher separate agents from Modules: no generic
 swap recipe exists. Report that integration gap instead of inventing a port,
 writing unsupported definition fields or claiming a combination was tested.
 A new operation needs a generic contract and kit; a harder use of the same
@@ -155,7 +153,8 @@ contents):
   `{here}` (the definition's folder). Without ACP, `start.command` carrying
   `{prompt}`.
 - `model`: `apis`, and `env` and/or `files` (config templates beside the
-  definition, written into its home) with `{base_url}`, `{key}`, `{model}`,
+  definition, written into its home) with `{base_url}` (`{base}` for a
+  client that adds `/v1` itself, as Anthropic's does), `{key}`, `{model}`,
   `{home}`, under the names the agent itself reads, so every call goes to
   the relay. `side_models` only for models its side jobs call that the
   provider serves.

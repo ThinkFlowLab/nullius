@@ -12,6 +12,7 @@ nullius standard replay <job dir> <trial> --call N --times K --max-usd USD \
 ```
 
 The trial must have saved its [exchange record](run.md#the-exchange-record).
+Replay and study accept `--price MODEL=INPUT,OUTPUT/TOKENS=INPUT,OUTPUT` for rates over a prompt size.
 
 | Item | Detail |
 | --- | --- |

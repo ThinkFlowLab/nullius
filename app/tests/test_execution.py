@@ -857,7 +857,7 @@ class StandardOnHost(HostBase):
         gaia = definitions.get("benchmark", "gaia")
         out = recipe.compile({"version": 1, "harness": "standard", "name": "gaia-nop", "title": "t", "benchmark": "gaia",
                               "dataset": "gaia-validation", "other": "nop", "provider": "openai", "model": "", "limit": 1,
-                              "concurrency": 1, "unsandboxed": False, "where": "local"}, {"benchmark": [gaia], "agent": [], "capability": []})
+                              "concurrency": 1, "unsandboxed": False, "where": "local"}, {"benchmark": [gaia], "agent": [], "module": []})
         self.assertEqual(out["licences"], {"benchmark": "gaia", "names": ["HF_TOKEN"], "providers": {"HF_TOKEN": "huggingface"}})
         secrets.set("gaia", "HF_TOKEN", "hf-stale-not-real")
         secrets.set(secrets.HUGGINGFACE, "HF_TOKEN", "hf-synthetic-not-real")
@@ -899,7 +899,7 @@ class StandardOnHost(HostBase):
         self.plan.docker = True
         self.part_log = "".join(progress.line(*a, **kw) + "\n" for a, kw in [
             (("plan",), {"stages": "image,install,units"}), (("image", "start"), {"detail": "building nullius/base:abc (first time on this machine)"}),
-            (("image", "done"), {"seconds": 95}), (("install", "cached"), {"agent": "reference"}),
+            (("image", "done"), {"seconds": 95}), (("install", "cached"), {"agent": "goose"}),
             (("units", "start"), {"n": 2, "noun": "problems"}), (("unit", "done"), {"i": 1, "of": 2, "unit": "p/1", "outcome": "passed", "reward": 1.0})])
         ex = self.run_it()
         self.assertEqual(ex.state, "done", ex.lines)
@@ -908,7 +908,7 @@ class StandardOnHost(HostBase):
                          [("plan", None), ("connect", "start"), ("connect", "done"), ("uv", "cached"), ("app", "start"), ("app", "done")])
         got = ex.summary()["stages"]
         self.assertEqual([(s["key"], s["state"]) for s in got["stages"]],
-                         [("connect", "done"), ("uv", "cached"), ("app", "done"), ("image", "done"), ("install:reference", "cached"), ("units", "done")])
+                         [("connect", "done"), ("uv", "cached"), ("app", "done"), ("image", "done"), ("install:goose", "cached"), ("units", "done")])
         self.assertIsNone(got["current"])
         self.assertEqual((got["units"]["n"], got["units"]["done"], got["units"]["passed"]), (2, 1, 1))
         back = execution.Execution(self.plan, root=str(self.tmp / "runs"), run=self.answer,

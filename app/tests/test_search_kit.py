@@ -43,6 +43,9 @@ class SearchKit(unittest.TestCase):
         self.assertFalse(kit.verdict(f, json.dumps(answer))['passed'])
         kit.oracle('find-source', self.ws)
         self.assertTrue(kit.verdict(f, json.dumps(answer))['passed'])
+        fenced = '```json\n' + json.dumps(answer, indent=2) + '\n```'
+        self.assertTrue(kit.verdict(f, fenced)['passed'])                           # alone in one code fence, as Markdown writers answer
+        self.assertFalse(kit.verdict(f, 'Here it is:\n' + fenced)['passed'])        # an object alone, never one inside prose
         for field in answer:
             wrong = {**answer, field: 'fabricated'}
             self.assertFalse(kit.verdict(f, json.dumps(wrong))['passed'])

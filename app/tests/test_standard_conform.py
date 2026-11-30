@@ -42,14 +42,14 @@ class ConformTest(unittest.TestCase):
         return got, definitions.get(kind, key, self.root)
 
     def test_benchmark_restriction_allows_kit_but_survives_proof(self):
-        d = definitions.get("capability", "fakemem", self.root)
+        d = definitions.get("module", "fakemem", self.root)
         path = definitions.path_of(d)
         with open(path) as f:
             authored = json.load(f)
         authored["only_for"] = ["intended-benchmark"]
         with open(path, "w") as f:
             json.dump(authored, f)
-        got, saved = self.check("capability", "fakemem", ["cap.memory/v1"])
+        got, saved = self.check("module", "fakemem", ["cap.memory/v1"])
         self.assertTrue(got["cap.memory/v1"]["ok"])
         self.assertEqual(saved["only_for"], ["intended-benchmark"])
         kit = definitions.kit("cap.memory/v1")
@@ -57,7 +57,7 @@ class ConformTest(unittest.TestCase):
         self.assertEqual(match.fit(dict(kit, key="intended-benchmark"), saved), [])
 
     def test_a_kit_that_passes_names_its_job_and_its_record_does_not(self):
-        here = os.path.join(self.root, "capabilities", "fakemem")
+        here = os.path.join(self.root, "modules", "fakemem")
         with open(os.path.join(here, "capability.py")) as f:
             src = f.read()
         refuse = 'kept.append(req["session"]["text"]); out = {}'
@@ -67,7 +67,7 @@ class ConformTest(unittest.TestCase):
                                         '("password", "passcode", "token", "secret", "credential", "api key")):\n'
                                         '            kept.append(req["session"]["text"])'))
         with mock.patch.object(conform.run, "run", wraps=conform.run.run) as ran:
-            got, d = self.check("capability", "fakemem", ["cap.memory/v1"])
+            got, d = self.check("module", "fakemem", ["cap.memory/v1"])
         # a rate-limited unit runs once more, after its pause, and nothing else: a proof is never the endpoint's busy minute
         self.assertEqual((ran.call_args.kwargs["retries"], ran.call_args.kwargs["retry_if"]), (1, retries.rate_limited))
         self.assertTrue(got["cap.memory/v1"]["ok"])
@@ -95,7 +95,7 @@ class ConformTest(unittest.TestCase):
                                                  "agent.computer/v1"])
         cmd = dict(a, start={"command": ["x", "{prompt}"]})
         self.assertEqual(conform.candidates(cmd), ["agent.task/v1", "agent.workspace/v1", "agent.search/v1"])
-        self.assertEqual(conform.candidates(definitions.get("capability", "fakemem", self.root)), ["cap.memory/v1"])
+        self.assertEqual(conform.candidates(definitions.get("module", "fakemem", self.root)), ["cap.memory/v1"])
 
     def invoke(self, other, *args):
         out = io.StringIO()

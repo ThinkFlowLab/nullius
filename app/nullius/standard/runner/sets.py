@@ -15,8 +15,8 @@ for a second equal one (``name_for``).
 
 A set is frozen: nothing changes its list once made, and another list is
 another set. The file keeps one entry in ``revisions``: its number, its date,
-a note, the unit ids and a content hash over the benchmark, the dataset and
-the sorted ids. A file made before sets were frozen may hold several; it reads
+a note, the unit ids, optional question ids within them, and a content hash
+over the benchmark, the dataset and the sorted membership. A file made before sets were frozen may hold several; it reads
 as its latest, and is never rewritten for it. Two runs ran the same set when
 their jobs name the same id. Two entries with equal lists stay two sets. An
 entry holding any other field is refused where it is read; one of the earlier
@@ -201,11 +201,14 @@ def parts_hash(benchmark: str, parts: dict) -> str:
     return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-def _hash_of(entry: dict, units) -> str:
+def _hash_of(entry: dict, units, questions=None) -> str:
     """The hash of a list of ``entry``: its ids, or a mixed set's {dataset: ids}."""
-    if "datasets" in entry:
-        return parts_hash(entry["benchmark"], units)
-    return content_hash(entry["benchmark"], entry["dataset"], units)
+    base = (parts_hash(entry["benchmark"], units) if "datasets" in entry
+            else content_hash(entry["benchmark"], entry["dataset"], units))
+    if not questions:
+        return base
+    members = {d: {u: sorted(ids) for u, ids in chosen.items()} for d, chosen in questions.items()}
+    return hashlib.sha256(json.dumps([base, members], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def datasets_of(entry: dict) -> List[str]:
@@ -294,7 +297,8 @@ def check(entry: dict, where: str) -> dict:
                 raise Refused(f"{where}: list {n} lists no units")
             _ids(r["units"], f"{where}: list {n}")
             listed = r["units"]
-        if r.get("hash") != _hash_of(entry, listed):
+        question_members(r.get("questions", {}), parts(entry, r))
+        if r.get("hash") != _hash_of(entry, listed, r.get("questions")):
             raise Refused(f"{where}: list {n}'s hash is not that of its units and dataset: "
                           "the file was changed by hand")
     return entry
@@ -421,8 +425,45 @@ def _dataset(bench: dict, dataset: Optional[str]) -> str:
     return dataset
 
 
+def question_members(questions, members):
+    """Check optional {dataset: {unit: question ids}} membership, never run options."""
+    if not isinstance(questions, dict):
+        raise Refused("questions: a mapping by dataset and unit")
+    for dataset, chosen in questions.items():
+        if dataset not in members or not isinstance(chosen, dict) or not chosen:
+            raise Refused(f"questions: {dataset} must be a selected dataset with selected units")
+        for unit, ids in chosen.items():
+            if unit not in members[dataset] or not isinstance(ids, list) or any(not isinstance(i, str) for i in ids):
+                raise Refused(f"questions: {unit} must be a selected unit with a list of question ids")
+            _ids(ids, f"questions of {unit}")
+    return questions
+
+
+def question_rows(bench, dataset):
+    """Questions the driver offers for selection, by their owning unit."""
+    from nullius.standard.runner import units as listing
+    if not (bench.get("driver") or {}).get("questions"):
+        raise Refused(f"{bench['key']} does not offer question selection")
+    try:
+        return {t["id"]: t.get("questions", []) for t in listing.listing(bench, dataset)["tasks"]}
+    except listing.Refused as e:
+        raise Refused(str(e)) from e
+
+
+def from_questions(bench, dataset, ids):
+    """A question-id list as units and per-unit membership, in dataset order."""
+    wanted = set(_ids(ids, "questions"))
+    chosen = {u: [q["id"] for q in rows if q["id"] in wanted]
+              for u, rows in question_rows(bench, dataset).items()}
+    chosen = {u: ids for u, ids in chosen.items() if ids}
+    unknown = wanted - {i for ids in chosen.values() for i in ids}
+    if unknown:
+        raise Refused("unknown or excluded questions: " + ", ".join(sorted(unknown)))
+    return {"dataset": dataset, "units": list(chosen), "questions": {dataset: chosen}}
+
+
 def create(bench: dict, label: str, *, dataset: Optional[str] = None, units: Optional[List[str]] = None,
-           parts: Optional[dict] = None, description: str = "", note: str = "", root: Optional[str] = None) -> dict:
+           parts: Optional[dict] = None, questions: Optional[dict] = None, description: str = "", note: str = "", root: Optional[str] = None) -> dict:
     """A new entry labelled ``label``, its name made from it (``name_for``), at the version ``bench`` is; written.
     A label another set has already gives the next free name. Its list is ``units`` of ``dataset``, or ``parts``,
     {dataset: units} in the order given: of one dataset, it is written as that dataset's list."""
@@ -434,6 +475,13 @@ def create(bench: dict, label: str, *, dataset: Optional[str] = None, units: Opt
              for d, ids in given.items()}
     if not given:
         raise Refused(f"the set {label} lists no unit")
+    questions = question_members(questions if questions is not None else {}, given)
+    for d, chosen in questions.items():
+        available = question_rows(bench, d)
+        for u, ids in chosen.items():
+            unknown = set(ids) - {q["id"] for q in available.get(u, [])}
+            if unknown:
+                raise Refused(f"unknown or excluded questions of {u}: " + ", ".join(sorted(unknown)))
     entry = {"id": uuid.uuid4().hex, "name": name_for(bench["key"], label, root), "label": label,
              "description": description or "", "benchmark": bench["key"],
              **({"version": version_of(bench)} if version_of(bench) else {}),
@@ -443,7 +491,8 @@ def create(bench: dict, label: str, *, dataset: Optional[str] = None, units: Opt
         raise Refused(f"a task set {entry['name']!r} of {bench['key']} exists already ({path})")
     listed = given if len(given) > 1 else next(iter(given.values()))
     entry["revisions"] = [{"revision": 1, "date": _now(), "note": note or "",
-                           "parts" if len(given) > 1 else "units": listed, "hash": _hash_of(entry, listed)}]
+                           "parts" if len(given) > 1 else "units": listed,
+                           **({"questions": questions} if questions else {}), "hash": _hash_of(entry, listed, questions)}]
     write(entry, root)
     return entry
 
@@ -561,7 +610,9 @@ def from_job(bench: dict, job_dir: str, outcomes: Optional[List[str]] = None, na
     if not units:
         raise Refused(f"{job_dir} has no trial of the outcomes {', '.join(sorted(wanted))}")
     said = ([f"outcomes {','.join(outcomes)}"] if outcomes else []) + ([f"{len(names)} named"] if names else [])
-    return {"dataset": dataset, "units": units, "note": f"from the job {cfg.get('job_name') or os.path.basename(job_dir)}"
+    questions = (std.get("task_set") or {}).get("questions", {}).get(dataset, {})
+    questions = {u: ids for u, ids in questions.items() if u in units}
+    return {"dataset": dataset, "units": units, **({"questions": {dataset: questions}} if questions else {}), "note": f"from the job {cfg.get('job_name') or os.path.basename(job_dir)}"
             + (f": {'; '.join(said)}" if said else "")}
 
 
@@ -574,6 +625,7 @@ def record(entry: dict, rev: Optional[dict] = None, dataset: Optional[str] = Non
     mixed = "datasets" in entry
     return {"id": entry["id"], "name": entry["name"], "label": label_of(entry), "revision": rev["revision"],
             "hash": rev["hash"], "units": each[dataset] if mixed else rev["units"],
+            **({"questions": rev["questions"]} if rev.get("questions") else {}),
             **({"parts": each} if mixed else {}), **({"version": entry["version"]} if entry.get("version") else {})}
 
 
@@ -588,6 +640,8 @@ def for_run(bench: dict, ref: str, *, dataset: Optional[str] = None, units_given
         raise Refused(f"--set {ref} and --units: the set lists the units, give one or the other")
     entry = load(bench["key"], name, root)
     got = latest(entry, rev)
+    if got.get("questions") and not (bench.get("driver") or {}).get("questions"):
+        raise Refused(f"{bench['key']} does not offer the task set's question selection")
     if "datasets" in entry:
         if dataset not in entry["datasets"]:
             raise Refused(f"--dataset{' ' + dataset if dataset else ''}: the task set {name} mixes the datasets "
@@ -618,7 +672,8 @@ def import_path(path: str, root: Optional[str] = None) -> Tuple[dict, bool]:
                     **({"datasets": list(rec["parts"])} if mixed else {"dataset": _job_dataset(cfg)}),
                     "revisions": [{"revision": rec["revision"], "date": _now(),
                                    "note": f"from the job {cfg.get('job_name') or os.path.basename(path)}",
-                                   **({"parts": rec["parts"]} if mixed else {"units": rec["units"]}), "hash": rec["hash"]}]}
+                                   **({"parts": rec["parts"]} if mixed else {"units": rec["units"]}),
+                                   **({"questions": rec["questions"]} if rec.get("questions") else {}), "hash": rec["hash"]}]}
     elif os.path.isfile(path):
         incoming = _read(path)
     else:

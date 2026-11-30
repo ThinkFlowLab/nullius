@@ -20,7 +20,7 @@ NOP = {"nop": {"source": "nullius", "from": "nothing said"}}
 
 
 def defs(bench=None):
-    d = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "capability")}
+    d = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "module")}
     if bench is not None:
         d["benchmark"] = [bench if x["key"] == bench["key"] else x for x in d["benchmark"]]
     return d

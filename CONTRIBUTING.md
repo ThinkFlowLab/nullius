@@ -32,7 +32,7 @@ for the container backend and for Harbor recipes.
   `app/nullius/` for the backend, `app/web/` for routes, `app/templates/` and
   `app/static/` for the interface.
 - `docs/` is the documentation, published as the site.
-- `app/nullius/catalogue/` holds the benchmarks, agents and capabilities, one folder
+- `app/nullius/catalogue/` holds the benchmarks, agents and Modules, one folder
   each.
 
 [AGENTS.md](AGENTS.md) holds the rules every contributor and coding assistant
@@ -40,14 +40,14 @@ follows. Read it before your first change.
 
 The tests require a Flask-free backend, one provider of `nullius`, and the template fields pinned in `app/tests/field_contract.json`.
 
-## Bringing in a benchmark, an agent or a capability
+## Bringing in a benchmark, an agent or a Module
 
 Use the import skills rather than writing an entry by hand: `/import-benchmark`,
-`/import-standard`, `/import-agent` and `/import-capability` under
+`/import-standard`, `/import-agent` and `/import-module` under
 `.agents/skills/`. Each pins the upstream, wraps the upstream's own code and
 proves what fits. Nullius is a facilitator, not a re-implementer: anything
 beyond glue is asked about first. The *+ Add* button on the Benchmarks, Agents
-and Capabilities pages writes the prompt for any assistant.
+and Modules pages writes the prompt for any assistant.
 
 ## Running the tests
 

@@ -27,7 +27,7 @@ class NetworkRequirements(unittest.TestCase):
 
     def test_baselines_and_controls_are_not_agent_evaluations(self):
         opener = Mock()
-        for kind in ('upstream', 'control', 'capability'):
+        for kind in ('upstream', 'control', 'module'):
             self.assertEqual(net.check(self.bench, {'_kind': kind}, opener), [])
         opener.assert_not_called()
 

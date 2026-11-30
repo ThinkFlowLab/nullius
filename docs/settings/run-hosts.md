@@ -67,7 +67,7 @@ entry to its values.
 | Rule | |
 | --- | --- |
 | Containers | Every container that a run starts on the machine, on either backend, with Docker or Podman. Image builds and pulls have none, because the engine applies no limit there. A task's own `cpus` or `memory_mb` stays when it is lower. With a machine's Memory, the container has no swap, whichever value applies. With only the task's own memory, the container keeps the swap that the engine gives it |
-| Local processes | Each process that a run starts on the machine gets a scope of the user's systemd manager. The scope holds CPUs, Memory, Processes and threads, and CPUs Nullius may use. These processes are the benchmark's drivers, on either backend, and its agents and capabilities on the local backend. |
+| Local processes | Each process that a run starts on the machine gets a scope of the user's systemd manager. The scope holds CPUs, Memory, Processes and threads, and CPUs Nullius may use. These processes are the benchmark's drivers, on either backend, and its agents and Modules on the local backend. |
 | Container backend | The caps hold on the containers. The run's drivers get a scope where one holds the caps, and run without limits where none does: Info then says "Not limited" for Drivers, and the run is not refused |
 | Lingering | A run on a host outlives its SSH session. Under an SSH session, a scope is refused without lingering (`loginctl enable-linger USER`) |
 | Harbor runs | Not applied; Review says so |

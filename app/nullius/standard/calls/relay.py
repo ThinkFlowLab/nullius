@@ -1,4 +1,4 @@
-"""The model endpoint every agent, driver and capability of a run is given.
+"""The model endpoint every agent, driver and Module of a run is given.
 
 It listens on 127.0.0.1, holds the real key and adds it on the way out, so
 what it relays for never holds one: their requests carry a placeholder. Each
@@ -19,7 +19,7 @@ key's usage compared with the relay's sum would show one billed after all.
 What the relay changes on the way is kept small, so a call through it costs
 what the same call made directly would: the connection to the provider is
 kept open between calls; the caller's headers go on as they came - an agent's session
-and capability headers are the provider's to read - except the credentials,
+and Module headers are the provider's to read - except the credentials,
 which the relay replaces with its own key, and the headers of the hop itself;
 the provider's headers come back the same way (its request id, its rate
 limits). It never answers for the provider: a 429 reaches the caller and the
@@ -71,6 +71,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional
 
+from nullius import prices as price_list
 from nullius.redact import redact
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 
@@ -393,8 +394,9 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     """Sets ``req``'s reasoning to ``level``, in place of the caller's own, in the field its API reads: Messages'
     ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
     routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
-    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` sent as ``none``
-    and ``on`` left as the caller asked. A level the model does not offer is the provider's to refuse."""
+    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
+    does not offer is the provider's to refuse."""
     off, on = level in ("none", "off"), level == "on"
     route = path.split("?")[0]
     if route.endswith("/messages"):
@@ -415,11 +417,14 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
         req.pop("reasoning_effort", None)
         req["reasoning"] = {**{k: v for k, v in kept.items() if k in ("exclude", "summary")},
                             **({"enabled": on} if level in ("on", "off") else {"effort": level})}
+    elif level == "off":
+        req.pop("reasoning", None)
+        req.pop("reasoning_effort", None)
     elif route.endswith("/responses"):
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": "none" if off else level}
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": level}
     else:
         req.pop("reasoning", None)
-        req["reasoning_effort"] = "none" if off else level
+        req["reasoning_effort"] = level
 
 
 def parse_served_by(given, model: str) -> tuple:
@@ -588,8 +593,8 @@ def reply_facts(path: str, body: bytes, streamed: bool) -> dict:
 def _request_tail(req: dict) -> dict:
     """The part of a request a reader needs: the model, how many messages,
     the last two, abridged, and the reasoning effort it asked for (chat's
-    ``reasoning_effort``, the Responses API's ``reasoning.effort``; None when
-    it sent none). A coding
+    ``reasoning_effort``, the Responses API's ``reasoning.effort``, Messages'
+    ``output_config.effort``; None when it sent none). A coding
     agent resends its whole context on every call; the trajectory comes from
     the session, not from here."""
     items = req.get("messages") if isinstance(req.get("messages"), list) else req.get("input")
@@ -606,6 +611,8 @@ def _request_tail(req: dict) -> dict:
     effort = req.get("reasoning_effort")
     if effort is None and isinstance(req.get("reasoning"), dict):
         effort = req["reasoning"].get("effort")
+    if effort is None and isinstance(req.get("output_config"), dict):
+        effort = req["output_config"].get("effort")
     return {"n_messages": len(items), "last": tail, "stream": bool(req.get("stream")),
             "reasoning_effort": effort if isinstance(effort, str) else None}
 
@@ -858,6 +865,7 @@ class Relay:
         p = self.prices.get(model)                # exactly this model: one whose name only starts the same is another
         if not p:
             return None, None
+        p = price_list.rates(p, usage["input"])  # the rates of a prompt this size: input counts every prompt token
         written = min(usage.get("cache_write") or 0, max(0, usage["input"] - usage["cached"]))
         hour = min(usage.get("cache_write_1h") or 0, written)
         fresh = max(0, usage["input"] - usage["cached"] - written)

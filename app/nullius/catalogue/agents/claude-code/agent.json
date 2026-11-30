@@ -1,0 +1,75 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "claude-code",
+  "label": "Claude Code",
+  "company": "Anthropic",
+  "summary": "Anthropic's coding agent.",
+  "upstream": {
+    "package": "@agentclientprotocol/claude-agent-acp",
+    "version": "0.113.0",
+    "license": "Apache-2.0 (adapter); proprietary (Claude Code)",
+    "core": "Claude Code 2.1.331, the build in @anthropic-ai/claude-agent-sdk 0.3.331, which the adapter pins exactly; its CLI, @anthropic-ai/claude-code 2.1.331, is installed beside it for fidelity"
+  },
+  "install": {
+    "npm": [
+      "@agentclientprotocol/claude-agent-acp@0.113.0",
+      "@anthropic-ai/claude-code@2.1.331"
+    ]
+  },
+  "start": {
+    "acp": [
+      "{install}/node_modules/.bin/claude-agent-acp"
+    ]
+  },
+  "model": {
+    "apis": [
+      "messages"
+    ],
+    "env": {
+      "CLAUDE_CONFIG_DIR": "{home}/.claude",
+      "ANTHROPIC_BASE_URL": "{base}",
+      "ANTHROPIC_API_KEY": "{key}",
+      "ANTHROPIC_MODEL": "{model}",
+      "CLAUDE_CODE_EFFORT_LEVEL": "{opt_reasoning_effort}",
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+    },
+    "files": {
+      "{home}/.claude/settings.json": "claude-settings.json"
+    }
+  },
+  "options": {
+    "reasoning_effort": {
+      "summary": "How much effort a supported model spends, with `default` leaving Claude Code's own level.",
+      "values": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "default"
+    },
+    "web_tools": {
+      "label": "Web tools",
+      "summary": "WebSearch and WebFetch, Claude Code's web tools: `off` denies both in its settings, `default` leaves them as it ships.",
+      "values": [
+        "default",
+        "off"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "",
+        "off": "\"WebSearch\", \"WebFetch\""
+      }
+    }
+  },
+  "fidelity": {
+    "command": [
+      "{install}/node_modules/.bin/claude",
+      "-p",
+      "--",
+      "{prompt}"
+    ]
+  }
+}

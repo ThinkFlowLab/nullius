@@ -33,7 +33,7 @@ class AgentGrid(unittest.TestCase):
 
     def test_its_greying_is_the_builders_for_every_benchmark(self):
         st = self.schema()
-        offered = {o["key"] for o in st["agents"] + st["capabilities"]}
+        offered = {o["key"] for o in st["agents"] + st["modules"]}
         for b in st["benchmarks"]:
             with self.subTest(b["key"]):
                 _, cards = self.grid(b["key"])
@@ -49,8 +49,9 @@ class AgentGrid(unittest.TestCase):
         self.assertIn(">LoCoMo · full</button>", cards["original"])                            # the version's, no commit
         for c in cards.values():                                                            # origin, protocol, source: filters
             self.assertNotIn("origin-tag", c); self.assertNotIn("bench-harness", c); self.assertNotIn("std-tag", c)
-        html, _ = self.grid("gsm8k")
-        self.assertNotIn('data-value="reference"', html)
+        html, mem = self.grid("longmemeval")
+        self.assertIn("mem0", mem)
+        self.assertNotIn("keyword-memory", html)                                          # an example, there to read, never to choose
         for k, c in cards.items():
             if k.startswith("osworld"):
                 self.assertIn(" disabled", c)

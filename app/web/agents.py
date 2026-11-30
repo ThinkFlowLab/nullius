@@ -1,9 +1,9 @@
-"""The Agents, Capabilities and Kits catalogues: the standard's agents and capabilities as cards,
+"""The Agents, Modules and Kits catalogues: the standard's agents and Modules as cards,
 each opening a page of its own - what it has proven, what it can run, and a
 check of its ports.
 
 Each entry is its definition in the catalogue (``catalogue/agents/<key>/``,
-``catalogue/capabilities/<key>/``, ``docs/standard.md``): its port proofs and benchmark compatibility drive the page. *Prove its ports* runs its conformance
+``catalogue/modules/<key>/``, ``docs/standard.md``): its port proofs and benchmark compatibility drive the page. *Prove its ports* runs its conformance
 kits as a run of this machine (``standard/pages/recipe.py``, ``conformance``), the
 record rewritten by what passes.
 
@@ -33,8 +33,7 @@ from .filters import agent_mark_url
 
 
 def _page(kind: str):
-    example = os.path.join(definitions.CATALOGUE, "agents", "reference") if kind == "agent" else \
-        os.path.join(definitions.CATALOGUE, "capabilities", "keyword-memory")
+    example = os.path.join(definitions.CATALOGUE, "modules", "keyword-memory") if kind == "module" else None
     found = standard_recipe.entries(kind, own=True)
     return render_template("agents/standard.html", kind=kind, how=howto.steps(kind), prompts=howto.prompts(),
                            catalogue_dir=paths.catalogue_dir(), example_dir=example, problems=found["problems"],
@@ -80,7 +79,7 @@ def _runs_on(e: dict) -> list:
 
 
 def _card(kind: str, e: dict) -> dict:
-    """An agent's or a capability's card on its list (templates/_cards.html). A benchmark's own agent's
+    """An agent's or a Module's card on its list (templates/_cards.html). A benchmark's own agent's
     opens its benchmark's page and shows its published models in place of ports, installs and versions."""
     d = e["d"]
     if d.get("from") == "benchmark":
@@ -95,7 +94,7 @@ def _card(kind: str, e: dict) -> dict:
     version, n = (d.get("upstream") or {}).get("version"), len(d.get("_versions") or ())
     return {"href": url_for("agent_page" if kind == "agent" else "feature_page", key=d["key"]), "id": d["key"],
             "search": " ".join([d["label"], d["key"], d.get("kind", ""), e["protocol"], d.get("summary", "")]),
-            "kind": d.get("kind") if kind == "capability" else None, "protocol": e["protocol"],
+            "kind": d.get("kind") if kind == "module" else None, "protocol": e["protocol"],
             "origin": origin_tags(d) if kind == "agent" else None,
             "example": {"text": "example", "title": "Nullius's own, to read or copy - not an agent to compare"} if d.get("example") else None,
             "version": ("v" + str(version) if version else "") + (f" · {n} versions" if n > 1 else ""),
@@ -130,9 +129,9 @@ def agents_page():
 
 
 @app.route("/features")
-@app.route("/capabilities")
+@app.route("/modules")
 def features_page():
-    return _page("capability")
+    return _page("module")
 
 
 @app.route("/agents/<key>")
@@ -141,13 +140,13 @@ def agent_page(key):
 
 
 @app.route("/features/<key>")
-@app.route("/capabilities/<key>")
+@app.route("/modules/<key>")
 def feature_page(key):
-    return _entry("capability", key)
+    return _entry("module", key)
 
 
 def _check(kind: str, key: str):
-    """Start the conformance kits of one agent or capability, here, as a run;
+    """Start the conformance kits of one agent or Module, here, as a run;
     then its first kit's job page, which follows the run."""
     shared._require_csrf()
     if not shared._local_client():
@@ -184,9 +183,17 @@ def agent_check(key):
 
 
 @app.route("/features/<key>/check", methods=["POST"])
-@app.route("/capabilities/<key>/check", methods=["POST"])
+@app.route("/modules/<key>/check", methods=["POST"])
 def feature_check(key):
-    return _check("capability", key)
+    return _check("module", key)
+
+
+@app.route("/capabilities", defaults={"rest": ""})
+@app.route("/capabilities/<path:rest>", methods=["GET", "POST"])
+def capabilities_redirect(rest):
+    """A Module page's earlier address, its query kept; 308 keeps a check's POST."""
+    query = request.query_string.decode()
+    return redirect(request.script_root + "/modules" + (f"/{rest}" if rest else "") + (f"?{query}" if query else ""), code=308)
 
 
 def _kit_entries():
@@ -207,7 +214,7 @@ def _kit_card(e: dict) -> dict:
     checks = d.get("check_details", {})
     return {"href": url_for("kit_page", key=d["key"]), "keys": d["key"],
             "search": " ".join([e["label"], e["port"], d["summary"], *checks, *(str(v) for c in checks.values() for v in c.values())]),
-            "family": d["family"], "version": f"v{e['version']}", "title": e["label"], "port": e["port"],
+            "family": {"text": "Module", "value": "capability"} if d["family"] == "module" else d["family"], "version": f"v{e['version']}", "title": e["label"], "port": e["port"],
             "checks": sum(x["units"] for x in d["datasets"])}
 
 
