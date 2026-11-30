@@ -40,9 +40,9 @@ Clinical tasks in an electronic health record: look up patients, record vitals, 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
 | `fhir_server` | **`docker`** | The authors' patient-record server, one container per machine. | `original`, `yours` |
-| `max_round` | e.g. `12`, default `8` | The most messages the agent may send in a task. 8 is the authors' configuration. | `original`, `yours` |
-| `max_tokens` | e.g. `8192`, default `2048` | 2048 is the authors' value; default sends no limit. | `original` |
-| `temperature` | e.g. `0.5`, default `0` | 0 is the authors' value; default sends none, as some reasoning models require. | `original` |
+| `max_round` | default `8` | The most messages the agent may send in a task. 8 is the authors' configuration. | `original`, `yours` |
+| `max_tokens` | default `2048` | 2048 is the authors' value; default sends no limit. | `original` |
+| `temperature` | default `0` | 0 is the authors' value; default sends none, as some reasoning models require. | `original` |
 
 | Option | Value | Refused without (`host`: the driver's machine; `embeddings`: a model the provider serves) |
 |---|---|---|

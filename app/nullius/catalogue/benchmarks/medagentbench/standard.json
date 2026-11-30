@@ -107,7 +107,6 @@
         "yours"
       ],
       "pattern": "[1-9]|1[0-9]|20",
-      "example": "12",
       "default": "8",
       "limit": true
     },
@@ -117,7 +116,6 @@
         "original"
       ],
       "pattern": "default|[0-9]+(\\.[0-9]+)?",
-      "example": "0.5",
       "default": "0"
     },
     "max_tokens": {
@@ -127,7 +125,6 @@
         "original"
       ],
       "pattern": "default|[1-9][0-9]{0,6}",
-      "example": "8192",
       "default": "2048"
     },
     "fhir_server": {
