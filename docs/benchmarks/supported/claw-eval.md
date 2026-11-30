@@ -43,7 +43,7 @@ Personal-assistant tasks over mock services, the web, media and a sandbox.
 | `reasoning_effort` | **`high`**, `medium`, `low`, `default` | Reasoning effort sent to the model; the published configurations send high. | `original` |
 | `reasoning_field` | **`reasoning`**, `reasoning_content` | The message field that carries earlier reasoning back to the model. | `original` |
 | `sandbox` | **`docker`** | --sandbox: each task's shell, files and browser in a container of the upstream's image. | `original`, `yours` |
-| `temperature` | e.g. `1`, default `0.0` | Temperature sent to the model; default sends none. | `original` |
+| `temperature` | default `0.0` | Temperature sent to the model; default sends none. | `original` |
 
 | Option | Value | Refused without (`host`: the driver's machine; `embeddings`: a model the provider serves) |
 |---|---|---|
