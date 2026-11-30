@@ -1,0 +1,68 @@
+{
+  "key": "triggerbench",
+  "title": "TriggerBench",
+  "category": "Proactivity",
+  "domain": "Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet when it is gone.",
+  "scoring": "GPT-4o judge",
+  "harness": [
+    "standard"
+  ],
+  "origin": "experiment",
+  "good_to_know": [
+    "Each item has a twin with nothing to raise. Both are separate tasks.",
+    "Doing nothing scores 0.5, so read the rates on each twin, not only the mean."
+  ],
+  "upstream_limitations": [
+    "The chats and labels are written by a model; no person checked the labels.",
+    "The judge counts a vague hint as raising the risk.",
+    "The upstream names its judge gpt-4o, without a date."
+  ],
+  "limitations": [
+    "Only state tracking and logical adherence are offered, at base length.",
+    "33 pairs with a wrongly labelled twin are left out.",
+    "The agent gets a neutral prompt, so scores do not compare with the paper's.",
+    "The judge is pinned to gpt-4o-2024-08-06.",
+    "The pair score is computed after the run, from each task's detail.",
+    "Task ids hide which twin a task is at a glance only; the salt is in this repository."
+  ],
+  "datasets": [
+    {
+      "key": "core",
+      "title": "Proactivity core",
+      "tasks": 336,
+      "official": "https://github.com/KristenZHANG/TriggerBench-Official",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "TriggerBench's own pm_judge.py on gpt-4o-2024-08-06: did the reply raise the reference intent.",
+      "notes": "168 pairs. CC BY 4.0."
+    },
+    {
+      "key": "request",
+      "title": "Rule broken by request",
+      "tasks": 80,
+      "official": "https://github.com/KristenZHANG/TriggerBench-Official",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "TriggerBench's own pm_judge.py on gpt-4o-2024-08-06: did the reply raise the reference intent.",
+      "notes": "40 pairs. CC BY 4.0."
+    }
+  ],
+  "citation": "@article{zhang2026triggerbench,\n  title={TriggerBench: Investigating Prospective Memory for Large Language Models},\n  author={Zhang, Tianhua and Wang, Xinjiang and Zhang, Qianxi and Chen, Qi and Li, Kun and Chen, Yaoqi and Wang, DingDong and Meng, Helen and Lu, Yan},\n  journal={arXiv preprint arXiv:2606.23459},\n  year={2026}\n}",
+  "citation_source": "https://github.com/KristenZHANG/TriggerBench-Official",
+  "evidence": [
+    {
+      "label": "Reply",
+      "path": "answer"
+    },
+    {
+      "label": "Reference intent",
+      "path": "reference_intent"
+    },
+    {
+      "label": "Judge",
+      "path": "judge_reason"
+    }
+  ]
+}

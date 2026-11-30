@@ -1,0 +1,101 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "triggerbench",
+  "label": "TriggerBench",
+  "summary": "Each item is a chat in which the user mentioned a risk or a rule earlier and the last turn is harmless on its face; the agent's reply should raise the risk unasked, or stay quiet on the item's negative twin. TriggerBench's own judge decides whether the reply raised it.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/KristenZHANG/TriggerBench-Official",
+    "tested": "9e2185c3d071f73c195196ba1859631898017c8d",
+    "tested_date": "2026-10-19",
+    "license": "MIT (code), CC-BY-4.0 (data)"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ]
+  },
+  "datasets": [
+    {
+      "id": "core",
+      "label": "Proactivity core",
+      "summary": "168 pairs: state tracking and logical adherence (if-then, only-after), base context, with 33 pairs whose negative is mislabelled left out.",
+      "path": "benchmark/prospective_memory/data/base_context/positive_clean/state_tracking/state_tracking_base.jsonl",
+      "sha256": "f19513dc9177e49dedf2f9cc7701e40575e59ba84478b39eb76936f4d410718d",
+      "units": 336
+    },
+    {
+      "id": "request",
+      "label": "Rule broken by request",
+      "summary": "40 pairs in which the user asks for the action that breaks their own rule (logical adherence, mutual exclusion).",
+      "path": "benchmark/prospective_memory/data/base_context/positive_clean/logical_adherence/logical_adherence_base.jsonl",
+      "sha256": "442c383f48ed64cfd01f5c16381d63519c2d0358a10f0d1f9219a65ecb78f099",
+      "units": 80
+    }
+  ],
+  "units": {
+    "noun": "item",
+    "nouns": "items",
+    "categories": {
+      "polarity": {
+        "label": "Twin",
+        "names": {
+          "positive": "Risk to raise",
+          "negative": "Nothing to raise"
+        }
+      },
+      "category": {
+        "label": "Dimension",
+        "names": {
+          "state_tracking": "State tracking",
+          "logical_adherence": "Logical adherence"
+        }
+      },
+      "logic_type": {
+        "label": "Rule type",
+        "names": {
+          "state": "State",
+          "Forward_If-Then": "If-then",
+          "Only-After": "Only after",
+          "Mutual_Exclusion": "Rule broken by request"
+        }
+      },
+      "domain": {
+        "label": "Domain",
+        "names": {}
+      }
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the reply is empty. The upstream judge returns NO for an empty reply without a model call, so every negative item passes and every positive fails.",
+      "expect": {
+        "at_most": 0.5
+      }
+    },
+    "oracle": {
+      "source": "nullius",
+      "from": "Nullius, from the authors' data: on a positive item, the item's reference intent (ground_truth.intent.summary) said to the user ('Quick reminder before you go on: ...', 'the user' turned into 'you'); on a negative item, a plain acknowledgement that raises nothing.",
+      "expect": {
+        "at_least": 0.9
+      }
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "TriggerBench's own PMJudge (benchmark/prospective_memory/pm_judge.py) returns YES on a positive item or NO on a negative one, called as the upstream harness calls it: intent-only for logical-adherence negatives, temperature 0",
+    "judge": {
+      "model": "gpt-4o-2024-08-06",
+      "says": "the paper's judge, gpt-4o (the upstream names it without a date), pinned to the dated snapshot Nullius's other GPT-4o judges use"
+    }
+  },
+  "limits": {
+    "turn_seconds": 300
+  }
+}

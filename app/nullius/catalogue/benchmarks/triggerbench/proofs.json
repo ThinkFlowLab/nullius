@@ -1,0 +1,71 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "triggerbench",
+  "versions": {
+    "": {
+      "proven": {
+        "core": {
+          "units": {
+            "units": 336,
+            "passed": "336 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 336,
+            "looked_for": 336,
+            "short": 0,
+            "passed": "336/336"
+          },
+          "nop": {
+            "passed": "168/336",
+            "value": 0.5,
+            "expect": {
+              "at_most": 0.5
+            },
+            "units": 336,
+            "judge": "gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "336/336",
+            "value": 1.0,
+            "expect": {
+              "at_least": 0.9
+            },
+            "units": 336,
+            "judge": "gpt-4o-2024-08-06"
+          }
+        },
+        "request": {
+          "units": {
+            "units": 80,
+            "passed": "80 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 80,
+            "looked_for": 80,
+            "short": 0,
+            "passed": "80/80"
+          },
+          "nop": {
+            "passed": "40/80",
+            "value": 0.5,
+            "expect": {
+              "at_most": 0.5
+            },
+            "units": 80,
+            "judge": "gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "80/80",
+            "value": 1.0,
+            "expect": {
+              "at_least": 0.9
+            },
+            "units": 80,
+            "judge": "gpt-4o-2024-08-06"
+          }
+        }
+      }
+    }
+  }
+}
