@@ -33,8 +33,7 @@ from .filters import agent_mark_url
 
 
 def _page(kind: str):
-    example = os.path.join(definitions.CATALOGUE, "agents", "reference") if kind == "agent" else \
-        os.path.join(definitions.CATALOGUE, "capabilities", "keyword-memory")
+    example = os.path.join(definitions.CATALOGUE, "capabilities", "keyword-memory") if kind == "capability" else None
     found = standard_recipe.entries(kind, own=True)
     return render_template("agents/standard.html", kind=kind, how=howto.steps(kind), prompts=howto.prompts(),
                            catalogue_dir=paths.catalogue_dir(), example_dir=example, problems=found["problems"],
