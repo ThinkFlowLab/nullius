@@ -8,6 +8,7 @@ import io
 import inspect
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -101,6 +102,82 @@ class SignTest(unittest.TestCase):
 
 
 class Studies(StudyCase):
+    def priced_targets(self, rows):
+        Model.answers, Upstream.cost = {}, None
+        trial = "priced__u0002"
+        self.record_trial(trial, 1, req={"model": "m", "max_tokens": 10,
+                                        "messages": [{"role": "user", "content": "hi"}]})
+        targets = []
+        for i, row in enumerate(rows):
+            job = Path(self.tmp, f"priced-job-{i}")
+            shutil.copytree(Path(self.job, trial), job / trial)
+            config = json.loads(Path(self.job, "config.json").read_text())
+            config["standard"]["prices"]["models"]["m"] = row
+            (job / "config.json").write_text(json.dumps(config))
+            targets.append(study.Target(str(job), trial, 1))
+        Upstream.seen = []
+        return targets
+
+    def test_each_jobs_price_row_counts_its_replies_in_either_order(self):
+        rows = [{"input": 1.0, "output": 2.0},
+                {"input": 1.0, "output": 2.0, "above": [{"tokens": 40, "input": 10.0, "output": 20.0}]}]
+        targets = self.priced_targets(rows)
+        for n, order in enumerate((targets, targets[::-1])):
+            with self.subTest(order=n):
+                out = Path(self.tmp, f"prices-{n}")
+                doc = study.study(str(out), order, times=1, max_usd=1.0, endpoint=self.base, env=self.env)
+                self.assertAlmostEqual(doc["spend"]["spent_usd"], 0.00077)
+                answers = [json.loads(line) for line in (out / "completed.jsonl").read_text().splitlines()]
+                self.assertEqual(len({a["relay"] for a in answers}), 2)
+                for a in answers:
+                    target = order[a["target"] - 1]
+                    cost = 0.00007 if target == targets[0] else 0.0007
+                    self.assertAlmostEqual(a["cost_usd"], cost)
+                    prep = replay.prepare(replay.source(target.job_dir, target.trial, 1), endpoint=self.base, env=self.env)
+                    rec = json.loads((out / a["relay"] / (a["route"] + ".jsonl")).read_text())
+                    self.assertEqual(rec["booked_usd"], prep.most_usd)
+                    self.assertAlmostEqual(rec["cost_usd"], cost)
+
+    def test_each_jobs_price_row_keeps_the_study_under_its_cap(self):
+        targets = self.priced_targets([{"input": 1.0, "output": 2.0},
+            {"input": 1.0, "output": 2.0, "above": [{"tokens": 40, "input": 10.0, "output": 20.0}]}])
+        for n, order in enumerate((targets, targets[::-1])):
+            with self.subTest(order=n):
+                out = Path(self.tmp, f"cap-{n}")
+                doc = study.study(str(out), order, times=4, max_usd=0.0025, endpoint=self.base, env=self.env)
+                answers = [json.loads(line) for line in (out / "completed.jsonl").read_text().splitlines()]
+                cost = sum(0.00007 if order[a["target"] - 1] == targets[0] else 0.0007
+                           for a in answers if not a["refused"])
+                self.assertLessEqual(cost, 0.0025)
+                self.assertAlmostEqual(doc["spend"]["spent_usd"], cost)
+                self.assertEqual((doc["state"], doc["starts"][0]["refused"], doc["spend"]["unsettled_usd"]),
+                                 ("stopped", 1, 0.0))
+                self.assertEqual((answers[-1]["status"], answers[-1]["refused"]), (402, "cap"))
+
+    def test_equal_price_rows_keep_one_relay_and_the_same_records_and_counts(self):
+        base = {"input": 1.0, "output": 2.0}
+        targets = self.priced_targets([base, {"output": 2, "input": 1}])
+        for sized in (False, True):
+            if sized:
+                for target in targets:
+                    config = Path(target.job_dir, "config.json")
+                    doc = json.loads(config.read_text())
+                    doc["standard"]["prices"]["models"]["m"]["above"] = [{"tokens": 40, "input": 10.0, "output": 20.0}]
+                    config.write_text(json.dumps(doc))
+            for count in (1, 2):
+                with self.subTest(sized=sized, jobs=count):
+                    out = Path(self.tmp, f"equal-{sized}-{count}")
+                    doc = study.study(str(out), targets[:count], times=2, max_usd=1.0, endpoint=self.base, env=self.env)
+                    self.assertAlmostEqual(doc["spend"]["spent_usd"], count * 2 * (0.0007 if sized else 0.00007))
+                    self.assertEqual((doc["state"], doc["left"]), ("done", 0))
+                    self.assertEqual([r["arms"]["recorded"] for r in doc["counts"]],
+                                     [[{"label": 'click {"x":3}', "tool": "click", "count": 2, "recorded": True}]] * count)
+                    answers = [json.loads(line) for line in (out / "completed.jsonl").read_text().splitlines()]
+                    self.assertEqual([a["relay"] for a in answers], ["relay/s1-g1"] * (count * 2))
+                    prep = replay.prepare(replay.source(targets[0].job_dir, targets[0].trial, 1), endpoint=self.base, env=self.env)
+                    records = [json.loads(p.read_text()) for p in (out / "relay" / "s1-g1").glob("*.jsonl")]
+                    self.assertEqual([r["booked_usd"] for r in records], [prep.most_usd] * (count * 2))
+
     def test_the_previous_default_reader_resumes_and_migrates_its_plan(self):
         source = inspect.getsource(replay.first_tool_call)
         source = source.replace('    if a.get("failed"):\n        return "error: " + a["failed"]\n', '')

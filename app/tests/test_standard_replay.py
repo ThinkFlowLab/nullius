@@ -203,6 +203,11 @@ class Bookings(unittest.TestCase):
                     cost, output = replay.most(req, raw, dict(rates, output=2.0), "/chat/completions", recorded_input=recorded)
                     self.assertEqual(output, 1)
                     self.assertAlmostEqual(cost, (max(estimated, recorded or 0) * max(rates.values()) + 2) / 1e6)
+        sized = {"input": 1.0, "output": 2.0, "above": [{"tokens": 1500, "input": 5.0, "output": 10.0}]}
+        for recorded, (rate, output) in ((None, (1.0, 2.0)), (2000, (5.0, 10.0))):    # the recorded prompt alone is over the size
+            with self.subTest(sized=recorded):
+                cost, _ = replay.most(req, raw, sized, "/chat/completions", recorded_input=recorded)
+                self.assertAlmostEqual(cost, (max(estimated, recorded or 0) * rate + output) / 1e6)
 
     def test_normal_relay_bookings_keep_the_run_estimate(self):
         req = {"model": "m", "max_tokens": 8192, "messages": [{"role": "user", "content": "ok"}]}
@@ -514,6 +519,16 @@ class Sends(ReplayCase):
         whole = exchanges.lines(str(out / "relay" / "exchanges"), "r001")
         self.assertEqual(json.loads(whole[0]["reply"]["body"]), reply_of(3), "each answer whole, as it arrived")
         self.assertEqual(sorted(p.name for p in out.iterdir()), ["answers.jsonl", "ledger", "relay", "replay.json", "request.json"])
+
+    def test_a_job_price_past_a_prompt_size_counts_a_send_at_that_sizes_rates(self):
+        config = Path(self.job, "config.json")
+        doc = json.loads(config.read_text())
+        doc["standard"]["prices"]["models"]["m"]["above"] = [{"tokens": 40, "input": 10.0, "output": 20.0}]
+        config.write_text(json.dumps(doc))
+        Upstream.cost = None                     # the relay prices the reply's 50 prompt and 10 output tokens
+        doc = self.send(self.prepared(), times=1)
+        self.assertAlmostEqual(doc["spend"]["spent_usd"], (50 * 10.0 + 10 * 20.0) / 1e6)
+        self.assertEqual(doc["price"]["above"], [{"tokens": 40, "input": 10.0, "output": 20.0}])
 
     def test_the_cap_stops_the_sends(self):
         """Each send is booked at the most it can cost, three in flight at once: the first that does not fit is

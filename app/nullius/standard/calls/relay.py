@@ -71,6 +71,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional
 
+from nullius import prices as price_list
 from nullius.redact import redact
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 
@@ -864,6 +865,7 @@ class Relay:
         p = self.prices.get(model)                # exactly this model: one whose name only starts the same is another
         if not p:
             return None, None
+        p = price_list.rates(p, usage["input"])  # the rates of a prompt this size: input counts every prompt token
         written = min(usage.get("cache_write") or 0, max(0, usage["input"] - usage["cached"]))
         hour = min(usage.get("cache_write_1h") or 0, written)
         fresh = max(0, usage["input"] - usage["cached"] - written)
