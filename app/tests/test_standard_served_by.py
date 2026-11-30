@@ -196,6 +196,13 @@ class TheRelay(WithUpstream):
         req = {"model": "m", "thinking": {"type": "enabled", "budget_tokens": 2048}}
         relay.think(req, "/messages", "off", routed=False)
         self.assertEqual(req, {"model": "m", "thinking": {"type": "disabled"}})
+        # elsewhere off sends no reasoning field, which a model with no levels refuses, "none" included; none sends "none"
+        for path, level, want in (("/responses", "off", {}), ("/chat/completions", "off", {}),
+                                  ("/responses", "none", {"reasoning": {"summary": "auto", "effort": "none"}}),
+                                  ("/chat/completions", "none", {"reasoning_effort": "none"})):
+            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto"}}
+            relay.think(req, path, level, routed=False)
+            self.assertEqual(req, {"model": "m", **want}, (path, level))
 
     def test_a_callers_own_routing_is_replaced_and_both_are_recorded(self):
         r = self.relay(model="m-run", serving={"m-run": ["prov-a", "prov-b/fp8"]})

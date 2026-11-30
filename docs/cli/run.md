@@ -12,7 +12,7 @@ nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--
 ```
 
 ```bash title="Examples"
-nullius standard run humaneval reference --model gpt-5-mini --limit 2 --unsandboxed
+nullius standard run humaneval goose --model gpt-5-mini --limit 2 --unsandboxed
 nullius standard run humaneval oracle --limit 6
 nullius standard run humaneval oracle --units tasks.txt
 nullius standard run humaneval oracle --set first-ten
@@ -134,7 +134,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 
 ## Retries
 
-`--retries N` (at most 9) runs a failed attempt again after the other units; the last try counts.
+`--retries N` (default: 0, or the benchmark's own; at most 9) runs a failed attempt again after the other units; the last try counts.
 
 | Failure | Retried |
 | --- | --- |
@@ -191,7 +191,7 @@ HumanEval/12
 On OpenRouter one model is served by several providers. They may differ in precision, speed and price. `--served-by deepinfra` lets only DeepInfra answer the run's model; `--served-by m=deepinfra/fp8,together` lets DeepInfra's fp8 endpoint answer the model `m`, then Together when it cannot.
 
 ```bash title="One provider for the run's model"
-nullius standard run humaneval reference --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
+nullius standard run humaneval goose --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
 ```
 
 | Rule | Detail |
@@ -214,7 +214,7 @@ nullius standard run humaneval reference --provider openrouter --model meta-llam
 | Rule | Detail |
 | --- | --- |
 | A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
-| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages) |
+| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
 | An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
 | Refused before any unit | A model the run does not call; a model named twice; an unknown level |
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |

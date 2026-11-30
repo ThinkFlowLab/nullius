@@ -63,9 +63,7 @@ repository gates below. CLI mutations protect the bundled tree in either layout.
 
 - **Run the agent as its vendor ships it.** Its own ACP, or a maintained ACP
   adapter (the vendor's first), or its own non-interactive command. Never an
-  agent loop, tool set, prompt or model client of ours. The reference agent
-  in the catalogue is Nullius's own test agent, not a template for wrapping a
-  real one.
+  agent loop, tool set, prompt or model client of ours.
 - **Its dependencies are its own.** Installed by its `install` block into its
   own folder, pinned; never into the app (Flask only).
 - **Our code is glue.** At most a thin start-up wrapper beside the definition
@@ -155,7 +153,8 @@ contents):
   `{here}` (the definition's folder). Without ACP, `start.command` carrying
   `{prompt}`.
 - `model`: `apis`, and `env` and/or `files` (config templates beside the
-  definition, written into its home) with `{base_url}`, `{key}`, `{model}`,
+  definition, written into its home) with `{base_url}` (`{base}` for a
+  client that adds `/v1` itself, as Anthropic's does), `{key}`, `{model}`,
   `{home}`, under the names the agent itself reads, so every call goes to
   the relay. `side_models` only for models its side jobs call that the
   provider serves.

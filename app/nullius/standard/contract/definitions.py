@@ -160,14 +160,16 @@ def setup_label(bench, which):
 EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # How an agent is told where its model is - the relay - in its definition's
 # own terms: variables of its environment, and files written into the home
-# it is given for the run, each a template with these slots.
-MODEL_SLOTS = {"base_url", "key", "model", "home"}
+# it is given for the run, each a template with these slots: ``base`` is
+# ``base_url`` without its ``/v1``, for a client that adds it (Anthropic's).
+MODEL_SLOTS = {"base_url", "base", "key", "model", "home"}
 _SEG = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")          # a segment of a path in the agent's own home: a dot folder is fine
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 # What a version may say for itself; the rest of the file is shared.
 VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven")
+MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "task_parts", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
                    "options", "host", "setups", "proven", "leaderboard")
@@ -1698,6 +1700,9 @@ def problems(d: dict, kind: str) -> List[str]:
                     v = lim.get(f)
                     if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 100000):
                         bad.append(f"limits.{f}: a whole number from 1")
+                r = lim.get("retries")
+                if r is not None and (isinstance(r, bool) or not isinstance(r, int) or not 0 <= r <= MAX_RETRIES):
+                    bad.append(f"limits.retries: the upstream's own retries of a failed unit, a whole number from 0 to {MAX_RETRIES}")
                 cuts = lim.get("scored_cuts")
                 if cuts is not None and (not isinstance(cuts, list) or not cuts or len(set(map(str, cuts))) != len(cuts)
                                          or any(c not in CUTS for c in cuts)):
@@ -1719,6 +1724,8 @@ def problems(d: dict, kind: str) -> List[str]:
         j = s.get("judge")
         if j is not None and (not isinstance(j, dict) or not _MODEL_NAME.match(str(j.get("model", ""))) or not j.get("says")):
             bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
+        elif j is not None and not isinstance(j.get("retired", False), bool):
+            bad.append("score.judge.retired: true when the official judge can no longer be called")
         bad += _served_as("score.judge", j)
         x = s.get("experiment_judge")
         if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")

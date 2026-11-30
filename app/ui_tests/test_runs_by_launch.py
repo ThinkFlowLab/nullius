@@ -197,10 +197,10 @@ class RunsByLaunch(unittest.TestCase):
         """Not "not in this workspace": its job was never written anywhere."""
         from nullius import progress
         plan = execution.Plan(name="std-0919", script="", runner="standard", jobs=[{"name": "std-0919"}],
-                              parts=[{"id": "reference", "label": "Reference", "script": "true"}])
+                              parts=[{"id": "goose", "label": "Goose", "script": "true"}])
         with tempfile.TemporaryDirectory() as root:
-            ex = execution.Execution(plan, root=root, record={"id": "r3", "state": "failed", "launched": "reference", "error": "Reference exited 2",
-                                                               "ends": {"reference": {"rc": 2, "at": 1.0, "label": "Reference"}}})
+            ex = execution.Execution(plan, root=root, record={"id": "r3", "state": "failed", "launched": "goose", "error": "Goose exited 2",
+                                                               "ends": {"goose": {"rc": 2, "at": 1.0, "label": "Goose"}}})
             ex.jobs = self.ws.roots[0]                                          # its job root is the workspace's: a launch here
             progress.Reporter(f"{ex.jobs}/std-0919").emit("refused", detail="could not install what the run needs: npm is not on this machine")
             self.addCleanup(shutil.rmtree, f"{ex.jobs}/std-0919", True)
