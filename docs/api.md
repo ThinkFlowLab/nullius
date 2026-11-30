@@ -102,7 +102,7 @@ A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": 
 - Build a recipe in the [run builder](builder.md), save it, start it by name.
 - Each start is a new run: the recipe's name and the second, or `name`.
 - `where` replaces the recipe's machines: `local`, or a host of Settings.
-- `workspace` (lowercase letters, digits and dashes) puts its jobs in that workspace, made when there is none; the open one stays open. An existing workspace that cannot be read is refused: repair it or choose another name. The builder's Run has none.
+- `workspace` names the jobs' workspace, created if missing. The open workspace stays open.
 - Standard recipes only. A Harbor recipe starts from the builder.
 
 ## Asking a judge
@@ -134,7 +134,7 @@ nullius remote status RUN
 nullius remote stop RUN
 ```
 
-`RECIPE`: a recipe file, or a saved recipe's name or id. `--workspace NAME` on `jobs`, `job`, `compare`, `leaderboard`, `judgements` and `judge` names another workspace; on `run`, the one its jobs go into. One JSON document on stdout. Exit 3 not found, 4 refused or unreachable; `run --follow` exits 4 unless the run ends `done`.
+`RECIPE`: a recipe file, or a saved recipe's name or id. `--workspace NAME` on `jobs`, `job`, `compare`, `leaderboard`, `judgements` and `judge` names another workspace. One JSON document on stdout. Exit 3 not found, 4 refused or unreachable; `run --follow` exits 4 unless the run ends `done`.
 
 ## Assistants
 
