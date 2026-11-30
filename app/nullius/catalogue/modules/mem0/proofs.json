@@ -3,6 +3,18 @@
   "kind": "capability",
   "key": "mem0",
   "versions": {
+    "observation-date": {
+      "proven": {
+        "cap.memory/v1": {
+          "passed": "2/2",
+          "model": "claude-haiku-5-5",
+          "provider": "custom",
+          "version": "observation-date",
+          "kit_version": 1,
+          "backend": "local"
+        }
+      }
+    },
     "2.2.1": {
       "offers": [
         "cap.memory/v1"

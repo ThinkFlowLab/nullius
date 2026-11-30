@@ -35,7 +35,8 @@ class SupportedPages(unittest.TestCase):
             self.assertNotIn("2026-", text, "no proof dates on a page")
         self.assertNotIn("gpt-5-mini", agents, "no proof models on a page")
         modules = catalogue_docs.render_features_index()
-        named("mem0", modules)
+        for key in ("mem0@2.2.1", "mem0@observation-date"):
+            named(key, modules)
         self.assertIn("`cap.memory/v1`", modules)
         self.assertEqual(sorted(catalogue_docs.render_pages("modules")), ["mem0.md"])
         benchmarks = catalogue_docs.render_benchmarks_index()
