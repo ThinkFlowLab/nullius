@@ -505,7 +505,8 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `limit` | `true`: a bound of the upstream's own (steps, errors) |
 | `step` | `where`: where the work runs, such as the VMs' provider, asked on Where, one value as fixed; `dataset`: what its datasets need, asked on Dataset for the datasets it applies to |
 | `by` | Its default under each value of another option, e.g. each OSWorld agent's own steps |
-| `yours` | With `by`: default value for an external agent or Module |
+| `yours` | An agent's or a Module's default, when it differs from the setups'; with `by`, the default an external one shows |
+| `only` | `{value: [setups]}`: a value those setups alone take; another participant given it is refused |
 | `setups` | `["original"]`, `["original", "model"]`: a setting of the paper's pipeline. Without it the option is the port's (`["yours"]`); `["agent"]`: an agent's run alone, never a Module's or a control's |
 
 - **Temperature** in GSM8K and HumanEval's Original setups: a non-negative decimal, or `default` for the provider's own (`--bench-option temperature=0.5`).
