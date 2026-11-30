@@ -4,9 +4,9 @@ Upstream runs one server for every task, read only: a POST is never sent to it.
 Drivers share it: each has a holder process with a shared lock, which ends with
 its driver however that ends, and the last one removes the container.
 
-The server listens on a free port of 127.0.0.1 and is reached as an HTTP proxy,
-so tasks keep the published http://localhost:8080/fhir/ and a URL an agent
-writes is only ever sent to this server.
+The server listens on a free port of 127.0.0.1. A connection the driver opens
+to localhost:8080, the authors' address, goes there; any other address goes
+where upstream sends it.
 
 python3 fhir.py hold FD: until stdin closes, then let go."""
 import fcntl
@@ -53,6 +53,20 @@ def _remove():
         time.sleep(2)
 
 
+def _route(address):
+    """Connections to localhost:8080 reach ``address``: requests', which the upstream's GETs use."""
+    from urllib3.util import connection
+    host, port = address.rsplit(":", 1)
+    opened = getattr(connection.create_connection, "opened", connection.create_connection)
+
+    def create_connection(where, *args, **kwargs):
+        if where[0] in ("localhost", "127.0.0.1") and int(where[1]) == 8080:
+            where = (host, int(port))
+        return opened(where, *args, **kwargs)
+    create_connection.opened = opened
+    connection.create_connection = create_connection
+
+
 def start(ready):
     """Start the server unless it runs, wait until ``ready()``, and hold it."""
     gate = _open(LOCK + ".gate")
@@ -73,10 +87,10 @@ def start(ready):
             address = _address()
             if address is None:
                 raise RuntimeError("the FHIR server's container ended as it started")
-        for name in ("no_proxy", "NO_PROXY"):
-            os.environ.pop(name, None)
-        for name in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
-            os.environ[name] = "http://" + address
+        for name in ("no_proxy", "NO_PROXY"):          # never this machine's proxy
+            hosts = [h for h in os.environ.get(name, "").split(",") if h]
+            os.environ[name] = ",".join(hosts + [h for h in ("localhost", "127.0.0.1") if h not in hosts])
+        _route(address)
         ends = time.monotonic() + READY_SECONDS
         while not ready():
             if time.monotonic() > ends:

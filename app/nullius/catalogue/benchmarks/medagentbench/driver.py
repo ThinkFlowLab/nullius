@@ -144,7 +144,7 @@ def answer(unit, dir, setup, model, base_url, key, **_):
     s = STATE[unit]
     c = ConfigLoader().load_from(os.path.join(UP, "configs/agents/api_agents.yaml"))["gpt-4o-mini"]
     p = copy.deepcopy(c["parameters"])
-    p.update(url=base_url.rstrip("/") + "/chat/completions", proxies={"no_proxy": "*"})
+    p["url"] = base_url.rstrip("/") + "/chat/completions"
     p["headers"]["Authorization"] = "Bearer " + key
     p["body"]["model"] = model
     for name, kind in (("temperature", float), ("max_tokens", int)):
