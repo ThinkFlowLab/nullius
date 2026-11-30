@@ -1977,7 +1977,6 @@ def skills_shown(port: str, record: Optional[dict]) -> List[str]:
     return list(port_skills(port)) if on_current_kit(port, record) else []
 
 
-
 def _served_as(w: str, spec) -> List[str]:
     """An official judge's or simulated user's ``served_as``: {provider: the name that provider serves it as}."""
     sa = spec.get("served_as") if isinstance(spec, dict) else None
@@ -1988,6 +1987,7 @@ def _served_as(w: str, spec) -> List[str]:
                                                   for p, m in sa.items()):
         return [f"{w}.served_as: {{provider: the name it serves the model as}}"]
     return []
+
 
 def _skills(d: dict) -> List[str]:
     """A kit's ``basic`` and ``skills``, a benchmark's ``needs_skills``."""
