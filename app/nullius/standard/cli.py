@@ -1615,7 +1615,7 @@ def main(argv=None):
                     help="on OpenRouter, only these serving providers, in this order; an empty value: no pin")
     rp.add_argument("--provider", choices=sorted(providers.PROVIDERS),
                     help="another provider than the job's; one that does not route to serving providers takes no pin")
-    rp.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]",
+    rp.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
                     help="a price in USD per million tokens, over the job's and your price list (repeatable)")
     rp.add_argument("--read", metavar="CMD",
                     help="the reading rule: a command that reads one reply's body on stdin and prints its label "
@@ -1642,7 +1642,7 @@ def main(argv=None):
     sy.add_argument("--times", type=int, metavar="K", help="sends of each target under each arm")
     sy.add_argument("--max-usd", type=float, metavar="USD",
                     help="the study's spending cap, over all its starts, each send booked at the most it can cost; a new one above the spend replaces it")
-    sy.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]",
+    sy.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
                     help="a price in USD per million tokens, over the job's and your price list (repeatable)")
     sy.add_argument("--read", metavar="CMD",
                     help="the reading rule: a command that reads one answer as JSON on stdin and prints its label "
