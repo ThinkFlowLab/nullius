@@ -59,18 +59,19 @@ ENVIRONMENTS = {"xray": "physionet", "ct": "ct-rate", "mri": "redivis", "event":
 # The tasks' own base, as the data-quality tasks pin it, named in full for podman: here it only handles folders root wrote.
 IMAGE = "docker.io/library/python:3.12-slim@sha256:090ba77e2958f6af52a5341f788b50b032dd4ca28377d2893dcf1ecbdfdfe203"
 
-# The run gives the driver a home of its own; docker's plugins (compose) are in the user's, and podman's images and settings.
+# The run gives the driver a home of its own; docker's plugins (compose) are in the user's. Podman keeps its images,
+# settings and compose provider under the user's home and runtime folder: it runs with those, as Nullius's own podman does.
 HOME = pwd.getpwuid(os.getuid()).pw_dir
 os.environ.setdefault("DOCKER_CONFIG", os.path.join(HOME, ".docker"))
-if ENGINE == "podman":
-    for name, under in (("XDG_DATA_HOME", ".local/share"), ("XDG_CONFIG_HOME", ".config")):
-        os.environ.setdefault(name, os.path.join(HOME, under))
+RUNTIME = f"/run/user/{os.getuid()}"
+OWN = {"HOME": HOME, **({"XDG_RUNTIME_DIR": RUNTIME} if os.path.isdir(RUNTIME) else {})} if ENGINE == "podman" else {}
 
 made = set()                                   # the staging folders of this process's units
 staged = {}                                    # each unit's last staging here: a proof's oracle gets a copy of its folder
 
 
 def docker(*args, seconds=600, check=True, env=None):
+    env = {**(env or os.environ), **OWN} if OWN else env
     r = subprocess.run([ENGINE, *args], capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL, env=env)
     if check and r.returncode:
         said = r.stderr + r.stdout
