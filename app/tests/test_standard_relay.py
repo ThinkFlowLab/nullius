@@ -1,6 +1,6 @@
 """The relay passes replies through unchanged, streamed or not, records each
 call by its unit, and names a unit's failure the way the classifier reads it.
-A driver or capability process answers one JSON line per request."""
+A driver or Module process answers one JSON line per request."""
 from __future__ import annotations
 
 import base64

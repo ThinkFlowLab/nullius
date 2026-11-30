@@ -24,7 +24,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sta
 
 
 def defs(**extra):
-    d = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "capability")}
+    d = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "module")}
     for k, v in extra.items():
         d[k] = d[k] + v
     return d
@@ -39,7 +39,7 @@ def a_recipe(**kw):
 
 class Compile(unittest.TestCase):
     def test_procedure_settings_in_review_return_to_the_agent_step(self):
-        bundled = {k: definitions.load(k)[0] for k in ("benchmark", "agent", "capability")}
+        bundled = {k: definitions.load(k)[0] for k in ("benchmark", "agent", "module")}
         b = definitions.find(bundled["benchmark"], "locomo")
         out = recipe.compile(a_recipe(benchmark="locomo", dataset=b["datasets"][0]["id"],
                                       other="original", model_choice="any"), bundled)
@@ -146,7 +146,7 @@ class Compile(unittest.TestCase):
         mem = recipe.compile(a_recipe(benchmark="fakememo", other="fakemem", unsandboxed=False), defs())
         self.assertEqual(mem["errors"], [])
         self.assertNotIn("--unsandboxed", mem["script"])
-        self.assertEqual(mem["review"][3][1], "Capability")
+        self.assertEqual(mem["review"][3][1], "Module")
 
     def test_an_agent_benchmark_does_not_take_a_feature(self):
         out = recipe.compile(a_recipe(other="fakemem"), defs())
@@ -406,13 +406,13 @@ class Choices(unittest.TestCase):
 
     def test_an_example_is_never_offered(self):
         # the example memory fits, listed first, and is still neither listed nor picked
-        mem = definitions.load("capability", ROOT)[0][0]
+        mem = definitions.load("module", ROOT)[0][0]
         example = dict(mem, key="example-mem", _ref="example-mem", example=True)
         d = defs()
-        d["capability"] = [example] + d["capability"]
+        d["module"] = [example] + d["module"]
         with patch.object(recipe, "_all", lambda: d):
             c = recipe.choices()
-        self.assertNotIn("example-mem", [o["key"] for o in c["capabilities"]])
+        self.assertNotIn("example-mem", [o["key"] for o in c["modules"]])
 
 
     def test_another_version_carries_its_whole_page_so_choosing_it_changes_every_step(self):
@@ -439,7 +439,7 @@ class Conformance(unittest.TestCase):
         self.assertIn("conform fake --model gpt-5-mini --provider openai --stamp 2026-10-10__12-00-00 --unsandboxed --from-run", got["script"])
 
     def test_container_conformance_does_not_grant_local_permissions(self):
-        for kind in ("agent", "capability"):
+        for kind in ("agent", "module"):
             definition = definitions.load(kind, ROOT)[0][0]
             with patch.object(definitions, "get", return_value=definition):
                 got = recipe.conformance(kind, definition["key"], model="m", provider="openai", unsandboxed=False,

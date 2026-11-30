@@ -32,7 +32,7 @@ Passes go under the version's `proven.<dataset>` in [proofs.json](../standard.md
 
     The record.
 
-- [Conform an agent or a capability](conform.md)
+- [Conform an agent or a Module](conform.md)
 
     The other side of a proof.
 

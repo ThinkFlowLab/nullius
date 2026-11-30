@@ -86,7 +86,7 @@ class TheSurfaceIsDeclared(unittest.TestCase):
 
         base = APP / "nullius"
         entries = [("nullius.catalogue", f"{kind}/{e.name}", payload._entry(e))
-                   for kind in ("agents", "benchmarks", "capabilities")
+                   for kind in ("agents", "benchmarks", "modules")
                    for e in sorted((base / "catalogue" / kind).iterdir()) if e.is_dir() and e.name != "__pycache__"]
         entries += [("nullius.standard", f"kits/{e.name}", payload._entry(e, kit=True))
                     for e in sorted((base / "standard" / "kits").iterdir()) if (e / "standard.json").is_file()]

@@ -58,7 +58,7 @@ also supports `--only KEY` for a focused benchmark check.
   line of yes or no asks in place.
 - **One step, one question; a setting sits with what it changes.** Dataset:
   which tasks. Agent (Memory): who runs it - the selected version's procedure by default, the
-  agents or capabilities that fit, the checks - and their settings. Where:
+  agents or Modules that fit, the checks - and their settings. Where:
   machines, local or container, the yes to running unsandboxed.
 - **Fair by construction**: a setting one agent offers, every agent whose
   upstream has it offers too. Examples are never offered as choices.

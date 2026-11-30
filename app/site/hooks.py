@@ -1,5 +1,6 @@
 """Keep edit links pointed at the original sources, never the build staging area,
 and inline the figures under docs/diagrams/ so they take the page's colours."""
+import json
 import re
 from pathlib import Path
 
@@ -57,3 +58,31 @@ def on_page_context(context, page, config, nav):
     # every page is staged from docs/ in the repository
     page.edit_url = config['repo_url'] + '/edit/main/docs/' + page.file.src_uri
     return context
+
+
+# the headings whose ids changed when the section was renamed
+RENAMED_IDS = {
+    'available-capabilities': 'available-modules',
+    'benchmarks-each-capability-fits': 'benchmarks-each-module-fits',
+    'supported-capabilities': 'supported-modules',
+    'add-a-capability-with-an-assistant': 'add-a-module-with-an-assistant',
+    'add-a-capability-manually': 'add-a-module-manually',
+}
+
+
+def on_post_build(config):
+    """The Modules section was published under capabilities/: each of its pages
+    keeps that address as a page that sends the reader on, with its query and
+    section; without scripts, to the page alone."""
+    site = Path(config['site_dir'])
+    for page in sorted((site / 'modules').rglob('index.html')):
+        new = page.parent.relative_to(site).as_posix()
+        old = site / 'capabilities' / page.parent.relative_to(site / 'modules')
+        to = '../' * len(old.relative_to(site).parts) + new + '/'
+        old.mkdir(parents=True, exist_ok=True)
+        (old / 'index.html').write_text(
+            f'<!doctype html><meta charset="utf-8"><title>Moved</title><link rel="canonical" href="{to}">'
+            f'<script>var h=location.hash.slice(1),d=h,m={json.dumps(RENAMED_IDS)};try{{d=decodeURIComponent(h)}}catch(e){{}}'
+            f'location.replace("{to}"+location.search+(h?"#"+(m[d]||h):""))</script>'
+            f'<noscript><meta http-equiv="refresh" content="0; url={to}"></noscript>'
+            f'<a href="{to}">Moved to {new}/</a>\n', encoding='utf-8')

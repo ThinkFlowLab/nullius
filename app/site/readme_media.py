@@ -50,7 +50,7 @@ SCENES = {'bring': ('Bring anything',
            '<g class="arrive" style="animation-delay:-.3s"><rect x="150" y="148" width="130" height="44" '
            'rx="4" class="fill tone-teal"/><text x="215" y="176" text-anchor="middle">Agent</text></g>\n'
            '<g class="arrive" style="animation-delay:-.6s"><rect x="150" y="208" width="130" height="44" '
-           'rx="4" class="fill tone-amber"/><text x="215" y="236" text-anchor="middle">Capability</text></g>\n'
+           'rx="4" class="fill tone-amber"/><text x="215" y="236" text-anchor="middle">Module</text></g>\n'
            '<path d="M440 132v-18h220v18M440 208v18h220v-18" class="ink"/>\n'
            '<g class="slide"><path d="M463 144h174M463 170h174M463 196h174" class="line"/><circle cx="468" '
            'cy="144" r="3" class="dot"/><circle cx="468" cy="170" r="3" class="signal-teal"/><circle '

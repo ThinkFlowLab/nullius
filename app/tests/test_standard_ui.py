@@ -23,7 +23,7 @@ STAMP = "2026-01-02__03-04-05"
 
 
 def defs():
-    d = {k: definitions.load(k, FIX)[0] for k in ("benchmark", "agent", "capability")}
+    d = {k: definitions.load(k, FIX)[0] for k in ("benchmark", "agent", "module")}
     d["benchmark"][0]["controls"] = CONTROLS
     return d
 
@@ -120,7 +120,7 @@ class FailedProof(unittest.TestCase):
         self.assertEqual((failed["value"], failed["expect"], failed["problems"]), (0.75, {"at_least": 1.0}, ["pass rate 0.7500, expected at least 1.0"]))
         self.assertIsNone(prove.status(self.b)["all"]["oracle"]["proven"])
         self.assertEqual(definitions.problems(dict(self.b), "benchmark"), [])
-        with patch.object(recipe, "_all", lambda: {"benchmark": [self.b], "agent": [], "capability": []}):
+        with patch.object(recipe, "_all", lambda: {"benchmark": [self.b], "agent": [], "module": []}):
             page = recipe.choices()["benchmarks"][0]["datasets"][0]
         self.assertEqual(page["controls"][1]["failed"]["value"], 0.75)
         prove.record(self.b, {"all": {"oracle": {"ok": True, "passed": "4/4", "units": 4}}})
@@ -136,7 +136,7 @@ class FailedProof(unittest.TestCase):
         row = prove.status(self.b)["all"]
         self.assertEqual((row["oracle"]["must"], row["oracle"]["short"]), ("at least 93%", "93.55%, at least 93% needed"))
         self.assertEqual((row["nop"]["must"], row["nop"]["short"]), ("at most 7%", "4%, at most 7% allowed"))
-        with patch.object(recipe, "_all", lambda: {"benchmark": [self.b], "agent": [], "capability": []}):
+        with patch.object(recipe, "_all", lambda: {"benchmark": [self.b], "agent": [], "module": []}):
             b = recipe.choices()["benchmarks"][0]
         self.assertEqual([(c["key"], c["must"]) for c in b["controls"]], [("nop", "at most 7%"), ("oracle", "at least 93%")])
         self.assertEqual([c["short"] for c in b["datasets"][0]["controls"]], ["4%, at most 7% allowed", "93.55%, at least 93% needed"])

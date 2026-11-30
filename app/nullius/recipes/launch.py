@@ -67,7 +67,7 @@ def payload(cat, jobs):
         "runnerGone": providers.GONE,
         # the providers a run is sent to, from the registry
         "providers": providers.run_choices(),
-        # the standard's benchmarks, agents and capabilities, and why a pair does not fit (standard/pages/recipe.py, choices)
+        # the standard's benchmarks, agents and Modules, and why a pair does not fit (standard/pages/recipe.py, choices)
         "standard": standard.choices(),
         "parameters": PARAMETERS, "benchmarks": [asdict(b) | {"label": b.label} for b in cat.benchmarks],
         "datasets": [asdict(d) | LAUNCH.get(d.key, {}) for d in cat.datasets],
