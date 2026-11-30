@@ -37,5 +37,8 @@ Optional `--price` fields may be omitted or left empty. One-hour writes use
 A reply without write-duration usage uses `cache_write`. `nullius prices set` also accepts `--cache-write`,
 `--cache-write-1h` and `--above TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]`, which `--price` takes after a `/`.
 A rate a size leaves out stays as below that size.
+In Settings → Model prices, use **Add tier** to enter a prompt threshold and its rates.
+**Edit** changes a saved custom price; **Remove tier** removes one of its thresholds when you save.
+After upgrading, **Update** imports tiers into an already saved public list.
 
 `NULLIUS_PRICES` names another price list file; your own prices sit beside it.
