@@ -42,7 +42,7 @@ Clinical imaging, pathology and health records: read the data, submit the findin
 
 | Harbor agent, among the builder's | Model | What it is |
 |---|---|---|
-| `claude-code` | any | Claude Code, the agent of the upstream's own run command; its leaderboard also ranks Codex. |
+| `claude-code` | any | Claude Code, the agent the authors' own command runs. Their leaderboard also ranks Codex. |
 
 ## Good to know
 
@@ -57,15 +57,13 @@ Clinical imaging, pathology and health records: read the data, submit the findin
 
 - Some images install unpinned packages, so a rebuild can differ.
 - Survival scores break ties by row order.
+- Harbor sets no disk limit on Docker, so the tasks' disk sizes are not enforced.
 
 ## Nullius limitations
 
 - Tasks need Docker with Compose on the machine. Podman and Boat cannot run them.
-- The agent reaches its model alone. A hosted web search its provider runs is not blocked: turn it off in the agent.
-- Staged data is copied into each task's container, writable there, so it takes its size twice while the task runs.
-- Disk limits are not applied.
+- The agent reaches only its model. A web search its provider runs is not blocked, and Claude Code's has no switch here yet.
 - The X-ray verifier shares this machine's network, to reach its judge through the relay.
-- Controls and proofs allow 10 minutes of setup. A first build or download takes longer: run each category once with an agent first.
 - X-ray, CT, MRI and event modelling have not been run through Nullius.
 
 ## Cite

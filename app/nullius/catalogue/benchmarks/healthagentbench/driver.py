@@ -7,9 +7,9 @@ as published; only Harbor's part is done here.
 
 units  - the dataset's tasks: ``full``, ``public`` (no credential) or one category's
 setup  - the upstream's own bootstrap service, run by docker compose on a copy of the task,
-         its volumes bound to a folder; that folder goes into the unit's container
-         (``prepare``) at the paths the compose file gives the agent's service. The image
-         is built from the compose file's own context and Dockerfile
+         its volumes bound to a folder; that folder is mounted in the unit's container
+         (``mount``) where the compose file mounts each volume in the agent's service, read-only
+         where it does. The image is built from the compose file's own context and Dockerfile
 score  - V2 (a separate verifier): ``verify`` takes out the task's artifacts alone, which
          the image of ``tests/`` scores with no network, as Harbor does. V1 (a shared one):
          ``verify`` runs ``tests/test.sh`` in the unit's container. The X-ray verifier, of
@@ -153,7 +153,7 @@ def bootstrap(unit, dir):
     base = ["compose", "-p", project(here), "-f", compose]
     services = json.loads(docker(*base, "config", "--format", "json").stdout)["services"]
     main = services["main"]
-    volumes = {v["source"]: v["target"] for v in main.get("volumes") or [] if v["type"] == "volume"}
+    volumes = {v["source"]: v["target"] + (":ro" if v.get("read_only") else "") for v in main.get("volumes") or [] if v["type"] == "volume"}
     over = {}
     for name in volumes:
         os.makedirs(os.path.join(here, "volumes", name))
@@ -213,7 +213,7 @@ def setup(unit, dir):
     if env.get("allow_internet"):                # V1's policy
         reply["internet"] = True
     if data:
-        reply["prepare"] = {"copy": data, "run": ["true"], "seconds": 600}
+        reply["mount"] = data
     if separate(t) or kind == "xray":
         take = f'rm -rf "{OUT}"\n' + "".join(f'mkdir -p "{OUT}{os.path.dirname(a)}"; [ -f "{a}" ] && [ ! -L "{a}" ] && cp "{a}" "{OUT}{a}"\n' for a in artifacts(t))
         reply["verify"] = {"run": ["sh", "-c", take + "true"], "collect": OUT, "seconds": 600}

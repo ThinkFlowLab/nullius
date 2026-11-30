@@ -116,6 +116,13 @@ class Setup(unittest.TestCase):
         self.assertEqual(env["NO_PROXY"], "localhost,relay")
         self.assertNotIn("testbed", argv)  # values travel in the process environment, not arguments
 
+    def test_a_mount_names_upstream_folders_each_at_its_own_path_inside(self):
+        self.assertEqual(container.mount_problems({"tasks/one/data": "/data", "assets/x": "/workspace/x:ro"}), [])
+        for bad in ({}, [], {"tasks/one/data": "data"}, {"/etc": "/data"}, {"a": "/"}, {"a": "/d", "b": "/d:ro"}, {"": "/d"},
+                    {"a": "/d:rw"}, {"a": "/:ro"}):
+            with self.subTest(mount=bad):
+                self.assertTrue(any(p.startswith("mount:") for p in container.mount_problems(bad)))
+
     def test_a_driver_names_the_tasks_files_and_nothing_else(self):
         self.assertTrue(container.within(HERE, "tasks/one/tests").endswith("tasks/one/tests"))
         for bad in ("../ownbench/../../..", "/etc", "tasks/../../envbench", "tasks/none"):
@@ -183,6 +190,20 @@ class Runtime(unittest.TestCase):
                     mock.patch.object(b, "keeper", return_value="7"):
                 b.start()
                 self.assertEqual("--userns=host" in calls[0], remap)
+
+    def test_a_tasks_mount_keeps_its_mode_at_its_own_path_and_is_never_this_applications_folder(self):
+        self.enterContext(mock.patch.object(container, "DOCKER", "docker"))
+        self.enterContext(mock.patch.object(container, "userns_remap", return_value=False))
+        calls = []
+        b = container.Box("job", "u0001", "img", workdir="/app", network="net",
+                          volumes={"/up/.nullius/s/volumes/data": "/workspace/data", "/up/.nullius/s/volumes/mri": "/workspace/mri:ro"})
+        with mock.patch.object(container, "_docker", lambda a, **kw: calls.append(a)), mock.patch.object(b, "keeper", return_value="7"):
+            b.start()
+        self.assertIn("/up/.nullius/s/volumes/data:/workspace/data:rw", calls[0])
+        self.assertIn("/up/.nullius/s/volumes/mri:/workspace/mri:ro", calls[0])
+        app = os.path.dirname(os.path.dirname(os.path.abspath(container.__file__)))
+        with mock.patch.object(container, "_docker", lambda a, **kw: None), self.assertRaises(ValueError):
+            container.Box("job", "u0002", "img", workdir="/app", network="net", app=app, volumes={os.path.dirname(app): "/x"}).start()
 
     def test_exec_passes_variables_by_name_and_the_runtimes_read_only(self):
         b = container.Box("job", "u0001", "img", workdir="/app", runtimes=self.RT)
