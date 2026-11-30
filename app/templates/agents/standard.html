@@ -28,7 +28,7 @@
       </li>
     {% endfor %}
     </ol>
-    <p class="std-how-more">The whole contract: <code>docs/standard.md</code> in the source checkout. A bundled example to read: <code style="overflow-wrap: anywhere">{{ example_dir }}</code>.</p>
+    <p class="std-how-more">The whole contract: <code>docs/standard.md</code> in the source checkout.{% if example_dir %} A bundled example to read: <code style="overflow-wrap: anywhere">{{ example_dir }}</code>.{% endif %}</p>
   {% endcall %}
 
   {% if problems %}<div class="std-problems"><strong>Not offered: a definition with problems</strong><ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}

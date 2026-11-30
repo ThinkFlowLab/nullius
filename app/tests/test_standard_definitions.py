@@ -116,7 +116,7 @@ class Problems(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(AGENT, example=True), "agent"), [])
         self.bad(AGENT, "agent", lambda d: d.update(example="yes"), "example: true or false")
         self.bad(BENCH, "benchmark", lambda d: d.update(example=True), "example: true or false")
-        self.assertIs(definitions.get("agent", "reference", definitions.CATALOGUE).get("example"), True)
+        self.assertIs(definitions.get("capability", "keyword-memory", definitions.CATALOGUE).get("example"), True)
 
     def test_task_parts_require_distinct_names_and_task_prefixes(self):
         part = {"id": "office", "label": "Office tasks", "prefixes": ["writer__"]}

@@ -12,7 +12,7 @@ nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--
 ```
 
 ```bash title="Examples"
-nullius standard run humaneval reference --model gpt-5-mini --limit 2 --unsandboxed
+nullius standard run humaneval goose --model gpt-5-mini --limit 2 --unsandboxed
 nullius standard run humaneval oracle --limit 6
 nullius standard run humaneval oracle --units tasks.txt
 nullius standard run humaneval oracle --set first-ten
@@ -170,7 +170,7 @@ HumanEval/12
 On OpenRouter one model is served by several providers. They may differ in precision, speed and price. `--served-by deepinfra` lets only DeepInfra answer the run's model; `--served-by m=deepinfra/fp8,together` lets DeepInfra's fp8 endpoint answer the model `m`, then Together when it cannot.
 
 ```bash title="One provider for the run's model"
-nullius standard run humaneval reference --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
+nullius standard run humaneval goose --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
 ```
 
 | Rule | Detail |
