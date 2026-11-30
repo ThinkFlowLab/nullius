@@ -75,6 +75,8 @@ class _Driver:
         self.up = install.upstream(bench)
         self.data = install.dataset(bench, ds, self.up)
         install.driver_packages(bench)                  # its driver.install, once: start() then finds it
+        self.files = {"NULLIUS_FILE_" + n.upper(): install.download(bench["files"][n]["url"], bench["files"][n]["sha256"])
+                      for n in definitions.option_needs(bench, self.options)["files"]}     # as a run gives its driver
         self.bench, self.ds, self.work = bench, ds, work
         self.licences = licences if licences is not None else run.Licences(bench)
 
@@ -86,7 +88,7 @@ class _Driver:
         env = run.base_env(home, {**extra, **credentials, "NULLIUS_UPSTREAM": self.up or "", "NULLIUS_DATASET": self.data or "",
                                   "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": run.driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                                   "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
-                                  **run.option_env(self.options)})
+                                  **run.option_env(self.options), **self.files})
         return jsonl.Proc(cmd, self.bench["_here"], env, os.path.join(self.work, f"driver-{n}.log")).start()
 
 

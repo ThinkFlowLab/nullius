@@ -451,7 +451,8 @@ class ProveOptions(unittest.TestCase):
             src = f.read()
         with open(os.path.join(here, "driver.py"), "w") as f:
             f.write(src.replace('return {"units": list(WORDS)}',
-                                'import os\n    return {"units": list(WORDS) if os.environ.get("NULLIUS_OPTION_SITES") == "on" else []}'))
+                                'import os\n    if os.environ.get("NULLIUS_OPTION_WORDS") == "on" and not os.path.isfile(os.environ.get("NULLIUS_FILE_WORDS", "")):\n        return {"units": []}\n'
+                                '    return {"units": list(WORDS) if os.environ.get("NULLIUS_OPTION_SITES") == "on" else []}'))
         with open(os.path.join(here, "standard.json")) as f:
             d = json.load(f)
         d["options"] = {"sites": {"summary": "The sites.", "values": ["off", "on"], "default": "off"},
@@ -491,6 +492,17 @@ class ProveOptions(unittest.TestCase):
         dflt = self.prove(write=False, stamp="2026-01-02__03-04-06")["kit"]
         self.assertEqual(dflt["units"]["problems"], ["units: no ids"])
         self.assertEqual(dflt["nop"]["problems"], ["the units check failed: the control was not run"])
+
+    def test_the_files_an_option_needs_reach_the_units_driver(self):
+        words = os.path.join(self.tmp, "words.txt")
+        open(words, "w").close()
+        self.b["files"] = {"words": {"url": "https://example.invalid/words.txt", "sha256": "0" * 64}}
+        self.b["options"]["words"] = {"summary": "Words.", "values": ["off", "on"], "default": "off",
+                                      "needs": {"on": {"files": ["words"]}}}
+        with patch.object(install, "download", return_value=words) as got:
+            kit = self.prove(bench_options={"sites": "on", "words": "on"}, write=False)["kit"]
+        self.assertEqual(kit["units"]["units"], 3, kit["units"])
+        self.assertEqual({c.args for c in got.call_args_list}, {("https://example.invalid/words.txt", "0" * 64)})
 
     def test_a_name_or_a_value_the_benchmark_does_not_allow_is_refused_before_anything_runs(self):
         was = json.dumps(self.b.get("proven"))
