@@ -17,7 +17,7 @@ from nullius import ondisk
 from nullius.standard.contract import definitions, match
 from nullius.standard.pages import recipe
 from nullius.standard.requirements import hostreq, install
-from nullius.standard.runner import run
+from nullius.standard.runner import rerun, run
 
 # A paper's benchmark in miniature: two conversations, each answered by the upstream's own code (``answer``) in one
 # call to the model it is asked as, and scored by whether the reply came back.
@@ -228,6 +228,28 @@ class SetupRun(unittest.TestCase):
         self.assertEqual({(c["model_asked"], c["model"]) for c in self.calls(job_dir)}, {("paper-1", "their-model")})
         r = self.trials(job_dir)["c1"]
         self.assertFalse(r["standard"]["setup"]["comparable_with_paper"])
+
+    def test_continuing_and_rerunning_keep_the_selected_model_and_the_upstreams_alias(self):
+        root = os.path.join(self.tmp, "catalogue")
+        self.b = bench(os.path.join(root, "benchmarks"))
+        task_set = {"task_set": {"name": "last", "units": ["c2"]}, "dataset": "all"}
+        for which, selected, asked, sent in (("original", "paper-1-16k", "paper-1-16k", "paper-1"),
+                                            ("model", "vendor/their-model", "paper-1", "vendor/their-model")):
+            for how, ids, options in (("next", [], {"count": 1}), ("unfinished", [], {"every_unfinished": True}),
+                                      ("set", [], {"task_set": task_set}), ("unit", ["c1"], {})):
+                with self.subTest(setup=which, selector=how):
+                    job_dir = self.go(which, selected, name=f"{which}-{how}", start_with={"count": 1})
+                    with open(os.path.join(job_dir, "config.json")) as f:
+                        config = f.read()
+                    rerun.rerun(job_dir, ids, root=root, env=self.env, say=lambda s: None, **options)
+                    trials = self.trials(job_dir)
+                    self.assertEqual(set(trials), {"c1"} if how == "unit" else {"c1", "c2"})
+                    self.assertTrue(all(r["verifier_result"]["rewards"]["score"] == 1.0 for r in trials.values()))
+                    self.assertEqual({(c["model_asked"], c["model"]) for c in self.calls(job_dir)}, {(asked, sent)})
+                    self.assertTrue(all((r["standard"]["setup"]["asked"], r["standard"]["setup"]["sent"]) == (asked, sent)
+                                        for r in trials.values()))
+                    with open(os.path.join(job_dir, "config.json")) as f:
+                        self.assertEqual(f.read(), config)
 
     def test_a_reply_with_no_text_is_said_as_the_models(self):
         Echo.silent = True

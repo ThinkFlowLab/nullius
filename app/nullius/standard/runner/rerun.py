@@ -245,7 +245,9 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     elif kind == "upstream":
         # a benchmark with agents of its own: the one the job ran, by the upstream's name its run was given
         given = std.get("benchmark_options") if isinstance(std.get("benchmark_options"), dict) else {}
-        other, _ = definitions.setup(bench, plugged, str((std.get("setup") or {}).get("asked") or ""), std.get("provider") or "",
+        # Model takes the provider's model; Original takes the paper's name, which its setup maps to the provider.
+        model = (std.get("setup") or {}).get("sent" if plugged == "model" else "asked") or ""
+        other, _ = definitions.setup(bench, plugged, str(model), std.get("provider") or "",
                                      str(given.get("agent") or ""))
     else:
         other = definitions.get(kind, plugged, root)
