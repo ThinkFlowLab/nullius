@@ -19,6 +19,17 @@ from nullius import providers
 from tests.execution_support import Base, HostBase, LocalHost, gone
 
 
+class PlanValidation(unittest.TestCase):
+    def test_run_names_must_match_in_full(self):
+        for name in ("nightly", "run_1.2-3", "a" * 80):
+            with self.subTest(name=name):
+                self.assertIsNone(execution.Plan(name=name, script="true").check())
+        for name in ("nightly\n", "nightly\r\n", "night ly", "", "a" * 81):
+            with self.subTest(name=name):
+                self.assertEqual(execution.Plan(name=name, script="true").check(),
+                                 "the run needs a name: letters, digits, dots, dashes")
+
+
 class Here(Base):
     """Local runs are real: bash, setsid, the exit file, the log."""
 

@@ -251,13 +251,17 @@
     return r;
   }
   // A saved standard recipe read back: known fields only, each of its type.
-  function standardFromJSON(raw) {
+  function standardFromJSON(raw, notes) {
     const r = createStandard(typeof raw.benchmark === 'string' ? raw.benchmark : '');
     for (const key of ['name', 'title', 'model', 'where', 'model_choice']) if (typeof raw[key] === 'string') r[key] = raw[key];
     const sets = Array.isArray(raw.datasets) ? raw.datasets.filter(k => typeof k === 'string') : typeof raw.dataset === 'string' && raw.dataset ? [raw.dataset] : null;
-    // lists cut from one list overlap: a recipe naming two keeps the first (the builder draws one of each)
+    // The builder chooses one list per dataset family; report any saved choices it drops.
     const b = standardBench(r), seen = new Set();
     if (sets && sets.length) r.datasets = [...new Set(sets)].filter(id => { const w = wholeOf(b, id); return !seen.has(w) && seen.add(w); });
+    if (notes && sets) {
+      const dropped = [...new Set(sets)].filter(id => !r.datasets.includes(id));
+      if (dropped.length) notes.push('Removed ' + dropped.map(id => (b.datasets.find(d => d.id === id) || {}).label || id).join(', ') + ': choose one list per dataset.');
+    }
     if (raw.task_sets && typeof raw.task_sets === 'object' && !Array.isArray(raw.task_sets)) { r.task_sets = {...raw.task_sets}; keepTaskSets(r); }
     const picked = Array.isArray(raw.others) ? raw.others.filter(k => typeof k === 'string') : typeof raw.other === 'string' && raw.other ? [raw.other] : null;
     if (picked) r.others = [...new Set(picked)];
@@ -774,9 +778,9 @@
   }
   const machineLabel = w => w === 'local' ? 'This machine' : (schema.hosts || []).find(x => x.entry === w)?.label || w;
   const whereLabel = r => whereList(r).map(machineLabel).join(' + ');
-  function fromJSON(input) {
+  function fromJSON(input, notes) {
     const raw = typeof input === 'string' ? JSON.parse(input) : input;
-    if (raw && raw.version === 1 && isStandard(raw)) return standardFromJSON(raw);
+    if (raw && raw.version === 1 && isStandard(raw)) return standardFromJSON(raw, notes);
     if (raw && raw.version === 1 && typeof raw.harness === 'string' && raw.harness && raw.harness !== 'harbor') throw Error(RUNNER_GONE);
     if (!raw || raw.version !== 1 || raw.harness !== 'harbor') throw Error('Unsupported recipe format.');
     const r=create();
@@ -935,7 +939,7 @@
   function packDraft(state) {
     return JSON.stringify({version: 1, at: new Date().toISOString(), recipe: state.recipe, step: state.step, steps: STEPS.length, first: 'benchmark', tab: state.tab, saved: state.saved || ''});
   }
-  function unpackDraft(text, query) {
+  function unpackDraft(text, query, notes) {
     if (!text || Object.keys(query || {}).some(k => OPENED_FOR.includes(k))) return null;
     try {
       const d = JSON.parse(text);
@@ -945,7 +949,7 @@
       let step = Number.isInteger(d.step) ? d.step + (had < STEPS.length - 1 ? 1 : 0) : 0;
       if (Number.isInteger(d.step) && had < STEPS.length && step >= STEP.setup) step += 1;
       if (d.first !== 'benchmark' && (step === 0 || step === 1)) step = 1 - step;   // a draft from when the runner came first
-      return {recipe: fromJSON(d.recipe), step: Math.min(step, STEP.review), tab: typeof d.tab === 'string' ? d.tab : 'select',
+      return {recipe: fromJSON(d.recipe, notes), step: Math.min(step, STEP.review), tab: typeof d.tab === 'string' ? d.tab : 'select',
         at: String(d.at || ''), saved: typeof d.saved === 'string' ? d.saved : ''};
     } catch (e) { return e && e.message === RUNNER_GONE ? {recipe: null, gone: RUNNER_GONE} : null; }
   }
