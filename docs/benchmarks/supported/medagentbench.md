@@ -60,13 +60,6 @@ Clinical tasks in an electronic health record: look up patients, record vitals, 
 - A task whose FINISH message contains the word POST fails.
 - The grader is a file on Box, outside the repository.
 
-## Nullius limitations
-
-- On Harbor, agents call the server from a terminal, orders are written to it, there is no round limit, and the authors' own agent is not offered. Scores do not compare with Nullius's.
-- On Harbor, the tasks' image is not pinned.
-- On Nullius, a GET to any other address reaches only the FHIR server.
-- A local agent with a shell can reach the machine; use containers for results to publish.
-
 ## Cite
 
 ??? citation "BibTeX"
