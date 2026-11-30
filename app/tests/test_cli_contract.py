@@ -241,7 +241,7 @@ class CommandLine(Scratch):
         """Human help and machine-readable results are tested, including empty
         inputs, invalid arguments, unavailable resources, failed jobs and
         authorization failures: here for running chosen tasks of a job again,
-        whose refusals write nothing and leave stdout empty."""
+        whose refusals leave job data unchanged and stdout empty."""
         out = self.sh("standard.cli", "rerun", "--help")
         self.assertEqual(out.returncode, 0, out.stderr)
         for line in ("usage:", "rerun", "JOB_DIR", "examples:", "exit codes:"):
@@ -280,7 +280,11 @@ class CommandLine(Scratch):
                 self.assertEqual(out.stdout, "", "a failure leaves stdout empty")
                 if said.startswith("refused"):
                     self.assertEqual(len(out.stderr.strip().splitlines()), 1)
-        self.assertEqual(tree_digest(job), before)
+        # Validation takes the job lock before reading its state. Only its empty mutex may be added.
+        self.assertEqual((job / ".work/rerun.lock").read_bytes(), b"")
+        after = tree_digest(job)
+        after.pop(".work/rerun.lock")
+        self.assertEqual(after, before)
         # a job whose feed says what it planned, every task with a result: nothing to run, said, exit 0
         with open(job / "events.jsonl", "w") as f:
             f.write(json.dumps({"seq": 1, "event": "job.start", "trial": None, "tasks": ["a"]}) + "\n")
