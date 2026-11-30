@@ -79,7 +79,7 @@ job["adjusted_solve_rate"], job["counts"]
 | `judge(job, trial)`, `judge_job(job, confirm=False)` | Ask a judge: [below](#asking-a-judge) |
 | `recipes()`, `recipe(id_or_name)`, `save_recipe(recipe)` | The builder's saved recipes |
 | `check(recipe, where=None)` | What Review shows: `ready`, `errors`, `confirm`, `machines` |
-| `start(recipe, where=None, name=None, confirm=False)` | `runs`: one per machine |
+| `start(recipe, where=None, name=None, confirm=False, workspace=None)` | `runs`: one per machine |
 | `runs()`, `run(id, since=0)`, `follow(id)`, `wait(id)` | State, stages, log |
 | `stop(id)`, `continue_(id)` | Stop; answer a paused run |
 
@@ -102,6 +102,7 @@ A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": 
 - Build a recipe in the [run builder](builder.md), save it, start it by name.
 - Each start is a new run: the recipe's name and the second, or `name`.
 - `where` replaces the recipe's machines: `local`, or a host of Settings.
+- `workspace` names the jobs' workspace, created if missing. The open workspace stays open.
 - Standard recipes only. A Harbor recipe starts from the builder.
 
 ## Asking a judge
@@ -128,7 +129,7 @@ nullius remote leaderboard
 nullius remote judgements JOB [--lane llm]
 nullius remote judge JOB [TRIAL] [--lane llm] [--yes]
 nullius remote check RECIPE
-nullius remote run RECIPE [--where W] [--name N] [--yes] [--follow]
+nullius remote run RECIPE [--where W] [--name N] [--workspace NAME] [--yes] [--follow]
 nullius remote status RUN
 nullius remote stop RUN
 ```

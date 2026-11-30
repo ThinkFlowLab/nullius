@@ -117,7 +117,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from nullius import constraints, ondisk, paths
 from nullius.standard.calls import exchanges as exchange_store
 from nullius.standard.contract import definitions
-from nullius.standard.contract.definitions import step_problems
+from nullius.standard.contract.definitions import mount_problems, step_problems
 from nullius.standard.requirements import install
 
 def _runs_podman(path: str) -> bool:
@@ -1646,18 +1646,24 @@ class Box:
     (unless the task keeps its processes).
 
     **Its limits** are the machine's constraints (:func:`capped`) and the
-    task's own ``cpus`` and ``memory_mb`` (``task``), the lower value of each."""
+    task's own ``cpus`` and ``memory_mb`` (``task``), the lower value of each.
+
+    **A task's staged data is mounted, not copied** (``volumes``, its setup's
+    ``mount``): folders of the upstream at their paths inside for the whole
+    unit, read-only when the path ends in ``:ro``, as its compose file's volume
+    gives them to its service."""
 
     def __init__(self, job: str, tag: str, image: str, *, workdir: str, path: str = IMAGE_PATH,
                  network: Optional[str] = None, mounted: Iterable[Tuple[str, bool]] = (),
-                 runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None):
+                 runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None,
+                 volumes: Optional[Dict[str, str]] = None):
         n = names(job, tag)
         self.job, self.image, self.workdir, self.path = job, image, workdir, path
         self.env = dict(env or {})
         self.name = n["agent"]
         self.net = network or n["network"]
         self.own_net = network is None
-        self.mounted, self.runtimes = list(mounted), dict(runtimes or {})
+        self.mounted, self.runtimes, self.volumes = list(mounted), dict(runtimes or {}), dict(volumes or {})
         self.task, self.app = dict(task or {}), app
         self.up = False
         self.keep: Optional[str] = None          # the keep-alive's PID inside, found at the start
@@ -1667,7 +1673,7 @@ class Box:
     def start(self) -> "Box":
         if self.app:
             app = os.path.abspath(self.app)
-            for p, _ in self.mounted:            # the application's folder holds the keys' file
+            for p in [p for p, _ in self.mounted] + list(self.volumes):     # the application's folder holds the keys' file
                 if app == p or app.startswith(p.rstrip(os.sep) + os.sep):
                     raise ValueError(f"{p} would show the agent this application's folder and its keys")
         try:
@@ -1682,6 +1688,8 @@ class Box:
                 a += ["-v", f"{p}:{p}:{'ro' if ro else 'rw'}"]
             for host, inside in self.runtimes.values():
                 a += ["-v", f"{host}:{inside}:ro"]
+            for host, inside in self.volumes.items():
+                a += ["-v", f"{host}:{inside}" if inside.endswith(":ro") else f"{host}:{inside}:rw"]
             self.up = True
             _docker(a + ["--entrypoint", KEEP_ALIVE[0], self.image] + KEEP_ALIVE[1:], timeout=300)
             self.keep = self.keeper()

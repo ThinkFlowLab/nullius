@@ -674,10 +674,11 @@ class Execution:
         self.thread.start()
         return self
 
-    def file_under(self, workspace: str) -> None:
-        """Record the workspace the run's job went into."""
+    def file_under(self, workspace: str, *, persist: bool = True) -> None:
+        """Record the workspace; before launch, defer persistence to start()."""
         self.workspace = workspace
-        self._save()
+        if persist:
+            self._save()
 
     def resume(self) -> "Execution":
         """Pick a recorded run up where it was: the part that was running is

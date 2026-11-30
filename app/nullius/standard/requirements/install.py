@@ -267,7 +267,7 @@ def process_env(d: dict, where: str, home: str, options: Optional[dict] = None) 
     ``env`` rendered (``{opt_<name>}`` from ``options``, the run's values), and
     ``HF_HUB_CACHE`` when it prefetched models."""
     slots = {"install": where, "home": home, "here": d.get("_here", ""),
-             **{"opt_" + k: v for k, v in (options or {}).items()}}
+             **definitions.option_slots(d, options or {})}
     out = {}
     if (d.get("install") or {}).get("prefetch"):
         out["HF_HUB_CACHE"] = os.path.join(where, HF)

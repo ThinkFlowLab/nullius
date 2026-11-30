@@ -32,6 +32,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 
 SCREEN = (1920, 1080)
 FINISH_SECONDS = 5                                   # the bridge's end and the server's close
@@ -77,7 +78,9 @@ class Desktop:
 
 class Watched:
     """The upstream's DesktopEnv as its loop is handed it: the env itself for every attribute, each env.step's
-    observation's screenshot also kept in the Desktop, for the bridge."""
+    observation's screenshot also kept in the Desktop, for the bridge. A screenshot the desktop did not give reaches
+    the loop as empty bytes, which it writes as the step's picture, and the runner's log says when: the task goes on
+    to its evaluation."""
 
     def __init__(self, env, desktop):
         object.__setattr__(self, "_env", env)
@@ -87,6 +90,10 @@ class Watched:
         out = self._env.step(*args, **kwargs)
         obs = out[0] if isinstance(out, tuple) and out else None
         self._desktop.shot = obs.get("screenshot") if isinstance(obs, dict) else None
+        if isinstance(obs, dict) and obs.get("screenshot") is None:
+            obs["screenshot"] = b""
+            sys.stderr.write(f"runner: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}: the desktop gave no "
+                             "screenshot after a step; the task goes on\n")
         return out
 
     def __getattr__(self, name):

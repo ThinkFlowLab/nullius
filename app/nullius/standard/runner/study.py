@@ -19,8 +19,8 @@ one spending cap, read by one rule written down before the first send, and compa
 
 The folder, outside every run's tree: ``study.json``, ``targets.jsonl`` (each target's source and its recorded
 reply as it arrived), ``answers.jsonl`` (one line per send, written as it is answered), ``relay/`` (one relay per
-start and destination: each answer whole, as it arrived), ``ledger/`` and ``recounts/``. The key is never
-written; a command given as a change or a rule runs without it.
+start, destination and price row: each answer whole, as it arrived), ``ledger/`` and ``recounts/``. The key is
+never written; a command given as a change or a rule runs without it.
 """
 from __future__ import annotations
 
@@ -490,7 +490,9 @@ def _send(out, doc, preps, names, todo, keys, led, times, rule, concurrency, sto
     group_of, most = {}, {}                      # most: by group, what each request it sends is booked at
     for i, j, _ in todo:
         p = preps[i - 1][j]
-        g = (p.provider, p.endpoint, p.key_header, p.model, tuple(p.serving.get(p.model) or ()))
+        price = tuple((k, tuple(tuple(sorted(a.items())) for a in v) if k == "above" else v)
+                      for k, v in sorted(p.price.items()))
+        g = (p.provider, p.endpoint, p.key_header, p.model, tuple(p.serving.get(p.model) or ()), price)
         if g not in groups:
             name = f"s{start}-g{len(groups) + 1}"
             most[g] = {}

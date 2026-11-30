@@ -244,6 +244,26 @@ class AgentSide(unittest.TestCase):
         self.assertEqual([t["action"] for t in self.traj()], [CLICK])
         self.assertEqual([e["last"] for e in self.events("evaluate")], [CLICK])
 
+    def test_a_step_with_no_screenshot_goes_on_to_the_evaluation(self):
+        d = self.driver(max_steps="4", pause="0.1")
+        s = self.session(self.setup(d))
+        lost = "pyautogui.press('enter')  # no screenshot"
+        self.assertEqual(value(s.call("step", actions=[lost]))["steps_left"], 3)
+        asked = s.call("step", actions=[lost], screenshot=True)
+        self.assertTrue(asked["isError"])
+        self.assertIn("the step was run; the screen could not be taken", asked["content"][0]["text"])
+        self.assertEqual(value(s.call("done")), {"steps_left": 1, "done": True})
+        s.close()
+        score = d.request("score", unit=UNIT, dir=self.ws, transcript=[], answer="done")
+        self.assertEqual(score["reward"], 1.0)
+        self.assertEqual({k: score["detail"][k] for k in ("steps", "ended")}, {"steps": 3, "ended": "done"})
+        traj = self.traj()
+        self.assertEqual([t["action"] for t in traj], [lost, lost, "DONE"])
+        self.assertEqual([os.path.getsize(os.path.join(self.task_dir(), t["screenshot_file"])) for t in traj[:2]],
+                         [0, 0])
+        with open(os.path.join(self.trial, ".work", "osworld", "runner.log")) as f:
+            self.assertEqual(f.read().count("the desktop gave no screenshot after a step; the task goes on"), 2)
+
     def test_fail_is_the_last_action_the_evaluator_reads(self):
         self.task["evaluator"] = {"func": "infeasible"}
         d = self.driver(max_steps="3", pause="0.1")

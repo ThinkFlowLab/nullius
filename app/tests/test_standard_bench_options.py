@@ -523,7 +523,7 @@ class ReviewRows(unittest.TestCase):
 
     def test_an_agent_option_reads_by_its_label_not_its_key(self):
         self.assertNotIn("reasoning_effort", self.rows()["Options of Codex 2.2.2"])
-        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default)")   # as the Agent step words it
+        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default), Web tools default (its default)")   # as the Agent step words it
 
     def test_a_capability_option_reads_by_its_label_not_its_key(self):
         out = recipe.compile(dict(GSM8K, benchmark="locomo", datasets=["locomo10"], others=["mem0"], options={}))

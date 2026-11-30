@@ -144,13 +144,12 @@ def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tupl
     """What a unit's ``setup`` is sent besides the unit and its folder, and how long it may take, for a unit that
     ``kind`` runs (agent, capability, control): ``attempt`` when the benchmark tells attempts apart
     (``limits.attempts``), ``participant`` when its driver asks (``driver.participant``); the benchmark's
-    ``limits.setup_seconds`` for an agent's unit,
-    ``DRIVER_SECONDS`` for any other."""
+    ``limits.setup_seconds``, else ``DRIVER_SECONDS``, whoever runs the unit: a control's setup stages what an agent's does."""
     limits, drv = bench.get("limits") or {}, bench.get("driver") or {}
     sent = {"attempt": attempt} if attempt and limits.get("attempts") else {}
     if drv.get("participant"):
         sent["participant"] = kind
-    return sent, (limits.get("setup_seconds") if kind == "agent" else None) or DRIVER_SECONDS
+    return sent, limits.get("setup_seconds") or DRIVER_SECONDS
 
 
 def provider_endpoint(provider: str, env=os.environ) -> tuple:
@@ -356,7 +355,7 @@ def agent_env(agent: dict, inst: str, home: str, base_url: str, model: str, opti
     ``{opt_<name>}``; an option left out is filled with its default."""
     options = definitions.options_of(agent, options)[0]
     slots = {"base_url": base_url, "base": base_url.removesuffix("/v1"), "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
-             **{"opt_" + k: v for k, v in options.items()}}
+             **definitions.option_slots(agent, options)}
     m = agent.get("model") or {}
     for dest, src in (m.get("files") or {}).items():
         path = _render(dest, slots)
@@ -896,7 +895,7 @@ class Run:
         self.licences = licences or Licences(bench)     # where a benchmark's environments find the licences they need
         self.unsandboxed = bool(unsandboxed)
         self.image = ""
-        self.options, bad = definitions.options_of(other, options)
+        self.options, bad = definitions.agent_options_of(bench, other, options)
         if bad:
             raise Refused("; ".join(bad))
         # A benchmark scored by a model: its official judge, or the one asked for; its calls go through the relay
@@ -1854,6 +1853,8 @@ class Run:
                 raise _Ended("EnvironmentSetupError", "the unit's setup: verify runs in an own image, and this unit has none", retryable=False)
             if setup.get("prepare") is not None and not own:
                 raise _Ended("EnvironmentSetupError", "the unit's setup: prepare runs in an own image, and this unit has none", retryable=False)
+            if setup.get("mount") is not None and not own:
+                raise _Ended("EnvironmentSetupError", "the unit's setup: mount is an own image's, and this unit has none", retryable=False)
             try:
                 rl = self.unit_relay(tag, trial, setup, env_def, own)
             except (container.Unavailable, OSError) as e:
@@ -2499,7 +2500,8 @@ class Run:
 
     def own_box(self, tag: str, setup: dict, rl, home: str):
         """The unit's own container, started (``container.Box``): the image its
-        setup names, built or pulled on first use and said as a stage; for an
+        setup names, built or pulled on first use and said as a stage, with
+        the setup's ``mount``; for an
         agent, its install, definition, home and runtimes mounted, and each
         runtime shown to start in the image - a unit where one cannot (a
         glibc runtime in a musl image) is not run, which is no one's result."""
@@ -2510,6 +2512,8 @@ class Run:
             bad += ["verify." + p for p in container.step_problems(setup["verify"], collect=True)]
         if setup.get("prepare") is not None:
             bad += ["prepare." + p for p in container.step_problems(setup["prepare"], collect=False)]
+        if setup.get("mount") is not None:
+            bad += container.mount_problems(setup["mount"])
         if setup.get("workdir") is not None and not (isinstance(setup["workdir"], str) and setup["workdir"].startswith("/")):
             bad.append("workdir: an absolute path inside the image")
         if bad:
@@ -2521,6 +2525,7 @@ class Run:
         try:
             image = self.own_image(spec)
             cfg = container.image_config(image)
+            volumes = {container.within(self.up or self.bench["_here"], src): inside for src, inside in (setup.get("mount") or {}).items()}
             mounted, runtimes = [], {}
             if self.other["_kind"] == "agent":
                 # as on the base: the unit home, install, definition, and MCP files, and what it runs on, under /opt/nullius
@@ -2530,7 +2535,7 @@ class Run:
                 runtimes = self.runtimes
             box = container.Box(self.name, tag, image, workdir=setup.get("workdir") or cfg["workdir"], path=cfg["path"],
                                 network=rl.names["network"] if isinstance(rl, container.Unit) else None,
-                                mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"),
+                                mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"), volumes=volumes,
                                 task={k: spec[k] for k in ("cpus", "memory_mb") if k in spec}).start()
             for name in runtimes:
                 why = box.runtime_problem(name)

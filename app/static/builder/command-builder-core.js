@@ -485,8 +485,9 @@
     const d = dataset(r), options = [];
     if (d?.hub) options.push(['hub', d.hub.includes('(private)') ? 'Private hub' : 'Harbor hub']);
     else if (d?.registry) options.push(['registry', 'Versioned registry']);
-    else options.push(['registry', 'Registry or hub']);
+    else if (!d) options.push(['registry', 'Registry or hub']);
     options.push(['local', 'Local folder']);
+    if (d && !d.hub && !d.registry) options.push(['registry', 'Registry or hub']);
     if (d?.generate) options.push(['generate', 'Generate tasks']);
     return options;
   }
