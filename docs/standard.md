@@ -105,7 +105,7 @@ A proof from before skills were recorded reads as every skill shown on the curre
 
 ### The Search kit
 
-Three checks on a local website, with the agent's own tools: find a source, choose the current one, follow a reference. The answer is JSON `{answer, source, evidence}`; the site's log must show the search before the source was opened.
+Three checks on a local website, with the agent's own tools: find a source, choose the current one, follow a reference. The answer is JSON `{answer, source, evidence}`, alone or in one code fence; the site's log must show the search before the source was opened.
 
 A driver serves such a site with `setup.web_services: [{name, port, socket}]`: a `web-` name, a port from 1024 to 65535 and an existing Unix socket; the prompt carries its URL.
 
@@ -421,7 +421,7 @@ local proof records; saved runs and credentials remain.
 5. **Its own options**, when the upstream offers a choice a run should make ([below](#benchmark-options)).
 6. **Add the catalogue entry.** `benchmark.json` beside it, with `standard` in `harness`. A contribution to the bundled catalogue also adds its mark in `app/static/catalogue/marks.svg`.
 7. **Declare its controls** ([Controls and proofs](#controls-and-proofs)).
-8. **Check, prove, try.** `cli check`, `cli prove KEY --limit 3`, `cli run KEY reference --model gpt-5-mini --limit 2 --unsandboxed`.
+8. **Check, prove, try.** `cli check`, `cli prove KEY --limit 3`, `cli run KEY goose --model gpt-5-mini --limit 2 --unsandboxed`.
 
 #### Driver ops
 

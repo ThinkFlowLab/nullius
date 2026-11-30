@@ -22,7 +22,7 @@ nullius standard set create humaneval misses --from-job jobs_standard/JOB --outc
 nullius standard set create gaia twenty --dataset gaia-validation --sample 20 --seed 7
 nullius standard set create open-telco mix --dataset teleqna-lite --units qna.txt --dataset telemath-lite --units math.txt
 nullius standard run open-telco original --model M --set mix --dataset telemath-lite
-nullius standard run humaneval reference --model gpt-5-mini --set first-ten --unsandboxed
+nullius standard run humaneval goose --model gpt-5-mini --set first-ten --unsandboxed
 ```
 
 | Rule | Detail |

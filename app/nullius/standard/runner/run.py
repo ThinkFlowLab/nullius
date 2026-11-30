@@ -355,7 +355,7 @@ def agent_env(agent: dict, inst: str, home: str, base_url: str, model: str, opti
     the run's value of each option (``definitions.options_of``), the slots
     ``{opt_<name>}``; an option left out is filled with its default."""
     options = definitions.options_of(agent, options)[0]
-    slots = {"base_url": base_url, "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
+    slots = {"base_url": base_url, "base": base_url.removesuffix("/v1"), "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
              **{"opt_" + k: v for k, v in options.items()}}
     m = agent.get("model") or {}
     for dest, src in (m.get("files") or {}).items():

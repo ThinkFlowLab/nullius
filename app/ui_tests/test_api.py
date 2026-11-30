@@ -304,8 +304,8 @@ class Reads(Case):
         got = self.get("/catalogue").json
         g = next(b for b in got["benchmarks"] if b["key"] == "gsm8k")
         self.assertEqual((g["runners"], [d["id"] for d in g["datasets"]]), (["standard"], ["test", "platinum"]))
-        self.assertIn("reference", g["fits"])
-        self.assertIn("reference", [a["ref"] for a in got["agents"]])
+        self.assertIn("goose", g["fits"])
+        self.assertIn("goose", [a["ref"] for a in got["agents"]])
         self.assertTrue(all(sorted(c) == ["key", "label", "offers", "ref", "summary"] for c in got["capabilities"]))
         self.assertTrue(all(sorted(c) == ["key", "label", "offers", "origin", "ref", "summary"] for c in got["agents"]))
         self.assertLessEqual({x["origin"] for x in got["benchmarks"] + got["agents"]}, set(catalog.ORIGINS))

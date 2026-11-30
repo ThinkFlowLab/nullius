@@ -10,6 +10,7 @@ import atexit
 import html
 import json
 import os
+import re
 import secrets
 import socketserver
 import tempfile
@@ -23,6 +24,8 @@ from nullius.standard.protocols.jsonl import serve
 
 UNITS = ('find-source', 'disambiguate', 'follow-reference')
 FIXTURES = {}
+# The answer alone in one fenced code block, as an agent that writes Markdown returns it
+FENCE = re.compile(r'\A\s*```(?:json)?[ \t]*\n(.*?)\n?```\s*\Z', re.S)
 
 
 class UnixServer(socketserver.ThreadingUnixStreamServer):
@@ -125,8 +128,9 @@ def setup(unit, dir):
 
 
 def verdict(f, answer):
+    fenced = FENCE.match(answer or '')
     try:
-        result = json.loads(answer or '')
+        result = json.loads(fenced.group(1) if fenced else answer or '')
     except (ValueError, TypeError):
         result = {}
     if not isinstance(result, dict):

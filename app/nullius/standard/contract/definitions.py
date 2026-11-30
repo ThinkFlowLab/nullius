@@ -160,8 +160,9 @@ def setup_label(bench, which):
 EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # How an agent is told where its model is - the relay - in its definition's
 # own terms: variables of its environment, and files written into the home
-# it is given for the run, each a template with these slots.
-MODEL_SLOTS = {"base_url", "key", "model", "home"}
+# it is given for the run, each a template with these slots: ``base`` is
+# ``base_url`` without its ``/v1``, for a client that adds it (Anthropic's).
+MODEL_SLOTS = {"base_url", "base", "key", "model", "home"}
 _SEG = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")          # a segment of a path in the agent's own home: a dot folder is fine
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")

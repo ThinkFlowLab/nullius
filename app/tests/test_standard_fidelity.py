@@ -86,6 +86,14 @@ class Compare(unittest.TestCase):
         got = fidelity.compare({"acp": [p, p], "cli": [a_pass(), a_pass()]})
         self.assertEqual(got["verdict"], "same")
 
+    def test_a_messages_api_agent_is_compared_too(self):
+        def way(effort):
+            req = {"model": "claude-haiku-5-5", "system": "You are Claude Code.", "messages": [{"role": "user", "content": "write result.txt"}],
+                   "output_config": {"effort": effort}}
+            return {u: [{"path": "/messages?beta=true", "status": 200, "fields": relay.request_fields(req)}] for u in ("u0", "u1")}   # as Claude Code sends it
+        self.assertEqual(fidelity.compare({"acp": [way("high")] * 2, "cli": [way("high")] * 2})["verdict"], "same")
+        self.assertEqual(fidelity.compare({"acp": [way("high")] * 2, "cli": [way("low")] * 2})["verdict"], "differs")
+
 
 if __name__ == "__main__":
     unittest.main()

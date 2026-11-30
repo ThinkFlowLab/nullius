@@ -592,8 +592,8 @@ def reply_facts(path: str, body: bytes, streamed: bool) -> dict:
 def _request_tail(req: dict) -> dict:
     """The part of a request a reader needs: the model, how many messages,
     the last two, abridged, and the reasoning effort it asked for (chat's
-    ``reasoning_effort``, the Responses API's ``reasoning.effort``; None when
-    it sent none). A coding
+    ``reasoning_effort``, the Responses API's ``reasoning.effort``, Messages'
+    ``output_config.effort``; None when it sent none). A coding
     agent resends its whole context on every call; the trajectory comes from
     the session, not from here."""
     items = req.get("messages") if isinstance(req.get("messages"), list) else req.get("input")
@@ -610,6 +610,8 @@ def _request_tail(req: dict) -> dict:
     effort = req.get("reasoning_effort")
     if effort is None and isinstance(req.get("reasoning"), dict):
         effort = req["reasoning"].get("effort")
+    if effort is None and isinstance(req.get("output_config"), dict):
+        effort = req["output_config"].get("effort")
     return {"n_messages": len(items), "last": tail, "stream": bool(req.get("stream")),
             "reasoning_effort": effort if isinstance(effort, str) else None}
 
