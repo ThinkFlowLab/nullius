@@ -16,7 +16,7 @@ From a source checkout, replace `nullius` with
 | [Definitions](definitions.md) | `nullius standard list`, `check`, `fit`, `pins`, `new` |
 | [Run a benchmark](run.md) | `nullius standard run` |
 | [Prove a benchmark](prove.md) | `nullius standard prove` |
-| [Conform an agent or a capability](conform.md) | `nullius standard conform` |
+| [Conform an agent or a Module](conform.md) | `nullius standard conform` |
 | [Fidelity](fidelity.md) | `nullius standard fidelity` |
 | [Replay a model call](replay.md) | `nullius standard replay`, `study`, `recount` |
 | [Shard and merge](shard-and-merge.md) | `nullius standard run --shard`, `merge` |

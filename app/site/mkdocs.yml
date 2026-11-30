@@ -94,10 +94,10 @@ nav:
           - Add manually: agents/add-manually.md
           - Add with an assistant: agents/add-with-assistant.md
           - SWE-agent: agents/swe-agent.md
-      - Capabilities:
-          - Supported capabilities: capabilities/supported/README.md
-          - Add manually: capabilities/add-manually.md
-          - Add with an assistant: capabilities/add-with-assistant.md
+      - Modules:
+          - Supported Modules: modules/supported/README.md
+          - Add manually: modules/add-manually.md
+          - Add with an assistant: modules/add-with-assistant.md
       - CLI:
           - cli/README.md
           - Read jobs: cli/read-jobs.md
@@ -106,7 +106,7 @@ nav:
           - Definitions: cli/definitions.md
           - Run a benchmark: cli/run.md
           - Prove a benchmark: cli/prove.md
-          - Conform an agent or a capability: cli/conform.md
+          - Conform an agent or a Module: cli/conform.md
           - Fidelity: cli/fidelity.md
           - Replay a model call: cli/replay.md
           - Shard and merge: cli/shard-and-merge.md

@@ -146,7 +146,7 @@ class Compile(unittest.TestCase):
         mem = recipe.compile(a_recipe(benchmark="fakememo", other="fakemem", unsandboxed=False), defs())
         self.assertEqual(mem["errors"], [])
         self.assertNotIn("--unsandboxed", mem["script"])
-        self.assertEqual(mem["review"][3][1], "Capability")
+        self.assertEqual(mem["review"][3][1], "Module")
 
     def test_an_agent_benchmark_does_not_take_a_feature(self):
         out = recipe.compile(a_recipe(other="fakemem"), defs())

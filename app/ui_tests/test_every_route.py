@@ -173,7 +173,7 @@ class EveryRoute(unittest.TestCase):
                 if raw == "/benchmarks/<key>":
                     local["key"] = catalog.load().listed_benchmarks[0].key
                 # an agent's or a capability's page is the standard's definition of that key
-                if raw in ("/agents/<key>", "/capabilities/<key>", "/features/<key>"):
+                if raw in ("/agents/<key>", "/modules/<key>", "/features/<key>"):
                     from nullius.standard.contract import definitions
                     local["key"] = definitions.load("agent" if raw.startswith("/agents") else "capability")[0][0]["key"]
                 if raw == "/kits/<key>":
@@ -202,6 +202,8 @@ class EveryRoute(unittest.TestCase):
                 if raw in ("/", "/compare/pick"):              # the old picker opens Compare
                     self.assertEqual(resp.status_code, 302, url)
                     self.assertEqual(resp.location, {"/": "/runs", "/compare/pick": "/compare?cohort=whole"}[raw])
+                elif raw == "/capabilities":                   # a Module page's earlier address
+                    self.assertEqual((resp.status_code, resp.location), (308, "/modules"), url)
                 else:
                     self.assertEqual(resp.status_code, 200, url)
         self.assertGreater(attempted, 0)

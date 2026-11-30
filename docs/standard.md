@@ -1,14 +1,14 @@
 # The Nullius standard
 
-One definition brings a benchmark, an agent or a capability in; only the pairs that have proven they fit are offered.
+One definition brings a benchmark, an agent or a Module in; only the pairs that have proven they fit are offered.
 
-A pair is an **agent benchmark** × an **agent**, or a **capability benchmark** × a **capability** of its kind; one that does not fit is refused, naming the missing port. Version 1 runs from `nullius.standard.cli` and [from the app](#from-the-app).
+A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a **Module** of its kind; one that does not fit is refused, naming the missing port. Version 1 runs from `nullius.standard.cli` and [from the app](#from-the-app).
 
 ## Three ideas
 
 | Idea | Rule |
 | --- | --- |
-| Ports, not tags | A port is a named, versioned contract (`agent.workspace/v1`); its contract never changes. A benchmark lists the ports it **needs**, an agent or capability those it **offers**; a pair fits when every needed port is offered and every needed [skill](#basic-checks-and-skills) shown |
+| Ports, not tags | A port is a named, versioned contract (`agent.workspace/v1`); its contract never changes. A benchmark lists the ports it **needs**, an agent or Module those it **offers**; a pair fits when every needed port is offered and every needed [skill](#basic-checks-and-skills) shown |
 | A claim is proven, not written | A port enters `offers` only through its **conformance kit**, `cli conform`; a claim whose basic checks later fail is taken back |
 | Nullius stands in the middle | It starts the agent, hands it the environment, and is its model endpoint: the **relay** holds the key and records every call |
 
@@ -19,7 +19,7 @@ A pair is an **agent benchmark** × an **agent**, or a **capability benchmark** 
 | Nullius → agent | **ACP**, the Agent Client Protocol: JSON-RPC 2.0 over stdio; the working directory, a session's MCP servers, multi-turn prompts, tool calls and results as events |
 | Environment → agent | **MCP**: stdio servers, given in ACP's `session/new` |
 | Agent → model | OpenAI-compatible HTTP (`/chat/completions`, `/responses`) or Anthropic's `/messages`, through the relay |
-| Nullius → driver, capability | **JSON lines over stdio**: one request, one reply; any language |
+| Nullius → driver, Module | **JSON lines over stdio**: one request, one reply; any language |
 
 ## The ports, version 1
 
@@ -36,21 +36,21 @@ A pair is an **agent benchmark** × an **agent**, or a **capability benchmark** 
 
 - **The last message** follows ACP `messageId` boundaries and other events (a tool call, a notice). Without IDs, session metadata parts messages but never erases the final answer.
 - **Notices** (`session.notices`): an adapter sends its warnings as a `notice`, a system step of the trajectory, never as text in front of the answer.
-- **A capability's trace**: a reply may carry `trace`, what the library did. The trajectory records the whole reply; the benchmark reads only the port's fields.
+- **A Module's trace**: a reply may carry `trace`, what the library did. The trajectory records the whole reply; the benchmark reads only the port's fields.
 
 ### Native capabilities and composition
 
 | Question | Evidence |
 | --- | --- |
 | Native capability | A callable operation at the pinned upstream version, tested through its own interface |
-| Augmented agent | The agent actually calls the added capability and uses its results |
+| Augmented agent | The agent actually calls the added Module and uses its results |
 | Replacement | The native path is disabled or redirected, with no silent fallback |
 | Not exposed / not tested / blocked | No interface / no check yet / a check cannot run |
 | Failed | A check ran and failed |
 
-`cap.memory/v1` covers adding sessions and recalling facts. A capability's proof
+`cap.memory/v1` covers adding sessions and recalling facts. A Module's proof
 does not prove an agent uses it. Record native, augmented and replacement
-results separately. No agent-plus-capability recipe or swap control.
+results separately. No agent-plus-Module recipe or swap control.
 
 ### Kit versions
 
@@ -112,7 +112,7 @@ A driver serves such a site with `setup.web_services: [{name, port, socket}]`: a
 ## A run
 
 ```text title="One run"
-benchmark[@version] × agent|capability × model × dataset × its options × listed units × limit
+benchmark[@version] × agent|Module × model × dataset × its options × listed units × limit
    │ the pair must fit; an agent run needs --unsandboxed on the local
    │ backend, or --backend container (see Safety); an option that needs the
    │ machine's programs is refused without them, one that embeds gets
@@ -120,15 +120,15 @@ benchmark[@version] × agent|capability × model × dataset × its options × li
    ▼ for each unit, N at a time (the agent's whole work on it: --timeout agent,
    │ else the unit's agent_seconds, else limits.turn_seconds)
 setup    driver fills the unit's workspace, returns the prompt (+ MCP servers),
-         or for a capability, what to add and what to recall
+         or for a Module, what to add and what to recall
 produce  agent: an ACP session in the workspace, model via the relay
          (more turns from the driver's `turn` for a conversation)
-         capability: Nullius sends it add/recall; the driver's `produce` reads
+         Module: Nullius sends it add/recall; the driver's `produce` reads
          the recall with the model via the relay
 score    driver's verdict: {reward, detail}
    ▼
 a job in Harbor's shape: one trial per unit; result.json; agent/trajectory.json
-(ATIF, from the ACP events or the capability's exchanges); agent/trace.json (the
+(ATIF, from the ACP events or the Module's exchanges); agent/trace.json (the
 timeline: model calls as the relay timed them, tool calls as Nullius saw them start
 and end, not the agent's own steps); agent/calls.jsonl and gateway.log (the relay's
 record); verifier/reward.txt and score.json
@@ -140,12 +140,12 @@ record); verifier/reward.txt and score.json
 | A relay per unit | Its record is the trial's `.work/relay`; the judge and simulated user are routes on it (`<unit>-judge`, `<unit>-simulator`). An embedding option's relay is recorded in `.work/relay-benchmark` as the benchmark's cost. A call refused with 400, 413 or 422 records its inline images' types and sizes as `images`, never their bytes |
 | The exchange record (`--exchanges`) | Each call of a unit's agent, kept whole and unredacted by its relay ([Run a benchmark](cli/run.md#the-exchange-record)) |
 | Job name | One run at a time per job name: another is refused before it writes anything. A later run under the same name moves each trial's earlier record aside to the trial's `.work/earlier.<ns>` |
-| Backends (`--backend`) | `local`: processes on this machine. `container`: each unit's agent or capability in a container, its relay beside it, on Docker, else Podman 4.7 or later. Podman needs no Docker API socket and no `containers.conf` change. `docker` is accepted as an alias for `container`. For agent and capability runs the driver stays on the machine; Original setups instead containerize the driver and its answerer; in a container a check that runs what the agent left (the workspace kit's test) runs it in a throwaway, network-less container of the unit's image, and no check reads through a link the agent planted; `config.json` records the backend and the image. `boat`: each unit's agent or capability in a boat.dev VM of its own ([The boat backend](#the-boat-backend)) |
+| Backends (`--backend`) | `local`: processes on this machine. `container`: each unit's agent or Module in a container, its relay beside it, on Docker, else Podman 4.7 or later. Podman needs no Docker API socket and no `containers.conf` change. `docker` is accepted as an alias for `container`. For agent and Module runs the driver stays on the machine; Original setups instead containerize the driver and its answerer; in a container a check that runs what the agent left (the workspace kit's test) runs it in a throwaway, network-less container of the unit's image, and no check reads through a link the agent planted; `config.json` records the backend and the image. `boat`: each unit's agent or Module in a boat.dev VM of its own ([The boat backend](#the-boat-backend)) |
 | Progress | One line per stage on stderr and in `progress.jsonl`: `[nullius] stage=install agent=codex@2.2.2 state=done seconds=41 at=...` (`start`, `done`, `cached`, `failed`; a download's bytes every 5 s) for the base image, an environment, the upstream, a dataset, `driver.install` and the agent; then `stage=units n=10`, `stage=unit i=3 of=10 unit=... outcome=passed`, `stage=done`; `stage=refused` alone for a run refused first. From `stage=units` the job also writes `events.jsonl`, Harbor's live feed, with `trial.progress`: each running unit's steps, model calls, tokens and cost |
 | Outcomes | A last model call that got a 429 is `rate_limited`, a refused key an API error, both outside the agent's rate, unless the unit passed; a unit asked to stop keeps the score its driver gave despite the agent's own last 429; the agent's own last call over the model's context window is `ContextWindowExceededError`, the agent's; an agent past its limit for the unit, every turn included, is the agent's timeout ([time limits](cli/run.md#time-limits)), unless the benchmark [scores the cut](cli/run.md#a-unit-cut-at-a-limit). `"kind": "score"` leaves a score and no pass |
 | Rate limits | After a `rate_limited` end no unit starts for 60 s, or the provider's `Retry-After`, doubling to 300 s while units keep ending so |
 | The relay | Headers pass through except the credentials, replaced by the relay's key; `agent/calls.jsonl` names them, never their values. A 429 reaches the agent as it came, never retried. Every call goes as the run's model, the one asked recorded as `model_asked`, except `model.side_models`, sent as asked and recorded `side`. Provider `anthropic` serves `messages` only ([protocols](settings/model-providers.md#protocols)) |
-| Constraints (`--constraint KEY=VALUE`) | What the machine allows Nullius, from Settings ([constraints](settings/run-hosts.md#constraints)): flags on every container the run starts on the machine, on either backend; a systemd scope for each process the run starts there (its drivers, and its agents and capabilities on the local backend); the most units at a time; the CPU affinity; the driver's `CUDA_VISIBLE_DEVICES`. The local backend refuses a cap that no scope holds. `config.json` records the values under `standard.constraints` |
+| Constraints (`--constraint KEY=VALUE`) | What the machine allows Nullius, from Settings ([constraints](settings/run-hosts.md#constraints)): flags on every container the run starts on the machine, on either backend; a systemd scope for each process the run starts there (its drivers, and its agents and Modules on the local backend); the most units at a time; the CPU affinity; the driver's `CUDA_VISIBLE_DEVICES`. The local backend refuses a cap that no scope holds. `config.json` records the values under `standard.constraints` |
 | A task set (`--set NAME`) | A frozen, named list of a dataset's units, recorded in `config.json` as `standard.task_set` ([Task sets](cli/task-sets.md)) |
 | A cap on model calls (`--max-calls`) | Agents only. A unit's relay counts its agent route's answered calls and refuses the one past the cap: the agent's error, as a timeout is ([Run a benchmark](cli/run.md#a-cap-on-model-calls)) |
 | Who served a call | Each call's record keeps the routing field it was sent with (`request.routing`), the serving provider its reply names (`reply.served_by`), how the reply ended (`reply.end`: `finish_reason`, `stop_reason` or a Responses status) and an error the reply holds under a 200 (`reply.error`), cleaned of credentials. |
@@ -155,7 +155,7 @@ record); verifier/reward.txt and score.json
 ## Safety
 
 !!! warning "The local backend is not a sandbox"
-    An agent runs as you, in the unit's workspace, with its own `HOME`, `PATH` and locale. An agent run or conformance check is refused there without `--unsandboxed`; the job's config records it, and that the agent's permission requests were granted. Capabilities are not asked. A machine's [constraints](settings/run-hosts.md#constraints) put it in a systemd scope, which limits its CPU, memory and processes. A scope is not a sandbox either: the agent can still reach your systemd manager and start processes outside it.
+    An agent runs as you, in the unit's workspace, with its own `HOME`, `PATH` and locale. An agent run or conformance check is refused there without `--unsandboxed`; the job's config records it, and that the agent's permission requests were granted. Modules are not asked. A machine's [constraints](settings/run-hosts.md#constraints) put it in a systemd scope, which limits its CPU, memory and processes. A scope is not a sandbox either: the agent can still reach your systemd manager and start processes outside it.
 
 A benchmark whose check executes submitted code declares `score.runs_code: true` (optional boolean, default false). Its Original setup uses the base image through `NULLIUS_CHECK_IMAGE` when Docker is usable; otherwise it requires `--unsandboxed`. Container failures never fall back to local execution.
 
@@ -164,7 +164,7 @@ The container backend (`--backend container`) is the isolation, and needs no suc
 | Piece | Rule |
 | --- | --- |
 | One base image | `nullius/base:<hash>`: Ubuntu 24.04, git, python3, curl, CA certificates, tmux, Node 22 and uv, pinned by digest. Environments are layers on it ([Per-task environments](#per-task-environments)), or each task's own image ([Own images](#own-images)) |
-| The agent's or capability's install | Made in the base image, with the image's Node and uv, into the install folder mounted at its own path. This machine's proxy and package index variables are passed on. Upstream clones use git on this machine, with its credentials. A new base image installs every agent again; older folders stay until removed. The machine needs no Node or uv for the agent |
+| The agent's or Module's install | Made in the base image, with the image's Node and uv, into the install folder mounted at its own path. This machine's proxy and package index variables are passed on. Upstream clones use git on this machine, with its credentials. A new base image installs every agent again; older folders stay until removed. The machine needs no Node or uv for the agent |
 | The agent's container | Runs as you, no capabilities, only on the unit's internal network: no route out. Read-write: the unit's workspace and home, the MCP call log folder. Read-only, at its path here: the agent's install and definition folder, its MCP servers' files. Never `app/` (refused), the benchmark's folder or upstream |
 | The relay is a sidecar | On that network as `relay`, and on the default bridge: the model route, `http://relay:8080/<unit>/v1` (an own-image task may also grant the public-address proxy with `internet: true`); its port on 127.0.0.1 for the driver. The key reaches the relay's container only. It stays readable in that container until it stops. `docker inspect` does not show it, and it is never in the agent's environment, files or mounts |
 | Public web | Only for an agent whose environment declares `network`: an `egress` proxy on the unit's network, to public addresses only ([Public web requirements](#public-web-requirements)) |
@@ -177,7 +177,7 @@ A rootful Docker with `userns-remap` maps the uids of each container to sub-uids
 
 ### The boat backend
 
-`--backend boat`: each unit's agent or capability in its own [boat.dev](https://boat.dev) VM. Driver, relay, spending cap and scoring stay with the run.
+`--backend boat`: each unit's agent or Module in its own [boat.dev](https://boat.dev) VM. Driver, relay, spending cap and scoring stay with the run.
 
 Except for VM benchmarks below, computer-port runs, Original setups and checks require Hosts.
 
@@ -342,7 +342,7 @@ A benchmark whose tasks are containers (their own Dockerfile and `FROM`) says so
 | Nothing of the agent runs during the check | Every process but init and the keep-alive is stopped, then killed; `verifier/stopped.txt` names each, one that cannot be stopped is a `VerifierError`. `keep_processes: true` lets them run on, free to alter the tests |
 | The check's way out is a proxy | `network: true` adds a proxy container as `egress`, told to the check's command alone (`HTTP_PROXY`, `HTTPS_PROXY`); it connects only to global addresses, never `169.254.0.0/16`, `100.64.0.0/10`, private ranges, loopback or the docker bridge. `verifier/egress.log` keeps what it let through and refused. A download has to honour the proxy variables |
 | Controls | `nop` leaves the image as it is; `oracle` replies `{"answer": "", "solve": {copy, write, run, seconds}}`, run in the container. Neither needs the container backend, both need Docker or Podman |
-| Where it cannot run | An agent's unit needs the container backend (never `local_ok`); a capability benchmark has no own image |
+| Where it cannot run | An agent's unit needs the container backend (never `local_ok`); a Module benchmark has no own image |
 
 ### Public web requirements
 
@@ -366,7 +366,7 @@ N machines are N runs of the same command, each with `--shard I/N`, and one merg
 | No central relay | Each unit's relay runs on its own machine with the key it was handed; split a launch over keys of their own if one cannot carry it. A spending cap is each shard's own |
 | Shards by the unit's id | `sha256(unit id) mod N`; changing N moves most units. Order: the driver's `units`, the units `--units FILE` lists, the shard, then `--limit` (`--shard 1/2 --limit 6` is the first six units of shard 1) |
 | A unit keeps its place | `u0042` is the 43rd unit of the whole dataset in every shard |
-| One launch | Each shard's `config.json` records `standard.shard` (`index`, `of`, `units_total`, `partition`, `planned`, `limit`) and `standard.launch` (`--launch`, else the UTC day, benchmark, agent or capability and model). With `--units`, `units_total` counts the listed units. The shards' lists hold the same units; a list's file name, comments and sha256 may differ from shard to shard |
+| One launch | Each shard's `config.json` records `standard.shard` (`index`, `of`, `units_total`, `partition`, `planned`, `limit`) and `standard.launch` (`--launch`, else the UTC day, benchmark, agent or Module and model). With `--units`, `units_total` counts the listed units. The shards' lists hold the same units; a list's file name, comments and sha256 may differ from shard to shard |
 | `cli merge JOB_DIR... -o OUT` | One job: trials hard-linked, `result.json` recomputed, `config.json` with `merged_from` and a `standard.uuid` of its own. Shards that differ in launch, version, dataset, agent, model, serving providers, backend, N or task set are refused unless `--force`. Shards whose lists hold different units, and two trials of one unit, are refused always. |
 | `cli prove --shard I/N` | The controls and the leak check on that shard's units; each record says `shard` |
 | Different options per shard | Shards of one launch may differ in `--bench-option` (a unit that needs a service its machine serves); the merged config keeps each shard's in `merged_from` |
@@ -386,7 +386,7 @@ The [builder](builder.md) runs the standard; what it adds:
 | --- | --- |
 | The builder | Each dataset with each choice is a `cli run --from-run` and a job (`<name>-<dataset>-<agent>`); each machine a shard and a job (`<name>-shard-<I>of<N>`) |
 | A run on a host | Runs the running backend and effective catalogue: source edits, user entries and catalogue-local dataset files are included, configuration and credential stores excluded; needs `python3`, `git` and, for the container backend, Docker or Podman; `uv` is installed when missing. On the local backend a host without `npm` is refused. The job is mirrored back with a 1 s pause between looks |
-| Agents and Capabilities tabs | Each definition's ports proven and the benchmarks it runs; *Prove its ports* runs `cli conform --from-run` here, with local processes or a container, and updates its proofs |
+| Agents and Modules tabs | Each definition's ports proven and the benchmarks it runs; *Prove its ports* runs `cli conform --from-run` here, with local processes or a container, and updates its proofs |
 | A benchmark's page | Its proofs per dataset; *Run control checks* runs `cli prove --from-run` here, handed no key unless the benchmark is judged. A failed check is kept under `proven.<dataset>.failed` until it passes |
 
 ## Import by hand
@@ -415,7 +415,7 @@ local proof records; saved runs and credentials remain.
 
 ### A benchmark
 
-1. **Scaffold it.** `cli new benchmark KEY` (`--family capability --port cap.memory/v1` for a capability benchmark) writes `benchmarks/<key>/standard.json` and `driver.py` under your user catalogue (`nullius paths`).
+1. **Scaffold it.** `cli new benchmark KEY` (`--family capability --port cap.memory/v1` for a Module benchmark) writes `benchmarks/<key>/standard.json` and `driver.py` under your user catalogue (`nullius paths`).
 2. **Pin the data.** `upstream.repository` and `upstream.tested`, a full commit: the latest release tag's (`upstream.tag`; an annotated tag's commit is the `^{}` line of `git ls-remote --tags`), a default-branch commit only without a release. Each dataset: its `path` in the upstream or its `url` at a revision, its `sha256` and `units`; optional `subset_of`, the id of a list cut from none that holds every unit of this one. Installs and upstreams go under `STANDARD_DIR` (`~/.local/share/nullius/standard` on Linux by default), downloaded datasets under its `datasets/` or `STANDARD_DATA_DIR`.
 3. **Choose the needs.** The fewest ports: `agent.workspace/v1` for files, `agent.search/v1` for search and source retrieval, `agent.tools/v1` for MCP tools, `agent.conversation/v1` if a user speaks more than once; a skill the units cannot be done without goes in `needs_skills`.
 4. **Write the driver.** It answers the [ops below](#driver-ops); the dataset file is `$NULLIUS_DATASET` (empty for a dataset with no `path` or `url`), the upstream `$NULLIUS_UPSTREAM`, the version `$NULLIUS_VERSION`. Keep the tests out of the workspace until `score`; prints go to stderr.
@@ -432,7 +432,7 @@ local proof records; saved runs and credentials remain.
 | `describe` | `dataset`, with `driver.describe` | `{units: {ID: {title, text, categories: {FIELD: VALUE}}}}`, from the dataset's files alone, for [listings](cli/task-sets.md) |
 | `setup` | `unit`, `dir`; `attempt` with `limits.attempts`; `participant` (`agent`, `capability` or `control`) with `driver.participant` | `{prompt}`, any `mcp` servers, `environment`, an own image's `image`, `prepare`, `mount`, `internet` and `verify`, and `agent_seconds`, the unit's own agent timeout (up to 6 hours, instead of `limits.turn_seconds`); `progress`, a file in the trial the driver rewrites: `{steps, steps_limit, ended}` |
 | `turn` | The transcript so far; `simulator: {model, base_url, key}` when there is one; `judge` for an upstream that grades as the conversation ends; `attempt` with `limits.attempts` | The next message, `{done: true}`, or `restart` |
-| `produce` | A capability benchmark's recall, `base_url` and `key` | The reading, through the relay |
+| `produce` | A Module benchmark's recall, `base_url` and `key` | The reading, through the relay |
 | `answer` | `unit, dir, setup, model, base_url, key` | `{answer}`: the upstream's own answerer, for a [setup](#setups-as-published-your-model-your-agent-or-capability) |
 | `score` | `unit, dir, transcript, answer`, `setup`, `verified` for an own image, `judge: {model, base_url, key}` when judged | `{reward, detail}`, and `passed` when the benchmark passes or fails; `parts: {n, by, parts}` when the reward is a mean over several parts (a conversation's questions); the job's mean weighs it by `n` and breaks it down by `by`; `complement: {label, score, n, why}`, an experiment judge's score beside the reward, weighed by `n`, `why` the sentence its tooltip opens with; `stopped`, the reason of a stop asked while the unit ran, kept as `verifier_result.stopped`; `detail` holds benchmark-specific evidence, redacted for display; `detail.steps`, `detail.steps_limit` and `detail.ended`, the benchmark's own count of steps, its limit and its end |
 | `oracle` | `{unit, dir}` | `{answer}`, the reference; a workspace benchmark also writes it into `dir` |
@@ -470,7 +470,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 
 #### The driver's environment
 
-The upstream's dependencies go in `driver.install` (a capability's `install` is the same block), installed once per digest under `drivers/<key>/<digest>/` in `STANDARD_DIR` by an installer handed no variable named like a secret; `{install}` in `driver.command` names it. A driver without one runs on the machine's `python3`, outside Nullius's own interpreter. A Docker Original setup's driver runs in its own container.
+The upstream's dependencies go in `driver.install` (a Module's `install` is the same block), installed once per digest under `drivers/<key>/<digest>/` in `STANDARD_DIR` by an installer handed no variable named like a secret; `{install}` in `driver.command` names it. A driver without one runs on the machine's `python3`, outside Nullius's own interpreter. A Docker Original setup's driver runs in its own container.
 
 ```json title="standard.json · driver"
 "driver": {
@@ -504,8 +504,8 @@ The upstream's dependencies go in `driver.install` (a capability's `install` is 
 | `limit` | `true`: a bound of the upstream's own (steps, errors) |
 | `step` | `where`: where the work runs, such as the VMs' provider, asked on Where, one value as fixed; `dataset`: what its datasets need, asked on Dataset for the datasets it applies to |
 | `by` | Its default under each value of another option, e.g. each OSWorld agent's own steps |
-| `yours` | With `by`: default value for an external agent or capability |
-| `setups` | `["original"]`, `["original", "model"]`: a setting of the paper's pipeline. Without it the option is the port's (`["yours"]`); `["agent"]`: an agent's run alone, never a capability's or a control's |
+| `yours` | With `by`: default value for an external agent or Module |
+| `setups` | `["original"]`, `["original", "model"]`: a setting of the paper's pipeline. Without it the option is the port's (`["yours"]`); `["agent"]`: an agent's run alone, never a Module's or a control's |
 
 - **Temperature** in GSM8K and HumanEval's Original setups: a non-negative decimal, or `default` for the provider's own (`--bench-option temperature=0.5`).
 - **Read** by the driver as `NULLIUS_OPTION_<NAME>`; set with `cli run --bench-option NAME=VALUE`.
@@ -529,11 +529,11 @@ conformance requires current prices for every model called.
 
 ### A capability
 
-Follow [Add a capability manually](capabilities/add-manually.md).
+Follow [Add a Module manually](modules/add-manually.md).
 
 ### Versions
 
-An agent or a capability may keep several versions in its one file: an older release beside a newer one, or a package that moved.
+An agent or a Module may keep several versions in its one file: an older release beside a newer one, or a package that moved.
 
 | Rule | Detail |
 | --- | --- |
@@ -586,7 +586,7 @@ An agent or a capability may keep several versions in its one file: an older rel
 
 ## With an assistant
 
-1. Open **Add** from Benchmarks, Agents or Capabilities.
+1. Open **Add** from Benchmarks, Agents or Modules.
 2. Enter a name, source and optional remark. Copy the generated prompt into
    your coding assistant.
 3. Review its proposed integration and reported evidence.
@@ -596,7 +596,7 @@ An agent or a capability may keep several versions in its one file: an older rel
 | `/import-benchmark` | A benchmark; chooses Harbor or the Nullius standard first |
 | `/import-standard` | A benchmark through the Nullius standard |
 | `/import-agent` | An agent |
-| `/import-capability` | A capability |
+| `/import-module` | A Module |
 
 The prompt includes your writable catalogue path. An assistant on another
 machine uses a source checkout and asks you to update Nullius. Skills live under `.agents/skills/<name>/SKILL.md`;
@@ -618,7 +618,7 @@ paper models when it lists them, and keeps the official user simulator and judge
 `"leaderboard"`, on a benchmark that declares a `leaderboard`, leaves the model
 free and runs the leaderboard's simulator and judge, its options and at least its
 attempts; `"any"` accepts a provider model ID and other simulator and judge models. The model
-filter also applies to selected agents and capabilities.
+filter also applies to selected agents and Modules.
 
 The driver has two execution methods:
 `original` sends a declared model as the provider serves it; `model` substitutes
@@ -702,8 +702,8 @@ A benchmark proves itself by its two **controls**, `nop` and `oracle`, and two c
 
 | Control | Does |
 | --- | --- |
-| `nop` | No agent, no capability, the answer `""`, the workspace as `setup` left it; no driver op |
-| `oracle` | The driver's `oracle` op gives the answer and, for a workspace benchmark, writes the reference solution; a capability benchmark's answer goes straight to `score` |
+| `nop` | No agent, no Module, the answer `""`, the workspace as `setup` left it; no driver op |
+| `oracle` | The driver's `oracle` op gives the answer and, for a workspace benchmark, writes the reference solution; a Module benchmark's answer goes straight to `score` |
 
 | Field | Meaning |
 | --- | --- |
@@ -749,8 +749,8 @@ Definitions describe what runs; their sibling `proofs.json` records what passed.
 Proof runs update only that file. Each file names its `kind` and `key`, uses
 schema `nullius.proofs/v1`, and holds a `versions` map: the declared version,
 or `""` when the definition has no `upstream.version`. Each version holds its
-`proven`; a single-version agent or capability also keeps its generated `offers`
-there. Multi-version agents and capabilities derive offers from each version's proofs.
+`proven`; a single-version agent or Module also keeps its generated `offers`
+there. Multi-version agents and Modules derive offers from each version's proofs.
 
 Existing entries with embedded proofs still load when `proofs.json` is absent.
 When present, that file is authoritative; missing evidence never falls back to
@@ -785,12 +785,16 @@ Each `proven` record holds its model, score, kit version, skills shown and, for 
 Earlier user catalogues using `features/`, `feature.json`,
 `nullius.feature/v1`, the `feature` family, or `feature.memory/v1` remain
 readable. Within one catalogue root,
-a canonical capability folder takes precedence over an older folder of the
+a canonical `capabilities/` folder takes precedence over an older folder of the
 same key; user entries still override bundled entries. A missing or invalid
 user entry never silently falls back to the bundle.
 
 The older `new feature` command, `--family feature` and
 `--port feature.memory/v1` remain accepted aliases.
+
+The catalogue kind earlier called capability is a Module. `/capabilities` pages
+redirect to `/modules`; `/import-capability` and `/import-feature` remain aliases
+of `/import-module`.
 
 Normal upstream scoring rules and expected use of a chosen model belong in
 `benchmark.json`'s `good_to_know` list, rendered as **Good to know**. Reserve

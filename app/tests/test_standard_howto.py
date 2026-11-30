@@ -82,7 +82,7 @@ class Prompt(unittest.TestCase):
     """The prompt the Add dialog builds: any assistant can follow it, so it names the skill's file as well as its command."""
 
     def test_each_kind_names_its_skill_both_ways_and_has_three_slots(self):
-        for kind, command in (("agent", "/import-agent"), ("capability", "/import-capability"), ("benchmark", "/import-benchmark")):
+        for kind, command in (("agent", "/import-agent"), ("capability", "/import-module"), ("benchmark", "/import-benchmark")):
             text = howto.prompt(kind)
             self.assertIn(command, text)
             self.assertIn(f".agents/skills/{command[1:]}/SKILL.md", text)

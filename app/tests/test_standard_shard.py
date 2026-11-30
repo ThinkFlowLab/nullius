@@ -265,7 +265,7 @@ class Merge(unittest.TestCase):
         a = write_shard(self.tmp, "a", self.split[1], 1, 3)
         for kw, word in (({"launch": "L2"}, "launch"), ({"model": "gpt-4o"}, "model"),
                          ({"bench": dict(BENCH, _ref="fakebench@2", _version="2")}, "benchmark version"),
-                         ({"other": dict(AGENT, key="other", _ref="other")}, "agent or capability")):
+                         ({"other": dict(AGENT, key="other", _ref="other")}, "agent or Module")):
             b = write_shard(self.tmp, "b-" + word.replace(" ", "-"), self.split[2], 2, 3, **kw)
             with self.assertRaises(merge.Refused) as e:
                 merge.merge([a, b], os.path.join(self.tmp, "never"))

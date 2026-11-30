@@ -15,7 +15,7 @@ Things we would especially like to hear about:
 
 - A run getting at a provider key or host credential it should not have, or a
   key ending up in a log, a job tree or a generated recipe.
-- A benchmark, agent or capability definition in the catalogue escaping the
+- A benchmark, agent or Module definition in the catalogue escaping the
   environment it is meant to run in.
 - Anything reachable from the web interface that writes outside its workspace
   or the trial's own `agent/` directory.

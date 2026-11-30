@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% from "catalogue/use_bundle.html" import use_bundle %}
-{% set plural = 'Agents' if kind == 'agent' else 'Capabilities' %}
+{% set plural = 'Agents' if kind == 'agent' else 'Modules' %}
 {% block title %}{{ title }} — Nullius{% endblock %}
-{% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ plural|lower }}</a> / {{ e.d.key }}{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ 'agents' if kind == 'agent' else 'Modules' }}</a> / {{ e.d.key }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
 {# One of the standard's agents (or capabilities): its definition, the ports it proved, what it can run. docs/standard.md #}
@@ -87,7 +87,7 @@
       </div>
       <div>
         <h3>Runs</h3>
-        {% if not e.fits %}<p class="std-none">No benchmark of the standard takes {{ 'an agent' if kind == 'agent' else 'a capability' }} yet.</p>{% endif %}
+        {% if not e.fits %}<p class="std-none">No benchmark of the standard takes {{ 'an agent' if kind == 'agent' else 'a Module' }} yet.</p>{% endif %}
         <ul class="std-fits">
         {% for f in e.fits %}
           {% if not f.why %}<li class="fit"><svg class="bench-mark" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ f.key }}"/></svg><span><b>{{ f.label }}</b><small>needs {{ f.needs|join(', ') }}</small></span><a class="btn ghost" href="{{ url_for('new_run', standard=f.key, other=d._ref) }}">New run</a></li>

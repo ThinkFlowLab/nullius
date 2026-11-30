@@ -48,7 +48,7 @@ from nullius.standard.contract.names import backend as backend_name
 # What every shard of one launch shares, as (what a refusal calls it, where it is in config.json).
 SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmark")),
         ("benchmark version", ("standard", "benchmark_version")), ("dataset", ("datasets", 0, "name")),
-        ("agent or capability", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
+        ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
         ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
         ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
         ("task set", ("standard", "task_set")))
@@ -56,7 +56,7 @@ SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmar
 
 LISTED = 1000
 OWN = (("benchmark", ("standard", "benchmark")), ("benchmark version", ("standard", "benchmark_version")),
-       ("control", ("standard", "control", "name")), ("agent or capability", ("standard", "plugged")))
+       ("control", ("standard", "control", "name")), ("agent or Module", ("standard", "plugged")))
 
 
 class Refused(Exception):

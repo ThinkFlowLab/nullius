@@ -55,7 +55,7 @@ CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic or a custom 
 HARNESS = "standard"
 # The builder's runner card (command-builder-core.js, runners()): not a definition file, so builtin like Harbor's.
 RUNNER = {"key": HARNESS, "label": "Nullius", "builtin": True, "standard": True,
-          "summary": "Any agent or capability that proved the ports a benchmark needs: ACP, MCP and the relay, on this machine."}
+          "summary": "Any agent or Module that proved the ports a benchmark needs: ACP, MCP and the relay, on this machine."}
 MAX_CONCURRENT = 32
 BACKENDS = definitions.names.BACKENDS
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -618,7 +618,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if backend not in BACKENDS:
         add("where", "The backend is local processes, a container or Boat.")
         backend = "local"
-    what = "an agent" if side == "agent" else f"a {_bench_page(b)['kind'] or 'capability'}"
+    what = "an agent" if side == "agent" else f"a {_bench_page(b)['kind'] or 'Module'}"
     refs = chosen_of(recipe)
     if not refs:
         add("agent", f"Choose how {b['label']} runs: " + ("as published, " if b.get("setups") else "") + f"with {what}, or a check.")
@@ -1163,7 +1163,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if p.get("setup"):                                                          # the version's own procedure
             return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
         proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
-        return [STEP["agent"], "Agent" if side == "agent" else "Capability", f"{o['label']} · {protocol(o)} · proven {proven}"]
+        return [STEP["agent"], "Agent" if side == "agent" else "Module", f"{o['label']} · {protocol(o)} · proven {proven}"]
     out["review"] = [[STEP["benchmark"], "Benchmark", f"{b['label']} · needs {', '.join(b['needs'])}"],
                      [STEP["runner"], "Runner", "Nullius"],
                      [STEP["dataset"], "Datasets" if many else "Dataset",
@@ -1289,7 +1289,7 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
     o = definitions.get(kind, key) if kind in ("agent", "capability") else None
     errors = []
     if o is None:
-        return {"errors": [f"no {kind} {key!r}"], "script": "", "jobs": [], "label": key}
+        return {"errors": [f"no {definitions.said(kind)} {key!r}"], "script": "", "jobs": [], "label": key}
     o = dict(o, label=definitions.title(o))
     if provider not in PROVIDERS:
         errors.append(CHOOSE_PROVIDER)

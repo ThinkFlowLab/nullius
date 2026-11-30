@@ -255,7 +255,7 @@ def main(argv=None) -> int:
     ap.add_argument("--token", help="its token (NULLIUS_TOKEN)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info", help="the server's version, the token's scope, where a run can go")
-    sub.add_parser("catalogue", help="benchmarks, agents and capabilities")
+    sub.add_parser("catalogue", help="benchmarks, agents and Modules")
     sub.add_parser("workspaces")
     p = sub.add_parser("jobs", help="the jobs of the open workspace")
     p.add_argument("--workspace")

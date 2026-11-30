@@ -34,7 +34,7 @@ class BenchmarkGrid(unittest.TestCase):
         for k, c in cards.items():
             self.assertIn(f'data-pick="{k}" data-pick-one aria-pressed="false"', c)
         self.assertIn('data-f-evaluates="capability&#10;"', cards["locomo"])
-        self.assertIn('<span class="std-tag" title="Memory capabilities">Capabilities</span>', cards["locomo"])
+        self.assertIn('<span class="std-tag" title="Memory Modules">Modules</span>', cards["locomo"])
         self.assertIn('<span class="std-tag">Agents</span>', cards["swe-bench-verified"])         # Harbor runs agents
         self.assertIn('<dt>Tasks</dt><dd>1,319</dd>', cards["gsm8k"])
         self.assertIn('<span class="cat-tag">Math</span>', cards["gsm8k"])

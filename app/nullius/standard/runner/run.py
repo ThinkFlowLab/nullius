@@ -1065,7 +1065,7 @@ class Run:
             raise Refused(f"--max-calls {max_calls!r}: a whole number of model calls, at least 1")
         if max_calls is not None and other.get("_kind") == "capability":
             # a capability's route carries the benchmark's reader too (produce): the cap would charge its calls to the capability
-            raise Refused("--max-calls caps an agent's model calls: a capability's unit route carries the benchmark's reader too")
+            raise Refused("--max-calls caps an agent's model calls: a Module's unit route carries the benchmark's reader too")
         self.max_calls = max_calls
         if exchanges not in exchange_store.MODES:
             raise Refused(f"--exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
@@ -2935,7 +2935,7 @@ class Run:
                                                                **({"date": q["date"]} if q.get("date") else {})).get("memory", "")}
                             for q in plan.get("recall") or []]
             except jsonl.Failed as e:
-                raise _Ended("NonZeroAgentExitCodeError", "the capability: " + str(e),
+                raise _Ended("NonZeroAgentExitCodeError", "the Module: " + str(e),
                              job.trajectory_from_exchanges(exchanges, [], f, self.model, f"{self.name}/{unit}"), retryable=not isinstance(e, jsonl.NoReply))
         finally:
             proc.close()

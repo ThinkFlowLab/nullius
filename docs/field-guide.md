@@ -18,13 +18,13 @@ Open a trial for the verifier, answer, conversation and recorded model calls. To
 
 ## Controls and port proofs {#proofs}
 
-Benchmarks measure performance. Kits check that an agent or capability implements a port.
+Benchmarks measure performance. Kits check that an agent or Module implements a port.
 
 - **Proven: 2/2.** Passed basic checks out of required basic checks. All must pass to prove the port. Skills are additional checks, required only by benchmarks that ask for them.
 
-- **Benchmark version, chosen participant and model.** The selected version supplies its procedure by default. Another agent or memory capability replaces it; benchmarks with several upstream agents let you choose among them. Model choices: [Run builder](builder.md#stages).
+- **Benchmark version, chosen participant and model.** The selected version supplies its procedure by default. Another agent or memory Module replaces it; benchmarks with several upstream agents let you choose among them. Model choices: [Run builder](builder.md#stages).
 
-- **Native and combined setups.** A capability's proof does not prove an agent uses it. Native, augmented and replacement setups need separate evidence. A replacement must disable or redirect the native path; an extra tool alone is not a swap. General agent-plus-capability recipes are not supported yet.
+- **Native and combined setups.** A Module's proof does not prove an agent uses it. Native, augmented and replacement setups need separate evidence. A replacement must disable or redirect the native path; an extra tool alone is not a swap. General agent-plus-Module recipes are not supported yet.
 
 - **Null and reference controls.** The null control leaves the task unanswered; the reference uses the benchmark's declared answer or solution. Inspect both before trusting a new benchmark's scores. Control runs stay out of rankings.
 
@@ -295,7 +295,7 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 ## Leaderboard
 
 Leaderboard scores describe one workspace's completed runs of catalogue agents.
-Controls, example agents, preparing/running jobs and standalone capability
+Controls, example agents, preparing/running jobs and standalone Module
 results do not contribute. Agent versions and execution setups are separate
 rows; sampling, units at a time, a run's total spending cap and retries after
 an infrastructure failure affect coverage rather than identity.

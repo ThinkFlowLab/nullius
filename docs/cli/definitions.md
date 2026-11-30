@@ -17,7 +17,7 @@ nullius standard new version <key> <version>
 | `check [path]` | The definitions, or one file, against the catalogue and the kits |
 | `fit <benchmark>` | What can run it, and why the rest cannot |
 | `pins <benchmark>` | Compare `images.json`, or literal image pins in `driver.py`, with registry tags; report same, moved (both digests), gone, or not checked |
-| `new benchmark KEY` | `standard.json` and `driver.py` under `benchmarks/<key>/` in the user catalogue; `--family capability --port PORT` for a capability benchmark |
+| `new benchmark KEY` | `standard.json` and `driver.py` under `benchmarks/<key>/` in the user catalogue; `--family capability --port PORT` for a Module benchmark |
 | `new agent KEY`, `new capability KEY` | A definition to fill in, in its user catalogue folder |
 | `new version KEY VERSION` | The default's block repinned, nothing proven; a file without `versions` becomes one, proofs kept |
 
@@ -42,7 +42,7 @@ credentials are not loaded. Refreshing pins and reproving controls stays manual.
 
     Importing by hand.
 
-- [Conform an agent or a capability](conform.md)
+- [Conform an agent or a Module](conform.md)
 
     Prove its ports.
 

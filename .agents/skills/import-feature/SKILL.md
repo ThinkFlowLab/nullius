@@ -1,6 +1,6 @@
 ---
 name: import-feature
-description: Compatibility alias for importing a capability into Nullius.
+description: Compatibility alias for importing a Module into Nullius.
 ---
 
-Read and follow [import-capability](../import-capability/SKILL.md).
+Read and follow [import-module](../import-module/SKILL.md).
