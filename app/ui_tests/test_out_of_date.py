@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from flask import Flask
+
 from .test_routes import web
 
 APP = Path(__file__).resolve().parents[1]
@@ -36,6 +38,39 @@ class OutOfDate(unittest.TestCase):
         r = self.probe("from-before-a-restart")
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.headers.get(REASON), "stale-form-token")
+
+    def test_two_servers_on_one_host_keep_their_form_tokens(self):
+        servers = [Flask("first"), Flask("second")]
+        for server in servers:
+            server.secret_key = os.urandom(32)
+            server.session_interface = type(web.app.session_interface)()
+            server.add_url_rule("/token", view_func=web.shared._csrf_token)
+
+            def write():
+                web.shared._require_csrf()
+                return "ok"
+
+            server.add_url_rule("/write", view_func=write, methods=["POST"])
+        client = servers[0].test_client()
+        tokens = []
+        for server, port in zip(servers, (8631, 8632)):
+            client.application = server
+            with client.get("/token", base_url=f"http://localhost:{port}") as response:
+                tokens.append(response.get_data(as_text=True))
+        for index in (0, 1, 0):
+            client.application = servers[index]
+            origin = f"http://localhost:{8631 + index}"
+            with client.post("/write", base_url=origin, data={"csrf": tokens[index]},
+                             headers={"Origin": origin}) as response:
+                self.assertEqual(response.status_code, 200)
+        # Isolation must not make another server's token valid, or survive a restart.
+        with client.post("/write", base_url="http://localhost:8631",
+                         data={"csrf": tokens[1]}) as response:
+            self.assertEqual(response.status_code, 403)
+        servers[0].secret_key = os.urandom(32)
+        with client.post("/write", base_url="http://localhost:8631",
+                         data={"csrf": tokens[0]}) as response:
+            self.assertEqual(response.status_code, 403)
 
     def test_other_refusals_are_not_stale(self):
         token = self.token()

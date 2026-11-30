@@ -1,0 +1,149 @@
+[
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "data_file",
+    "values": "test_data_v2.json, test_data_v1.json",
+    "default": "test_data_v2.json",
+    "nullius": "dataset:v2"
+  },
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "data_file test_data_v1.json",
+    "values": "test_data_v1.json",
+    "default": "not the default",
+    "nullius": "dataset:v1"
+  },
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "func_file",
+    "values": "funcs_v1.json",
+    "default": "funcs_v1.json",
+    "nullius": "fixed:funcs_v1.json - the only one published"
+  },
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "max_round",
+    "values": "an integer",
+    "default": "8 (5 in the code)",
+    "nullius": "option:max_round"
+  },
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "fhir_api_base",
+    "values": "a URL",
+    "default": "http://localhost:8080/fhir/",
+    "nullius": "fixed:http://localhost:8080/fhir/ - the upstream's default, sent to the run's own server"
+  },
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "FHIR server image",
+    "values": "jyxsu6/medagentbench:latest",
+    "default": "jyxsu6/medagentbench:latest",
+    "nullius": "option:fhir_server"
+  },
+  {
+    "entry": "src.start_task (configs/tasks)",
+    "setting": "concurrency",
+    "values": "an integer",
+    "default": "1 per worker, 20 workers",
+    "nullius": "not offered - the run's tasks at a time"
+  },
+  {
+    "entry": "src.assigner (configs/assignments/default.yaml)",
+    "setting": "agent",
+    "values": "gpt-4o-mini, gpt-4o, o1-mini, gemini-2.0, llama-3.3, deepseekv3, qwen2.5, gemma2, mistral, claude3.5",
+    "default": "gpt-4o-mini",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "src.assigner (configs/assignments/default.yaml)",
+    "setting": "task",
+    "values": "medagentbench-std",
+    "default": "medagentbench-std",
+    "nullius": "fixed:medagentbench-std - the only one published"
+  },
+  {
+    "entry": "src.assigner (configs/assignments/default.yaml)",
+    "setting": "concurrency",
+    "values": "integers",
+    "default": "20 tasks, 1 to 10 per agent",
+    "nullius": "not offered - the run's tasks at a time"
+  },
+  {
+    "entry": "src.assigner (configs/assignments/default.yaml)",
+    "setting": "--auto-retry",
+    "values": "flag",
+    "default": "off",
+    "nullius": "not offered - the run's retries"
+  },
+  {
+    "entry": "src.assigner (configs/assignments/default.yaml)",
+    "setting": "output",
+    "values": "a folder",
+    "default": "outputs/MedAgentBenchv1",
+    "nullius": "not offered - the job's folder"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "url, headers",
+    "values": "an endpoint and key",
+    "default": "the provider's",
+    "nullius": "fixed:the relay's - every model call passes it"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "body.model",
+    "values": "a model",
+    "default": "gpt-4o-mini",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "body.temperature",
+    "values": "a number",
+    "default": "0",
+    "nullius": "option:temperature"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "body.max_tokens",
+    "values": "an integer",
+    "default": "2048",
+    "nullius": "option:max_tokens"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "prompter",
+    "values": "role_content_dict and others",
+    "default": "role_content_dict, agent_role assistant",
+    "nullius": "fixed:role_content_dict - the upstream's in every published configuration"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "return_format",
+    "values": "chat completions, Anthropic on Vertex",
+    "default": "chat completions",
+    "nullius": "fixed:chat completions - the relay's protocol"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "proxies",
+    "values": "a mapping",
+    "default": "none",
+    "nullius": "fixed:none - the relay is on this machine"
+  },
+  {
+    "entry": "HTTPAgent (configs/agents)",
+    "setting": "tries per call",
+    "values": "hard-coded",
+    "default": "3, 120 s each",
+    "nullius": "fixed:3, 120 s each - hard-coded upstream"
+  },
+  {
+    "entry": "FastChatAgent (configs/agents/fs_agent.yaml)",
+    "setting": "vicuna and wizard models",
+    "values": "a FastChat controller",
+    "default": "not run by default",
+    "nullius": "not offered - AgentBench's own agent, no MedAgentBench result uses it"
+  }
+]
