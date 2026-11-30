@@ -393,8 +393,9 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     """Sets ``req``'s reasoning to ``level``, in place of the caller's own, in the field its API reads: Messages'
     ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
     routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
-    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both
-    (a model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model does not offer is the provider's to refuse."""
+    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
+    does not offer is the provider's to refuse."""
     off, on = level in ("none", "off"), level == "on"
     route = path.split("?")[0]
     if route.endswith("/messages"):
