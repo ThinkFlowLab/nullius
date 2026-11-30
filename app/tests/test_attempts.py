@@ -1,9 +1,13 @@
 """A task's attempts in one job: grouped by task, numbered by start."""
 
 from datetime import datetime, timedelta, timezone
+import json
+import os
+import tempfile
 import unittest
 
-from nullius.runs import attempts
+from nullius.runs import attempts, parse
+from nullius.standard.runner import job as runner, merge
 from tests.test_comparison import job, trial
 
 T0 = datetime(2026, 9, 1, tzinfo=timezone.utc)
@@ -107,6 +111,86 @@ class Attempts(unittest.TestCase):
         aware = trial("a", trial_name="w", task_name="t", started_at=T0 + timedelta(minutes=1))
         self.assertEqual([t.trial_name for t in attempts.ordered([naive, aware])], ["w", "n"])
 
+
+class TaskIdentity(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+
+    def written(self, name, units, key="b", version="1", dataset="set", config=True):
+        """A job the runner wrote: one trial per (unit, reward)."""
+        bench = {"key": key, "family": "agent", "needs": [], "score": {"kind": "pass", "says": "passed"}, "_version": version, "_ref": f"{key}@{version}"}
+        where = os.path.join(self.tmp, name)
+        os.makedirs(where)
+        if config:
+            with open(os.path.join(where, "config.json"), "w") as f:
+                json.dump({"job_name": name, "runner": "standard", "standard": {"benchmark": key, "benchmark_version": version, "plugged": "original"},
+                           "datasets": [{"name": f"{key}/{dataset}"}]}, f)
+        for i, (unit, reward) in enumerate(units):
+            runner.write_trial(os.path.join(where, f"{name}-u{i}"), job=name, bench=bench, other={"key": "original", "_kind": "upstream"},
+                               model="m", unit=unit, t0=0, t1=1, produce=(0, 1), score={"reward": reward, "detail": {}},
+                               exception=None, calls=[], trajectory=None)
+        return where
+
+    def test_units_whose_names_collide_stay_two_tasks(self):
+        run = parse.parse_job(self.written("job", [("group/1", 1.0), ("group-1", 0.0)]))
+        one, two = sorted(run.trials, key=lambda t: t.trial_name)
+        self.assertEqual((one.task_name, two.task_name), ("b/group-1", "b/group-1"))      # the display name collides
+        self.assertEqual((one.unit, two.unit), ("group/1", "group-1"))
+        self.assertNotEqual(one.outcome, two.outcome)
+        self.assertEqual([g for _, g in attempts.grouped(run)], [None, None])
+        self.assertEqual(parse.shared_tasks([run, run]), {("b", "1", "set", "group/1"), ("b", "1", "set", "group-1")})
+
+    def test_a_merge_forced_over_two_datasets_is_unresolved_and_still_groups_by_unit(self):
+        made = merge.merge([self.written("one", [("group/1", 1.0)]), self.written("two", [("group-1", 0.0)], version="2", dataset="other")],
+                           os.path.join(self.tmp, "merged"), force=True)
+        run, alone = parse.parse_job(made["out"]), parse.parse_job(self.written("alone", [("group-1", 1.0)]))
+        self.assertEqual({t.benchmark_version for t in run.trials}, {"1", "2"})          # each trial keeps its own
+        self.assertEqual([run.task_id(t) for t in run.trials], [None, None])
+        self.assertEqual(parse.shared_tasks([run, alone]), set())                         # not v1/set's group-1
+        self.assertEqual([g for _, g in attempts.grouped(run)], [None, None])
+
+    def test_a_forced_merge_is_unresolved_whatever_differed_and_an_ordinary_one_keeps_its_matches(self):
+        def shard(name, units, i, **kw):
+            where = self.written(name, units, **kw)
+            with open(os.path.join(where, "config.json"), "r+") as f:
+                cfg = json.load(f)
+                cfg["standard"]["shard"] = {"index": i, "of": 2}
+                f.seek(0), json.dump(cfg, f), f.truncate()
+            return where
+        alone = parse.parse_job(self.written("alone", [("0", 1.0), ("6", 1.0)]))
+        plain = parse.parse_job(merge.merge([shard("s1", [("0", 1.0)], 1), shard("s2", [("6", 0.0)], 2)], os.path.join(self.tmp, "plain"))["out"])
+        self.assertEqual(parse.shared_tasks([plain, alone]), {("b", "1", "set", "0"), ("b", "1", "set", "6")})
+        # a trial of another dataset's job, copied in: its record names the benchmark and version, never the dataset
+        host, other = shard("h1", [("0", 1.0)], 1), self.written("other", [("6", 1.0)], dataset="other")
+        os.rename(os.path.join(other, "other-u0"), os.path.join(host, "other-u0"))
+        forced = parse.parse_job(merge.merge([host, shard("h2", [("1", 0.0)], 2)], os.path.join(self.tmp, "forced"), force=True)["out"])
+        self.assertEqual(len(forced.trials), 3)
+        self.assertEqual(parse.shared_tasks([forced, alone]), set())
+
+    def test_an_empty_unit_or_a_redacted_version_is_unresolved(self):
+        empty = [parse.parse_job(self.written(n, [("", 1.0)])) for n in ("e1", "e2")]
+        self.assertIsNone(empty[0].trials[0].unit)
+        self.assertEqual(parse.shared_tasks(empty), set())
+        keyed = [parse.parse_job(self.written(n, [("0", 1.0)], version=v)) for n, v in (("r1", "sk-release01"), ("r2", "sk-release02"))]
+        self.assertEqual([run.task_id(run.trials[0]) for run in keyed], [None, None])   # both would read [REDACTED]
+
+    def test_a_tree_with_no_config_is_unresolved(self):
+        runs = [parse.parse_job(self.written(key, [("0", 1.0)], key=key, config=False)) for key in ("alpha", "beta")]
+        self.assertEqual([run.task_id(run.trials[0]) for run in runs], [None, None])
+        self.assertEqual(parse.shared_tasks(runs), set())
+
+    def test_the_same_unit_in_two_datasets_is_two_tasks(self):
+        first, second, again = (parse.parse_job(self.written(n, [("0", 1.0)], dataset=d)) for n, d in (("x", "a"), ("y", "b"), ("z", "a")))
+        self.assertNotEqual(first.task_id(first.trials[0]), second.task_id(second.trials[0]))
+        self.assertEqual(parse.shared_tasks([first, second]), set())
+        self.assertEqual(parse.shared_tasks([first, again]), {("b", "1", "a", "0")})
+
+    def test_a_job_without_units_is_unresolved_and_matches_nothing(self):
+        run = job([trial("0")])
+        self.assertIsNone(run.task_id(run.trials[0]))
+        self.assertEqual(parse.shared_tasks([run, run]), set())
 
 
 class PassAtK(unittest.TestCase):
