@@ -1755,6 +1755,8 @@ class Run:
                 raise _Ended("EnvironmentSetupError", "the unit's setup: verify runs in an own image, and this unit has none", retryable=False)
             if setup.get("prepare") is not None and not own:
                 raise _Ended("EnvironmentSetupError", "the unit's setup: prepare runs in an own image, and this unit has none", retryable=False)
+            if setup.get("mount") is not None and not own:
+                raise _Ended("EnvironmentSetupError", "the unit's setup: mount is an own image's, and this unit has none", retryable=False)
             try:
                 rl = self.unit_relay(tag, trial, setup, env_def, own)
             except (container.Unavailable, OSError) as e:
@@ -2400,7 +2402,8 @@ class Run:
 
     def own_box(self, tag: str, setup: dict, rl, home: str):
         """The unit's own container, started (``container.Box``): the image its
-        setup names, built or pulled on first use and said as a stage; for an
+        setup names, built or pulled on first use and said as a stage, with
+        the setup's ``mount``; for an
         agent, its install, definition, home and runtimes mounted, and each
         runtime shown to start in the image - a unit where one cannot (a
         glibc runtime in a musl image) is not run, which is no one's result."""
@@ -2411,6 +2414,8 @@ class Run:
             bad += ["verify." + p for p in container.step_problems(setup["verify"], collect=True)]
         if setup.get("prepare") is not None:
             bad += ["prepare." + p for p in container.step_problems(setup["prepare"], collect=False)]
+        if setup.get("mount") is not None:
+            bad += container.mount_problems(setup["mount"])
         if setup.get("workdir") is not None and not (isinstance(setup["workdir"], str) and setup["workdir"].startswith("/")):
             bad.append("workdir: an absolute path inside the image")
         if bad:
@@ -2422,6 +2427,7 @@ class Run:
         try:
             image = self.own_image(spec)
             cfg = container.image_config(image)
+            volumes = {container.within(self.up or self.bench["_here"], src): inside for src, inside in (setup.get("mount") or {}).items()}
             mounted, runtimes = [], {}
             if self.other["_kind"] == "agent":
                 # as on the base: the unit home, install, definition, and MCP files, and what it runs on, under /opt/nullius
@@ -2431,7 +2437,7 @@ class Run:
                 runtimes = self.runtimes
             box = container.Box(self.name, tag, image, workdir=setup.get("workdir") or cfg["workdir"], path=cfg["path"],
                                 network=rl.names["network"] if isinstance(rl, container.Unit) else None,
-                                mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"),
+                                mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"), volumes=volumes,
                                 task={k: spec[k] for k in ("cpus", "memory_mb") if k in spec}).start()
             for name in runtimes:
                 why = box.runtime_problem(name)

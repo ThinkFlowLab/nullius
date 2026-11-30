@@ -1602,6 +1602,17 @@ def step_problems(step, *, collect: bool) -> List[str]:
     return bad
 
 
+def mount_problems(mount) -> List[str]:
+    """Validate an own image's ``mount``: folders of the upstream, each at its own absolute path inside,
+    read-only when that path ends in ``:ro``, as a compose file writes it."""
+    inside = [d.removesuffix(":ro") if isinstance(d, str) else d for d in (mount.values() if isinstance(mount, dict) else ())]
+    if (not isinstance(mount, dict) or not mount or len(set(inside)) != len(inside)
+            or not all(isinstance(s, str) and s and not s.startswith("/") for s in mount)
+            or not all(isinstance(d, str) and d.startswith("/") and d != "/" and ":" not in d for d in inside)):
+        return ["mount: {path in the upstream: absolute path inside, :ro after it for read-only}, each path inside once"]
+    return []
+
+
 def problems(d: dict, kind: str) -> List[str]:
     """What is wrong with definition ``d`` of ``kind``; empty when it may be offered."""
     kind = names.kind(kind)
