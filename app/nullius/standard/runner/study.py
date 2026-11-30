@@ -488,7 +488,9 @@ def _send(out, doc, preps, names, todo, keys, led, times, rule, concurrency, sto
     group_of, most = {}, {}                      # most: by group, what each request it sends is booked at
     for i, j, _ in todo:
         p = preps[i - 1][j]
-        g = (p.provider, p.endpoint, p.key_header, p.model, tuple(p.serving.get(p.model) or ()))
+        price = tuple((k, tuple(tuple(sorted(a.items())) for a in v) if k == "above" else v)
+                      for k, v in sorted(p.price.items()))
+        g = (p.provider, p.endpoint, p.key_header, p.model, tuple(p.serving.get(p.model) or ()), price)
         if g not in groups:
             name = f"s{start}-g{len(groups) + 1}"
             most[g] = {}
