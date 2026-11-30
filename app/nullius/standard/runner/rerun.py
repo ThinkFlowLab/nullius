@@ -428,6 +428,7 @@ def rerun(job_dir: str, ids: List[str], *, reason: str = "", concurrency: Option
                 unsandboxed=bool(std.get("unsandboxed")), judge_model=std.get("judge") or None,
                 backend=std.get("backend") or "local", boat_size=std.get("boat_size") or boat.SIZE,
                 options=std.get("options") or None, bench_options=std.get("benchmark_options") or None,
+                task_set=std.get("task_set") or None,        # its questions within each unit, when the set selects some
                 repeat=int(std.get("repeat") or 1), retries=retries, simulator_model=std.get("simulator") or None,
                 licences=licences, prices={m: {k: v for k, v in row.items() if k != "source"} for m, row in prices.items()},
                 max_usd=capped["left_usd"] if capped else None, max_usd_per_unit=(old.get("budget") or {}).get("unit_max_usd"),
