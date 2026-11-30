@@ -97,6 +97,7 @@ A run starts as Review starts it.
 | A machine lacks a prerequisite (409) | Met: `machines` lists each |
 | The recipe asks a question (409), such as the whole dataset | `confirm=True` |
 | The workspace folder or `workspace.json` is linked or outside the workspaces folder (400) | Use an unlinked workspace inside that folder |
+| The workspace path is a file, or its `workspace.json` is a folder (400) | Remove the conflicting entry or choose another workspace |
 
 A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": "first-two"}`, a name the catalogue lists. It asks no question.
 

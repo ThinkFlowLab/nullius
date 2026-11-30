@@ -522,6 +522,26 @@ class ReopenAtStart(unittest.TestCase):
                 finally:
                     manifest.unlink()
 
+    def test_workspace_path_conflicts_leave_no_execution_or_run_record(self):
+        home = Path(self.home)
+        home.mkdir()
+        (home / "occupied-file").write_text("keep")
+        (home / "occupied-manifest" / "workspace.json").mkdir(parents=True)
+        for name in ("occupied-file", "occupied-manifest"):
+            with self.subTest(name=name), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "_main", lambda ex: None):
+                try:
+                    runs, problem, status = web.execute.begin([execution.Plan(name=name, script="true")], name)
+                finally:
+                    for ex in list(execution.EXECUTIONS.values()):
+                        ex.thread.join(5)
+                self.assertEqual((runs, status), ([], 400), problem)
+                self.assertEqual(execution.EXECUTIONS, {})
+                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+        self.assertEqual((home / "occupied-file").read_text(), "keep")
+        self.assertTrue((home / "occupied-manifest" / "workspace.json").is_dir())
+
     def test_a_second_server_on_the_runs_folder_stops_with_one_line(self):
         refused = execution.Followed("another Nullius follows the runs in /r: stop it before starting this one")
         with patch.object(execution, "restore", side_effect=refused), self.assertRaises(SystemExit) as end:
