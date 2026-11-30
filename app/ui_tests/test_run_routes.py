@@ -542,6 +542,31 @@ class ReopenAtStart(unittest.TestCase):
         self.assertEqual((home / "occupied-file").read_text(), "keep")
         self.assertTrue((home / "occupied-manifest" / "workspace.json").is_dir())
 
+    def test_an_absent_or_null_workspace_keeps_the_default_destination(self):
+        for opened in (False, True):
+            with self.subTest(opened=opened), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "_main", lambda ex: None):
+                web.shared.close_workspace()
+                ws = workspace.create(self.home, [str(self.root)], "existing") if opened else None
+                if ws:
+                    web.shared.open_workspace(ws)
+                for i, extra in enumerate(({}, {"workspace": None})):
+                    body = {"name": f"default-{opened}-{i}", "script": "true", **extra}
+                    with web.app.test_request_context():
+                        response = web.execute.start(body)
+                    try:
+                        self.assertEqual(response.status_code, 200)
+                        ws = ws or web.shared.STATE["workspace"]
+                        self.assertIs(web.shared.STATE["workspace"], ws)
+                        run = execution.EXECUTIONS[response.json["id"]]
+                        self.assertEqual(run.workspace, ws.name)
+                        self.assertIn(run.jobs, workspace.load(self.home, ws.name).roots)
+                    finally:
+                        response.close()
+                        for ex in list(execution.EXECUTIONS.values()):
+                            ex.thread.join(5)
+
     def test_a_second_server_on_the_runs_folder_stops_with_one_line(self):
         refused = execution.Followed("another Nullius follows the runs in /r: stop it before starting this one")
         with patch.object(execution, "restore", side_effect=refused), self.assertRaises(SystemExit) as end:

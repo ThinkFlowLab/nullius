@@ -615,6 +615,18 @@ class Runs(Case):
         again = self.post("/runs", {"recipe": gsm8k(), "confirm": True, "name": "mine"})         # a name is a run, once
         self.assertEqual(again.status_code, 409, again.json)
 
+    def test_a_supplied_workspace_must_be_a_valid_name_of_any_json_type(self):
+        recipe = self.scripted("true")
+        self.stack.enter_context(patch.object(execution.Execution, "_main", lambda ex: None))
+        self.addCleanup(self.wait)
+        for i, value in enumerate((False, 0, 0.0, [], {}, "", True, 1, ["trials"], {"name": "trials"}, "Bad", "a/b", "a" * 49)):
+            with self.subTest(value=value):
+                r = self.post("/runs", {"recipe": recipe, "name": f"invalid-{i}", "workspace": value})
+                self.assertEqual((r.status_code, r.json.get("error")),
+                                 (400, "A workspace's name is lowercase letters, digits and dashes."))
+        self.assertEqual((execution.EXECUTIONS, self.adopted), ({}, []))
+        self.assertFalse((self.tmp / "runs").exists())
+
     def test_a_recipe_runs_a_task_set_kept_on_the_server(self):
         entry = task_sets.create(definitions.get("benchmark", "gsm8k"), "First two", dataset="test", units=["0001", "0002"])
         recipe = gsm8k(task_sets={"test": entry["name"]})

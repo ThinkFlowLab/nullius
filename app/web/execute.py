@@ -33,9 +33,10 @@ def start(body: dict):
     """``run_start`` past its guards: what the page posts, and what the API
     posts once its token is checked (``web/api.py``)."""
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
-    into = body.get("workspace") or ""
-    if into and (not isinstance(into, str) or workspace.slug(into) != into):
+    into = body.get("workspace")
+    if into is not None and (not isinstance(into, str) or not into or workspace.slug(into) != into):
         return jsonify(ok=False, error="A workspace's name is lowercase letters, digits and dashes."), 400
+    into = into or ""
     if recipe.get("harness") == standard_recipe.HARNESS:
         return _start_standard(recipe, into)
     where = str(body.get("where") or "local")

@@ -106,6 +106,7 @@ A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": 
 - `where` replaces the recipe's machines: `local`, or a host of Settings.
 - `workspace` (lowercase letters, digits and dashes) puts its jobs in that workspace, made when there is none; the open one stays open. The builder's Run has none.
 - A named workspace uses the exact name; concurrent starts keep every job.
+- Omit `workspace` or send null to keep the usual destination; an empty name or another JSON type is refused (400).
 - Standard recipes only. A Harbor recipe starts from the builder.
 
 ## Asking a judge
