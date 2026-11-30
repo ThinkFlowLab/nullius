@@ -8,6 +8,7 @@ import io
 import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -99,6 +100,18 @@ class SignTest(unittest.TestCase):
                                  (2, 0, 0.5), (1, 1, 1.0), (3, 3, 1.0), (0, 0, 1.0)):
             with self.subTest(higher=higher, lower=lower):
                 self.assertEqual(study.sign_test(higher, lower), p)
+
+
+class ReadingPage(unittest.TestCase):
+    def test_the_documented_price_size_form_parses(self):
+        page = (APP.parent / "docs" / "cli" / "replay.md").read_text()
+        form = re.search(r"`--price (MODEL=[^`]+/TOKENS=[^`]+)`", page)
+        self.assertIsNotNone(form, "the replay and study page must name the price form with a size")
+        given = form[1].replace("MODEL", "m").replace("TOKENS", "40")
+        given = given.replace("INPUT,OUTPUT", "1,2", 1).replace("INPUT,OUTPUT", "10,20", 1)
+        self.assertEqual(standard_cli._prices_given([given]),
+                         {"m": {"input": 1.0, "output": 2.0,
+                                "above": [{"tokens": 40, "input": 10.0, "output": 20.0}]}})
 
 
 class Studies(StudyCase):
