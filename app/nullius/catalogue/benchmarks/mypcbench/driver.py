@@ -101,9 +101,14 @@ def _tail(log, n=3):
 
 
 def keep(name):
-    """The keeper: reads the process groups the driver names, one a line; when the pipe closes, ends them and removes
-    the container, again a little later for one whose creation the engine had already accepted."""
-    groups = [int(ln) for ln in sys.stdin if ln.strip()]
+    """Read process groups and extra containers, one a line. When the pipe closes, end the groups and remove
+    the containers, again a little later for one whose creation the engine had already accepted."""
+    groups, containers = [], [name]
+    for line in sys.stdin:
+        if line.startswith("container "):
+            containers.append(line.strip().split(" ", 1)[1])
+        elif line.strip():
+            groups.append(int(line))
     for pgid in groups:
         try:
             os.killpg(pgid, signal.SIGKILL)
@@ -111,13 +116,17 @@ def keep(name):
             pass
     for wait in (0, 3, 10):
         time.sleep(wait)
-        subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for container in containers:
+            subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class VM:
     """The unit's container, as the upstream's env.py starts it (its ports, its variables), and its keeper."""
 
     def __enter__(self):
+        from nullius.standard.backends import container
+        self.socket_door = container.use_socket_doors()
+        self.relay_image = container.base_image() if self.socket_door else ""
         self.name = "nullius-mypcbench-" + uuid.uuid4().hex[:12]
         self.keeper = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--keep", self.name],
                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -136,6 +145,10 @@ class VM:
 
     def owns(self, pid):
         self.keeper.stdin.write(f"{pid}\n")
+        self.keeper.stdin.flush()
+
+    def owns_container(self, name):
+        self.keeper.stdin.write(f"container {name}\n")
         self.keeper.stdin.flush()
 
     def __exit__(self, *_):
@@ -161,8 +174,10 @@ def _task_file(unit, dir):
 
 def _contacts(vm, directory, simulator):
     """The existing chat services, with a task-scoped relay endpoint reachable from the VM."""
-    from nullius.standard.backends.container import Loopback
-    door = Loopback(simulator["base_url"])
+    from nullius.standard.backends.container import Loopback, slug
+    door = Loopback(simulator["base_url"], image=vm.relay_image, job=vm.name)
+    if vm.socket_door:
+        vm.owns_container(f"nullius-{slug(vm.name)}-model")
     try:
         door.start()
         host = door.hosts.get(door.NAME, "")

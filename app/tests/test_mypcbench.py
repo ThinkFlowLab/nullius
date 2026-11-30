@@ -3,6 +3,8 @@ the unit ends, what the judge says is the score, and an agent's step reaches the
 from __future__ import annotations
 
 import base64
+import importlib.util
+import io
 import json
 import re
 import os
@@ -13,6 +15,8 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.path.join(APP, "nullius", "catalogue", "benchmarks", "mypcbench")
@@ -83,6 +87,58 @@ json.dump({"rubric_results": rubrics}, open(os.path.join(root, unit, "osworld_fu
 json.dump({"rows": [{"score": score, "status": "judge_error" if score is None else "judged"}]}, open(os.path.join(root, "scores.json"), "w"))
 '''
 GIVEN = {"model": "gemini", "base_url": "http://relay/j/v1", "key": "k"}
+
+
+class RootlessContacts(unittest.TestCase):
+    def test_each_relay_has_an_image_and_a_keeper_even_when_start_fails(self):
+        from nullius.standard.backends import container
+        spec = importlib.util.spec_from_file_location("mypcbench_driver", os.path.join(ENTRY, "driver.py"))
+        driver = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "argv", ["driver.py"]):
+            spec.loader.exec_module(driver)
+        started, keepers = [], []
+
+        def keeper(*args, **kwargs):
+            pipe = io.StringIO()
+            keepers.append(pipe)
+            return SimpleNamespace(stdin=pipe)
+
+        def docker(args, **kwargs):
+            if args[0] == "run":
+                started.append(args)
+                raise container.Unavailable("relay startup failed")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(container, "use_socket_doors", return_value=True), \
+             patch.object(container, "base_image", return_value="nullius/base:test") as base, \
+             patch.object(container, "SocketDoor", return_value=SimpleNamespace(path="/tmp/relay-socket", stop=lambda: None)), \
+             patch.object(container, "make_bridge"), patch.object(container, "client_env", side_effect=lambda env: env), \
+             patch.object(container, "_docker", side_effect=docker), \
+             patch.object(container, "_user", return_value="0:0"), \
+             patch.object(container, "_userns", return_value=[]), \
+             patch.object(container, "way_out", return_value=[]), \
+             patch.object(container, "_security_opt", return_value=[]), \
+             patch.object(driver.subprocess, "Popen", side_effect=keeper), \
+             patch.object(driver.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+            for _ in range(2):
+                with driver.VM() as vm:
+                    with self.assertRaisesRegex(container.Unavailable, "relay startup failed"):
+                        driver._contacts(vm, directory, GIVEN)
+                    argv = started[-1]
+                    name = argv[argv.index("--name") + 1]
+                    self.assertEqual(argv[argv.index("python3") - 1], "nullius/base:test")
+                    self.assertIn("container " + name + "\n", keepers[-1].getvalue())
+            self.assertEqual(base.call_count, 2)
+        self.assertNotEqual(started[0][started[0].index("--name") + 1],
+                            started[1][started[1].index("--name") + 1])
+
+        with patch.object(driver.sys, "stdin", ["123\n", "container relay-test\n"]), \
+             patch.object(driver.os, "killpg") as kill, patch.object(driver.time, "sleep"), \
+             patch.object(driver.subprocess, "run") as remove:
+            driver.keep("vm-test")
+        kill.assert_called_once_with(123, driver.signal.SIGKILL)
+        self.assertEqual([c.args[0][-1] for c in remove.call_args_list], ["vm-test", "relay-test"] * 3)
 
 
 class MyPCBench(unittest.TestCase):
