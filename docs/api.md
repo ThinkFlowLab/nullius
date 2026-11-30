@@ -102,7 +102,7 @@ A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": 
 - Build a recipe in the [run builder](builder.md), save it, start it by name.
 - Each start is a new run: the recipe's name and the second, or `name`.
 - `where` replaces the recipe's machines: `local`, or a host of Settings.
-- `workspace` (lowercase letters, digits and dashes) puts its jobs in that workspace, made when there is none; the open one stays open. The builder's Run has none.
+- `workspace` (lowercase letters, digits and dashes) puts its jobs in that workspace, made when there is none; the open one stays open. An existing workspace that cannot be read is refused: repair it or choose another name. The builder's Run has none.
 - Standard recipes only. A Harbor recipe starts from the builder.
 
 ## Asking a judge

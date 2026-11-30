@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import ipaddress
+from dataclasses import replace
 from itertools import islice
 import secrets
 import os
@@ -331,8 +332,9 @@ def adopt_roots(roots, label="", new=False, into=""):
     if into and not (ws and ws.name == into):
         ws = workspace.load(WS_HOME, into)
     if ws and not new:
-        ws.roots = list(ws.roots) + [r for r in roots if r not in ws.roots]
-        workspace.save(ws)
+        added = list(ws.roots) + [r for r in roots if r not in ws.roots]
+        workspace.save(replace(ws, roots=added))
+        ws.roots = added
         if STATE["workspace"] is ws:
             open_workspace(ws)
         return ws
@@ -343,21 +345,25 @@ def adopt_roots(roots, label="", new=False, into=""):
     return ws
 
 
-def adopt_runs(runs, into=""):
+def adopt_runs(runs, into="", *, persist=True):
     """Runs just started: their jobs into a workspace as ``adopt_roots`` puts
     them - ``into``, made under that name when there is none, the open one
-    left as it is - each record naming it for a restart to put them back."""
+    left as it is. With ``persist=False``, the runs have not started: their
+    first record will name the workspace, without writing a resumable run yet."""
     roots = [ex.jobs for ex in runs]
     if into:
         os.makedirs(WS_HOME, exist_ok=True)
         with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
-            if workspace.load(WS_HOME, into) is None:
+            if workspace.load(WS_HOME, into, strict=True) is None:
                 workspace.create(WS_HOME, [], into, opened=False, exact=True)
             ws = adopt_roots(roots, into=into)
     else:
         ws = adopt_roots(roots)
     for ex in runs:
-        ex.file_under(ws.name)
+        if persist:
+            ex.file_under(ws.name)
+        else:
+            ex.file_under(ws.name, persist=False)
 
 
 def _load_jobs():

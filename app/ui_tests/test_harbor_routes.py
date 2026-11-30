@@ -12,7 +12,6 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from urllib import error
 
@@ -36,11 +35,12 @@ class HarborRoutes(unittest.TestCase):
         self.stack.enter_context(patch.dict(builder_web._HARBOR_RELEASES, clear=True))
         self.stack.enter_context(patch.dict(builder_web._HARBOR_REFS, clear=True))
         self.started = []
-        def start(plan):
-            self.started.append(plan)
-            return SimpleNamespace(jobs=str(self.tmp / "runs" / plan.name / "jobs"), summary=lambda: {"id": plan.name + "-1", "state": "preparing"})
-        self.stack.enter_context(patch.object(execution, "start", start))
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="": None))
+        def start(ex):
+            self.started.append(ex.plan)
+            ex.state = "done"
+            return ex
+        self.stack.enter_context(patch.object(execution.Execution, "start", start))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
         r = self.client.get("/new-run"); self.addCleanup(r.close)
         with self.client.session_transaction() as s:

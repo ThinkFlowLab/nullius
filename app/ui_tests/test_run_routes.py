@@ -80,7 +80,7 @@ class RunRoutes(unittest.TestCase):
             return 0, ""
         self.stack.enter_context(patch.object(execution, "subprocess_run", run))
         self.stack.enter_context(patch.object(execution, "docker_here", lambda sh, needs="": None))           # docker answers here, as the probe says it does there
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="": self.adopted.extend(ex.jobs for ex in runs)))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: self.adopted.extend(ex.jobs for ex in runs)))
         self.adopted = []
         self.client = web.app.test_client()
         r = self.client.get("/new-run"); self.addCleanup(r.close)
@@ -426,6 +426,75 @@ class ReopenAtStart(unittest.TestCase):
         self.assertEqual(self.restart().name, ws.name)
         self.root.rmdir()                                      # roots gone: it opens as the open action does
         self.assertEqual(self.restart().roots, [str(self.root)])
+
+    def test_workspace_failure_starts_no_worker_and_writes_no_run_record(self):
+        for failing in ("lock", "save"):
+            with self.subTest(failing=failing), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "start") as start:
+                target = web.shared.ondisk if failing == "lock" else workspace
+                method = "locked" if failing == "lock" else "save"
+                with patch.object(target, method, side_effect=OSError("disk failure")):
+                    runs, problem, status = web.execute.begin([
+                        execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
+                self.assertEqual((runs, status), ([], 503), problem)
+                start.assert_not_called()
+                self.assertEqual(execution.EXECUTIONS, {})
+                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+
+    def test_a_failed_workspace_save_does_not_add_roots_in_memory(self):
+        ws = workspace.create(self.home, [str(self.root)], "trials")
+        web.shared.open_workspace(ws)
+        before = (Path(ws.dir) / "workspace.json").read_bytes()
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "start") as start, \
+                patch.object(workspace, "save", side_effect=OSError("disk failure")):
+            runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+            self.assertEqual((runs, status), ([], 503), problem)
+            start.assert_not_called()
+        self.assertEqual(ws.roots, [str(self.root)])
+        self.assertEqual((Path(ws.dir) / "workspace.json").read_bytes(), before)
+
+    def test_a_damaged_destination_is_preserved_and_starts_nothing(self):
+        dest = Path(self.home) / "trials"
+        dest.mkdir(parents=True)
+        manifest = dest / "workspace.json"
+        valid = dict(name="trials", label="Trials", roots=["/kept"], created="", opened="")
+        for contents in (None, "{broken", "[]", '{"name":"trials"}',
+                         json.dumps(dict(valid, name="other")), json.dumps(dict(valid, roots="/kept")),
+                         json.dumps(dict(valid, closed="false")), json.dumps(dict(valid, job_roots=[3]))):
+            with self.subTest(contents=contents), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "start") as start:
+                if contents is not None:
+                    manifest.write_text(contents)
+                runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+                self.assertEqual((runs, status), ([], 400), problem)
+                start.assert_not_called()
+                self.assertEqual(execution.EXECUTIONS, {})
+                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+                if contents is None:
+                    self.assertFalse(manifest.exists())
+                else:
+                    self.assertEqual(manifest.read_text(), contents)
+
+    def test_workspace_is_saved_and_recorded_before_worker_starts(self):
+        seen = []
+
+        def worker(ex):
+            record = json.loads((Path(ex.dir) / "run.json").read_text())
+            ws = workspace.load(self.home, "trials")
+            seen.append((record["workspace"], ex.jobs in ws.roots))
+
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "_main", worker):
+            runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+            for ex in runs:
+                ex.thread.join(5)
+            self.assertEqual(status, 200, problem)
+            self.assertEqual(seen, [("trials", True)])
 
     def test_a_launch_destination_does_not_replace_the_workspace_reopened(self):
         with patch.object(workspace, "_now", return_value="2000-01-01T00:00:00+00:00"):

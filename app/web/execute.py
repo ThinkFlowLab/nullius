@@ -223,11 +223,19 @@ def begin(plans: list, into: str = "") -> tuple:
             return [], f"{plan.name} is running already", 409
         if os.path.exists(os.path.join(execution.runs_root(), plan.name)):
             return [], execution.name_taken(plan.name), 409
-    started = [execution.start(plan) for plan in plans]
-    # The job lands (or is mirrored) under runs/<name>/jobs: the workspace
-    # reads it from now on.
-    shared.adopt_runs(started, into)
-    return started, "", 200
+    prepared = [execution.Execution(plan) for plan in plans]
+    # Save the destination before any worker can run. Its name goes into
+    # the first run record, rather than a second write after launch.
+    try:
+        shared.adopt_runs(prepared, into, persist=False)
+    except ValueError as error:
+        return [], str(error), 400
+    except OSError:
+        return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
+    for ex in prepared:
+        execution.EXECUTIONS[ex.id] = ex
+        ex.start()
+    return prepared, "", 200
 
 
 def _start(plan: execution.Plan, into: str = ""):
