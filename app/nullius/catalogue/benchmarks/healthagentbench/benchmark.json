@@ -25,7 +25,8 @@
   "upstream_limitations": [
     "Some images install unpinned packages, so a rebuild can differ.",
     "Survival scores break ties by row order.",
-    "Harbor sets no disk limit on Docker, so the tasks' disk sizes are not enforced."
+    "Harbor sets no disk limit on Docker, so the tasks' disk sizes are not enforced.",
+    "The network does not block a web search the model's provider runs: each agent needs its own switch to turn web search off, for a fair comparison."
   ],
   "limitations": [
     "Tasks need Docker with Compose on the machine. Podman and Boat cannot run them.",

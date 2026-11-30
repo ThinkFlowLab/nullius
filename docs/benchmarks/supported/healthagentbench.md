@@ -58,6 +58,7 @@ Clinical imaging, pathology and health records: read the data, submit the findin
 - Some images install unpinned packages, so a rebuild can differ.
 - Survival scores break ties by row order.
 - Harbor sets no disk limit on Docker, so the tasks' disk sizes are not enforced.
+- The network does not block a web search the model's provider runs: each agent needs its own switch to turn web search off, for a fair comparison.
 
 ## Nullius limitations
 
