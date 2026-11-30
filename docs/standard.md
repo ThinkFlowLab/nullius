@@ -421,7 +421,7 @@ local proof records; saved runs and credentials remain.
 5. **Its own options**, when the upstream offers a choice a run should make ([below](#benchmark-options)).
 6. **Add the catalogue entry.** `benchmark.json` beside it, with `standard` in `harness`. A contribution to the bundled catalogue also adds its mark in `app/static/catalogue/marks.svg`.
 7. **Declare its controls** ([Controls and proofs](#controls-and-proofs)).
-8. **Check, prove, try.** `cli check`, `cli prove KEY --limit 3`, `cli run KEY reference --model gpt-5-mini --limit 2 --unsandboxed`.
+8. **Check, prove, try.** `cli check`, `cli prove KEY --limit 3`, `cli run KEY goose --model gpt-5-mini --limit 2 --unsandboxed`.
 
 #### Driver ops
 

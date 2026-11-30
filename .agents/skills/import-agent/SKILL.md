@@ -63,9 +63,7 @@ repository gates below. CLI mutations protect the bundled tree in either layout.
 
 - **Run the agent as its vendor ships it.** Its own ACP, or a maintained ACP
   adapter (the vendor's first), or its own non-interactive command. Never an
-  agent loop, tool set, prompt or model client of ours. The reference agent
-  in the catalogue is Nullius's own test agent, not a template for wrapping a
-  real one.
+  agent loop, tool set, prompt or model client of ours.
 - **Its dependencies are its own.** Installed by its `install` block into its
   own folder, pinned; never into the app (Flask only).
 - **Our code is glue.** At most a thin start-up wrapper beside the definition
