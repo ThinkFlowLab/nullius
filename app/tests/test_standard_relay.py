@@ -616,9 +616,10 @@ class CapTest(unittest.TestCase):
 
 class EffortTest(unittest.TestCase):
     def test_the_record_says_the_reasoning_effort_a_request_asked_for(self):
-        # chat's reasoning_effort, the Responses API's reasoning.effort, and none at all
+        # chat's reasoning_effort, the Responses API's reasoning.effort, Messages' output_config.effort, and none at all
         self.assertEqual(relay._request_tail({"messages": [], "reasoning_effort": "low"})["reasoning_effort"], "low")
         self.assertEqual(relay._request_tail({"input": [], "reasoning": {"effort": "high"}})["reasoning_effort"], "high")
+        self.assertEqual(relay._request_tail({"messages": [], "output_config": {"effort": "medium"}})["reasoning_effort"], "medium")
         self.assertIsNone(relay._request_tail({"messages": []})["reasoning_effort"])
 
     def test_reasoning_is_read_as_reasoning_or_thinking_tokens(self):
