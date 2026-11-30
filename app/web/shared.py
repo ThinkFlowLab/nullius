@@ -351,11 +351,9 @@ def adopt_runs(runs, into=""):
     if into:
         os.makedirs(WS_HOME, exist_ok=True)
         with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
-            ws = workspace.load(WS_HOME, into) or workspace.create(WS_HOME, [], into, opened=False, exact=True)
-            ws.roots = list(ws.roots) + [r for r in roots if r not in ws.roots]
-            workspace.save(ws)
-            if STATE["workspace"] and STATE["workspace"].name == into:
-                open_workspace(ws)
+            if workspace.load(WS_HOME, into) is None:
+                workspace.create(WS_HOME, [], into, opened=False, exact=True)
+            ws = adopt_roots(roots, into=into)
     else:
         ws = adopt_roots(roots)
     for ex in runs:

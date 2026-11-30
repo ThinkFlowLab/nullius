@@ -438,6 +438,10 @@ class ReopenAtStart(unittest.TestCase):
         self.assertEqual((destination.opened, destination.closed), ("", True))
         self.assertEqual((destination.roots, filed), ([run.jobs], ["destination"]))
         self.assertIs(web.shared.STATE["workspace"], ws)
+        mine = SimpleNamespace(jobs=str(self.tmp / "runs" / "mine" / "jobs"), file_under=filed.append)
+        web.shared.adopt_runs([mine], ws.name)                 # the open one named: the object every start adds to
+        self.assertIs(web.shared.STATE["workspace"], ws)
+        self.assertEqual((ws.roots, filed[-1]), ([str(self.root), mine.jobs], ws.name))
         self.assertEqual(self.restart().name, ws.name)
         web.shared.open_workspace(destination)
         self.assertTrue(workspace.load(self.home, destination.name).opened)
