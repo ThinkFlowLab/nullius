@@ -389,12 +389,14 @@ def settings_prices_update():
 
 @app.route("/settings/prices/set", methods=["POST"])
 def settings_prices_set():
-    """A price of the user's own for one model, over the list."""
+    """A price of the user's own for one model, over the list. Its row's rates past a prompt size stay: the form has no field for them."""
     _sandbox_guard("Prices are set")
     f = request.form
     try:
-        prices.set_own(f.get("model", ""), prices.row(f.get("input") or None, f.get("output") or None, f.get("cached") or None,
-                                                   f.get("cache_write") or None, cache_write_1h=f.get("cache_write_1h") or None))
+        r = prices.row(f.get("input") or None, f.get("output") or None, f.get("cached") or None,
+                       f.get("cache_write") or None, cache_write_1h=f.get("cache_write_1h") or None)
+        sizes = prices.load()["own"].get(str(f.get("model", "")).strip(), {}).get("above")
+        prices.set_own(f.get("model", ""), {**r, "above": sizes} if sizes else r)
     except (ValueError, TypeError) as e:
         return jsonify(ok=False, error=str(e)), 400
     return jsonify(ok=True, **prices.state())

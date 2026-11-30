@@ -1137,6 +1137,9 @@ class SettingsPage(unittest.TestCase):
         r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "1", "output": "2",
                              "cache_write": "1.25", "cache_write_1h": "2"}, headers=headers); self.addCleanup(r.close)
         self.assertEqual(r.json["own"]["model-a"], {"input": 1.0, "output": 2.0, "cache_write": 1.25, "cache_write_1h": 2.0})
+        prices.set_own("model-a", prices.row(1, 2, above=["100000=5,10"]))           # rates past a prompt size, which the form has no field for
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
         for bad in ({"model": "m", "input": "free", "output": "2"}, {"model": "m", "input": "1"}, {"model": "", "input": "1", "output": "2"}):
             r = self.client.post("/settings/prices/set", data=bad, headers=headers); self.addCleanup(r.close)
             self.assertEqual((r.status_code, r.json["ok"]), (400, False), bad)
