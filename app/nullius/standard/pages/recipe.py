@@ -353,7 +353,7 @@ def choices() -> dict:
     # one entry per benchmark, its default version, which lists the others (``versions``); the fits cover every version
     defaults = [b for b in d["benchmark"] if b.get("_version") == b.get("_default")]
     return {"benchmarks": [_with_versions(b) for b in defaults],
-            # an example (the reference agent, the example memory) is there to read or copy, never to choose
+            # an example (the example memory) is there to read or copy, never to choose
             "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
             "capabilities": [_other_page(o) for o in d["capability"] if not o.get("example")],
             "fits": match.table(d["benchmark"], d["agent"], d["capability"]),

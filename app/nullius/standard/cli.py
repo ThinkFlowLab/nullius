@@ -473,7 +473,7 @@ def cmd_new(a):
             f.write(text + ("\n" if not text.endswith("\n") else ""))
         print("wrote", path)
     if kind == "benchmark":
-        then = f"cli run {key} reference --model gpt-5-mini --limit 2 --unsandboxed"
+        then = f"cli run {key} goose --model gpt-5-mini --limit 2 --unsandboxed"
     else:
         then = f"cli conform {key} --model gpt-5-mini" + (" --unsandboxed" if kind == "agent" else "")
     if kind != "capability":
@@ -778,7 +778,7 @@ examples:
   nullius standard set show humaneval first-ten --json
   nullius standard set rename humaneval misses "misses of June"
   nullius standard set delete humaneval misses-of-june
-  nullius standard run humaneval reference --model M --set first-ten --unsandboxed
+  nullius standard run humaneval goose --model M --set first-ten --unsandboxed
 
 exit codes:
   0  done
