@@ -1,0 +1,72 @@
+{
+  "key": "medagentbench",
+  "title": "MedAgentBench",
+  "category": "Healthcare",
+  "domain": "Clinical tasks in an electronic health record: look up patients, record vitals, order tests and drugs.",
+  "scoring": "Answers and orders",
+  "harness": [
+    "standard",
+    "harbor"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "10 task categories, 30 tasks each in v2 and 10 each in v1.",
+    "A message is one GET, POST or FINISH and nothing else: any other text ends the task as failed.",
+    "An order is graded from its POST message; the server never receives it."
+  ],
+  "upstream_limitations": [
+    "The published schema gives a drug order's route as an object; the grader accepts only text (IV, oral).",
+    "A task whose FINISH message contains the word POST fails.",
+    "The grader is a file on Box, outside the repository."
+  ],
+  "datasets": [
+    {
+      "key": "v2",
+      "title": "v2",
+      "tasks": 300,
+      "official": "https://github.com/stanfordmlgroup/MedAgentBench",
+      "source": "Harbor registry",
+      "registry": "medagentbench@1.0",
+      "hub": "",
+      "verifier": "The authors' grader: the answer against the record, and each order's payload.",
+      "notes": "The authors' default."
+    },
+    {
+      "key": "v1",
+      "title": "v1",
+      "tasks": 100,
+      "official": "https://github.com/stanfordmlgroup/MedAgentBench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The authors' grader: the answer against the record, and each order's payload.",
+      "notes": "The first release."
+    }
+  ],
+  "report": {
+    "sources": [
+      "medagentbench"
+    ]
+  },
+  "citation": "@article{jiang2025medagentbench,\n  title={MedAgentBench: A Virtual EHR Environment to Benchmark Medical LLM Agents},\n  author={Jiang, Yixing and Black, Kameron C and Geng, Gloria and Park, Danny and Zou, James and Ng, Andrew Y and Chen, Jonathan H},\n  journal={NEJM AI},\n  pages={AIdbp2500144},\n  year={2025},\n  publisher={Massachusetts Medical Society},\n  url={https://ai.nejm.org/doi/full/10.1056/AIdbp2500144}\n}",
+  "citation_source": "https://github.com/stanfordmlgroup/MedAgentBench",
+  "task_count": 300,
+  "evidence": [
+    {
+      "label": "Ended by",
+      "path": "status"
+    },
+    {
+      "label": "Result",
+      "path": "result"
+    },
+    {
+      "label": "Reads",
+      "path": "gets"
+    },
+    {
+      "label": "Orders",
+      "path": "posts"
+    }
+  ]
+}

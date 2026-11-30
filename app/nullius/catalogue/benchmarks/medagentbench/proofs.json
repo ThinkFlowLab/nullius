@@ -1,0 +1,83 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "medagentbench",
+  "versions": {
+    "": {
+      "proven": {
+        "v2": {
+          "units": {
+            "units": 300,
+            "passed": "300 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 300,
+            "looked_for": 600,
+            "short": 0,
+            "passed": "300/300"
+          },
+          "nop": {
+            "passed": "0/300",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 300,
+            "options": {
+              "max_round": "8",
+              "fhir_server": "docker"
+            }
+          },
+          "oracle": {
+            "passed": "300/300",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 300,
+            "options": {
+              "max_round": "8",
+              "fhir_server": "docker"
+            }
+          }
+        },
+        "v1": {
+          "units": {
+            "units": 100,
+            "passed": "100 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 100,
+            "looked_for": 200,
+            "short": 0,
+            "passed": "100/100"
+          },
+          "nop": {
+            "passed": "0/100",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 100,
+            "options": {
+              "max_round": "8",
+              "fhir_server": "docker"
+            }
+          },
+          "oracle": {
+            "passed": "100/100",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 100,
+            "options": {
+              "max_round": "8",
+              "fhir_server": "docker"
+            }
+          }
+        }
+      }
+    }
+  }
+}
