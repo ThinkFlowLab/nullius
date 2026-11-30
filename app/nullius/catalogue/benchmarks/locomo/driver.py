@@ -8,8 +8,8 @@ modules import torch, bert_score and the vendors' clients, so the driver runs
 in the environment of its own that standard.json declares (driver.install).
 
 units    - every conversation, by its sample_id, as the paper batches its
-           questions: the memory is given a conversation once and asked all of
-           its questions. Those of categories 1 to 4, each <sample_id>:<n>: the
+           questions: the memory is given a conversation once and asked its selected
+           questions. Those of categories 1 to 4, each <sample_id>:<n>: the
            published code cannot ask or score the adversarial category 5, whose
            records have no "answer". The version "full", whose
            upstream reads their "adversarial_answer", has them too
@@ -85,10 +85,11 @@ import subprocess
 import sys
 import textwrap
 
-sys.path.insert(0, os.environ["NULLIUS_UPSTREAM"])
-with contextlib.redirect_stdout(sys.stderr):    # stdout is the protocol's: the upstream's prints go to the log
-    from task_eval import evaluation, gpt_utils  # noqa: E402  as published
-import openai                                    # noqa: E402  0.28, the client run_chatgpt is written for
+if "--list-only" not in sys.argv:
+    sys.path.insert(0, os.environ["NULLIUS_UPSTREAM"])
+    with contextlib.redirect_stdout(sys.stderr):    # upstream prints belong in the log
+        from task_eval import evaluation, gpt_utils
+    import openai                                # 0.28, the client run_chatgpt is written for
 
 DATA = {}
 CATEGORIES = (1, 2, 3, 4, 5) if os.environ.get("NULLIUS_VERSION") == "full" else (1, 2, 3, 4)
@@ -102,22 +103,43 @@ def load():
     return DATA
 
 
+def selected_questions():
+    """A task set's per-conversation question membership, checked before any unit runs."""
+    selected = json.loads(os.environ.get("NULLIUS_TASK_QUESTIONS", "{}"))
+    if not isinstance(selected, dict):
+        raise ValueError("task set questions: expected a mapping by conversation")
+    for unit, ids in selected.items():
+        if unit not in load():
+            raise ValueError(f"task set questions: unknown conversation {unit}")
+        known = {f"{unit}:{i}" for i, q in enumerate(load()[unit]["qa"]) if q.get("category") in CATEGORIES}
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in known for i in ids):
+            raise ValueError(f"task set questions: unknown or excluded by this version in {unit}: {ids}")
+        if len(set(ids)) != len(ids):
+            raise ValueError("task set questions: list each question once")
+    return selected
+
+
 def questions(unit):
-    """The conversation's questions the version asks, by id: <sample_id>:<n>."""
-    return {f"{unit}:{i}": q for i, q in enumerate(load()[unit]["qa"]) if q.get("category") in CATEGORIES}
+    """Selected questions with original ids; unmentioned conversations keep every question."""
+    selected = selected_questions().get(unit)
+    return {f"{unit}:{i}": q for i, q in enumerate(load()[unit]["qa"])
+            if q.get("category") in CATEGORIES and (selected is None or f"{unit}:{i}" in selected)}
 
 
 def units(dataset, setup=None):
+    selected_questions()
     return {"units": list(load())}
 
 
 def describe(dataset, **_):
     out = {}
-    for unit, conv in load().items():
+    for unit in units(dataset)["units"]:
+        conv = load()[unit]
         c = conv["conversation"]
         n = sum(1 for k in c if k.startswith("session_") and not k.endswith("date_time"))
         out[unit] = {"title": f"{c.get('speaker_a')} and {c.get('speaker_b')}",
-                     "text": f"{n} sessions, {len(questions(unit))} questions"}
+                     "text": f"{n} sessions, {len(questions(unit))} questions",
+                     "questions": [{"id": i, "text": q["question"]} for i, q in questions(unit).items()]}
     return {"units": out}
 
 
@@ -170,8 +192,8 @@ def reader_words(category):
     raise RuntimeError(f"LoCoMo's get_gpt_answers no longer words a category-{category} question as it did")
 
 
-HINT, _ = reader_words(2)
-CHOICE, UNMENTIONED = reader_words(5) if 5 in CATEGORIES else ("", "")
+HINT, _ = reader_words(2) if "--list-only" not in sys.argv else ("", "")
+CHOICE, UNMENTIONED = reader_words(5) if 5 in CATEGORIES and "--list-only" not in sys.argv else ("", "")
 
 
 def produce(unit, dir, recalled, model, base_url, key):
@@ -258,7 +280,7 @@ def upstream(script, argv, dir, env):
 
 def answer(unit, dir, setup, model, base_url, key, **_):
     conv = load()[unit]
-    fed = dict(conv, qa=[q for q in conv["qa"] if q.get("category") in CATEGORIES])
+    fed = dict(conv, qa=list(questions(unit).values()))
     asked = os.path.join(dir, ASKED)
     with open(asked, "w") as f:
         json.dump([fed], f)
@@ -355,10 +377,10 @@ def score(unit, dir, transcript, answer, setup=None, judge=None, **_):
         parts = {"n": len(got), "by": "category",
                  "parts": [{"n": i + 1, "text": q["question"], "group": q["category"], "score": q.get(f"{k}_f1")}
                            for i, q in enumerate(qa) if isinstance(q.get(f"{k}_f1"), (int, float))]}
-        per = [dict({"question": q["question"], "reference": reference(q), "category": q["category"],
+        per = [dict({"id": qid, "question": q["question"], "reference": reference(q), "category": q["category"],
                      "answer": q.get(f"{k}_prediction"), "f1": q.get(f"{k}_f1")},
                     **({"retrieved": q.get(f"{k}_prediction_context"), "recall": q.get(f"{k}_recall")} if rag else {}))
-               for q in qa]
+               for qid, q in zip(questions(unit), qa)]
         also = judged([(q, row["answer"] or "", row) for q, row in zip(qa, per) if isinstance(row["f1"], (int, float))], judge) if judge else None
         return {"reward": sum(got) / len(got) if got else 0.0, **({"parts": parts} if got else {}), **({"complement": also} if also else {}),
                 "detail": dict({"questions": len(qa), "scored": len(got), "model": model, "per_question": per}, **rag)}
