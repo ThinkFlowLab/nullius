@@ -402,6 +402,9 @@ question tool. No account of what was read: a `checked:` list at most.
 Every change is local first. Pull requests, issues and anything upstream are
 asked about once it works, never by default.
 
+A benchmark that fits: hand over to `/label-benchmark` for its Leaderboard
+labels, unless the user declines.
+
 ## Catalogue presentation
 
 Keep the benchmark description and each option summary to a short sentence.
