@@ -351,6 +351,15 @@ def benchmark_tasks_rows(key, dataset):
     if units.state(bench, dataset, options)["state"] != "cached":
         return jsonify(ok=True, ready=False, tasks=[{"id": u, "title": "", "text": "", "categories": {}} for u in ids], unknown=[])
     have = {t["id"]: t for t in units.listing(bench, dataset, options)["tasks"]}
+    if (request.get_json(silent=True) or {}).get("resolve"):
+        whole = [u for u in ids if u in have]
+        question_ids = [u for u in ids if u not in have]
+        try:
+            selected = sets.from_questions(bench, dataset, question_ids) if question_ids else {"units": [], "questions": {}}
+        except sets.Refused as e:
+            return jsonify(ok=False, error=str(e)), 400
+        return jsonify(ok=True, units=list(dict.fromkeys(whole + selected["units"])), whole=whole,
+                       questions=selected["questions"].get(dataset, {}))
     return jsonify(ok=True, ready=True, tasks=[have[u] for u in ids if u in have], unknown=[u for u in ids if u not in have])
 
 
@@ -386,7 +395,7 @@ def benchmark_tasks_save(key, dataset):
     if problem:
         return jsonify(ok=False, error=problem), 400
     try:
-        entry = sets.create(bench, label, parts=parts, description=str(body.get("description") or "").strip(),
+        entry = sets.create(bench, label, parts=parts, questions=body.get("questions", {}), description=str(body.get("description") or "").strip(),
                             note=str(body.get("note") or ""))
     except sets.Refused as e:
         return jsonify(ok=False, error=str(e)), 400

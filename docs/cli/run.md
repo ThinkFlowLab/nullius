@@ -150,6 +150,10 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 
 `--units tasks.txt` runs only the units the file lists.
 
+For LoCoMo, units remain conversations. A [task set](task-sets.md) can select questions
+inside them: `--set NAME` keeps the full memory and asks and scores only those questions.
+
+
 ```text title="tasks.txt"
 # one unit id a line, as the benchmark names it
 HumanEval/0

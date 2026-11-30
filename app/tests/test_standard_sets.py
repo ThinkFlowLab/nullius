@@ -80,6 +80,82 @@ class Scratch(unittest.TestCase):
         return sorted(d for d in os.listdir(job_dir) if "__u" in d)
 
 
+class Questions(Scratch):
+    def setUp(self):
+        super().setUp()
+        self.b["driver"] = dict(self.b["driver"], questions=True, describe=True)
+        patcher = mock.patch.object(sets, "question_rows", return_value={
+            "good": [{"id": "good:0", "text": "First?"}, {"id": "good:1", "text": "Second?"}],
+            "wrong": [{"id": "wrong:0", "text": "Third?"}]})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_questions_are_frozen_hashed_and_roundtrip_in_job_imports(self):
+        q = {"all": {"good": ["good:1"]}}
+        a = sets.create(self.b, "Selected", dataset="all", units=["good"], questions=q)
+        b = sets.create(self.b, "Whole", dataset="all", units=["good"])
+        self.assertNotEqual(sets.latest(a)["hash"], sets.latest(b)["hash"])
+        rec, dataset = sets.for_run(self.b, a["name"])
+        self.assertEqual((dataset, rec["units"], rec["questions"]), ("all", ["good"], q))
+        renamed = sets.rename("fakebench", a["name"], "Renamed")
+        self.assertEqual(sets.latest(renamed)["questions"], q)
+        edited = copy.deepcopy(renamed)
+        edited["revisions"][0]["questions"]["all"]["good"] = ["good:0"]
+        with self.assertRaisesRegex(sets.Refused, "hash"):
+            sets.check(dict(edited, schema=sets.SCHEMA), "edited")
+        folder = os.path.join(self.tmp, "question-job")
+        os.mkdir(folder)
+        with open(os.path.join(folder, "config.json"), "w") as f:
+            json.dump({"runner": "standard", "standard": {"benchmark": "fakebench", "dataset": "all", "task_set": rec},
+                       "datasets": [{"name": "fakebench/all"}]}, f)
+        imported, _ = sets.import_path(folder, root=os.path.join(self.tmp, "imported"))
+        self.assertEqual(sets.record(imported), rec)
+        runner = object.__new__(run.Run)
+        runner.task_set, runner.ds = rec, {"id": "all"}
+        self.assertEqual(json.loads(runner.question_env()["NULLIUS_TASK_QUESTIONS"]), q["all"])
+
+    def test_cli_question_file_selects_parent_units_and_show_keeps_questions(self):
+        code, out, err = self.cli("set", "create", "fakebench", "Questions", "--dataset", "all",
+                                  "--questions", self.file("good:1\nwrong:0\n"))
+        self.assertEqual(code, 0, out + err)
+        rec = sets.record(sets.load("fakebench", "questions"))
+        self.assertEqual(rec["units"], ["good", "wrong"])
+        code, out, err = self.cli("set", "show", "fakebench", "questions", "--json")
+        self.assertEqual(json.loads(out)["questions"], {"all": {"good": ["good:1"], "wrong": ["wrong:0"]}})
+
+    def test_run_set_passes_membership_to_driver_and_keeps_it_when_exported(self):
+        import sys
+        script = self.file("""import json, os, sys
+for line in sys.stdin:
+    req = json.loads(line)
+    if req['op'] == 'units': out = {'units': ['good', 'wrong']}
+    elif req['op'] == 'setup': out = {'prompt': 'answer'}
+    elif req['op'] == 'score':
+        selected = json.loads(os.environ.get('NULLIUS_TASK_QUESTIONS', '{}'))
+        out = {'reward': 1 if selected == {'good': ['good:1']} else 0, 'detail': {'selected': selected}}
+    print(json.dumps(out), flush=True)
+""", "driver.py")
+        self.b["driver"]["command"] = [sys.executable, script]
+        q = {"all": {"good": ["good:1"]}}
+        entry = sets.create(self.b, "Selected", dataset="all", units=["good"], questions=q)
+        code, out, err = self.cli("run", "fakebench", "nop", "--set", entry["name"], "--name", "selected", "--jobs", self.jobs)
+        self.assertEqual(code, 0, out + err)
+        folder = os.path.join(self.jobs, "selected")
+        self.assertEqual(self.trials(folder), ["good__u0000"])
+        score = read(os.path.join(folder, "good__u0000", "verifier", "score.json"))
+        self.assertEqual(score["reward"], 1)
+        self.assertEqual(read(os.path.join(folder, "config.json"))["standard"]["task_set"]["questions"], q)
+        self.assertEqual(sets.from_job(self.b, folder)["questions"], q)
+
+    def test_invalid_question_membership_never_saves(self):
+        for questions in ([], {"all": {"good": []}}, {"all": {"good": ["unknown"]}},
+                          {"all": {"wrong": ["wrong:0"]}}, {"other": {"good": ["good:0"]}},
+                          {"all": {"good": ["good:0", "good:0"]}}):
+            with self.subTest(questions=questions), self.assertRaises(sets.Refused):
+                sets.create(self.b, "Invalid", dataset="all", units=["good"], questions=questions)
+        self.assertEqual(sets.entries("fakebench")[0], [])
+
+
 class Hash(Scratch):
     def test_the_same_ids_in_another_order_or_from_a_file_with_comments_hash_the_same(self):
         a = self.make("a", "good\nmodel\n")

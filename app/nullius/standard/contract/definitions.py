@@ -1681,6 +1681,8 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("driver.unit_end: true or false - whether the driver is told each unit's end")
             if "describe" in drv and not isinstance(drv["describe"], bool):
                 bad.append("driver.describe: true or false - whether the driver answers describe")
+            if "questions" in drv and (not isinstance(drv["questions"], bool) or not drv.get("describe")):
+                bad.append("driver.questions: true or false, with describe: questions selectable within each unit")
             if "list_command" in drv:
                 # a listing's start: the standard library and the dataset's files, never the driver's install
                 bad += _command("driver.list_command", drv["list_command"], {"here"})

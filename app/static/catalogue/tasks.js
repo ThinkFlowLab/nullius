@@ -22,10 +22,18 @@ function mount(page, opts = {}) {
   const draft = !opts.onChange;
   let parts = draft ? json('tasks-chosen-parts', '{}') : {};
   if (draft) try { const kept = JSON.parse(globalThis.sessionStorage.getItem(draftKey) || 'null'); if (kept && typeof kept === 'object') parts = kept; } catch { /* none kept */ }
+  let questions = draft ? json('tasks-chosen-questions', '{}') : {};
+  if (draft) try { const kept = JSON.parse(globalThis.sessionStorage.getItem(draftKey + ':questions') || 'null'); if (kept && typeof kept === 'object') questions = kept; } catch { /* none kept */ }
+  const knownQuestions = new Map();
   const chosen = new Set(opts.chosen || parts[here] || []);
   const changed = () => opts.onChange && opts.onChange([...chosen]);
   const keep = () => {
     if (chosen.size) parts[here] = [...chosen]; else delete parts[here];
+    for (const [dataset, units] of Object.entries(questions)) {
+      for (const unit of Object.keys(units)) if (!(parts[dataset] || []).includes(unit)) delete units[unit];
+      if (!Object.keys(units).length) delete questions[dataset];
+    }
+    if (draft) try { globalThis.sessionStorage.setItem(draftKey + ':questions', JSON.stringify(questions)); } catch { /* this page's alone */ }
     if (draft) try { globalThis.sessionStorage.setItem(draftKey, JSON.stringify(parts)); } catch { /* this page's alone */ }
   };
   const total = () => Object.values(parts).reduce((n, ids) => n + ids.length, 0);
@@ -63,7 +71,11 @@ function mount(page, opts = {}) {
   function chosenLine() {
     keep();
     const others = Object.keys(parts).filter(k => k !== here), all = total().toLocaleString('en-US');
-    $('tasks-chosen').textContent = `${chosen.size.toLocaleString('en-US')} chosen` + (others.length ? ' here' : '');
+    const allKnown = [...chosen].every(u => knownQuestions.has(u));
+    const nQuestions = [...chosen].reduce((n, u) => n + (questions[here]?.[u] || knownQuestions.get(u) || []).length, 0);
+    $('tasks-chosen').textContent = d.questions === 'true' && chosen.size && allKnown
+      ? `${count(chosen.size)} · ${nQuestions} ${nQuestions === 1 ? 'question' : 'questions'} chosen`
+      : `${chosen.size.toLocaleString('en-US')} chosen` + (others.length ? ' here' : '');
     if ($('tasks-bar-chosen')) $('tasks-bar-chosen').textContent = others.length
       ? `${all} chosen in ${inDatasets(others.length + (chosen.size ? 1 : 0))}` : $('tasks-chosen').textContent;
     // each dataset with something chosen, this one pressed: a click opens the other's page, its chosen kept
@@ -84,6 +96,14 @@ function mount(page, opts = {}) {
   // a task on one line: its title cut to the width, the whole text in the row's tooltip and, while its box (its text
   // where the box is disabled) has the keyboard's focus, in place; its id beside it on hover or focus. A click
   // anywhere on the row ticks it.
+  function questionChecks(t) {
+    if (!t.questions?.length) return '';
+    knownQuestions.set(t.id, t.questions.map(q => q.id));
+    const selected = chosen.has(t.id) ? new Set(questions[here]?.[t.id] || t.questions.map(q => q.id)) : new Set();
+    return `<details class="tasks-questions"><summary>${selected.size} / ${t.questions.length} questions</summary><div class="tasks-question-list">`
+      + t.questions.map(q => `<label><input type="checkbox" data-question="${esc(q.id)}" aria-label="Choose ${esc(q.id)}"${selected.has(q.id) ? ' checked' : ''}${writable ? '' : ' disabled'}>`
+        + `<span><span class="mono small">${esc(q.id)}</span> ${esc(q.text)}</span></label>`).join('') + '</div></details>';
+  }
   function row(t) {
     const tags = Object.entries(t.categories || {}).map(([f, v]) => `<span class="cat-tag">${esc(named(f, v))}</span>`).join(' ');
     const whole = t.text || t.title || t.id;
@@ -91,11 +111,12 @@ function mount(page, opts = {}) {
       + `<td class="tasks-text"><span class="tasks-row"${writable ? '' : ' tabindex="0"'}><span class="tasks-title">${esc(t.title || t.id)}</span>`
       + `<span class="tasks-whole">${esc(whole)}</span>${t.title ? `<small class="tasks-id mono faint small">${esc(t.id)}</small>` : ''}</span>`
       + `${t.unknown ? '<small class="warn small">not in the listing</small>' : ''}`
-      + (tags ? `<span class="tasks-tags">${tags}</span>` : '') + `</td><td class="tasks-catcol">${tags}</td></tr>`;
+      + questionChecks(t) + (tags ? `<span class="tasks-tags">${tags}</span>` : '') + `</td><td class="tasks-catcol">${tags}</td></tr>`;
   }
   function draw(tasks) {
     $('tasks-rows').innerHTML = tasks.map(row).join('');
     $('tasks-table').hidden = !tasks.length;
+    syncQuestionChecks();
     const fields = [...new Set(tasks.flatMap(t => Object.keys(t.categories || {})))];
     $('tasks-cat-head').hidden = !fields.length;
     $('tasks-cat-head').textContent = fields.map(label).join(' · ');
@@ -201,13 +222,41 @@ function mount(page, opts = {}) {
   // a click anywhere on a row ticks it, as its box would; the box, a link or a button keeps its own action, and a
   // drag that selects words is no click
   $('tasks-rows').addEventListener('click', e => {
-    if (e.target.closest('input, a, button') || String(globalThis.getSelection?.() || '')) return;
+    if (e.target.closest('input, a, button, details') || String(globalThis.getSelection?.() || '')) return;
     e.target.closest('tr[data-id]')?.querySelector('input[type=checkbox]')?.click();
   });
+  function syncQuestionChecks() {
+    if (!knownQuestions.size) return;
+    for (const row of $('tasks-rows').querySelectorAll('tr[data-id]')) {
+      const id = row.dataset.id, ids = knownQuestions.get(id);
+      if (!ids) continue;
+      const selected = new Set(chosen.has(id) ? questions[here]?.[id] || ids : []);
+      const parent = row.querySelector('input[type=checkbox]');
+      parent.checked = selected.size > 0;
+      parent.indeterminate = selected.size > 0 && selected.size < ids.length;
+      for (const box of row.querySelectorAll('[data-question]')) box.checked = selected.has(box.dataset.question);
+      row.querySelector('summary').textContent = `${selected.size} / ${ids.length} questions`;
+    }
+  }
   $('tasks-rows').addEventListener('change', e => {
     const box = e.target.closest('input[type=checkbox]'); if (!box) return;
     const id = box.closest('tr').dataset.id;
-    box.checked ? chosen.add(id) : chosen.delete(id); chosenLine(); changed();
+    if (box.dataset.question !== undefined) {
+      const ids = knownQuestions.get(id) || [];
+      const selected = new Set(chosen.has(id) ? questions[here]?.[id] || ids : []);
+      box.checked ? selected.add(box.dataset.question) : selected.delete(box.dataset.question);
+      if (selected.size) {
+        chosen.add(id);
+        (questions[here] ||= {})[id] = ids.filter(q => selected.has(q));
+      } else {
+        chosen.delete(id);
+        if (questions[here]) delete questions[here][id];
+      }
+    } else {
+      box.checked ? chosen.add(id) : chosen.delete(id);
+      if (questions[here]) delete questions[here][id];
+    }
+    chosenLine(); syncQuestionChecks(); changed();
   });
   // Another dataset in place: its tasks listed, its filters and its ticks; what this one ticked is kept for the set.
   // The address follows (back returns), and Build a run takes it.
@@ -215,7 +264,7 @@ function mount(page, opts = {}) {
     if (!id || id === here || !pages[id]) return;
     keep();
     here = d.dataset = id;
-    chosen.clear(); (parts[id] || []).forEach(u => chosen.add(u));
+    knownQuestions.clear(); chosen.clear(); (parts[id] || []).forEach(u => chosen.add(u));
     drawn = null; clearTimeout(polling); asked = 0;
     Object.assign(st, {q: '', cats: {}, page: 1, ready: false, total: 0, pages: 1, fields: {}});
     setShowing(!!d.set && chosen.size > 0);
@@ -241,7 +290,7 @@ function mount(page, opts = {}) {
   $('tasks-match')?.addEventListener('click', async () => {
     const got = await (await nulliusFetch(query({ids: 1}))).json();
     if (page.isConnected === false) return;
-    if (got.ok && got.ready) { got.ids.forEach(id => chosen.add(id)); changed(); load(); }
+    if (got.ok && got.ready) { got.ids.forEach(id => { chosen.add(id); if (questions[here]) delete questions[here][id]; }); changed(); load(); }
   });
   // Pick N at random: N of the matches, drawn on the server as set create --sample draws them; its seed is shown, and
   // kept in the set's note while the chosen are the ones drawn
@@ -251,7 +300,7 @@ function mount(page, opts = {}) {
     try { got = await (await nulliusFetch(query({ids: 1, sample: $('tasks-n').value.trim(), ...(seed ? {seed} : {})}))).json(); }
     catch { return window.nulliusNotify?.('The tasks could not be drawn. Reload the page.', {error: true}); }
     if (!got.ok || !got.ready) return window.nulliusNotify?.(got.error || 'The list is not ready.', {error: true});
-    chosen.clear(); got.ids.forEach(id => chosen.add(id));
+    delete questions[here]; chosen.clear(); got.ids.forEach(id => chosen.add(id));
     drawn = {ids: new Set(got.ids), seed: got.seed, note: got.note};
     if ($('tasks-seed')) $('tasks-seed').value = got.seed;                  // the draw's seed, to draw it again
     setShowing(true); load();
@@ -259,9 +308,21 @@ function mount(page, opts = {}) {
   $('tasks-clear')?.addEventListener('click', () => { chosen.clear(); changed(); load(); });
   $('tasks-paste-add')?.addEventListener('click', async () => {
     const ids = [...new Set($('tasks-paste').value.split(/[\s,]+/).map(s => s.trim()).filter(s => s && !s.startsWith('#')))];
-    ids.forEach(id => chosen.add(id)); changed();
+    if (d.questions === 'true' && st.ready) {
+      let got;
+      try { got = await (await post(route('rows'), {units: ids, resolve: true})).json(); }
+      catch { return window.nulliusNotify?.('The ids could not be checked.', {error: true}); }
+      if (!got.ok) return window.nulliusNotify?.(got.error, {error: true});
+      for (const [unit, added] of Object.entries(got.questions || {})) {
+        if (got.whole.includes(unit) || (chosen.has(unit) && !questions[here]?.[unit])) continue;
+        (questions[here] ||= {})[unit] = [...new Set([...(questions[here]?.[unit] || []), ...added])];
+      }
+      for (const unit of got.whole) if (questions[here]) delete questions[here][unit];
+      got.units.forEach(id => chosen.add(id));
+    } else ids.forEach(id => chosen.add(id));
+    changed();
     $('tasks-paste').value = ''; $('tasks-paste-open').open = false;
-    window.nulliusNotify?.(`${count(ids.length)} added.`);
+    window.nulliusNotify?.(`${ids.length} ids added.`);
     load();
   });
 
@@ -271,10 +332,10 @@ function mount(page, opts = {}) {
     if (!total()) return msg('Tick at least one task.', true);
     let got;
     if (picked() && Object.keys(parts).length === 1) body = {...body, note: drawn.note};
-    try { got = await (await post(route('save'), {...body, parts})).json(); } catch { return msg('Not saved: the server did not answer.', true); }
+    try { got = await (await post(route('save'), {...body, parts, questions})).json(); } catch { return msg('Not saved: the server did not answer.', true); }
     if (page.isConnected === false) return;
     if (!got.ok) return msg(got.error, true);
-    try { globalThis.sessionStorage.removeItem(draftKey); } catch { /* none kept */ }
+    try { globalThis.sessionStorage.removeItem(draftKey); globalThis.sessionStorage.removeItem(draftKey + ':questions'); } catch { /* none kept */ }
     location.href = got.open;
   }
   $('tasks-create')?.addEventListener('submit', e => {

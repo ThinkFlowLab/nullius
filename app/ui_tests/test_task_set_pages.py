@@ -406,10 +406,10 @@ require('node:vm').runInNewContext(require('node:fs').readFileSync(process.argv[
   const input = (rows.match(/<tr data-id="os__a"[\s\S]*?<\/tr>/) || [''])[0].match(/<input\b[^>]*>/)?.[0] || '';
   const checkbox = /\stype="checkbox"/.test(input), enabled = checkbox && !/\sdisabled\b/.test(input);
   assert.ok(checkbox && enabled === writable, input);
-  const box = {checked: false, closest: () => ({dataset: {id: 'os__a'}}),
+  const box = {checked: false, dataset: {}, closest: () => ({dataset: {id: 'os__a'}}),
     click() { if (!enabled) return; this.checked = !this.checked; element('tasks-rows').listeners.change({target: {closest: () => box}}); }};
   const tr = {querySelector: s => s === 'input[type=checkbox]' && checkbox ? box : null};
-  const click = own => element('tasks-rows').listeners.click({target: {closest: s => s === 'input, a, button' ? own : s === 'tr[data-id]' ? tr : null}});
+  const click = own => element('tasks-rows').listeners.click({target: {closest: s => s === 'input, a, button, details' ? own : s === 'tr[data-id]' ? tr : null}});
   if (!writable) { click(null); assert.equal(box.checked, false); return; }        // read-only: a click ticks nothing
   click(null); assert.equal(element('tasks-chosen').textContent, '1 chosen');
   click({}); assert.equal(element('tasks-chosen').textContent, '1 chosen');          // the box, a link or a button: its own action alone
@@ -426,6 +426,53 @@ require('node:vm').runInNewContext(require('node:fs').readFileSync(process.argv[
         self.assertIn(".tasks-row .tasks-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }", css)
         self.assertIn(".tasks-table tr:hover .tasks-id, .tasks-table tr:focus-within .tasks-id { display: inline; }", css)
         self.assertIn(".tasks-table tr:has(:focus-visible) .tasks-whole { display: block; }", css)
+
+
+class QuestionSelection(unittest.TestCase):
+    def test_question_ticks_persist_and_save_with_the_conversation(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required")
+        script = Path(__file__).resolve().parents[1] / "static/catalogue/tasks.js"
+        program = r"""
+const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
+const kept = new Map(), storage = {getItem:k=>kept.get(k),setItem:(k,v)=>kept.set(k,v),removeItem:k=>kept.delete(k)};
+let saved;
+function mount() {
+  const elements = new Map();
+  function el(id) {
+    if(!elements.has(id)) elements.set(id,{dataset:{},textContent:'',innerHTML:'',listeners:{},classList:{toggle(){}},
+      addEventListener(k,f){this.listeners[k]=f},setAttribute(){},querySelector:s=>el(id+s),querySelectorAll:()=>[]});
+    return elements.get(id);
+  }
+  el('tasks-page').dataset={bench:'b',version:'v',dataset:'d',base:'/t/',writable:'true',questions:'true',nouns:'conversations'};
+  const request = async (url, opts) => ({json:async()=>{
+    if(url.split('?')[0].endsWith('/save')) {saved=JSON.parse(opts.body);return {ok:true,open:'/saved'};}
+    return {ok:true,ready:true,total:1,of:1,pages:1,page:1,described:true,categories:{},
+      tasks:[{id:'conv',title:'Conversation',questions:[{id:'conv:0',text:'First?'},{id:'conv:1',text:'Second?'}]}]};
+  }});
+  vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document:{getElementById:el,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},
+    sessionStorage:storage,location:{},URLSearchParams,nulliusFetch:request,setTimeout(){},clearTimeout(){}});
+  return el;
+}
+async function flush(){for(let n=0;n<20;n++)await Promise.resolve()}
+(async()=>{
+  let el=mount();await flush();
+  const change=(question,checked)=>el('tasks-rows').listeners.change({target:{closest:()=>({dataset:question?{question}:{},checked,closest:()=>({dataset:{id:'conv'}})})}});
+  change('conv:1',true);
+  assert.equal(el('tasks-chosen').textContent,'1 conversation · 1 question chosen');
+  el=mount();await flush();
+  assert.ok(el('tasks-rows').innerHTML.includes('data-question="conv:1" aria-label="Choose conv:1" checked'));
+  assert.ok(!el('tasks-rows').innerHTML.includes('data-question="conv:0" aria-label="Choose conv:0" checked'));
+  const save=()=>el('tasks-create').listeners.submit({preventDefault(){},target:{elements:{namedItem:n=>({value:n==='name'?'Questions':''})}}});
+  save();await flush();assert.deepEqual(saved.parts,{d:['conv']});assert.deepEqual(saved.questions,{d:{conv:['conv:1']}});
+  change(null,true);change('conv:0',false);
+  save();await flush();assert.deepEqual(saved.questions,{d:{conv:['conv:1']}});
+  change('conv:1',false);assert.equal(el('tasks-chosen').textContent,'0 chosen');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+        got = subprocess.run([node, "-e", program, str(script)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(got.returncode, 0, got.stderr)
 
 
 class AFirstListing(Case):
@@ -584,6 +631,30 @@ class AFirstListing(Case):
 class Saving(Case):
     def save(self, body, status=200):
         return self.post("/benchmarks/described/tasks/all/save", body, status)
+
+    def test_pasted_questions_resolve_to_their_conversation(self):
+        self.b["driver"]["questions"] = True
+        rows = [{"id": "t001", "questions": [{"id": "t001:1", "text": "Second?"}]}]
+        with patch.object(units, "state", return_value={"state": "cached"}), \
+             patch.object(units, "listing", return_value={"tasks": rows}):
+            got = self.post("/benchmarks/described/tasks/all/rows", {"units": ["t001:1"], "resolve": True})
+            self.assertEqual(got["units"], ["t001"])
+            self.assertEqual(got["questions"], {"t001": ["t001:1"]})
+            self.post("/benchmarks/described/tasks/all/rows", {"units": ["missing"], "resolve": True}, 400)
+
+    def test_selected_questions_save_and_reopen_with_the_set(self):
+        self.b["driver"]["questions"] = True
+        questions = {"all": {"t001": ["t001:1"]}}
+        with patch.object(sets, "question_rows", return_value={"t001": [{"id": "t001:0", "text": "First?"},
+                                                                       {"id": "t001:1", "text": "Second?"}]}):
+            got = self.save({"name": "Questions", "units": ["t001"], "questions": questions})
+            self.save({"name": "Bad", "units": ["t001"], "questions": {"all": {"t001": ["missing"]}}}, 400)
+        entry = sets.load("described", got["name"])
+        self.assertEqual(sets.latest(entry)["questions"], questions)
+        html = self.get(got["open"]).get_data(as_text=True)
+        kept = re.search(r'<script id="tasks-chosen-questions" type="application/json">(.*?)</script>', html).group(1)
+        self.assertEqual(json.loads(kept), questions)
+        self.assertIn('data-questions="true"', html)
 
     def test_the_chosen_ids_become_a_set_named_by_the_words_typed(self):
         got = self.save({"name": "Custom task set", "description": "four of them", "units": ["t001", "t002", "t003", "t004"]})

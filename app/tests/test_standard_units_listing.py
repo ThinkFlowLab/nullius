@@ -330,14 +330,14 @@ class SetFromAFilter(Scratch):
             with self.subTest(args=args):
                 code, out, err = self.cli("set", "create", "described", "too-many", "--dataset", "all", *args)
                 self.assertEqual((code, out), (2, ""))
-                self.assertEqual(err, said or "refused: set create: --units FILE, --from-job JOB_DIR, or --search, "
+                self.assertEqual(err, said or "refused: set create: --units FILE, --questions FILE, --from-job JOB_DIR, or --search, "
                                               "--category and --sample\n")
         self.assertEqual(sorted(e["name"] for e in sets.entries("described")[0]), ["gammas", "one", "three", "two"])
 
     def test_a_filter_that_matches_nothing_or_beside_another_source_is_refused(self):
         for args, said in ((["--search", "wombat"], "no task of all matches --search \"wombat\""),
-                           (["--search", "t1", "--units", os.path.join(self.tmp, "x.txt")], "--units FILE, --from-job"),
-                           ([], "--units FILE, --from-job")):
+                           (["--search", "t1", "--units", os.path.join(self.tmp, "x.txt")], "--units FILE, --questions FILE, --from-job"),
+                           ([], "--units FILE, --questions FILE, --from-job")):
             with self.subTest(args=args):
                 code, out, err = self.cli("set", "create", "described", "none", "--dataset", "all", *args)
                 self.assertEqual((code, out), (2, ""))

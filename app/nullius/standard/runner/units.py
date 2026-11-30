@@ -282,6 +282,13 @@ def _described(got: object, ids: List[str]) -> Dict[str, dict]:
         cats = d.get("categories") if isinstance(d.get("categories"), dict) else {}
         out[u] = {"title": str(d.get("title") or ""), "text": str(d.get("text") or ""),
                   "categories": {str(k): str(v) for k, v in cats.items() if v is not None and str(v) != ""}}
+        if "questions" in d:
+            questions = d["questions"]
+            if (not isinstance(questions, list) or any(not isinstance(q, dict) or not isinstance(q.get("id"), str)
+                    or not q["id"] or not isinstance(q.get("text"), str) for q in questions)
+                    or len({q["id"] for q in questions}) != len(questions)):
+                raise Refused(f"describe: {u}'s questions need distinct ids and text")
+            out[u]["questions"] = [{"id": q["id"], "text": q["text"]} for q in questions]
     return out
 
 

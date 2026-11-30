@@ -381,7 +381,7 @@ class TaskSetCommands(Scratch):
             (["set", "import", os.path.join(self.tmp, "absent.json")], 3, "no such file or job"),
             (["set", "create", "humaneval", "ok", "--dataset", "humaneval", "--units", listed, "--bench-option", "a=b"], 2,
              "unrecognized arguments: --bench-option"),
-            (["set", "create", "humaneval", "ok", "--dataset", "humaneval"], 2, "--units FILE, --from-job"),
+            (["set", "create", "humaneval", "ok", "--dataset", "humaneval"], 2, "--units FILE, --questions FILE, --from-job"),
             (["units", "humaneval"], 2, "usage:"),
             (["units", "humaneval", "--dataset", "nope"], 3, "no dataset 'nope'"),
             (["units", "no-such-bench", "--dataset", "x"], 3, "no benchmark"),

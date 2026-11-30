@@ -16,6 +16,7 @@
   data-base="{{ url_for('benchmark_tasks', key=bench.key, dataset='_')[:-1] }}"
   data-csrf="{{ csrf }}" data-writable="{{ 'true' if writable else 'false' }}" data-local="{{ 'true' if writable else 'false' }}"
   data-nouns="{{ nouns }}" data-set="{{ entry.name if entry else '' }}" data-version="{{ version }}"
+  data-questions="{{ 'true' if bench.driver.get('questions') else 'false' }}"
   data-bench="{{ bench.key }}" data-dataset="{{ ds.id }}">
   {% set mark %}<svg class="bench-mark" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ bench.key }}"/></svg>{% endset %}
   {% set tags %}<span class="cat-tag">{{ 'Tasks' if heading == (ds.label or ds.id) else 'Task set' }}</span><span class="origin-tag">{{ title }}</span>{% endset %}
@@ -43,7 +44,7 @@
   {% endset %}
   {{ page_head(heading, sub=tags, actions=actions, mark=mark) }}
   {% if entry and entry.description %}<p class="bench-domain">{{ entry.description }}</p>{% endif %}
-  {% if writable and not entry and not broken %}<p class="bench-domain tasks-how">Tick the {{ nouns }} to keep, then save them as a task set.</p>{% endif %}
+  {% if writable and not entry and not broken %}<p class="bench-domain tasks-how">{{ 'Choose conversations or expand them to choose questions, then save the task set.' if bench.driver.get('questions') else 'Tick the ' ~ nouns ~ ' to keep, then save them as a task set.' }}</p>{% endif %}
   {% if problem %}<p class="bench-blocked" role="note">{{ problem }}</p>{% endif %}
 
   {% if entry %}
@@ -93,6 +94,7 @@
   </section>
 
 </article>
+<script id="tasks-chosen-questions" type="application/json">{{ (rev.get('questions', {}) if rev else {})|tojson }}</script>
 <script id="tasks-chosen-parts" type="application/json">{{ parts|tojson }}</script>
 <script id="tasks-dataset-pages" type="application/json">{{ pages.items()|map('list')|list|tojson }}</script>
 {% endblock %}
