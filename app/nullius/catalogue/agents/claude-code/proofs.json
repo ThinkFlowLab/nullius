@@ -1,0 +1,334 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "agent",
+  "key": "claude-code",
+  "versions": {
+    "0.113.0": {
+      "offers": [
+        "agent.task/v1",
+        "agent.workspace/v1",
+        "agent.tools/v1",
+        "agent.conversation/v1",
+        "agent.search/v1",
+        "agent.computer/v1"
+      ],
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.tools/v1": {
+          "passed": "2/2",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "kit_version": 2,
+          "backend": "container",
+          "skills": {
+            "decoys": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "chain": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "retry": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "fidelity": {
+          "verdict": "differs",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "passes": 2,
+          "differs": [
+            {
+              "field": "context_management.edits",
+              "acp": [
+                "[{\"keep\": \"all\", \"type\": \"clear_thinking_20251015\"}]",
+                "\u2014"
+              ],
+              "cli": [
+                "[{\"keep\": \"all\", \"type\": \"clear_thinking_20251015\"}]"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.additionalProperties",
+              "acp": [
+                "false",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.properties.title.type",
+              "acp": [
+                "\"string\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.required",
+              "acp": [
+                "[\"title\"]",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.type",
+              "acp": [
+                "\"object\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.type",
+              "acp": [
+                "\"json_schema\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "system",
+              "acp": [
+                "sha256:1ef92c5d317acd2f (3331 chars)",
+                "sha256:54ce17bb65a52b5d (10151 chars)",
+                "sha256:5c0b0ebd7fcb7686 (10151 chars)"
+              ],
+              "cli": [
+                "sha256:976e936d36da0fd7 (10152 chars)",
+                "sha256:d23745a2737fc2e7 (10152 chars)"
+              ]
+            },
+            {
+              "field": "thinking.display",
+              "acp": [
+                "\"updates\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\"omitted\""
+              ]
+            },
+            {
+              "field": "thinking.type",
+              "acp": [
+                "\"adaptive\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\"adaptive\""
+              ]
+            },
+            {
+              "field": "tools",
+              "acp": [
+                "[\"Agent\", \"Bash\", \"Edit\", \"ListAgents\", \"Read\", \"ReportFindings\", \"ScheduleWakeup\", \"Skill\", \"ToolSearch\", \"Workflow\", \"DeferredToolPlaceholder\", \"Write\"]",
+                "[]"
+              ],
+              "cli": [
+                "[\"Agent\", \"Bash\", \"Edit\", \"ListAgents\", \"Read\", \"ReportFindings\", \"ScheduleWakeup\", \"Skill\", \"ToolSearch\", \"Workflow\", \"DeferredToolPlaceholder\", \"Write\"]"
+              ]
+            },
+            {
+              "field": "tools[Agent]",
+              "acp": [
+                "sha256:0cbe3a1cdd4034b1",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:0cbe3a1cdd4034b1"
+              ]
+            },
+            {
+              "field": "tools[Bash]",
+              "acp": [
+                "sha256:f2c0b5405421b56f",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:8e3f966513fe0357"
+              ]
+            },
+            {
+              "field": "tools[DeferredToolPlaceholder]",
+              "acp": [
+                "sha256:c1b7a0ad4cfef06c",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:c1b7a0ad4cfef06c"
+              ]
+            },
+            {
+              "field": "tools[Edit]",
+              "acp": [
+                "sha256:786188a2a8fae13b",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:786188a2a8fae13b"
+              ]
+            },
+            {
+              "field": "tools[ListAgents]",
+              "acp": [
+                "sha256:9ff6f34efbfdd069",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:9ff6f34efbfdd069"
+              ]
+            },
+            {
+              "field": "tools[Read]",
+              "acp": [
+                "sha256:9f990fc44f4ee48b",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:9f990fc44f4ee48b"
+              ]
+            },
+            {
+              "field": "tools[ReportFindings]",
+              "acp": [
+                "sha256:76d0bde7ab2e8820",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:76d0bde7ab2e8820"
+              ]
+            },
+            {
+              "field": "tools[ScheduleWakeup]",
+              "acp": [
+                "sha256:eb69c8b26b8d045a",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:eb69c8b26b8d045a"
+              ]
+            },
+            {
+              "field": "tools[Skill]",
+              "acp": [
+                "sha256:972a89aeb7117983",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:972a89aeb7117983"
+              ]
+            },
+            {
+              "field": "tools[ToolSearch]",
+              "acp": [
+                "sha256:566d9a62d2f6d4a4",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:566d9a62d2f6d4a4"
+              ]
+            },
+            {
+              "field": "tools[Workflow]",
+              "acp": [
+                "sha256:7dec0543fcbe62d4",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:7dec0543fcbe62d4"
+              ]
+            },
+            {
+              "field": "tools[Write]",
+              "acp": [
+                "sha256:8c510431918d1574",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:8c510431918d1574"
+              ]
+            }
+          ]
+        },
+        "agent.search/v1": {
+          "passed": "3/3",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.computer/v1": {
+          "passed": "4/4",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "0.113.0",
+          "kit_version": 2,
+          "backend": "container",
+          "skills": {
+            "drag": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "scroll": {
+              "passed": "0/1",
+              "ok": false
+            },
+            "recover": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "batch": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "late": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        }
+      }
+    }
+  }
+}

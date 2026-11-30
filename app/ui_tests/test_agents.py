@@ -165,7 +165,7 @@ class Tabs(unittest.TestCase):
         self.assertIn('data-value="gsm8k" checked> GSM8K', menu)
         cards = re.findall(r'<article class="bench-card" data-card id="([^"]+)"[^>]*?data-f-runs_on="([^"]*)"', html)
         on = sorted(i for i, runs in cards if "osworld1" in runs.split("&#10;"))
-        self.assertEqual(on, sorted(["codex"] + ["osworld1-" + k for k in ("m3", "prompt", "claude", "gpt54", "openai-cua", "qwen", "os-symphony",
+        self.assertEqual(on, sorted(["claude-code", "codex"] + ["osworld1-" + k for k in ("m3", "prompt", "claude", "gpt54", "openai-cua", "qwen", "os-symphony",
                                                                           "evocua", "autoglm", "autoglm-v", "mano", "muse-spark")]))
         self.assertNotIn("osworld1", dict(cards)["osworld2-m3"].split("&#10;"))         # another benchmark's own runs it alone
         own = html[html.index('id="osworld1-m3"'):]
@@ -498,6 +498,15 @@ class StandardPieces(unittest.TestCase):
         self.assertIn("kit v1, container", html)                                    # in the title: no date, model or kit as text; docker its earlier name
         self.assertIn("ACP = its own CLI ✓", html)
         self.assertIn("<code>effort</code> <span class=\"std-tag\">medium (its default)</span><small>takes low, medium, high</small>", html)
+
+    def test_an_agents_page_names_the_fields_its_own_cli_differs_in(self):
+        self.fixture(proven={"agent.task/v1": {"on": "2026-10-10", "passed": "1/1"}, "agent.workspace/v1": {"on": "2026-10-10", "passed": "1/1"},
+                             "fidelity": {"verdict": "differs", "model": "m", "passes": 2,
+                                          "differs": [{"field": "thinking.display", "acp": ['"updates"'], "cli": ['"omitted"']},
+                                                      {"field": "tools[Bash]", "acp": ["sha256:a"], "cli": ["sha256:b"]}]}})
+        html = self.get("/agents/fake").get_data(as_text=True)
+        self.assertIn("ACP ≠ its own CLI: differs", html)
+        self.assertIn("differs in thinking.display, tools[Bash].", html)                 # the fields cli fidelity names, not their records
 
     SKILLS = {"agent.tools/v1": {"on": "2026-10-12", "passed": "2/2", "kit_version": 2, "repeat": 3,
                                  "skills": {"decoys": {"passed": "1/3", "ok": False}, "chain": {"passed": "3/3", "ok": True},

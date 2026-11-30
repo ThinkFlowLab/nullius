@@ -13,7 +13,7 @@ from .test_routes import web
 
 class UseBundled(unittest.TestCase):
     entries = (("benchmarks", "gsm8k", "benchmark.json"),
-               ("agents", "reference", "agent.json"),
+               ("agents", "goose", "agent.json"),
                ("capabilities", "keyword-memory", "capability.json"))
 
     def setUp(self):

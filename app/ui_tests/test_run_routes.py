@@ -205,7 +205,7 @@ class RunRoutes(unittest.TestCase):
         that follows it and in what the page polls."""
         from nullius import progress
         lines = [progress.line("plan", stages="image,install,units"), progress.line("image", "done", seconds=41),
-                 progress.line("install", "cached", agent="reference"), progress.line("units", "start", n=10, noun="problems"),
+                 progress.line("install", "cached", agent="goose"), progress.line("units", "start", n=10, noun="problems"),
                  progress.line("unit", "done", i=1, of=10, unit="p/1", outcome="passed", reward=1.0),
                  progress.line("unit", "done", i=2, of=10, unit="p/2", outcome="failed", reward=0.0)]
         script = "".join(f"printf '%s\\n' {shlex.quote(l)}\n" for l in lines) + "sleep 30\n"
@@ -217,12 +217,12 @@ class RunRoutes(unittest.TestCase):
             time.sleep(0.02)
         s = self.client.get(f"/run/{r.json['id']}"); self.addCleanup(s.close)
         got = s.json["stages"]
-        self.assertEqual([(st["key"], st["state"]) for st in got["stages"]], [("image", "done"), ("install:reference", "cached"), ("units", "running")])
+        self.assertEqual([(st["key"], st["state"]) for st in got["stages"]], [("image", "done"), ("install:goose", "cached"), ("units", "running")])
         self.assertEqual((got["units"]["done"], got["units"]["n"], got["units"]["passed"], got["units"]["failed"]), (2, 10, 1, 1))
         page = self.client.get("/job/std-x"); self.addCleanup(page.close)
         html = page.get_data(as_text=True)
         self.assertIn('<li class="xs done"', html); self.assertIn('<span class="xs-label">Base image</span><span class="xs-time">41.00s</span>', html)
-        self.assertIn('<li class="xs cached"', html); self.assertIn("Install reference", html)
+        self.assertIn('<li class="xs cached"', html); self.assertIn("Install goose", html)
         self.assertIn('<li class="xs running"', html)
         self.assertIn('aria-current="step"><i aria-hidden="true">', html)   # the running step, numbered
         self.assertRegex(html, r"<b>2 / 10</b> problems · 1 passed · 1 failed")
