@@ -96,8 +96,6 @@ A run starts as Review starts it.
 | The recipe has errors (400) | Fixed: `errors` names them |
 | A machine lacks a prerequisite (409) | Met: `machines` lists each |
 | The recipe asks a question (409), such as the whole dataset | `confirm=True` |
-| The workspace folder or `workspace.json` is linked or outside the workspaces folder (400) | Use an unlinked workspace inside that folder |
-| The workspace path is a file, or its `workspace.json` is a folder (400) | Remove the conflicting entry or choose another workspace |
 
 A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": "first-two"}`, a name the catalogue lists. It asks no question.
 
@@ -105,8 +103,6 @@ A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": 
 - Each start is a new run: the recipe's name and the second, or `name`.
 - `where` replaces the recipe's machines: `local`, or a host of Settings.
 - `workspace` (lowercase letters, digits and dashes) puts its jobs in that workspace, made when there is none; the open one stays open. The builder's Run has none.
-- A named workspace uses the exact name; concurrent starts keep every job.
-- Omit `workspace` or send null to keep the usual destination; an empty name or another JSON type is refused (400).
 - Standard recipes only. A Harbor recipe starts from the builder.
 
 ## Asking a judge
