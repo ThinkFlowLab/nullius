@@ -15,7 +15,7 @@
   {"entry": "harbor run", "setting": "--agent", "values": "claude-code, codex", "default": "claude-code", "nullius": "fixed:the run's agent - any that proved the workspace port"},
   {"entry": "harbor run", "setting": "--model", "values": "the agent's model", "default": "claude-opus-5", "nullius": "fixed:the run's model - sent through the relay"},
   {"entry": "harbor run", "setting": "--agent-kwarg reasoning_effort", "values": "xhigh on the leaderboard", "default": "xhigh", "nullius": "fixed:the agent's own reasoning_effort option - an agent setting"},
-  {"entry": "harbor run", "setting": "--agent-kwarg disallowed_tools / web_search", "values": "web tools off", "default": "off", "nullius": "fixed:the agent's own - the container has no web; a search the provider hosts is said in the limitations"},
+  {"entry": "harbor run", "setting": "--agent-kwarg disallowed_tools / web_search", "values": "web tools off", "default": "off", "nullius": "fixed:off on V2 - each agent's own web_tools switch, where it has one"},
   {"entry": "harbor run", "setting": "--allow-agent-host", "values": "a model API's host", "default": "none", "nullius": "fixed:the relay alone - no host is opened"},
   {"entry": "harbor run", "setting": "--n-attempts", "values": "attempts per task", "default": "1 (V1's leaderboard: 3)", "nullius": "fixed:the run's attempts - 1 by default"},
   {"entry": "harbor run", "setting": "--n-concurrent", "values": "5 in the README", "default": "5", "nullius": "fixed:the run's concurrency - not what is measured"},

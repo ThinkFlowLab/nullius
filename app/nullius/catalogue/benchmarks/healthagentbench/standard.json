@@ -165,6 +165,9 @@
       "upstream": {
         "tested": "6f070d7b7c3380cbdf8a2981febfc1ea2560797a",
         "tested_date": "2026-10-25"
+      },
+      "agent_options": {
+        "web_tools": "off"
       }
     },
     "v1": {

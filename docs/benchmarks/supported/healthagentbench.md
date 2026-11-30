@@ -50,7 +50,7 @@ Clinical imaging, pathology and health records: read the data, submit the findin
 - Plan 250 GB of disk for all 75 tasks. The first run downloads the data.
 - Each task's agent time limit comes from the task: 1 to 2 hours.
 - The provider must serve the X-ray judge, gpt-5.4, or the run another judge model, even when no X-ray task is run.
-- The leaderboard runs xhigh reasoning effort and no web tools. Set the same to compare.
+- Every agent runs with its web tools off, as the authors require. The leaderboard runs xhigh reasoning effort: set the same to compare.
 - Data use agreements forbid sending MIMIC, EHRSHOT and similar records to providers they do not allow. Check yours first.
 
 ## Upstream limitations
@@ -62,7 +62,6 @@ Clinical imaging, pathology and health records: read the data, submit the findin
 ## Nullius limitations
 
 - Tasks need Docker with Compose on the machine. Podman and Boat cannot run them.
-- The agent reaches only its model. A web search its provider runs is not blocked, and Claude Code's has no switch here yet.
 - The X-ray verifier shares this machine's network, to reach its judge through the relay.
 - X-ray, CT, MRI and event modelling have not been run through Nullius.
 
