@@ -58,7 +58,7 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 
 ## Good to know
 
-- Each conversation is one task, with its questions inside. The smallest run is one conversation.
+- Each conversation is one task. A task set can select questions inside each conversation, keeping its full memory.
 - The score is the mean token F1 over the questions, as in the paper. There is no pass or fail.
 - What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries.
 
