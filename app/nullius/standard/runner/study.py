@@ -435,6 +435,8 @@ def study(out: str, targets: Sequence[Target], arms: Sequence[Arm] = (), times: 
                     keys[p.provider] = runs.provider_endpoint(p.provider, env)[1]
                 except runs.Refused as e:
                     raise Refused(str(e))
+    replies = ([(t.get("path") or "", t.get("reply")) for t in rp._jsonl(os.path.join(out, "targets.jsonl"))]
+               if kept is not None else [(row[0].source.path, row[0].source.reply) for row in preps])
     if kept is None:
         os.makedirs(out, exist_ok=True)
         with open(os.path.join(out, "targets.jsonl"), "w", encoding="utf-8") as f:
@@ -452,7 +454,7 @@ def study(out: str, targets: Sequence[Target], arms: Sequence[Arm] = (), times: 
             raise Refused(f"the study's ledger cannot be written, so nothing is sent: {e}")
         kept["max_usd"] = cap
     doc = kept
-    recorded = [rp._read_rule(rule, rp.answer_of(row[0].source.path, row[0].source.reply), keys.values()) for row in preps]
+    recorded = [rp._read_rule(rule, rp.answer_of(path, reply), keys.values()) for path, reply in replies]
     for a in answered.values():
         if "label" not in a:
             a["label"] = rp._read_rule(rule, a, keys.values())

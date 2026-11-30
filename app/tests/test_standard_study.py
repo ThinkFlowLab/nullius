@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from nullius.standard import cli as standard_cli
+from nullius.standard.calls import exchanges
 from nullius.standard.runner import replay, study
 from tests.test_standard_replay import APP, KEY, KeylessCase, ReplayCase, Upstream, reply_of, tree
 
@@ -72,6 +73,36 @@ class StudyCase(ReplayCase):
 
 
 class Keyless(KeylessCase):
+    def test_a_resumed_study_keeps_the_recorded_reply_after_its_trial_runs_again(self):
+        self.body = json.dumps(reply_of(3)).encode()
+        trial = "task-a__u0001"
+
+        def record(x):
+            store = exchanges.Store(str(self.job / trial / ".work" / "relay"))
+            store.write("u0001", 1, 1.0, "/messages", self.request, json.dumps(self.request).encode(), {},
+                        200, False, json.dumps(reply_of(x)).encode())
+
+        record(3)
+        out = self.root / "study"
+        targets = [study.Target(str(self.job), trial, 1)]
+        before = study.study(str(out), targets, times=2, max_usd=1.0, env=self.env, stop_after=1)
+        self.assertEqual((before["state"], before["left"], self.post.call_count), ("stopped", 1, 1))
+        self.assertEqual(before["table"][0]["recorded"], 'click {"x":3}')
+        snapshot = (out / "targets.jsonl").read_bytes()
+        (self.job / "retried").mkdir()
+        (self.job / trial).rename(self.job / "retried" / (trial + ".try-1"))
+        record(5)
+        after = study.study(str(out), targets, times=2, max_usd=1.0, env=self.env)
+        self.assertEqual((after["state"], after["left"], self.post.call_count), ("done", 0, 2))
+        self.assertEqual((out / "targets.jsonl").read_bytes(), snapshot)
+        saved = json.loads((out / "study.json").read_text())
+        counted = study.recount(str(out))
+        self.assertEqual((saved["table"][0]["recorded"], saved["table"][0]["arms"]["recorded"]),
+                         ('click {"x":3}', {"yes": 2, "answered": 2}))
+        for field in ("table", "counts"):
+            self.assertEqual(after[field], saved[field])
+            self.assertEqual(saved[field], counted[field])
+
     def test_a_keyless_study_keeps_localhost_in_files_labels_and_messages(self):
         out, log = self.root / "local-study", []
         target = study.Target(str(self.job), self.trial, 1)
