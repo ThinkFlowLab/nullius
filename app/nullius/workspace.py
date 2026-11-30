@@ -125,19 +125,40 @@ def save(ws: Workspace) -> None:
     ondisk.write_whole(os.path.join(ws.dir, "workspace.json"), lambda fh: json.dump(data, fh, ensure_ascii=False, indent=1))
 
 
-def load(home_dir: str, name: str) -> Workspace | None:
+def load(home_dir: str, name: str, *, strict: bool = False) -> Workspace | None:
+    """Read a workspace. Strict launch reads refuse a damaged existing destination."""
     if not name or not _NAME.fullmatch(name):
         return None
     try:
         with open(_path(home_dir, name), encoding="utf-8") as fh:
             data = json.load(fh)
-    except (OSError, json.JSONDecodeError):
+    except FileNotFoundError:
+        if strict and os.path.lexists(os.path.join(home_dir, name)):
+            raise ValueError("The launch workspace has no manifest. Repair it or choose another workspace.")
         return None
-    if not isinstance(data, dict) or not data.get("name"):
+    except (OSError, ValueError) as error:
+        if strict:
+            raise ValueError("The launch workspace cannot be read. Repair it or choose another workspace.") from error
         return None
     known = {f.name for f in fields(Workspace)} - {"dir"}
-    return Workspace(dir=os.path.join(home_dir, name),
-                     **{k: v for k, v in data.items() if k in known})
+    try:
+        if not isinstance(data, dict) or not data.get("name"):
+            raise ValueError("missing workspace name")
+        ws = Workspace(dir=os.path.join(home_dir, name),
+                       **{k: v for k, v in data.items() if k in known})
+        if strict and (ws.name != name
+                       or any(not isinstance(getattr(ws, k), str) for k in ("name", "label", "created", "opened"))
+                       or not isinstance(ws.closed, bool)
+                       or any(not isinstance(roots, list) or any(not isinstance(r, str) for r in roots)
+                              for roots in (ws.roots, ws.job_roots))):
+            raise ValueError("invalid workspace fields")
+        return ws
+    except (TypeError, ValueError) as error:
+        if strict:
+            raise ValueError("The launch workspace has an invalid manifest. Repair it or choose another workspace.") from error
+        if not isinstance(data, dict) or not data.get("name"):
+            return None
+        raise
 
 
 def list_all(home_dir: str) -> list:
@@ -177,13 +198,15 @@ def _free(name: str, taken) -> str:
     return next(c for c in (f"{name[:NAME_MAX - len(str(i)) - 1].rstrip('-')}-{i}" for i in range(2, 1000)) if c not in taken)
 
 
-def create(home_dir: str, roots, label: str = "") -> Workspace:
-    taken = {ws.name for ws in list_all(home_dir)}
-    name = slug(label)
-    name = _free(name, taken) if name else random_name(taken)
+def create(home_dir: str, roots, label: str = "", *, opened: bool = True, exact: bool = False) -> Workspace:
+    name = label
+    if not exact:
+        taken = {ws.name for ws in list_all(home_dir)}
+        name = slug(label)
+        name = _free(name, taken) if name else random_name(taken)
     now = _now()
     ws = Workspace(name=name, label=label.strip() or name, roots=list(roots),
-                   created=now, opened=now, dir=os.path.join(home_dir, name))
+                   created=now, opened=now if opened else "", closed=not opened, dir=os.path.join(home_dir, name))
     save(ws)
     return ws
 

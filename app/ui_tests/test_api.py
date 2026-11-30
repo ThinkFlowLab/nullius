@@ -533,7 +533,7 @@ class Runs(Case):
         self.stack.enter_context(patch.object(execution, "subprocess_run", run))
         self.stack.enter_context(patch.object(execution, "docker_here", lambda sh, needs="", program="docker": None))
         self.adopted = []
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs: self.adopted.extend(ex.plan.name for ex in runs)))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: self.adopted.extend(ex.plan.name for ex in runs)))
 
     def scripted(self, script="echo started; echo \"key=${#OPENAI_API_KEY}\""):
         """A recipe of the first two problems, whose run is this test's script in place of the standard's command."""
@@ -614,6 +614,18 @@ class Runs(Case):
         self.assertEqual((named.status_code, named.json["name"]), (200, "mine"))
         again = self.post("/runs", {"recipe": gsm8k(), "confirm": True, "name": "mine"})         # a name is a run, once
         self.assertEqual(again.status_code, 409, again.json)
+
+    def test_a_supplied_workspace_must_be_a_valid_name_of_any_json_type(self):
+        recipe = self.scripted("true")
+        self.stack.enter_context(patch.object(execution.Execution, "_main", lambda ex: None))
+        self.addCleanup(self.wait)
+        for i, value in enumerate((False, 0, 0.0, [], {}, "", True, 1, ["trials"], {"name": "trials"}, "Bad", "a/b", "a" * 49)):
+            with self.subTest(value=value):
+                r = self.post("/runs", {"recipe": recipe, "name": f"invalid-{i}", "workspace": value})
+                self.assertEqual((r.status_code, r.json.get("error")),
+                                 (400, "A workspace's name is lowercase letters, digits and dashes."))
+        self.assertEqual((execution.EXECUTIONS, self.adopted), ({}, []))
+        self.assertFalse((self.tmp / "runs").exists())
 
     def test_a_recipe_runs_a_task_set_kept_on_the_server(self):
         entry = task_sets.create(definitions.get("benchmark", "gsm8k"), "First two", dataset="test", units=["0001", "0002"])
@@ -728,7 +740,7 @@ class OverASocket(Case):
         runs = Runs("test_a_run_is_followed_listed_and_stopped_by_its_id")
         runs.stack, runs.adopted = self.stack, []
         recipe = Runs.scripted(runs, "echo one; echo two")
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda started: None))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda started, into="", **kw: None))
         self.stack.enter_context(patch.object(execution, "docker_here", lambda sh, needs="", program="docker": None))
         nx = client.Client(self.url, self.runner)
         nx.save_recipe(dict(recipe, title="Nightly"))
@@ -750,6 +762,63 @@ class OverASocket(Case):
         self.assertEqual((got["isError"], json.loads(got["content"][0]["text"])), (False, self.get("/jobs/oracle-a").json))
         refused = call("start_run", {"recipe": gsm8k(), "confirm": True})          # a read token starts nothing, by any door
         self.assertEqual((refused["isError"], json.loads(refused["content"][0]["text"])["error"]), (True, "This token's scope is read: this needs run."))
+
+    def test_a_start_puts_its_jobs_in_the_workspace_it_names_by_every_door(self):
+        """By the route, the client, the command and the MCP tool: the jobs go into the workspace named, made when there
+        is none, and the open one stays open with its jobs as they were; named none, they go into the open one. A name
+        the pages would not make, or a read token, starts nothing and makes no workspace, refused as that door refuses."""
+        self.stack.enter_context(patch.object(execution, "docker_here", lambda sh, needs="", program="docker": None))
+        self.stack.enter_context(patch.object(execution.Execution, "_main", lambda ex: None))    # where the jobs go is what is read here
+        home, numbers = web.shared.WS_HOME, iter(range(100))
+        recipe = lambda: gsm8k(name=f"g{next(numbers)}")                         # a run's name each: two starts in one second
+        token = lambda who: self.reader if who == "reader" else self.runner
+
+        def route(who, **into):
+            r = self.post("/runs", {"recipe": recipe(), "confirm": True, **into}, token=who)
+            return r.status_code, r.json
+
+        def python(who, **into):
+            try:
+                return 200, client.Client(self.url, token(who)).start(recipe(), confirm=True, **into)
+            except client.ApiError as e:
+                return e.status, {"error": str(e)}
+
+        def command(who, **into):
+            path, out, err = self.tmp / "recipe.json", io.StringIO(), io.StringIO()
+            path.write_text(json.dumps(recipe()))
+            with patch.dict(os.environ, {"NULLIUS_SERVER": self.url, "NULLIUS_TOKEN": token(who)}), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["remote", "run", str(path), "--yes", *(["--workspace", into["workspace"]] if into else [])])
+            return code, json.loads(out.getvalue()) if code == 0 else {"error": err.getvalue().strip()}
+
+        def tool(who, **into):
+            got = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "start_run", "arguments": {"recipe": recipe(), "confirm": True, **into}}}, client.Client(self.url, token(who)))["result"]
+            return got["isError"], json.loads(got["content"][0]["text"])
+
+        opened = web.shared.STATE["workspace"]
+        held = list(opened.roots)
+        for n, (start, started, refused) in enumerate(((route, 200, (400, 403)), (python, 200, (400, 403)), (command, 0, (4, 4)), (tool, False, (True, True)))):
+            with self.subTest(start.__name__):
+                into = f"trials-{n}"
+                self.assertIsNone(workspace.load(home, into))
+                status, got = start("runner", workspace=into)
+                self.assertEqual(status, started, got)
+                run = got["runs"][0]
+                made = workspace.load(home, into)
+                self.assertEqual((made.roots, made.closed, execution.EXECUTIONS[run["id"]].workspace), ([run["jobs"]], True, into))
+                self.assertIs(web.shared.STATE["workspace"], opened)
+                self.assertEqual(workspace.load(home, opened.name).roots, held)                  # the open one, as it was
+                again = start("runner", workspace=into)[1]["runs"][0]                              # there now: added to
+                self.assertEqual(workspace.load(home, into).roots, [run["jobs"], again["jobs"]])
+                plain = start("runner")[1]["runs"][0]                                              # none named: the open one
+                held.append(plain["jobs"])
+                self.assertEqual((workspace.load(home, opened.name).roots, execution.EXECUTIONS[plain["id"]].workspace), (held, opened.name))
+                before = (len(execution.EXECUTIONS), sorted(w.name for w in workspace.list_all(home)))
+                self.assertEqual(start("runner", workspace="Not a name"),
+                                 (refused[0], {"error": "A workspace's name is lowercase letters, digits and dashes."}))
+                self.assertEqual(start("reader", workspace="elsewhere"), (refused[1], {"error": "This token's scope is read: this needs run."}))
+                self.assertEqual((len(execution.EXECUTIONS), sorted(w.name for w in workspace.list_all(home))), before)
 
 
 if __name__ == "__main__":

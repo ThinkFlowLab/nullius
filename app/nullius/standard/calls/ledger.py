@@ -53,7 +53,7 @@ import os
 import uuid
 from typing import Optional, Tuple
 
-from nullius import ondisk
+from nullius import ondisk, prices
 
 OUTPUT = 4096                       # output tokens booked for a call before the run has had a reply from its model
 ERROR = "SpendingCapError"          # what a unit the cap ended carries: its own outcome outside the rate, never a miss (runs.classify)
@@ -85,13 +85,14 @@ def unit_of(tag: str) -> Optional[str]:
 
 def bound(req: dict, raw: bytes, row: dict, path: str = "", seen: Optional[int] = None, output: bool = True) -> float:
     """What a call is likely to cost, in USD, at ``row`` (a price row, USD
-    per million tokens). Input: the request's characters over three - its
+    per million tokens), at its rates for a prompt that size (``prices.rates``). Input: the request's characters over three - its
     JSON whole, less what it carries as base64 - at the dearer of the input
     and the cache-write price. Output: ``seen``, the average reply the run
     has had from this model, or ``OUTPUT`` before any; never more than the
     limit the call names or the row's own. An embeddings call has none.
     ``output`` False: the request alone, which is no guess."""
     tokens = math.ceil(max(0, len(raw) - _blobs(req)) / 3)
+    row = prices.rates(row, tokens)
     rate = max(row["input"], row.get("cache_write") or 0, row.get("cache_write_1h") or 0)
     out = 0
     if output and not path.split("?")[0].endswith("/embeddings"):
