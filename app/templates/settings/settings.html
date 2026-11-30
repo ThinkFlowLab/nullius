@@ -442,7 +442,9 @@
           <div class="st-row-value"><input class="st-input" id="price-cache-write" name="cache_write" type="number" min="0" step="any" inputmode="decimal"></div></div>
         <div class="st-row"><label class="st-row-label" for="price-cache-write-1h">Cache write · 1 hour</label>
           <div class="st-row-value"><input class="st-input" id="price-cache-write-1h" name="cache_write_1h" type="number" min="0" step="any" inputmode="decimal"></div></div>
-        <div class="st-row"><span class="st-row-label"></span><span class="st-row-value st-value"><button type="submit" class="btn sm">Add</button></span></div>
+        <div data-price-tiers></div>
+        <div class="st-row"><span class="st-row-label">Prompt-size tiers</span><span class="st-row-value st-value"><button type="button" class="btn sm ghost" data-tier-add>Add tier</button></span></div>
+        <div class="st-row"><span class="st-row-label"></span><span class="st-row-value st-value"><button type="submit" class="btn sm">Save</button></span></div>
       </form>
       {% endif %}
     </fieldset>

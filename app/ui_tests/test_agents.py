@@ -43,12 +43,14 @@ class Tabs(unittest.TestCase):
                                                          "OPENROUTER_API_KEY": "", "MODEL_API_URL": ""}))
         self.stack.enter_context(patch.object(definitions, "load", fixture_load))
         self.stack.enter_context(patch.object(definitions, "get", fixture_get))
+        self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.started = []
-        def start(plan):
-            self.started.append(plan)
-            return SimpleNamespace(jobs=str(self.tmp / "runs" / plan.name / "jobs"), summary=lambda: {})
-        self.stack.enter_context(patch.object(execution, "start", start))
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs: None))
+        def start(ex):
+            self.started.append(ex.plan)
+            ex.state = "done"
+            return ex
+        self.stack.enter_context(patch.object(execution.Execution, "start", start))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
 
     def test_capability_source_retains_pin_and_install_details(self):
@@ -374,12 +376,14 @@ class BuilderStandard(unittest.TestCase):
                                                          "OPENROUTER_API_KEY": "", "MODEL_API_URL": ""}))
         self.stack.enter_context(patch.object(definitions, "load", fixture_load))
         self.stack.enter_context(patch.object(web.execute, "docker_problem", lambda: None))     # this machine's docker, said usable
+        self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.started = []
-        def start(plan):
-            self.started.append(plan)
-            return SimpleNamespace(jobs=str(self.tmp / "runs" / plan.name / "jobs"), summary=lambda: {"id": plan.name + "-1"})
-        self.stack.enter_context(patch.object(execution, "start", start))
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs: None))
+        def start(ex):
+            self.started.append(ex.plan)
+            ex.state = "done"
+            return ex
+        self.stack.enter_context(patch.object(execution.Execution, "start", start))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
         r = self.client.get("/new-run"); self.addCleanup(r.close)
         self.schema = json.loads(re.search(r'<script id="nb-schema" type="application/json">(.*?)</script>', r.get_data(as_text=True), re.S).group(1))
@@ -464,12 +468,14 @@ class StandardPieces(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"HOSTS": "me@bench", "RUNS_DIR": str(self.tmp / "runs"), "OPENAI_API_KEY": "sk-test-0123456789",
                                                          "OPENROUTER_API_KEY": "", "MODEL_API_URL": ""}))
         self.stack.enter_context(patch.object(web.execute, "docker_problem", lambda: None))
+        self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.started = []
-        def start(plan):
-            self.started.append(plan)
-            return SimpleNamespace(jobs=str(self.tmp / "runs" / plan.name / "jobs"), summary=lambda: {"id": plan.name})
-        self.stack.enter_context(patch.object(execution, "start", start))
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs: None))
+        def start(ex):
+            self.started.append(ex.plan)
+            ex.state = "done"
+            return ex
+        self.stack.enter_context(patch.object(execution.Execution, "start", start))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
 
     def get(self, url):
