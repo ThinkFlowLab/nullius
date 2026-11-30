@@ -6,7 +6,7 @@ file whose ``bootstrap`` service stages the data), ``tests/`` (its verifier). Al
 as published; only Harbor's part is done here.
 
 units  - the dataset's tasks: ``full``, ``public`` (no credential) or one category's
-setup  - the upstream's own bootstrap service, run by docker compose on a copy of the task,
+setup  - the upstream's own bootstrap service, run by compose (docker's or podman's) on a copy of the task,
          its volumes bound to a folder; that folder is mounted in the unit's container
          (``mount``) where the compose file mounts each volume in the agent's service, read-only
          where it does. The image is built from the compose file's own context and Dockerfile
@@ -32,6 +32,8 @@ import tempfile
 import time
 import tomllib
 
+from nullius.standard.backends.container import DOCKER as ENGINE     # docker, or podman where it stands in, as the run chose
+
 UP = os.environ["NULLIUS_UPSTREAM"]
 WORK = os.path.join(UP, ".nullius")
 LOGS = "/logs/verifier"
@@ -54,23 +56,27 @@ CATEGORIES = {
 }
 ENVIRONMENTS = {"xray": "physionet", "ct": "ct-rate", "mri": "redivis", "event": "redivis"}
 
-# The tasks' own base, as the data-quality tasks pin it: here it only handles folders root wrote.
-IMAGE = "python:3.12-slim@sha256:090ba77e2958f6af52a5341f788b50b032dd4ca28377d2893dcf1ecbdfdfe203"
+# The tasks' own base, as the data-quality tasks pin it, named in full for podman: here it only handles folders root wrote.
+IMAGE = "docker.io/library/python:3.12-slim@sha256:090ba77e2958f6af52a5341f788b50b032dd4ca28377d2893dcf1ecbdfdfe203"
 
-# The run gives the driver a home of its own; docker's plugins (compose) are in the user's.
-os.environ.setdefault("DOCKER_CONFIG", os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".docker"))
+# The run gives the driver a home of its own; docker's plugins (compose) are in the user's, and podman's images and settings.
+HOME = pwd.getpwuid(os.getuid()).pw_dir
+os.environ.setdefault("DOCKER_CONFIG", os.path.join(HOME, ".docker"))
+if ENGINE == "podman":
+    for name, under in (("XDG_DATA_HOME", ".local/share"), ("XDG_CONFIG_HOME", ".config")):
+        os.environ.setdefault(name, os.path.join(HOME, under))
 
 made = set()                                   # the staging folders of this process's units
 staged = {}                                    # each unit's last staging here: a proof's oracle gets a copy of its folder
 
 
 def docker(*args, seconds=600, check=True, env=None):
-    r = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL, env=env)
+    r = subprocess.run([ENGINE, *args], capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL, env=env)
     if check and r.returncode:
         said = r.stderr + r.stdout
         for name in {n for _, names in CATEGORIES.values() for n in names}:
             said = said.replace(os.environ.get(name) or "\0", "[redacted]")
-        raise RuntimeError(f"docker {' '.join(args[:2])}: {said.strip()[-600:]}")
+        raise RuntimeError(f"{ENGINE} {' '.join(args[:2])}: {said.strip()[-600:]}")
     return r
 
 
@@ -261,7 +267,7 @@ def verifier(unit, dir, t, judge, out):
         return logs, r.returncode
     finally:
         quietly("rm", "-f", "-v", name)
-        quietly("rmi", "--no-prune", name)               # its packages stay as the next unit's build cache
+        quietly("rmi", *(["--no-prune"] if ENGINE == "docker" else []), name)     # docker keeps its packages as the next build's cache
 
 
 def score(unit, dir, transcript, answer, verified=None, judge=None):
