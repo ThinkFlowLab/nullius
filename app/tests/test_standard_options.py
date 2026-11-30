@@ -112,9 +112,9 @@ class Values(unittest.TestCase):
         with open(os.path.join(here, "conf.toml"), "w") as f:
             f.write('model = "{model}"\neffort = "{opt_effort}"\n')
         d = agent(_here=here, env={"BOT_OWN": "e-{opt_effort}"},
-                  model={"apis": ["chat"], "env": {"BOT_EFFORT": "{opt_effort}"}, "files": {"{home}/.bot/conf.toml": "conf.toml"}})
+                  model={"apis": ["chat"], "env": {"BOT_EFFORT": "{opt_effort}", "BOT_BASE": "{base}"}, "files": {"{home}/.bot/conf.toml": "conf.toml"}})
         env = run.agent_env(d, here, home, "http://relay/v1", "m-1", {"effort": "high"})
-        self.assertEqual((env["BOT_EFFORT"], env["BOT_OWN"]), ("high", "e-high"))
+        self.assertEqual((env["BOT_EFFORT"], env["BOT_OWN"], env["BOT_BASE"]), ("high", "e-high", "http://relay"))   # an Anthropic client adds /v1 itself
         with open(os.path.join(home, ".bot", "conf.toml")) as f:
             self.assertEqual(f.read(), 'model = "m-1"\neffort = "high"\n')
         env = run.agent_env(d, here, home, "http://relay/v1", "m-1")

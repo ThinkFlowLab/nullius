@@ -65,6 +65,7 @@ OPENAI_BASE_PATH: chat/completions
 | `{here}` | The definition's folder |
 | `{home}` | The agent's home |
 | `{base_url}` | The relay's endpoint |
+| `{base}` | The same without `/v1`, for a client that adds it (Anthropic's) |
 | `{key}` | The relay's placeholder credential |
 | `{model}` | The selected model |
 
