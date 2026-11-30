@@ -206,8 +206,9 @@ def begin(plans: list, into: str = "") -> tuple:
     their jobs go into, the open one when empty (``shared.adopt_runs``)."""
     if into:
         dest = os.path.join(shared.WS_HOME, into)
+        manifest = os.path.join(dest, "workspace.json")
         home = os.path.realpath(shared.WS_HOME)
-        if os.path.islink(dest) or os.path.commonpath([home, os.path.realpath(dest)]) != home:
+        if any(os.path.islink(path) or os.path.commonpath([home, os.path.realpath(path)]) != home for path in (dest, manifest)):
             return [], "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.", 400
     for plan in plans:
         problem = plan.check()

@@ -500,6 +500,28 @@ class ReopenAtStart(unittest.TestCase):
                     self.assertEqual(set(workspace.load(str(home), "trials").roots), {ex.jobs for ex in runs})
                     self.assertIsNone(web.shared.STATE["workspace"])
 
+    def test_a_linked_workspace_manifest_is_refused_before_it_is_read(self):
+        outside = workspace.create(str(self.tmp / "outside"), ["/r/kept"], "kept")
+        inside = workspace.create(self.home, [str(self.root)], "inside")
+        destination = Path(self.home) / "trials"
+        destination.mkdir()
+        manifest = destination / "workspace.json"
+        plan = SimpleNamespace(name="launch", check=lambda: "")
+        run = SimpleNamespace(jobs=str(self.tmp / "runs" / "launch" / "jobs"), file_under=lambda name: None)
+        for target in (Path(outside.dir) / "workspace.json", Path(inside.dir) / "workspace.json", self.tmp / "absent.json"):
+            with self.subTest(target=target.relative_to(self.tmp)):
+                manifest.symlink_to(target)
+                try:
+                    with patch("builtins.open", wraps=open) as read, patch.dict(execution.EXECUTIONS, clear=True), \
+                            patch.object(execution, "start", return_value=run) as start:
+                        runs, problem, status = web.execute.begin([plan], "trials")
+                    self.assertEqual((status, read.call_count, start.call_count), (400, 0, 0))
+                    self.assertEqual(runs, [])
+                    self.assertEqual(problem, "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.")
+                    self.assertTrue(manifest.is_symlink())
+                finally:
+                    manifest.unlink()
+
     def test_a_second_server_on_the_runs_folder_stops_with_one_line(self):
         refused = execution.Followed("another Nullius follows the runs in /r: stop it before starting this one")
         with patch.object(execution, "restore", side_effect=refused), self.assertRaises(SystemExit) as end:
