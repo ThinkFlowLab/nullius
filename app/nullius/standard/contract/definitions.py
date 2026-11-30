@@ -597,8 +597,15 @@ def _bench_options(d: dict) -> List[str]:
                 k != name and k in opts and isinstance(m, dict) and set(m) == set(opts[k].get("values") or [None])
                 and all(option_problem(o, v) is None for v in m.values()) for k, m in by.items())):
             bad.append(f"{w}.by: another option -> its every value -> this one's default under it")
-        if "yours" in o and (by is None or o["yours"] == o.get("default") or option_problem(o, o["yours"])):
-            bad.append(f"{w}.yours: beside by, the value an agent's or a Module's run gets for a default of default")
+        if "yours" in o and (o["yours"] == o.get("default") or option_problem(o, o["yours"])
+                             or by is None and "yours" not in (on or ["yours"])):
+            bad.append(f"{w}.yours: the value an agent's or a Module's run gets in place of the default"
+                       " (beside by, for a default of default)")
+        only, at = o.get("only"), lambda s: o.get("default") if s in SETUPS else o.get("yours") or o.get("default")
+        if only is not None and (not isinstance(only, dict) or not only or any(
+                option_problem(o, v) is not None or not isinstance(s, list) or not s or any(x not in (on or ["yours"]) for x in s)
+                for v, s in only.items()) or any(s not in only.get(at(s), [s]) for s in (on or ["yours"]))):
+            bad.append(f"{w}.only: a value -> the setups alone that take it, some of the option's; never the default an agent or a Module gets")
         # agent: an agent's run alone, on a benchmark agents run, and never beside another scope
         if on is not None and (not isinstance(on, list) or not on or any(x not in SETUPS + ("yours", "agent") for x in on)
                                or "agent" in on and (on != ["agent"] or d.get("family") != "agent")):
@@ -701,7 +708,8 @@ def _host(d: dict) -> List[str]:
 def bench_options_of(bench: dict, dataset: str, given: Optional[dict] = None, setup: str = "yours",
                      kind: Optional[str] = None) -> Tuple[dict, List[str]]:
     """The benchmark's options for one run on ``dataset`` in ``setup`` (original, model, or yours: an
-    agent or a Module in its port): each that applies to both, at the value ``given`` or its default;
+    agent or a Module in its port): each that applies to both, at the value ``given`` or its default
+    (an agent's or a Module's ``yours`` in its place, unless under ``by``);
     and what is wrong with the given ones. An option given for a dataset or a setup it does not apply
     to is ignored - a run of several carries one choice for all. An option applies to an agent's or a
     Module's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
@@ -710,7 +718,13 @@ def bench_options_of(bench: dict, dataset: str, given: Optional[dict] = None, se
             if dataset in (o.get("datasets") or [dataset])
             and (setup in (o.get("setups") or ["yours"]) or (kind == "agent" and setup == "yours" and "agent" in (o.get("setups") or [])))}
     given = {n: v for n, v in (given or {}).items() if n in opts or n not in (bench.get("options") or {})}
+    if setup == "yours":                       # an agent's or a Module's own default, where the option has one
+        opts = {n: dict(o, default=o["yours"]) if o.get("yours") and not o.get("by") else o for n, o in opts.items()}
     vals, bad = options_of(dict(options=opts, label=bench.get("label"), key=bench.get("key")), given)
+    for n, v in vals.items():                  # a value only some setups take
+        if setup not in ((opts[n].get("only") or {}).get(v) or [setup]):
+            bad.append(f"option {n}: {v} is for {' and '.join(opts[n]['only'][v])} alone, never an agent or a Module"
+                       if setup == "yours" else f"option {n}: {v} is not for {setup}")
     return vals, bad
 
 
