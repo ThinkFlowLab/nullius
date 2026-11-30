@@ -393,8 +393,9 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     """Sets ``req``'s reasoning to ``level``, in place of the caller's own, in the field its API reads: Messages'
     ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
     routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
-    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` sent as ``none``
-    and ``on`` left as the caller asked. A level the model does not offer is the provider's to refuse."""
+    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
+    does not offer is the provider's to refuse."""
     off, on = level in ("none", "off"), level == "on"
     route = path.split("?")[0]
     if route.endswith("/messages"):
@@ -415,11 +416,14 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
         req.pop("reasoning_effort", None)
         req["reasoning"] = {**{k: v for k, v in kept.items() if k in ("exclude", "summary")},
                             **({"enabled": on} if level in ("on", "off") else {"effort": level})}
+    elif level == "off":
+        req.pop("reasoning", None)
+        req.pop("reasoning_effort", None)
     elif route.endswith("/responses"):
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": "none" if off else level}
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": level}
     else:
         req.pop("reasoning", None)
-        req["reasoning_effort"] = "none" if off else level
+        req["reasoning_effort"] = level
 
 
 def parse_served_by(given, model: str) -> tuple:
