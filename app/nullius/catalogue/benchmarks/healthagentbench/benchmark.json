@@ -1,0 +1,91 @@
+{
+  "key": "healthagentbench",
+  "title": "HealthAgentBench",
+  "category": "Healthcare",
+  "domain": "Clinical imaging, pathology and health records: read the data, submit the finding.",
+  "scoring": "Task verifiers",
+  "harness": [
+    "standard",
+    "harbor"
+  ],
+  "origin": "official",
+  "task_count": 75,
+  "published": {
+    "agent": "claude-code",
+    "says": "Claude Code, the agent of the upstream's own run command; its leaderboard also ranks Codex."
+  },
+  "good_to_know": [
+    "39 tasks use public data. X-ray needs PhysioNet access (PN_USER, PN_PASS), CT a Hugging Face token with CT-RATE accepted, MRI and event modelling a Redivis token with MRNet and EHRSHOT granted.",
+    "Plan 250 GB of disk for all 75 tasks. The first run downloads the data.",
+    "Each task's agent time limit comes from the task: 1 to 2 hours.",
+    "The provider must serve the X-ray judge, gpt-5.4, or the run another judge model, even when no X-ray task is run.",
+    "The leaderboard runs xhigh reasoning effort and no web tools. Set the same to compare.",
+    "Data use agreements forbid sending MIMIC, EHRSHOT and similar records to providers they do not allow. Check yours first."
+  ],
+  "upstream_limitations": [
+    "Some images install unpinned packages, so a rebuild can differ.",
+    "Survival scores break ties by row order."
+  ],
+  "limitations": [
+    "Tasks need Docker with Compose on the machine. Podman and Boat cannot run them.",
+    "The agent reaches its model alone. A hosted web search its provider runs is not blocked: turn it off in the agent.",
+    "Staged data is copied into each task's container, writable there, so it takes its size twice while the task runs.",
+    "Disk limits are not applied.",
+    "The X-ray verifier shares this machine's network, to reach its judge through the relay.",
+    "Controls and proofs allow 10 minutes of setup. A first build or download takes longer: run each category once with an agent first.",
+    "X-ray, CT, MRI and event modelling have not been run through Nullius."
+  ],
+  "datasets": [
+    {
+      "key": "healthagentbench",
+      "title": "HealthAgentBench V2",
+      "tasks": 75,
+      "official": "https://github.com/microsoft/HealthAgentBench",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier, in a container of its own given the submission alone.",
+      "source": "GitHub",
+      "notes": "9 categories; 39 tasks on public data."
+    },
+    {
+      "key": "healthagentbench-v1",
+      "title": "HealthAgentBench V1",
+      "tasks": 54,
+      "official": "https://github.com/microsoft/HealthAgentBench/tree/v1",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier, run in the task's container after the agent.",
+      "source": "GitHub",
+      "notes": "7 categories; 28 tasks on public data."
+    }
+  ],
+  "versions": {
+    "v1": {
+      "good_to_know": [
+        "28 tasks use public data. X-ray needs PhysioNet access (PN_USER, PN_PASS), CT a Hugging Face token with CT-RATE accepted, event modelling a Redivis token with EHRSHOT granted.",
+        "Agents have public internet access, as V1 was published. V2 removed it because agents fetched answers.",
+        "The provider must serve the X-ray judge, gpt-5.4, or the run another judge model, even when no X-ray task is run."
+      ],
+      "upstream_limitations": [
+        "Images install unpinned packages, so a rebuild can differ.",
+        "The authors retired EHR format conversion as too easy, and clinical trial matching for ambiguous cases."
+      ],
+      "limitations": [
+        "Tasks need Docker with Compose on the machine. Podman and Boat cannot run them.",
+        "Upstream gives X-ray agents its credentials. Nullius does not.",
+        "The X-ray verifier shares this machine's network, to reach its judge through the relay.",
+        "Controls and proofs allow 10 minutes of setup. A first build or download takes longer: run each category once with an agent first.",
+        "X-ray, CT and event modelling have not been run through Nullius."
+      ],
+      "datasets": {
+        "healthagentbench": {
+          "tasks": 54,
+          "notes": "7 categories; 28 tasks on public data.",
+          "verifier": "Each task's own verifier, run in the task's container after the agent."
+        }
+      }
+    }
+  },
+  "citation": "@misc{liu2026healthagentbench,\n  title = {HealthAgentBench: A Unified Benchmark Suite of Realistic Agentic Healthcare Environments for Challenging Frontier AI Agents},\n  author = {Liu, Qianchu and Zhang, Sheng and Qin, Guanghui and Valanarasu, Jeya Maria Jose and Huang, Xiaoke and Argaw, Peniel and Rokuss, Maximilian and Lu, Mingyu and Ossowski, Timothy and Chaves, Juan Manuel Zambrano and Wong, Cliff and Patel, Naisargi and Hasija, Yashna and Wei, Mu and Yim, Wen-wai and Liu, Qin and Jing, Zilin and Entenmann, Jason and Usuyama, Naoto and Naumann, Tristan and Poon, Hoifung},\n  year = {2026},\n  eprint = {2606.31179},\n  archivePrefix = {arXiv},\n  primaryClass = {cs.AI},\n  url = {https://arxiv.org/abs/2606.31179}\n}",
+  "citation_source": "https://github.com/microsoft/HealthAgentBench"
+}
