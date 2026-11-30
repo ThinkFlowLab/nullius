@@ -1,7 +1,7 @@
 """Which pairs fit, and why the others do not.
 
-A benchmark of the agent family takes an agent, one of the capability family a
-capability, and the pair fits when the other side offers - and has proven -
+A benchmark of the agent family takes an agent, one of the Module family a
+Module, and the pair fits when the other side offers - and has proven -
 every port the benchmark needs - and, for a port whose kit has skills, has
 shown each skill the benchmark relies on (``needs_skills``). An agent with
 ``only_for`` - a benchmark's own reference agent - fits those benchmarks
@@ -18,11 +18,11 @@ from nullius.standard.contract.definitions import CONTROLS, port_skills, ref_of,
 
 
 def fit(bench: dict, other: dict) -> List[str]:
-    """Why ``other`` (an agent or a capability definition, or a control) cannot
+    """Why ``other`` (an agent or a Module definition, or a control) cannot
     run ``bench``; empty when it can. A control fits the benchmark that
     declares it, whatever its family: it needs no port, it answers itself."""
     side = bench.get("family")
-    kind = other.get("_kind") or ("agent" if other.get("schema", "").startswith("nullius.agent") else "capability")
+    kind = other.get("_kind") or ("agent" if other.get("schema", "").startswith("nullius.agent") else "module")
     if kind == "upstream":
         return [] if other.get("key") in (bench.get("setups") or {}) else [f"{bench['label']} has no {other.get('key')} setup"]
     if kind == "control":
@@ -56,8 +56,8 @@ def fit(bench: dict, other: dict) -> List[str]:
     return why
 
 
-def table(benches: List[dict], agents: List[dict], capabilities: List[dict]) -> Dict[str, Dict[str, List[str]]]:
-    """For every benchmark, every agent or capability of its family - each
+def table(benches: List[dict], agents: List[dict], modules: List[dict]) -> Dict[str, Dict[str, List[str]]]:
+    """For every benchmark, every agent or Module of its family - each
     version by its ``key@version`` when it has several - and the reasons it
     does not fit (empty: offered); then the controls it declares, ``nop`` and
     ``oracle``, which always fit. A benchmark is keyed as an agent is: its
@@ -65,7 +65,7 @@ def table(benches: List[dict], agents: List[dict], capabilities: List[dict]) -> 
     out = {}
     agents = agents + definitions.benchmark_agents(benches)
     for b in benches:
-        others = agents if b.get("family") == "agent" else capabilities
+        others = agents if b.get("family") == "agent" else modules
         k = ref_of(b) if "_version" in b else b["key"]
         out[k] = {(o.get("_ref") or o["key"]): fit(b, o) for o in others}
         out[k].update({c: [] for c in CONTROLS if c in (b.get("controls") or {})})

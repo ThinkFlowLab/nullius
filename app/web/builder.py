@@ -91,7 +91,7 @@ def _values(v) -> list:
 @app.route("/new-run/agents")
 def new_run_agents():
     """The Agent step's grid for one benchmark of the standard (?benchmark=key or key@version), as a fragment the
-    builder puts in its page: its agents or capabilities as pick cards (templates/builder/agents.html), or rows with
+    builder puts in its page: its agents or Modules as pick cards (templates/builder/agents.html), or rows with
     ?view=table, from the entries the Agents page lists (``recipe.entries``), each greyed with the reasons it does not fit."""
     benches = definitions.load("benchmark", every=True)[0]
     b = definitions.find(benches, request.args.get("benchmark", ""))
@@ -118,7 +118,7 @@ def new_run_agents():
 
 
 def _setup_card(b: dict, key: str, procedure: str) -> dict:
-    """The selected version's own procedure, run by its own code: a pick card beside the agents or capabilities, named
+    """The selected version's own procedure, run by its own code: a pick card beside the agents or Modules, named
     as its settings tab is."""
     x = b["setups"][key]
     return {"pick": {"value": key}, "id": "pick-" + key, "icon": "#i-origin", "title": {"text": procedure, "title": x.get("summary", "")},
@@ -128,7 +128,7 @@ def _setup_card(b: dict, key: str, procedure: str) -> dict:
 
 
 def _pick_card(b: dict, e: dict) -> dict:
-    """An agent's or a capability's pick card for the benchmark ``b``: its name and mark, its protocol, where it comes
+    """An agent's or a Module's pick card for the benchmark ``b``: its name and mark, its protocol, where it comes
     from, and a tick for each doubt about a port ``b`` needs (that it proved them is what lets it run ``b``); greyed, why (whole in its tooltip)."""
     d, why = e["d"], e["fits"][0]["why"]
     rows = {r["port"]: r for r in e["ports"] if r["state"] == "proven"}

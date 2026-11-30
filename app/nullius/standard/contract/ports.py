@@ -60,7 +60,7 @@ PORTS = {
     },
     "cap.memory/v1": {
         "label": "Memory",
-        "family": "capability",
+        "family": "module",
         "summary": "add {session} then recall {question, date} -> {memory}: what it kept that bears on the question, "
                    "asked on date when the benchmark gives one.",
         "kit": "cap-memory-v1",
@@ -69,8 +69,8 @@ PORTS = {
 
 
 def family(port: str) -> str:
-    """``agent`` or ``capability``: the side of a pairing a port belongs to."""
-    return "capability" if names.port(port).startswith("cap.") else port.split(".", 1)[0]
+    """``agent`` or ``module``: the side of a pairing a port belongs to."""
+    return "module" if names.port(port).startswith("cap.") else port.split(".", 1)[0]
 
 
 def known(port: str) -> bool:

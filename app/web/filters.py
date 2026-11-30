@@ -255,7 +255,7 @@ def _inject():
         "nav_definitions": {
             kind: sorted(({"key": d["key"], "label": definitions.title(d), "example": bool(d.get("example"))}
                           for d in definitions.load(kind)[0]), key=lambda d: (not d["example"], d["label"].casefold()))
-            for kind in ("agent", "capability")
+            for kind in ("agent", "module")
         },
         # Readable formats for the import page. An empty list hides the note.
         "IMPORTERS": [

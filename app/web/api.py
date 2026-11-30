@@ -157,7 +157,7 @@ def api_catalogue():
     its datasets (``subset_of``: the list one is cut from, and a recipe takes one of the lists cut from a list), its
     task sets (a recipe's ``task_sets`` names one for a dataset) and what fits it, its own procedure first, by the
     reference a recipe names it with. A benchmark and an agent say their origin."""
-    defs = {kind: definitions.load(kind)[0] for kind in definitions.KINDS}
+    defs = {definitions.names.wire(kind): definitions.load(kind)[0] for kind in definitions.KINDS}   # keyed as the API says them
     fits = match.table(defs["benchmark"], defs["agent"], defs["capability"])
     standard = {b["key"]: b for b in defs["benchmark"]}
     benchmarks = []
@@ -165,7 +165,7 @@ def api_catalogue():
         row = {"key": b.key, "title": b.title, "origin": b.origin, "runners": [r.harness for r in b.usable_routes]}
         s = standard.get(b.key)
         if s:
-            row.update(family=s["family"], needs=s.get("needs") or [],
+            row.update(family=definitions.names.wire(s["family"]), needs=s.get("needs") or [],
                        datasets=[{"id": d["id"], "label": d.get("label"), "units": d.get("units"), "subset_of": d.get("subset_of")}
                                  for d in s["datasets"]],
                        task_sets=_task_sets(b.key),

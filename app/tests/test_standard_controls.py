@@ -757,13 +757,13 @@ class Leak(unittest.TestCase):
         self.assertEqual(r["short"], 1)
         self.assertIn("under 12 characters", r["note"])
 
-    def test_a_capabilitys_answers_by_question_are_each_looked_for_in_their_own_question(self):
+    def test_a_modules_answers_by_question_are_each_looked_for_in_their_own_question(self):
         here = os.path.join(self.tmp, "recalled")
         os.makedirs(here)
         with open(os.path.join(here, "driver.py"), "w") as f:
             f.write(RECALLED)
-        b = dict(self.b, key="recalled", family="capability", _here=here, datasets=[{"id": "all", "units": 1}])
-        r = prove.leak_check(prove._Driver(b, b["datasets"][0], self.tmp), ["c"], "capability")
+        b = dict(self.b, key="recalled", family="module", _here=here, datasets=[{"id": "all", "units": 1}])
+        r = prove.leak_check(prove._Driver(b, b["datasets"][0], self.tmp), ["c"], "module")
         # c:1's answer is in c:0's question, not its own: no leak; c:0's is in its own
         self.assertEqual((r["looked_for"], r["problems"]), (2, ["c: c:0's answer is already there after setup, in the prompt"]))
 
@@ -775,7 +775,7 @@ class Leak(unittest.TestCase):
 
 class Builder(unittest.TestCase):
     def defs(self):
-        d = {k: definitions.load(k, FIX)[0] for k in ("benchmark", "agent", "capability")}
+        d = {k: definitions.load(k, FIX)[0] for k in ("benchmark", "agent", "module")}
         d["benchmark"][0]["controls"] = CONTROLS
         return d
 

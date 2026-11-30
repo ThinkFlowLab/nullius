@@ -509,7 +509,7 @@
     if (blocked) return note('Not set in Settings', esc(blocked) + ' ' + at(C.needsOf(C.choiceOf(rec))));
     return '';
   };
-  // The Nullius standard (C.isStandard): a benchmark, then an agent or a capability among every one there is - the
+  // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
   // ones that have not proved the ports it needs shown greyed, with the reasons - a model and a scope.
   // what a unit is: the benchmark's, or a setup's own when only setups run (a conversation, where the paper batches its questions)
   const unitsOf = rec => { const b = C.standardBench(rec) || {}, runs = C.runsOf(rec), own = (b.setups || []).filter(x => runs.includes(x.key));
@@ -665,7 +665,7 @@
     renderForm();
   }
   // A benchmark's own options (a search, a mode), for the chosen datasets they apply to, and what a value needs of this
-  // machine. Those an agent's or capability's run takes ('yours') on the Agent step, with the agents; those only a setup
+  // machine. Those an agent's or Module's run takes ('yours') on the Agent step, with the agents; those only a setup
   // takes (a retriever, a top-k of the paper's pipeline) in the procedure's tab, while it runs.
   // A benchmark with agents of its own: its agent option is each one's own choice, and an option whose `when` names
   // agents is in the tab of each of them (scope 'own', `agent` the one); else the options of `scope`.
@@ -893,7 +893,7 @@
           ? field('Turns per conversation', 'turns', rec.turns ?? '', {type: 'number', min: 1, placeholder: String((b.timeouts || {}).turns || ''),
               declared: ((b.timeouts || {}).catalogue || []).includes('turns')}) : '')
         // the most model calls a unit's agent may make, the whole unit through (recipe.py: run --max-calls); none calls no model
-        // an agent's alone: a capability's route carries the benchmark's reader too (run.py refuses it)
+        // an agent's alone: a Module's route carries the benchmark's reader too (run.py refuses it)
         + (C.standardKeyless(rec) || (b.needs || []).some(n => n.startsWith('cap.')) ? '' : field('Model calls per ' + u.noun, 'max_calls', rec.max_calls ?? '', {type: 'number', min: 1, placeholder: 'none'}))
         // the whole run's, shared by its jobs (recipe.py); a run that calls no model spends nothing: no cap to offer
         + (C.standardKeyless(rec) ? '' : field('Spending cap (USD)', 'max_usd', rec.max_usd ?? '', {type: 'number', min: 0, placeholder: 'none'})
@@ -1026,7 +1026,7 @@
       .filter(([, o]) => (o.setups || ['yours']).some(s => s === 'yours' ? yours : chosen.includes(s)))
       .map(([n, o]) => {
         const [k, by] = Object.entries(o.by || {})[0] || [];
-        // an agent's or a capability's run alone gets the benchmark's value for it (``yours``), the benchmark's own agents theirs
+        // an agent's or a Module's run alone gets the benchmark's value for it (``yours``), the benchmark's own agents theirs
         const def = yours ? (!theirs && o.yours) || o.default : (k && by[of(k)]) || o.default;
         return `<label class="nb-field" title="${esc(o.summary)}">${esc(o.label)}<input class="nb-declared" data-bench-opt-select="${esc(n)}" type="number" min="1" step="1" value="${esc(given[n] ?? '')}" placeholder="${esc(def)}" aria-label="${esc(o.label)}" autocomplete="off"></label>`;
       });
@@ -1431,7 +1431,7 @@
     // Review's link to an error a field holds: to that field, not the step's heading
     const f=d.errorField&&$(`#nb-form [data-field="${d.errorField}"]`);if(f){f.focus({preventScroll:true});f.scrollIntoView({block:'center'});}
   });
-  // a benchmark chosen on the Benchmark step's grid, or an agent or capability picked or let go on the
+  // a benchmark chosen on the Benchmark step's grid, or an agent or Module picked or let go on the
   // Agent step's; the page stays where it is and the focus on its card
   root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k);}inPlace(()=>render());event.target.focus({preventScroll:true});});
   root.addEventListener('input',event=>{

@@ -525,7 +525,7 @@ class ReviewRows(unittest.TestCase):
         self.assertNotIn("reasoning_effort", self.rows()["Options of Codex 2.2.2"])
         self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default), Web tools default (its default)")   # as the Agent step words it
 
-    def test_a_capability_option_reads_by_its_label_not_its_key(self):
+    def test_a_module_option_reads_by_its_label_not_its_key(self):
         out = recipe.compile(dict(GSM8K, benchmark="locomo", datasets=["locomo10"], others=["mem0"], options={}))
         self.assertEqual(out["errors"], [])
         options = {r[1]: r[2] for r in out["review"]}["Options"]

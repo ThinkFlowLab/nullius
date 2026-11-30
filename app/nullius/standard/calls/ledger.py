@@ -70,7 +70,7 @@ class Unavailable(Exception):
 def models(other: dict, model, judge, simulator, embed, control: bool = False) -> list:
     """Every model a run's relays may send a call to, as sent: the run's own, the judge's, the simulated
     user's (never a control's: it holds no conversation), an option's embeddings and the side models of
-    ``other`` (the agent, capability or setup). What a capped run must have a price for."""
+    ``other`` (the agent, Module or setup). What a capped run must have a price for."""
     side = [(to or name) for name, _, to in (str(m).partition("=") for m in (other.get("model") or {}).get("side_models") or ())]
     return [m for m in dict.fromkeys([model, judge, None if control else simulator, embed, *side]) if m]
 
