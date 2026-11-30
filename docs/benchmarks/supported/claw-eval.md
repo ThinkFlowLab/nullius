@@ -62,6 +62,7 @@ Personal-assistant tasks over mock services, the web, media and a sandbox.
 
 - No release tag: pinned to main on 2026-08-04.
 - At this commit a judge whose name contains gemini is called at a Gemini URL that OpenRouter does not serve.
+- Its judge, simulated user and own agent call only OpenAI-style chat completions: an Anthropic key cannot run it. Use OpenRouter or an OpenAI-compatible endpoint.
 - The sandbox image's packages are not pinned.
 - While a task runs, its mock services listen on all of the machine's network interfaces, and its sandbox has internet access.
 
