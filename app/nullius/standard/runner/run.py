@@ -125,10 +125,24 @@ _PROBED = threading.Lock()                # a run's first unit, claimed once (Ru
 
 HELD: dict = {}
 LIVE: dict = {}
+JOB_LOCK = "rerun.lock"                   # shared by an ordinary run and a re-run, including name reuse
 
 
 class Refused(Exception):
     """The run cannot start: the pair does not fit, or a setting is missing."""
+
+
+def hold_job(job_dir: str):
+    """Hold the job through validation and execution; closing the file releases it. Another caller is refused."""
+    os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
+    held = open(os.path.join(job_dir, ".work", JOB_LOCK), "a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        held.close()
+        raise Refused(f"another run under the job name {os.path.basename(job_dir)} is running: "
+                      "start this one once it ends, or under another name") from None
+    return held
 
 
 class BenchmarkRefused(Refused):
@@ -1161,12 +1175,13 @@ class Run:
         return d
 
     def start(self) -> str:
-        lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
-        try:
-            return self._start(lck, mine)
-        finally:
-            if LIVE.get(lck) is mine:
-                del LIVE[lck]
+        with hold_job(self.job_dir):
+            lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
+            try:
+                return self._start(lck, mine)
+            finally:
+                if LIVE.get(lck) is mine:
+                    del LIVE[lck]
 
     def _start(self, lck, mine) -> str:
         t0 = time.time()
@@ -1276,6 +1291,22 @@ class Run:
         p.emit("units", "start", n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
                **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
+        # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
+        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run.
+        work_dir = os.path.join(self.job_dir, ".work")
+        earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir) if re.fullmatch(r"rerun-[1-9][0-9]*", n)]
+        retried = os.path.join(self.job_dir, "retried")
+        if os.path.lexists(retried):
+            earlier.append(retried)
+        if earlier:
+            kept = os.path.join(work_dir, f"earlier-reruns.{time.time_ns()}")
+            os.mkdir(kept)
+            for path in earlier:
+                os.replace(path, os.path.join(kept, os.path.basename(path)))
+            for name in ("config.json", "result.json"):
+                path = os.path.join(self.job_dir, name)
+                if os.path.isfile(path):
+                    shutil.copy2(path, os.path.join(kept, name))
         job.write_config(self.job_dir, job=self.name, bench=self.bench, other=self.other, model=self.model,
                          provider=self.provider, dataset=self.ds["id"], units=units, concurrency=self.concurrency,
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,

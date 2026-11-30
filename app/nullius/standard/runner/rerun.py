@@ -55,6 +55,11 @@ not changed since. The job's ``budget`` keeps the cap, ``spent_total_usd``
 none until one is given. The live feed gets the re-run's
 ``job.start``, its trials' events and its ``job.end``, numbered on from the
 file's last line.
+
+Each ledger has a fresh number, recorded as ``ledger_run`` when the re-run
+ends. Its ``budget.json`` checkpoints the cap and prior spending before any
+call can be sent. An interrupted ledger stays readable and its paid and
+unknown charges count against the next run, even without a finished result.
 """
 from __future__ import annotations
 
@@ -74,7 +79,8 @@ from nullius.standard.calls import exchanges as exchange_store, ledger as ledger
 from nullius.standard.contract import definitions
 from nullius.standard.runner import job, merge, run
 
-LOCK = "rerun.lock"                          # in the job's .work: held while a re-run of it runs
+LOCK = run.JOB_LOCK                          # an ordinary run and a re-run cannot overlap, even on name reuse
+_hold = run.hold_job
 NO_RESULT = "no-result.json"                 # in a kept try that ended with no result: when it was found so
 # what is left of a cap at or under which nothing is: unrounded sums of calls leave float noise, eight calls of
 # 0.1 under a cap of 0.8 leaving 1.1e-16
@@ -108,22 +114,62 @@ def _ledger_spent(path: str, fallback: float) -> float:
     return state["spent_usd"] + state["unsettled_usd"] + state["held_usd"]
 
 
+def _history(res: dict) -> dict:
+    """Ledger numbers of recorded re-runs; older records used their place in the list."""
+    return {r.get("ledger_run", k): r for k, r in enumerate(res.get("reruns") or [], 1) if isinstance(r, dict)}
+
+
+def _ledger_path(job_dir: str, n: int) -> str:
+    return os.path.join(job_dir, ".work", *([f"rerun-{n}"] if n else []), "ledger", "ledger.json")
+
+
+def _ledger_runs(job_dir: str, res: dict) -> list:
+    """Every allocated ledger number, including a run killed before recording its result."""
+    numbers = set(_history(res))
+    try:
+        names = os.listdir(os.path.join(job_dir, ".work"))
+    except FileNotFoundError:
+        names = []
+    numbers.update(int(m[1]) for name in names if (m := re.fullmatch(r"rerun-([1-9][0-9]*)", name)))
+    return sorted(numbers)
+
+
+def _pending(job_dir: str, res: dict) -> list:
+    """Ledgers not yet included in the result's total, with their starting budget when recorded."""
+    last = max(_history(res), default=0)
+    pending = []
+    for n in _ledger_runs(job_dir, res):
+        if n <= last:
+            continue
+        before = merge._read(os.path.join(job_dir, ".work", f"rerun-{n}", "budget.json"))
+        # A kill between mkdir and the checkpoint has spent nothing and must not hide an earlier checkpoint.
+        if before or os.path.isfile(_ledger_path(job_dir, n)):
+            pending.append((n, before))
+    return pending
+
+
 def _spent(job_dir: str, res: dict) -> float:
     """What the job has spent, every run counted, with what stayed booked for calls whose cost was never known: the
     total its budget keeps; for a job recorded before it kept one, its first run's and each later run's added; for
     a job no cap counted, the cost its trials recorded, every try."""
+    pending = _pending(job_dir, res)
+    if pending and _number(pending[-1][1].get("spent_usd")):
+        n, before = pending[-1]
+        return before["spent_usd"] + _ledger_spent(_ledger_path(job_dir, n), 0)
+    # A ledger from before checkpoints were written still counts, even without its result.
+    extra = sum(_ledger_spent(_ledger_path(job_dir, n), 0) for n, _ in pending)
     b = res.get("budget") if isinstance(res.get("budget"), dict) else {}
     if _number(b.get("spent_total_usd")):
-        return float(b["spent_total_usd"])
+        return float(b["spent_total_usd"]) + extra
     if _number(b.get("spent_usd")):
         first = b["spent_usd"] + (b.get("unsettled_usd") if _number(b.get("unsettled_usd")) else 0)
-        later = [_ledger_spent(os.path.join(job_dir, ".work", f"rerun-{k}", "ledger", "ledger.json"),
+        later = [_ledger_spent(_ledger_path(job_dir, k),
                                r["spent_usd"] if _number(r.get("spent_usd")) else 0)
-                 for k, r in enumerate(res.get("reruns") or [], 1) if isinstance(r, dict)]
-        return _ledger_spent(os.path.join(job_dir, ".work", "ledger", "ledger.json"), first) + sum(later)
+                 for k, r in _history(res).items()]
+        return _ledger_spent(_ledger_path(job_dir, 0), first) + sum(later) + extra
     tries = [os.path.join(job_dir, n) for n in merge._trials(job_dir)]
     tries += [os.path.join(job_dir, "retried", k) for n in merge._trials(job_dir) for k in merge._tries(job_dir, n)]
-    return sum(c for c in (_cost(merge._read(os.path.join(t, "result.json"))) for t in tries) if c is not None)
+    return sum(c for c in (_cost(merge._read(os.path.join(t, "result.json"))) for t in tries) if c is not None) + extra
 
 
 def budget(job_dir: str, res: Optional[dict] = None, cap: Optional[float] = None) -> Optional[dict]:
@@ -132,6 +178,10 @@ def budget(job_dir: str, res: Optional[dict] = None, cap: Optional[float] = None
     ``cap``: the job's cap from now on, in place of its own. None for a job with no cap and none given."""
     res = merge._read(os.path.join(job_dir, "result.json")) if res is None else res
     b = res.get("budget") if isinstance(res.get("budget"), dict) else {}
+    pending = _pending(job_dir, res)
+    before = pending[-1][1] if pending else {}
+    if _number(before.get("max_usd")):
+        b = dict(b, max_usd=before["max_usd"])
     was = float(b["max_usd"]) if _number(b.get("max_usd")) else None
     if cap is None and was is None:
         return None
@@ -140,6 +190,9 @@ def budget(job_dir: str, res: Optional[dict] = None, cap: Optional[float] = None
     changed = use != was
     # a merged job's "stopped" says that some shard stopped at its share, not that the job's cap is spent
     stopped = b.get("closed") is True if "closed" in b else (b.get("stopped") is True and not res.get("reruns") and not b.get("shards"))
+    if pending:
+        path = _ledger_path(job_dir, pending[-1][0])
+        stopped = os.path.isfile(path) and ledgers.Ledger(path).closed()
     left = use - spent
     left = left if left > NOTHING_LEFT_USD else 0.0
     return {"max_usd": use, "spent_usd": spent, "left_usd": left, "closed": left <= 0 or (stopped and not changed),
@@ -164,18 +217,6 @@ def running(job_dir: str) -> bool:
             return True
         fcntl.flock(f, fcntl.LOCK_UN)
     return False
-
-
-def _hold(job_dir: str):
-    """The job's lock, held until the file is closed; refused when another re-run holds it."""
-    os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
-    f = open(os.path.join(job_dir, ".work", LOCK), "a")
-    try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        f.close()
-        raise run.Refused(f"{os.path.basename(job_dir)} is being run again already: wait for that re-run to end")
-    return f
 
 
 def _last_seq(path: str) -> int:
@@ -378,10 +419,21 @@ def rerun(job_dir: str, ids: List[str], *, reason: str = "", concurrency: Option
     job's ``reruns``, or {"job", "trials": []} with nothing written when there is no such trial; ``run.Refused``
     before anything moves."""
     job_dir = os.path.abspath(job_dir.rstrip("/"))
+    if not os.path.isdir(job_dir):
+        raise run.Refused(f"{job_dir}: not a job of the Nullius standard (no config.json naming it)")
+    with _hold(job_dir):
+        return _prepare(job_dir, ids, reason=reason, concurrency=concurrency, retries=retries, max_usd=max_usd,
+                        env=env, say=say, licences=licences, prices_unreachable=prices_unreachable, root=root,
+                        every_unfinished=every_unfinished, count=count, task_set=task_set)
+
+
+def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, licences,
+             prices_unreachable, root, every_unfinished, count, task_set) -> dict:
+    """Read and validate the job while holding its lock, so all decisions use the same completed state."""
     cfg, old = merge._read(os.path.join(job_dir, "config.json")), merge._read(os.path.join(job_dir, "result.json"))
     if cfg.get("runner") != "standard" or not isinstance(cfg.get("standard"), dict):
         raise run.Refused(f"{job_dir}: not a job of the Nullius standard (no config.json naming it)")
-    if not old or running(job_dir):
+    if not old:
         raise run.Refused(f"{os.path.basename(job_dir)} is still running: a job is run again once it has ended")
     if os.path.islink(os.path.join(job_dir, "retried")):
         raise run.Refused("retried is a symbolic link: use a directory inside the job")
@@ -457,17 +509,13 @@ def rerun(job_dir: str, ids: List[str], *, reason: str = "", concurrency: Option
                 raise run.Refused(f"retried/{name}.try-{first_try[name]} is there already, and {name} does not count it: "
                                   "the job's tries do not add up")
         work.append((i, unit, a))
-    held = _hold(job_dir)
-    try:
-        if every_unfinished:
-            counts = [sum(name in empty for name in picked)]
-            counts += [sum(said(trials.get(name) or {}).get("error") == error for name in picked)
-                       for error in (ledgers.ERROR, run.CANCELLED)]
-            say(f"unfinished: {counts[0]} no result, {counts[1]} spending cap, {counts[2]} stopped")
-        return _again(r, job_dir, old, cfg, trials, picked, work, first_try, reason, t0=time.time(), fresh=fresh,
-                      empty=empty, capped=capped)
-    finally:
-        held.close()
+    if every_unfinished:
+        counts = [sum(name in empty for name in picked)]
+        counts += [sum(said(trials.get(name) or {}).get("error") == error for name in picked)
+                   for error in (ledgers.ERROR, run.CANCELLED)]
+        say(f"unfinished: {counts[0]} no result, {counts[1]} spending cap, {counts[2]} stopped")
+    return _again(r, job_dir, old, cfg, trials, picked, work, first_try, reason, t0=time.time(), fresh=fresh,
+                  empty=empty, capped=capped)
 
 
 def _begin(r: "run.Run", name: str, iur: tuple, retry: int, work_unit) -> Optional[dict]:
@@ -495,20 +543,29 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     fresh, empty = fresh or {}, empty or {}
     killed = [name for name in picked if name in empty and name not in fresh]
     r._tries = dict(first_try, **fresh)
-    n = len(old.get("reruns") or []) + 1
+    numbers, history = _ledger_runs(job_dir, old), _history(old)
+    n = max(numbers, default=0) + 1
+    pending = _pending(job_dir, old)
+    changes = list((pending[-1][1] if pending and pending[-1][1] else old.get("budget") or {}).get("changes") or [])
+    if capped and capped["changed"]:
+        changes.append({"at": job.iso(t0), "max_usd": capped["max_usd"], "was": capped["was"]})
     if (r.max_usd is not None or r.unit_max_usd is not None) and r.base:
         # a ledger of its own, opened with what the job's cap has left and the replies its earlier runs had: theirs stay
         seen: Dict[str, list] = {}
-        for k, path in enumerate([os.path.join(job_dir, ".work", "ledger", "ledger.json")] + [
-                os.path.join(job_dir, ".work", f"rerun-{k}", "ledger", "ledger.json") for k in range(1, n)]):
+        for k in [0, *numbers]:
+            path = _ledger_path(job_dir, k)
             replies = ledgers.Ledger(path).replies() if os.path.isfile(path) else {}
-            earlier = old["reruns"][k - 1] if k else {}
+            earlier = history.get(k, {})
             # Earlier shared-cap records already inherited replies and identified the run by its remaining budget.
-            if replies and (earlier.get("cumulative_replies") or "left_usd" in earlier):
+            if replies and (earlier.get("cumulative_replies") or "left_usd" in earlier or (k and k not in history)):
                 seen = {}
             for model, (count, tokens) in replies.items():
                 seen[model] = [seen.get(model, [0, 0])[0] + count, seen.get(model, [0, 0])[1] + tokens]
-        r.ledger = ledgers.Ledger.create(os.path.join(job_dir, ".work", f"rerun-{n}", "ledger", "ledger.json"), r.max_usd,
+        before = {"max_usd": capped["max_usd"] if capped else None,
+                  "spent_usd": capped["spent_usd"] if capped else _spent(job_dir, old), "changes": changes}
+        os.makedirs(os.path.join(job_dir, ".work", f"rerun-{n}"))
+        ondisk.write_whole(os.path.join(job_dir, ".work", f"rerun-{n}", "budget.json"), json.dumps(before))
+        r.ledger = ledgers.Ledger.create(_ledger_path(job_dir, n), r.max_usd,
                                          r.unit_max_usd, seen=seen)
     p = r.progress
     if r.cap_dropped:
@@ -578,7 +635,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                                      for t in range(k + 1, last + 1)]
         known = [c for c in costs if c is not None]
         spent = budget["spent_usd"] if budget else (round(sum(known), 6) if known else None)
-        record.update({"at": job.iso(t0), "finished_at": job.iso(time.time()), **({"reason": reason} if reason else {}),
+        record.update({"at": job.iso(t0), "finished_at": job.iso(time.time()), "ledger_run": n, **({"reason": reason} if reason else {}),
                        "trials": list(picked), "replaced": replaced, **({"begun": begun} if fresh else {}),
                        **({"no_result": list(killed)} if killed else {}),
                        **({"cumulative_replies": True} if r.ledger is not None else {}),
@@ -586,15 +643,16 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                        **({"left_usd": r.max_usd} if capped and r.max_usd is not None else {}), "spent_usd": spent,
                        **({"stopped": True} if r._stopped.is_set() or (budget or {}).get("stopped") else {})})
         out["reruns"] = list(old.get("reruns") or []) + [dict(record)]
-        if capped:
+        if capped or r.ledger is not None:
             # the job's one cap: what every run spent, each change of the cap, and whether this run stopped at it
             used = (budget["spent_usd"] or 0) + (budget.get("unsettled_usd") or 0) if budget else (spent or 0)
             if r.ledger is not None:
                 used = _ledger_spent(r.ledger.path, used)
-            whole = dict(old.get("budget") or {}, max_usd=capped["max_usd"], spent_total_usd=capped["spent_usd"] + used,
+            whole = dict(old.get("budget") or {}, max_usd=capped["max_usd"] if capped else None,
+                         spent_total_usd=(capped["spent_usd"] if capped else before["spent_usd"]) + used,
                          closed=bool((budget or {}).get("stopped")))
-            if capped["changed"]:
-                whole["changes"] = list(whole.get("changes") or []) + [{"at": job.iso(t0), "max_usd": capped["max_usd"], "was": capped["was"]}]
+            if changes:
+                whole["changes"] = changes
             out["budget"] = whole
         result = os.path.join(job_dir, "result.json")
         kept = os.lstat(result) if os.path.lexists(result) else None       # its permissions, as the run left them

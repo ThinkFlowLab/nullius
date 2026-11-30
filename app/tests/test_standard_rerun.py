@@ -8,6 +8,9 @@ import hashlib
 import json
 import os
 import shutil
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -33,8 +36,9 @@ usd = rerun.ledgers.usd
 
 def digest(root) -> dict:
     root = Path(root)
+    # Refusals may create the empty mutex now that validation happens under the lock; no job data may change.
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file()}
+            for p in sorted(root.rglob("*")) if p.is_file() and p.relative_to(root).as_posix() != ".work/rerun.lock"}
 
 
 def said(text):
@@ -296,6 +300,60 @@ class RerunTest(unittest.TestCase):
         self.assertEqual(self.read(job_dir, "result.json")["stats"]["n_retries"], 3)
         self.assertEqual(j.n_retries, 3)
 
+    def test_a_request_that_acquires_the_lock_later_reads_the_completed_rerun(self):
+        job_dir = self.job(max_usd=0.01)
+        hold = rerun._hold
+
+        def finish_competing_request(path):
+            # The first caller pauses just before acquiring the lock; another completes in that gap.
+            with mock.patch.object(rerun, "_hold", hold):
+                self.again(path, ["model"], reason="first")
+            return hold(path)
+
+        with mock.patch.object(rerun, "_hold", finish_competing_request):
+            self.again(job_dir, ["good"], reason="second")
+        records = self.read(job_dir, "result.json")["reruns"]
+        self.assertEqual([r["reason"] for r in records], ["first", "second"])
+        self.assertAlmostEqual(rerun.budget(job_dir)["spent_usd"], 2 * CALL)
+        self.assertAlmostEqual(self.read(job_dir, ".work/rerun-1/ledger/ledger.json")["spent_usd"], CALL)
+        self.again(job_dir, ["model"])
+        self.assertEqual(self.trials(job_dir)[0]["model"].n_retries, 2)
+        self.assertAlmostEqual(rerun.budget(job_dir)["spent_usd"], 3 * CALL)
+
+    def test_a_fresh_run_reusing_the_job_name_cannot_overlap_a_rerun(self):
+        job_dir = self.job()
+        before = digest(job_dir)
+        with rerun._hold(job_dir), self.assertRaises(run.Refused):
+            self.job()
+        self.assertEqual(digest(job_dir), before)
+        ready = run.Run.ready
+
+        def while_starting(r):
+            with self.assertRaises(run.Refused):
+                self.again(job_dir, ["good"])
+            return ready(r)
+
+        with mock.patch.object(run.Run, "ready", while_starting):
+            self.job()
+        self.assertNotIn("reruns", self.read(job_dir, "result.json"))
+
+    def test_a_fresh_run_reusing_the_name_keeps_old_reruns_out_of_its_budget(self):
+        for killed in (False, True):
+            with self.subTest(killed=killed):
+                name = f"job-{killed}"
+                path = Path(self.job(name=name, max_usd=0.01))
+                if killed:
+                    BudgetAccounting().crash(path, CALL)
+                else:
+                    self.again(str(path), ["model"])
+                old_ledger = (path / ".work/rerun-1/ledger/ledger.json").read_bytes()
+                self.job(name=name, max_usd=0.01)
+                self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], CALL)
+                self.again(str(path), ["model"])
+                self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 2 * CALL)
+                saved = list(path.glob(".work/earlier-reruns.*/rerun-1/ledger/ledger.json"))
+                self.assertEqual([p.read_bytes() for p in saved], [old_ledger])
+
     def test_a_stop_during_a_rerun_puts_the_try_before_back(self):
         """Stop is a SystemExit in the CLI, landing on the re-run's own thread: whether the try was waiting or
         running, the trial is the one it was, and the job reads as before."""
@@ -384,7 +442,7 @@ class RerunTest(unittest.TestCase):
                 whole = digest(job_dir)
                 with self.assertRaises(run.Refused) as e:
                     self.again(job_dir, ["model"])
-                self.assertIn("is still running", str(e.exception))
+                self.assertIn("another run under the job name job is running", str(e.exception))
                 self.assertEqual(digest(job_dir), whole)
             finally:
                 held.close()
@@ -526,8 +584,8 @@ class BudgetAccounting(unittest.TestCase):
             self.enterContext(mock.patch.object(run.Run, method))
         self.enterContext(mock.patch.object(run.Run, "benchmark_calls", return_value=[]))
 
-    def job(self, cap, cost, output):
-        path = self.tmp / "job"
+    def job(self, cap, cost, output, name="job"):
+        path = self.tmp / name
         path.mkdir()
         job.write_config(str(path), job="job", bench=self.bench, other=self.agent, model="m-1", provider="custom",
                          dataset="all", units=["model"], concurrency=1, granted=True,
@@ -552,7 +610,7 @@ class BudgetAccounting(unittest.TestCase):
                                calls=[] if refused else [{"status": 200, "reply": {"usage": {"output": output}}, "cost_usd": cost}],
                                trajectory=None, retries=retry)
 
-    def later_run(self, path, cost, output, amount=None):
+    def later_run(self, path, cost, output, amount=None, **kw):
         admitted = []
 
         def simulate(r, index, task, attempt, retry=0):
@@ -565,8 +623,104 @@ class BudgetAccounting(unittest.TestCase):
 
         with mock.patch.object(run.Run, "unit", simulate):
             record = rerun.rerun(str(path), ["model"], root=ROOT, say=lambda s: None,
-                                 env={"MODEL_API_URL": "http://127.0.0.1:1/v1", "MODEL_API_KEY": "fake"})
+                                 env={"MODEL_API_URL": "http://127.0.0.1:1/v1", "MODEL_API_KEY": "fake"}, **kw)
         return record, admitted
+
+    def crash(self, path, cost, state="settled", **kw):
+        child = subprocess.run([sys.executable, "-c",
+                                "import json, sys; from tests.test_standard_rerun import BudgetAccounting; "
+                                "BudgetAccounting().kill_after_call(*json.loads(sys.argv[1]))",
+                                json.dumps([str(path), cost, state, kw])], capture_output=True, text=True, timeout=15)
+        self.assertEqual(child.returncode, -signal.SIGKILL, child.stderr)
+
+    def kill_after_call(self, path, cost, state, kw):
+        self.bench = definitions.get("benchmark", "fakebench", ROOT)
+        self.agent = definitions.get("agent", "fake", ROOT)
+
+        def kill_after_call(r, index, task, attempt, retry=0):
+            (Path(r.job_dir) / r.trial_name(index, task, attempt)).mkdir()
+            booking, _ = r.ledger.reserve(cost, model="m-1")
+            if not booking:
+                os._exit(9)
+            if state != "held":
+                r.ledger.settle(booking, cost if state in ("settled", "finished") else None, model="m-1", output=1)
+            if state == "finished":
+                self.trial(Path(r.job_dir) / r.trial_name(index, task, attempt), cost, 1, retry)
+            os.kill(os.getpid(), signal.SIGKILL)
+
+        with mock.patch.object(run.Run, "unit", kill_after_call), mock.patch.object(run.Run, "ready"), \
+                mock.patch.object(run.Run, "known_models"), mock.patch.object(run.Run, "let_go"), \
+                mock.patch.object(run.Run, "benchmark_calls", return_value=[]):
+            rerun.rerun(path, ["model"], root=ROOT, say=lambda s: None,
+                         env={"MODEL_API_URL": "http://127.0.0.1:1/v1", "MODEL_API_KEY": "fake"}, **kw)
+
+    def test_a_killed_rerun_keeps_paid_and_unknown_costs_against_the_cap(self):
+        for completed in (False, True):
+            for state in ("settled", "held", "unsettled", "finished"):
+                with self.subTest(completed=completed, state=state):
+                    path = self.job(0.7, 0.1, 1, name=f"{completed}-{state}")
+                    if completed:
+                        self.later_run(path, 0.1, 1)
+                    self.crash(path, 0.4, state)
+                    spent = 0.1 + (0.1 if completed else 0) + 0.4
+                    self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], spent)
+                    crashed = path / f".work/rerun-{2 if completed else 1}/ledger/ledger.json"
+                    before = crashed.read_bytes()
+                    _, admitted = self.later_run(path, 0.4, 1)
+                    self.assertEqual(admitted, [(False, 0.4)])
+                    self.assertEqual(crashed.read_bytes(), before)
+                    self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], spent)
+                    _, admitted = self.later_run(path, 0.1, 1, max_usd=1.5)
+                    self.assertEqual(admitted, [(True, 0.1)])
+                    self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], spent + 0.1)
+
+    def test_a_cap_first_set_by_a_killed_rerun_is_kept(self):
+        path = self.job(None, 0.1, 1)
+        result = json.loads((path / "result.json").read_text())
+        result.pop("budget", None)
+        (path / "result.json").write_text(json.dumps(result))
+        self.crash(path, 0.4, max_usd=0.7)
+        # A second recovery killed before writing its checkpoint must not hide the first one's cap.
+        (path / ".work/rerun-2").mkdir()
+        got = rerun.budget(str(path))
+        self.assertIsNotNone(got)
+        self.assertEqual(got["max_usd"], 0.7)
+        self.assertAlmostEqual(got["spent_usd"], 0.5)
+        _, admitted = self.later_run(path, 0.4, 1)
+        self.assertEqual(admitted, [(False, 0.4)])
+        result = json.loads((path / "result.json").read_text())
+        self.assertEqual([(c["max_usd"], c["was"]) for c in result["budget"]["changes"]], [(0.7, None)])
+
+    def test_repeated_crashes_keep_each_ledger_and_inherit_replies_once(self):
+        path = self.job(1.5, 0.1, 1)
+        for n in (1, 2):
+            self.crash(path, 0.4)
+            self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.1 + n * 0.4)
+        _, admitted = self.later_run(path, 0.1, 1)
+        self.assertEqual(admitted, [(True, 0.1)])
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 1.0)
+        self.assertEqual(len(list(path.glob(".work/rerun-*/ledger/ledger.json"))), 3)
+        self.assertEqual(ledger.Ledger(str(path / ".work/rerun-3/ledger/ledger.json")).replies(), {"m-1": [4, 4]})
+
+    def test_an_interrupted_ledger_from_before_checkpoints_still_counts(self):
+        path = self.job(0.7, 0.1, 1)
+        self.crash(path, 0.4)
+        (path / ".work/rerun-1/budget.json").unlink()
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.5)
+        _, admitted = self.later_run(path, 0.4, 1)
+        self.assertEqual(admitted, [(False, 0.4)])
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.5)
+
+    def test_unit_only_caps_keep_interrupted_spending_when_a_job_cap_is_added(self):
+        path = self.job(None, 0.1, 1)
+        result = json.loads((path / "result.json").read_text())
+        result["budget"]["unit_max_usd"] = 0.7
+        (path / "result.json").write_text(json.dumps(result))
+        self.crash(path, 0.4)
+        self.later_run(path, 0.1, 1)
+        self.assertAlmostEqual(rerun.budget(str(path), cap=0.7)["spent_usd"], 0.6)
+        _, admitted = self.later_run(path, 0.4, 1, max_usd=0.7)
+        self.assertEqual(admitted, [(False, 0.4)])
 
     def test_small_runs_keep_unrounded_spending_under_one_cap(self):
         cost, cap = 0.0000004, 0.000001
@@ -861,8 +1015,8 @@ class FinishTest(unittest.TestCase):
         self.assertFalse(any(n.startswith("t3__") for n in os.listdir(job_dir)))
         entry = self.read(job_dir, "result.json")["reruns"][-1]
         self.assertEqual((entry["begun"], entry["stopped"]), ([], True))
-        self.assertEqual({k for k, v in digest(job_dir).items() if whole.get(k) != v}, {"result.json", "events.jsonl", "progress.jsonl", ".work/rerun.lock",
-                                                                                         ".work/rerun-1/ledger/ledger.json"})
+        self.assertEqual({k for k, v in digest(job_dir).items() if whole.get(k) != v}, {"result.json", "events.jsonl", "progress.jsonl",
+                                                ".work/rerun-1/budget.json", ".work/rerun-1/ledger/ledger.json"})
 
     def test_each_refusal_moves_nothing(self):
         job_dir, root = self.capped()
