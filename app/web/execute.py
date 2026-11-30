@@ -208,10 +208,12 @@ def begin(plans: list, into: str = "") -> tuple:
     if into:
         dest = os.path.join(shared.WS_HOME, into)
         manifest = os.path.join(dest, "workspace.json")
+        lock = os.path.join(shared.WS_HOME, f".{into}.lock")
         home = os.path.realpath(shared.WS_HOME)
         if any(os.path.islink(path) or os.path.commonpath([home, os.path.realpath(path)]) != home for path in (dest, manifest)):
             return [], "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.", 400
-        if (os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest)):
+        if ((os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest))
+                or os.path.islink(lock) or (os.path.exists(lock) and not os.path.isfile(lock))):
             return [], "The launch workspace conflicts with an existing file or folder.", 400
     for plan in plans:
         problem = plan.check()
