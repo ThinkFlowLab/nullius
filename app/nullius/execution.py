@@ -266,7 +266,7 @@ class Plan:
         return [p for p in self.parts if p.get("script")] or [{"id": "run", "label": "the run", "script": self.script}]
 
     def check(self) -> Optional[str]:
-        if not _NAME.match(self.name):
+        if not _NAME.fullmatch(self.name):
             return "the run needs a name: letters, digits, dots, dashes"
         if not self.script.strip() and not any(p.get("script") for p in self.parts):
             return "nothing to run"

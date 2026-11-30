@@ -897,12 +897,13 @@ class TheBenchmarksOwnSets(Case):
         self.assertEqual(re.findall(r'aria-pressed="true"[^>]*>.*?<strong>(.*?)</strong>', got["mine"]), ["Chrome tabs"])
         self.assertEqual((got["whole"]["datasets"], got["whole"].get("task_sets")), (["test_all"], None))
 
-    def test_a_saved_recipe_of_two_lists_of_one_family_keeps_the_first(self):
+    def test_a_saved_recipe_reports_the_list_and_task_set_it_drops(self):
         got = self.node_program(
-            "const r=C.fromJSON({version:1,harness:'standard',benchmark:'gaia',others:['original'],"
-            "datasets:['gaia-validation-level1','gaia-validation-level2'],task_sets:{'gaia-validation-level2':'x'}});"
-            "process.stdout.write(JSON.stringify({datasets:r.datasets,sets:r.task_sets||null}));")
-        self.assertEqual(got, {"datasets": ["gaia-validation-level1"], "sets": None})
+            "const notes=[];const r=C.fromJSON({version:1,harness:'standard',benchmark:'gaia',others:['original'],"
+            "datasets:['gaia-validation-level1','gaia-validation-level2'],task_sets:{'gaia-validation-level2':'x'}},notes);"
+            "process.stdout.write(JSON.stringify({datasets:r.datasets,sets:r.task_sets||null,notes}));")
+        self.assertEqual(got, {"datasets": ["gaia-validation-level1"], "sets": None,
+                               "notes": ["Removed Validation · Level 2: choose one list per dataset."]})
 
     def test_a_benchmark_that_declares_nothing_is_drawn_as_before(self):
         got = self.node_program("const b=C.standardBench(C.createStandard('open-telco'));"
