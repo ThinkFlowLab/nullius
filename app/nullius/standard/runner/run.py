@@ -356,7 +356,7 @@ def agent_env(agent: dict, inst: str, home: str, base_url: str, model: str, opti
     ``{opt_<name>}``; an option left out is filled with its default."""
     options = definitions.options_of(agent, options)[0]
     slots = {"base_url": base_url, "base": base_url.removesuffix("/v1"), "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
-             **{"opt_" + k: v for k, v in options.items()}}
+             **definitions.option_slots(agent, options)}
     m = agent.get("model") or {}
     for dest, src in (m.get("files") or {}).items():
         path = _render(dest, slots)
@@ -886,7 +886,7 @@ class Run:
         self.licences = licences or Licences(bench)     # where a benchmark's environments find the licences they need
         self.unsandboxed = bool(unsandboxed)
         self.image = ""
-        self.options, bad = definitions.options_of(other, options)
+        self.options, bad = definitions.agent_options_of(bench, other, options)
         if bad:
             raise Refused("; ".join(bad))
         # A benchmark scored by a model: its official judge, or the one asked for; its calls go through the relay

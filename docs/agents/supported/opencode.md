@@ -26,6 +26,7 @@ The open-source terminal coding agent.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | `none`, `minimal`, `low`, **`medium`**, `high`, `xhigh` | How much reasoning a supported model uses before answering. | every version |
+| `web_tools` | **`default`**, `off` | webfetch, OpenCode's web tool: `off` denies it in its permissions, `default` allows it, as Nullius runs OpenCode without asking. | every version |
 
 ## Benchmarks it fits
 
