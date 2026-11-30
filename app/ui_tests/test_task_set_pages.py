@@ -153,7 +153,7 @@ async function check(rows, detached, failed) {
     assert.equal(a.element('tasks-rows').innerHTML, before);
     assert.equal(a.element('tasks-state-text').textContent, '');
   }
-  const box = {checked: true, closest: () => ({dataset: {id: 'task-b'}})};
+  const box = {checked: true, dataset: {}, closest: () => ({dataset: {id: 'task-b'}})};
   b.element('tasks-rows').listeners.change({target: {closest: () => box}});
   assert.equal(JSON.stringify(callbacks.b), '[["task-b"]]');
   assert.equal(callbacks.a.length, 0);
@@ -442,7 +442,7 @@ function mount() {
   const elements = new Map();
   function el(id) {
     if(!elements.has(id)) elements.set(id,{dataset:{},textContent:'',innerHTML:'',listeners:{},classList:{toggle(){}},
-      addEventListener(k,f){this.listeners[k]=f},setAttribute(){},querySelector:s=>el(id+s),querySelectorAll:()=>[]});
+      addEventListener(k,f){this.listeners[k]=f},setAttribute(){},querySelector:s=>el(s[0]==='#'?s.slice(1):id+s),querySelectorAll:()=>[]});
     return elements.get(id);
   }
   el('tasks-page').dataset={bench:'b',version:'v',dataset:'d',base:'/t/',writable:'true',questions:'true',nouns:'conversations'};

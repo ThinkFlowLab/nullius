@@ -345,7 +345,7 @@ function mount(page, opts = {}) {
   });
   // the count and the way to save stay in view under the rows; the bar steps aside once the form is in view
   const bar = $('tasks-savebar'), form = page.querySelector('.tasks-save');
-  if (bar && form && 'IntersectionObserver' in window)
+  if (bar && form && 'IntersectionObserver' in globalThis)
     new IntersectionObserver(([e]) => bar.classList.toggle('tasks-gone', e.isIntersecting)).observe(form);
   $('tasks-to-save')?.addEventListener('click', e => {
     const field = form?.querySelector('input'); if (!field) return;
