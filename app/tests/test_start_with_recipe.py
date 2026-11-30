@@ -125,7 +125,7 @@ class TicksAgainstThePlan(Scratch):
         (root / "benchmarks" / "fakebench" / "standard.json").write_text(json.dumps(spec))
         self.b = dict(definitions.get("benchmark", "fakebench", str(root)), controls=NOP,
                       datasets=[{"id": "all", "units": 4}, {"id": "more", "units": 4}])
-        self.defs = {"benchmark": [self.b], "agent": [], "capability": []}
+        self.defs = {"benchmark": [self.b], "agent": [], "module": []}
         self.assertNotEqual(definitions.title(self.b), self.b["label"])
 
     def test_a_tick_the_lowered_number_leaves_out_is_refused_and_a_tick_inside_passes(self):
