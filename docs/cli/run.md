@@ -32,7 +32,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--unsandboxed` | An agent runs as you; else `--backend container` |
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
-| `--option NAME=VALUE` | An agent's or capability's option (repeatable) |
+| `--option NAME=VALUE` | An agent's or capability's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
 | `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |

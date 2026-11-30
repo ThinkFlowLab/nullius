@@ -58,6 +58,19 @@
         "xhigh"
       ],
       "default": "medium"
+    },
+    "web_tools": {
+      "label": "Web tools",
+      "summary": "webfetch, OpenCode's web tool: `off` denies it in its permissions, `default` allows it, as Nullius runs OpenCode without asking.",
+      "values": [
+        "default",
+        "off"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "allow",
+        "off": "deny"
+      }
     }
   }
 }

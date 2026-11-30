@@ -30,6 +30,7 @@ OpenAI's coding agent.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | `minimal`, `low`, **`medium`**, `high` | How much reasoning the model uses before answering. | every version |
+| `web_tools` | **`default`**, `off` | web_search, the search OpenAI runs for Codex: `off` writes web_search = "disabled" into its config.toml, `default` leaves Codex's own. | every version |
 
 ## Benchmarks it fits
 

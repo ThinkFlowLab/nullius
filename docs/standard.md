@@ -447,6 +447,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `score.experiment_judge` | `{label, model, says}`: a judge beside the score, never in its place, on a benchmark with no official one. Runs only on `--judge-model`, on the same route; `model` is the one its source used, never a default |
 | `simulator` | `{model, says, served_as?}`, only with `agent.conversation/v1`: the user's model, on `<unit>-simulator`. The conversation opens with a `turn` on an empty transcript, its message after `setup`'s prompt and a blank line. A control never asks it. `cli run --simulator-model` asks another |
 | `leaderboard` | `{says, simulator?, judge?, bench_options?, repeat?}`: what the upstream's leaderboard fixes besides the ranked model, from its own submission rules - the user simulator's and judge's models, the benchmark's options it sets and the fewest attempts per unit. The builder then offers **Like the leaderboard** |
+| `agent_options` | `{option: value}`: what every agent that has the option runs with on this benchmark, as its rules require (`web_tools: off`). A run giving another value is refused; the builder shows it fixed. An agent without the option runs as it is |
 | `limits.turns` | At most this many agent turns in a conversation (default 20; `cli run --max-turns` forces another) |
 | `limits.turn_seconds` | The agent's whole work on a unit, every turn of a conversation included (default 900; a task's `agent_seconds`, a setup's own `turn_seconds` or `cli run --timeout agent=` before it) |
 | `limits.setup_seconds` | How long `setup` may take, in seconds, for every unit, a control's too (default 600; `cli run --timeout setup=` forces another). A driver's own bound still applies |
@@ -562,10 +563,10 @@ An agent or a capability may keep several versions in its one file: an older rel
 | Rule | Detail |
 | --- | --- |
 | Shape | A `summary`, `values` (or a `pattern`, with an optional `example`) and a `default`, the vendor's own; the summary says where it comes from |
-| Reaches the agent | As `{opt_<name>}` in `model.env`, `env`, or a file `model.files` writes; `cli check` refuses a slot naming no option, and a default the option does not allow |
+| Reaches the agent | As `{opt_<name>}` in `model.env`, `env`, or a file `model.files` writes; `writes: {value: text}` puts other text there for a value (`off` as `"WebSearch", "WebFetch"`). `cli check` refuses a slot naming no option, and a default the option does not allow |
 | Set | `cli run` and `cli conform` take `--option name=value` (repeatable) |
 | Recorded | Every value under `standard.options` in `config.json`, defaults included |
-| Fair by construction | A setting one agent has, every agent whose upstream has it declares under the same name (`reasoning_effort`). `default` leaves it unset where the vendor sends nothing; the relay records the effort each request asked for (`request.reasoning_effort`) |
+| Fair by construction | A setting one agent has, every agent whose upstream has it declares under the same name (`reasoning_effort`; `web_tools`, `default` or `off`, for the agent's own web search and fetch). `default` leaves it unset where the vendor sends nothing; the relay records the effort each request asked for (`request.reasoning_effort`) |
 
 !!! tip "Write a setting explicitly when an adapter and the CLI would each fill it their own way"
     Codex's `reasoning_effort` is always written into its `config.toml` as `model_reasoning_effort`, default `medium`.
