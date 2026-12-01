@@ -585,7 +585,14 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     start = (cfg["standard"].get("start_with") or {}).get("units")
     asked = {t for x in old.get("reruns") or [] if isinstance(x, dict) for t in x.get("trials") or []}
     checkpoint = os.path.join(job_dir, ".work", "progress.json")
-    counted = set(trials) | set(picked) | asked | set(merge._read(checkpoint).get("trials") or [])
+    counted = set(trials) | set(picked) | asked
+    try:
+        with open(checkpoint, encoding="utf-8", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
+            saved = json.load(f) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else {}
+        if isinstance(saved, dict):
+            counted.update(saved.get("trials") or [])
+    except (OSError, ValueError):
+        pass
     counted.update(name for name, info in empty.items() if info["folder"] or start is None or info["unit"] in start)
     ondisk.write_whole(checkpoint, json.dumps({"trials": sorted(counted)}))
 

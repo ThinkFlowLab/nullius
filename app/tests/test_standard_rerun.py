@@ -195,6 +195,19 @@ class ProgressRecords(unittest.TestCase):
     def again(self, path, ids):
         return rerun.rerun(str(path), ids, root=str(self.root), env={}, say=lambda s: None, concurrency=1)
 
+    def test_checkpoint_links_and_fifos_are_absent(self):
+        path = self.plan()
+        outside = self.tmp / "outside.json"
+        outside.write_text(json.dumps({"trials": ["external-marker"]}))
+        checkpoint = path / ".work/progress.json"
+        for make in (lambda: checkpoint.symlink_to(outside), lambda: os.mkfifo(checkpoint)):
+            make()
+            self.again(path, ["wrong"])
+            self.assertNotIn("external-marker", json.loads(checkpoint.read_text())["trials"])
+            self.assertEqual(progress.fold(progress.read(str(path)))["units"]["n"], 3)
+            self.assertEqual(json.loads(outside.read_text()), {"trials": ["external-marker"]})
+            checkpoint.unlink()
+
     @staticmethod
     def kill(path, root):
         install.HOME = str(Path(root).parent / "installs")
