@@ -72,7 +72,7 @@ import stat
 import time
 from typing import Callable, Dict, List, Optional
 
-from nullius import ondisk
+from nullius import ondisk, progress
 from nullius.harbor import feed as live_feed
 from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
@@ -581,12 +581,27 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     r.ready()                                # refused here, the job reads as it did: nothing has moved
     p.emit("plan", stages="units")           # a later run of the job: its units said after the first's
     r.n_units = len(work)
-    # how many of its units the job's runs before it counted: each with a try, and each never begun that a run
-    # meant to begin (the whole plan, unless the first run began on some of it)
+    # Keep selections before execution. A killed run may leave no result for any of them.
     start = (cfg["standard"].get("start_with") or {}).get("units")
     asked = {t for x in old.get("reruns") or [] if isinstance(x, dict) for t in x.get("trials") or []}
-    counted = sum(name not in fresh or start is None or empty[name]["unit"] in start or name in asked for name in picked)
-    p.emit("units", "start", n=len(work), of=len(trials) + len(empty), counted=counted, noun=r.bench["units"]["nouns"])
+    checkpoint = os.path.join(job_dir, ".work", "progress.json")
+    counted = set(trials) | set(picked) | asked | set(merge._read(checkpoint).get("trials") or [])
+    counted.update(name for name, info in empty.items() if info["folder"] or start is None or info["unit"] in start)
+    ondisk.write_whole(checkpoint, json.dumps({"trials": sorted(counted)}))
+
+    def snapshot(results):
+        counts = dict.fromkeys(("done", "passed", "failed", "scored", "errors"), 0)
+        for res in results.values():
+            was = said(res)
+            outcome = ("errors" if "error" in was else "scored" if r.bench["score"]["kind"] != "pass"
+                       else "passed" if was.get("reward") == 1.0 else "failed")
+            counts["done"] += 1
+            counts[outcome] += 1
+        return dict(snapshot=True, n=len(counted), **counts)
+
+    seconds = sum(e.get("seconds") or 0 for e in progress.read(job_dir) if e.get("stage") == "units" and e.get("state") == "done")
+    p.emit("units", "start", job=r.name, of=len(trials) + len(empty), noun=r.bench["units"]["nouns"], previous_seconds=seconds,
+           **snapshot({name: res for name, res in trials.items() if name not in picked}))
     path = os.path.join(job_dir, live_feed.FEED)
     r.feed = live_feed.Writer(path, r.name)
     r.feed.seq = _last_seq(path)
@@ -606,11 +621,6 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                 ondisk.write_whole(os.path.join(job_dir, name, NO_RESULT), json.dumps({"found_at": mark["at"], "result": None}),
                                    mode=0o644)   # readable as the trial's other files are
             res = r.try_again(name, iur, first_try[name], work_unit)
-            if res is not None and name in trials:   # the try before leaves the job's count with its outcome
-                was = said(trials[name])
-                outcome = ("error" if "error" in was else "scored" if r.bench["score"]["kind"] != "pass"
-                           else "passed" if was.get("reward") == 1.0 else "failed")
-                p.emit("unit", "replaced", unit=iur[1], outcome=outcome)
         if res is not None:                  # the try asked for: its record says so, before a retry may move it
             how = {"begun": True} if name in fresh else {"replaced": said(trials.get(name) or {})}
             how.update({"no_result": True} if name in killed else {})
@@ -670,6 +680,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         kept = os.lstat(result) if os.path.lexists(result) else None       # its permissions, as the run left them
         ondisk.write_whole(result, json.dumps(out, indent=1),
                            mode=stat.S_IMODE(kept.st_mode) if kept and stat.S_ISREG(kept.st_mode) else None)
+        p.emit("units", "progress", **snapshot(now))
 
     ended, budget, u0 = r.run_units(work, write, first)
     if r.halted:

@@ -184,6 +184,86 @@ class RerunRecords(unittest.TestCase):
         self.assertEqual((card.get("attempt", 1), board["totals"]["cost_usd"]), (1, 0.25))
 
 
+class ProgressRecords(unittest.TestCase):
+    setUp = RerunRecords.setUp
+    job = RerunRecords.job
+
+    def plan(self, name="partial", **kw):
+        return Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp),
+                            name=name, concurrency=1, units_file=UNITS, env={}, say=lambda s: None, **kw))
+
+    def again(self, path, ids):
+        return rerun.rerun(str(path), ids, root=str(self.root), env={}, say=lambda s: None, concurrency=1)
+
+    @staticmethod
+    def kill(path, root):
+        install.HOME = str(Path(root).parent / "installs")
+        def die(r, *args):
+            os.kill(os.getpid(), signal.SIGKILL)
+        with mock.patch.object(run.Run, "control_answer", die):
+            rerun.rerun(path, ["wrong", "model"], root=root, env={}, say=lambda s: None, concurrency=1)
+
+    def crash(self, path):
+        child = subprocess.run([sys.executable, "-c",
+                                "import sys; from tests.test_standard_rerun import ProgressRecords; "
+                                "ProgressRecords.kill(*sys.argv[1:])", str(path), str(self.root)],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        self.assertEqual(child.returncode, -signal.SIGKILL, child.stderr)
+
+    def test_killed_replacement_does_not_count_the_archived_end_on_resume(self):
+        path = self.plan()
+        self.crash(path)
+        self.assertFalse((path / "wrong__u0001/result.json").exists())
+        self.assertTrue((path / "retried/wrong__u0001.try-1/result.json").is_file())
+        self.again(path, ["wrong"])
+        u = progress.fold(progress.read(str(path)))["units"]
+        self.assertEqual((u["n"], u["done"], u["failed"]), (3, 3, 3))
+
+    def test_killed_continuation_counts_unstarted_selections_once(self):
+        for ids in (["wrong", "model"], ["wrong"]):
+            with self.subTest(ids=ids):
+                path = self.plan(name=f"partial-{len(ids)}", start_with={"count": 1})
+                self.crash(path)
+                self.assertFalse((path / "model__u0002").exists())
+                self.assertFalse(json.loads((path / "result.json").read_text()).get("reruns"))
+                self.again(path, ids)
+                u = progress.fold(progress.read(str(path)))["units"]
+                self.assertEqual((u["n"], u["done"], u["failed"]), (3, 1 + len(ids), 1 + len(ids)))
+
+    def test_merged_job_rerun_starts_from_its_results(self):
+        shards = [str(self.plan(name=f"shard-{i}", shard=(i, 2), launch="one")) for i in (1, 2)]
+        path = self.tmp / "merged"
+        merge.merge(shards, str(path))
+        self.assertEqual(progress.read(str(path)), [])
+        self.again(path, ["wrong"])
+        u = progress.fold(progress.read(str(path)))["units"]
+        self.assertEqual((u["n"], u["done"], u["failed"]), (3, 3, 3))
+
+    def test_stopped_try_counts_only_the_results_kept(self):
+        for fresh in (False, True):
+            with self.subTest(fresh=fresh):
+                path = self.plan(name=f"stop-{fresh}", start_with={"count": 1}) if fresh else self.job()
+                original = (path / "good__u0000/result.json").read_bytes()
+                def stop(r, *args):
+                    r._stopped.set()
+                    raise OSError("stopped")
+                with mock.patch.object(run.Run, "control_answer", stop):
+                    self.again(path, ["wrong" if fresh else "good"])
+                self.assertEqual((path / "good__u0000/result.json").read_bytes(), original)
+                if fresh:
+                    self.assertFalse((path / "wrong__u0001").exists())
+                u = progress.fold(progress.read(str(path)))["units"]
+                self.assertEqual((u["n"], u["done"], u["errors"], u["running"]), (2, 1 if fresh else 2, 0, 0))
+
+    def test_partial_continuations_and_duplicate_selection(self):
+        path = self.plan(start_with={"count": 1})
+        self.again(path, ["wrong", "wrong"])
+        self.again(path, ["good", "model", "model"])
+        self.again(path, ["good", "wrong"])
+        u = progress.fold(progress.read(str(path)))["units"]
+        self.assertEqual((u["n"], u["done"], u["failed"], u["errors"], u["running"]), (3, 3, 3, 0, 0))
+
+
 class RerunTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -146,6 +146,9 @@ class Fold(unittest.TestCase):
         self.assertEqual((between["units"]["n"], between["units"]["done"], between["current"]), (6, 3, "units"))
         got = progress.fold(first + part() + [ev("done", n=3, passed=3)])
         self.assertEqual((got["units"]["n"], got["units"]["done"], got["units"]["passed"], got["ended"]), (6, 6, 6, "done"))
+        named = [dict(e, **({"job": name} if e["stage"] == "units" and e.get("state") == "start" else {}))
+                 for name in ("one", "two") for e in part() + [ev("done", n=3, passed=3)]]
+        self.assertEqual(progress.fold(named), got)
 
     def test_a_later_run_of_a_job_counts_each_task_once(self):
         """Three tasks: the cap cuts b off and c is never begun. A later run replaces b's try and begins c, both
@@ -166,6 +169,29 @@ class Fold(unittest.TestCase):
     def test_a_download_shows_its_bytes(self):
         got = progress.fold([ev("dataset", "start", 1.0), ev("dataset", "progress", bytes=5_000_000, total=9_000_000)])
         self.assertEqual((got["stages"][0]["bytes"], got["stages"][0]["total"]), (5_000_000, 9_000_000))
+
+    def test_completed_seconds_survive_an_interrupted_rerun(self):
+        events = [ev("units", "start", n=1), ev("units", "done", seconds=1.5),
+                  ev("units", "start", n=1, counted=1), ev("unit", "start", unit="a"),
+                  ev("units", "start", n=1, counted=1), ev("units", "done", seconds=0.5)]
+        self.assertEqual(progress.fold(events)["stages"][0]["seconds"], 2.0)
+
+    def test_a_snapshot_reconciles_one_job_and_preserves_the_other_jobs(self):
+        first = [ev("units", "start", job="one", n=2), ev("unit", "start"), ev("unit", "done", outcome="passed"),
+                 ev("unit", "start"), ev("unit", "done", outcome="error"), ev("units", "done", seconds=1.5),
+                 ev("units", "start", job="two", n=1), ev("unit", "start"), ev("unit", "done", outcome="scored"),
+                 ev("units", "done", seconds=7)]
+        later = [ev("units", "start", job="one", snapshot=True, n=2, done=1, passed=1, failed=0, scored=0, errors=0,
+                    previous_seconds=1.5), ev("unit", "start"), ev("unit", "done", outcome="failed"),
+                 ev("units", "done", seconds=0.5)]
+        for events in (first + later, [progress.parse(progress.line(e["stage"], e.get("state"),
+                                      **{k: v for k, v in e.items() if k not in ("stage", "state")})) for e in first + later]):
+            with self.subTest(events=events):
+                got = progress.fold(events)
+                u = got["units"]
+                self.assertEqual((u["n"], u["done"], u["passed"], u["failed"], u["scored"], u["errors"], u["running"]),
+                                 (3, 3, 1, 1, 1, 0, 0))
+                self.assertEqual(got["stages"][0]["seconds"], 2.0)
 
     def test_restarting_a_stage_drops_the_previous_attempts_progress(self):
         events = [ev("driver", "start", 1.0),
