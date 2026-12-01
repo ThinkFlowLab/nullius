@@ -211,7 +211,7 @@ class Tabs(unittest.TestCase):
                 ("/modules", "a Module", ".agents/skills/import-module/SKILL.md",
                  ("nullius standard new module my-memory", "&#34;project&#34;", "from my_memory import Store"))):
             html = self.get(url).get_data(as_text=True)
-            self.assertIn(f'<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog">+ Add {a}</button>', html)
+            self.assertIn(f'<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add {a}</button>', html)
             self.assertIn('<dialog class="std-how" id="std-how"', html)
             self.assertLess(html.index(">With an assistant<"), html.index(">By hand<"))       # the assistant's tab first
             self.assertIn('aria-selected="true">With an assistant<', html)
@@ -513,7 +513,7 @@ class StandardPieces(unittest.TestCase):
         html = self.get("/agents/fake").get_data(as_text=True)
         self.assertRegex(html, r'<b class="std-portname"[^>]*><a href="/kits/agent-tools-v1">MCP tools</a></b> <code class="std-portid">agent.tools/v1</code>')
         self.assertIn("kit v1, container", html)                                    # in the title: no date, model or kit as text; docker its earlier name
-        self.assertIn("ACP = its own CLI ✓", html)
+        self.assertIn("ACP = its own CLI <svg class=\"ic\" aria-hidden=\"true\"><use href=\"#i-check\"/></svg>", html)
         self.assertIn("<code>effort</code> <span class=\"std-tag\">medium (its default)</span><small>takes low, medium, high</small>", html)
 
     def test_an_agents_page_names_the_fields_its_own_cli_differs_in(self):
@@ -534,8 +534,8 @@ class StandardPieces(unittest.TestCase):
         html = self.get("/agents/fake").get_data(as_text=True)
         line = re.search(r'<small class="std-skills">(.*?)</small>', html, re.S).group(1)
         self.assertTrue(line.startswith("Skills: "))
-        self.assertIn('<span class="std-fidelity no" title="decoys · 1/3">chooses the right tool among similar ones ✗</span>', line)   # its id and count in the title
-        self.assertIn('<span class="std-fidelity ok" title="chain · 3/3">feeds one tool&#39;s answer into the next, three times over ✓</span>', line)
+        self.assertIn('<span class="std-fidelity no" title="decoys · 1/3">chooses the right tool among similar ones <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span>', line)   # its id and count in the title
+        self.assertIn('<span class="std-fidelity ok" title="chain · 3/3">feeds one tool&#39;s answer into the next, three times over <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>', line)
 
     def test_the_builder_gets_the_skills_and_a_benchmark_needing_one_says_who_lacks_it(self):
         self.fixture(offers=["agent.tools/v1"], proven=self.SKILLS)
@@ -552,7 +552,7 @@ class StandardPieces(unittest.TestCase):
                          ["Fake agent has not shown the decoys skill of agent.tools/v1 (chooses the right tool among similar ones)"])
         grid = self.get("/new-run/agents?benchmark=fakebench").get_data(as_text=True)          # the agent step draws a skill not shown, as a tick
         card = grid[grid.index('id="pick-fake"'):]
-        self.assertIn('<span class="nb-tick no" title="chooses the right tool among similar ones">decoys ✗</span>', card[:card.index("</article>")])
+        self.assertIn('<span class="nb-tick no" title="chooses the right tool among similar ones">decoys<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span>', card[:card.index("</article>")])
 
     def test_the_builder_is_given_the_controls_their_proofs_and_whether_docker_runs_here(self):
         from nullius.standard.backends import boat

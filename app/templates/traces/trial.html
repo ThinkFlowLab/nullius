@@ -163,8 +163,8 @@
   <div class="panel">
     <h3 style="margin-top:0">Against the gold patch</h3>
     <ul class="files">
-      {% for f in loc.hit %}<li class="mono"><span class="ok">✓</span> {{ f }}</li>{% endfor %}
-      {% for f in loc.missed %}<li class="mono"><span class="bad">×</span> {{ f }} <span class="faint">— in the gold patch, never edited</span></li>{% endfor %}
+      {% for f in loc.hit %}<li class="mono"><span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> {{ f }}</li>{% endfor %}
+      {% for f in loc.missed %}<li class="mono"><span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span> {{ f }} <span class="faint">— in the gold patch, never edited</span></li>{% endfor %}
       {% for f in loc.extra %}<li class="mono faint">{{ f }} <span class="faint">— edited, not in the gold patch</span></li>{% endfor %}
     </ul>
     <p class="muted small">The gold patch is <em>a</em> correct answer, not the only one.</p>
@@ -219,7 +219,7 @@
 {% if fell_short %}<section class="trial-tab" id="trial-evidence" role="tabpanel" aria-labelledby="tab-evidence">
 {% if trial.is_regression %}
 <div class="panel danger-panel">
-  <h3 style="margin-top:0">⚠ This patch broke {{ trial.p2p_fail }} previously-passing test{{ '' if trial.p2p_fail == 1 else 's' }}</h3>
+  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> This patch broke {{ trial.p2p_fail }} previously-passing test{{ '' if trial.p2p_fail == 1 else 's' }}</h3>
   <p class="muted small" style="margin-top:0">These passed before the patch was applied and fail after it — a
     regression, not just a missed fix.</p>
   <ul class="test-list">
@@ -246,7 +246,7 @@
 {% if detail %}{% for g in detail.groups %}
 <h3>{{ g.name|replace("_", " ")|replace(".", " / ") }}</h3>
 <ul class="files" style="list-style:none;padding-left:0">
-  {% for x in g.flags %}<li style="overflow-wrap:anywhere">{% if x.held is sameas true %}<span class="ok">✓</span>{% elif x.held is sameas false %}<span class="bad">×</span>{% else %}<span class="faint">·</span>{% endif %} {{ x.name|replace("_", " ") }}{% if x.text %}: {% if x.cut %}<details class="faint"><summary>{{ x.cut }}…</summary>{{ x.text }}</details>{% else %}<span class="faint">{{ x.text }}</span>{% endif %}{% endif %}</li>
+  {% for x in g.flags %}<li style="overflow-wrap:anywhere">{% if x.held is sameas true %}<span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% elif x.held is sameas false %}<span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span>{% else %}<span class="faint">·</span>{% endif %} {{ x.name|replace("_", " ") }}{% if x.text %}: {% if x.cut %}<details class="faint"><summary>{{ x.cut }}…</summary>{{ x.text }}</details>{% else %}<span class="faint">{{ x.text }}</span>{% endif %}{% endif %}</li>
   {% endfor %}
 </ul>
 {% endfor %}{% endif %}
@@ -307,7 +307,7 @@
 
 {% if trace.zero_measured %}
 <div class="panel warn-panel">
-  <h3 style="margin-top:0">⚠ Nothing was measured</h3>
+  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
   <p class="muted small" style="margin:0">All {{ trace.totals.span_count }} spans are
     <b>inferred</b> — the exporter captured nothing and the producer fell back to reading
     the agent's own logs. Every duration below is approximate, and simply wrong wherever
@@ -339,7 +339,7 @@
        the filter, so this sentence must not shrink with it. #}
     <b>{{ trace.shown }}</b> span{{ '' if trace.shown == 1 else 's' }} shown,
     <b>{{ trace.hidden_count }}</b> left out.
-    <a class="linkish" href="{{ view_url(filt.cleared()) }}">Clear ×</a>
+    <a class="linkish" href="{{ view_url(filt.cleared()) }}">Clear <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
     {% else %}
     Click a label to leave out every span carrying it, or the <span class="mono">×</span> on a
     waterfall row — alt-click its bar — to leave out one call. Either way what it called goes with
@@ -490,14 +490,14 @@
     <span class="muted small">{{ trace.rows|length }} of {{ trace.shown }} span{{ '' if trace.shown == 1 else 's' }}
       · starts <b>{{ trace.zoom_offset_ns|nsoff }}</b> into the capture
       · <b>{{ trace.axis.span_ns|nsdur }}</b> wide — offsets below count from its start</span>
-    <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom ×</a>
+    <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
   </p>
   {% elif trace.zoom_lost %}
   <p class="wf-zoomchip">
     <span class="chip off">No span <span class="mono">{{ trace.zoom_lost[:24] }}</span> in this view</span>
     <span class="muted small">— nothing to zoom to, so this is the whole trace. It may be hidden by the
       filter, or belong to another trace file.</span>
-    <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Clear ×</a>
+    <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Clear <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
   </p>
   {% endif %}
   <div class="wf-toolbar">
@@ -525,7 +525,7 @@
          data-tip="{{ r.span.label }} · {{ r.span.kind }} · {{ r.span.timing_quality }} · {{ r.span.source }} · at {{ r.offset_ns|nsoff }} · {{ r.span.duration_ns|nsdur }}"
          style="--depth:{{ r.depth }};--left:{{ r.left_pct }}%;--width:{{ r.width_pct }}%">
       <div class="wf-gutter">
-        {% if r.has_children %}<button class="wf-chev" type="button" aria-expanded="true" aria-label="Collapse subtree"></button>{% else %}<span class="wf-chev-gap"></span>{% endif %}
+        {% if r.has_children %}<button class="wf-chev disclosure-chevron" type="button" aria-expanded="true" aria-label="Collapse subtree"></button>{% else %}<span class="wf-chev-gap"></span>{% endif %}
         <span class="wf-dot"></span>
         <button class="wf-label" type="button" title="{{ r.span.label }}">{{ r.span.label }}</button>
         {# Links, not buttons: the filter and the zoom live in the URL, so these
@@ -535,7 +535,7 @@
            title="Zoom the axis to this span and what it called" aria-label="Zoom to this span">⤢</a>
         {% endif %}
         <a class="wf-hide" href="{{ view_url(filt.toggled_span(r.span.span_id)) }}"
-           title="Leave this span, and what it called, out" aria-label="Leave this span out">×</a>
+           title="Leave this span, and what it called, out" aria-label="Leave this span out"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
       </div>
       <div class="wf-track"><span class="wf-bar"></span></div>
       <div class="wf-dur">{{ r.span.duration_ns|nsdur }}</div>
@@ -670,16 +670,25 @@
   };
 
   const applyVisibility = () => {
-    rows.forEach(r => { r.hidden = false; });
+    const hidden = new Set();
     rows.forEach(r => {
-      if (r.classList.contains('collapsed')) descendants(r).forEach(d => { d.hidden = true; });
+      if (r.classList.contains('collapsed')) descendants(r).forEach(d => hidden.add(d));
+    });
+    rows.forEach(r => {
+      const expanded = !hidden.has(r);
+      if (r.dataset.expanded === String(expanded)) return;
+      r.dataset.expanded = String(expanded);
+      NulliusDisclosure.setHidden(r, expanded);
     });
   };
 
   const setCollapsed = (row, collapsed) => {
     row.classList.toggle('collapsed', collapsed);
     const chev = row.querySelector('.wf-chev');
-    if (chev) chev.setAttribute('aria-expanded', String(!collapsed));
+    if (chev) {
+      chev.setAttribute('aria-expanded', String(!collapsed));
+      chev.setAttribute('aria-label', collapsed ? 'Expand subtree' : 'Collapse subtree');
+    }
   };
 
   const detail = document.getElementById('wf-detail');

@@ -14,13 +14,13 @@
       <span class="start-ic" aria-hidden="true"><svg class="ic ic-lg"><use href="#i-newrun"/></svg></span>
       <h2 class="start-t" id="start-build">Build a run</h2>
       <p class="start-d">Choose a benchmark, an agent and a model. Follow the results here.</p>
-      <a class="start-action start-primary" href="{{ url_for('new_run') }}">Open run builder <span aria-hidden="true">→</span></a>
+      <a class="start-action start-primary" href="{{ url_for('new_run') }}">Open run builder <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
     </section>
     <section class="start-card" aria-labelledby="start-bring">
       <span class="start-ic" aria-hidden="true"><svg class="ic ic-lg"><use href="#i-import"/></svg></span>
       <h2 class="start-t" id="start-bring">Import results</h2>
       <p class="start-d">Bring in ATIF trajectories or OpenTelemetry exports.</p>
-      <a class="start-action" href="{{ url_for('import_page', new=1) }}">Choose files or folder <span aria-hidden="true">↗</span></a>
+      <a class="start-action" href="{{ url_for('import_page', new=1) }}">Choose files or folder <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-external"/></svg></span></a>
     </section>
   </div>
 
@@ -33,12 +33,12 @@
         <button class="start-ws-row" type="submit">
           <span class="ws-avatar" style="--hue:{{ ws_hue(ws.name) }}">{{ ws.label[:2]|upper }}</span>
           <span class="start-ws-text"><span>{{ ws.label }}</span><small>{{ ws.n_cached }} run{{ '' if ws.n_cached == 1 else 's' }} · {{ ws.roots|length }} folder{{ '' if ws.roots|length == 1 else 's' }}{% if ws.opened %} · opened {{ ws.opened[:10] }}{% endif %}</small></span>
-          <span class="start-go">Open →</span>
+          <span class="start-go">Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></span>
         </button>
       </form></li>
       {% endfor %}
     </ul>
-    {% if workspaces|length > 6 %}<a class="start-all" href="{{ url_for('workspaces_page') }}">All {{ workspaces|length }} workspaces →</a>{% endif %}
+    {% if workspaces|length > 6 %}<a class="start-all" href="{{ url_for('workspaces_page') }}">All {{ workspaces|length }} workspaces <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}
   </section>
   {% endif %}
 

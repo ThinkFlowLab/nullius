@@ -50,11 +50,11 @@
   {% set ns = namespace(custom=false) %}
   {% for c in provider_cards if not c.preset and c.ready %}{% set ns.custom = true %}{% endfor %}
   {% for c in provider_cards if c.preset and c.run %}
-  <a href="#{{ c.fields[0][0].name }}" class="st-ready-i{{ ' on' if c.ready }}"><span aria-hidden="true">{{ '✓' if c.ready else '○' }}</span> {{ c.title }}<span class="sr">{{ ': set' if c.ready else ': not set' }}</span></a>
+  <a href="#{{ c.fields[0][0].name }}" class="st-ready-i{{ ' on' if c.ready }}"><span aria-hidden="true">{% if c.ready %}<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span> {{ c.title }}<span class="sr">{{ ': set' if c.ready else ': not set' }}</span></a>
   {% endfor %}
-  <a href="#providers" class="st-ready-i{{ ' on' if ns.custom }}"><span aria-hidden="true">{{ '✓' if ns.custom else '○' }}</span> Custom<span class="sr">{{ ': set' if ns.custom else ': not set' }}</span></a>
-  {% for jj, name in [(judges[0], 'Decision model'), (judges[1], 'LLM')] %}<a href="#judge" class="st-ready-i{{ ' on' if jj }}"><span aria-hidden="true">{{ '✓' if jj else '○' }}</span> {{ name }}<span class="sr">{{ ': set' if jj else ': not set' }}</span></a>{% endfor %}
-  {% for item in chosen %}<a href="#HOSTS" class="st-ready-i on"><span aria-hidden="true">✓</span> <span class="mono">{{ item.split('=', 1)[0] if '=' in item.split('@', 1)[0] else item.split(':/')[0].split(':~')[0] }}</span></a>{% else %}<a href="#HOSTS" class="st-ready-i"><span aria-hidden="true">○</span> no host</a>{% endfor %}
+  <a href="#providers" class="st-ready-i{{ ' on' if ns.custom }}"><span aria-hidden="true">{% if ns.custom %}<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span> Custom<span class="sr">{{ ': set' if ns.custom else ': not set' }}</span></a>
+  {% for jj, name in [(judges[0], 'Decision model'), (judges[1], 'LLM')] %}<a href="#judge" class="st-ready-i{{ ' on' if jj }}"><span aria-hidden="true">{% if jj %}<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span> {{ name }}<span class="sr">{{ ': set' if jj else ': not set' }}</span></a>{% endfor %}
+  {% for item in chosen %}<a href="#HOSTS" class="st-ready-i on"><span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> <span class="mono">{{ item.split('=', 1)[0] if '=' in item.split('@', 1)[0] else item.split(':/')[0].split(':~')[0] }}</span></a>{% else %}<a href="#HOSTS" class="st-ready-i"><span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg></span> no host</a>{% endfor %}
 </div>
 {% if not writable %}
 <div class="harbor-state harbor-state-network"><strong>Read-only from here.</strong> Settings are written from a browser on the application host only.</div>
@@ -108,7 +108,7 @@
     </div>
 
     {% macro provider_logo(key, title='Custom') %}{% if key == 'typesafe' %}<img class="st-logo" src="{{ url_for('static', filename='brand/typesafe.png') }}" alt="" width="28" height="28">{% elif key.startswith('custom') %}<span class="ws-avatar st-logo" aria-hidden="true">{{ title[:2]|upper }}</span>{% else %}<svg class="st-logo" aria-hidden="true"><use href="{{ marks }}#{{ key }}"/></svg>{% endif %}{% endmacro %}
-    <button type="button" class="btn ghost st-provider-back" data-provider-back hidden>← Model providers</button>
+    <button type="button" class="btn ghost st-provider-back" data-provider-back hidden><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg> Model providers</button>
     <p class="st-about" data-provider-empty hidden>No providers added yet.</p>
     <div class="st-provider-catalogue" hidden>
       <h3>Add a provider</h3>
@@ -526,7 +526,7 @@
     NulliusDisclosure.setHidden(dialog, false); addButton().setAttribute('aria-expanded', 'false'); addButton().focus({preventScroll: true});
   };
   let onAdded = null, panel = 'manual', resolved = null, tested = null;
-  const say = (text, cls) => { dstatus.textContent = text; dstatus.className = 'settings-test dialog-status' + (cls ? ' ' + cls : ''); dstatus.title = ''; };
+  const say = (text, cls) => { dstatus.textContent = text; if (cls === 'ok' || cls === 'bad') dstatus.insertAdjacentHTML('afterbegin', cls === 'ok' ? '<svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> ' : '<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> '); dstatus.className = 'settings-test dialog-status' + (cls ? ' ' + cls : ''); dstatus.title = ''; };
   const showTab = name => {
     panel = name; say('');
     dialog.querySelectorAll('.dialog-tab').forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
@@ -610,15 +610,15 @@
     try {
       const r = await nulliusFetch(url, {method: 'POST', headers: {'X-CSRF-Token': csrf}, body});
       const j = await r.json();
-      if (!j.ok) { say('✕ ' + (j.error || ('HTTP ' + r.status)), 'bad'); return null; }
+      if (!j.ok) { say((j.error || ('HTTP ' + r.status)), 'bad'); return null; }
       resolved = {target, auth, entry: j.entry}; return named(j.entry);
-    } catch (err) { say('✕ ' + err, 'bad'); return null; }
+    } catch (err) { say(err, 'bad'); return null; }
     finally { dform.elements.password.value = ''; }
   };
   dialog.querySelector('[data-dialog-test]').addEventListener('click', async () => {
     const e = await entry(); if (!e) return;
     say('testing…'); const r = await testHost(e); tested = {entry: e, result: r};
-    say(r.ok ? '✓ Connected' : '✕ ' + r.error, r.ok ? 'ok' : 'bad'); if (r.ok) dstatus.title = r.detail;
+    say(r.ok ? 'Connected' : r.error, r.ok ? 'ok' : 'bad'); if (r.ok) dstatus.title = r.detail;
   });
   dialog.querySelector('[data-dialog-add]').addEventListener('click', async () => {
     const e = await entry(); if (!e) return;

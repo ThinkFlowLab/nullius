@@ -36,6 +36,8 @@ window.NulliusTable = {
       after();
     };
     const mark = () => heads.forEach((th, idx) => {
+      th.querySelector('.sort-mark')?.remove();
+      if (idx === col) th.insertAdjacentHTML('beforeend', dir > 0 ? '<svg class="ic sort-mark" aria-hidden="true"><use href="#i-sort-asc"/></svg>' : '<svg class="ic sort-mark" aria-hidden="true"><use href="#i-sort-desc"/></svg>');
       th.toggleAttribute('data-sorted', idx === col);
       th.toggleAttribute('aria-sort', idx === col);
       if (idx === col) { th.dataset.sorted = dir > 0 ? 'asc' : 'desc'; th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending'); }

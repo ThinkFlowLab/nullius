@@ -40,8 +40,8 @@
       ${sections.map((s, i) => {
         const subs = s.subs, done = sectionDone(s), next = subs.find(x => !isDone(x)), open = s === cur || location.pathname === new URL(s.url, location).pathname;
         return `<div class="onb-cat${done ? ' done' : ''}${s === cur ? ' now' : ''}">
-          <button type="button" data-onb-cat="${s.id}"><span class="onb-ring">${done ? '✓' : i + 1}</span><span><span class="onb-name">${esc(s.name)}</span><span class="onb-where">${esc(s.where)} →</span></span><span class="onb-cnt">${subs.filter(isDone).length}/${subs.length}</span></button>
-          ${open ? `<ul class="onb-subs">${subs.map(x => `<li class="${isDone(x) ? 'done' : ''}${x === next ? ' next' : ''}"><button type="button" data-onb-sub="${s.id}:${x.id}"><span class="onb-tick" aria-hidden="true">${isDone(x) ? '✓' : ''}</span><span>${esc(x.text)}${x.optional ? ' <span class="onb-opt">optional</span>' : ''}</span></button></li>`).join('')}</ul>` : ''}
+          <button type="button" data-onb-cat="${s.id}"><span class="onb-ring">${done ? '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>' : i + 1}</span><span><span class="onb-name">${esc(s.name)}</span><span class="onb-where">${esc(s.where)} <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></span><span class="onb-cnt">${subs.filter(isDone).length}/${subs.length}</span></button>
+          ${open ? `<ul class="onb-subs">${subs.map(x => `<li class="${isDone(x) ? 'done' : ''}${x === next ? ' next' : ''}"><button type="button" data-onb-sub="${s.id}:${x.id}"><span class="onb-tick" aria-hidden="true">${isDone(x) ? '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>' : ''}</span><span>${esc(x.text)}${x.optional ? ' <span class="onb-opt">optional</span>' : ''}</span></button></li>`).join('')}</ul>` : ''}
         </div>`;
       }).join('')}
       <div class="onb-hint">Click a step: Nullius opens its page and points at what to do.</div>
@@ -92,7 +92,7 @@
     const d = document.createElement('dialog');
     d.className = 'onb-dialog';
     d.setAttribute('aria-labelledby', 'onb-w-h');
-    d.innerHTML = `<div class="onb-mark" aria-hidden="true">∅</div>
+    d.innerHTML = `<div class="onb-mark" aria-hidden="true"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-empty"/></svg></div>
       <h2 id="onb-w-h">Welcome to Nullius. Want a guided start?</h2>
       <p>A one-minute look at the main pages, then a checklist that takes you to a first result:</p>
       <ul><li>Set up a key and where runs happen</li><li>A free check run: oracle and nop call no model</li><li>Read the result, then compare an agent's run</li></ul>

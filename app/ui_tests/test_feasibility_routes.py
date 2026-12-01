@@ -151,7 +151,7 @@ class TaskBrokenRow(unittest.TestCase):
         self.assertIn('data-verdict="task_broken"', row); self.assertIn('data-validated="no"', row)
         self.assertIn("Task broken", text_of(row))
         self.assertIn("Resolved", text_of(row))                                       # the oracle's answer is shown, and does not rescue the task
-        self.assertIn('data-broke="2"', row); self.assertIn("⚠ broke 2", text_of(row))
+        self.assertIn('data-broke="2"', row); self.assertIn("broke 2", text_of(row))
         self.assertIn("nop broke 2 passing tests: tests/test_b.py::test_flaky tests/test_c.py::test_gone", text_of(row))
         self.assertIn('<li class="mono bad">tests/test_b.py::test_flaky</li>', row)
         self.assertIn('href="/trial/swe-x2-nop/already-broken__x"', row)

@@ -21,7 +21,7 @@
   {% set mark %}<svg class="bench-mark" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ bench.key }}"/></svg>{% endset %}
   {% set tags %}<span class="cat-tag">{{ 'Tasks' if heading == (ds.label or ds.id) else 'Task set' }}</span><span class="origin-tag">{{ title }}</span>{% endset %}
   {% set actions %}
-      <a class="btn sm" id="tasks-build" href="{{ url_for('new_run', standard=bench.key, dataset=ds.id, set=entry.name if entry else none) }}">Build a run <span aria-hidden="true">→</span></a>
+      <a class="btn sm" id="tasks-build" href="{{ url_for('new_run', standard=bench.key, dataset=ds.id, set=entry.name if entry else none) }}">Build a run <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
       {#- renaming and deleting ask first, in place; one question open at a time #}
       {% if writable and entry %}<details class="bench-delete tasks-rename" name="tasks-set-action">
         <summary class="btn ghost sm">Rename</summary>

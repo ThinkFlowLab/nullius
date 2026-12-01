@@ -379,7 +379,7 @@
         }
       }
       const label = btn.dataset.copyLabel || (btn.dataset.copyLabel = btn.textContent);   // the button's own word, however fast it is clicked again
-      btn.textContent = copied ? 'copied ✓' : 'copy failed';
+      btn.innerHTML = copied ? 'copied <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>' : 'copy failed';
       setTimeout(() => { btn.textContent = label; }, 1200);
     });
   })();

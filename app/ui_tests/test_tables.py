@@ -50,6 +50,17 @@ class El {
   appendChild(k) { if (k.parentNode) k.parentNode.children.splice(k.parentNode.children.indexOf(k), 1); k.parentNode = this; this.children.push(k); mutated(this); return k; }
   append(...ks) { ks.forEach(k => this.appendChild(k)); }
   replaceChildren(...ks) { this.children = []; this.append(...ks); }
+  remove() { if (this.parentNode) { this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1); this.parentNode = null; } }
+  // The toolkit and comparison menu insert trusted sprite markup beside text labels.
+  insertAdjacentHTML(position, html) {
+    const attrs = text => Object.fromEntries([...text.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+    const match = html.match(/^<svg([^>]*)><use([^>]*)\/><\/svg>$/);
+    if (!match) throw Error('Unsupported markup in stand-in DOM: ' + html);
+    const svg = new El('svg', attrs(match[1]), [new El('use', attrs(match[2]))]);
+    if (position === 'beforeend') this.appendChild(svg);
+    else if (position === 'afterbegin') { this.children.unshift(svg); svg.parentNode = this; }
+    else throw Error('Unsupported insertion: ' + position);
+  }
   before(k) { const p = this.parentNode; if (k.parentNode) k.parentNode.children.splice(k.parentNode.children.indexOf(k), 1); p.children.splice(p.children.indexOf(this), 0, k); k.parentNode = p; mutated(p); }
   replaceWith(k) { this.before(k); this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1); this.parentNode = null; }
   cloneNode(deep) { return Object.assign(new El(this.tagName.toLowerCase(), this.attrs, deep ? this.children.map(k => k.cloneNode(true)) : []), {width: this.width, height: this.height, y: this.y, text: this.text}); }

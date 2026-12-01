@@ -45,7 +45,7 @@
         title="Harbor control: applies the gold patch or does nothing. Never calls a model, and never ranked.">control</span>{% endif %}
       {% if p.trial %}
         <span class="tag oc-{{ p.trial.outcome }}">{{ p.trial.outcome_label }}</span>
-        {% if p.trial.is_regression %}<span class="badge danger">⚠ broke {{ p.trial.p2p_fail }}</span>{% endif %}
+        {% if p.trial.is_regression %}<span class="badge danger"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> broke {{ p.trial.p2p_fail }}</span>{% endif %}
       {% else %}<span class="tag">not run</span>{% endif %}
       </span>
     </div>
@@ -54,7 +54,7 @@
          title="{{ p.job.job_id }}">{{ p.job.job_id }}</a>
       {% if p.trial %}
         <a class="pane-open" href="{{ url_for('trial', job_id=p.trial.job_id, trial_name=p.trial.trial_name, workspace=p.selection.workspace) }}"
-           title="Every step, tool call and observation for this run">Open full trial →</a>
+           title="Every step, tool call and observation for this run">Open full trial <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
       {% endif %}
     </div>
     <p class="compare-workspace">{{ p.selection.workspace_label }}</p>
@@ -269,7 +269,7 @@
             <td class="num faint">{{ c.step_id }}</td>
             <td><span class="cat-tag cat-{{ c.category }}"><span class="cat-dot"></span>{{ c.category }}</span></td>
             <td class="mono faint clip" title="{{ c.target }}">{{ c.target or '—' }}</td>
-            <td class="clip">{% if c.failure %}<span class="bad" title="{{ c.failure }}">× {{ c.failure }}</span>
+            <td class="clip">{% if c.failure %}<span class="bad" title="{{ c.failure }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> {{ c.failure }}</span>
                 {%- else %}<span class="faint">ok</span>{% endif %}</td>
           </tr>
           {% endfor %}

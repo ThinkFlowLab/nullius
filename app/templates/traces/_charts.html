@@ -121,7 +121,7 @@
         {% endfor %}
         {% if c.hidden_kinds %}
         <a class="chip clear" href="{{ url(filt, chart_filter.cleared(c.key)) }}#chart-{{ c.key }}"
-           title="Draw every kind in this chart again">all ×</a>
+           title="Draw every kind in this chart again">all <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
         {% endif %}
       </div>
       {% endif %}
@@ -136,7 +136,7 @@
     The {{ charts.summed_ns|nsdur }} they add up to is <b>not</b> wall clock: calls overlap and leave gaps. {{ tail }}
     {% if charts.note %}{{ charts.note }}{% endif %}
     {% if chart_filter.active %}
-    <a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again ×</a>
+    <a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
     {% endif %}</p>
   <details class="tc chart-values">
     <summary><span class="name">Values</span></summary>

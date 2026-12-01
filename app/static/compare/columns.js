@@ -16,6 +16,7 @@ window.NulliusCompare = {
   entry(node, r) {
     const span = (cls, text) => { const s = document.createElement('span'); s.setAttribute('class', cls); s.textContent = text; return s; };
     const line = span('run-line', [r.agent, r.model].filter(Boolean).join(' · '));
+    line.insertAdjacentHTML('afterbegin', '<svg class="ic run-check" aria-hidden="true"><use href="#i-check"/></svg>');
     if (r.check) line.appendChild(span('chip-control', 'check'));
     if (r.shards > 1) line.appendChild(span('run-shards', `${r.shards} shards`));
     node.textContent = '';

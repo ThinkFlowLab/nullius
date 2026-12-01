@@ -9,7 +9,7 @@
 {% set listed = cat.listed_benchmarks %}
 {% set count = namespace(datasets=0) %}{% for b in listed %}{% set count.datasets = count.datasets + b.datasets|length %}{% endfor %}
 <div class="bench-index">
-  {% set actions %}<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog">+ Add a benchmark</button>{% endset %}
+  {% set actions %}<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add a benchmark</button>{% endset %}
   {{ page_head('Benchmarks', sub=listed|length ~ ' benchmarks · ' ~ count.datasets ~ ' datasets', actions=actions) }}
 
   {#- Two routes in: the Nullius standard (a paper's own scripts as its Original setup), or Harbor. #}

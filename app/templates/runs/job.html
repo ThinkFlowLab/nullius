@@ -53,7 +53,7 @@
     {% endif %}
     {% if control %}<span class="chip-control" title="Harbor control: never calls a model">control</span>
     <span class="control-verdict {{ control.state }}" id="control-verdict" data-state="{{ control.state }}"
-      title="{{ control.control }} must be {{ control.expected }} on every task; this is a check on the tasks, not a score">{{ control.label }}</span>{% endif %}
+      title="{{ control.control }} must be {{ control.expected }} on every task; this is a check on the tasks, not a score">{{ control.label|replace(' ✓', '')|replace(' ⚠', '') }}{% if control.label.endswith('✓') %} <svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg>{% elif control.label.endswith('⚠') %} <svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>{% endif %}</span>{% endif %}
     {% call identity_card(limit_rows) %}
       <div><span class="k">Trials</span><span class="v">{% if job.start_with %}<span id="plan-run" title="Planned on the whole and begun on {% if job.start_with.by == 'count' %}its first {{ job.start_with.units }}{% else %}{{ job.start_with.name }}{% endif %}: the rates are over the tasks run">{{ job.n_tasks_run }} of {{ job.n_tasks }} tasks run</span>{% else %}{{ job.trials|length }}{% if job.n_planned and job.n_planned != job.trials|length %} of {{ job.n_planned }} planned{% endif %}{% endif %}</span></div>
       {% if job.duration_min is not none %}<span class="run-identity-sep" aria-hidden="true"></span><div><span class="k">Duration</span><span class="v">{{ job|run_min|runtime }}</span></div>{% endif %}
@@ -302,7 +302,7 @@
       <span class="aside">
         <span data-tip="Trials the judge has read: each unresolved one for its cause and flags, a resolved one for flags">judged <b>{{ judgement.judged }}/{{ judgement.trials }}</b></span>
         {% if judgement.truncation and judgement.truncation.truncated %}<span class="def" tabindex="0" data-tip="The trial state given to the judge was cut in {{ judgement.truncation.truncated }} of {{ judgement.truncation.records }} records: {% for kind, k in judgement.truncation.kinds.items() %}{{ kind }}: {{ k.truncated }} of {{ k.calls }} call{{ '' if k.calls == 1 else 's' }} cut to {{ judgement.truncation.limit }} characters (largest {{ k.max_chars }}){{ '; ' if not loop.last }}{% endfor %}{% if judgement.truncation.untyped %}; {{ judgement.truncation.untyped }} earlier record{{ '' if judgement.truncation.untyped == 1 else 's' }} cut, state kind not recorded{% endif %}">state truncated <b>{{ judgement.truncation.truncated }}/{{ judgement.truncation.records }}</b></span>{% endif %}
-        {% if judgement.judged %}<a class="xl" href="{{ url_for('reconcile_page', job_id=job.job_id) }}" data-tip="Trial by trial: the recorded outcome, the judge's cause, its confidence and status, with the confidence gate applied">Classifier vs judge →</a>{% endif %}
+        {% if judgement.judged %}<a class="xl" href="{{ url_for('reconcile_page', job_id=job.job_id) }}" data-tip="Trial by trial: the recorded outcome, the judge's cause, its confidence and status, with the confidence gate applied">Classifier vs judge <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}
       </span></div>
     {% if job.runner %}<p class="small muted runner-judge" id="runner-judge">The outcomes are {{ job.runner }}'s own judge{% if job.runner_judge %}: {{ job.runner_judge }}{% endif %}.
       This one is Nullius's, asked on a click: it reads each conversation for a cause and flags, and changes no outcome.</p>{% endif %}
@@ -400,18 +400,18 @@
 <section class="rp-card trials" aria-label="Trials in this run">
   <div class="tbar" role="group" aria-label="Filter the trials">
     <h2 id="trials-heading" tabindex="-1">Trials</h2><span class="cnt" id="trial-count">{{ job.trials|length + waiting|length }}</span>
-    <div class="facet" data-k="o"><details><summary class="fsum"><span class="k">Outcome</span><span class="v">All</span><span class="car">▾</span></summary>
+    <div class="facet" data-k="o"><details><summary class="fsum"><span class="k">Outcome</span><span class="v">All</span><span class="car"><svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
       <div class="fmenu">
         {% for k in ORDER %}{% if oc[k] %}<a class="fx" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}"><i class="sw oc-{{ k }}"></i><span>{{ LABELS[k] }}</span><b>{{ oc[k] }}</b></a>{% endif %}{% endfor %}{% for o, label in (('not_run', 'Not run'), ('no_result', 'No result')) %}{% set n = waiting|selectattr('outcome', 'eq', o)|list|length %}{% if n %}<a class="fx" data-o="{{ o }}" href="{{ url_for('job', job_id=job.job_id, outcome=o) }}"><i class="sw oc-{{ o }}"></i><span>{{ label }}</span><b>{{ n }}</b></a>{% endif %}{% endfor %}
       </div></details><button class="x plain" type="button" hidden aria-label="Remove the outcome filter"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     {% if judgement and judgement.causes %}
-    <div class="facet j" data-k="c"><details><summary class="fsum"><span class="k">Judge cause</span><span class="v">All</span><span class="car">▾</span></summary>
+    <div class="facet j" data-k="c"><details><summary class="fsum"><span class="k">Judge cause</span><span class="v">All</span><span class="car"><svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
       <div class="fmenu" id="judge-filters">
         {% for cause, n in judgement.causes %}<a class="fx" data-c="{{ cause }}" href="{{ url_for('job', job_id=job.job_id, cause=cause) }}"><span class="mono">{{ cause }}</span><b>{{ n }}</b></a>{% endfor %}
       </div></details><button class="x plain" type="button" hidden aria-label="Remove the judge cause filter"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     {% endif %}
     {% if judgement and judgement.flags %}
-    <div class="facet j" data-k="f"><details><summary class="fsum"><span class="k">Flag</span><span class="v">All</span><span class="car">▾</span></summary>
+    <div class="facet j" data-k="f"><details><summary class="fsum"><span class="k">Flag</span><span class="v">All</span><span class="car"><svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
       <div class="fmenu">
         {% for f, n in judgement.flags %}<a class="fx" data-f="{{ f }}" href="{{ url_for('job', job_id=job.job_id, flag=f) }}"><span class="pip on key-n" data-n="{{ judgement.flag_ids.index(f) + 1 }}" aria-hidden="true"></span><span class="mono">{{ f }}</span><b>{{ n }}</b></a>{% endfor %}
       </div></details><button class="x plain" type="button" hidden aria-label="Remove the flag filter"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
@@ -508,7 +508,7 @@
         {%- set m = means[f] %}
         <td class="num {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
         {%- endfor %}
-        <td class="go"><a href="{{ url_for('trial_attempts', job_id=job.job_id, trial_name=t.trial_name) }}" aria-label="All attempts at {{ t.task_base }}" tabindex="-1">→</a></td>
+        <td class="go"><a href="{{ url_for('trial_attempts', job_id=job.job_id, trial_name=t.trial_name) }}" aria-label="All attempts at {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></td>
       </tr>
       {%- endif %}
       {%- set jr = judgement.by_trial.get(t.trial_name) if judgement else none %}
@@ -549,7 +549,7 @@
         {% if vocab.held %}<td class="num chk">
           {%- if t.p2p_pass or t.p2p_fail -%}
             <span class="ok">{{ t.p2p_pass }}</span><span class="faint">/</span><span class="bad">{{ t.p2p_fail }}</span>
-            {%- if t.is_regression %} <span class="badge danger" title="Broke {{ t.p2p_fail }} previously-passing test(s)">⚠</span>{% endif -%}
+            {%- if t.is_regression %} <span class="badge danger" title="Broke {{ t.p2p_fail }} previously-passing test(s)"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg></span>{% endif -%}
           {%- else %}<span class="faint">—</span>{% endif -%}
         </td>{% endif %}
         <td class="num run-token-count"><span class="mg" style="--v:{{ '%.3f'|format(used / big.tok if big.tok else 0) }}" data-tip="{% if used or job.is_control %}Input: {{ '{:,}'.format(t.n_input_tokens or 0) }} · Output: {{ '{:,}'.format(t.n_output_tokens or 0) }} · Cached input: {{ '{:,}'.format(t.n_cache_tokens or 0) }} (included in input){% else %}Token usage not recorded{% endif %}">{{ used|tokens(job.kind) }}</span></td>
@@ -557,7 +557,7 @@
         <td class="num phase">{{ t.dur_env|secs }}</td>
         <td class="num phase">{{ t.dur_agent|secs }}</td>
         <td class="num phase">{{ t.dur_verifier|secs }}</td>
-        <td class="go">{% if url %}<a href="{{ url }}" aria-label="Open {{ t.task_base }}" tabindex="-1">→</a>{% endif %}</td>
+        <td class="go">{% if url %}<a href="{{ url }}" aria-label="Open {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}</td>
       </tr>
       {% endfor %}
       {% for w in waiting %}{#- a task the job planned with no result: never begun, or begun and ended with none #}

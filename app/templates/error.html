@@ -4,5 +4,5 @@
 {% block title %}{{ title }} — Nullius{% endblock %}
 {% block body %}
 {{ page_head(title) }}
-<p><a class="btn ghost sm" href="{{ url_for('index') }}">← Runs</a></p>
+<p><a class="btn ghost sm" href="{{ url_for('index') }}"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg> Runs</a></p>
 {% endblock %}

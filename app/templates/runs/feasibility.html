@@ -96,7 +96,7 @@
       <td><span class="run-task-name" title="{{ r.task_name }}">{{ r.task_base }}</span></td>
       {% for s in (r.nop, r.oracle) %}
       <td data-side="{{ s.control }}">
-        {% if s.present %}<a class="feas-side" href="{{ url_for('trial', job_id=s.job_id, trial_name=s.trial_name) }}"><span class="tag oc-{{ s.outcome }}">{{ s.label }}</span></a>{% if s.exception_type %} <span class="err">{{ s.exception_type }}</span>{% endif %}{% if s.broke_tests %} <span class="badge danger" data-broke="{{ s.p2p_fail }}" title="Broke {{ s.p2p_fail }} previously-passing test(s): {{ s.p2p_failures|join(', ') }}">⚠ broke {{ s.p2p_fail }}</span>{% endif %}
+        {% if s.present %}<a class="feas-side" href="{{ url_for('trial', job_id=s.job_id, trial_name=s.trial_name) }}"><span class="tag oc-{{ s.outcome }}">{{ s.label }}</span></a>{% if s.exception_type %} <span class="err">{{ s.exception_type }}</span>{% endif %}{% if s.broke_tests %} <span class="badge danger" data-broke="{{ s.p2p_fail }}" title="Broke {{ s.p2p_fail }} previously-passing test(s): {{ s.p2p_failures|join(', ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> broke {{ s.p2p_fail }}</span>{% endif %}
         {% else %}<span class="feas-side absent">not run</span>{% endif %}
       </td>
       {% endfor %}
