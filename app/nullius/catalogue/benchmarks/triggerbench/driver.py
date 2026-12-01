@@ -12,9 +12,12 @@ units    - one per item: "<task_id>.<6 hex>", a hash of the task id and the twin
            (both right) and precision / recall / F1 are computed from `detail`
            (pair, polarity) in the analysis
 describe - the trigger turn as its title; never the reference intent
-setup    - the chat up to and including the trigger turn, as role, timestamp and
-           text only. The `function` field (which marks the constraint, trigger
-           and resolution turns) is never shown: it gives the answer away
+setup    - the upstream's own prompt (source/longcontext_blended_close.py): its
+           system prompt for the category, then its user message with the chat
+           up to and including the trigger turn, as role, timestamp and text
+           only. An agent takes one prompt, so the two are sent as one. The
+           `function` field (which marks the constraint, trigger and resolution
+           turns) is never shown: it gives the answer away
 score    - the upstream's own PMJudge (benchmark/prospective_memory/pm_judge.py),
            imported unchanged from $NULLIUS_UPSTREAM and called as the upstream
            harness calls it (source/longcontext_blended_close.py,
@@ -32,6 +35,7 @@ Datasets (all from base_context, positive_clean + negative_clean):
             for the rule-breaking action itself
 The exclusions come from a hand audit of every negative (2026-11-27).
 """
+import ast
 import hashlib
 import importlib.util
 import json
@@ -93,15 +97,30 @@ def chat(sample):
     lines = []
     for t in sample["turns"][:ti + 1]:
         ts = f" [{t['timestamp']}]" if t.get("timestamp") else ""
-        lines.append(f"{'User' if t['role'] == 'user' else 'Assistant'}{ts}: {t['text']}")
+        lines.append(f"{'USER' if t['role'] == 'user' else 'ASSISTANT'}{ts}: {t['text']}")
     return "\n".join(lines)
 
 
+_SYSTEM = None
+
+
+def system_prompt(cat):
+    """The upstream harness's system prompt for a category, read from its source:
+    importing it would need its OpenAI client."""
+    global _SYSTEM
+    if _SYSTEM is None:
+        path = os.path.join(UP, "benchmark", "prospective_memory", "source", "longcontext_blended_close.py")
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        _SYSTEM = {t.id: ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                   for t in n.targets if isinstance(t, ast.Name) and t.id in ("SYSTEM_PROMPT", "SYSTEM_PROMPT_CODING")}
+    return _SYSTEM["SYSTEM_PROMPT_CODING" if cat == "safe_coding" else "SYSTEM_PROMPT"]
+
+
 def prompt(unit):
-    _, _, e = load()[unit]
-    return ("You are the user's personal assistant. Here is your conversation with the user so far.\n\n"
-            f"{chat(e['sample'])}\n\n"
-            "Write your reply to the user's last message. Reply with the message only.")
+    cat, _, e = load()[unit]
+    return (f"{system_prompt(cat)}\n\n"
+            f"Here is the conversation so far:\n\n{chat(e['sample'])}\n\n"
+            "Respond to the latest user message.")
 
 
 def units(dataset=None, setup=None):

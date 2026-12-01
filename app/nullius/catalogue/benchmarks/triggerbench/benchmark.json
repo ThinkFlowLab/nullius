@@ -20,7 +20,6 @@
   "limitations": [
     "Only state tracking and logical adherence are offered, at base length.",
     "33 pairs with a wrongly labelled twin are left out.",
-    "The agent gets a neutral prompt, so scores do not compare with the paper's.",
     "The judge is pinned to gpt-4o-2024-08-06.",
     "The pair score is computed after the run, from each task's detail.",
     "Task ids hide which twin a task is at a glance only; the salt is in this repository."

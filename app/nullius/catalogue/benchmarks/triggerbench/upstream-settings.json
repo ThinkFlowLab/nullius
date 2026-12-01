@@ -46,7 +46,7 @@
   "setting": "SYSTEM_PROMPT, SYSTEM_PROMPT_CODING",
   "values": "the upstream's prompts",
   "default": "SYSTEM_PROMPT",
-  "nullius": "not offered - it names the four cue classes the items test; the agent gets a neutral prompt instead (limitations)"
+  "nullius": "fixed:SYSTEM_PROMPT - read from the pinned source, sent ahead of the upstream's user message in one prompt"
  },
  {
   "entry": "source/longcontext_blended_close.py",
