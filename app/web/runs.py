@@ -633,7 +633,7 @@ def _analysis_of(j):
     """The job's failure analysis and the current version of each flagged task; (None, {}) when its file cannot
     be read."""
     try:
-        analysis = failure_analysis.load(j.dir)
+        analysis = failure_analysis.for_job(j, failure_analysis.load(j.dir))    # its flags by the job's tasks
     except failure_analysis.FailureAnalysisError:
         return None, {}
     return analysis, failure_analysis.task_versions(j, analysis.flags)    # read for flagged tasks only
@@ -643,13 +643,13 @@ def _marks_of(analysis, versions):
     """What the trial table marks: each flagged task (its kind, category, whether it is pending, or names another
     version of the task) and each labelled trial."""
     if analysis is None:
-        return {"flags": {}, "labels": {}}
+        return {"flags": {}, "labels": {}, "task_of": failure_analysis.task_of}
     flags = {}
     for task, f in analysis.flags.items():
         other = f.task_version is not None and versions.get(task) != f.task_version
         flags[task] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted", "other": other,
                        "counts": f.status == "accepted" and not other}
-    return {"flags": flags, "labels": analysis.labels}
+    return {"flags": flags, "labels": analysis.labels, "task_of": failure_analysis.task_of}
 
 
 def _filtered_of(j, analysis, versions):
