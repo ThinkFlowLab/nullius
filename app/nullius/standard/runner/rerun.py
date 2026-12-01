@@ -411,7 +411,7 @@ def chosen(job_dir: str, ids: List[str], trials: Dict[str, dict], empty: Optiona
 def rerun(job_dir: str, ids: List[str], *, reason: str = "", concurrency: Optional[int] = None, retries: int = 0,
           max_usd: Optional[float] = None, env=os.environ, say: Callable[[str], None] = print, licences=None,
           prices_unreachable: Optional[str] = None, root: Optional[str] = None, every_unfinished: bool = False,
-          count: Optional[int] = None, task_set: Optional[dict] = None) -> dict:
+          count: Optional[int] = None, task_set: Optional[dict] = None, role_env: Optional[dict] = None) -> dict:
     """Run the trials ``ids`` name (:func:`chosen`) of the ended job ``job_dir`` again, in that job. ``retries``:
     automatic retries of each re-run try, as a run's; ``max_usd``: the job's spending cap from now on; ``concurrency``:
     the job's unless given. ``root``: a catalogue folder to resolve the definitions in (the user's and the
@@ -419,18 +419,19 @@ def rerun(job_dir: str, ids: List[str], *, reason: str = "", concurrency: Option
     result, or whose run its cap or a Stop interrupted (:func:`interrupted`). ``count`` or ``task_set``: in
     place of ``ids``, more of the planned tasks not yet run (:func:`more`). Returns the record added to the
     job's ``reruns`` (``halted`` beside it when the run stopped as ``Run.halted`` says), or {"job", "trials": []}
-    with nothing written when there is no such trial; ``run.Refused`` before anything moves."""
+    with nothing written when there is no such trial; ``run.Refused`` before anything moves. ``role_env``: where
+    the judge's and the user simulator's own providers, as the job recorded them, are read (``run.Run``)."""
     job_dir = os.path.abspath(job_dir.rstrip("/"))
     if not os.path.isdir(job_dir):
         raise run.Refused(f"{job_dir}: not a job of the Nullius standard (no config.json naming it)")
     with _hold(job_dir):
         return _prepare(job_dir, ids, reason=reason, concurrency=concurrency, retries=retries, max_usd=max_usd,
                         env=env, say=say, licences=licences, prices_unreachable=prices_unreachable, root=root,
-                        every_unfinished=every_unfinished, count=count, task_set=task_set)
+                        every_unfinished=every_unfinished, count=count, task_set=task_set, role_env=role_env)
 
 
 def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, licences,
-             prices_unreachable, root, every_unfinished, count, task_set) -> dict:
+             prices_unreachable, root, every_unfinished, count, task_set, role_env=None) -> dict:
     """Read and validate the job while holding its lock, so all decisions use the same completed state."""
     cfg, old = merge._read(os.path.join(job_dir, "config.json")), merge._read(os.path.join(job_dir, "result.json"))
     if cfg.get("runner") != "standard" or not isinstance(cfg.get("standard"), dict):
@@ -489,7 +490,9 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
                 prices_unreachable=prices_unreachable, constraints=std.get("constraints") or None,
                 timeouts=std.get("timeouts") or None, max_turns=std.get("max_turns"), max_calls=std.get("max_calls"),
                 served_by=std.get("served_by") or None, reasoning=std.get("reasoning") or None,
-                exchanges=std.get("exchanges") or exchange_store.DEFAULT, exchanges_max_mb=std.get("exchanges_max_mb") or exchange_store.MAX_MB)
+                exchanges=std.get("exchanges") or exchange_store.DEFAULT, exchanges_max_mb=std.get("exchanges_max_mb") or exchange_store.MAX_MB,
+                judge_provider=std.get("judge_provider") or None, simulator_provider=std.get("simulator_provider") or None,
+                role_env=role_env)
     # each trial's unit, its place and its attempt, as the runner named it; the try it is run again as.
     # ``fresh``: a trial with no folder, begun now as the try after those kept (none, for a task never begun)
     work, first_try, fresh = [], {}, {}
