@@ -13,7 +13,7 @@ from unittest.mock import patch
 from nullius import workspace
 from nullius.judge import store
 from tests.test_reconcile import record
-from nullius.runs import failure_analysis as fa
+from nullius.runs import failure_analysis as fa, parse
 from .test_routes import web
 
 
@@ -170,6 +170,10 @@ class FailureTab(unittest.TestCase):
         tmp = Path(self.temp.name)
         self.job = plain_job(tmp / "jobs", "run-t", {"t1__1": ("t1", 1), "t2__1": ("t2", 0),
                                                      "t3__1": ("t3", 0), "t3__2": ("t3", 0)})
+        self.units = plain_job(tmp / "jobs", "run-u", {"u__1": ("group-1", 1), "u__2": ("group-1", 0)})
+        for name, unit in (("u__1", "group/1"), ("u__2", "group-1")):       # two units, one display name
+            result = self.units / name / "result.json"
+            result.write_text(json.dumps(dict(json.loads(result.read_text()), standard={"unit": unit})))
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(web.shared, "WS_HOME", str(tmp / "ws")))
@@ -222,6 +226,16 @@ class FailureTab(unittest.TestCase):
         self.assertIn('value="updated evidence"', html)
         self.post("t1__1", action="remove_flag")
         self.assertEqual(fa.load(str(self.job)).flags, {})
+
+    def test_a_flag_on_one_unit_leaves_the_unit_that_shares_its_name(self):
+        r = self.client.post("/failure/run-u/u__2", data={"csrf": "tab-test", "action": "flag", "kind": "flawed", "category": "c"})
+        self.addCleanup(r.close)
+        self.assertEqual(set(fa.load(str(self.units)).flags), {"group-1"})
+        self.assertIn('id="fa-flag-value">Flawed</b>', self.page("/trial/run-u/u__2"))
+        self.assertNotIn('id="fa-flag-value"', self.page("/trial/run-u/u__1"))
+        job = self.page("/job/run-u?flawed=1")
+        self.assertIn('Filtered score <b>100%</b>', job)                      # group/1's pass stays
+        self.assertEqual(len(re.findall(r'<tr [^>]*data-task-flag="flawed"', job)), 1)
 
     def test_the_category_box_suggests_this_benchmarks_categories_first(self):
         fa.update(str(self.job), lambda a: a.set_flag("t1", "flawed", "flaky test", by="Ann"))
@@ -384,6 +398,21 @@ class CompareFilters(unittest.TestCase):
             web.shared.open_workspace(self.ws)
         self.assertIn('id="compare-set-aside">Filtered: 0 tasks set aside', html)
         self.assertIn('title="t5">Flags differ on 1 task</span>', html)
+
+    def test_a_flag_sets_aside_every_identity_its_unit_ran_under(self):
+        from types import SimpleNamespace
+        from nullius.compare import comparison
+        from tests.test_attempts import TaskIdentity
+        from tests.test_comparison import selected
+        where = TaskIdentity.written(SimpleNamespace(tmp=self.temp.name), "twice", [("u", 1.0), ("u", 0.0), ("v", 1.0)])
+        rj = Path(where) / "twice-u0" / "result.json"                        # one attempt records no version
+        body = json.loads(rj.read_text()); del body["standard"]["benchmark_version"]; rj.write_text(json.dumps(body))
+        run = parse.parse_job(where)
+        fa.update(where, lambda a: fa.put_flag(a, run, ("u",), "flawed", "x", by="ann"))
+        self.assertEqual(fa.filtered(run, fa.load(where), ["flawed"]).ran, 1)
+        with web.app.test_request_context("/compare?flawed=1"):
+            aside = web.compare._flag_filter(selected(run))["set_aside"]
+        self.assertEqual([t.unit for t in comparison.build(selected(run), set_aside=aside).jobs[0].trials], ["v"])
 
     def test_an_unreadable_flag_file_is_named(self):
         tmp = Path(self.temp.name)

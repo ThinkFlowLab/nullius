@@ -103,8 +103,7 @@
       <td><span class="tag fv-{{ r.verdict }}">{{ r.label }}</span></td>
       <td class="faint">{% if r.verdict == 'task_broken' %}nop broke {{ r.nop.p2p_fail }} passing test{{ '' if r.nop.p2p_fail == 1 else 's' }}:<ul class="feas-broke">{% for name in r.nop.p2p_failures %}<li class="mono bad">{{ name }}</li>{% endfor %}</ul>{% else %}{{ r.why }}{% endif %}</td>
       {% if triage and triage.sides %}<td class="triage-cell">
-        {%- set tr = triage.rows.get(r.task_base) or {} -%}
-        {%- for c in ('nop', 'oracle') if c in tr %}{% set a = tr[c] %}
+        {%- for s in (r.nop, r.oracle) if (s.job_id, s.trial_name) in triage.rows %}{% set a = triage.rows[(s.job_id, s.trial_name)] %}{% set c = s.control %}
         <span class="small" data-triage="{{ c }}" data-cause="{{ a.answer.choice }}" title="{{ c }}: {{ a.answer.choice }} {{ '%.0f'|format((a.p or 0) * 100) }}%{% if a.confidence is not none %}, confidence {{ '%.0f'|format(a.confidence * 100) }}%{% endif %} — {% for k, v in a.answer.probabilities.items() %}{{ k }} {{ '%.0f'|format(v * 100) }}%{{ ' · ' if not loop.last }}{% endfor %}"><span class="muted">{{ c }}</span> <strong>{{ a.answer.choice }}</strong> <span class="mono small">{{ '%.0f'|format((a.p or 0) * 100) }}%</span></span>
         {%- else %}{% if r.verdict != 'feasible' %}<span class="faint small">not judged</span>{% endif %}{% endfor -%}
       </td>{% endif %}
