@@ -69,10 +69,14 @@ def _list(job, args) -> int:
                           "flags": {k: fa.record(v) for k, v in sorted(a.flags.items())}}, indent=1, ensure_ascii=False))
         return EXIT_OK
     tasks = {key: task for task, (key, flag) in fa.slots(job, a.flags).items() if flag}    # each flag's own task
-    versions = fa.task_versions(job, tasks.values())
+    versions, trials = fa.trial_versions(job, tasks.values()), {}
+    for t in job.trials:
+        trials.setdefault(fa.task_of(t), []).append(t)
     rows = []
     for task, f in sorted(a.flags.items()):
-        inert = f.task_version is not None and versions.get(tasks.get(task, task)) != f.task_version
+        # a flag that names a version and applies to none of its task's trials
+        inert = ((f.task_version is not None or f.benchmark_versions is not None)
+                 and not any(fa.holds(f, t, versions) for t in trials.get(tasks.get(task), ())))
         rows.append((task, f.kind, f.category, f.status + (" (another version)" if inert else ""), f.by))
     for trial, lab in sorted(a.labels.items()):
         rows.append((trial, "label", lab.label, lab.note, lab.by))
@@ -146,7 +150,8 @@ def run(args) -> int:
             return names
         _report("accepted", fa.update(job.dir, accept))
     elif args.action == "remove":
-        if isinstance(task, tuple) and flag is None:        # a unit never answers for a flag under a name it shares
+        # a unit never answers for a flag under a name it shares; a record under the very name given goes, by it
+        if isinstance(task, tuple) and flag is None and key not in saved:
             print(f"no flag on {args.task}", file=sys.stderr)
             return EXIT_NOT_FOUND
         fa.update(job.dir, lambda a: a.remove_flag(key))
@@ -187,19 +192,28 @@ def run(args) -> int:
         if not report.executed:
             print(f"no nop or oracle control found for {job.job_id}", file=sys.stderr)
             return EXIT_NOT_FOUND
-        versions = fa.task_versions(job)
         controls = [j for c in report.executed for j in jobs if j.job_id == c.job_id and j is not job]
-        other = {t for cj in controls for t, v in fa.task_versions(cj).items() if versions.get(t) not in (None, v)}
-        for t in sorted(map(fa.name_of, other)):
-            print(f"control ran another version: {t}", file=sys.stderr)
+        ran = _ran(job)                      # a row's task versions: those of its exact task, never another's
+        other = {key for cj in controls for key, versions in _ran(cj).items() if ran.get(key) and versions - ran[key]}
+        for name in sorted({r.task_base for r in report.rows if r.key in other}):
+            print(f"control ran another version: {name}", file=sys.stderr)
         mine = fa.across(job)                # a row is this job's task when the job ran that exact task
-        rows = [r for r in report.rows if r.verdict in FEASIBILITY and mine.get(r.key, r.key) not in other]
-        records = [{"task": mine[r.key], "kind": "flawed", "category": FEASIBILITY[r.verdict], "evidence": r.why}
-                   for r in rows if r.key in mine]
+        rows = [r for r in report.rows if r.verdict in FEASIBILITY and r.key not in other]
+        records = [{"task": r.task_base, "id": r.key, "kind": "flawed", "category": FEASIBILITY[r.verdict],
+                    "evidence": r.why} for r in rows if r.key in mine]
         added, unknown, skipped = fa.update(job.dir, lambda a: fa.import_flags(
-            a, job, records, source="import:feasibility", by=by, tasks={task: task for task in mine.values()}))
+            a, job, records, source="import:feasibility", by=by))
         _report("imported, pending:", added, [r.task_base for r in rows if r.key not in mine] + unknown, skipped)
     return EXIT_OK
+
+
+def _ran(job) -> dict:
+    """Each task of the job by its key across runs (``parse.task_ref``), to the task versions its trials recorded."""
+    versions, out = fa.trial_versions(job), {}
+    for t in job.trials:
+        if t.trial_name in versions:
+            out.setdefault(parse.task_ref(job, t).key, set()).add(versions[t.trial_name])
+    return out
 
 
 def parser() -> argparse.ArgumentParser:

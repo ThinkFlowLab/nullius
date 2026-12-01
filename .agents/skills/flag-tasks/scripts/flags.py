@@ -67,7 +67,9 @@ def spot(args):
             run = seen.setdefault(ref.key, {}).setdefault(path, [0, 0])
             run[0] += float(t.reward) >= 1
             run[1] += 1
-            where.setdefault(ref.key, (ref.name, t.dir))
+            # what an import finds it by: its exact identity, else a raw unit as such, else its name
+            exact = {"id": ref.key} if ref.shared and ref.key != ref.name else {"unit": True} if t.unit else {}
+            where.setdefault(ref.key, (ref.name, t.dir, exact))
     if not seen:
         sys.exit("no attempt with a reward: nothing to count")
     if len(datasets) > 1:
@@ -81,7 +83,7 @@ def spot(args):
         with open(os.path.join(where[task][1], "result.json"), encoding="utf-8") as fh:
             task_id = json.load(fh).get("task_id") or {}
         cases.append({"task": where[task][0], "group": groups[task], "runs": list(seen[task].values()),
-                      "task_folder": task_id.get("path")})
+                      "task_folder": task_id.get("path"), **where[task][2]})
     write(args.out, "cases.json", cases)
     write(args.out, "for-readers.json", for_readers(cases))
     count = Counter(groups.values())
@@ -196,7 +198,8 @@ def merge(args):
         if agree:
             lead = next(v for v in agree if flat(v["category"]) == categories[0])
             flags.append({"task": task, "kind": result, "category": categories[0],
-                          "evidence": f"{flat(lead['evidence'])} ({len(agree)} of {len(votes)})"})
+                          "evidence": f"{flat(lead['evidence'])} ({len(agree)} of {len(votes)})",
+                          **{k: case[k] for k in ("id", "unit") if k in case}})
         said = "; ".join(f"{v['reader']}: {v['verdict']}" for v in votes)
         rows.append((task, case["group"], result, ", ".join(categories), said, votes))
     order = {k: i for i, k in enumerate(("third", "contested", "flawed", "ambiguous", "undecided", "unread", "fair"))}

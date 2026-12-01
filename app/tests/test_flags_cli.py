@@ -84,9 +84,9 @@ class Flags(unittest.TestCase):
         b = fa.load(str(self.b))
         self.assertEqual({t: f.status for t, f in b.flags.items()}, {"task-1": "pending", "task-2": "pending"})
         self.cli("accept", "run-b", "--all-pending")
-        b = fa.load(str(self.b))
-        versions = fa.task_versions(parse.parse_job(str(self.b)))
-        self.assertEqual(b.set_aside(["flawed", "ambiguous"], versions), {"task-1"})   # task-2 changed in run-b
+        run = parse.parse_job(str(self.b))
+        view = fa.filtered(run, fa.load(str(self.b)), fa.KINDS, fa.trial_versions(run))
+        self.assertEqual((view.set_aside, view.other_version), ({"flawed": 0, "ambiguous": 1}, 1))   # task-2 changed in run-b
 
     def test_copy_skips_tasks_the_target_does_not_hold_and_refuses_itself(self):
         c = job(self.root, "run-c", {"task-1": (1, "c1")})

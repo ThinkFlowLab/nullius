@@ -116,7 +116,9 @@ def failure_route(job_id, trial_name):
 
     def change(a: fa.Analysis):
         task = fa.task_of(trial)
-        key = fa.slots(job, a.flags).get(task, (None,))[0]           # where its flag is saved
+        key, flag = fa.slots(job, a.flags).get(task, (None, None))    # where its flag is saved, and that flag
+        if action in ("accept", "remove_flag") and flag is None:      # a record its task does not hold stays as it is
+            raise fa.FailureAnalysisError("no flag on this task")
         if action == "label":
             if not failed(trial):
                 raise fa.FailureAnalysisError("only a failed trial takes a label")
@@ -126,7 +128,7 @@ def failure_route(job_id, trial_name):
             a.clear_label(trial.trial_name)
         elif action == "flag":
             fa.put_flag(a, job, task, form.get("kind", ""), form.get("category", "").strip(), by=fa.who(),
-                        evidence=form.get("evidence", "").strip())
+                        evidence=form.get("evidence", "").strip(), task_version=fa.version_of(trial))
         elif action == "accept":
             a.accept(key, by=fa.who())
         elif action == "remove_flag":

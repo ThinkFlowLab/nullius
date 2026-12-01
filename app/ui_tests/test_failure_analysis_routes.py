@@ -56,6 +56,11 @@ class FilteredScore(unittest.TestCase):
         result = g / "t1__1" / "result.json"
         body = json.loads(result.read_text()); body["task_checksum"] = "v2"; result.write_text(json.dumps(body))
         fa.update(str(g), lambda x: x.set_flag("t1", "flawed", "x", by="ann", task_version="v1"))
+        h = plain_job(tmp / "jobs", "run-h", {"t1__1": ("t1", 0), "t1__2": ("t1", 1)})     # t1 changed between attempts
+        for name, version in (("t1__1", "v1"), ("t1__2", "v2")):
+            result = h / name / "result.json"
+            result.write_text(json.dumps(dict(json.loads(result.read_text()), task_checksum=version)))
+        fa.update(str(h), lambda x: x.set_flag("t1", "flawed", "x", by="ann", task_version="v1"))
         a = fa.Analysis()
         a.set_flag("t2", "flawed", "unreachable", by="ann")
         a.set_flag("t3", "ambiguous", "two_readings", by="ann")
@@ -136,6 +141,15 @@ class FilteredScore(unittest.TestCase):
 
     def test_with_every_task_left_out_there_is_no_rate(self):
         self.assertEqual(self.filtered_rate(self.page("/job/run-c?flawed=1")), "\u2014")
+
+    def test_a_flag_on_one_task_version_leaves_the_attempts_of_another(self):
+        from tests.test_comparison import selected
+        html = self.page("/job/run-h?flawed=1")
+        self.assertEqual(self.filtered_rate(html), "100%")                              # the v2 attempt passed
+        self.assertEqual(re.findall(r'data-trial="([^"]+)" data-task-flag="flawed"', html), ["t1__1"])
+        with web.app.test_request_context("/compare?flawed=1"):
+            got = web.compare._flag_filter(selected(parse.parse_job(str(Path(self.temp.name) / "jobs" / "run-h"))))
+        self.assertEqual((got["set_aside"], got["differ"]), (frozenset(), ["t1"]))      # Compare keeps both, and says so
 
     def test_the_trial_table_tags_flagged_tasks_and_labelled_trials(self):
         html = self.page("/job/run-a")
@@ -236,6 +250,14 @@ class FailureTab(unittest.TestCase):
         job = self.page("/job/run-u?flawed=1")
         self.assertIn('Filtered score <b>100%</b>', job)                      # group/1's pass stays
         self.assertEqual(len(re.findall(r'<tr [^>]*data-task-flag="flawed"', job)), 1)
+
+    def test_a_record_two_units_share_is_neither_accepted_nor_removed_from_a_trial(self):
+        fa.update(str(self.units), lambda a: a.set_flag("group-1", "flawed", "c", by="bot", source="import:old"))
+        for action in ("accept", "remove_flag"):
+            r = self.client.post("/failure/run-u/u__2", data={"csrf": "tab-test", "action": action})
+            self.addCleanup(r.close)
+            self.assertEqual(r.status_code, 400, action)
+        self.assertEqual(fa.load(str(self.units)).flags["group-1"].status, "pending")
 
     def test_the_category_box_suggests_this_benchmarks_categories_first(self):
         fa.update(str(self.job), lambda a: a.set_flag("t1", "flawed", "flaky test", by="Ann"))

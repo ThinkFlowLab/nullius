@@ -740,12 +740,13 @@ def _keep_flag_filters(endpoint, values):
 def _flag_filter(selected) -> dict:
     """The flag filters of a comparison: one list of tasks set aside in every column, the union of the runs'
     accepted flags of the kinds switched on, keyed as the comparison keys a task (`comparison.task_key`). A flag
-    counts only on the task version it names, and a task is set aside only when every column holding it ran the
-    same version; otherwise it stays, and is named in `differ` with the tasks the runs flag differently.
-    `flagged` counts each kind over all runs, for the switches; `unreadable` names runs whose file is broken."""
+    counts only on the trials it applies to (`failure_analysis.holds`), and a task is set aside only when all its
+    trials, in every column, ran the same version; otherwise it stays, and is named in `differ` with the tasks the
+    runs flag differently. `flagged` counts each kind over all runs, for the switches; `unreadable` names runs whose
+    file is broken."""
     from nullius.compare import comparison
     on = [k for k in failure_analysis.KINDS if request.args.get(k) == "1"]
-    runs, unreadable = [], []                 # per run: {task key: version}, {task key: kind}
+    runs, unreadable = [], []                 # per run: its trials and their keys, {task key: kind}, its keys
     for selection in selected:
         job = selection.job
         try:
@@ -754,21 +755,22 @@ def _flag_filter(selected) -> dict:
             analysis = failure_analysis.Analysis()
             unreadable.append(job.job_id)
         analysis = failure_analysis.for_job(job, analysis)
-        versions = failure_analysis.task_versions(job, analysis.flags) if analysis.flags else {}
-        tasks = {}                            # each task of the job to its comparison keys: one per identity it ran
-        for t in job.trials:
-            tasks.setdefault(failure_analysis.task_of(t), set()).add(comparison.task_key(selection, t))
-        kinds = {key: kind for kind in failure_analysis.KINDS
-                 for task in analysis.set_aside([kind], versions) & set(tasks) for key in tasks[task]}
-        runs.append((selection, tasks, kinds, set().union(*tasks.values())))
+        versions = failure_analysis.trial_versions(job, analysis.flags) if analysis.flags else {}
+        trials, kinds = [(t, comparison.task_key(selection, t)) for t in job.trials], {}
+        for t, key in trials:
+            flag = analysis.flags.get(failure_analysis.task_of(t))
+            if flag is not None and flag.status == "accepted" and failure_analysis.holds(flag, t, versions):
+                kinds[key] = flag.kind
+        runs.append((selection, trials, kinds, {key for _, key in trials}))
     flagged_keys = set().union(*(kinds for _, _, kinds, _ in runs))
-    # the versions every column holding a flagged task ran, read once per run for those tasks
+    # the versions the trials of a flagged task ran in every column, read once per run for its tasks
     ran = {}
-    for selection, tasks, _, _ in runs:
-        names = {task for task, keys in tasks.items() if keys & flagged_keys}
-        for task, version in failure_analysis.task_versions(selection.job, names).items():
-            for key in tasks[task]:
-                ran.setdefault(key, set()).add(version)
+    for selection, trials, _, _ in runs:
+        flagged = [(t, key) for t, key in trials if key in flagged_keys]
+        versions = failure_analysis.trial_versions(selection.job, {failure_analysis.task_of(t) for t, _ in flagged})
+        for t, key in flagged:
+            if t.trial_name in versions:
+                ran.setdefault(key, set()).add(versions[t.trial_name])
     holders = {key: [r for r in runs if key in r[3]] for key in flagged_keys}
     differ = sorted(key[1] for key in flagged_keys
                     if len(ran.get(key, set())) > 1 or len({kinds.get(key) for _, _, kinds, _ in holders[key]}) > 1)

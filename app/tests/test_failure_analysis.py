@@ -86,15 +86,13 @@ class Flags(unittest.TestCase):
         self.assertEqual(a.set_aside(["flawed", "ambiguous"]), {"b/t1", "b/t2"})
 
     def test_a_flag_on_another_version_of_the_task_does_not_count(self):
-        a = fa.Analysis()
-        a.set_flag("b/t1", "flawed", "unreachable", by="ann", task_version="v1")
-        self.assertEqual(a.set_aside(["flawed"], versions={"b/t1": "v1"}), {"b/t1"})
-        self.assertEqual(a.set_aside(["flawed"], versions={"b/t1": "v2"}), set())
+        flag, t = fa.Analysis().set_flag("b/t1", "flawed", "unreachable", by="ann", task_version="v1"), trial("b/t1")
+        self.assertTrue(fa.holds(flag, t, {t.trial_name: "v1"}))
+        self.assertFalse(fa.holds(flag, t, {t.trial_name: "v2"}))
 
     def test_a_flag_with_no_version_applies_to_any_version(self):
-        a = fa.Analysis()
-        a.set_flag("b/t1", "flawed", "unreachable", by="ann")
-        self.assertEqual(a.set_aside(["flawed"], versions={"b/t1": "v2"}), {"b/t1"})
+        flag, t = fa.Analysis().set_flag("b/t1", "flawed", "unreachable", by="ann"), trial("b/t1")
+        self.assertTrue(fa.holds(flag, t, {t.trial_name: "v2"}))
 
     def test_a_flag_needs_a_known_kind_and_a_category(self):
         a = fa.Analysis()

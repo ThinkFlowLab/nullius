@@ -169,10 +169,10 @@ class Comparison:
 def task_key(selection: SelectedRun, trial: Trial) -> tuple:
     """A task's identity across columns: its recorded dataset and its name. Missing dataset identities cannot
     prove that identical short names refer to the same task; a per-column sentinel keeps their rows apart.
-    A standard trial adds its own key (``parse.task_ref``): its exact identity, else one of its job alone."""
+    A standard trial adds its own key (``parse.task_ref``): its exact identity, else one of its column alone."""
     ref = parse.task_ref(selection.job, trial)
     return (selection.job.dataset or f"[unidentified:{selection.value}]", ref.name,
-            None if ref.key == ref.name else (ref.key, ref.shared))
+            None if ref.key == ref.name else (ref.key if ref.shared else (ref.key, selection.value), ref.shared))
 
 
 def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: frozenset = frozenset()) -> Comparison:

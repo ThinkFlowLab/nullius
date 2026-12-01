@@ -623,33 +623,35 @@ def job(job_id):
                            judgement=judge.job_summary(j) if j.trials else None,
                            control=feasibility.summary_of(j), ended=ended, own=own, deletable=_deletable(job_id, ex),
                            trial_rows=attempts.grouped(j), pass_k=attempts.for_job(j),
-                           filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
+                           filtered=_filtered_of(j, analysis, versions), marks=_marks_of(j, analysis, versions),
                            again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
                            waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
                            names=_identity_names(j.identity))
 
 
 def _analysis_of(j):
-    """The job's failure analysis and the current version of each flagged task; (None, {}) when its file cannot
+    """The job's failure analysis and the version of each trial of a flagged task; (None, {}) when its file cannot
     be read."""
     try:
         analysis = failure_analysis.for_job(j, failure_analysis.load(j.dir))    # its flags by the job's tasks
     except failure_analysis.FailureAnalysisError:
         return None, {}
-    return analysis, failure_analysis.task_versions(j, analysis.flags)    # read for flagged tasks only
+    return analysis, failure_analysis.trial_versions(j, analysis.flags)    # read for flagged tasks only
 
 
-def _marks_of(analysis, versions):
-    """What the trial table marks: each flagged task (its kind, category, whether it is pending, or names another
-    version of the task) and each labelled trial."""
+def _marks_of(j, analysis, versions):
+    """What the trial table marks, by trial: its task's flag (its kind, category, whether it is pending, or is on
+    another version than this trial's), and its label."""
     if analysis is None:
-        return {"flags": {}, "labels": {}, "task_of": failure_analysis.task_of}
+        return {"flags": {}, "labels": {}}
     flags = {}
-    for task, f in analysis.flags.items():
-        other = f.task_version is not None and versions.get(task) != f.task_version
-        flags[task] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted", "other": other,
-                       "counts": f.status == "accepted" and not other}
-    return {"flags": flags, "labels": analysis.labels, "task_of": failure_analysis.task_of}
+    for t in j.trials:
+        f = analysis.flags.get(failure_analysis.task_of(t))
+        if f is not None:
+            other = not failure_analysis.holds(f, t, versions)
+            flags[t.trial_name] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted",
+                                   "other": other, "counts": f.status == "accepted" and not other}
+    return {"flags": flags, "labels": analysis.labels}
 
 
 def _filtered_of(j, analysis, versions):

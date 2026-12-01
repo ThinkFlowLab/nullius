@@ -67,6 +67,27 @@ class FlagTasks(unittest.TestCase):
         self.run_script("spot", run, "--out", self.work, "--only", "nobody,always")
         self.assertEqual({c["task"]: c["group"] for c in json.loads((self.work / "cases.json").read_text())},
                          {"group/1": "always", "group-1": "nobody"})
+        # with no exact identity, a proposal still names a raw unit: never another unit shown under that name
+        self.merge(a=[vote("group-1", "flawed")], b=[vote("group-1", "flawed")])
+        alias = job(self.root / "units", "run-alias", {"u1": (0, "c")})
+        f = alias / "u1__1" / "result.json"
+        f.write_text(json.dumps(dict(json.loads(f.read_text()), task_name="bench/group-1", standard={"unit": "group/1"})))
+        for target in ("run-u", "run-alias"):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                flags_cli.main(["import", str(self.root / "units"), target, "--from", str(self.work / "flag-tasks.json")])
+        self.assertEqual((set(fa.load(str(run)).flags), fa.load(str(alias)).flags), ({"group-1"}, {}))
+
+    def test_a_proposal_imports_onto_its_exact_task_alone(self):
+        from types import SimpleNamespace
+        from tests.test_attempts import TaskIdentity
+        std = SimpleNamespace(tmp=str(self.root / "std"))
+        spotted, alias = (TaskIdentity.written(std, name, [(unit, 0.0)]) for name, unit in (("a", "group-1"), ("b", "group/1")))
+        self.run_script("spot", spotted, "--out", self.work)
+        self.merge(a=[vote("group-1", "flawed")], b=[vote("group-1", "flawed")])
+        for target in ("a", "b"):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                flags_cli.main(["import", std.tmp, target, "--from", str(self.work / "flag-tasks.json")])
+        self.assertEqual((set(fa.load(spotted).flags), fa.load(alias).flags), ({"group-1"}, {}))
 
     def test_spot_leaves_out_infrastructure_errors_and_refuses_a_control_run(self):
         f = self.runs[0] / "t2__1" / "result.json"

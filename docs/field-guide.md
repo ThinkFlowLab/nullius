@@ -50,7 +50,7 @@ The job page and Compare show both for any run that tried every task at least tw
 
 ## User judge {#user-judge}
 
-A person records why a failed attempt failed (`agent`, `model`, `environment` or `evaluator`) and whether its task is `flawed` or `ambiguous`, in the job's `failure-analysis.json`, from the trial page's User judge tab or [`nullius flags`](cli/flags.md). A flag covers every attempt of its task and counts only for the task version it names. The Decision model judge and the LLM judge answer the same two questions, for comparison only.
+A person records why a failed attempt failed (`agent`, `model`, `environment` or `evaluator`) and whether its task is `flawed` or `ambiguous`, in the job's `failure-analysis.json`, from the trial page's User judge tab or [`nullius flags`](cli/flags.md). A flag covers every attempt of its task that ran the task version it names; a copied or imported one, only the benchmark versions of its source. The Decision model judge and the LLM judge answer the same two questions, for comparison only.
 
 The job page and Compare offer a switch per kind, off by default. With one on, the filtered score leaves out the trials of flagged tasks, in every Compare column alike; the official scores are unchanged.
 

@@ -8,11 +8,13 @@ import os
 import tempfile
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from nullius.compare import cli as compare_cli, comparison
 from nullius.runs import attempts, failure_analysis as fa, feasibility, flags_cli, parse
 from nullius.standard.runner import job as runner, merge
 from tests.test_comparison import job, selected, trial
+from tests.test_flags_cli import job as harbor_job
 
 T0 = datetime(2026, 9, 1, tzinfo=timezone.utc)
 
@@ -123,7 +125,8 @@ class TaskIdentity(unittest.TestCase):
         self.tmp = tmp.name
 
     def written(self, name, units, key="b", version="1", dataset="set", config=True, control=""):
-        """A job the runner wrote: one trial per (unit, reward). ``control``: the control it ran, nop or oracle."""
+        """A job the runner wrote: one trial per (unit, reward[, the benchmark version it ran, else the job's]).
+        ``control``: the control it ran, nop or oracle."""
         bench = {"key": key, "family": "agent", "needs": [], "score": {"kind": "pass", "says": "passed"}, "_version": version, "_ref": f"{key}@{version}"}
         where = os.path.join(self.tmp, name)
         os.makedirs(where)
@@ -131,8 +134,9 @@ class TaskIdentity(unittest.TestCase):
             with open(os.path.join(where, "config.json"), "w") as f:
                 json.dump({"job_name": name, "runner": "standard", "standard": {"benchmark": key, "benchmark_version": version, "plugged": control or "original", **({"control": {"name": control}} if control else {})},
                            "datasets": [{"name": f"{key}/{dataset}"}]}, f)
-        for i, (unit, reward) in enumerate(units):
-            runner.write_trial(os.path.join(where, f"{name}-u{i}"), job=name, bench=bench,
+        for i, (unit, reward, *other) in enumerate(units):
+            runner.write_trial(os.path.join(where, f"{name}-u{i}"), job=name,
+                               bench=dict(bench, _version=other[0], _ref=f"{key}@{other[0]}") if other else bench,
                                other={"key": control, "_kind": "control"} if control else {"key": "original", "_kind": "upstream"},
                                model="m", unit=unit, t0=0, t1=1, produce=(0, 1), score={"reward": reward, "detail": {}},
                                exception=None, calls=[], trajectory=None)
@@ -274,6 +278,8 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual((matched.shared_tasks, matched.tasks, matched.excluded_trials), (len(parse.shared_tasks([forced])), (), (1,)))
         self.assertEqual(len(comparison.build(selected(forced)).tasks), 1)           # the whole run keeps its row
         self.assertEqual(comparison.build(selected(job([trial("a")])), "matched").shared_tasks, 1)   # Harbor: as before
+        twice = comparison.build(selected(forced, forced))                          # one run through two workspaces
+        self.assertEqual([r.shared for r in twice.tasks], [False, False])            # shares nothing, as matched says
 
     def test_two_rows_of_one_name_have_two_selectors(self):
         first, second = (parse.parse_job(self.written(n, [("same", 1.0)], version=v)) for n, v in (("v1", "1"), ("v2", "2")))
@@ -347,6 +353,9 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual(self.cli("remove", "both", "a/b/c")[::2], (flags_cli.EXIT_NOT_FOUND, "no flag on a/b/c\n"))
         self.assertEqual(self.cli("remove", "both", "a-b-c")[0], 0)
         self.assertEqual(fa.load(where).flags, {})
+        legacy = self.written("legacy", [("group/1", 1.0), ("group-1", 0.0)])     # its saved name is a unit's too
+        fa.update(legacy, lambda a: a.set_flag("group-1", "flawed", "c", by="ann", source="import:old"))
+        self.assertEqual((self.cli("remove", "legacy", "group-1")[0], fa.load(legacy).flags), (0, {}))
 
     def test_a_copied_flag_goes_to_the_same_unit_never_to_one_of_its_name(self):
         source, target = self.written("source", [("group/1", 0.0)]), self.written("target", [("group/1", 0.0), ("group-1", 0.0)])
@@ -357,6 +366,31 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual(self.cli("set", "raw", "group-1", "--kind", "flawed", "--category", "c")[0], 0)
         self.assertEqual(self.cli("copy", "raw", "alias")[1:], ("copied to alias, pending: 0\n", "not in the job: group-1\n"))
         self.assertEqual(fa.load(alias).flags, {})
+        harbor = harbor_job(Path(self.tmp), "harbor", {"group-1": (0, "c")}, dataset="b/set")
+        fa.update(target, lambda a: a.set_flag("group-1", "flawed", "c", by="ann"))       # on neither unit of target
+        self.assertEqual(self.cli("copy", "target", "harbor")[1:], ("copied to harbor, pending: 0\n", "not in the job: group-1\n"))
+        self.assertEqual(fa.load(str(harbor)).flags, {})
+
+    def test_a_flag_copied_or_imported_into_a_run_of_two_versions_covers_its_own(self):
+        both = self.written("both", [("x", 0.0), ("x", 1.0, "2")])                 # x at version 1, and at 2
+        self.written("one", [("x", 0.0)])
+        self.cli("set", "one", "x", "--kind", "flawed", "--category", "c")
+        self.assertEqual(self.cli("copy", "one", "both")[1], "copied to both, pending: 1\n")
+        self.assertEqual(fa.load(both).flags["x"].benchmark_versions, ["1"])
+        # nop at version 1 was accepted: a proposal; the oracle ran version 2 alone, at another task version
+        self.written("both-nop", [("x", 1.0)], control="nop")
+        self.written("both-oracle", [("x", 1.0)], version="2", control="oracle")
+        for run, trial_dir, checksum in (("both", "both-u0", "c1"), ("both", "both-u1", "c2"),
+                                         ("both-nop", "both-nop-u0", "c1"), ("both-oracle", "both-oracle-u0", "c2")):
+            self.edit(os.path.join(self.tmp, run), f"{trial_dir}/result.json", lambda res, c=checksum: res.update(task_checksum=c))
+        fa.update(both, lambda a: a.flags.clear())
+        self.assertEqual(self.cli("feasibility", "both")[1:], ("imported, pending: 1\n", ""))
+        flag = fa.load(both).flags["x"]
+        self.assertEqual((flag.benchmark_versions, flag.task_version), (["1"], "c1"))
+        self.cli("accept", "both", "--all-pending")
+        run = parse.parse_job(both)
+        view = fa.filtered(run, fa.load(both), ["flawed"], fa.trial_versions(run))
+        self.assertEqual((view.ran, view.solved), (1, 1))                               # version 2's trial stays
 
     def test_feasibility_flags_only_the_task_its_control_ran(self):
         agent = self.written("run-agent", [("x", 0.0), ("a/b", 0.0)])

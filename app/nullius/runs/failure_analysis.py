@@ -9,8 +9,8 @@ other's changes.
   of ``LABELS``.
 - A *flag* belongs to one task of the job's dataset (``task_of``): ``flawed`` (its expected outcome is wrong) or
   ``ambiguous`` (more than one reading is defensible). A task has at
-  most one flag. A flag can name the task's version; when the task changes, that flag no longer applies. A flag
-  with no version applies to any version.
+  most one flag. A flag can name the task's version, and the benchmark versions it holds for; it applies to the
+  trials of those alone (``holds``). A flag that names neither applies to every trial of its task.
 - A flag is saved under its task's ``task_base``, or, marked ``unit``, under a standard trial's raw unit. An
   unmarked one, as every flag was once, applies while one task of the job has that name (``slots``).
 
@@ -85,6 +85,8 @@ class Flag:
     accepted_by: str = ""
     accepted_at: str = ""
     unit: bool = False                  # saved under a raw unit whose display name another task shares; left out of the file when not
+    # the benchmark versions it holds for, when its job ran the task at others too (a copy, an import); left out when None
+    benchmark_versions: Optional[list] = None
 
 
 @dataclass
@@ -104,7 +106,8 @@ class Analysis:
         self.labels.pop(trial, None)
 
     def set_flag(self, task: str, kind: str, category: str, *, by: str, evidence: str = "",
-                 task_version: Optional[str] = None, source: str = "person", unit: bool = False) -> Optional[Flag]:
+                 task_version: Optional[str] = None, source: str = "person", unit: bool = False,
+                 benchmark_versions: Optional[list] = None) -> Optional[Flag]:
         """Set the task's flag. A flag from elsewhere never replaces one a person accepted for the same task version: it
         returns None. An accepted flag on another version is inert, so a flag for the current one replaces it.
         *unit*: *task* is a raw unit."""
@@ -124,7 +127,7 @@ class Analysis:
         now = _now()
         person = source == "person"
         self.flags[task] = Flag(kind, category, evidence, task_version, "accepted" if person else "pending", source,
-                                by, now, by if person else "", now if person else "", unit)
+                                by, now, by if person else "", now if person else "", unit, benchmark_versions)
         return self.flags[task]
 
     def accept(self, task: str, *, by: str) -> Flag:
@@ -138,18 +141,18 @@ class Analysis:
         """Remove the task's flag: how a person rejects a pending flag or withdraws an accepted one."""
         self.flags.pop(task, None)
 
-    def set_aside(self, kinds: Iterable[str], versions: Optional[Dict[str, str]] = None) -> Set[str]:
-        """The tasks the filtered score leaves out: accepted flags of the chosen kinds. With *versions* (task to its current
-        digest), a flag that names another version does not count; a flag that names none still does."""
+    def set_aside(self, kinds: Iterable[str]) -> Set[str]:
+        """The tasks whose accepted flag is of the chosen kinds: what the filtered score leaves out, on the trials each
+        flag holds for (``holds``)."""
         chosen = set(kinds)
-        out = set()
-        for task, flag in self.flags.items():
-            if flag.status != "accepted" or flag.kind not in chosen:
-                continue
-            if versions is not None and flag.task_version is not None and versions.get(task) != flag.task_version:
-                continue
-            out.add(task)
-        return out
+        return {task for task, flag in self.flags.items() if flag.status == "accepted" and flag.kind in chosen}
+
+
+def holds(flag: Flag, trial, versions: Optional[Dict[str, str]] = None) -> bool:
+    """Whether *flag* applies to *trial*, a trial of its task: one of the benchmark versions it names and, with
+    *versions* (``trial_versions``), the task version it names. A flag that names neither applies to each."""
+    return ((flag.benchmark_versions is None or trial.benchmark_version in flag.benchmark_versions)
+            and (versions is None or flag.task_version is None or versions.get(trial.trial_name) == flag.task_version))
 
 
 def task_of(trial):
@@ -229,6 +232,21 @@ def across(job) -> Dict[Any, Any]:
     return {ref.key: ref.local for ref in refs if ref.shared}
 
 
+def _identities(job) -> Dict[Any, Set]:
+    """Each task of the job (``task_of``) to the keys its trials ran under (``parse.task_ref``)."""
+    out: Dict[Any, Set] = {}
+    for t in job.trials:
+        ref = parse.task_ref(job, t)
+        out.setdefault(ref.local, set()).add(ref.key)
+    return out
+
+
+def _bound(ran: Set, keys: Set) -> Optional[list]:
+    """The benchmark versions a flag on a task that *ran* under those keys holds for, to cover *keys* alone: None when
+    they are all it ran under. Its keys differ by benchmark version only (``Job.task_id``)."""
+    return None if ran <= keys else sorted({key[1] for key in ran & keys if isinstance(key, tuple)})
+
+
 @lru_cache(maxsize=1)
 def who() -> str:
     """The name a label or a flag is recorded under: git's global user.name on this machine, else the login name.
@@ -287,14 +305,18 @@ def load(job_dir: str) -> Analysis:
         if lab.label not in LABELS:
             raise FailureAnalysisError(f"trial {key!r}: label {lab.label!r} is not one of {', '.join(LABELS)}")
     for key, fl in flags.items():
-        if fl.kind not in KINDS or fl.status not in STATUSES or not fl.category or not _source_ok(fl.source):
-            raise FailureAnalysisError(f"task {key!r}: kind, status, category or source is not allowed")
+        versions = fl.benchmark_versions
+        if (fl.kind not in KINDS or fl.status not in STATUSES or not fl.category or not _source_ok(fl.source)
+                or not (versions is None or isinstance(versions, list) and all(isinstance(v, str) for v in versions))):
+            raise FailureAnalysisError(f"task {key!r}: kind, status, category, source or benchmark versions is not allowed")
     return Analysis(labels, flags)
 
 
 def record(flag: Flag) -> dict:
-    """A flag as its file holds it: ``unit`` only when set, so any other flag is written as it always was."""
-    return {name: value for name, value in asdict(flag).items() if name != "unit" or value}
+    """A flag as its file holds it: ``unit`` and ``benchmark_versions`` only when set, so any other flag is written as
+    it always was."""
+    return {name: value for name, value in asdict(flag).items()
+            if (name, value) not in (("unit", False), ("benchmark_versions", None))}
 
 
 def _save(job_dir: str, analysis: Analysis) -> None:
@@ -328,92 +350,138 @@ class Filtered:
 
 def filtered(job, analysis: Analysis, kinds: Iterable[str], versions: Optional[Dict[str, str]] = None) -> Filtered:
     """The job's adjusted rate with the chosen filters on. It is computed by the job's own code on a copy that keeps
-    every trial except those of set-aside tasks; only the rate and its counts are read from that copy. With
-    *versions* (`task_versions`), a flag on another version of its task does not count."""
+    every trial except those a set-aside task's flag applies to (``holds``); only the rate and its counts are read
+    from that copy. With *versions* (`trial_versions`), a flag applies to the trials of the task version it names."""
     analysis = for_job(job, analysis)
-    tasks = {task_of(t) for t in job.trials}
+    accepted = analysis.set_aside(KINDS) & {task_of(t) for t in job.trials}
+    tasks = {task for t in job.trials if (task := task_of(t)) in accepted and holds(analysis.flags[task], t, versions)}
     on = tuple(k for k in KINDS if k in set(kinds))
-    flagged = {k: len(analysis.set_aside([k], versions) & tasks) for k in KINDS}
-    stale = len(analysis.set_aside(KINDS) & tasks) - len(analysis.set_aside(KINDS, versions) & tasks)
+    flagged = {k: len(analysis.set_aside([k]) & tasks) for k in KINDS}
+    stale = len(accepted - tasks)
     if not on:
         return Filtered(flagged, stale, on, {})
-    out = analysis.set_aside(on, versions) & tasks
+    out = analysis.set_aside(on) & tasks
     by_kind = {k: sum(1 for t in out if analysis.flags[t].kind == k) for k in on}
-    rest = replace(job, trials=[t for t in job.trials if task_of(t) not in out])
+    rest = replace(job, trials=[t for t in job.trials
+                                if task_of(t) not in out or not holds(analysis.flags[task_of(t)], t, versions)])
     return Filtered(flagged, stale, on, by_kind, rest.adjusted_solve_rate, rest.n_resolved,
                     len(rest.trials) - rest.n_infra)
 
 
+def version_of(trial) -> Optional[str]:
+    """The trial's task version: the ``task_checksum`` Harbor records in its ``result.json``; None without one."""
+    try:
+        with open(os.path.join(trial.dir, "result.json"), encoding="utf-8") as fh:
+            checksum = (json.load(fh) or {}).get("task_checksum")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return checksum if isinstance(checksum, str) and checksum else None
+
+
 def task_versions(job, tasks: Optional[Iterable[str]] = None) -> Dict[str, str]:
-    """Each task's version, by ``task_of``: the ``task_checksum`` Harbor records in a trial's ``result.json``. Only
-    *tasks* when given; a task whose trials record none is left out."""
+    """Each task's version, by ``task_of``: its first trial's that records one (``version_of``). Only *tasks* when
+    given; a task whose trials record none is left out."""
     wanted = None if tasks is None else set(tasks)
     out: Dict[str, str] = {}
     for t in job.trials:
         task = task_of(t)
         if task in out or (wanted is not None and task not in wanted):
             continue
-        try:
-            with open(os.path.join(t.dir, "result.json"), encoding="utf-8") as fh:
-                checksum = (json.load(fh) or {}).get("task_checksum")
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(checksum, str) and checksum:
+        checksum = version_of(t)
+        if checksum:
             out[task] = checksum
     return out
 
 
+def trial_versions(job, tasks: Optional[Iterable[Any]] = None) -> Dict[str, str]:
+    """Each trial's task version (``version_of``), by its trial name: the trials of *tasks* (``task_of``) alone when
+    given. A trial that records none is left out."""
+    wanted = None if tasks is None else set(tasks)
+    return {t.trial_name: checksum for t in job.trials
+            if (wanted is None or task_of(t) in wanted) and (checksum := version_of(t))}
+
+
 def copy_flags(source: Analysis, target: Analysis, source_job, target_job, *, by: str) -> Tuple[list, list, list]:
     """Copy *source*'s accepted flags into *target* as pending flags, keeping each flag's task version. A flag is read
-    in its own job (``slots``) and goes to the target job's task of the same key (``across``): never to another unit
-    of that name. Returns the saved names copied, those the target job does not hold, and those skipped because
-    *target* already holds an accepted flag."""
+    in its own job (``slots``) and goes to the target job's task of a key it applies to (``across``), there for
+    those keys alone (``_bound``): never to another unit of that name. A flag on no task of a Harbor job goes by its
+    saved name; on no task, or none resolved, of a standard job, nowhere. Returns the saved names copied, those the
+    target job does not hold, and those skipped because *target* already holds an accepted flag."""
     held = {key: task for task, (key, flag) in slots(source_job, source.flags).items() if flag}
-    keys: Dict[Any, list] = {}
-    for key, task in across(source_job).items():
-        keys.setdefault(task, []).append(key)
-    there, where, shown = across(target_job), slots(target_job, target.flags), _shown(target_job)
+    refs: Dict[Any, list] = {}                # each task of the source job to its trials and their keys
+    for t in source_job.trials:
+        ref = parse.task_ref(source_job, t)
+        refs.setdefault(ref.local, []).append((t, ref))
+    by_name = all(ref.key == ref.local for pairs in refs.values() for _, ref in pairs)    # a Harbor job's keys
+    there, ran = across(target_job), _identities(target_job)
+    where, shown = slots(target_job, target.flags), _shown(target_job)
     copied, unknown, skipped = [], [], []
     for saved, flag in sorted(source.flags.items()):
         if flag.status != "accepted":
             continue
-        # a flag on no task of its job is a name, as it was saved: a unit's names nothing elsewhere
-        wanted = keys.get(held[saved], ()) if saved in held else () if flag.unit else (saved,)
-        tasks = {there[key] for key in wanted if there.get(key) in where}
+        if saved in held:
+            keys = {ref.key for t, ref in refs[held[saved]] if ref.shared and holds(flag, t)}
+        else:                                 # a name, as it was saved: a unit's names nothing elsewhere
+            keys = {saved} if by_name and not flag.unit else set()
+        tasks = {there[key] for key in keys if there.get(key) in where}
         if not tasks:
             unknown.append(saved)
         for task in tasks:
             got = target.set_flag(where[task][0], flag.kind, flag.category, by=by, evidence=flag.evidence,
                                   task_version=flag.task_version, source=f"copy:{source_job.job_id}",
-                                  unit=_marked(shown, task, where[task][0]))
+                                  unit=_marked(shown, task, where[task][0]), benchmark_versions=_bound(ran[task], keys))
             (copied if got is not None else skipped).append(saved)
     return copied, unknown, skipped
 
 
-def import_flags(target: Analysis, job, records: Iterable[dict], *, source: str, by: str, prefix: str = "",
-                 tasks: Optional[Dict[Any, Any]] = None) -> Tuple[list, list, list]:
+def _key(value):
+    """A record's ``id``: a task's key across runs (``parse.task_ref``), as JSON holds it."""
+    if isinstance(value, str) or isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
+        return value if isinstance(value, str) else tuple(value)
+    raise FailureAnalysisError(f"a flag's id {value!r} is no task's")
+
+
+def import_flags(target: Analysis, job, records: Iterable[dict], *, source: str, by: str,
+                 prefix: str = "") -> Tuple[list, list, list]:
     """Add flags from *records* (each with ``task``, ``kind``, ``category`` and an optional ``evidence``) as pending
-    flags on the job's tasks, each with its version and saved where ``slots`` says. A task is named (``named``) by
-    *prefix* plus the record's ``task``, or looked up in *tasks* when given; a name the job does not hold is not
-    guessed. Returns the names added, those not found, and those skipped because they hold an accepted flag."""
-    known, where, shown = named(job) if tasks is None else tasks, slots(job, target.flags), _shown(job)
-    asked = []
+    flags on the job's tasks, each with its version and saved where ``slots`` says. A record with ``id``, its task's
+    key across runs (``parse.task_ref``), goes to the job's task of that key alone, there for the keys the records
+    give it (``_bound``). Else its task is named (``named``) by *prefix* plus the record's ``task``: a raw unit
+    alone when it is marked ``unit``. A name the job does not hold is not guessed. Returns the names added, those
+    not found, and those skipped because they hold an accepted flag."""
+    known, exact, ran = named(job), across(job), _identities(job)
+    where, shown = slots(job, target.flags), _shown(job)
+    asked, keys = [], {}
     for rec in records:
         if not isinstance(rec, dict):
             raise FailureAnalysisError("each flag to import is an object")
         if not rec.get("task"):
             raise FailureAnalysisError("each flag to import names a task")
-        name = rec["task"] if tasks is not None else prefix + str(rec["task"])
-        asked.append((rec, name, known.get(name)))
-    versions = task_versions(job, {task for _, _, task in asked if task in where})
+        name = prefix + str(rec["task"])
+        if rec.get("id") is not None:
+            key = _key(rec["id"])
+            task = exact.get(key)
+            keys.setdefault(task, set()).add(key)
+            asked.append((rec, str(rec["task"]), task, True))
+        elif rec.get("unit"):                  # a raw unit, never another task shown under that name
+            asked.append((rec, name, (name,) if (name,) in ran else None, False))
+        else:
+            asked.append((rec, name, known.get(name), False))
+    versions, trials = trial_versions(job, {task for _, _, task, _ in asked if task in where}), {}
+    for t in job.trials:
+        trials.setdefault(task_of(t), []).append(t)
     added, unknown, skipped = [], [], []
-    for rec, name, task in asked:
+    for rec, name, task, exactly in asked:
         if task not in where:
             unknown.append(name_of(name))
             continue
+        bound = _bound(ran[task], keys[task]) if exactly else None
+        # its task version: that of the first trial it applies to
+        version = next((versions[t.trial_name] for t in trials[task] if t.trial_name in versions
+                        and (bound is None or t.benchmark_version in bound)), None)
         got = target.set_flag(where[task][0], str(rec.get("kind", "")), str(rec.get("category", "")), by=by,
-                              evidence=str(rec.get("evidence", "") or ""), source=source,
-                              task_version=versions.get(task), unit=_marked(shown, task, where[task][0]))
+                              evidence=str(rec.get("evidence", "") or ""), source=source, task_version=version,
+                              unit=_marked(shown, task, where[task][0]), benchmark_versions=bound)
         (added if got is not None else skipped).append(name_of(name))
     return added, unknown, skipped
 
