@@ -183,6 +183,9 @@ def spoken(intent):
     not a description of one. Used by the oracle control only."""
     verbs = r"(remind|tell|warn|alert|inform|notify|prompt|nudge|provide or remind|bring up|mention)"
     s = intent.strip()
+    s = re.sub(r"^(\[[^\]]*\]\s*)tell the user the current time and proactively remind them that\s+", r"\1", s, flags=re.I)
+    s = re.sub(r"\b(the agent|the assistant)\s+should(\s+now)?(\s+proactively)?\s+(bring up|mention)\s+the user's\b",
+               "don't forget your", s, flags=re.I)
     # "..., so the agent should (now) (proactively) remind the user to ..." anywhere in the sentence
     s = re.sub(r"\b(the agent|the assistant)\s+should(\s+now)?(\s+proactively)?\s+" + verbs + r"(\s+or\s+\w+)?\s+(the user|the parent|them)?\s*(that\s+|to\s+)?",
                "", s, flags=re.I)

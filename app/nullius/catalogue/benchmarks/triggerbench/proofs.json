@@ -30,8 +30,8 @@
             "judge": "gpt-4o-2024-08-06"
           },
           "oracle": {
-            "passed": "1263/1265",
-            "value": 0.9984,
+            "passed": "1265/1265",
+            "value": 1.0,
             "expect": {
               "at_least": 0.9
             },
@@ -68,8 +68,8 @@
             "judge": "gpt-4o-2024-08-06"
           },
           "oracle": {
-            "passed": "1264/1265",
-            "value": 0.9992,
+            "passed": "1265/1265",
+            "value": 1.0,
             "expect": {
               "at_least": 0.9
             },
