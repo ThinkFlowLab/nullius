@@ -628,6 +628,20 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertGreater(self.page.evaluate("document.querySelector('[data-chart=\"radars-capabilities\"]').getAnimations({subtree:true}).length"), 0)
         self.assertFalse(self.errors)
 
+    def test_best_compares_each_axis_with_the_highest_agent_shown(self):
+        self.jobs.append(self.run_of("opencode", 0, 2))
+        self.open("/leaderboard")
+        self.choose('#leaderboard-radars [data-agent-select]', 1)
+        self.choose('#leaderboard-radars [data-vs-select]', 1)
+        expect(self.page.locator('#leaderboard-radars [data-vs-select]')).to_have_value('best')
+        dots = self.page.locator('[data-chart="strips-capabilities"] .lb-srow', has=self.page.locator('[data-axis="Retrieval"]')).locator('i[data-select]')
+        shown = [re.match(r'(.*) (\d+)%$', label).groups() for label in dots.evaluate_all('ds=>ds.map(d=>d.getAttribute("aria-label"))')]
+        best = max(int(v) for _, v in shown)
+        holders = ', '.join(name for name, v in shown if int(v) == best)
+        point = self.page.locator('[data-chart="radars-capabilities"] circle.lb-comparison[data-node="point:true:Retrieval"] title')
+        expect(point).to_have_text(f'Retrieval: Best {best}% ({holders})')
+        self.assertFalse(self.errors)
+
     def test_a_phone_scrolls_the_table_not_the_page(self):
         for width in (360, 390):
             self.page.set_viewport_size({"width": width, "height": 900})

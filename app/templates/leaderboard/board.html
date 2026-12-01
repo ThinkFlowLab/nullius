@@ -3,7 +3,7 @@
 {% import '_tables.html' as tables %}
 {% block title %}Leaderboard · Nullius{% endblock %}
 {% block head %}<script src="{{ url_for('static', filename='tables.js') }}"></script><link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the dialog's frame #}<link rel="stylesheet" href="{{ url_for('static', filename='leaderboard/leaderboard.css') }}">{% endblock %}
-{% macro picks() %}<span class="lb-picks"><span class="lb-pick"><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="0"></svg><select data-agent-select aria-label="Agent"></select></span><span class="muted" data-versus>vs</span><span class="lb-pick" data-versus><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="1"></svg><select data-vs-select aria-label="Compared with"><option value="average">Average</option></select></span></span>{% endmacro %}
+{% macro picks() %}<span class="lb-picks"><span class="lb-pick"><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="0"></svg><select data-agent-select aria-label="Agent"></select></span><span class="muted" data-versus>vs</span><span class="lb-pick" data-versus><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="1"></svg><select data-vs-select aria-label="Compared with"><option value="average">Average</option><option value="best">Best</option></select></span></span>{% endmacro %}
 {#- One of the selection's menus: a box ticked counts. `name` is the query argument its unticked boxes are sent under;
     `shown`, for the axes hidden unless asked, the one its ticked boxes are. #}
 {% macro choose(label, name, items, shown='') %}{% if items %}<div class="menu-wrap">

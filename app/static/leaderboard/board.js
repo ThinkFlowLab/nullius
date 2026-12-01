@@ -35,6 +35,8 @@
   const shown = r => !onTable || onTable.has(r.key);
   /* the average is the server's own mean, taken over the cohort: a search or a filter leaves it as it is */
   const fieldAverage = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
+  /* the best is the highest of the same cohort, axis by axis */
+  const fieldBest = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?Math.max(...v):null; };
   const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
   /* what tells a row from the others of its agent and version: the parts of its setup that differ among them */
@@ -42,8 +44,10 @@
   const setup = r => { const twins=data.rows.filter(v=>v.agent===r.agent&&v.version===r.version);
     return twins.length>1 ? ['model','effort','provider','backend','options','limits'].filter(k=>new Set(twins.map(v=>part(v.identity[k]))).size>1).map(k=>part(r.identity[k])).filter(Boolean).join(' ') : ''; };
   const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', setup(r)].filter(Boolean).join(' ');
-  const compared = axis => versus === 'average' ? fieldAverage(axis) : value(row(versus), axis);
-  const comparedName = () => row(versus) ? label(row(versus)) : null;
+  const compared = axis => versus === 'average' ? fieldAverage(axis) : versus === 'best' ? fieldBest(axis) : value(row(versus), axis);
+  const comparedName = () => row(versus) ? label(row(versus)) : versus === 'best' ? 'Best' : null;
+  /* who holds the best of an axis, ties joined */
+  const bestBy = axis => { const top=fieldBest(axis); return data.rows.filter(r=>value(r,axis)===top).map(label).join(', '); };
   /* a difference that rounds to nothing is 0.0, neither up nor down */
   const signed = v => { const n=Math.abs(v*100).toFixed(1); return Number(n) ? `${v < 0 ? '−' : '+'}${n}` : '0.0'; };
   const pop = document.getElementById('lb-evidence');
@@ -446,7 +450,7 @@
       if(a!=null&&b!=null){const p=at(i,a),q=at(j,b);
         if(!comparison)plot.append(svg('polygon',{points:points([[cx,cy],p,q]),class:'lb-wedge','data-node':'wedge:'+name,'data-reveal':i}));
         plot.append(svg('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],class:'lb-radar-line'+(comparison?' lb-comparison':''),'data-node':`segment:${comparison}:${name}`,'data-reveal':i}));}
-      if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:comparison?2.5:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':comparison?null:name,class:'lb-point'+(comparison?' lb-comparison':'')});if(comparison)point.removeAttribute('data-axis');point.append(svg('title',{},`${name}: ${whole(a)}`));plot.append(point);}
+      if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:comparison?2.5:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':comparison?null:name,class:'lb-point'+(comparison?' lb-comparison':'')});if(comparison)point.removeAttribute('data-axis');point.append(svg('title',{},`${name}: ${comparison?(comparedName()||'Average')+' ':''}${whole(a)}${comparison&&versus==='best'?` (${bestBy(name)})`:''}`));plot.append(point);}
     });
     if(shared)series(name=>compared(name),true);
     series(name=>value(current,name),false);
@@ -512,10 +516,10 @@
     const rows=scored(), current=row(selected), agents=current&&!rows.includes(current)?[current,...rows]:rows;
     const option=r=>element('option',label(r),{value:r.key});
     const others=rows.filter(r=>r.key!==selected);
-    if(shared&&versus!=='average'&&!others.some(r=>r.key===versus))versus='average';
+    if(shared&&versus!=='average'&&versus!=='best'&&!others.some(r=>r.key===versus))versus='average';
     document.querySelectorAll('[data-versus]').forEach(e=>{e.hidden=!shared;});
     document.querySelectorAll('[data-agent-select]').forEach(s=>{s.replaceChildren(...agents.map(option));setSelect(s,selected);});
-    document.querySelectorAll('[data-vs-select]').forEach(s=>{s.replaceChildren(element('option','Average',{value:'average'}),...others.map(option));setSelect(s,versus);});
+    document.querySelectorAll('[data-vs-select]').forEach(s=>{s.replaceChildren(element('option','Average',{value:'average'}),element('option','Best',{value:'best'}),...others.map(option));setSelect(s,versus);});
   }
   function draw() {
     if(!row(selected))return;
