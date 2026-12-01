@@ -509,10 +509,10 @@ class Cache(unittest.TestCase):
         """A host run's copy can bring the job's final result.json with a trial's
         file still mid-write, and the next copy correct the trial alone."""
         self._end()
-        workspace.load_job(self.ws, self.job_dir, runs={"job-a": None})       # the stale trial parsed, its run going on
+        workspace.load_job(self.ws, self.job_dir, runs=lambda d: None)        # the stale trial parsed, its run going on
         time.sleep(0.01)
         self._rewrite_trial(1.0)
-        done = {"job-a": ("done", "2026-09-04T01:06:00Z")}                     # marked done after its last copy
+        done = lambda d: ("done", "2026-09-04T01:06:00Z")                      # marked done after its last copy
         job, from_cache = workspace.load_job(self.ws, self.job_dir, runs=done)
         self.assertFalse(from_cache); self.assertEqual(job.trials[1].reward, 1.0)
         with patch.object(workspace, "_signatures", side_effect=AssertionError("trials stated")):

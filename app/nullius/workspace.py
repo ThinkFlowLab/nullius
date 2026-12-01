@@ -45,6 +45,7 @@ import re
 import threading
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
+from typing import Callable
 
 from nullius.runs import parse, verifier
 from nullius import ondisk, paths
@@ -626,13 +627,13 @@ def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) 
     ondisk.write_whole(path, write)
 
 
-def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: dict | None = None) -> tuple:
+def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Callable | None = None) -> tuple:
     """(Job, from_cache). Parses only when the signature changed; an ended job
     whose head is unchanged is not stated trial by trial. ``index``: the
     rail's index as load_jobs holds it, noted in place. ``runs``: job folder
-    name -> the end of the run of this application that writes it, None while
-    that run goes on; a job no run writes has no entry."""
-    run = (runs or {}).get(os.path.basename(job_dir), "")
+    -> the end of the run of this application that writes that very folder
+    (``execution.run_ends``), None while that run goes on, "" when none does."""
+    run = runs(job_dir) if runs else ""
     short = run is not None     # the head alone may answer
     head = _head(job_dir) + (f"\nrun={run}" if run else "")       # before anything is read: a change after it is caught next time
     path = _cache_file(ws, job_dir)
@@ -677,7 +678,7 @@ def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: dict 
     return job, False
 
 
-def load_jobs(ws: Workspace, roots, runs: dict | None = None) -> list:
+def load_jobs(ws: Workspace, roots, runs: Callable | None = None) -> list:
     """Every job under *roots*, each from the cache when its files are
     unchanged. Same order and de-duplication as ``parse.load_all``.
     ``runs``: as ``load_job``'s."""
