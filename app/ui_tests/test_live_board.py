@@ -562,6 +562,13 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         full = self.running_with(step=120, step_limit=100)                                     # past its limit: a full bar, never more
         self.assertIn('width:100.0%', full["flight"]); self.assertIn("120 of 100", visible(full["flight"]))
 
+    def test_failed_requests_show_even_without_successful_calls_or_tokens(self):
+        out = self.running_with(calls=0, failed_requests=149, request_error="agent: HTTP 400",
+                                n_input_tokens=0, n_output_tokens=0)
+        self.assertIn("149 failed requests", visible(out["flight"]))
+        self.assertIn("Failed requests 149", visible(out["drawer"]))
+        self.assertIn("Last request error agent: HTTP 400", visible(out["drawer"]))
+
     def test_renderer_says_the_calls_with_and_without_a_cap(self):
         for fields, said in (({"calls": 41}, "41"), ({"calls": 1}, "1"), ({"calls": 0}, "0"),
                              ({"calls": 41, "calls_limit": 100}, "41 of 100"), ({"calls": 1, "calls_limit": 100}, "1 of 100")):

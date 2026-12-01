@@ -239,8 +239,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
 
     def test_an_endpoint_that_refuses_the_key_stops_the_run_and_fails_it(self):
-        """A wrong key fails every unit the same way: after three in a row
-        nothing more is begun, and the run reports a failure."""
+        """A wrong key stops at the first refusal, before queued units start."""
         here = os.path.join(self.tmp, "calling")
         os.makedirs(here)
         with open(os.path.join(here, "driver.py"), "w") as f:
@@ -253,9 +252,9 @@ class RunTest(unittest.TestCase):
                                              env=self.env, say=said.append, unsandboxed=True, proving=True)
         trials = parse.parse_job(job_dir).trials
         self.assertTrue(failed)
-        self.assertEqual(len(trials), run.REFUSED_IN_A_ROW)                  # of eight units
+        self.assertEqual(len(trials), 1)                                  # of eight units
         self.assertTrue(all(t.exception_type == "AgentAuthenticationError" for t in trials))
-        self.assertTrue(any(s.startswith("stopped: the endpoint refused 3 units in a row") for s in said), said)
+        self.assertTrue(any(s.startswith("stopped: u0000: the model endpoint rejected") for s in said), said)
         Echo.status = 200
         job_dir, failed = run.run_and_report(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
                                              say=lambda s: None, unsandboxed=True, proving=True, name="answered")
@@ -851,6 +850,92 @@ class RunTest(unittest.TestCase):
                     spans.append(tuple(datetime.fromisoformat(res[k].replace("Z", "+00:00")) for k in ("started_at", "finished_at")))
         self.assertGreaterEqual(len(spans), 2, spans)
         self.assertTrue(any(a[0] < b[1] and b[0] < a[1] for i, a in enumerate(spans) for b in spans[i + 1:]), spans)
+
+    def test_preflight_refuses_before_units_and_closes_its_driver(self):
+        here = os.path.join(self.tmp, "preflight")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write("from nullius.standard.protocols.jsonl import serve\n"
+                    "serve({'preflight': lambda **kw: {'requests': [{'role': 'agent', 'path': '/v1/messages', "
+                    "'body': {'model': 'upstream', 'messages': [{'role': 'user', 'content': 'OK'}], "
+                    "'tools': [{'type': 'computer_20251124'}]}}]}})\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here,
+                 driver={"command": ["python3", "{here}/driver.py"], "preflight": True})
+        o = definitions.get("agent", "fake", ROOT)
+        Echo.status, Echo.message = 400, "Unknown server-tool shorthand"
+        self.addCleanup(setattr, Echo, "message", "Rate limit reached for requests")
+        r = run.Run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, name="before-units",
+                    env=self.env, say=lambda s: None, unsandboxed=True)
+        with self.assertRaisesRegex(run.Refused, "compatibility check failed.*HTTP 400"):
+            r.start()
+        self.assertTrue(r.drivers)
+        self.assertTrue(all(d.p.poll() is not None for d in r.drivers))
+        self.assertFalse(any("__u" in n for n in os.listdir(r.job_dir)))
+
+    def test_permanent_refusal_interrupts_a_retrying_command_and_runs_cleanup(self):
+        here = os.path.join(self.tmp, "retry-loop")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write(CALLING_DRIVER.replace('"score": lambda',
+                    '"end": lambda unit, dir: open(dir + "/ended", "w").close() or {}, "score": lambda'))
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import json, os, time, urllib.request, urllib.error\n"
+                    "while True:\n"
+                    " try:\n"
+                    "  urllib.request.urlopen(urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', "
+                    "data=json.dumps({'model':'m-1','messages':[{'role':'user','content':'OK'}]}).encode(), "
+                    "headers={'Content-Type':'application/json'})).read()\n"
+                    " except urllib.error.HTTPError: pass\n"
+                    " time.sleep(.1)\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here,
+                 driver={"command": ["python3", "{here}/driver.py"], "unit_end": True}, limits={"turn_seconds": 60})
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here,
+                 start={"command": ["python3", "{here}/agent.py", "{prompt}"]})
+        Echo.status, Echo.message = 400, "Unknown server-tool shorthand"
+        self.addCleanup(setattr, Echo, "message", "Rate limit reached for requests")
+        began = time.monotonic()
+        job_dir, failed = run.run_and_report(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1,
+                                             env=self.env, say=lambda s: None, unsandboxed=True, retries=2, proving=True)
+        self.assertLess(time.monotonic() - began, 20)
+        trials = parse.parse_job(job_dir).trials
+        self.assertTrue(failed)
+        self.assertEqual(len(trials), 1)
+        self.assertEqual(trials[0].exception_type, "ApiError")
+        names = [n for n in os.listdir(job_dir) if "__u" in n]
+        self.assertTrue(os.path.isfile(os.path.join(job_dir, names[0], "workspace", "ended")))
+        with open(os.path.join(job_dir, "events.jsonl")) as f:
+            self.assertTrue(any(e.get("failed_requests", 0) > 0 for e in map(json.loads, f)))
+
+    def test_permanent_refusal_interrupts_an_upstream_driver_retry_loop(self):
+        here = os.path.join(self.tmp, "upstream-loop")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write("import json, time, urllib.request, urllib.error\n"
+                    "from nullius.standard.protocols.jsonl import serve\n"
+                    "def answer(base_url, **kw):\n"
+                    " while True:\n"
+                    "  try:\n"
+                    "   urllib.request.urlopen(urllib.request.Request(base_url + '/messages', "
+                    "data=json.dumps({'model':'m-1'}).encode(), headers={'Content-Type':'application/json'})).read()\n"
+                    "  except urllib.error.HTTPError: pass\n"
+                    "  time.sleep(.1)\n"
+                    "serve({'units':lambda **kw:{'units':['a','b','c']}, 'answer':answer})\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here,
+                 driver={"command": ["python3", "{here}/driver.py"]}, limits={"turn_seconds": 60},
+                 setups={"original": {"models": ["m-1"], "default": "m-1", "providers": {"custom": ""}, "summary": "fixture"}})
+        o, why = definitions.setup(b, "original", "m-1", "custom")
+        self.assertFalse(why)
+        Echo.status, Echo.message = 400, "Unknown server-tool shorthand"
+        self.addCleanup(setattr, Echo, "message", "Rate limit reached for requests")
+        r = run.Run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1,
+                    env=self.env, say=lambda s: None, unsandboxed=True, retries=2, proving=True)
+        began = time.monotonic()
+        job_dir = r.start()
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertTrue(all(d.p.poll() is not None for d in r.drivers))
+        trials = parse.parse_job(job_dir).trials
+        self.assertEqual(len(trials), 1)
+        self.assertEqual(trials[0].exception_type, "ApiError")
 
     def test_a_model_the_provider_does_not_list_is_refused_before_anything_starts(self):
         """Every call to it would be refused the same way: no install, no unit,
@@ -1522,16 +1607,17 @@ class TickerTest(unittest.TestCase):
         self.assertEqual(self.told(), [{"task": "u", "agent": "a", "step": 0, "step_limit": 100}])
         self.call(cost=0.002)
         self.ticker.tick()
-        self.call(status=429)                                     # refused by the provider: no call answered, nothing new
+        self.call(status=429)                                     # no success, but the rejected request is visible
         self.write({"steps": 0, "steps_limit": 100, "ended": "", "open": 0})   # what the board does not show changed
         self.ticker.tick()
         self.write({"steps": 1, "steps_limit": 100, "ended": "", "open": 0})
         self.ticker.tick()
         said = self.told()
-        self.assertEqual(len(said), 3)
+        self.assertEqual(len(said), 4)
+        self.assertEqual((said[2]["failed_requests"], said[2]["request_error"]), (1, "agent: HTTP 429"))
         self.assertEqual(said[1], {"task": "u", "agent": "a", "step": 0, "step_limit": 100, "calls": 1, "n_input_tokens": 10,
                                    "n_cache_tokens": 4, "n_output_tokens": 2, "cost_usd": 0.002})
-        self.assertEqual((said[2]["step"], said[2]["calls"]), (1, 1))
+        self.assertEqual((said[3]["step"], said[3]["calls"]), (1, 1))
 
     def test_a_missing_half_written_or_unreadable_progress_file_gives_no_event_and_no_error(self):
         self.ticker.watch("x", task="u", agent="a", trial=self.trial, progress=".work/progress.json")

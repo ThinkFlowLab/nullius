@@ -504,7 +504,8 @@ class Ticker:
     read stays; a record line not yet ended is read once it is. A unit's last counts are queued as it stops
     being watched (:meth:`drop`). Its end waits at most one tick for them."""
 
-    def __init__(self, feed, every: Optional[float] = None):
+    def __init__(self, feed, every: Optional[float] = None, on_failure=None, failure_records=()):
+        self.on_failure, self.failure_records = on_failure, failure_records
         self.feed, self.every = feed, TICK_SECONDS if every is None else every
         self.units: Dict[str, dict] = {}          # by trial name: what is read of it, and what was last sent
         self.pending: List[tuple] = []
@@ -553,6 +554,10 @@ class Ticker:
         done.wait(self.every)
 
     def tick(self) -> None:
+        for folder in self.failure_records:
+            failed = relay.fatal(folder)
+            if failed and self.on_failure is not None:
+                self.on_failure(failed)
         with self.lock:
             units = list(self.units.items())
             pending, self.pending = self.pending, []
@@ -567,8 +572,10 @@ class Ticker:
     def _read(self, name: str, u: dict) -> None:
         self._steps(u)
         self._calls(u)
+        self._failures(u)
         n, steps = u["counts"], u["steps"] or (None, None)
         values = {"step": steps[0], "step_limit": steps[1],
+                  **({"failed_requests": u["failed_requests"], "request_error": u["request_error"]} if u.get("failed_requests") else {}),
                   **({"calls": n["calls"], "calls_limit": u["calls_limit"], "n_input_tokens": n["input"],
                       "n_cache_tokens": n["cached"], "n_output_tokens": n["output"], "cost_usd": n["cost"]} if n else {})}
         if all(v is None for v in values.values()) or values == u["sent"]:
@@ -578,6 +585,43 @@ class Ticker:
         except Exception:                        # noqa: BLE001 - a count the board misses is no unit's error
             return
         u["sent"] = values
+
+    def _failures(self, u: dict) -> None:
+        """Every route of this unit, including its judge and simulated user."""
+        if u["record"] is None:
+            return
+        folder = os.path.dirname(u["record"])
+        failed = relay.fatal(folder)
+        if failed and self.on_failure is not None:
+            self.on_failure(failed)
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        positions = u.setdefault("error_positions", {})
+        for name in sorted(names):
+            if not name.endswith(".jsonl"):
+                continue
+            try:
+                with open(os.path.join(folder, name), "rb") as f:
+                    f.seek(positions.get(name, 0))
+                    got = f.read()
+            except OSError:
+                continue
+            end = got.rfind(b"\n") + 1
+            positions[name] = positions.get(name, 0) + end
+            for line in got[:end].splitlines():
+                try:
+                    c = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(c, dict) or not c.get("model") or relay._free(str(c.get("path") or "")):
+                    continue
+                if isinstance(c.get("status"), int) and c["status"] >= 400:
+                    u["failed_requests"] = u.get("failed_requests", 0) + 1
+                    # Public progress never contains provider text (it may quote a gated task).
+                    role = name[:-6].split("-", 1)[-1] if "-" in name else "agent"
+                    u["request_error"] = f"{role}: HTTP {c['status']}"
 
     @staticmethod
     def _steps(u: dict) -> None:
@@ -1087,6 +1131,23 @@ class Run:
         self.local = threading.local()
         self.drivers: List[jsonl.Proc] = []
         self._stopped = threading.Event()
+        self._fatal_event = threading.Event()
+        self.permanent_failure = None
+
+    @property
+    def cancellation(self):
+        from ..protocols.cancellation import Either
+        event = getattr(self, "_fatal_event", None)
+        return Either(self._stopped, event) if event is not None else self._stopped
+
+    def fail_provider(self, failure):
+        """End protocol waits and stop queued units on a permanent relay refusal."""
+        with self._said:
+            if self.permanent_failure is None:
+                self.permanent_failure = failure
+                self.say("stopping: " + failure[1])
+            self._fatal_event.set()
+            self._halt.set()
 
     def question_env(self) -> dict:
         """The selected questions of this job's dataset, for local or container drivers."""
@@ -1111,7 +1172,7 @@ class Run:
                          if s.get("to") == "driver" and s.get("kind") == "file"
                          for h in [self.licences.get(s["name"])] if h] + list(self.file_env.values())
                 d = self.setup_driver.start(env, cwd, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"),
-                                            files=files, stopped=self._stopped,
+                                            files=files, stopped=self.cancellation,
                                             servers=[s["name"] for s in definitions.secrets_of(self.bench)
                                                      if s.get("to") == "driver" and s.get("kind") == "server"])
                 self.local.driver = d
@@ -1134,7 +1195,7 @@ class Run:
             cwd = os.path.join(self.job_dir, ".work", "driver")
             os.makedirs(cwd, exist_ok=True)
             cmd, env = limits.wrap(cmd, env, getattr(self, "scope_limits", {}))
-            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self._stopped).start()
+            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self.cancellation).start()
             self.local.driver = d
             self.drivers.append(d)
         return d
@@ -1165,7 +1226,7 @@ class Run:
                                       + (["upstream"] if install.upstream_dir(self.bench) else [])
                                       + (["dataset"] if self.ds.get("url") else [])
                                       + (["driver"] if install.driver_dir(self.bench) else [])
-                                      + ([] if control or self.upstream else ["install"]) + ["units"]))
+                                      + ([] if control or self.upstream else ["install"]) + (["compatibility"] if self.base else []) + ["units"]))
         if (self.max_usd is not None or self.unit_max_usd is not None) and self.base:
             # one ledger for the job, in a folder of its own: all a unit's relay container is given of the job besides its record
             self.ledger = ledgers.Ledger.create(os.path.join(self.job_dir, ".work", "ledger", "ledger.json"), self.max_usd, self.unit_max_usd)
@@ -1176,9 +1237,19 @@ class Run:
                 with p.stage("models", start="checking the provider’s model list"):
                     self.known_models()
             self.ready()
-        except Refused as e:
-            # said in the job, which holds nothing else: the runs list reads why there (progress.refusal)
-            p.emit("refused", detail=str(e))
+            if self.base:
+                with p.stage("compatibility", start="checking captured upstream requests"):
+                    self.compatibility()
+        except BaseException as e:
+            if isinstance(e, Refused):
+                # The launch page reads the refusal even before a unit exists.
+                p.emit("refused", detail=str(e))
+            for driver in self.drivers:
+                driver.close()
+            if self.bench_relay is not None:
+                self.bench_relay.stop()
+            if self.backend == "container" or self.relay_container:
+                container.sweep(self.name)
             raise
         try:
             units = self.driver().request("units", dataset=self.ds["id"], timeout=300,
@@ -1280,7 +1351,8 @@ class Run:
         self.loopback = None
         self.pace = pacing.Pace(self._stopped, self._halt)
         self._running = 0
-        self.ticker = Ticker(self.feed)          # each running unit's steps and calls, told to the live board
+        self.ticker = Ticker(self.feed, on_failure=self.fail_provider,
+                             failure_records=[self.bench_relay.dir] if self.bench_relay is not None else [])
         again: Dict[str, dict] = {}              # an attempt's last try, by its trial's name, when it was retried
 
         def work_unit(iur):
@@ -1364,7 +1436,9 @@ class Run:
         if budget and budget.get("over_unit"):
             self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
                      f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
-        if self.halted:
+        if self.permanent_failure:
+            self.say("stopped: " + self.permanent_failure[1])
+        elif self.halted:
             why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
                    else "the endpoint refused")
             self.say(f"stopped: {why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: "
@@ -1805,6 +1879,10 @@ class Run:
                     produce = (p0, p1 if p1 is not None else time.time())
                     if box is not None:          # what the agent (or the control) left in the container, before the check
                         changes = self.box_changes(box)
+            fatal = relay.fatal(rl.dir) if rl is not None else None
+            if fatal:
+                self.fail_provider(fatal)
+                raise _Ended(*fatal, trajectory=traj, retryable=False)
             cut = self.cap_reached(rl, tag)
             if cut and not (cut[0] == relay.CALLS_ERROR and clock.get("cut")):
                 # cut off at a spending cap: nothing of it is checked, and its judge is asked nothing; at the cap on
@@ -1887,6 +1965,14 @@ class Run:
             late = [c for c in self.bench_relay.calls(self.embeddings_tag()) if c.get("refused") == "cap" and c.get("t0", 0) >= t0]
             if late:
                 exc, score = (ledgers.ERROR, late[0].get("error") or ""), None
+        fatal = relay.fatal(rl.dir) if rl is not None else None
+        if not fatal and getattr(self, "bench_relay", None) is not None:
+            fatal = relay.fatal(self.bench_relay.dir)
+        if fatal:
+            self.fail_provider(fatal)
+            exc, score, retry_ok = fatal, None, False
+        elif getattr(self, "permanent_failure", None) and exc:
+            exc, score, retry_ok = (CANCELLED, "stopped after a permanent provider refusal: " + self.permanent_failure[1]), None, False
         if self._stopped.is_set() and score is None:
             # the Stop ended its agent, its relay or its containers under it: what it then failed with is
             # the Stop's doing, not the agent's nor the environment's
@@ -2117,14 +2203,51 @@ class Run:
         return led.path if led is not None else None
 
     def benchmark_calls(self) -> List[dict]:
-        """The calls of the benchmark's own relay (an option's embeddings or reranking), every route of it."""
-        folder = os.path.join(self.job_dir, ".work", "relay-benchmark")
+        """Preflight and benchmark calls (embeddings or reranking), outside the agent's task usage."""
         calls = []
-        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-            if name.endswith(".jsonl"):
-                with open(os.path.join(folder, name)) as f:
-                    calls += [json.loads(line) for line in f if line.strip()]
+        for kind in ("relay-benchmark", "relay-preflight"):
+            folder = os.path.join(self.job_dir, ".work", kind)
+            for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                if name.endswith(".jsonl"):
+                    with open(os.path.join(folder, name)) as f:
+                        calls += [json.loads(line) for line in f if line.strip()]
         return calls
+
+    def compatibility(self) -> None:
+        """Check only requests the integration can capture before its task starts.
+        Every remaining role is explicitly unchecked; model-list lookup is not a
+        claim of protocol, native-tool or image support."""
+        from ..calls import preflight
+        models = {role: model for role, model in (("agent", self.model if self.other["_kind"] != "control" else None),
+                  ("judge", self.judge_model), ("simulator", self.simulator_model),
+                  ("embeddings", self.embed_model), ("reranker", self.rerank_model)) if model}
+        for model in self.models_called():
+            if model not in models.values():
+                models[f"side-{len(models)}"] = model
+        requests = []
+        if (self.bench.get("driver") or {}).get("preflight"):
+            try:
+                captured = self.driver().request("preflight", participant="setup" if self.upstream else self.other["_kind"],
+                                                 setup=self.other["key"], model=self.asked, roles=list(models), timeout=60)
+                requests = captured.get("requests", [])
+            except jsonl.Failed as e:
+                raise Refused(f"compatibility request capture failed: {e}") from e
+        try:
+            results = preflight.check(requests, models, base=self.base, key=self.key, key_header=self.key_header,
+                                      folder=os.path.join(self.job_dir, ".work", "relay-preflight"),
+                                      identity=[self.bench, self.other, self.bench_options, self.options],
+                                      serving=self.serving, reasoning=self.reasoning, prices=self.prices,
+                                      ledger=self.ledger_file(), timeout=min(self.call_seconds, 60))
+        except preflight.Rejected as e:
+            raise Refused(str(e)) from e
+        for role, model in models.items():
+            state = results.get(role)
+            self.say(f"compatibility: {role} ({model}): " + (state if state else "not checked; no upstream request capture"))
+        checked = [role for role in models if role in results]
+        unchecked = [role for role in models if role not in results]
+        detail = "; ".join((["Checked: " + ", ".join(checked)] if checked else []) +
+                           (["Not checked: " + ", ".join(unchecked) + " (no upstream request capture)"] if unchecked else []))
+        self.progress.emit("compatibility", detail=detail)
 
     def known_models(self) -> None:
         """Refused before anything is installed when the provider lists its
@@ -2371,7 +2494,7 @@ class Run:
         plan = setup.get("memory") or {}
         requests = 1 if self.other["_kind"] == "agent" else max(1, len(plan.get("add") or []) + len(plan.get("recall") or []))
         try:
-            with self.boat.unit(trial, ws, home, stopped=self._stopped, inst=self.inst, here=self.other.get("_here"),
+            with self.boat.unit(trial, ws, home, stopped=self.cancellation, inst=self.inst, here=self.other.get("_here"),
                                 seconds=self.agent_limit(setup) * requests):
                 yield
         except boat.Unavailable as e:
@@ -2699,7 +2822,7 @@ class Run:
         if self.backend == "local":              # inside a container, its own PATH finds it
             cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
         cmd, env = self.place(rl, cmd, env, ws, home, box=box)
-        c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self._stopped)
+        c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self.cancellation)
         events: List[dict] = []
         kinds, cut = self.scored_cuts(), None
         record = getattr(rl, "dir", None)
@@ -2801,7 +2924,7 @@ class Run:
         t = time.time()
         try:
             with open(log, "a") as err:
-                r = run_group(cmd, self.agent_limit(setup), stopped=self._stopped, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                r = run_group(cmd, self.agent_limit(setup), stopped=self.cancellation, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=err, text=True)
         except subprocess.TimeoutExpired:
             raise _Ended("AgentTimeoutError", f"the agent did not end in {int(self.agent_limit(setup))} s")
@@ -2821,7 +2944,7 @@ class Run:
         cmd, env = self.place(rl, cmd, env, f["_here"], home)
         cwd = os.path.join(os.path.dirname(ws), ".work", "capability")     # the unit's, never the catalogue folder
         os.makedirs(cwd, exist_ok=True)
-        proc = jsonl.Proc(cmd, cwd, env, os.path.join(os.path.dirname(ws), "agent", "capability.log"), stopped=self._stopped)
+        proc = jsonl.Proc(cmd, cwd, env, os.path.join(os.path.dirname(ws), "agent", "capability.log"), stopped=self.cancellation)
         os.makedirs(os.path.join(os.path.dirname(ws), "agent"), exist_ok=True)
         exchanges: List[dict] = []
         # each add and each recall its own limit: a memory adds a unit's sessions one by one, each its own model calls,
@@ -2923,4 +3046,4 @@ def run_and_report(bench: dict, other: dict, **kw) -> tuple:
     whatever it reached."""
     r = Run(bench, other, **kw)
     job_dir = r.start()
-    return job_dir, bool(r.halted) or (r.n_ended > 0 and r.n_verdicts == 0 and not r.capped)
+    return job_dir, bool(r.halted or r.permanent_failure) or (r.n_ended > 0 and r.n_verdicts == 0 and not r.capped)

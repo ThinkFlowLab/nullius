@@ -111,6 +111,18 @@ class Reading(unittest.TestCase):
 
 
 class Fold(unittest.TestCase):
+    def test_failed_requests_are_visible_without_tokens_and_reset_on_retry(self):
+        lines = [ev(1, "trial.phase", phase="agent_run"),
+                 ev(2, "trial.progress", calls=0, failed_requests=149, request_error="agent: HTTP 400")]
+        board = board_of(*lines)
+        t = board.trials[0].snapshot(NOW)
+        self.assertEqual((t["calls"], t["failed_requests"], t["request_error"]), (0, 149, "agent: HTTP 400"))
+        self.assertIsNone(t["n_input_tokens"])
+        board = board_of(*lines, ev(3, "trial.end", outcome="infra_error"), ev(4, "trial.phase", phase="env_setup"))
+        t = board.trials[0].snapshot(NOW)
+        self.assertNotIn("request_error", t)
+        self.assertIsNone(t.get("failed_requests"))
+
     def test_the_last_phase_event_wins_and_time_in_phase_is_now_minus_its_ts(self):
         b = board_of(ev(1, "trial.phase", phase="env_setup", timeout_sec=300),
                      ev(2, "trial.phase", phase="agent_run", timeout_sec=540),

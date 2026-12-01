@@ -1683,6 +1683,8 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad += _install(dict(driver_install(d), install=drv["install"]), "driver.install")
             elif any("{install}" in w for w in drv.get("command") or [] if isinstance(w, str)):
                 bad.append("driver.command: {install} names driver.install, which is not set")
+            if "preflight" in drv and not isinstance(drv["preflight"], bool):
+                bad.append("driver.preflight: true or false - whether the driver captures synthetic upstream requests")
             if "participant" in drv and not isinstance(drv["participant"], bool):
                 bad.append("driver.participant: true or false - whether setup is told the participant's kind")
             if "unit_end" in drv and not isinstance(drv["unit_end"], bool):

@@ -67,6 +67,72 @@ def units(dataset=None, setup=None):
     return {"units": list(_tasks())}
 
 
+def preflight(participant, model, roles, setup=None, **_):
+    """Capture the published clients' first requests on synthetic input, with no VM
+    and no network. SDK transport interception ends before any response or action."""
+    import asyncio
+    import base64
+    import io
+    from unittest.mock import patch
+    import httpx
+    import anthropic._base_client as anthropic_client
+    from PIL import Image
+
+    class Captured(BaseException):
+        def __init__(self, request):
+            self.request = {"path": request.url.raw_path.decode(), "body": json.loads(request.content),
+                            "headers": {k: v for k, v in request.headers.items()
+                                        if k in ("anthropic-beta", "anthropic-version")}}
+
+    def send(client, request, **kw):
+        raise Captured(request)
+
+    async def async_send(client, request, **kw):
+        raise Captured(request)
+
+    requests, unchecked = [], {}
+    image = io.BytesIO()
+    Image.new("RGB", (1280, 800), "white").save(image, format="PNG")
+    png = image.getvalue()
+    effort = os.environ.get("NULLIUS_OPTION_REASONING_EFFORT", "high")
+    env = _env(ANTHROPIC_API_KEY="nullius-relay", ANTHROPIC_BASE_URL="http://127.0.0.1:9",
+               OPENAI_API_KEY="nullius-relay", OPENAI_BASE_URL="http://127.0.0.1:9/v1",
+               MYPCBENCH_CLAUDE_EFFORT=effort, MYPCBENCH_OPENAI_REASONING_EFFORT=effort)
+    with patch.dict(os.environ, env, clear=True), patch.object(sys, "path", [os.path.join(UP, "agent-harness"), *sys.path]), \
+            contextlib.ExitStack() as capture, contextlib.redirect_stdout(sys.stderr):
+        clients = {httpx, getattr(anthropic_client, "httpx2", httpx)}
+        for client in clients:
+            capture.enter_context(patch.object(client.Client, "send", send))
+            capture.enter_context(patch.object(client.AsyncClient, "send", async_send))
+        for role in roles:
+            try:
+                if role == "agent" and participant == "setup":
+                    from run_mypcbench import get_agent
+                    name, spec = _agent()
+                    asked = spec["models"][0] if setup == "model" else model
+                    agent = get_agent(name, asked, (1280, 800), "password",
+                                      no_computer=name == "claude_cuabash" and os.environ.get("NULLIUS_OPTION_COMPUTER", "on") == "off")
+                    agent.reset()
+                    agent.predict("Reply OK without taking any action.", {"screenshot": png})
+                elif role == "judge":
+                    from utils.osworld_full_traj_judge import _make_openai_client, _judge_one_rubric_openai
+                    async def judge():
+                        async with _make_openai_client() as client:
+                            await _judge_one_rubric_openai(client, JUDGE, "Compatibility check. Reply OK.",
+                                                          [{"data_url": "data:image/png;base64," + base64.b64encode(png).decode()}])
+                    asyncio.run(judge())
+                else:
+                    unchecked[role] = "no request capture available before the task environment starts"
+                    continue
+            except Captured as captured:
+                requests.append(dict(captured.request, role=role))
+            except Exception as e:
+                raise RuntimeError(f"{role} request capture failed: {type(e).__name__}: {e}") from e
+            else:
+                raise RuntimeError(f"{role} request capture returned without a model request")
+    return {"requests": requests, "unchecked": unchecked}
+
+
 def setup(unit, dir, participant=None, **_):
     prompt = _tasks()[unit]["instruction"]
     return _serve(unit, dir, prompt) if participant == "agent" else {"prompt": prompt}
@@ -380,7 +446,7 @@ def score(unit, dir, setup=None, judge=None, **_):
                        "judge_errors": sum(r["reasoning"].startswith("Error judging rubric") for r in rubrics)}}
 
 
-HANDLERS = {"units": units, "setup": setup, "answer": answer, "score": score,
+HANDLERS = {"units": units, "setup": setup, "answer": answer, "score": score, "preflight": preflight,
             "task_given": task_given, "end": end}
 
 

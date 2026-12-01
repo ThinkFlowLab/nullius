@@ -33,6 +33,7 @@
         "pillow==12.3.0"
       ]
     },
+    "preflight": true,
     "participant": true,
     "unit_end": true,
     "task_given": true
