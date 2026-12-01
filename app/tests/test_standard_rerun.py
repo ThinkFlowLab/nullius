@@ -876,6 +876,16 @@ class BudgetAccounting(unittest.TestCase):
         self.assertEqual(admitted, [(False, 0.1)])                              # 0.05 left
         self.assertLessEqual(rerun.budget(str(path))["spent_usd"], 0.4)
 
+    def test_a_later_run_whose_ledger_cannot_be_read_at_its_end_says_what_it_spent_is_unknown(self):
+        path = self.job(0.4, 0.1, 1)
+        lines = []
+        with self.ledger_lost():
+            self.later_run(path, 0.2, 1, say=lines.append)
+        lost = path / ".work/rerun-1/ledger/ledger.json"
+        self.assertIn("what this run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
+                      f"Input/output error ({lost})", lines)
+        self.assertEqual([s for s in lines if s.startswith("spent ")], [])     # never what its trials recorded, as known
+
     def test_a_stopped_later_run_whose_ledger_cannot_be_read_is_refused_until_it_reads(self):
         """A Stop puts its tries back: the run spent with nothing replaced. Its ledger lost at its end and after it,
         the next run is refused; once it reads, what it spent counts."""
@@ -914,6 +924,16 @@ class BudgetAccounting(unittest.TestCase):
             with self.assertRaises(run.Refused) as e:
                 self.later_run(path, 0.1, 1)
         self.assertEqual((got["closed"], got.get("unknown"), str(e.exception)), (True, self.UNREAD.format(lost), self.UNREAD.format(lost)))
+
+    def test_a_ledger_whose_error_names_it_is_named_once(self):
+        path = self.job(0.7, 0.1, 1)
+        self.unread(path)
+        lost = path / ".work/ledger/ledger.json"
+        with mock.patch.object(ledger.Ledger, "_read", side_effect=PermissionError(13, "Permission denied", str(lost))), \
+                mock.patch.object(ledger.time, "sleep"):
+            got = rerun.budget(str(path))
+        self.assertEqual(got["unknown"], "what an earlier run spent is unknown: the spending cap's ledger could not be read: "
+                                         f"PermissionError: [Errno 13] Permission denied: '{lost}'; run again once it can be read")
 
     def test_a_later_run_is_refused_while_what_an_earlier_run_spent_is_unknown(self):
         said = self.UNREAD

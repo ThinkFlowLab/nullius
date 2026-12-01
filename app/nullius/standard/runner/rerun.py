@@ -112,7 +112,7 @@ def _cost(res: dict) -> Optional[float]:
 
 def _unknown(e: Exception, path: str) -> str:
     """Why a later run is refused while the ledger at ``path`` cannot be read, and what would let it go on."""
-    return f"what an earlier run spent is unknown: {e} ({path}); run again once it can be read"
+    return f"what an earlier run spent is unknown: {ledgers.unread(e, path)}; run again once it can be read"
 
 
 def _shards_unknown(b: dict) -> str:
@@ -720,11 +720,13 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         r.say(r.halt_said(len(work) - len(ended)))
     p.emit("units", "done", seconds=round(time.time() - u0, 1))
     p.emit("done", n=len(ended), seconds=round(time.time() - t0, 1))
-    if budget and budget.get("max_usd") is not None and capped and record["spent_usd"] is not None:
+    if budget and budget.get("max_usd") is not None and capped and budget["spent_usd"] is not None:
         r.say(f"spent {ledgers.usd(record['spent_usd'])} USD"
               + (", stopped at the job's cap" if budget.get("stopped") else "")
               + f"; the job has spent {ledgers.usd(capped['spent_usd'] + record['spent_usd'])} of its "
               f"{ledgers.usd(capped['max_usd'])} USD cap")
+    if unread := r.unread_said(budget):
+        r.say(unread)
     if fresh:
         r.say(f"run: {len(record['begun'])} of {len(fresh)} begun"
               + "".join(f"; {x['trial']}: {_word(x['now'])}" for x in record["begun"]))
