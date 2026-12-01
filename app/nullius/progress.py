@@ -227,7 +227,11 @@ def fold(events: Iterable[dict]) -> dict:
       failed, scored, errors; ``running`` the ones started and not ended. A
       run of several parts counts every part's: ``n`` grows as each begins.
       A retry's end (``unit retried``, then its ``unit done``) takes the place
-      of the try before it: ``n`` counts attempts, not tries.
+      of the try before it: ``n`` counts attempts, not tries. A later run of
+      a job grows ``n`` by the units its job had not counted (its ``units``
+      start says ``counted``), adds its seconds to those of the runs before
+      it, and each try it replaces leaves the count with its outcome
+      (``unit replaced``).
     - ``current``: the stage running now, else None; ``ended``: ``done``,
       ``refused`` (with ``detail``) or None while the run goes on.
     """
@@ -235,6 +239,7 @@ def fold(events: Iterable[dict]) -> dict:
     units = None
     ended, detail = None, None
     started_units = 0
+    earlier: dict = {}                          # by stage, the seconds a later run of the same job adds to
     for ev in events:
         st = ev.get("stage")
         state = ev.get("state")
@@ -248,17 +253,17 @@ def fold(events: Iterable[dict]) -> dict:
             continue
         if st == "unit":
             units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "errors": 0, "running": 0}
+            bucket = {"passed": "passed", "failed": "failed", "scored": "scored"}.get(ev.get("outcome"), "errors")
             if state == "start":
                 started_units += 1
             elif state == "done":
                 units["done"] += 1
-                outcome = ev.get("outcome")
-                bucket = {"passed": "passed", "failed": "failed", "scored": "scored"}.get(outcome, "errors")
                 units[bucket] += 1
-            elif state == "retried" and units["done"] and units["errors"]:
-                # a retry ended: it takes the place of its try before, an error, in the count
+            elif state in ("retried", "replaced") and units["done"] and units[bucket]:
+                # a retry, or a later run of the job, ended: it takes the place of its try before in the count
+                # (a retry's was an error; a later run says how its own ended)
                 units["done"] -= 1
-                units["errors"] -= 1
+                units[bucket] -= 1
                 started_units -= 1
             units["running"] = max(0, started_units - units["done"])
             continue
@@ -274,7 +279,8 @@ def fold(events: Iterable[dict]) -> dict:
             stages.setdefault(key, {"key": key, "stage": st, "state": "waiting"})
         row = stages[key]
         if state == "start":
-            # A later part or retry starts this stage afresh.
+            # A later part or retry starts this stage afresh; a later run of the same job adds to its seconds.
+            earlier[key] = row.get("seconds") if ev.get("counted") is not None else None
             for field in ("seconds", "bytes", "total", "detail"):
                 row.pop(field, None)
         full = label(ev)
@@ -288,7 +294,7 @@ def fold(events: Iterable[dict]) -> dict:
         elif state in ("done", "cached", "failed"):
             row["state"] = state
             if ev.get("seconds") is not None:
-                row["seconds"] = ev["seconds"]
+                row["seconds"] = ev["seconds"] if earlier.get(key) is None else round(earlier[key] + ev["seconds"], 3)
         elif state == "progress":
             if row["state"] == "waiting":
                 row.update(state="running", t=ev.get("t"))
@@ -296,7 +302,8 @@ def fold(events: Iterable[dict]) -> dict:
         if st == "units":
             units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "errors": 0, "running": 0}
             if ev.get("n") is not None and state == "start":
-                units["n"] = (units["n"] or 0) + ev["n"]     # each part's units: the run's are all of them
+                # each part's units: the run's are all of them, a later run's that its job had not counted
+                units["n"] = (units["n"] or 0) + ev["n"] - (ev.get("counted") or 0)
             if ev.get("noun"):
                 units["noun"] = ev["noun"]
     rows = list(stages.values())

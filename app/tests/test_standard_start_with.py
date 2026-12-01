@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from nullius import progress
 from nullius.runs import classify, cli as runs_cli, live, parse
 from nullius.standard import cli as std_cli
 from nullius.standard.contract import definitions
@@ -129,6 +130,8 @@ class StartWithTest(unittest.TestCase):
         whole = self.plan(name="whole")
         j, w = parse.parse_job(started), parse.parse_job(whole)
         self.assertEqual((len(j.trials), j.n_planned, j.n_tasks_run, j.n_resolved, j.state), (6, 6, 6, 6, "finished"))
+        units = progress.fold(progress.read(started))["units"]          # each later run's new tasks grow the count
+        self.assertEqual((units["n"], units["done"], units["passed"]), (6, 6, 6))
         self.assertEqual({t.trial_name: t.outcome for t in j.trials}, {t.trial_name: t.outcome for t in w.trials})
         self.assertEqual(self.read(started, "result.json")["stats"]["n_cancelled_trials"], 0)
         # the records, but for the start's and later runs' own (start_with, the re-runs and their summary, each later trial's mark)

@@ -18,6 +18,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from nullius import progress
 from nullius.harbor import feed
 from nullius.runs import classify, live, parse
 from nullius.standard.calls import ledger
@@ -936,6 +937,12 @@ class FinishTest(unittest.TestCase):
         board = live.load(live.feed_path(job_dir)).snapshot()
         self.assertEqual(board["state"], "finished")
         self.assertEqual(sorted((t["trial"], t["outcome"]) for t in board["trials"]), [(n, "resolved") for n in names])
+        # and its progress counts each task once: the try cut off leaves the count, the two runs' seconds add up
+        events = progress.read(job_dir)
+        took = round(sum(e["seconds"] for e in events if e["stage"] == "units" and e.get("state") == "done"), 3)
+        folded = progress.fold(events)
+        self.assertEqual((folded["units"]["n"], folded["units"]["done"], folded["units"]["errors"],
+                          next(s["seconds"] for s in folded["stages"] if s["key"] == "units")), (5, 5, 0, took))
         # finished whole: nothing more to take, said, and nothing written
         whole, said_lines = digest(job_dir), []
         got = rerun.rerun(job_dir, [], every_unfinished=True, env=self.env, say=said_lines.append, root=root)
