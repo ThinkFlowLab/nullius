@@ -116,5 +116,14 @@ class Review(CompilerCase):
         page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
         self.assertIn(':C.review(rec);', page); self.assertIn('rows.map(', page)
 
+    def test_a_missing_model_lists_the_same_steps_on_harbor_and_on_the_standard(self):
+        from nullius.standard.pages import recipe
+        harbor = self.js('const r=C.create();C.setBenchmark(r,"terminal-bench");r.source="local";r.path="/data/tb2";' + AGENT + 'r.model="";'
+                         'process.stdout.write(JSON.stringify({errors:C.compile(r).errors.map(e=>e.message),steps:C.review(r).map(x=>x[0])}));')
+        standard = recipe.compile({"version": 1, "harness": "standard", "name": "gsm8k-experiment", "benchmark": "gsm8k", "datasets": ["test"],
+                                   "others": ["original"], "provider": "openrouter", "model": "", "where": "local"})
+        self.assertEqual((harbor['errors'], [e['message'] for e in standard['errors']]), (['Enter a model.'], ['Choose a model.']))
+        self.assertEqual({step for step, _, _ in standard['review']}, set(harbor['steps']))
+
 if __name__ == "__main__":
     unittest.main()

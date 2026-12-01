@@ -491,11 +491,11 @@
       {%- if k == 1 %}
       {%- set gid = 'g-' ~ t.trial_name %}
       {%- set means = group.means(job.kind) %}
-      <tr class="task-group" data-group="{{ gid }}"{% if marks.flags.get(marks.task_of(t), {}).counts %} data-task-flag="{{ marks.flags[marks.task_of(t)].kind }}"{% endif %} data-tokens="{{ means.tokens.mean if means.tokens else 0 }}" data-total="{{ means.dur_total.mean if means.dur_total else 0 }}" data-i="{{ loop.index0 }}">
+      <tr class="task-group" data-group="{{ gid }}"{% if marks.left_out(group.trials) %} data-task-flag="{{ marks.left_out(group.trials) }}"{% endif %} data-tokens="{{ means.tokens.mean if means.tokens else 0 }}" data-total="{{ means.dur_total.mean if means.dur_total else 0 }}" data-i="{{ loop.index0 }}">
         <td><button class="group-toggle disclosure-chevron" type="button" aria-expanded="false" aria-label="{{ task_labels[t.trial_name] }}, {{ group.n }} attempts"><span class="task">{{ task_labels[t.trial_name] }}</span></button></td>
         <td><span class="group-pass"><span>{{ attempt_count(group, false) }}</span>
           <span class="sqs" aria-hidden="true">{% for a in group.trials %}{{ square(a, 'Attempt ' ~ loop.index ~ ': ') }}{% endfor %}</span>{% if group.n_infra %}<span class="faint">{{ group.n_infra }} infra</span>{% endif %}<span class="sr">{% for a in group.trials %}{{ 'Attempt ' ~ loop.index }}: {{ '%.2f'|format(a.score) if a.outcome == 'scored' and a.score is not none else a.outcome_label }}{{ ', ' if not loop.last }}{% endfor %}</span></span></td>
-        {% if show_fa %}<td class="fa">{{ task_flag(t) }}</td>{% endif %}
+        {% if show_fa %}<td class="fa">{% if marks.covered(group.trials) in (0, group.n) %}{{ task_flag(t) }}{% endif %}</td>{% endif %}
         {% if show_tries %}<td></td>{% endif %}
         {% if show_cause %}<td></td>{% endif %}
         {% if show_flags %}<td></td>{% endif %}
@@ -517,7 +517,7 @@
       {%- set again_now = t.trial_name in running_again %}
       {%- set url = none if again_now else url_for('trial', job_id=job.job_id, trial_name=t.trial_name) %}
       <tr data-outcome="{{ t.outcome }}" data-cause="{{ (jr.cause or '') if jr else '' }}" data-status="{{ status or '' }}" data-flags="{{ jr.flags|join(' ') if jr else '' }}"
-          data-trial="{{ t.trial_name }}"{% if marks.flags.get(marks.task_of(t), {}).counts %} data-task-flag="{{ marks.flags[marks.task_of(t)].kind }}"{% endif %} data-tokens="{{ used }}" data-total="{{ t.dur_total or 0 }}" data-i="{{ loop.index0 }}"
+          data-trial="{{ t.trial_name }}"{% if marks.left_out([t]) %} data-task-flag="{{ marks.left_out([t]) }}"{% endif %} data-tokens="{{ used }}" data-total="{{ t.dur_total or 0 }}" data-i="{{ loop.index0 }}"
           {%- if group %} class="in-group" data-group="g-{{ group.trials[0].trial_name }}" hidden{% endif %}>
         {%- set name = 'attempt ' ~ k if group else task_labels[t.trial_name] %}
         <td>{% if picking %}<input class="pick-row" type="checkbox" value="{{ t.trial_name }}" aria-label="Choose {{ task_labels[t.trial_name] }}{{ ', attempt ' ~ k if group }}">{% endif -%}
@@ -536,7 +536,7 @@
           {%- if t.exception_type %}
           {%- if t.exception_message %}<details class="exd"><summary><span class="tw"></span>{{ t.exception_type }}</summary><code>{{ t.exception_message }}</code></details>
           {%- else %}<span class="exn">{{ t.exception_type }}</span>{% endif %}{% endif %}</td>
-        {% if show_fa %}<td class="fa">{% if not group %}{{ task_flag(t) }}{% endif %}{{ trial_label(t) }}</td>{% endif %}
+        {% if show_fa %}<td class="fa">{% if not group or marks.covered(group.trials) != group.n and marks.covered([t]) %}{{ task_flag(t) }}{% endif %}{{ trial_label(t) }}</td>{% endif %}
         {% if show_tries %}<td class="num run-retries">{% if t.n_retries %}{{ t.n_retries }}{% if job.retries %}<span class="faint">/{{ job.retries }}</span>{% endif %}{% else %}<span class="faint">0{{ '/' ~ job.retries if job.retries }}</span>{% endif %}</td>{% endif %}
         {% if show_cause %}<td>
           {%- if t.outcome == 'resolved' %}<span class="rc" data-tip="A resolved trial is never asked a failure cause"><span class="na">not asked</span></span>

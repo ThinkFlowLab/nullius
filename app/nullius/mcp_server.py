@@ -19,6 +19,7 @@ from nullius.client import ApiError, Client
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")     # ours first
 
 _S, _I, _B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
+_LIST = {"type": "array", "items": _S}
 _JOB = {"job_id": dict(_S, description="a job id, as list_jobs returns it")}
 _TRIAL = {**_JOB, "trial": dict(_S, description="a trial name of that job, as get_job returns it")}
 _RECIPE = {"recipe": {"description": "a saved recipe's id or name (list_recipes), or a whole recipe object"}}
@@ -45,9 +46,15 @@ TOOLS = {
                      {"job_ids": {"type": "array", "items": _S, "minItems": 2},
                       "matched": dict(_B, description="only the tasks every job ran")}, ["job_ids"],
                      lambda nx, a: nx.compare(*a["job_ids"], matched=a.get("matched") is True)),
-    "get_leaderboard": ("The open workspace's agents that have a scored run, ranked by composite score: each one's overall "
-                        "score, rank and score by axis, with the runs each score reads. A score is partial when `reasons` "
-                        "says so.", {}, [], lambda nx, a: _ranked(nx.leaderboard())),
+    "get_leaderboard": ("The open workspace's agents that have a run, each over its labelled tasks by axis: Resolved, Mean score, "
+                        "N, rank, coverage, pass^k and the runs read. Rows are compared on the tasks they all evaluated "
+                        "(`shared`); `every` holds each row's own tasks, not comparable. `rows` is applied before scoring.",
+                        {"rows": dict(_LIST, description="row keys to compare; default: every row with an evaluated task"),
+                         "every_task": dict(_B, description="ask the every-task view: never ranked"),
+                         "hide_axes": _LIST, "show_axes": dict(_LIST, description="axes hidden by default"),
+                         "hide_versions": dict(_LIST, description="benchmark@version"), "hide_runs": _LIST,
+                         "unchecked_labels": dict(_S, enum=["omit", "include"])}, [],
+                        lambda nx, a: _ranked(nx.leaderboard(**{k: v for k, v in a.items() if v is not None}))),
     "get_judgements": ("A judge model's stored answers about a job's trials (lane: decision or llm). Free to read.",
                        {**_JOB, "lane": _S}, ["job_id"], lambda nx, a: nx.judgements(a["job_id"], a.get("lane") or "decision")),
     "judge_trial": ("Ask a judge model about one trial. A paid model call: ask only when the person wants it.",

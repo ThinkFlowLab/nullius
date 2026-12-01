@@ -331,6 +331,7 @@
    "references",
    "repeated_trials",
    "selected",
+   "set_aside_tasks",
    "set_aside_trials",
    "shared_tasks",
    "tasks"
