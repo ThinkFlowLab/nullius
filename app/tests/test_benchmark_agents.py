@@ -227,9 +227,9 @@ class Records(unittest.TestCase):
     def test_an_agent_with_vendor_tools_refuses_a_model_its_name_proves_is_anothers(self):
         def why(model, provider, agent="claude_cuabash"):
             return definitions.setup(bench("mypcbench"), "model", model, provider, agent)[1]
-        self.assertIn("only anthropic models know", why("meta/muse-spark-1.3-contributor", "openrouter"))
-        self.assertIn("on openai is not one", why("gpt-5.5", "openai"))
-        self.assertIn("only openai models know", why("claude-sonnet-4-6", "anthropic", "openai_cuabash"))
+        self.assertIn("only Anthropic models know", why("meta/muse-spark-1.3-contributor", "openrouter"))
+        self.assertIn("on OpenAI is not one", why("gpt-5.5", "openai"))
+        self.assertIn("only OpenAI models know", why("claude-sonnet-4-6", "anthropic", "openai_cuabash"))
         self.assertEqual([why("anthropic/claude-sonnet-4.6", "openrouter"), why("claude-sonnet-4-6", "anthropic"),
                           why("my-model", "custom"), why("meta/muse-spark-1.3-contributor", "openrouter", "qwen_cuabash")],
                          ["", "", "", ""])                  # a name of your own server, or an agent with no vendor, proves nothing

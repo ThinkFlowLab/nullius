@@ -1462,8 +1462,10 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
     # the vendor a name proves: a first-party provider's, or OpenRouter's prefix; a server of your own proves none
     vendor = provider if provider in ("openai", "anthropic") else model.split("/", 1)[0] if provider == "openrouter" else ""
     if mine and mine.get("vendors") and vendor and vendor not in mine["vendors"]:
-        return None, (f"{mine['label']} sends tools only {', '.join(mine['vendors'])} models know: "
-                      f"{model}{' on ' + provider if provider in ('openai', 'anthropic') else ''} is not one")
+        from nullius.providers import PRESETS
+        name = lambda v: (PRESETS.get(v) or {}).get("name", v)
+        return None, (f"{mine['label']} sends tools only {' or '.join(map(name, mine['vendors']))} models know: "
+                      f"{model}{' on ' + name(provider) if provider in ('openai', 'anthropic') else ''} is not one")
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
     return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
