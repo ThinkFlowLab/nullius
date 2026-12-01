@@ -588,7 +588,7 @@
   manual.addEventListener('input', () => { resolved = tested = null; updateHostButtons(); });
   manual.addEventListener('change', () => { resolved = tested = null; updateHostButtons(); });
   dform.addEventListener('submit', e => { e.preventDefault(); dialog.querySelector('[data-dialog-add]').click(); });
-  dialog.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) closeAdd(); });
+  dialog.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeAdd(); } });
   // The entry the dialog names right now, or null with the reason said.
   const entry = async () => {
     if (panel === 'config') { const c = dialog.querySelector('.pick.on'); if (!c) { say('pick a host', 'bad'); return null; } return c.dataset.hostChip; }
