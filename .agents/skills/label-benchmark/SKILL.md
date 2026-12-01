@@ -192,6 +192,16 @@ task at `REF`'s identity, all rules counted. Change only that task there; a rule
 - A rule without `tasks` still in the way (its `not` over a yes, its axis over a disagreement) is never lifted:
   report each such conflict to the user before presenting the proposal as complete.
 
+### A new or changed axis
+
+An axis added to `definitions.json`, or one whose meaning changed: label that axis alone.
+
+- The models read only the axis's `questions`. A change of meaning changes them too, or no answer changes.
+- Step 1 for that axis alone: its field rules checked again, `skip` holding it where one gives it.
+- Step 2 with `--axis AXIS` on the dry run, the send and `--results`; `--list-models` takes none.
+- The updates above for that axis alone, from settled pairs only. A pair still pending keeps the file's label and
+  is reported for the next run. Every other axis stays as the file gives it.
+
 ## Hand over
 
 This checks `ENTRY/labels.json` itself against `ENTRY`'s versions, fails without it, and prints `()` or what to fix:
