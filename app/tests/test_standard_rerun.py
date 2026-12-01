@@ -629,9 +629,9 @@ class BudgetAccounting(unittest.TestCase):
                                calls=[] if refused else [{"status": 200, "reply": {"usage": {"output": output}}, "cost_usd": cost}],
                                trajectory=None, retries=retry)
 
-    def later_run(self, path, cost, output, amount=None, judge=0.0, stop=False, **kw):
-        """``judge``: a call of its judge's after the unit's, which its ledger counts and its trial does not; ``stop``:
-        a Stop after the unit's call, which puts the try before back."""
+    def later_run(self, path, cost, output, amount=None, judge=0.0, unknown=0.0, stop=False, **kw):
+        """``judge``: a call of its judge's after the unit's, which its ledger counts and its trial does not;
+        ``unknown``: a call that keeps its booking; ``stop``: a Stop after the unit's call, which puts the try before back."""
         admitted = []
 
         def simulate(r, index, task, attempt, retry=0):
@@ -641,6 +641,8 @@ class BudgetAccounting(unittest.TestCase):
                 r.ledger.settle(booking, cost, model="m-1", output=output)
                 if judge:
                     r.ledger.settle(r.ledger.reserve(judge)[0], judge)
+                if unknown:
+                    r.ledger.settle(r.ledger.reserve(unknown)[0], None)
             if stop:
                 raise SystemExit(143)
             return self.trial(Path(r.job_dir) / r.trial_name(index, task, attempt), cost, output,
@@ -650,6 +652,18 @@ class BudgetAccounting(unittest.TestCase):
             record = rerun.rerun(str(path), ["model"], root=ROOT, say=kw.pop("say", lambda s: None),
                                  env={"MODEL_API_URL": "http://127.0.0.1:1/v1", "MODEL_API_KEY": "fake"}, **kw)
         return record, admitted
+
+    def test_booked_calls_appear_in_the_rerun_summary_and_parsed_history(self):
+        path = self.job(0.4, 0.1, 1)
+        said = []
+        record, _ = self.later_run(path, 0.05, 1, unknown=0.2, say=said.append)
+        self.assertIn("spent 0.05 USD; 0.20 USD stays booked; the job has spent 0.35 of its 0.40 USD cap", said)
+        self.assertEqual(record["unsettled_usd"], 0.2)
+        parsed = parse.parse_job(str(path))
+        self.assertEqual((parsed.reruns[-1]["spent_usd"], parsed.reruns[-1]["unsettled_usd"]), (0.05, 0.2))
+        from nullius.runs.cli import job_detail
+        self.assertEqual(job_detail(parsed)["reruns"], parsed.reruns)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.35)
 
     @contextlib.contextmanager
     def ledger_lost(self, *lost):
@@ -868,6 +882,7 @@ class BudgetAccounting(unittest.TestCase):
         b = json.loads((path / "result.json").read_text())["budget"]
         self.assertEqual((record["spent_usd"], record.get("spent_from"), record.get("stopped"), b["closed"]), (0.2, "trials", None, False))
         self.assertAlmostEqual(b["spent_total_usd"], 0.3)
+        self.assertIsNone(parse.parse_job(str(path)).reruns[-1]["unsettled_usd"])
         self.assertIsNone(parse.parse_job(str(path)).reruns[-1]["spent_usd"])   # its row, and runs show: not what it spent
         lost = path / ".work/rerun-1/ledger/ledger.json"
         with self.ledger_lost(lost):                                            # what its trials recorded misses it

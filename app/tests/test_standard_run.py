@@ -541,6 +541,17 @@ class RunTest(unittest.TestCase):
         self.assertEqual((board.counts().get("not_run"), board.counts()["pending"]), (len(result["budget"]["not_run"]), 0))   # as the result says
         self.assert_no_key(job_dir)
 
+    def test_a_first_run_names_the_bookings_kept_for_unknown_costs(self):
+        settle = ledger.Ledger.settle
+        def unknown(led, token, cost, *args, **kw):
+            return settle(led, token, None, *args, **kw)
+        with mock.patch.object(ledger.Ledger, "settle", unknown):
+            _, _, result, said = self.calling(max_usd=1.0)
+        self.assertEqual(result["budget"]["spent_usd"], 0.0)
+        booked = result["budget"]["unsettled_usd"]
+        self.assertGreater(booked, 0)
+        self.assertIn(f"{ledger.usd(booked)} USD stays booked for calls whose cost was never reported", said)
+
     def test_a_spending_cap_the_run_stays_under_changes_nothing_but_the_result(self):
         job_dir, failed, result, said = self.calling(max_usd=1.0)
         self.assertEqual(result["budget"], {"max_usd": 1.0, "spent_usd": 0.00024, "stopped": False, "cut_off": [], "not_run": []})
