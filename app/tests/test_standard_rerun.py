@@ -1114,7 +1114,7 @@ class FinishTest(unittest.TestCase):
         entry = self.read(job_dir, "result.json")["reruns"][-1]
         self.assertEqual((entry["begun"], entry["stopped"]), ([], True))
         self.assertEqual({k for k, v in digest(job_dir).items() if whole.get(k) != v}, {"result.json", "events.jsonl", "progress.jsonl",
-                                                ".work/rerun-1/budget.json", ".work/rerun-1/ledger/ledger.json"})
+                                                ".work/progress.json", ".work/rerun-1/budget.json", ".work/rerun-1/ledger/ledger.json"})
 
     def test_each_refusal_moves_nothing(self):
         job_dir, root = self.capped()
