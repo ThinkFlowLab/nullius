@@ -85,7 +85,7 @@ The backend commands also work without installation:
 ### Your settings and data
 
 Save provider credentials in **Settings**.
-`nullius paths` lists settings, licences, user catalogue, workspaces, runs, saved
+`nullius paths` lists settings, licences, user catalogue, proofs, workspaces, runs, saved
 recipes and cache paths without showing credentials. For the locations,
 see [Settings](settings/README.md#storage).
 
