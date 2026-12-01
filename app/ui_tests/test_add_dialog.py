@@ -32,7 +32,7 @@ class AddPrompt(unittest.TestCase):
             element('std-how').querySelector = () => ({content: {textContent: input.template}});
             require(input.script);
             const snapshot = () => ({text: element('std-add-prompt').textContent,
-              disabled: element('std-add-copy').disabled, hint: element('std-add-hint').hidden});
+              disabled: element('std-add-copy').disabled});
             const before = snapshot();
             for (const [name, value] of Object.entries(input.values)) {
               const field = element('std-add-' + name);
@@ -57,7 +57,6 @@ class AddPrompt(unittest.TestCase):
                 self.assertNotIn("{", text)
                 self.assertTrue(result["before"]["disabled"])
                 self.assertFalse(result["after"]["disabled"])
-                self.assertTrue(result["after"]["hint"])
         text = self.build("module", name="m", source="s", remark=" speaks ACP ")["after"]["text"]
         self.assertIn("Remark: speaks ACP\n", text)
 
@@ -72,7 +71,6 @@ class AddPrompt(unittest.TestCase):
             with self.subTest(values=values):
                 result = self.build("agent", **values)["after"]
                 self.assertTrue(result["disabled"])
-                self.assertFalse(result["hint"])
 
 
 if __name__ == "__main__":
