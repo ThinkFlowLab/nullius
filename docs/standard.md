@@ -464,6 +464,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `limits.retries` | The upstream's own retries of a failed unit (0 to 9): a run's `--retries` when none is given |
 | `limits.scored_cuts` | The cuts after which an agent's unit is still scored: `time`, `calls`, `end` ([a unit cut at a limit](cli/run.md#a-unit-cut-at-a-limit)) |
 | `units.redistribute` | `false` when the data may not be redistributed: `cli prove` then records no unit id |
+| `units.public_ids` | With `redistribute: false`: the path in the upstream repository where it publishes the unit ids. `labels.json` may then name units; the data stays unshared |
 | `units.categories` | `{FIELD: {label, names: {VALUE: name}}}`: how `describe`'s categories read on a listing; `--category` still takes the value |
 
 !!! note "Call the upstream, never copy it"

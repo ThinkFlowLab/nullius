@@ -93,7 +93,7 @@ def _rule(rule, shapes, task_ids):
     if "tasks" not in rule:
         return "checked: only with tasks" if "checked" in rule else Rule(frozenset(rule.get("axes", [])), frozenset(rule.get("not", [])), dataset)
     if not task_ids:
-        return "tasks: this benchmark's ids may not be redistributed (units.redistribute); dataset rules only"
+        return "tasks: this benchmark's ids may not be redistributed (units.redistribute, no units.public_ids); dataset rules only"
     if not _names(rule["tasks"]):
         return "tasks: a list of task ids, never empty"
     if not dataset:
@@ -118,7 +118,8 @@ def check(document, versions) -> Labels:
     for b in versions:
         cuts = {d["id"]: d["subset_of"] for d in b.get("datasets") or [] if d.get("subset_of")}
         shapes[definitions.version_identity(b)] = ({d["id"] for d in b.get("datasets") or []} - set(cuts), cuts)
-    task_ids = all((b.get("units") or {}).get("redistribute") is not False for b in versions)
+    task_ids = all((b.get("units") or {}).get("redistribute") is not False or (b.get("units") or {}).get("public_ids")
+                   for b in versions)
     rules, problems = [], []
     for i, rule in enumerate(document["labels"]):
         got = _rule(rule, shapes, task_ids)

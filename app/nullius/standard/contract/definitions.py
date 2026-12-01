@@ -1742,6 +1742,12 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append("units: {noun, nouns}")
         if "redistribute" in u and not isinstance(u["redistribute"], bool):
             bad.append("units.redistribute: false when the data may not be redistributed")
+        if "public_ids" in u:
+            p = u["public_ids"]
+            if not (isinstance(p, str) and p and not os.path.isabs(p) and ".." not in p.split("/")):
+                bad.append("units.public_ids: the path in the upstream repository where it publishes the task ids")
+            elif u.get("redistribute") is not False or not (d.get("upstream") or {}).get("repository"):
+                bad.append("units.public_ids: only with units.redistribute: false and an upstream repository")
         cats = u.get("categories", {})
         if not isinstance(cats, dict) or not all(
                 isinstance(c, dict) and set(c) <= {"label", "names"} and isinstance(c.get("label", ""), str)
