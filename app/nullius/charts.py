@@ -343,10 +343,11 @@ def scatter(x: Metric, y: Metric, *, tiles=False) -> Panel:
             continue
         width = _TAG_W * max(len(tag), len(a.note) if tiles else 0)
         extra = 15 if tiles and a.note else 0
-        # a tile's label may slide far along its tile, a dot's tag a line up or down
+        # a tile's label may slide far along its tile, a dot's tag beside it a line up or down (above or below it, a
+        # line would bring it onto its own dot)
         offsets = [0] + [sign*d for d in range(15, 211 if tiles else 16, 15) for sign in (1, -1)]
         spots = [_tag_box(px, py + offset, width, side, radius, extra)
-                 for offset in offsets for side in ("right", "left", "above", "below")]
+                 for offset in offsets for side in ("right", "left", "above", "below") if tiles or not offset or side in ("right", "left")]
         inside = [s for s in spots if s[3][0] >= left and s[3][2] <= right and s[3][1] >= top and s[3][3] <= bottom]
         tx, base, anchor, box = min(inside or spots, key=lambda s: (sum(_overlap(s[3], t) for t in tagged),
                                                                     sum(_overlap(s[3], t) for t in taken)))
