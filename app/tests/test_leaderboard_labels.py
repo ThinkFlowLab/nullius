@@ -67,6 +67,10 @@ class Reader(unittest.TestCase):
         closed = [dict(b, units=dict(b["units"], redistribute=False)) for b in BENCH]
         got = labels.check({"schema": 1, "labels": RULES}, closed)
         self.assertEqual((got.rules, len(got.problems)), (GOOD.rules[:2], 2))
+        public = [dict(b, units=dict(b["units"], public_ids="tasks")) for b in closed]
+        self.assertEqual(labels.check({"schema": 1, "labels": RULES}, public), GOOD)
+        one = [public[0], closed[1]]             # a version without it still names none
+        self.assertEqual(len(labels.check({"schema": 1, "labels": RULES}, one).problems), 2)
 
     def test_a_file_that_does_not_read_labels_nothing(self):
         import tempfile

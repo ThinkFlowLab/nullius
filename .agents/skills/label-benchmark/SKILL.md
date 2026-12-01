@@ -63,6 +63,15 @@ benchmark's own statement in its README, paper or dataset description: the one d
 capability it says every task of the dataset is graded on. Never your reading of what a dataset is about. Such a rule
 labels the dataset in every release the second command lists it in: the statement must hold for each. Then hand over.
 
+Unless the upstream repository itself publishes every task id (task files or folders, an id list, tracked at the
+pinned commit, not a gated download): then propose `units.public_ids` too, the path where it does, in the same diff.
+With it, both steps run and `labels.json` may name tasks, but a state holds only what that repository tracks at the
+pinned commit (instructions, graders, tool names), never a record fetched behind a gate or a credential. Before the
+proposal is shown, this must exit 0; it prints counts, never an id:
+```bash
+PYTHONPATH=REPO/app python3 SKILL/scripts/public_ids.py ENTRY
+```
+
 ## The format
 
 `ENTRY/labels.json`:
@@ -73,7 +82,8 @@ labels the dataset in every release the second command lists it in: the statemen
 ]}
 ```
 
-- Under `units.redistribute: false`, dataset rules instead, never both: `{"dataset": "retail", "axes": ["Shopping"]}`.
+- Under `units.redistribute: false` with no `units.public_ids`, dataset rules instead, never both:
+  `{"dataset": "retail", "axes": ["Shopping"]}`.
 - A rule selects the whole benchmark (no `dataset`), one dataset, or the listed `tasks` of one dataset. A task's axes
   are the union of its rules' `axes`, minus their `not`. No other key, no prefix, no pattern.
 - `dataset` is a dataset of the definition, never a cut of another (`subset_of`): name the dataset it is cut from.
@@ -211,7 +221,8 @@ PYTHONPATH=REPO/app python3 -c 'import json; from nullius.standard.contract impo
 
 Then report in a few lines, in `WORK/report.md` and to the user:
 
-- the terms read, and `units.redistribute` as proposed; calls and cost, every run counted;
+- the terms read, `units.redistribute` and `units.public_ids` as proposed, and `public_ids.py`'s counts; calls and
+  cost, every run counted;
 - per rule: the step or statement that gave it, and for step 2 the models and how many pairs agreed;
 - per axis: tasks labelled, disagreements left unlabelled, conflicts with a rule kept; the option values left out;
   labels proposed outside `labels.AXES`, written nowhere.
