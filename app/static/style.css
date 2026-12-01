@@ -281,7 +281,7 @@ h1 { font-size: var(--h1-size); font-weight: 500; line-height: 1.22; letter-spac
 .page-head-actions { position: relative; grid-column: 2; grid-row: 1; align-self: start; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem;
   margin-top: calc((var(--h1-line) - var(--tool-h)) / 2); }
 .page-head-actions :is(.btn, .nb-button) { height: var(--tool-h); padding-block: 0; }
-main .page-head + * { margin-top: 0; }   /* the head's gap is the only one */
+main .page-head + :where(:not(dialog)) { margin-top: 0; }   /* the head's gap is the only one; a dialog keeps its margin: auto, centred */
 @media (max-width: 640px) {
   .page-head { grid-template-columns: minmax(0, 1fr); }
   .page-head-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; margin-top: .25rem; }
