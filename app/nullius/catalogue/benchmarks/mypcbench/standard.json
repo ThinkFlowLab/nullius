@@ -273,13 +273,18 @@
   },
   "default": "937ec49",
   "versions": {
-    "937ec49": {},
+    "937ec49": {
+      "upstream": {
+        "label": "Current"
+      }
+    },
     "paper-release": {
       "upstream": {
         "branch": "main",
         "tested": "14533b53d1f6966c77e3e826771237e95d7c4cd4",
         "tested_date": "2026-12-01",
-        "origin": "official"
+        "origin": "official",
+        "label": "Paper release"
       },
       "datasets": [
         {

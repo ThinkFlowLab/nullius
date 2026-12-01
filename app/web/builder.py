@@ -30,7 +30,7 @@ AGENT_NEEDS = {"cursor-cli": ["CURSOR_API_KEY"], "copilot-cli": ["COPILOT_GITHUB
 from . import shared
 from . import execute
 from . import catalogue
-from .agents import ORIGINS, origin_tag
+from .agents import ORIGINS, origin_tag, benchmark_agent_label
 
 
 @app.route("/new-run")
@@ -151,6 +151,7 @@ def _pick_card(b: dict, e: dict) -> dict:
             "protocol": {"text": e["protocol"], "value": e["protocol"]},
             "origin": origin_tag("benchmark" if d.get("benchmark") else definitions.origin_of(d)),
             "fit": {"text": "Cannot" if why else "Can run it", "value": "unfit" if why else "fit"}, "from": there,
+            "benchmark": benchmark_agent_label(d),
             "proves": [{"text": r["label"], "value": r["port"]} for r in rows.values()],
             "ticks": ticks,
             "alert": {"text": note, "title": "; ".join(why)} if why else None}

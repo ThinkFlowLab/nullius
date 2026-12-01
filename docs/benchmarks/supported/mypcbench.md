@@ -66,7 +66,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 
 ## Nullius limitations
 
-- For the original published harness, rubrics and VM, select main (14533b5), the June paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image.
+- For the original published harness, rubrics and VM, select Paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image.
 
 ## Cite
 

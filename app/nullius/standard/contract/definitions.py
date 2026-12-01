@@ -281,9 +281,11 @@ def fix_parts(fix: str) -> Tuple[str, str, str, str]:
 
 
 def version_label(d: dict) -> str:
-    """A version as a reader names it: its release tag, else its branch and short commit
-    (``main (044bc33)``), else its key."""
+    """A version's display label, else its tag, branch and commit, or key."""
     up = d.get("upstream") or {}
+    if isinstance(up.get("label"), str) and up["label"].strip():
+        commit = f" ({str(up['tested'])[:7]})" if up.get("tested") else ""
+        return up["label"] + commit
     if up.get("tag"):
         return str(up["tag"])
     if up.get("branch") and up.get("tested"):
@@ -857,6 +859,8 @@ def _upstream(u) -> List[str]:
     if not isinstance(u, dict):
         return ["upstream: an object"]
     bad = []
+    if "label" in u and (not isinstance(u["label"], str) or not u["label"].strip()):
+        bad.append("upstream.label: a non-empty display label")
     if "repository" in u:
         if not _HTTPS.match(str(u["repository"])):
             bad.append("upstream.repository: an https address")

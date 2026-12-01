@@ -48,7 +48,7 @@ class AgentGrid(unittest.TestCase):
         _, cards = self.grid("locomo@full")
         self.assertIn(">LoCoMo · full</button>", cards["original"])                            # the version's, no commit
         for c in cards.values():                                                            # origin, protocol, source: filters
-            self.assertNotIn("origin-tag", c); self.assertNotIn("bench-harness", c); self.assertNotIn("std-tag", c)
+            self.assertNotIn("origin-tag", c); self.assertNotIn("std-tag", c)
         html, mem = self.grid("longmemeval")
         self.assertIn("mem0", mem)
         self.assertNotIn("keyword-memory", html)                                          # an example, there to read, never to choose
@@ -56,6 +56,16 @@ class AgentGrid(unittest.TestCase):
             if k.startswith("osworld"):
                 self.assertIn(" disabled", c)
                 self.assertRegex(c, r">Belongs to OSWorld[12]</div>")
+
+    def test_benchmark_agents_identify_their_source_on_the_card(self):
+        _, cards = self.grid("mypcbench")
+        for key in ("mypcbench:claude-cuabash", "mypcbench:openai-cuabash", "mypcbench:qwen-cuabash", "mypcbench:qwen-cua"):
+            self.assertIn('<span class="bench-harness">Benchmark agent · MyPCBench</span>', cards[key])
+        for key in ("claude-code", "codex"):
+            matches = [card for ref, card in cards.items() if ref.split("@", 1)[0] == key]
+            self.assertTrue(matches, key)
+            for card in matches:
+                self.assertNotIn("Benchmark agent", card)
 
     def test_its_table_view_picks_as_its_cards_do(self):
         cards, _ = self.grid("osworld1")
