@@ -15,7 +15,7 @@ COMMANDS = {
     "serve": "open the web application",
     "runs": "inspect run output",
     "compare": "compare runs",
-    "leaderboard": "workspace composite agent scores",
+    "leaderboard": "workspace agent scores over labelled tasks",
     "flags": "write a run's task flags",
     "import": "import ATIF or OpenTelemetry output",
     "standard": "inspect and run standard definitions",

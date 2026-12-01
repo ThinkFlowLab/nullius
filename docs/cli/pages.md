@@ -11,8 +11,7 @@ Each page's command, or why there is none.
 | `/trial/<job>/<trial>` | `nullius runs show <root> <job> <trial> [--json]` |
 | A trial's Conversation, by call | `nullius runs show <root> <job> <trial> --calls` |
 | `/import`, `/use-path` | `nullius import <run tree> -o <job root> [--json]`; `--list` |
-| `/leaderboard` | `nullius leaderboard <root>... [--json]`; `nullius remote leaderboard` against a served Nullius |
-| `/scoring` | Profile `scoring.json` beside `settings.json`; `nullius paths` locates its configuration directory |
+| `/leaderboard?row=&tasks=&hide_axis=&show_axis=&hide_version=&hide_run=&unchecked=`; `&measure=mean_score` and `&family=domains` show the other of the two numbers and of the two families the command prints | `nullius leaderboard <root>... [--row KEY]... [--every-task] [--hide-axis AXIS] [--show-axis AXIS] [--hide-version BENCHMARK@VERSION] [--hide-run ID] [--unchecked-labels omit\|include] [--json]`; `nullius remote leaderboard` against a served Nullius |
 | `/compare` | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]... [--json]` |
 | `/workspaces/open/<name>` | `nullius serve <root>...`, `WORKSPACE=<name>` |
 | `/workspaces` | `nullius workspace list [--home DIR] [--json]` |

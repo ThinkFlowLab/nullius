@@ -299,6 +299,8 @@ class SeamHolds(unittest.TestCase):
             # one); the app reads that report through the entry's report block, never by key
             if py.parent.parent.name == "benchmarks" and py.name == "driver.py":
                 continue
+            if py.parent.name == "leaderboard":      # its cells' own Resolved rate (projection._cell), no report's field
+                continue
             for n, line in enumerate(py.read_text().splitlines(), 1):
                 if self.KEYS.search(line):
                     offenders.append(f"{py.relative_to(root)}:{n}: {line.strip()}")

@@ -171,8 +171,10 @@ _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven")
 MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
-BENCH_VERSIONED = ("upstream", "datasets", "task_parts", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
+BENCH_VERSIONED = ("upstream", "datasets", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
                    "options", "host", "setups", "proven", "leaderboard", "agent_options")
+# What a benchmark definition, or a version of it, may still carry and nothing reads: accepted, ignored, said (warnings).
+RETIRED = ("task_parts",)
 # What a benchmark option may need: embedding and reranker models through the relay,
 # machine requirements (host), and digest-pinned auxiliary files.
 NEED_KEYS = ("embeddings", "reranker", "host", "files")
@@ -920,7 +922,7 @@ def _versioned(d: dict, kind: str) -> List[str]:
         if not isinstance(block, dict):
             bad.append(f"versions.{v}: an object")
             continue
-        extra = [k for k in block if k not in own]
+        extra = [k for k in block if k not in own and not (kind == "benchmark" and k in RETIRED)]
         if extra:
             bad.append(f"versions.{v}: {', '.join(extra)} cannot differ between versions (only {', '.join(own)})")
         if (block.get("upstream") or {}).get("version"):
@@ -1627,6 +1629,15 @@ def mount_problems(mount) -> List[str]:
     return []
 
 
+def warnings(d: dict, kind: str) -> List[str]:
+    """What definition ``d`` of ``kind`` carries that no longer has an effect, each said once; never a problem."""
+    if names.kind(kind) != "benchmark" or not isinstance(d, dict):
+        return []
+    versions_ = d.get("versions")
+    blocks = [d] + [b for b in (versions_.values() if isinstance(versions_, dict) else ()) if isinstance(b, dict)]
+    return [f"{k}: no longer has an effect; remove it" for k in RETIRED if any(k in b for b in blocks)]
+
+
 def problems(d: dict, kind: str) -> List[str]:
     """What is wrong with definition ``d`` of ``kind``; empty when it may be offered."""
     kind = names.kind(kind)
@@ -1661,20 +1672,6 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _ports("needs", needs, d.get("family"))
         if isinstance(needs, list) and not needs:
             bad.append("needs: at least one port")
-        parts = d.get("task_parts", [])
-        seen_parts = {x.get("id") for x in (d.get("datasets") or []) if isinstance(x, dict)}
-        if not isinstance(parts, list):
-            bad.append("task_parts: a list of named task-prefix selections")
-        else:
-            for part in parts:
-                if (not isinstance(part, dict) or set(part) != {"id", "label", "prefixes"}
-                    or not isinstance(part["id"], str) or not part["id"] or part["id"] in seen_parts
-                    or not isinstance(part["label"], str) or not part["label"].strip()
-                    or not isinstance(part["prefixes"], list) or not part["prefixes"]
-                    or any(not isinstance(p, str) or not p for p in part["prefixes"])):
-                    bad.append("task_parts: unique id, label and nonempty task-name prefixes required")
-                else:
-                    seen_parts.add(part["id"])
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)
@@ -1905,7 +1902,10 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
         bad.append(f"{said(kind)} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
     if bad:
         return None, bad
+    notes = warnings(d, kind)
     d = dict(d, _here=os.path.dirname(path), _kind=kind)
+    if notes:                                    # carried by each of its versions: ``nullius standard check`` says them once
+        d["_warnings"] = [f"{said(kind)} {key}: {p}" for p in notes]
     if kind == "benchmark":
         d["_origin"] = _entry_origin(os.path.dirname(path))
     if kind == "agent":                          # where it comes from: the user's catalogue, or the bundle

@@ -10,7 +10,7 @@ several, or an imported tree; ``parse.load_all`` walks it. The jobs are
 resolved and the cohort built by ``nullius.compare.comparison`` so ``--matched`` keeps exactly the
 trials the page keeps (the intersection of exact dataset/task identifiers,
 every recorded attempt), and the totals printed per column are the ``Job``
-properties the page's summary table reads over that cohort. ``--exclude`` sets aside the tasks the page's
+properties the page's summary table reads over that cohort. ``--exclude`` sets aside the trials the page's
 Exclude does (``flags.flag_filter``).
 
 The task rows below the totals are the page's. A development build (source or unknown runtime) is
@@ -142,6 +142,7 @@ def document(view: comparison.Comparison, filters: dict | None = None) -> dict:
         doc["flags"] = {"exclude": filters["on"], "flagged": filters["flagged"],
                         "set_aside": sorted(key[1] for key in filters["set_aside"]),
                         "set_aside_trials": list(view.set_aside_trials),
+                        "set_aside_tasks": list(view.set_aside_tasks),
                         "differ": filters["differ"], "unreadable": filters["unreadable"]}
     return doc
 
@@ -171,9 +172,11 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
               + (" · repeated attempts " + ", ".join(str(n) for n in view.repeated_trials)
                  if any(view.repeated_trials) else ""))
     if filters:
-        aside, differ = doc["flags"]["set_aside"], filters["differ"]
-        print(f"  filtered ({', '.join(filters['on'])}): {len(aside)} task{'' if len(aside) == 1 else 's'} set aside "
-              "in every column · trials set aside " + ", ".join(str(n) for n in view.set_aside_trials))
+        gone, differ = view.set_aside_tasks, filters["differ"]
+        print(f"  filtered ({', '.join(filters['on'])}): "
+              + (", ".join(str(n) for n in gone) + " tasks set aside, by column" if len(set(gone)) > 1
+                 else f"{gone[0]} task{'' if gone[0] == 1 else 's'} set aside in every column")
+              + " · trials set aside " + ", ".join(str(n) for n in view.set_aside_trials))
         if differ:
             print(f"  note: flags differ on {len(differ)} task{'' if len(differ) == 1 else 's'}: " + ", ".join(differ))
         if filters["unreadable"]:
@@ -240,8 +243,8 @@ def main(argv=None) -> int:
                     help="the matched cohort: only the tasks every run attempted, by exact "
                          "dataset and task id (the page's cohort=matched); whole runs otherwise")
     ap.add_argument("--exclude", action="append", default=[], choices=failure_analysis.KINDS, metavar="KIND",
-                    help="set aside, in every column, the tasks a person flagged KIND (flawed or ambiguous) in any "
-                         "of these runs, as the page's Exclude does; repeatable")
+                    help="set aside, in every column, the trials of the tasks a person flagged KIND (flawed or "
+                         "ambiguous) in any of these runs that the flag covers, as the page's Exclude does; repeatable")
     ap.add_argument("--json", action="store_true",
                     help="one JSON document: the columns with their totals and the task rows")
     args = ap.parse_args(argv)
@@ -269,7 +272,7 @@ def main(argv=None) -> int:
                                   {"": jobs}, {"": args.root})
     filters = flags.flag_filter(selected, args.exclude) if args.exclude else None
     view = comparison.build(selected, "matched" if args.matched else "whole",
-                            filters["set_aside"] if filters else frozenset())
+                            filters["trials"] if filters else ())
     if args.json:
         _emit(document(view, filters))
     else:
