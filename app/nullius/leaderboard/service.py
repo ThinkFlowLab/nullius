@@ -1,4 +1,4 @@
-"""Catalogue and profile inputs shared by the Leaderboard page and command."""
+"""Catalogue and profile inputs shared by the Leaderboard page, command and API."""
 from __future__ import annotations
 
 import hashlib
@@ -6,22 +6,35 @@ import json
 import os
 from collections import Counter
 from dataclasses import replace
+from pathlib import Path
 from urllib.parse import quote
 
+from nullius import paths
 from nullius.standard.contract import definitions
-from . import board, configuration, metrics, weights, scopes
+from nullius.standard.runner import units
+from . import board, labels as labelling, metrics
+
+# a query string's names for ``board.build``'s lists, each repeated
+QUERY = {"row": "rows", "hide_axis": "hide_axes", "show_axis": "show_axes", "hide_version": "hide_versions", "hide_run": "hide_runs"}
+NOTICE = "Saved Scoring weights are no longer used. scoring.json is kept where it is."
 
 
 def catalogue():
     return definitions.load("agent", every=True)[0], definitions.load("benchmark", every=True)[0]
 
 
-def revision():
-    try:
-        raw = configuration.location().read_bytes()
-    except OSError:                                                    # missing, unreadable, or not a file
-        raw = b""
-    return hashlib.sha256(raw).hexdigest()
+def selection(args) -> dict:
+    """``board.build``'s inputs from a query string, the page's and the API's: ``?row=KEY&tasks=every&hide_axis=A&
+    show_axis=A&hide_version=BENCHMARK@VERSION&hide_run=ID&unchecked=include``. No ``row`` is every row; an empty
+    ``row=`` alone is none."""
+    chosen = {name: [v for v in dict.fromkeys(args.getlist(key)) if v] for key, name in QUERY.items()}
+    return dict(chosen, rows=chosen["rows"] if "row" in args else None, tasks=args.get("tasks") or "shared", unchecked=args.get("unchecked") or None)
+
+
+def unchecked_default() -> str:
+    """Whether labels not checked at a run's version count when nothing says: the setting, else omit."""
+    value = os.environ.get("LEADERBOARD_UNCHECKED_LABELS", "")
+    return value if value in labelling.UNCHECKED else labelling.UNCHECKED[0]
 
 
 def qualified(jobs):
@@ -32,40 +45,38 @@ def qualified(jobs):
     return [replace(j, job_id=under(j, j.job_id), merged_from=[under(j, s) for s in j.merged_from]) for j in jobs]
 
 
-def options(benchmarks):
-    return [{"key": b["key"], "label": b["label"], "version": definitions.version_identity(b),
-             "version_label": (definitions.version_label(b) or definitions.version_identity(b)[:7]), "metrics": ["Score", "pass^3"] if b.get("score", {}).get("kind") == "pass" else ["Score"],
-             "datasets": scopes.choices(b), "default": b.get("_version") == b.get("_default")}
-            for b in benchmarks]
+def listings(benchmarks, jobs) -> dict:
+    """The task ids of each whole dataset of the versions these runs record, from the listings already made
+    (``units.cache_path``). Nothing is listed here: a dataset never listed has no entry."""
+    seen = {(j.identity.get("benchmark"), j.identity.get("benchmark_version")) for j in jobs}
+    out = {}
+    for b in benchmarks:
+        version = (b["key"], definitions.version_identity(b))
+        for d in b.get("datasets") or [] if version in seen else []:
+            if d.get("subset_of"):
+                continue
+            try:
+                with open(units.cache_path(b, d, units.option_values(b, d["id"])), encoding="utf-8") as f:
+                    out[(*version, d["id"])] = [t["id"] for t in json.load(f)["tasks"]]
+            except (OSError, ValueError, KeyError, TypeError, units.Refused):
+                pass
+    return out
 
 
-def document(jobs, *, workspace="", workspace_open=False, deferred=False):
+def document(jobs, *, workspace="", workspace_open=False, deferred=False, unchecked=None, **chosen):
+    """The Leaderboard's document under ``board.build``'s input contract; ``unchecked`` None is the setting's."""
     agents, benchmarks = catalogue()
-    settings, warning = configuration.load(configuration.location(), benchmarks)
     sources = {}
-    result = board.build(jobs, agents, benchmarks, settings, workspace_open=workspace_open, metric_sources=sources)
-    context = {"workspace": workspace, "settings": settings,
-               "jobs": [(j.job_id, j.uid, str(j.finished_at), len(j.trials), j.identity, j.dir) for j in jobs]}
-    result["context"] = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
-    result["warning"], result["revision"] = warning, revision()
-    # a version to compare with is one that changes something: another than the one every entry of its benchmark reads
-    mapped = {}
-    for axis in settings["axes"].values():
-        for entry in axis["entries"]:
-            mapped.setdefault(entry.get("benchmark"), set()).add(entry.get("version"))
-    result["versions"] = [{"benchmark": b["key"], "version": definitions.version_identity(b),
-                            "label": b["label"] + " · " + ((definitions.version_label(b) or definitions.version_identity(b)[:7]) or "Official")}
-                           for b in benchmarks if mapped.get(b["key"], set()) - {definitions.version_identity(b)}]
-    labels = {(b["key"], definitions.version_identity(b)): definitions.version_label(b) or definitions.version_identity(b)[:7]
-              for b in benchmarks}
-    for row in result["rows"]:
-        for axis in row["axes"].values():
-            for entry in axis["entries"]:
-                # a reader names a version by its release or short commit, never the whole pin
-                entry["version_label"] = labels.get((entry["benchmark"], entry["version"]), entry["version"][:7])
-                # a run told apart by its folder (qualified) is still opened by its name
-                entry["links"] = [{"id": id, "url": "/job/" + quote(os.path.basename(id) if os.path.isabs(id) else id, safe="")
-                                   + ("?workspace=" + quote(workspace, safe="") if workspace else "")} for id in entry["runs"]]
+    result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
+                         metric_sources=sources, unchecked=unchecked or unchecked_default(), **chosen)
+    # what a late answer is checked against: everything asked and everything read, before the deferred counts
+    result["context"] = hashlib.sha256(json.dumps([workspace, result], sort_keys=True, default=str).encode()).hexdigest()
+    # v0.3.0 saved its weights here: nothing reads the file, converts it or removes it
+    result["notice"] = NOTICE if (Path(paths.config_dir()) / "scoring.json").exists() else ""
+    for run in result["runs"]:
+        # a run told apart by its folder (qualified) has no page of its own: its name opens the first of that name
+        run["url"] = "" if os.path.isabs(run["id"]) else ("/job/" + quote(run["id"], safe="")
+                                                          + ("?workspace=" + quote(workspace, safe="") if workspace else ""))
     if deferred:
         metrics.CACHE.complete(result, sources)
     return result

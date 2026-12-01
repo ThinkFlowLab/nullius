@@ -294,65 +294,84 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 
 ## Leaderboard
 
-Leaderboard scores describe one workspace's completed runs of catalogue agents.
-Controls, example agents, preparing/running jobs and standalone Module
-results do not contribute. Agent versions and execution setups are separate
-rows; sampling, units at a time, a run's total spending cap and retries after
-an infrastructure failure affect coverage rather than identity.
+The Leaderboard reads one workspace's completed runs of catalogue agents.
+Controls, example agents, preparing or running jobs and standalone Module
+results do not count. Agent versions and execution setups are separate rows.
 
-For each dataset and benchmark version, select the compatible run with the most
-distinct non-infrastructure tasks, then the latest finish, then its stable run
-ID. A better score never wins selection. Repeated attempts stay with their task;
-repeated runs are not pooled. Explicit merged runs replace their source shards.
-A whole-benchmark entry unions selected datasets by canonical task identity;
-an overlap uses the same run precedence and retains that task's attempts.
-Unknown identities make aggregation unavailable rather than guessing aliases.
-A dataset without a task list counts coverage against its declared task count,
-by recorded task name. A dataset entry reads only that dataset. A declared task-name
-part reads only tasks matching its catalogue prefixes, across the selected
-datasets; its coverage uses the same filtered task union.
+**Labels.** A benchmark's `labels.json`, beside its definition, gives its tasks
+their axes: capabilities and domains. A rule labels the whole benchmark, one
+dataset, or listed tasks of one dataset. A rule on listed tasks names the
+benchmark versions it was checked at; at another version it counts only with
+unchecked labels included. A benchmark without labels scores nothing. Each
+axis is defined under [Leaderboard axes](#leaderboard-axes).
 
-An entry requires an explicitly recorded benchmark version. For an unversioned
-catalogue benchmark, new standard runs record its tested source pin. Older runs
-without that identity remain unavailable; the current default is never inferred.
+**Runs.** Per row, the most recent finished run of each benchmark version and
+dataset counts. Every other run is set aside, with one warning per benchmark
+version: hide a run to count another. A run must record its benchmark version.
+Two versions of a benchmark are never pooled.
 
-Score is adjusted solve rate for pass/fail tasks. Graded scores preserve recorded
-part weighting within a task, including agent crashes as zero with their part
-count (one when absent). Distinct task scores are then averaged. Infrastructure
-outcomes are excluded; missing measurements stay absent. Scores outside the
-supported 0–1 scale are unavailable. Raw job metrics are unchanged. pass^3 uses
-recorded attempts in one selected run and the existing eligible-unit semantics;
-independent one-attempt runs cannot supply it. A pass^3 entry selects first among
-the runs that recorded three attempts per task, whatever they scored.
+**Rows compared.** With nothing asked, the rows are those with an evaluated task
+on a shown axis. Filters and the search on the page, `--row` on the command and
+`row` on the API choose them, before anything is scored; an empty `row=` chooses
+none. Clear filters resets the filters, not the search. An unknown row is
+refused.
 
-Each axis normalizes positive entry weights over available scores. Each family
-(capabilities, domains) has its own Overall: positive axis weights normalized over
-its measured axes. The Leaderboard ranks by the family it shows. Missing values are never
-zero. Evidence gives effective shares, configured weights, benchmark versions,
-task coverage and links to each selected run. An all-zero entry column is
-unavailable. Each family needs a positive weight on a row that has a benchmark.
+| View | Reads | Ranked |
+| --- | --- | --- |
+| Shared tasks (default) | The tasks every compared row evaluated | Yes |
+| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference |
 
-Scoring settings, the Leaderboard's other view, autosave to `scoring.json` beside
-`settings.json` (`nullius paths`). A file that cannot be read gives defaults with a warning
-and is left intact.
+- **N** under a column head is the number of shared tasks on that axis. At
+  N = 0 the cell says "0 shared" and has no rate. One row with a disjoint set of
+  tasks makes N 0 for all: narrow the rows.
+- **Resolved** is the share of tasks fully resolved. **Mean score** is the mean
+  task score; a graded task below full score is not resolved. Each chart says
+  which it shows. Infrastructure failures are excluded.
+- **Overall** covers the tasks of the shown axes of one family, each task once.
+  Hiding an axis changes it. Every row with shared tasks is ranked by Overall
+  Resolved; ties share a rank.
+- **pass^3** needs three recorded attempts per task. It is given over all the
+  tasks, or for each benchmark version that recorded them, with its count of
+  tasks. It enters no axis.
+- **Evidence** of a score: tasks, Resolved and Mean score per benchmark version,
+  the runs those tasks come from (a run whose name two folders hold is named by
+  its folder, without a link), coverage (evaluated over labelled tasks, "?" when the dataset was
+  never listed) and pass^3.
+- **Selection.** Axes, benchmark versions and runs can be hidden. The page's
+  address carries the selection, the rows, the view, the family and measure
+  shown and the unchecked-labels mode.
 
-Every row with an Overall is ranked by it; ties, compared to twelve decimals, share
-competition rank.
-Incomplete or unknown coverage of the required verified entries across counted
-axes is listed beside the rank as a note.
-Removed entries and zero weights add no note.
+Time and cost are means per attempt over the observed trials of the tasks
+counted, each with its own count. Steps and Tool calls load later from trajectories on the page; the
+command reads them at once. A missing or malformed trace is unavailable, not
+zero.
 
-Average uses available row scores and reports the count. A row comparison uses
-the shown family's shared measured axes for best and weakest differences in percentage
-points. Benchmark-version comparisons are temporary: settings and ranks do not
-change. Missing evidence for a replacement version leaves affected axes and
-Overall differences absent, rather than renormalizing a partial comparison; a row
-that never measured the benchmark is unchanged.
-Radar segments connect only adjacent measured axes, including wraparound.
+Saved Scoring weights (`scoring.json`, v0.3.0) are no longer used. The file is
+kept where it is; the page and the command say so once.
 
-Efficiency averages distinct selected real trials, deduplicated across mappings,
-with infrastructure excluded. Time uses observed agent durations; cost uses
-observed costs, each with its own count. Steps and Tool calls load later from
-trajectories on the page; the command completes that read synchronously. Missing
-or malformed traces are unavailable, not zero. Changed trace content invalidates
-its cached metrics without reparsing unchanged traces.
+## Leaderboard axes {#leaderboard-axes}
+
+The `/label-benchmark` skill proposes labels from these definitions, kept in
+its `definitions.json`.
+
+| Axis | Family | Definition | On the board |
+| --- | --- | --- | --- |
+| Memory | Capability | Uses what it was told earlier and kept, and only where it applies | Shown |
+| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible | Shown |
+| Consistency | Capability | When information has changed, acts on the newest and removes what is outdated | Shown |
+| Personalization | Capability | Chooses as the user, or the person served, would | Shown |
+| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly | Shown |
+| Retrieval | Capability | Gets facts right from an outside source, any source other than the prompt and the system's own past | Shown |
+| Communication | Capability | The messages a task requires reach the right people with the right content | Shown |
+| Execution | Capability | Carries out what was asked in an environment, with tools used correctly | Shown |
+| Reasoning | Capability | Derives a conclusion that none of the given facts states | Hidden until selected |
+| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result | Hidden until selected |
+| Exactness | Capability | Does every stated part of the request, each exactly once, with tools used correctly | Hidden until selected |
+| Travel | Domain | Getting somewhere and staying there | Shown |
+| Dining | Domain | Meals prepared by others, out or delivered | Shown |
+| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices | Shown |
+| Money | Domain | Money itself | Shown |
+| Health | Domain | The care of a person's or an animal's body or mind | Shown |
+| Home | Domain | Keeping a household or family running | Shown |
+| Work | Domain | Someone's job, business or studies, as such | Shown |
+| Coding | Domain | Building or operating software | Hidden until selected |

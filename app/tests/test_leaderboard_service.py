@@ -1,6 +1,7 @@
-"""Recorded identities and deferred metrics through the shared board service."""
+"""Recorded runs through the command, the profile's labels and what is left of its saved Scoring weights, and deferred metrics."""
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import os
 import subprocess
@@ -12,7 +13,8 @@ from tests.test_comparison import job, trial
 from nullius.runs import parse
 from nullius.standard.contract import definitions
 from nullius.standard.runner import job as recorded_job
-from nullius.leaderboard import board, configuration, service
+from nullius import paths
+from nullius.leaderboard import service
 
 
 class RecordedIdentity(unittest.TestCase):
@@ -24,58 +26,6 @@ class RecordedIdentity(unittest.TestCase):
             self.assertEqual(recorded["benchmark_version"], expected)
             identity = parse.identity_of({"standard": {"benchmark": key, **recorded}}, {}, "")
             self.assertEqual(identity["benchmark_version"], expected)
-
-    def test_real_cli_reads_gaia_and_banking_result_directories(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder) / "jobs"
-            for name, benchmark, dataset, outcomes in (("gaia-run", "gaia", "gaia-validation", ("pass", "crash", "infra")),
-                                                        ("bank-run", "tau3-bench", "banking_knowledge", ("pass",))):
-                path = root / name
-                path.mkdir(parents=True)
-                (path / "config.json").write_text(json.dumps({"standard": {"benchmark": benchmark, "plugged": "codex", **recorded_job._version(definitions.get("benchmark", benchmark))},
-                    "agents": [{"name": "codex", "model_name": "model"}], "datasets": [{"name": f"{benchmark}/{dataset}"}]}))
-                (path / "result.json").write_text(json.dumps({"started_at": "2026-11-01T10:00:00Z", "finished_at": "2026-11-01T11:00:00Z"}))
-                for i, outcome in enumerate(outcomes):
-                    trial_dir = path / str(i)
-                    trial_dir.mkdir()
-                    value = {"task_name": str(i), "trial_name": str(i), "source": benchmark,
-                             "agent_info": {"name": "codex", "version": "2.2.2"}}
-                    if outcome == "pass":
-                        value["verifier_result"] = {"rewards": {"reward": 1}}
-                        (trial_dir / "verifier").mkdir()
-                        (trial_dir / "verifier" / "reward.txt").write_text("1")
-                    else:
-                        value["exception_info"] = {"exception_type": "AgentTimeoutError" if outcome == "crash" else "ApiRateLimitError", "exception_message": "fixture"}
-                    (trial_dir / "result.json").write_text(json.dumps(value))
-            env = dict(os.environ, NULLIUS_HOME=str(Path(folder)/"profile"), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-            result = subprocess.run([sys.executable, "-m", "nullius", "leaderboard", str(root), "--json"], env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            document = json.loads(result.stdout)
-            row = next(r for r in document["rows"] if r["has_runs"])
-            self.assertEqual(row["axes"]["Retrieval"]["score"], .75)
-            self.assertEqual(row["axes"]["Money"]["score"], 1)
-            self.assertEqual(row["company"], "OpenAI")
-
-    def test_missing_version_is_unavailable_and_explicit_pin_matches(self):
-        agents = definitions.load("agent")[0]
-        benches = definitions.load("benchmark")[0]
-        cfg = {"standard": {"benchmark": "gaia", "plugged": "codex"},
-               "agents": [{"name": "codex", "model_name": "model"}]}
-        run = job([trial("a"), trial("b", "agent_error")], dataset="gaia/gaia-validation", agent="codex")
-        run.identity = parse.identity_of(cfg, {}, "2.2.2")
-        self.assertNotIn("benchmark_version", run.identity)
-        result = board.build([run], agents, benches, configuration.defaults(benches))
-        row = next(r for r in result["rows"] if r["has_runs"])
-        self.assertIsNone(row["axes"]["Retrieval"]["score"])
-        self.assertEqual(row["axes"]["Retrieval"]["entries"][0]["reason"], "Benchmark version not recorded")
-        run.identity["benchmark_version"] = next(b for b in benches if b["key"] == "gaia")["upstream"]["tested"]
-        result = board.build([run], agents, benches, configuration.defaults(benches))
-        row = next(r for r in result["rows"] if r["has_runs"])
-        self.assertEqual(row["axes"]["Retrieval"]["score"], .5)
-        self.assertEqual(row["company"], "OpenAI")
-        run.identity["benchmark_version"] = "unknown-version"
-        result = board.build([run], agents, benches, configuration.defaults(benches))
-        self.assertIsNone(next(r for r in result["rows"] if r["has_runs"])["axes"]["Retrieval"]["score"])
 
 
 def _write_run(root, name, benchmark, dataset, agent="codex", backend="local", outcomes=("pass",), cost=None):
@@ -89,7 +39,8 @@ def _write_run(root, name, benchmark, dataset, agent="codex", backend="local", o
     for i, outcome in enumerate(outcomes):
         folder = path / str(i)
         folder.mkdir()
-        value = {"task_name": str(i), "trial_name": str(i), "source": benchmark, "agent_info": {"name": agent, "version": "adapter 9.9"}}
+        value = {"task_name": str(i), "trial_name": str(i), "source": benchmark, "agent_info": {"name": agent, "version": "adapter 9.9"},
+                 "standard": {"unit": str(i), "benchmark": benchmark, **recorded_job._version(definitions.get("benchmark", benchmark))}}
         if cost is not None:
             value["agent_result"] = {"cost_usd": cost}
         if outcome == "pass":
@@ -101,18 +52,11 @@ def _write_run(root, name, benchmark, dataset, agent="codex", backend="local", o
         (folder / "result.json").write_text(json.dumps(value))
 
 
-class BenchmarkVersions(unittest.TestCase):
-    def test_c13_the_default_version_is_marked_and_only_another_version_is_offered_for_comparison(self):
-        versions = [{"key": "gaia", "label": "GAIA", "_version": v, "_default": "v2", "score": {"kind": "pass"},
-                     "datasets": [{"id": "gaia-validation"}]} for v in ("v1", "v2")]
-        single = {"key": "gsm8k", "label": "GSM8K", "_version": "v1", "_default": "v1", "score": {"kind": "pass"}, "datasets": [{"id": "test"}]}
-        self.assertEqual([(o["key"], o["version"], o["default"]) for o in service.options(versions + [single])],
-                         [("gaia", "v1", False), ("gaia", "v2", True), ("gsm8k", "v1", True)])
-        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, NULLIUS_HOME=home), \
-                patch.object(service, "catalogue", return_value=([], versions + [single])):
-            document = service.document([])
-        # the defaults read GAIA v2 and GSM8K v1: comparing with either would change nothing
-        self.assertEqual([(v["benchmark"], v["version"]) for v in document["versions"]], [("gaia", "v1")])
+def _label(profile, benchmark, rules):
+    """The profile's own copy of a bundled benchmark, with these labels."""
+    here = Path(paths.catalogue_dir({"NULLIUS_HOME": str(profile)})) / "benchmarks" / benchmark
+    shutil.copytree(definitions.get("benchmark", benchmark)["_here"], here)
+    (here / "labels.json").write_text(json.dumps({"schema": 1, "labels": rules}))
 
 
 class RecordedRuns(unittest.TestCase):
@@ -120,39 +64,80 @@ class RecordedRuns(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
+        _label(self.folder / "profile", "gaia", [{"axes": ["Retrieval"]}])
+        _label(self.folder / "profile", "tau3-bench", [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Money"]}])
 
-    def rows(self, *roots):
+    def command(self, *words):
         env = dict(os.environ, NULLIUS_HOME=str(self.folder / "profile"), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
-        result = subprocess.run([sys.executable, "-m", "nullius", "leaderboard", "--json", *map(str, roots)], env=env, text=True, capture_output=True)
+        env.pop("LEADERBOARD_UNCHECKED_LABELS", None)
+        return subprocess.run([sys.executable, "-m", "nullius", "leaderboard", *map(str, words)], env=env, text=True, capture_output=True)
+
+    def document(self, *words):
+        result = self.command("--json", *words)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return [r for r in json.loads(result.stdout)["rows"] if r["has_runs"]]
+        return json.loads(result.stdout)
+
+    def rows(self, *words):
+        return [r for r in self.document(*words)["rows"] if r["has_runs"]]
 
     def test_a_run_naming_its_agent_s_version_counts_for_that_agent_and_version(self):
         codex = definitions.get("agent", "codex")
         self.assertIn("@", codex["_ref"])
-        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation")
+        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation", outcomes=("pass", "crash"))
+        _write_run(self.folder / "jobs", "bank", "tau3-bench", "banking_knowledge")
         row, = self.rows(self.folder / "jobs")
-        self.assertEqual((row["agent"], row["version"], row["version_label"]), ("codex", codex["_version"], definitions.version_label(codex)))
-        self.assertEqual(row["axes"]["Retrieval"]["score"], 1)
+        self.assertEqual((row["agent"], row["version"], row["version_label"], row["company"]),
+                         ("codex", codex["_version"], definitions.version_label(codex), "OpenAI"))
+        self.assertEqual({a: (row["shared"]["axes"][a]["n"], row["shared"]["axes"][a]["resolved"]) for a in ("Retrieval", "Money")},
+                         {"Retrieval": (3, 2 / 3), "Money": (1, 1)})
 
-    def test_runs_on_two_backends_are_two_rows(self):
-        _write_run(self.folder / "jobs", "a", "gaia", "gaia-validation", "goose", "local")
+    def test_runs_on_two_backends_are_two_rows_that_share_what_both_ran(self):
+        _write_run(self.folder / "jobs", "a", "gaia", "gaia-validation", "goose", "local", ("pass", "pass"))
         _write_run(self.folder / "jobs", "b", "gaia", "gaia-validation", "goose", "docker", ("crash",))
         rows = self.rows(self.folder / "jobs")
-        self.assertEqual({r["identity"]["backend"]: r["axes"]["Retrieval"]["score"] for r in rows}, {"local": 1, "docker": 0})
+        self.assertEqual({r["identity"]["backend"]: (r["shared"]["axes"]["Retrieval"]["n"], r["shared"]["axes"]["Retrieval"]["resolved"],
+                                                     r["every"]["axes"]["Retrieval"]["n"]) for r in rows},
+                         {"local": (1, 1, 2), "docker": (1, 0, 1)})
+        # the command's cohort is applied before scoring: alone, a row shares every task it ran
+        local = next(r for r in rows if r["identity"]["backend"] == "local")
+        alone = self.document(self.folder / "jobs", "--row", local["key"])
+        self.assertEqual((alone["n"]["Retrieval"], alone["cohort"]), (2, [local["key"]]))
+        refused = self.command(self.folder / "jobs", "--row", "nobody")
+        self.assertEqual((refused.returncode, refused.stderr.strip()), (2, "unknown row nobody"))
 
     def test_runs_of_one_name_under_two_roots_stay_apart(self):
         _write_run(self.folder / "one", "same", "gaia", "gaia-validation", cost=1)
         _write_run(self.folder / "two", "same", "tau3-bench", "banking_knowledge", cost=3)
         row, = self.rows(self.folder / "one", self.folder / "two")
-        runs = [e["runs"] for e in row["axes"]["Retrieval"]["entries"] if e["runs"]]
-        self.assertEqual([len(r) for r in runs], [1, 1])
-        self.assertNotEqual(runs[0], runs[1])
-        self.assertEqual(row["metrics"]["cost"], {"value": 2, "count": 2})
+        self.assertEqual(len(row["runs"]), 2)
+        self.assertEqual(sorted(os.path.basename(r) for r in row["runs"]), ["same", "same"])
+        self.assertEqual(row["shared"]["metrics"]["capabilities"]["cost"], {"value": 2, "count": 2})
+
+    def test_saved_scoring_weights_are_said_once_and_the_file_is_left_as_it_was(self):
+        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation")
+        self.assertEqual(self.document(self.folder / "jobs")["notice"], "")
+        saved = Path(paths.config_dir({"NULLIUS_HOME": str(self.folder / "profile")})) / "scoring.json"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text('{"version": 1, "axes": {"Retrieval": {"entries": []}}}')
+        before = (saved.read_bytes(), saved.stat().st_mtime_ns)
+        self.assertEqual(self.document(self.folder / "jobs")["notice"], service.NOTICE)
+        text = self.command(self.folder / "jobs").stdout
+        self.assertEqual((text.count(service.NOTICE), text.splitlines()[0]), (1, service.NOTICE))
+        # the weights change no number, and nothing converts or removes the file
+        self.assertEqual(self.rows(self.folder / "jobs")[0]["shared"]["axes"]["Retrieval"]["resolved"], 1)
+        self.assertEqual((saved.read_bytes(), saved.stat().st_mtime_ns, sorted(p.name for p in saved.parent.iterdir())), (*before, ["scoring.json"]))
+
+    def test_unchecked_labels_follow_the_setting_until_the_command_says(self):
+        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation")
+        self.assertEqual(self.document(self.folder / "jobs")["unchecked"], "omit")
+        self.assertEqual(self.document(self.folder / "jobs", "--unchecked-labels", "include")["unchecked"], "include")
+        with patch.dict(os.environ, LEADERBOARD_UNCHECKED_LABELS="include"):
+            self.assertEqual(service.unchecked_default(), "include")
+        with patch.dict(os.environ, LEADERBOARD_UNCHECKED_LABELS="sometimes"):
+            self.assertEqual(service.unchecked_default(), "omit")
 
     def test_a_merged_run_still_replaces_its_own_shards_when_names_repeat(self):
         from dataclasses import replace
-        from nullius.leaderboard import service
         here, there = (replace(job([trial("a")], job_id=n), dir=f"/{root}/{n}", merged_from=m)
                        for root, n, m in (("one", "shard", []), ("two", "shard", [])))
         whole = replace(job([trial("a")], job_id="whole"), dir="/one/whole", merged_from=["shard"])
@@ -162,6 +147,16 @@ class RecordedRuns(unittest.TestCase):
 
 
 class DeferredMetrics(unittest.TestCase):
+    def test_one_completion_reads_a_trajectory_once_whatever_views_and_families_hold_it(self):
+        from nullius.leaderboard import metrics
+        cache, names = metrics.Cache(), [(view, family) for view in ("shared", "every") for family in ("capabilities", "domains")]
+        row = {"key": "row", "shared": {"metrics": {"capabilities": {}, "domains": {}}}, "every": {"metrics": {"capabilities": {}, "domains": {}}}}
+        sources = {"row": {view: {family: ("/a.json", "/b.json")[:1 + (family == "domains")] for family in ("capabilities", "domains")} for view in ("shared", "every")}}
+        with patch.object(cache, "read", return_value={"steps": 4, "calls": 2}) as read:
+            cache.complete({"rows": [row]}, sources)
+        self.assertEqual(sorted(call.args[0] for call in read.call_args_list), ["/a.json", "/b.json"])
+        self.assertEqual([row[view]["metrics"][family]["steps"]["count"] for view, family in names], [1, 2, 1, 2])
+
     def test_content_cache_reparses_only_changed_files_and_isolates_failures(self):
         from nullius.leaderboard import metrics
         from nullius.traces import trajectory
