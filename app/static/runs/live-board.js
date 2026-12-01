@@ -294,7 +294,7 @@
       ${t.state !== 'running' && (t.activity || t.last_line) ? `<p class="lb-last"><span>Last line, redacted</span>${redacted(t.activity || t.last_line)}</p>` : ''}
       ${facts.length ? `<dl class="lb-facts">${facts.map(([k, v, f]) => `<div><dt>${k}</dt><dd>${f(v)}</dd></div>`).join('')}</dl>` : ''}
       <div class="lb-evl"><span>events.jsonl, latest</span><span>${events.length} in the tail</span></div>
-      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span>${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
+      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span title="${esc(e.phase || e.outcome || e.activity || e.line || '')}">${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
       ${href ? `<a class="lb-open-trial" href="${esc(href)}">Open the trial →</a>` : ''}`;
   }
 

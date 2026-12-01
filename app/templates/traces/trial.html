@@ -126,7 +126,7 @@
     <div class="legend tool-summary" style="margin:.6rem 0 0" aria-label="Tool calls by category">
       {% for cat, n in traj.category_freq.most_common() %}
         <span class="chip cat-{{ cat }}" data-category="{{ cat }}" data-count="{{ n }}"
-              title="{{ cat }}: {% for name, k in traj.names_of(cat) %}{{ name[:80] }} ×{{ k }}{{ ', ' if not loop.last }}{% endfor %}">{{ cat }} <b>{{ n }}</b></span>
+              title="{{ cat }}: {% for name, k in traj.names_of(cat) %}{{ name }} ×{{ k }}{{ ', ' if not loop.last }}{% endfor %}">{{ cat }} <b>{{ n }}</b></span>
       {% endfor %}
       {% if traj.n_failed_calls %}<span class="chip failed-chip">failed <b>{{ traj.n_failed_calls }}</b></span>{% endif %}
     </div>
@@ -138,7 +138,7 @@
       {% for t in traj.tools %}
         {% if t.server and (loop.first or traj.tools[loop.index0 - 1].server != t.server) %}<tr class="tool-server"><td colspan="5" class="muted small">{{ t.server }}</td></tr>{% endif %}
         <tr data-category="{{ t.category }}" data-name="{{ t.name }}">
-          <td class="mono clip" title="{{ t.spellings|join(', ') }}">{{ t.name[:80] }}{% if t.name|length > 80 %}…{% endif %}</td>
+          <td class="mono" title="{{ t.spellings|join(', ') }}">{{ t.name }}</td>
           <td><span class="cat-tag cat-{{ t.category }}"><span class="cat-dot"></span>{{ t.category }}</span></td>
           <td class="num">{{ t.calls }}</td>
           <td class="num{{ ' bad' if t.failed }}">{{ t.failed or '—' }}</td>
