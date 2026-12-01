@@ -222,7 +222,8 @@ def fold(events: Iterable[dict]) -> dict:
       when it started), ``done`` or ``cached`` with its ``seconds``, or
       ``failed`` with its detail. A planned stage still waiting when a later
       one has started was not needed (a benchmark with nothing to download),
-      and is left out.
+      and is left out. Environments first built during units belong to
+      ``units.environments``, not to later steps in the strip.
     - ``units``: ``n`` to run, the ``noun``, how many ended and how: passed,
       failed, scored, errors; ``running`` the ones started and not ended. A
       run of several parts counts every part's: ``n`` grows as each begins.
@@ -235,6 +236,7 @@ def fold(events: Iterable[dict]) -> dict:
     units = None
     ended, detail = None, None
     started_units = 0
+    environments = set()
     for ev in events:
         st = ev.get("stage")
         state = ev.get("state")
@@ -266,6 +268,8 @@ def fold(events: Iterable[dict]) -> dict:
             ended, detail = st, ev.get("detail")
             continue
         key = _key(ev)
+        if st == "environment" and units is not None:
+            environments.add(key)
         if key not in stages:
             # a planned stage, now said with what it is of: the plan's entry becomes it
             if key != st and st in stages and stages[st]["state"] == "waiting":
@@ -306,5 +310,8 @@ def fold(events: Iterable[dict]) -> dict:
     if ended:                                   # a run that ended has nothing running, nor anything still to come
         rows = [dict(r, state="failed" if ended == "refused" else "done") if r["state"] == "running" else r
                 for r in rows if r["state"] != "waiting"]
+    if environments and units is not None:
+        units["environments"] = [r for r in rows if r["key"] in environments]
+        rows = [r for r in rows if r["key"] not in environments]
     current = next((r for r in rows if r["state"] == "running"), None)
     return {"stages": rows, "units": units, "current": current["key"] if current else None, "ended": ended, "detail": detail}

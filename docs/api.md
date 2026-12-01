@@ -80,10 +80,12 @@ job["adjusted_solve_rate"], job["counts"]
 | `recipes()`, `recipe(id_or_name)`, `save_recipe(recipe)` | The builder's saved recipes |
 | `check(recipe, where=None)` | What Review shows: `ready`, `errors`, `confirm`, `machines` |
 | `start(recipe, where=None, name=None, confirm=False, workspace=None)` | `runs`: one per machine |
-| `runs()`, `run(id, since=0)`, `follow(id)`, `wait(id)` | State, stages, log |
+| `runs()`, `run(id, since=0, job=None)`, `follow(id)`, `wait(id)` | State, stages, log |
 | `stop(id)`, `continue_(id)` | Stop; answer a paused run |
 
 Jobs are the open workspace's; `workspace="NAME"` on a call that reads or judges jobs names another.
+
+`run(id, job=JOB)` selects that job’s stages and unit counts; the log and run state remain launch-wide.
 
 A refusal raises `ApiError`: the server's sentence, `status`, `document`. A redirect is refused: give the final address.
 
@@ -131,6 +133,7 @@ nullius remote judge JOB [TRIAL] [--lane llm] [--yes]
 nullius remote check RECIPE
 nullius remote run RECIPE [--where W] [--name N] [--workspace NAME] [--yes] [--follow]
 nullius remote status RUN
+nullius remote status RUN --job JOB
 nullius remote stop RUN
 ```
 
@@ -157,7 +160,7 @@ Tools: read jobs, trials, judgements, comparisons and the leaderboard; check, st
 | `GET /jobs/<job>/judgements`, `/jobs/<job>/trials/<trial>/judgement` (`?lane=decision\|llm`) | read |
 | `GET /compare?job=A&job=B[&matched=1]`, `/leaderboard[?row=KEY&tasks=every&hide_axis=&show_axis=&hide_version=&hide_run=&unchecked=]` | read |
 | `GET /recipes`, `/recipes/<id or name>` | read |
-| `GET /runs`, `/runs/<run>[?since=N]` | read |
+| `GET /runs`, `/runs/<run>[?since=N&job=JOB]` | read |
 | `POST /recipes` | run |
 | `POST /runs/check`, `/runs` | run |
 | `POST /runs/<run>/stop`, `/runs/<run>/continue` | run |

@@ -652,21 +652,40 @@ class Execution:
         part = self.part_for(job_id)
         return self.state in ENDED and part in ids and part != self.launched and part not in self.ends and ids.index(part) >= self.part
 
-    def summary(self) -> dict:
+    def summary(self, job_id: Optional[str] = None) -> dict:
         return {"id": self.id, "name": self.plan.name, "state": self.state, "step": self.step, "host": self.plan.host.label if self.plan.host else "this machine",
                 "exit_code": self.exit_code, "error": self.error, "started": self.started, "finished": self.finished, "jobs": self.jobs,
                 "job_ids": [str(j.get("name")) for j in self.plan.jobs], "lines": len(self.lines), "question": self.question,
-                "progress": self.progress, "stages": self.stages()}
+                "progress": self.progress, "stages": self.stages(job_id)}
 
-    def stages(self) -> dict:
+    def stages(self, job_id: Optional[str] = None) -> dict:
         """The stages said so far, folded for the page (``progress.fold``).
         Once the run has ended, no stage is running or waiting any more.
-        Counts remain exactly what the progress events reported."""
+        With a job, read its own progress (also mirrored from a host), beside
+        the shared host preparation. Never borrow another part's stages when
+        the job has not written progress yet. Counts are the events' own."""
         with self._lock:
             events = list(self.events)
+        state = self.state
+        if job_id is not None:
+            if job_id not in {str(j.get("name")) for j in self.plan.jobs}:
+                return progress.fold([])
+            own = progress.read(os.path.join(self.jobs, job_id))
+            # Old single-job runners may say progress only on stderr.
+            if own or len(self.plan.jobs) != 1 or len(self.plan.steps()) != 1:
+                shared = {"connect", "uv", "tasks", "app", "harbor"}
+                events = [e for e in events if e.get("stage") in shared or
+                          (e.get("stage") == "plan" and set(str(e.get("stages", "")).split(",")) <= shared)] + own
+            end = self.job_state(job_id)
+            state = end[0] if end else state
         got = progress.fold(events)
-        if self.state in ("done", "failed", "stopped"):
-            got["stages"] = [dict(r, state="done" if self.state == "done" else "failed") if r["state"] == "running" else r for r in got["stages"] if r["state"] != "waiting"]
+        if state in ("done", "failed", "stopped"):
+            def finish(rows):
+                return [dict(r, state="done" if state == "done" else "failed") if r["state"] == "running" else r
+                        for r in rows if r["state"] != "waiting"]
+            got["stages"] = finish(got["stages"])
+            if got["units"] and "environments" in got["units"]:
+                got["units"]["environments"] = finish(got["units"]["environments"])
             got["current"] = None
         return got
 
