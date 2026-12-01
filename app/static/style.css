@@ -1017,8 +1017,8 @@ button.seg:hover { filter: brightness(1.25); }
 .control-verdict { color: var(--text-dim); white-space: nowrap; }
 a.control-verdict { text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: .1rem .6rem; background: var(--surface-2); }
 a.control-verdict:hover { border-color: var(--text-dim); }
-.control-verdict.ok b, td.control-verdict.ok { color: var(--text); }
-.control-verdict.warn b, td.control-verdict.warn { color: var(--bad); }
+.control-verdict.ok b, td.control-verdict.ok, span.control-verdict.ok, .control-verdict.ok .hero { color: var(--text); }
+.control-verdict.warn b, td.control-verdict.warn, span.control-verdict.warn, .control-verdict.warn .hero { color: var(--bad); }
 .seg.ctl-ok { background: var(--text-dim); }
 .seg.ctl-warn { background: var(--bad); }
 tr.control-row td { color: var(--text-dim); }
