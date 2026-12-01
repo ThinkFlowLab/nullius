@@ -128,7 +128,7 @@ Add neither by default.
   another source or someone's fixes; never a change of our driver. Bring an
   official version first.
 - Definitions hold configuration. Proof runs write only `proofs.json`: a bundled
-  entry's in a user copy, which then hides the bundled one. Read both through
+  entry's under `paths.proofs_dir()`, copying nothing. Read both through
   `contract/definitions.py`; never infer proven ports from raw JSON.
 
 ## Issues and pull requests
