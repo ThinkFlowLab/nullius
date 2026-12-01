@@ -349,10 +349,14 @@
   ],
   "TaskRow": [
    "attempts",
+   "base",
    "dataset",
    "differs",
+   "key",
    "movement",
+   "names",
    "rate_moved",
+   "selector",
    "shared",
    "task",
    "trials",
@@ -434,6 +438,12 @@
    "uid",
    "uid_source",
    "vocab"
+  ],
+  "TaskRef": [
+   "key",
+   "local",
+   "name",
+   "shared"
   ],
   "Trial": [
    "agent_info_name",

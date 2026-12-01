@@ -482,7 +482,7 @@
         <th scope="col"><span class="sr">Open</span></th>
       </tr>
     </thead>
-{% macro task_flag(t) %}{%- set f = marks.flags.get(t.task_base) %}{% if f %}<span class="tflag tf-{{ f.kind }}{{ ' tf-pending' if f.pending }}{{ ' tf-other' if f.other }}" data-tip="Task flagged {{ f.kind }}: {{ f.category }}{% if f.other %} · on another version of the task, so it does not count{% elif f.pending %} · pending until a person accepts it, so it does not count yet{% endif %}">{{ f.kind }}{% if f.other %} · other version{% elif f.pending %} · pending{% endif %}</span>{% endif %}{% endmacro %}
+{% macro task_flag(t) %}{%- set f = marks.flags.get(marks.task_of(t)) %}{% if f %}<span class="tflag tf-{{ f.kind }}{{ ' tf-pending' if f.pending }}{{ ' tf-other' if f.other }}" data-tip="Task flagged {{ f.kind }}: {{ f.category }}{% if f.other %} · on another version of the task, so it does not count{% elif f.pending %} · pending until a person accepts it, so it does not count yet{% endif %}">{{ f.kind }}{% if f.other %} · other version{% elif f.pending %} · pending{% endif %}</span>{% endif %}{% endmacro %}
 {% macro trial_label(t) %}{%- set l = marks.labels.get(t.trial_name) %}{% if l %}<span class="tlabel" data-tip="Why it failed, set by {{ l.by }}{% if l.note %}: {{ l.note }}{% endif %}">{{ l.label }}</span>{% endif %}{% endmacro %}
 {% macro instruction(t) %}{%- set q = task_quality_of(job, t) %}{% if q %}<span class="ins task-quality" data-task-quality="{{ q.level }}" data-tip="Instruction quality {{ '%.1f'|format(q.score) }} of {{ q.top }}: {{ q.label }}{% if q.confidence is not none %} · confidence {{ '%.0f'|format(q.confidence * 100) }}%{% endif %} · {{ q.model }} · experimental, about the task text, not this trial">{{ '%.1f'|format(q.score) }}<small>/{{ q.top }}</small></span>{% else %}<span class="faint">—</span>{% endif %}{% endmacro %}
     <tbody class="rows" id="trial-rows">
@@ -491,7 +491,7 @@
       {%- if k == 1 %}
       {%- set gid = 'g-' ~ t.trial_name %}
       {%- set means = group.means(job.kind) %}
-      <tr class="task-group" data-group="{{ gid }}"{% if marks.flags.get(t.task_base, {}).counts %} data-task-flag="{{ marks.flags[t.task_base].kind }}"{% endif %} data-tokens="{{ means.tokens.mean if means.tokens else 0 }}" data-total="{{ means.dur_total.mean if means.dur_total else 0 }}" data-i="{{ loop.index0 }}">
+      <tr class="task-group" data-group="{{ gid }}"{% if marks.flags.get(marks.task_of(t), {}).counts %} data-task-flag="{{ marks.flags[marks.task_of(t)].kind }}"{% endif %} data-tokens="{{ means.tokens.mean if means.tokens else 0 }}" data-total="{{ means.dur_total.mean if means.dur_total else 0 }}" data-i="{{ loop.index0 }}">
         <td><button class="group-toggle disclosure-chevron" type="button" aria-expanded="false" aria-label="{{ task_labels[t.trial_name] }}, {{ group.n }} attempts"><span class="task">{{ task_labels[t.trial_name] }}</span></button></td>
         <td><span class="group-pass"><span>{{ attempt_count(group, false) }}</span>
           <span class="sqs" aria-hidden="true">{% for a in group.trials %}{{ square(a, 'Attempt ' ~ loop.index ~ ': ') }}{% endfor %}</span>{% if group.n_infra %}<span class="faint">{{ group.n_infra }} infra</span>{% endif %}<span class="sr">{% for a in group.trials %}{{ 'Attempt ' ~ loop.index }}: {{ '%.2f'|format(a.score) if a.outcome == 'scored' and a.score is not none else a.outcome_label }}{{ ', ' if not loop.last }}{% endfor %}</span></span></td>
@@ -517,7 +517,7 @@
       {%- set again_now = t.trial_name in running_again %}
       {%- set url = none if again_now else url_for('trial', job_id=job.job_id, trial_name=t.trial_name) %}
       <tr data-outcome="{{ t.outcome }}" data-cause="{{ (jr.cause or '') if jr else '' }}" data-status="{{ status or '' }}" data-flags="{{ jr.flags|join(' ') if jr else '' }}"
-          data-trial="{{ t.trial_name }}"{% if marks.flags.get(t.task_base, {}).counts %} data-task-flag="{{ marks.flags[t.task_base].kind }}"{% endif %} data-tokens="{{ used }}" data-total="{{ t.dur_total or 0 }}" data-i="{{ loop.index0 }}"
+          data-trial="{{ t.trial_name }}"{% if marks.flags.get(marks.task_of(t), {}).counts %} data-task-flag="{{ marks.flags[marks.task_of(t)].kind }}"{% endif %} data-tokens="{{ used }}" data-total="{{ t.dur_total or 0 }}" data-i="{{ loop.index0 }}"
           {%- if group %} class="in-group" data-group="g-{{ group.trials[0].trial_name }}" hidden{% endif %}>
         {%- set name = 'attempt ' ~ k if group else task_labels[t.trial_name] %}
         <td>{% if picking %}<input class="pick-row" type="checkbox" value="{{ t.trial_name }}" aria-label="Choose {{ task_labels[t.trial_name] }}{{ ', attempt ' ~ k if group }}">{% endif -%}

@@ -35,30 +35,35 @@
     {
       "id": "offline36",
       "label": "Offline, no services",
+      "subset_of": "test_v2",
       "summary": "36 offline tasks that need no service; some install from PyPI in the VM.",
       "units": 36
     },
     {
       "id": "no_services63",
       "label": "No hosted services",
+      "subset_of": "test_v2",
       "summary": "The 63 tasks that need no service hosted for them: Offline, no services and 27 that need the LLM grader, the simulated user or the public internet. No mock website, GitLab or proxy.",
       "units": 63
     },
     {
       "id": "websites35",
       "label": "Mock website tasks",
+      "subset_of": "test_v2",
       "summary": "The 35 tasks that need the mock websites and no GitLab or proxy: OSWorld-web served on this machine, its suffix given as Website host suffix. 2 of them use Overleaf and run one at a time.",
       "units": 35
     },
     {
       "id": "websites98",
       "label": "No GitLab or proxy",
+      "subset_of": "test_v2",
       "summary": "No hosted services and Mock website tasks: the 98 tasks that need no GitLab or proxy.",
       "units": 98
     },
     {
       "id": "test_v2_offline_no_internet",
       "label": "Offline",
+      "subset_of": "test_v2",
       "summary": "The upstream's offline list; some tasks need GitLab, a proxy or the mock websites.",
       "path": "evaluation_examples/test_v2_offline_no_internet.json",
       "sha256": "a14975fe0972530993d634d380ba574ecbd19b730d14716a392efe02faa62257",
