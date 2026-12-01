@@ -942,6 +942,17 @@ class FinishTest(unittest.TestCase):
         self.assertEqual((got["trials"], said_lines), ([], ["nothing to run: every task five planned has a result"]))
         self.assertEqual(digest(job_dir), whole)
 
+    def test_a_capped_rerun_whose_ledger_stays_unreadable_says_so_and_fails(self):
+        job_dir, root = self.capped()
+        lines = []
+        with mock.patch.object(ledger.Ledger, "_read", side_effect=OSError(5, "Input/output error")), \
+                mock.patch.object(ledger.time, "sleep"):
+            got = rerun.rerun(job_dir, ["t4"], env=self.env, say=lines.append, root=root, max_usd=1.0)
+        self.assertIs(got.get("halted"), True)                                   # cmd_rerun's exit status: 3
+        self.assertTrue(any(s.startswith("stopped: the spending cap's ledger could not be read") for s in lines), lines)
+        with mock.patch.object(ledger.time, "sleep", side_effect=AssertionError("read again")):
+            self.assertEqual(rerun._ledger_spent(os.path.join(self.tmp, "none.json"), 0.5), 0.5)   # no file: not read again
+
     def test_a_task_never_begun_is_named_by_its_unit(self):
         job_dir, root = self.capped()
         got = rerun.rerun(job_dir, ["t4"], env=self.env, say=lambda s: None, root=root, max_usd=0.001)

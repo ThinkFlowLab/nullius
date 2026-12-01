@@ -551,6 +551,23 @@ class RunTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(job_dir, ".work", "ledger")))
         self.assertFalse(any("booked_usd" in c for c in self.relay_calls(job_dir)))
 
+    def test_a_ledger_read_that_fails_is_read_again_and_one_never_read_stops_the_run_and_fails_it(self):
+        real, fails = ledger.Ledger._read, [OSError(5, "Input/output error")]      # the first read: the first unit's look
+
+        def read(self_):
+            if fails:
+                raise fails.pop()
+            return real(self_)
+        with mock.patch.object(ledger.Ledger, "_read", read):
+            job_dir, failed, result, said = self.calling(max_usd=1.0)
+        self.assertEqual((failed, result["budget"]["stopped"], len(self.outcomes(job_dir)[0])), (False, False, 8))
+        with mock.patch.object(ledger.Ledger, "_read", side_effect=OSError(5, "Input/output error")):
+            job_dir, failed, result, said = self.calling(max_usd=1.0, name="unreadable")
+        self.assertTrue(failed)                                              # the CLI's exit status is not 0
+        self.assertEqual(self.outcomes(job_dir)[0], {})                      # nothing begun
+        path = os.path.join(job_dir, ".work", "ledger", "ledger.json")
+        self.assertTrue(any(s.startswith("stopped: the spending cap's ledger could not be read") and path in s for s in said), said)
+
     def test_a_spending_cap_is_refused_without_a_price_for_each_model_or_an_amount(self):
         with self.assertRaises(run.Refused) as e:
             self.calling(max_usd=1.0, prices={"another": {"input": 1.0, "output": 1.0}})

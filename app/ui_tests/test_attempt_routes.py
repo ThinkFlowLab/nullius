@@ -209,6 +209,9 @@ class AttemptRoutes(unittest.TestCase):
         write_json(job_dir / "retried" / "0001__u0000r2.try-1" / "result.json", dict(
             res, verifier_result=None, exception_info={"exception_type": "RateLimitError", "exception_message": "429"}))
         res["standard"] = {"unit": "t", "retries": 1}; path.write_text(json.dumps(res))
+        for name in ("0001__u0000r1", "0001__u0000r3"):     # every attempt records its unit, as the standard writes it
+            other = job_dir / name / "result.json"
+            other.write_text(json.dumps(dict(json.loads(other.read_text()), standard={"unit": "t"})))
         run = parse.parse_job(str(job_dir))
         self.assertEqual((run.retries, len(run.trials)), (1, 3))          # a kept try is no trial of the job
         self.stack.enter_context(patch.object(workspace, "load_jobs", return_value=[run]))

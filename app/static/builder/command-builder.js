@@ -210,25 +210,10 @@
   const r = () => recipe;
   const store = recipeStore({request: (...a) => nulliusFetch(...a), csrf: schema.csrf, storage: (() => { try { return localStorage; } catch { return {length: 0}; } })()});
   let saved = [];
-  // A message is a toast at the bottom right: a new one replaces it, its bar runs down and it goes, or its × closes it.
-  // Shown again on each message, so it lands above a dialog opened since.
+  // A message is the shared toast (nulliusNotify), stacked with the page's others; a new one replaces the builder's last.
   const status = text => {
     text = [text, ...loadNotes.splice(0)].filter(Boolean).join(' ');
-    const t = $('#nb-status'), bar = t && t.querySelector('.nb-toast-bar');
-    if (!t) return;
-    const show = on => {
-      if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); if (on) t.showPopover(); }
-      else t.hidden = !on;
-    };
-    if (!t.dataset.wired) {
-      t.dataset.wired = '1';
-      t.querySelector('.nb-toast-close').addEventListener('click', () => show(false));
-      bar.addEventListener('animationend', () => show(false));
-    }
-    if (!text) { show(false); return; }
-    show(true);
-    t.querySelector('.nb-toast-text').textContent = text;
-    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    if (text) window.nulliusNotify?.(text, {key: 'builder'});
   };
   const button = (label,attrs='',cls='nb-button') => `<button type="button" class="${cls}" ${attrs}>${label}</button>`;
   // Which Harbor runs this recipe: the one it pins (Runner step), or a
@@ -338,7 +323,7 @@
     const segments = ['branch', 'tag', 'commit'].map(k => {
       const unknown = k !== 'commit' && (got.loading || got.error), none = k !== 'commit' && !unknown && !totals[k];
       const count = k === 'commit' ? '' : `<span class="nb-seg-count" aria-label="${totals[k] || 'none'}">${totals[k] || '0'}</span>`;
-      return `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${k === kind}" data-${o.kindAttr}="${k}" ${(unknown || none) && k !== kind ? 'disabled' : ''}>${KIND_LABEL[k]}${count}</button>`;
+      return `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${k === kind}" tabindex="${k === kind ? 0 : -1}" data-${o.kindAttr}="${k}" ${(unknown || none) && k !== kind ? 'disabled' : ''}>${KIND_LABEL[k]}${count}</button>`;
     }).join('');
     const said = got.loading ? 'Reading branches and tags…' : got.error ? cap(got.error) + '.' : '';
     let body;
@@ -361,7 +346,7 @@
   const harbor = {releases: null, refs: {}, scans: {}, kept: {}};
   const harborPanel = rec => {
     const h = rec.harbor || {kind: 'release', version: '', extras: []};
-    const kinds = [['release', 'Release'], ['repo', 'Repository']].map(([k, t]) => `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${h.kind === k}" data-harbor-kind="${k}">${t}</button>`).join('');
+    const kinds = [['release', 'Release'], ['repo', 'Repository']].map(([k, t]) => `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${h.kind === k}" tabindex="${h.kind === k ? 0 : -1}" data-harbor-kind="${k}">${t}</button>`).join('');
     let body = '';
     if (h.kind === 'repo') {
       const url = C.harborRepoUrl(h.repo), got = url ? harbor.refs[url] : null;
@@ -473,7 +458,8 @@
   };
   // A segmented control: the segments are buttons with role radio; one pill
   // slides under the chosen one. A re-render draws a new control, so the pill
-  // starts where that control's last one was and slides from there.
+  // starts where that control's last one was and slides from there. The chosen
+  // segment is the group's one tab stop; the arrows choose (keydown below).
   // Harbor's own mark where Harbor fetches the tasks; a plain icon where no one's mark belongs. Square tiles, so
   // a mark is never read as a second radio button.
   const HARBOR_MARK = '<svg class="nb-radio-mark" aria-hidden="true"><use href="/static/brand/marks.svg#harbor"/></svg>';
@@ -1368,12 +1354,15 @@
     }catch(e){say('✕ '+e,'nb-error');b.disabled=false;}
   }
   // The button says it is reading until the answer's toast replaces it: a toast alone would be gone before a slow answer.
-  async function refreshRegistry(){const b=$('#nb-refresh'),label=b.textContent;b.disabled=true;b.classList.add('nb-loading');b.setAttribute('aria-busy','true');b.textContent='Reading Harbor’s catalogue…';status('');try{const response=await nulliusFetch('/new-run/registry');if(!response.ok)throw Error();const data=await response.json(),names=[...new Set([...schema.datasets.map(d=>d.registry),...schema.seenRegistry,...(data.names||[]),...(data.hub||[])])].filter(Boolean);$('#nb-registry').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');status(names.length+' catalogue references available. You can also enter one directly.');}catch{status('Catalogue refresh unavailable. Existing references and custom entry still work.');}finally{if(b.isConnected){b.disabled=false;b.classList.remove('nb-loading');b.removeAttribute('aria-busy');b.textContent=label;}}}
+  async function refreshRegistry(){const b=$('#nb-refresh'),label=b.textContent;b.disabled=true;b.classList.add('nb-loading');b.setAttribute('aria-busy','true');b.textContent='Reading Harbor’s catalogue…';try{const response=await nulliusFetch('/new-run/registry');if(!response.ok)throw Error();const data=await response.json(),names=[...new Set([...schema.datasets.map(d=>d.registry),...schema.seenRegistry,...(data.names||[]),...(data.hub||[])])].filter(Boolean);$('#nb-registry').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');status(names.length+' catalogue references available. You can also enter one directly.');}catch{status('Catalogue refresh unavailable. Existing references and custom entry still work.');}finally{if(b.isConnected){b.disabled=false;b.classList.remove('nb-loading');b.removeAttribute('aria-busy');b.textContent=label;}}}
   function completeDirectory(value){clearTimeout(pendingDirs);const seq=++dirsSequence;pendingDirs=setTimeout(async()=>{try{const response=await nulliusFetch('/new-run/dirs?path='+encodeURIComponent(value));if(!response.ok)return;const data=await response.json();if(seq===dirsSequence)$('#nb-paths').innerHTML=(data.dirs||[]).map(p=>`<option value="${esc(p)}"></option>`).join('');}catch{}},180);}
   // Start over (startOver): Escape outside a dialog is Keep it; another recipe taking the page's place (a load, an import,
   // the other runner's) drops the question
   const startOverClick=id=>startOver(id,{button:$('#nb-startover'),ask:$('#nb-startover-ask'),keep:$('#nb-startover-keep')},()=>C.atDefaults(r()),()=>{try{localStorage.removeItem(draftKey);}catch{}recipe=C.prefill({});savedId='';runnerOut=null;runnerKey='';modelActed=false;step=S.benchmark;tab='select';status('Started over from the defaults.');render();});
   const dropStartOverAsk=()=>{$('#nb-startover-ask').hidden=true;$('#nb-startover').setAttribute('aria-expanded','false');};
+  // A segmented control's arrows, a radio group's: the next segment that can be chosen, around the ends, is chosen, and
+  // the keyboard stays on it even where a click hands it on (Repository: to its field)
+  root.addEventListener('keydown',event=>{const on=event.target.closest('[role=radio]'),by={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[event.key];if(!on||!by||event.altKey||event.ctrlKey||event.metaKey)return;event.preventDefault();const open=[...on.closest('[role=radiogroup]').querySelectorAll('[role=radio]:not(:disabled)')],next=open[(open.indexOf(on)+by+open.length)%open.length];if(next!==on){next.focus();keepFocus($('#nb-form'),()=>next.click());}});
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#nb-startover-ask').hidden&&!event.target.closest('dialog')){event.preventDefault();startOverClick('nb-startover-keep');}});
   // Saved recipes and its Delete's question: dialogs that a click on the backdrop closes, as Esc does (a button's click, by key too, is not one)
   for(const dialog of [$('#nb-saved'),$('#nb-ask')])dialog.addEventListener('click',event=>{if(event.target!==event.currentTarget)return;const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)event.currentTarget.close();});

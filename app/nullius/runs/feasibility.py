@@ -54,7 +54,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import classify
-from .parse import CONTROL_AGENTS
+from .parse import CONTROL_AGENTS, task_ref
 
 NOP, ORACLE = "nop", "oracle"
 CONTROLS = (NOP, ORACLE)
@@ -139,11 +139,12 @@ class Side:
 
 @dataclass
 class TaskRow:
-    task_base: str
+    task_base: str    # the task as its job shows it (`parse.task_ref`): a standard trial's raw unit
     task_name: str
     nop: Side
     oracle: Side
     verdict: str = MISSING
+    key: object = None    # the task across the job and its controls (`TaskRef.key`)
 
     @property
     def label(self) -> str:
@@ -388,17 +389,18 @@ def related(job, jobs) -> dict:
 
 
 def _last_by_task(job) -> dict:
-    """The last recorded attempt per task, as the run pages show one."""
+    """The last recorded attempt per task (``parse.task_ref``), as the run pages show one. A standard trial pairs
+    on its exact identity; unresolved, with no other job's."""
     by_task = {}
-    for t in job.trials:
-        by_task[t.task_base] = t
+    for t in job.trials if job else ():
+        by_task[task_ref(job, t).key] = t
     return by_task
 
 
-def _side(control, job, task_base) -> Side:
+def _side(control, job, last, task) -> Side:
     if job is None:
         return Side(control)
-    t = _last_by_task(job).get(task_base)
+    t = last.get(task)
     if t is None:
         return Side(control, job_id=job.job_id)
     return Side(control, True, job.job_id, t.trial_name, _outcome(t), t.reward, t.exception_type,
@@ -437,8 +439,10 @@ def report(job, jobs) -> Report:
     names = {}
     for source in [job, *controls.values()]:
         for t in source.trials:
-            names.setdefault(t.task_base, t.task_name)
-    for task_base in sorted(names):
-        nop, oracle = _side(NOP, controls.get(NOP), task_base), _side(ORACLE, controls.get(ORACLE), task_base)
-        rep.rows.append(TaskRow(task_base, names[task_base], nop, oracle, verdict(nop, oracle)))
+            ref = task_ref(source, t)
+            names.setdefault(ref.key, (ref.name, t.task_name))
+    last = {c: _last_by_task(controls.get(c)) for c in CONTROLS}       # once a report, not once a row
+    for task in sorted(names, key=lambda task: (names[task], repr(task))):
+        nop, oracle = (_side(c, controls.get(c), last[c], task) for c in (NOP, ORACLE))
+        rep.rows.append(TaskRow(*names[task], nop, oracle, verdict(nop, oracle), task))
     return rep

@@ -91,7 +91,7 @@ def write_shard(root, name, units, index, of, *, total=10, launch="L1", model="g
 
 
 class JobFiles(unittest.TestCase):
-    """A job's config.json and result.json are read while a run goes on: a write that fails leaves the last whole one."""
+    """A job's files, its trials' too, are read while a run goes on: a write that fails leaves the last whole one, or none."""
 
     def test_a_write_that_fails_leaves_the_file_as_it_was(self):
         tmp = tempfile.mkdtemp(prefix="nullius-jobfiles-"); self.addCleanup(shutil.rmtree, tmp, True)
@@ -105,6 +105,29 @@ class JobFiles(unittest.TestCase):
                              concurrency=1, granted=True, options={"bad": object()})
         self.assertEqual([open(p).read() for p in files], before)
         self.assertEqual(sorted(n for n in os.listdir(d) if not os.path.isdir(os.path.join(d, n))), ["config.json", "result.json"])
+
+    def test_a_trial_file_whose_write_fails_halfway_is_left_as_it_was(self):
+        tmp = tempfile.mkdtemp(prefix="nullius-jobfiles-"); self.addCleanup(shutil.rmtree, tmp, True)
+        fdopen = os.fdopen
+
+        def full(fd, *args, **kwargs):                  # the disk fills halfway through the write
+            f = fdopen(fd, *args, **kwargs)
+            write = f.write
+
+            def half(text):
+                write(text[:len(text) // 2]); f.flush()
+                raise OSError(28, "No space left on device")
+            f.write = half
+            return f
+
+        kept, new = os.path.join(tmp, "result.json"), os.path.join(tmp, "score.json")
+        with open(kept, "w") as f:
+            json.dump({"reward": 1.0}, f)
+        for path in (kept, new):
+            with patch("os.fdopen", full), self.assertRaises(OSError):
+                job._write(path, json.dumps({"reward": 0.0, "detail": {"ended": "done"}}, indent=1))
+        self.assertEqual(os.listdir(tmp), ["result.json"])
+        self.assertEqual(read(kept), {"reward": 1.0})
 
 
 class Merge(unittest.TestCase):
