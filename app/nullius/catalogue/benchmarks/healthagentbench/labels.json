@@ -2,36 +2,13 @@
   "schema": 1,
   "labels": [
     {
+      "dataset": "full",
       "axes": [
         "Health"
       ]
     },
     {
       "dataset": "full",
-      "checked": [
-        "v1"
-      ],
-      "tasks": [
-        "ehr_to_meds_etl"
-      ],
-      "axes": [
-        "Coding"
-      ]
-    },
-    {
-      "dataset": "public",
-      "checked": [
-        "v1"
-      ],
-      "tasks": [
-        "ehr_to_meds_etl"
-      ],
-      "axes": [
-        "Coding"
-      ]
-    },
-    {
-      "dataset": "ehr-to-meds",
       "checked": [
         "v1"
       ],
