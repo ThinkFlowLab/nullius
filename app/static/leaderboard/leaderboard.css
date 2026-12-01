@@ -1,4 +1,3 @@
-.lb-head-link { min-width: 10rem; justify-content: center; }
 :root { --lb-chip-lo: var(--surface-2); --lb-chip-hi: color-mix(in oklab, var(--accent) 24%, var(--accent-soft)); --lb-chip-text: var(--text); --lb-grey: #767a82; --lb-good: #5fae74; --lb-warn: #e5b451; }
 :root[data-theme="light"] { --lb-grey: #9aa1ab; --lb-good: #3f8f55; --lb-warn: #8a6100; }
 
@@ -58,6 +57,10 @@
 /* in the light theme the strong chip starts darker, so its white text reads from the first step (4.5:1) */
 :root[data-theme="light"] .lb-chip.lb-top { --lb-chip: color-mix(in oklab, var(--accent) calc(80% + var(--lb-t2, 0) * 20%), var(--accent-soft)); }
 .lb-none { color: var(--text-faint); }
+/* a column's or a cell's task count sits under its name or its rate */
+.lb-n { display: block; }
+/* pass^3 names its benchmark when it reads one alone: the name wraps */
+.lb-table td[data-col="pass3"] { white-space: normal; }
 /* a cell's contents are boxes, so they can slide when their row moves */
 .lb-none, .lb-m { display: inline-block; }
 
@@ -180,63 +183,6 @@ tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
 :root { --lb-medal-gold: #e8c85a; --lb-medal-silver: #c0c5cf; --lb-medal-bronze: #dca475; --lb-medal-chocolate: #b88568; }
 :root[data-theme="light"] { --lb-medal-gold: #906500; --lb-medal-silver: #687282; --lb-medal-bronze: #975525; --lb-medal-chocolate: #633f2d; }
 
-/* Scoring settings: one header per card names the columns every row lines up under */
-.lb-settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-.lb-settings h2 { font-size: 1rem; margin: 0; }
-.lb-axes > h2 { margin-bottom: 14px; }
-.lb-settings .lb-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 13px/1.5 var(--sans); font-variant-numeric: tabular-nums; outline: none; transition: border-color .15s, box-shadow .15s; }
-.lb-input:hover { border-color: var(--text-faint); }
-.lb-input:focus { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.lb-input::placeholder { color: var(--text-faint); }
-.lb-settings .lb-input:disabled { opacity: .5; cursor: not-allowed; }
-.lb-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
-.lb-input::-webkit-inner-spin-button, .lb-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.lb-input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
-.lb-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; flex: none; }
-.lb-icon .ic { width: 16px; height: 16px; }
-/* every select keeps room for its name on one line; an axis's weight in Overall sits beside its name, folded or not, and its
-   benchmarks open below it: nothing moves when a row folds */
-.lb-axis { --lb-entry: minmax(112px, 1.2fr) minmax(132px, 1.3fr) minmax(132px, 1.2fr) minmax(96px, 1fr) 72px 34px;
-  display: grid; grid-template-columns: 156px minmax(0, 1fr); grid-template-areas: 'name weight' '. entries'; gap: 0 16px; align-items: start; padding: 14px 0; border-top: 1px solid var(--border-soft); }
-.lb-axis h3 { text-transform: none; letter-spacing: normal; margin: 0; font-size: .88rem; font-weight: 600; color: var(--text); }
-.lb-fold { display: inline-flex; align-items: center; min-height: 34px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
-.lb-fold:hover { color: var(--accent-strong); }
-.lb-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.lb-count { margin-left: 8px; color: var(--text-faint); font-weight: 400; font-size: .76rem; font-variant-numeric: tabular-nums; }
-.lb-fold[aria-expanded="true"] .lb-count { display: none; }
-.lb-overview { margin: 12px 0 20px; }
-.lb-overview > .lb-fold { font-size: .82rem; font-weight: 600; color: var(--text-dim); }
-.lb-ov-wrap { margin-top: 8px; }
-.lb-ov { width: 100%; border-collapse: collapse; font-size: .8rem; }
-.lb-ov th { padding: 6px 6px 8px; color: var(--text-faint); font-weight: 500; font-size: .72rem; text-align: left; border-bottom: 1px solid var(--border-soft); hyphens: auto; vertical-align: bottom; }
-.lb-ov td { padding: 8px 6px; border-bottom: 1px solid var(--border-soft); color: var(--text); vertical-align: middle; }
-.lb-ov tr > :first-child { padding-left: 0; font-weight: 500; }
-.lb-ov .lb-ov-num { text-align: center; }
-.lb-ov-chip { display: inline-block; min-width: 40px; padding: 3px 6px; border-radius: 6px; font: 600 .74rem var(--mono); font-variant-numeric: tabular-nums;
-  background: color-mix(in oklab, var(--accent) calc(16% + var(--v, 0) * 30%), transparent); color: var(--text); }
-.lb-ov-none { color: var(--text-faint); }
-.lb-axis > h3 { grid-area: name; }
-.lb-axis > .lb-entries { grid-area: entries; }
-.lb-weight { grid-area: weight; align-self: start; }
-.lb-weight-name { color: var(--text-faint); font-size: .75rem; }
-.lb-axis-head .lb-fold { display: none; }
-.lb-axis-head { padding: 0 0 8px; border-top: 0; color: var(--text-faint); font-size: .75rem; }
-.lb-entries { display: grid; gap: 8px; justify-items: start; min-width: 0; }
-/* the space above a row's benchmarks is inside what slides, never padding the slide's height would leave behind */
-.lb-entries::before { content: ''; height: 2px; }
-.lb-entries > [data-entries] { display: grid; gap: 8px; width: 100%; }
-.lb-entries > [data-entries]:empty { display: none; }
-.lb-entry { display: grid; grid-template-columns: var(--lb-entry); gap: 8px; align-items: center; min-width: 0; }
-.lb-cell { min-width: 0; }
-.lb-cell .ui-select-trigger { width: 100%; }
-.lb-cell.lb-none { color: var(--text-faint); text-align: center; }
-.lb-cell.lb-fixed { padding: 0 12px; overflow-wrap: anywhere; }
-.lb-weight { display: grid; grid-template-columns: auto 58px; justify-content: start; gap: 8px; align-items: center; }
-.lb-weight output { text-align: left; }
-.lb-reset { display: flex; justify-content: flex-end; margin: 0 0 16px; }
-#reset-confirm:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
-.lb-savebar[hidden] { display: none; }
-.lb-savebar { position: sticky; bottom: 12px; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border: 1px solid var(--bad); border-radius: 10px; background: var(--surface-2); }
 @media (max-width: 700px) {
   .lb-company { display: none; }
   /* #, Agent and Overall fill a phone's width exactly: the first score is a sideways scroll away, Overall never cut */
@@ -248,7 +194,6 @@ tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
   .lb-picks select, .lb-picks .ui-select-trigger { flex: 1; width: auto; }
   .lb-picks > .muted { display: none; }
   .lb-srow { grid-template-columns: 96px minmax(0, 1fr) 40px; }
-  .lb-complete-count { display: none; }
 }
 @media (max-width: 380px) {
   /* a narrow phone: tighter cells and a smaller logo keep Overall whole and a name on one line */
@@ -256,22 +201,6 @@ tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
   #leaderboard-table td[data-col="agent"] { padding-right: .3rem; }
   .lb-agent { gap: 8px; }
   .lb-agent .lb-mark { width: 24px; height: 24px; }
-}
-/* a scoring row lays out by its card's width, whatever the window's and the rail's: too narrow for a row's name beside
-   its benchmarks, they go under it; narrower still, each benchmark stacks */
-.lb-axes { container-type: inline-size; }
-@container (max-width: 800px) {
-  .lb-axis { grid-template-areas: 'name weight' 'entries entries'; }
-  .lb-axis-head > span { display: none; }
-  .lb-axis-head > .lb-entry { grid-column: 1 / -1; }
-}
-@container (max-width: 640px) {
-  .lb-axis { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; }
-  .lb-axis-head { display: none; }
-  .lb-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px dashed var(--border-soft); }
-  .lb-entry > .lb-none { display: none; }
-  .lb-entry > :first-child { grid-column: 1 / -1; }
-  .lb-weight { grid-template-columns: auto 90px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lb-medal, .lb-medal *, .lb-point, .lb-bar i, .lb-table, .lb-table th, .lb-table td, .lb-track > *, .lb-dot .lb-logo { animation: none !important; transition: none !important; }

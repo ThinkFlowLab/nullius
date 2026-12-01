@@ -2,7 +2,9 @@
 (() => {
   let data = JSON.parse(document.getElementById('lb-data').textContent);
   const marks = JSON.parse(document.getElementById('lb-marks').textContent), table = document.getElementById('leaderboard-table');
-  let selected = data.selected, versus = 'average', family = 'capabilities', metric = 'time', generation = 0, focusBefore = null, projection = null, comparisonGeneration = 0, returningFocus = false, tableMotion = null;
+  /* the view asked, in the address: rows compared on the tasks they share, or each over its own, never compared */
+  const mode = data.tasks, shared = mode === 'shared';
+  let selected = data.selected, versus = shared ? 'average' : 'none', family = new URLSearchParams(location.search).get('family') === 'domains' ? 'domains' : 'capabilities', measure = new URLSearchParams(location.search).get('measure') === 'mean_score' ? 'mean_score' : 'resolved', metric = 'time', generation = 0, focusBefore = null, returningFocus = false, tableMotion = null;
   const motion=window.LeaderboardMotion;
   const percent = v => v == null ? '–' : `${Number((v * 100).toFixed(1))}%`;
   const whole = v => v == null ? '–' : `${Math.round(v * 100)}%`;
@@ -10,27 +12,38 @@
   const minutes = s => { const t=Math.round(s); return `${Math.floor(t/60)}m ${String(t%60).padStart(2,'0')}s`; };
   /* a cost keeps two figures below ten cents, so $0.0042 and $0.0078 read apart */
   const cost = v => v >= .1 || v === 0 ? `$${v.toFixed(2)}` : v < .0001 ? '<$0.0001' : `$${v.toPrecision(2)}`;
-  const measure = (field,v) => v == null ? '–' : field==='cost' ? cost(v) : field==='time' ? minutes(v) : String(Math.round(v));
+  const amount = (field,v) => v == null ? '–' : field==='cost' ? cost(v) : field==='time' ? minutes(v) : String(Math.round(v));
   /* a score as a column sorts it: two means that differ only in their last bits are the same score */
   const level = v => v == null ? '' : Number(v.toFixed(12));
   const element = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); return e; };
   const svg = (tag, attrs = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg',tag); Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); if (text != null) e.textContent = text; return e; };
   const row = key => data.rows.find(r => r.key === key);
+  /* a row's view, none outside the cohort; its cell of an axis or of the shown family's Overall; the cell's shown measure */
+  const view = r => r?.[mode] || null;
+  const cell = (r, axis) => axis === 'Overall' ? view(r)?.overall[family] : view(r)?.axes[axis];
+  const value = (r, axis) => cell(r, axis)?.[measure] ?? null;
+  const overall = r => value(r, 'Overall');
+  const rankOf = r => shared ? r.rank[family] : null;
+  const measures = r => view(r)?.metrics[family] || {};
+  const counted = c => shared ? `${c.n} shared` : `${c.n} tasks`;
+  /* pass^3 over the tasks, or each benchmark version that recorded three attempts, by name */
+  const pass3 = parts => parts.length ? parts.map(p => `${p.name ? p.name + ' ' : ''}${percent(p.value)} of ${p.n} tasks`).join(' · ') : 'too few attempts';
+  /* every address made here says the unchecked-labels mode, whatever its reader's default */
+  const address = (extra = {}) => { const q = new URLSearchParams(location.search); q.set('unchecked', data.unchecked); Object.entries(extra).forEach(([k,v]) => q.set(k,v)); return q; };
   /* the charts, the card and the pickers show who is on the board: an agent filtered out of the table leaves them too */
   let onTable = null;
   const shown = r => !onTable || onTable.has(r.key);
   /* the average is the server's own mean, taken over the agents on the board */
-  const fieldAverage = axis => { const v=data.rows.filter(shown).map(r=>r.axes[axis]?.score).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
-  const scored = () => data.rows.filter(r => r.overall != null && shown(r));
+  const fieldAverage = axis => { const v=data.rows.filter(shown).map(r=>value(r,axis)).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
+  const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
   /* what tells a row from the others of its agent and version: the parts of its setup that differ among them */
   const part = v => v == null ? '' : typeof v === 'object' ? Object.entries(v).map(([k,x])=>`${k} ${typeof x === 'object' ? JSON.stringify(x) : x}`).join(' ') : String(v);
   const setup = r => { const twins=data.rows.filter(v=>v.agent===r.agent&&v.version===r.version);
     return twins.length>1 ? ['model','effort','provider','backend','options','limits'].filter(k=>new Set(twins.map(v=>part(v.identity[k]))).size>1).map(k=>part(r.identity[k])).filter(Boolean).join(' ') : ''; };
   const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', setup(r)].filter(Boolean).join(' ');
-  const compared = axis => versus === 'average' ? fieldAverage(axis) : versus.startsWith('version:') ? projection?.rows.find(r=>r.key===selected)?.axes[axis]?.score : row(versus)?.axes[axis]?.score;
-  const versionKey = v => 'version:'+JSON.stringify([v.benchmark,v.version]);
-  const comparedName = () => versus === 'average' ? null : versus.startsWith('version:') ? (data.versions.find(v=>versionKey(v)===versus)?.label || 'benchmark version') : row(versus) ? label(row(versus)) : null;
+  const compared = axis => versus === 'average' ? fieldAverage(axis) : value(row(versus), axis);
+  const comparedName = () => row(versus) ? label(row(versus)) : null;
   /* a difference that rounds to nothing is 0.0, neither up nor down */
   const signed = v => { const n=Math.abs(v*100).toFixed(1); return Number(n) ? `${v < 0 ? '−' : '+'}${n}` : '0.0'; };
   const pop = document.getElementById('lb-evidence');
@@ -49,39 +62,28 @@
     const current = row(target.closest('tr')?.dataset.key || selected); if (!current) return;
     const axisName = target.dataset.axis; if (!axisName) return;
     shownFor = {row: target.closest('tr')?.dataset.key || '', axis: axisName};
-    /* a score's evidence: what it is made of, each part's share, score and what it adds, and the total */
-    const shareOf=v=>v==null?'–':v.toFixed(2), adds=(score,share)=>score==null||!share?'–':(score*share*100).toFixed(1);
-    const scoreCell=(score,reason)=>{const td=element('td',null,{class:'lb-ev-score'}),box=element('span',null,{class:'lb-ev-scorebox'});td.append(box);if(score==null){box.append(element('span',reason||'not run',{class:'muted'}));return td;}const bar=element('span',null,{class:'lb-ev-bar'}),fill=element('i');fill.style.width=`${score*100}%`;bar.append(fill);box.append(bar,element('span',whole(score),{class:'lb-ev-pct'}));return td;};
-    const table=element('table',null,{class:'lb-ev-table'}), head=element('tr'), body=element('tbody');
-    [axisName==='Overall'?(family==='domains'?'Domain':'Capability'):'Benchmark · dataset','Weight','Score','Adds'].forEach(t=>head.append(element('th',t)));
-    const thead=element('thead');thead.append(head);table.append(thead,body);
-    const line=(label,sub,share,score,reason)=>{const tr=element('tr'),name=element('td');name.append(...label);if(sub.length){const small=element('small');small.append(...sub);name.append(small);}tr.append(name,element('td',shareOf(share),{class:'lb-ev-num'}),scoreCell(score,reason),element('td',adds(score,share),{class:'lb-ev-num'}));body.append(tr);};
-    const total=(label,score,share)=>{const foot=element('tfoot'),tr=element('tr');tr.append(element('td',label),element('td',shareOf(share),{class:'lb-ev-num'}),element('td',score==null?'–':percent(score),{class:'lb-ev-num'}),element('td'));foot.append(tr);table.append(foot);};
-    const field=axisName==='Overall'?null:fieldAverage(axisName);
+    /* a score's evidence: its tasks by benchmark version, each with both rates and its runs, then coverage and pass^3 */
+    const c = cell(current, axisName);
     pop.replaceChildren(element('strong', `${axisName} · ${label(current)}`));
-    if (axisName === 'Overall') {
-      pop.append(element('p',`Overall is the weighted mean of the ${family} measured`));
-      const parts=data[family].map(name=>[name,current.axes[name]]).filter(([,a]) => a.weight > 0);
-      parts.forEach(([name,a]) => line([name],[],a.share,a.score,'not measured'));
-      total('Overall',current.overall,parts.reduce((n,[,a])=>n+(a.share||0),0));
-    } else {
-      const axis = current.axes[axisName];
-      pop.append(element('p',`${axisName} is the weighted mean of its benchmarks run${field!=null?` · field average ${whole(field)}`:''}`));
-      if (!axis.entries.length) pop.append(element('p','No benchmark'));
-      else {
-        axis.entries.forEach(e => {
-          const [bench,...slice]=e.name.split(' · '), label=[e.note?element('span',bench,{title:e.note}):bench];if(slice.length)label.push(element('span',` · ${slice.join(' · ')}${e.metric&&e.metric!=='Score'?' · '+e.metric:''}`,{class:'muted'}));
-          const sub=[];
-          if(e.version)sub.push(e.version_label||e.version);
-          if(e.tasks!=null)sub.push(`${e.covered} of ${e.tasks} tasks`);
-          const small=[sub.join(' · ')];
-          (e.links||[]).forEach((link,i,all)=>small.push(' · ',element('a',all.length>1?`Open run ${i+1}`:'Open run',{href:link.url,title:link.id})));
-          line(label,small,e.share,e.score,e.reason);
-        });
-        total(axisName,axis.score,axis.entries.reduce((n,e)=>n+(e.share||0),0));
-      }
+    if (!c) { dismiss(); return; }
+    pop.append(element('p', shared ? `${c.n} shared tasks` : `${c.n} tasks, not comparable`));
+    const table=element('table',null,{class:'lb-ev-table'}), head=element('tr'), body=element('tbody');
+    ['Benchmark','Tasks','Resolved','Mean score'].forEach(t=>head.append(element('th',t)));
+    const thead=element('thead');thead.append(head);table.append(thead,body);
+    const scoreCell=score=>{const td=element('td',null,{class:'lb-ev-score'}),box=element('span',null,{class:'lb-ev-scorebox'});td.append(box);if(score==null){box.append(element('span','–',{class:'muted'}));return td;}const bar=element('span',null,{class:'lb-ev-bar'}),fill=element('i');fill.style.width=`${score*100}%`;bar.append(fill);box.append(bar,element('span',whole(score),{class:'lb-ev-pct'}));return td;};
+    c.benchmarks.forEach(b => {
+      const id=`${b.benchmark}@${b.version}`, tr=element('tr'), name=element('td',data.versions.find(v=>v.id===id)?.name||id), small=element('small');
+      data.runs.filter(x=>b.runs.includes(x.id)).forEach((run,i,all)=>small.append(i?' · ':'',run.url?element('a',all.length>1?`Open run ${i+1}`:'Open run',{href:run.url,title:run.id}):element('span',run.id,{class:'mono'})));
+      if(small.childNodes.length)name.append(small);
+      tr.append(name,element('td',String(b.n),{class:'lb-ev-num'}),scoreCell(b.resolved),element('td',whole(b.mean_score),{class:'lb-ev-num'}));body.append(tr);
+    });
+    if(body.children.length){
+      const foot=element('tfoot'),tr=element('tr');tr.append(element('td',axisName),element('td',String(c.n),{class:'lb-ev-num'}),element('td',percent(c.resolved),{class:'lb-ev-num'}),element('td',percent(c.mean_score),{class:'lb-ev-num'}));foot.append(tr);table.append(foot);
+      pop.append(table);
     }
-    if(body.children.length)pop.append(table);
+    const covered=current.coverage[axisName];
+    if(covered)pop.append(element('p',`Coverage ${covered.evaluated} of ${covered.labelled??'?'} labelled tasks`));
+    pop.append(element('p',`pass^3 ${pass3(axisName==='Overall'?view(current).pass3:view(current).evidence.pass3[axisName])}`));
     focusBefore = target; pop.hidden = false; place(target);
   }
   /* the card never covers what it explains: a radar's whole chart, beside it, else the score itself: below it, else
@@ -177,36 +179,61 @@
      score is the same step of shade; at or below 50% it is the darkest */
   /* one colour per rate: below 60% a navy that deepens with the rate, from 60% one strong colour */
   const heat = v => Math.max(0,Math.min(1,v/.6));
-  function chip(cell, value, axis) {
-    cell.replaceChildren();
-    if (value == null) { cell.append(element('span','–',{class:'lb-none'})); return; }
+  /* a cell with no task says so, never a rate: none shared, or none of the row's own */
+  const none = (td, c) => { td.replaceChildren(element('span', c && shared && !c.n ? '0 shared' : '–', {class:'lb-none'})); };
+  const own = (td, c) => { if (!shared) td.append(element('span', counted(c), {class:'lb-n muted small'})); };
+  function chip(td, r, axis) {
+    const c = cell(r, axis), v = value(r, axis);
+    if (!c?.n) { none(td, c); return; }
+    td.replaceChildren();
+    /* two versions of one benchmark keep their rates apart: the cell has none of its own, its evidence has each */
+    if (v == null) { td.append(element('span','–',{class:'lb-none',tabindex:'0','data-axis':axis})); return; }
     /* lightness runs .30 to .80 in the dark theme and .90 to .42 in the light one; past .62 dark text reads best */
-    const t=heat(value), ink=value>=.6?' lb-top':'';
-    const span=element('span',whole(value),{class:`lb-chip${ink}`,tabindex:'0','data-axis':axis});
-    span.style.setProperty('--lb-t',t.toFixed(3));span.style.setProperty('--lb-t2',Math.max(0,(value-.6)/.4).toFixed(3));cell.append(span);
+    const t=heat(v), ink=v>=.6?' lb-top':'';
+    const span=element('span',whole(v),{class:`lb-chip${ink}`,tabindex:'0','data-axis':axis});
+    span.style.setProperty('--lb-t',t.toFixed(3));span.style.setProperty('--lb-t2',Math.max(0,(v-.6)/.4).toFixed(3));td.append(span);own(td,c);
   }
-  function overall(cell, r) {
-    cell.replaceChildren();
-    if (r.overall == null) { cell.append(element('span','–',{class:'lb-none'})); return; }
-    cell.append(element('span',`${(r.overall*100).toFixed(1)}%`,{class:'lb-overall',tabindex:'0','data-axis':'Overall'}));
-    const bar=element('span',null,{class:'lb-bar'}),fill=element('i');fill.style.width=`${r.overall*100}%`;bar.append(fill);cell.append(bar);
+  /* Overall is always Resolved, the rank's key; Mean score has its own column */
+  function drawOverall(td, r) {
+    const c = cell(r, 'Overall');
+    if (!c?.n) { none(td, c); return; }
+    td.replaceChildren(element('span',c.resolved==null?'–':`${(c.resolved*100).toFixed(1)}%`,{class:'lb-overall',tabindex:'0','data-axis':'Overall'}));
+    const bar=element('span',null,{class:'lb-bar'}),fill=element('i');fill.style.width=`${(c.resolved||0)*100}%`;bar.append(fill);td.append(bar);own(td,c);
   }
-  /* the medals and ranks follow who is on the board: a filter or a search ranks the rows that pass among themselves */
-  let onBoard=null;
-  const shownRank=r=>onBoard?onBoard.get(r.key)??null:r.rank;
+  /* shared tasks: each score column says how many under its name */
+  function counts() {
+    heads().forEach(th => {
+      const n = th.dataset.col === 'overall' ? data.n_overall[family] : data.n[th.dataset.col];
+      if (!shared || n == null) return;
+      th.dataset.label ??= th.textContent.trim();
+      th.replaceChildren(th.dataset.label, element('span', `${n} shared`, {class:'lb-n muted small'}));
+    });
+  }
+  /* the rank is the server's, over the cohort the address names: a search or filter that asks reads the board again for
+     the rows that pass, and a redraw that does not ask never renumbers */
   table.addEventListener('table:drawn',e=>{
-    const keys=new Set(e.detail.rows.map(tr=>tr.dataset.key)), ranked=data.rows.filter(r=>keys.has(r.key)&&r.rank).sort((a,b)=>a.rank-b.rank);
-    const next=new Map();let previous=null,at=0;ranked.forEach((r,i)=>{if(r.rank!==previous)at=i+1;next.set(r.key,at);previous=r.rank;});
+    const keys=new Set(e.detail.rows.map(tr=>tr.dataset.key));
+    if(asked){asked=false;cohort(keys);}
     const moved=!onTable||keys.size!==onTable.size||[...keys].some(k=>!onTable.has(k));onTable=keys;
     if(moved)follow();
-    const changed=!onBoard||ranked.length!==onBoard.size||ranked.some(r=>onBoard.get(r.key)!==next.get(r.key));
-    onBoard=next;if(!changed)return;
-    table.querySelectorAll('tbody tr').forEach(tr=>{const r=row(tr.dataset.key);if(!r)return;const cell=tr.querySelector('[data-col="rank"]');cell.replaceChildren(medal(shownRank(r)));cell.dataset.sort=shownRank(r)||'';});
-    card();
   });
+  /* the agents a filter or a search leaves are the cohort: the board is read again for them, compared on the tasks they
+     share, and the address says who. Only the reader's own change of the search or a filter asks: a cohort the address
+     came with stays until then, and so does the one asked when its scores, drawn, move a row past a filter. */
+  let asked=false;
+  function cohort(keys) {
+    /* every evaluated row is the default, no row at all is an empty `row=`: never the default's N */
+    const all=data.rows.filter(r=>r.evaluated).map(r=>r.key), on=all.filter(k=>keys.has(k)), want=on.length===all.length?[]:on.length?on:[''];
+    const q=address();
+    if(JSON.stringify([...want].sort())===JSON.stringify(q.getAll('row').sort()))return;
+    q.delete('row');want.forEach(k=>q.append('row',k));history.replaceState(null,'','?'+q);
+    fetchBoard().then(got=>{if(got)apply(got);}).catch(()=>{});
+  }
   function follow() {
-    const first=scored().sort((a,b)=>(a.rank??1e9)-(b.rank??1e9))[0]||data.rows.find(shown);
-    if(versus!=='average'&&!versus.startsWith('version:')&&row(versus)&&!shown(row(versus))){versus='average';document.querySelectorAll('[data-vs-select]').forEach(v=>setSelect(v,versus));}
+    const first=scored().sort((a,b)=>(rankOf(a)??1e9)-(rankOf(b)??1e9))[0]||data.rows.find(shown);
+    if(row(versus)&&!shown(row(versus))){versus='average';document.querySelectorAll('[data-vs-select]').forEach(v=>setSelect(v,versus));}
+    /* no row matches: the chosen agent's detail goes with them, and comes back with a row */
+    const none=!data.rows.some(shown);['lb-card','leaderboard-strips','leaderboard-radars'].forEach(id=>{const at=document.getElementById(id);if(at)at.hidden=none;});
     if(row(selected)&&!shown(row(selected))&&first)choose(first.key);else draw();
   }
   function updateTable() {
@@ -215,19 +242,21 @@
     data.rows.forEach(r => {
       const tr = [...table.tBodies[0].rows].find(t => t.dataset.key === r.key); if (!tr) return;
       tr.dataset.sortTie = r.name + ' ' + r.version_label + ' ' + r.key;
-      tr.dataset.sortGroup = r.rank ? 0 : r.overall != null ? 1 : 2;
-      tr.dataset.fStatus = `${r.rank ? 'ranked' : 'not-ranked'}${!r.has_runs?'\nno-run':''}`;
+      tr.dataset.sortGroup = rankOf(r) ? 0 : overall(r) != null ? 1 : 2;
+      tr.dataset.fStatus = `${rankOf(r) ? 'ranked' : 'not-ranked'}${!r.has_runs?'\nno-run':''}`;
       tr.classList.toggle('lb-sel', r.key === selected);
-      tr.querySelector('[data-col="rank"]').replaceChildren(medal(shownRank(r)));
-      tr.querySelector('[data-col="rank"]').dataset.sort=shownRank(r) || '';
+      tr.querySelector('[data-col="rank"]').replaceChildren(medal(rankOf(r)));
+      tr.querySelector('[data-col="rank"]').dataset.sort=rankOf(r) || '';
       tr.querySelector('[data-name]').textContent = [r.name,setup(r)].filter(Boolean).join(' · ');
       tr.dataset.search = [r.name,setup(r),r.company,r.version_label].filter(Boolean).join(' ');
-      const o=tr.querySelector('[data-col="overall"]');overall(o,r);o.dataset.sort=level(r.overall);
-      data.axes.forEach(name=>{const cell=tr.querySelector(`[data-col="${name}"]`),a=r.axes[name];chip(cell,a.score,name);cell.dataset.sort=level(a.score);});
-      for(const [field,m] of Object.entries(r.metrics)) { const cell=tr.querySelector(`[data-col="${field}"]`);cell.replaceChildren(element('span',measure(field,m.value),{class:'lb-m'}));cell.dataset.sort=m.value??'';cell.title=`${m.count} observed`; }
+      const total=cell(r,'Overall'), o=tr.querySelector('[data-col="overall"]');drawOverall(o,r);o.dataset.sort=level(total?.resolved);
+      const mean=tr.querySelector('[data-col="mean"]');mean.replaceChildren(element('span',total?.mean_score==null?'–':percent(total.mean_score),{class:'lb-m'}));mean.dataset.sort=level(total?.mean_score);
+      const again=tr.querySelector('[data-col="pass3"]');again.replaceChildren(element('span',view(r)?pass3(view(r).pass3):'–',{class:'lb-m'}));again.dataset.sort=level(view(r)?.pass3[0]?.value);
+      data.axes.forEach(name=>{const td=tr.querySelector(`[data-col="${name}"]`);chip(td,r,name);td.dataset.sort=level(value(r,name));});
+      for(const field of ['steps','time','calls','cost']) { const m=measures(r)[field]||{value:null,count:0}, td=tr.querySelector(`[data-col="${field}"]`);td.replaceChildren(element('span',amount(field,m.value),{class:'lb-m'}));td.dataset.sort=m.value??'';td.title=`${m.count} observed`; }
       table.tBodies[0].append(tr);
     });
-    columns();
+    counts();
     table.dispatchEvent(new Event('table:update'));
     applyFamily();
     const again=focusAxis&&focusRow?table.querySelector(`tr[data-key="${CSS.escape(focusRow)}"] [data-axis="${CSS.escape(focusAxis)}"]`):focused;
@@ -235,27 +264,14 @@
     settle();
   }
   const tools=document.getElementById(`${table.id}-tools`);
-  /* what the viewer chose for each score column, kept apart from the toolkit's list of the columns then shown */
-  const choices=()=>{try{const kept=JSON.parse(localStorage.getItem(table.id+'.axes')||'{}');return kept&&typeof kept==='object'?kept:{};}catch{return {};}};
-  /* a score column shows when an agent has a score in it, unless the viewer chose otherwise for that column: an
-     empty one stays out until it is ticked, and comes in by itself with its first score */
-  function columns() {
-    const chosen=choices();
-    data.axes.forEach(name=>{
-      const cb=tools?.querySelector(`input[data-col="${name}"]`);if(!cb)return;
-      cb.checked=name in chosen?chosen[name]===true:data.averages[name].score!=null;
-      table.querySelectorAll(`[data-col="${name}"]`).forEach(cell=>cell.style.display=cb.checked?'':'none');
-    });
-  }
+  Object.entries({input:'[data-search]',change:'[data-filter-menu]',click:'[data-clear],[data-all],[data-none]'}).forEach(([type,asks])=>tools?.addEventListener(type,e=>{if(e.target.closest(asks))asked=true;},true));
   function applyFamily() {
     document.querySelectorAll('[data-family]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.family===family)));
     table.querySelectorAll('[data-col]').forEach(cell=> { if(data.axes.includes(cell.dataset.col)) cell.hidden=!data[family].includes(cell.dataset.col); });
     size();
   }
-  /* Columns lists the shown family's score columns; Sort by, the columns the table shows: a sort by a column that
-     leaves, with its family or unticked, goes with it */
+  /* Sort by lists the columns the table shows: a sort by a column that leaves, with its family or unticked, goes with it */
   function menus() {
-    tools?.querySelectorAll('input[data-col]').forEach(box=>{if(data.axes.includes(box.dataset.col))box.closest('label').hidden=!data[family].includes(box.dataset.col);});
     const showing=new Set(shownHeads().map(th=>th.dataset.col));
     tools?.querySelectorAll('input[data-sort-col]').forEach(box=>{if(box.value)box.closest('label').hidden=!showing.has(box.value);});
     const sorted=table.tHead.querySelector('th[data-sorted]')?.dataset.col;
@@ -273,11 +289,11 @@
     /* on a phone #, Agent and Overall fill the card's width exactly: Agent takes what the two leave, tighter on a narrow
        one, so Overall is whole at any width */
     const phone=innerWidth<=700, room=wrap?.clientWidth||296, tight=phone&&room<290, rank=phone?(tight?36:44):48, overall=phone?(tight?78:84):104;
-    const fixed={rank,agent:phone?Math.max(112,Math.min(168,room-rank-overall)):238,overall,steps:66,time:84,calls:92,cost:88};
+    const fixed={rank,agent:phone?Math.max(112,Math.min(168,room-rank-overall)):238,overall,mean:104,pass3:132,steps:66,time:84,calls:92,cost:88};
     if(fixed[th.dataset.col])return fixed[th.dataset.col];
     /* a score column is as wide as its name, measured in the header's own font */
     const style=getComputedStyle(th);ruler.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const name=th.textContent.trim(), spacing=parseFloat(style.letterSpacing)||0, text=ruler.measureText(name).width+spacing*name.length;
+    const name=th.dataset.label||th.textContent.trim(), spacing=parseFloat(style.letterSpacing)||0, text=ruler.measureText(name).width+spacing*name.length;
     /* beside the centred name, room for the sort arrow the stylesheet draws after it: 1.05rem, .25rem away */
     const rem=parseFloat(getComputedStyle(document.documentElement).fontSize);ruler.font=`500 ${1.05*rem}px ${style.fontFamily}`;
     const side=Math.max(parseFloat(style.paddingLeft),parseFloat(style.paddingRight),ruler.measureText('↓').width+.25*rem);
@@ -329,7 +345,7 @@
   document.addEventListener('click',e=>{const target=e.target.closest('[data-select]');if(target){choose(target.dataset.select);return;}const tr=e.target.closest('#leaderboard-table tbody tr');if(tr&&!e.target.closest('a'))choose(tr.dataset.key);});
   function selectable(node,key,x,y) { node.setAttribute('tabindex','0');node.setAttribute('role','button');node.dataset.select=key;node.dataset.cx=x;node.dataset.cy=y;node.classList.add('lb-point');node.setAttribute('aria-label',label(row(key)));node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(key);}});return node; }
 
-  /* the efficiency scatter, on the mockup's 640 by 426 grid: Overall up, time or cost per task across */
+  /* the efficiency scatter, on the mockup's 640 by 426 grid: Overall up, time or cost per attempt across */
   const PL={l:46,r:618,t:30,b:380};
   /* the scatter is drawn at its box's own width, so its text keeps its size at any width and only the plot grows */
   const scatterBox=document.getElementById('lb-scatter').parentElement;
@@ -343,8 +359,8 @@
   function drawScatter() {
     const live=document.getElementById('lb-scatter'),plot=svg('svg'),W=plotWidth();
     PL.r=W-22;live.setAttribute('viewBox',`0 0 ${W} 426`);
-    const time=metric==='time', value=r=>r.metrics?.[metric]?.value, x=r=>time?value(r)/60:value(r);
-    const points=scored().filter(r=>value(r)!=null);
+    const time=metric==='time', spent=r=>measures(r)[metric]?.value, x=r=>time?spent(r)/60:spent(r);
+    const points=scored().filter(r=>spent(r)!=null);
     const defs=svg('defs');
     const better=svg('linearGradient',{id:'lb-better',x1:0,y1:0,x2:1,y2:1}),worse=svg('linearGradient',{id:'lb-worse',x1:1,y1:1,x2:0,y2:0});
     better.append(svg('stop',{offset:0,'stop-color':'var(--lb-good)','stop-opacity':.26}),svg('stop',{offset:.5,'stop-color':'var(--lb-good)','stop-opacity':0}));
@@ -352,19 +368,21 @@
     const clip=svg('clipPath',{id:'lb-logo-clip',clipPathUnits:'objectBoundingBox'});clip.append(svg('rect',{width:1,height:1,rx:.26}));
     defs.append(better,worse,clip);plot.append(defs);
     const frame={x:PL.l,y:PL.t,width:PL.r-PL.l,height:PL.b-PL.t,rx:6};
-    plot.append(svg('rect',{...frame,fill:'url(#lb-better)','data-node':'tint-a'}),svg('rect',{...frame,fill:'url(#lb-worse)','data-node':'tint-b'}));
+    /* better and worse are a comparison: each row over its own tasks has none */
+    if(shared)plot.append(svg('rect',{...frame,fill:'url(#lb-better)','data-node':'tint-a'}),svg('rect',{...frame,fill:'url(#lb-worse)','data-node':'tint-b'}));
     if(!points.length){plot.append(svg('text',{x:(PL.l+PL.r)/2,y:(PL.t+PL.b)/2,'text-anchor':'middle'},`No ${time?'time':'cost'} recorded yet`));motion.morph(live,plot);return;}
-    const fx=fit(points.map(x),time?[.1,.2,.5,1,2,5,10,20,30,60]:[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5],7,0), fy=fit(points.map(r=>r.overall*100),[1,2,5,10,20],6,0);
+    const fx=fit(points.map(x),time?[.1,.2,.5,1,2,5,10,20,30,60]:[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5],7,0), fy=fit(points.map(r=>overall(r)*100),[1,2,5,10,20],6,0);
     fy.hi=Math.min(100,fy.hi);
     /* the axes end a logo's half short of the frame, so a point at 0% or 100%, or at no time, stays whole inside it */
     const IN=17, X=v=>PL.l+IN+(v-fx.lo)/((fx.hi-fx.lo)||1)*(PL.r-PL.l-2*IN), Y=v=>PL.b-IN-(v*100-fy.lo)/((fy.hi-fy.lo)||1)*(PL.b-PL.t-2*IN);
     const places=q=>q<.01?3:q<.1?2:q<1?1:0;
     for(let i=0,v;(v=fy.lo+i*fy.step)<=fy.hi+1e-6;i++)plot.append(svg('line',{x1:PL.l,x2:PL.r,y1:Y(v/100),y2:Y(v/100),class:'lb-grid','data-node':'gy'+i}),svg('text',{x:PL.l-8,y:Y(v/100)+4,'text-anchor':'end','data-node':'ty'+i},`${v}%`));
     for(let i=0,v;(v=fx.lo+i*fx.step)<=fx.hi+1e-6;i++)plot.append(svg('line',{x1:X(v),x2:X(v),y1:PL.t,y2:PL.b,class:'lb-grid','data-node':'gx'+i}),svg('text',{x:X(v),y:PL.b+18,'text-anchor':'middle','data-node':'tx'+i},time?v.toFixed(places(fx.step)):'$'+v.toFixed(Math.max(1,places(fx.step)))));
-    plot.append(svg('text',{x:PL.l+10,y:PL.t+20,class:'lb-better','data-node':'better'},'BETTER'),svg('text',{x:PL.l-34,y:PL.t-14,'data-node':'ylabel'},'Overall'),svg('text',{x:(PL.l+PL.r)/2,y:PL.b+36,'text-anchor':'middle','data-node':'xlabel'},`${time?'Minutes':'Cost'} per task`));
+    if(shared)plot.append(svg('text',{x:PL.l+10,y:PL.t+20,class:'lb-better','data-node':'better'},'BETTER'));
+    plot.append(svg('text',{x:PL.l-34,y:PL.t-14,'data-node':'ylabel'},`Overall, ${measureName()}`),svg('text',{x:(PL.l+PL.r)/2,y:PL.b+36,'text-anchor':'middle','data-node':'xlabel'},`${time?'Minutes':'Cost'} per attempt`));
     /* each name sits beside its own logo, on whichever side is free of other logos and names */
     const under=r=>[r.version_label,setup(r)].filter(Boolean).join(' · ');
-    const R=13, H=27, spots=points.map(r=>({r,x:X(x(r)),y:Y(r.overall)})), taken=spots.map(s=>({x:s.x-R,y:s.y-R,w:2*R,h:2*R}));
+    const R=13, H=27, spots=points.map(r=>({r,x:X(x(r)),y:Y(overall(r))})), taken=spots.map(s=>({x:s.x-R,y:s.y-R,w:2*R,h:2*R}));
     const clash=(a,b)=>a.x<b.x+b.w+4&&b.x<a.x+a.w+4&&a.y<b.y+b.h+2&&b.y<a.y+a.h+2;
     const ordered=[...spots].sort((a,b)=>(a.r.key===selected)-(b.r.key===selected));
     const placed=new Map();
@@ -379,7 +397,7 @@
     for(const s of ordered){
       const r=s.r,me=r.key===selected,box=placed.get(r.key),tx=box.anchor==='start'?box.x:box.anchor==='end'?box.x+box.w:box.x+box.w/2;
       const group=selectable(svg('g',{'data-node':'point:'+r.key,class:`lb-dot${me?' lb-current':''}`}),r.key,s.x,s.y);
-      group.append(svg('title',{},`${label(r)} · ${percent(r.overall)} · ${measure(metric,value(r))}`));
+      group.append(svg('title',{},`${label(r)} · ${percent(overall(r))} · ${amount(metric,spent(r))} per attempt`));
       const logo=svg('g',{class:'lb-logo','data-node':'logo'});
       logo.append(svg('rect',{class:'lb-tile',x:s.x-R,y:s.y-R,width:2*R,height:2*R,rx:7,'data-node':'tile'}));
       const mark=marks[r.key];
@@ -399,21 +417,22 @@
   /* strips: every agent's dot on one line per axis; the chosen one larger, the average a dashed tick, the compared one a diamond */
   function strips(group) {
     const container=document.querySelector(`[data-chart="strips-${group}"]`), current=row(selected); if(!current) return;
-    const other=versus!=='average';
+    const other=!!row(versus);
     data[group].forEach((name,i)=>{
       let line=container.children[i];
       if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval'}));container.append(line);}
       const track=line.children[1], keep=new Map([...track.children].map(n=>[n.dataset.node,n])), want=[];
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
-      const average=fieldAverage(name);
+      /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
+      const average=shared?fieldAverage(name):null, mine=value(current,name);
       if(average!=null)put('average','u','',average*100,{title:`Average ${whole(average)}`});
-      data.rows.filter(r=>r.axes[name].score!=null&&r.key!==selected&&shown(r)).forEach(r=>put('r:'+r.key,'i','',r.axes[name].score*100,{role:'button',tabindex:'0','data-select':r.key,'aria-label':`${label(r)} ${whole(r.axes[name].score)}`,title:`${label(r)} ${whole(r.axes[name].score)}`}));
-      if(current.axes[name].score!=null)put('r:'+selected,'i','lb-me',current.axes[name].score*100,{role:'button',tabindex:'0','data-select':selected,'aria-label':`${label(current)} ${whole(current.axes[name].score)}`,title:`${label(current)} ${whole(current.axes[name].score)}`});
+      if(shared)data.rows.filter(r=>value(r,name)!=null&&r.key!==selected&&shown(r)).forEach(r=>put('r:'+r.key,'i','',value(r,name)*100,{role:'button',tabindex:'0','data-select':r.key,'aria-label':`${label(r)} ${whole(value(r,name))}`,title:`${label(r)} ${whole(value(r,name))}`}));
+      if(mine!=null)put('r:'+selected,'i','lb-me',mine*100,{role:'button',tabindex:'0','data-select':selected,'aria-label':`${label(current)} ${whole(mine)}`,title:`${label(current)} ${whole(mine)}`});
       const versusScore=compared(name);
       if(other&&versusScore!=null)put('versus','em','',versusScore*100,{title:`${comparedName()} ${whole(versusScore)}`});
       keep.forEach(n=>n.remove());want.forEach(n=>track.append(n));
-      const value=line.children[2];value.replaceChildren(document.createTextNode(whole(current.axes[name].score)));
-      if(other&&versusScore!=null)value.append(element('small',whole(versusScore)));
+      const said=line.children[2];said.replaceChildren(document.createTextNode(whole(mine)));
+      if(other&&versusScore!=null)said.append(element('small',whole(versusScore)));
     });
   }
   /* radars: rings at half and whole, a spoke per axis, the chosen agent filled, the comparison dashed */
@@ -430,8 +449,8 @@
       const block=36, top=ey+uy*30-(uy<-.3?block:uy>.3?0:block/2), ly=top+14+4;
       plot.append(svg('line',{x1:cx,y1:cy,x2:ex,y2:ey,class:'lb-ring','data-node':'spoke'+i}));
       const text=svg('text',{x:lx,y:ly-4,'text-anchor':anchor,tabindex:0,'data-axis':name,'data-node':'label:'+name,class:'lb-axis-label'});
-      text.append(document.createTextNode(name),svg('tspan',{x:lx,dy:19,class:'lb-me'},whole(current.axes[name].score)));
-      const v=compared(name);if(versus!=='average'&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
+      text.append(document.createTextNode(name),svg('tspan',{x:lx,dy:19,class:'lb-me'},whole(value(current,name))));
+      const v=compared(name);if(row(versus)&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
       const label=svg('g',{class:'lb-label','data-node':'pill:'+name});label.append(svg('rect',{class:'lb-pill',rx:8,'data-axis':name}),text);plot.append(label);
     });
     const series=(value,comparison)=>names.forEach((name,i)=>{
@@ -441,8 +460,9 @@
         plot.append(svg('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],class:'lb-radar-line'+(comparison?' lb-comparison':''),'data-node':`segment:${comparison}:${name}`,'data-reveal':i}));}
       if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:comparison?2.5:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':comparison?null:name,class:'lb-point'+(comparison?' lb-comparison':'')});if(comparison)point.removeAttribute('data-axis');point.append(svg('title',{},`${name}: ${whole(a)}`));plot.append(point);}
     });
-    series(name=>compared(name),true);series(name=>current.axes[name].score,false);
-    plot.classList.toggle('lb-versus-agent',versus!=='average');
+    if(shared)series(name=>compared(name),true);
+    series(name=>value(current,name),false);
+    plot.classList.toggle('lb-versus-agent',!!row(versus));
     plot.querySelectorAll('text[data-axis]').forEach(label=>{
       const grow=on=>plot.querySelectorAll(`circle[data-axis="${label.dataset.axis}"]`).forEach(point=>point.classList.toggle('lb-hover',on));
       /* the whole box answers the pointer, not only the letters */
@@ -450,7 +470,7 @@
       label.addEventListener('focus',()=>grow(true));label.addEventListener('blur',()=>grow(false));
     });
     const live=container.querySelector('svg');
-    if(live){live.classList.toggle('lb-versus-agent',versus!=='average');motion.morph(live,plot);}
+    if(live){live.classList.toggle('lb-versus-agent',!!row(versus));motion.morph(live,plot);}
     else {container.append(plot);motion.reveal(plot,'radars');}
     pills(container.querySelector('svg'));
   }
@@ -462,7 +482,7 @@
     });
   }
   function swatches() {
-    const agent=versus!=='average';
+    const agent=!!row(versus);
     document.querySelectorAll('.lb-swatch').forEach(s=>{
       const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?(agent?'var(--series-2)':'var(--text-dim)'):'var(--accent)';
       s.replaceChildren();
@@ -479,32 +499,35 @@
     if(url&&!url.includes('#'))mark.append(element('img',null,{src:url,alt:''}));
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
     name.append(element('h2',current.name),element('small',[current.company,current.version_label,setup(current)].filter(Boolean).join(' · ')));who.append(mark,name);
-    /* an agent the filter left out of the board keeps its standing among all */
-    const on=shown(current), rank=on?shownRank(current):current.rank, ranked=on&&onBoard?onBoard.size:data.rows.filter(r=>r.rank).length;
-    const figure=element('div',null,{class:'lb-figure'});figure.append(element('span',current.overall==null?'–':`${(current.overall*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
-    const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(current.overall||0)*100}%`;bar.append(fill);
+    /* the server's rank, of the ranked rows of the cohort it scored */
+    const rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
+    const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});
+    figure.append(element('span',total?.resolved==null?'–':`${(total.resolved*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
+    const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(total?.resolved||0)*100}%`;bar.append(fill);
     const against=comparedName()||'the field';
-    const differences=data[family].map(name=>({name,d:current.axes[name].score!=null&&compared(name)!=null?current.axes[name].score-compared(name):null})).filter(v=>v.d!=null).sort((a,b)=>b.d-a.d);
-    /* a version comparison holds each family's Overall: the shown family's is the one to compare with */
-    const baseline=versus==='average'?null:versus.startsWith('version:')?projection?.rows.find(r=>r.key===selected)?.families?.[family]?.overall:row(versus)?.overall;
+    const differences=data[family].map(name=>({name,d:value(current,name)!=null&&compared(name)!=null?value(current,name)-compared(name):null})).filter(v=>v.d!=null).sort((a,b)=>b.d-a.d);
+    const baseline=row(versus)?overall(row(versus)):null;
     const lines=[];
     /* a difference reads green above the reference and red below it */
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
     const named=v=>v?[`${v.name} `,change(v.d)]:['–'];
-    if(baseline!=null&&current.overall!=null)lines.push([`Overall against ${against}`,[change(current.overall-baseline)]]);
-    lines.push([`Best against ${against}`,named(differences[0])],[`Weakest against ${against}`,named(differences.at(-1))]);
-    lines.push(['Time per task',[measure('time',current.metrics?.time?.value)]],['Cost per task',[measure('cost',current.metrics?.cost?.value)]]);
-    box.replaceChildren(who,figure,bar,...lines.map(([k,v,title])=>{const line=element('div',null,{class:'lb-kv'});const value=element('b',null,title?{title}:{});value.append(...v);line.append(element('span',k),value);return line;}));
+    if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
+    if(baseline!=null&&overall(current)!=null)lines.push([`Overall against ${against}`,[change(overall(current)-baseline)]]);
+    if(shared)lines.push([`Best against ${against}`,named(differences[0])],[`Weakest against ${against}`,named(differences.at(-1))]);
+    lines.push(['Time per attempt',[amount('time',measures(current).time?.value)]],['Cost per attempt',[amount('cost',measures(current).cost?.value)]]);
+    box.replaceChildren(who,figure,bar,...lines.map(([k,v])=>{const line=element('div',null,{class:'lb-kv'});const said=element('b');said.append(...v);line.append(element('span',k),said);return line;}),
+      ...current.warnings.map(w=>element('p',w,{class:'muted small'})));
   }
   /* the pickers list who is on the board with an Overall in the shown family, each named apart from its twins; the
      chosen agent is always among them, and a comparison that is gone falls back to the average */
   function pickers() {
     const rows=scored(), current=row(selected), agents=current&&!rows.includes(current)?[current,...rows]:rows;
     const option=r=>element('option',label(r),{value:r.key});
-    const versions=data.versions.map(v=>element('option',`Same agent: ${v.label}`,{value:versionKey(v)})), others=rows.filter(r=>r.key!==selected);
-    if(versus!=='average'&&!others.some(r=>r.key===versus)&&!versions.some(o=>o.value===versus)){versus='average';projection=null;}
+    const others=rows.filter(r=>r.key!==selected);
+    if(shared&&versus!=='average'&&!others.some(r=>r.key===versus))versus='average';
+    document.querySelectorAll('[data-versus]').forEach(e=>{e.hidden=!shared;});
     document.querySelectorAll('[data-agent-select]').forEach(s=>{s.replaceChildren(...agents.map(option));setSelect(s,selected);});
-    document.querySelectorAll('[data-vs-select]').forEach(s=>{s.replaceChildren(element('option','Average',{value:'average'}),...others.map(option),...versions.map(o=>o.cloneNode(true)));setSelect(s,versus);});
+    document.querySelectorAll('[data-vs-select]').forEach(s=>{s.replaceChildren(element('option','Average',{value:'average'}),...others.map(option));setSelect(s,versus);});
   }
   function draw() {
     if(!row(selected))return;
@@ -518,7 +541,7 @@
     if(b.dataset.family===family)return; family=b.dataset.family;
     document.querySelectorAll('[data-family]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.family===family)));
     clearTimeout(swapping);
-    useFamily();
+    useFamily();addressed();
     /* a sort by a column of the family that leaves would order the rows by a column nobody sees: it goes with it */
     const sorted=table.tHead.querySelector('th[data-sorted]')?.dataset.col, stale=data.axes.includes(sorted)&&!data[family].includes(sorted);
     if(motion.reduced.matches){if(stale)unsort();updateTable();draw();return;}
@@ -528,27 +551,37 @@
     swapping=setTimeout(()=>{table.classList.add('lb-instant');if(stale)unsort();updateTable();table.offsetWidth;table.classList.remove('lb-instant','lb-swap');draw();},150);
   });
   document.querySelectorAll('[data-agent-select]').forEach(s=>s.onchange=()=>choose(s.value));
-  async function compareChoice() { const turn=++comparisonGeneration;projection=null;if(versus.startsWith('version:')) {const [benchmark,version]=JSON.parse(versus.slice(8));const response=await nulliusFetch('/api/leaderboard/comparison?'+new URLSearchParams({benchmark,version}));if(response.ok){const result=await response.json();if(turn!==comparisonGeneration)return;projection=result;}}draw();}
-  document.querySelectorAll('[data-vs-select]').forEach(s=>{s.onchange=()=>{versus=s.value;document.querySelectorAll('[data-vs-select]').forEach(v=>setSelect(v,versus));compareChoice().catch(()=>{});};});
+  document.querySelectorAll('[data-vs-select]').forEach(s=>{s.onchange=()=>{versus=s.value;document.querySelectorAll('[data-vs-select]').forEach(v=>setSelect(v,versus));draw();};});
+  /* the table's score columns and every chart show one measure, and each chart's title says which */
+  const measureName=()=>measure==='resolved'?'Resolved':'Mean score';
+  const showMeasure=()=>{press('lb-measure','data-measure',measure);document.querySelectorAll('[data-measure-name]').forEach(e=>{e.textContent=measureName();});};
+  /* the measure, the family and the unchecked-labels mode are in the address, like the rest of the view */
+  const addressed=()=>{const q=address();if(measure==='resolved')q.delete('measure');else q.set('measure',measure);if(family==='capabilities')q.delete('family');else q.set('family',family);history.replaceState(null,'','?'+q);};
+  showMeasure();addressed();
+  document.querySelectorAll('[data-measure]').forEach(b=>b.onclick=()=>{measure=b.dataset.measure;showMeasure();addressed();updateTable();draw();});
+  /* the view, the unchecked labels and the selection are the address: a change opens the board it names */
+  document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{location.assign('?'+address({[b.dataset.set]:b.value}));});
+  tools?.addEventListener('change',e=>{
+    if(!e.target.matches('[data-choose]'))return;
+    const q=address(), boxes=[...tools.querySelectorAll('[data-choose]')];
+    /* an axis hidden unless asked is named when ticked; anything else when not */
+    new Set(boxes.map(b=>b.dataset.choose)).forEach(name=>{q.delete(name);boxes.filter(b=>b.dataset.choose===name&&b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));});
+    location.assign('?'+q);
+  });
   document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>{metric=b.dataset.metric;press('lb-metric','data-metric',metric);drawScatter();});
-  /* the measures answer for the board they were asked about; when it changed meanwhile (a save landing as the page loaded, a
-     run that wrote a trial), the board is read again, once */
+  /* the measures answer for the board they were asked about; when it changed meanwhile (a run that wrote a trial), the
+     board is read again, once; an answer for another board is dropped */
   let reread=false;
-  async function deferred(turn) { const response=await nulliusFetch(`/api/leaderboard/metrics?context=${encodeURIComponent(data.context)}`);
+  async function deferred(turn) { const response=await nulliusFetch(`/api/leaderboard/metrics?${address({context:data.context})}`);
     if(response.status===409&&!reread){reread=true;const got=await fetchBoard();if(got)apply(got);return;}
-    if(!response.ok)return;const result=await response.json();if(turn!==generation||result.context!==data.context)return;result.rows.forEach(r=>{const existing=row(r.key);if(existing)existing.metrics=r.metrics;});updateTable();card();drawScatter(); }
-  async function fetchBoard(){const turn=++generation;const response=await nulliusFetch('/api/leaderboard');if(!response.ok)return null;const next=await response.json();return turn===generation?{next,turn}:null;}
-  /* each family has its own Overall and ranks: the shown family's stand in a row's overall and rank, its ranking orders the rows */
-  function useFamily(){data.rows.forEach(r=>{const f=r.families?.[family];if(f){r.overall=f.overall;r.rank=f.rank;}});data.rows.sort((a,b)=>(a.rank??1e9)-(b.rank??1e9)||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));}
-  function apply({next,turn}){if(turn!==generation)return;const kept=new Map(data.rows.map(r=>[r.key,r.metrics]));next.rows.forEach(r=>{const m=kept.get(r.key);if(!m)return;r.metrics={...m,...Object.fromEntries(Object.entries(r.metrics||{}).filter(([,v])=>v?.value!=null))};});data=next;useFamily();if(!row(selected))selected=data.selected;updateTable();compareChoice().catch(()=>{});draw();deferred(turn).catch(()=>{});}
-  /* scores saved in Scoring settings reach the board when it is shown again */
-  /* each save fetches the new board at once, so it is ready when the board is shown; it is drawn then, at its real size */
-  let fresh=null;
-  document.addEventListener('leaderboard:rescored',()=>{fresh=null;fetchBoard().then(got=>{if(!got)return;if(table.getClientRects().length)apply(got);else fresh=got;}).catch(()=>{});});
-  document.addEventListener('leaderboard:view',e=>{settle();if(e.detail.view!=='board')return;if(fresh){const got=fresh;fresh=null;apply(got);}document.querySelectorAll('[data-chart^="radars-"] svg').forEach(pills);});
+    if(!response.ok)return;const result=await response.json();if(turn!==generation||result.context!==data.context)return;
+    result.rows.forEach(r=>{const existing=row(r.key);for(const v of ['shared','every'])if(existing?.[v]&&r[v])existing[v].metrics=r[v];});updateTable();card();drawScatter(); }
+  async function fetchBoard(){const turn=++generation;const response=await nulliusFetch(`/api/leaderboard?${address()}`);if(!response.ok)return null;const next=await response.json();return turn===generation?{next,turn}:null;}
+  /* each family has its own Overall and ranks: the shown family's ranking orders the rows */
+  function useFamily(){data.rows.sort((a,b)=>(rankOf(a)??1e9)-(rankOf(b)??1e9)||!a.evaluated-!b.evaluated||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));}
+  function apply({next,turn}){if(turn!==generation)return;data=next;useFamily();if(!row(selected))selected=data.selected;updateTable();draw();deferred(turn).catch(()=>{});}
   tools?.addEventListener('change',e=>{
     const box=e.target;if(!box.matches('input[data-col]')||passing)return;
-    if(data.axes.includes(box.dataset.col)){try{localStorage.setItem(table.id+'.axes',JSON.stringify({...choices(),[box.dataset.col]:box.checked}));}catch{}}
     if(!box.checked){e.stopPropagation();shrink(box);}
     else requestAnimationFrame(()=>motion.reduced.matches?size():grow(box.dataset.col));
   },true);
@@ -556,5 +589,7 @@
   /* what was measured before the interface's own font had loaded is measured again with it */
   const remeasure=()=>{size();drawScatter();document.querySelectorAll('[data-chart^="radars-"] svg').forEach(pills);};
   document.fonts?.ready.then(remeasure);document.fonts?.addEventListener?.('loadingdone',remeasure);
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{columns();applyFamily();});
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',applyFamily);
+  /* weights saved by an earlier release are said once: the file stays, nothing reads it */
+  try{if(data.notice&&!localStorage.getItem('leaderboard.scoring-notice')){localStorage.setItem('leaderboard.scoring-notice','1');window.nulliusNotify?.(data.notice,{key:'scoring-notice'});}}catch{}
 })();

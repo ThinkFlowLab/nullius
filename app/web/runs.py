@@ -636,20 +636,30 @@ def _analysis_of(j):
         analysis = failure_analysis.for_job(j, failure_analysis.load(j.dir))    # its flags by the job's tasks
     except failure_analysis.FailureAnalysisError:
         return None, {}
-    return analysis, failure_analysis.task_versions(j, analysis.flags)    # read for flagged tasks only
+    return analysis, failure_analysis.flag_versions(j, analysis.flags)    # read for flagged tasks only
 
 
 def _marks_of(analysis, versions):
     """What the trial table marks: each flagged task (its kind, category, whether it is pending, or names another
-    version of the task) and each labelled trial."""
+    version of the task), each labelled trial, `covered`: how many of the trials given, attempts of one task, its
+    flag covers (`failure_analysis.applies`), and `left_out`: the kind of the counting flag that covers them all."""
     if analysis is None:
-        return {"flags": {}, "labels": {}, "task_of": failure_analysis.task_of}
+        return {"flags": {}, "labels": {}, "task_of": failure_analysis.task_of, "left_out": lambda trials: None,
+                "covered": lambda trials: 0}
     flags = {}
     for task, f in analysis.flags.items():
         other = f.task_version is not None and versions.get(task) != f.task_version
-        flags[task] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted", "other": other,
-                       "counts": f.status == "accepted" and not other}
-    return {"flags": flags, "labels": analysis.labels, "task_of": failure_analysis.task_of}
+        flags[task] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted", "other": other}
+
+    def covered(trials):
+        f = analysis.flags.get(failure_analysis.task_of(trials[0]))
+        return sum(failure_analysis.applies(f, t) for t in trials) if f else 0
+
+    def left_out(trials):
+        f = analysis.flags.get(failure_analysis.task_of(trials[0]))
+        return f.kind if f and f.status == "accepted" and covered(trials) == len(trials) else None
+    return {"flags": flags, "labels": analysis.labels, "task_of": failure_analysis.task_of, "left_out": left_out,
+            "covered": covered}
 
 
 def _filtered_of(j, analysis, versions):

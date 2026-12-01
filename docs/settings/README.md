@@ -54,6 +54,7 @@ and job roots also have command-line options. The app does not load `app/.env`.
 | `NULLIUS_CATALOGUE` | `catalogue/` in the user data directory; whole-entry overrides of the bundled catalogue |
 | `NULLIUS_PRICES` | `prices.json` in the configuration directory; the [model price list](model-prices.md), your own prices beside it |
 | `DEBUG` | Development debugger and reloader; off by default, enabled by `1` |
+| `LEADERBOARD_UNCHECKED_LABELS` | `omit`; `include` counts task labels not checked at a run's benchmark version on the [Leaderboard](../field-guide.md#leaderboard) |
 
 ## Save
 
@@ -74,7 +75,7 @@ credential values. Linux defaults:
 
 | Stores | Default |
 | --- | --- |
-| Composite scoring | `~/.config/nullius/scoring.json` |
+| Saved Scoring weights of v0.3.0, no longer used and never removed | `~/.config/nullius/scoring.json` |
 | Saved settings | `~/.config/nullius/settings.json` |
 | Benchmark credentials | `~/.config/nullius/secrets/<benchmark>/` |
 | Hugging Face token | `~/.config/nullius/secrets/data-provider-huggingface/` |
