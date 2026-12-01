@@ -43,7 +43,7 @@ nullius standard traces <dir> [--dry-run]
 | `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, exception, steps. Tool arguments and observations stay on the page |
 | `nullius runs show <root> <job> <trial> --call N --request` | Call N's request as sent, rebuilt from the [exchange record](run.md#the-exchange-record); exit 4 when its hash differs |
 | `nullius runs show <root> <job> <trial> --calls` | The trial's Conversation by model call, as JSON, redacted |
-| `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]...` | `/compare`'s cohort: whole, or matched on the tasks every job ran, without the tasks flagged KIND (`flawed`, `ambiguous`) |
+| `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]...` | `/compare`'s cohort: whole, or matched on the tasks every job ran, without the trials a KIND flag (`flawed`, `ambiguous`) covers |
 | `nullius workspace list [--home DIR]` | The workspaces, as `/workspaces` lists them |
 
 <div class="grid cards" markdown>

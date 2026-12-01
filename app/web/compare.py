@@ -628,7 +628,7 @@ def _columns_requested():
         selected = comparison.resolve([ref.value for ref in refs if ref.job_id],
                                       {name: [job for _, job, _, _ in rs] for name, rs in runs.items()}, labels)
         g.flag_filter = _flag_filter(selected)
-        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["set_aside"])
+        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["trials"])
     except ValueError as exc:
         abort(400, description=str(exc))
     place = {s.ref: k for k, s in enumerate(view.selected)}
