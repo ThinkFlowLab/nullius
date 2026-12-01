@@ -674,6 +674,7 @@ it is published with. It speaks no port, so it has no `offers` or `proven`.
 | Derived, never written | Where it comes from (`from`: `benchmark`; a catalogue agent's is `bundled` or `yours`) and `only_for`, its benchmark. A written `only_for` names that benchmark alone |
 | `options.agent` | `standard.json` writes its `label`, `summary` and `setups`; the loader rebuilds `values` (each entry's `start.driver.agent`, in order), `names`, `about` and `default` (the first) |
 | Checked | Each entry's `models` are among `setups.original.models`; each upstream name once |
+| `refuses` | Optional. Starts of model names its code's requests do not fit (`gpt-5`: `max_tokens`): such a model is refused, OpenRouter's vendor prefix aside |
 | Offered | On the Agents page and in the builder, for its benchmark only |
 | Run | As the Original setup, its upstream name as the agent option: `nullius standard run osworld1 original --bench-option agent=openai_cua`. Its jobs name it by its key (`openai-cua`) |
 

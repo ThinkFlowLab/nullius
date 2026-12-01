@@ -14,6 +14,7 @@
       "label": "RAG",
       "summary": "The 6 earlier turns closest to the trigger, by embedding: rag.py, as run_rag.sh runs it. Base and 40K.",
       "models": ["gpt-4.1"],
+      "refuses": ["gpt-5", "o1", "o3", "o4"],
       "start": {"driver": {"agent": "rag", "script": "benchmark/prospective_memory/source/rag.py",
                            "argv": ["--deployment", "{model}", "--temperature", "0.6", "--top-k", "6"]}}
     },
@@ -22,6 +23,7 @@
       "label": "Letta-Sim",
       "summary": "TriggerBench's own simplified Letta: a core memory the model curates turn by turn, and an archival one searched by embedding. letta_sim_eval.py, as run_letta_sim.sh runs it. Base only.",
       "models": ["gpt-4.1"],
+      "refuses": ["gpt-5", "o1", "o3", "o4"],
       "start": {"driver": {"agent": "letta_sim", "script": "benchmark/prospective_memory/source/letta_sim_eval.py",
                            "argv": ["--deployment", "{model}", "--temperature", "0.6", "--top-k", "6", "--core-limit", "2000"]}}
     },
@@ -30,6 +32,7 @@
       "label": "A-MEM",
       "summary": "Agentic memory that evolves its notes: amem_eval.py on Memory-in-the-LLM-Era's memory_layer.py, as run_amem.sh runs it. Base only.",
       "models": ["gpt-4.1"],
+      "refuses": ["gpt-5", "o1", "o3", "o4"],
       "start": {"driver": {"agent": "amem", "script": "benchmark/prospective_memory/source/amem_eval.py",
                            "argv": ["--deployment", "{model}", "--temperature", "0.6", "--top-k", "6"]}}
     },
@@ -38,6 +41,7 @@
       "label": "Mem0",
       "summary": "Facts extracted by Mem0 (mem0ai 2.2.1) and searched at the trigger: mem0_eval.py, as run_mem0.sh runs it. Base only.",
       "models": ["gpt-4.1"],
+      "refuses": ["gpt-5", "o1", "o3", "o4"],
       "start": {"driver": {"agent": "mem0", "script": "benchmark/prospective_memory/source/mem0_eval.py",
                            "argv": ["--deployment", "{model}", "--temperature", "0.6", "--top-k", "6", "--batch-size", "40"]}}
     }

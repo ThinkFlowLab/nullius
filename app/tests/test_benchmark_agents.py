@@ -224,6 +224,13 @@ class Records(unittest.TestCase):
         other, _ = definitions.setup(bench("gsm8k"), "original", "gpt-4o-mini", "openrouter")
         self.assertNotIn("agent", other)                    # a benchmark without agents of its own: nothing changes
 
+    def test_an_agent_refuses_a_model_family_its_code_does_not_fit(self):
+        def why(model, agent="mem0"):
+            return definitions.setup(bench("triggerbench"), "model", model, "openai", agent)[1]
+        self.assertEqual(why("gpt-5.6-luna"), "Mem0's code sends what gpt-5 models refuse: gpt-5.6-luna is one")
+        self.assertIn("o3 models refuse", why("openai/o3-mini"))     # OpenRouter's vendor prefix aside
+        self.assertEqual([why("gpt-4.1-mini"), why("gpt-5.6-luna", "blended_close")], ["", ""])
+
 
 if __name__ == "__main__":
     unittest.main()
