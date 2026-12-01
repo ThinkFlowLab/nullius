@@ -121,12 +121,22 @@ def _shards_unknown(b: dict) -> str:
     return f"what an earlier run spent is unknown: {where} could not be read when its run ended; run the tasks again in that shard's job"
 
 
-def _ledger_spent(path: str, fallback: Optional[float], unknown: Optional[List[str]] = None) -> Optional[float]:
+def _ledger_spent(path: str, fallback: Optional[float], unknown: Optional[List[str]] = None,
+                  kept: bool = False) -> Optional[float]:
     """The unrounded cost and bookings of a run of the job, or its recorded total when its ledger is unavailable.
     ``unknown``, given for a run that began a unit and whose record holds no figure of its ledger's, gets why when
-    its ledger is there and cannot be read."""
-    if not os.path.isfile(path):
+    its ledger cannot be read, its folder or its disk failing included, or is gone though the run kept one there
+    (``kept``)."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        if kept and unknown is not None:
+            unknown.append(f"what an earlier run spent is unknown: its ledger is gone ({path}); run again once it is back")
         return fallback                          # none to read again (a merged job's shards kept theirs)
+    except OSError as e:                         # whether it is there cannot be told: as a ledger that cannot be read
+        if unknown is not None:
+            unknown.append(_unknown(ledgers.Unavailable(f"the spending cap's ledger could not be read: {type(e).__name__}: {e}"), path))
+        return fallback
     try:
         state = ledgers.Ledger(path).state()
     except ledgers.Unavailable as e:
@@ -192,7 +202,9 @@ def _spent(job_dir: str, res: dict, unknown: Optional[List[str]] = None) -> floa
         if r and (not _number(r.get("spent_usd")) or r.get("spent_from") == "trials"):
             had = r["spent_usd"] if _number(r.get("spent_usd")) else 0
             began = r.get("replaced") or r.get("begun") or r.get("stopped")
-            read = _ledger_spent(_ledger_path(job_dir, k), None, unknown if began else None)
+            # it kept a ledger: a run whose agent calls no model has a cap and none
+            read = _ledger_spent(_ledger_path(job_dir, k), None, unknown if began else None,
+                                 kept=bool(r.get("cumulative_replies") or r.get("spent_from")))
             more = max(0.0, read - had) if read is not None else 0.0
         return float(b["spent_total_usd"]) + more + extra
     first = None
@@ -202,9 +214,10 @@ def _spent(job_dir: str, res: dict, unknown: Optional[List[str]] = None) -> floa
         began = merge._trials(job_dir)
         # a merged job: its shards' ledgers stayed in their own jobs. ``spent_unknown`` names the shards that began a
         # unit with no figure; a job merged before it was kept names none of them
-        if b.get("shards") and began and unknown is not None and b.get("spent_unknown", True):
+        merged = bool((merge._read(os.path.join(job_dir, "config.json")).get("standard") or {}).get("merged_from"))
+        if merged and began and unknown is not None and b.get("spent_unknown", True):
             unknown.append(_shards_unknown(b))
-        first = _ledger_spent(_ledger_path(job_dir, 0), None, unknown if began else None)
+        first = _ledger_spent(_ledger_path(job_dir, 0), None, unknown if began else None, kept=not merged)
     if first is not None:
         later = [_ledger_spent(_ledger_path(job_dir, k),
                                r["spent_usd"] if _number(r.get("spent_usd")) else 0)

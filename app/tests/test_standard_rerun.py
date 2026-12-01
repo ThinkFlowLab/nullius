@@ -868,6 +868,7 @@ class BudgetAccounting(unittest.TestCase):
         b = json.loads((path / "result.json").read_text())["budget"]
         self.assertEqual((record["spent_usd"], record.get("spent_from"), record.get("stopped"), b["closed"]), (0.2, "trials", None, False))
         self.assertAlmostEqual(b["spent_total_usd"], 0.3)
+        self.assertIsNone(parse.parse_job(str(path)).reruns[-1]["spent_usd"])   # its row, and runs show: not what it spent
         lost = path / ".work/rerun-1/ledger/ledger.json"
         with self.ledger_lost(lost):                                            # what its trials recorded misses it
             got = rerun.budget(str(path))
@@ -924,6 +925,47 @@ class BudgetAccounting(unittest.TestCase):
             with self.assertRaises(run.Refused) as e:
                 self.later_run(path, 0.1, 1)
         self.assertEqual((got["closed"], got.get("unknown"), str(e.exception)), (True, self.UNREAD.format(lost), self.UNREAD.format(lost)))
+
+    def test_a_ledger_gone_or_past_a_failing_folder_or_disk_is_unknown_when_its_run_kept_one(self):
+        """A run kept its ledger there: gone since, its spend is unknown. A folder that cannot be entered or a disk
+        that fails before the file is opened is a ledger that cannot be read. A killed run writes its checkpoint
+        before its ledger: with none there, it spent nothing."""
+        real = os.stat
+
+        @contextlib.contextmanager
+        def stat_fails(path, error):
+            def stat(p, *a, **k):
+                if os.fspath(p) == str(path):
+                    raise error
+                return real(p, *a, **k)
+            with mock.patch("os.stat", stat):
+                yield
+        gone = "what an earlier run spent is unknown: its ledger is gone ({}); run again once it is back"
+        path = self.job(0.4, 0.1, 1)                                             # the first run's, gone after its end
+        self.unread(path)
+        first = path / ".work/ledger/ledger.json"
+        first.unlink()
+        self.assertEqual(rerun.budget(str(path)).get("unknown"), gone.format(first))
+        path = self.job(0.4, 0.1, 1, name="later")                              # a later run's, which kept its trials' costs
+        with self.ledger_lost():
+            self.later_run(path, 0.2, 1, judge=0.05)
+        later = path / ".work/rerun-1/ledger/ledger.json"
+        with stat_fails(later, PermissionError(13, "Permission denied", str(later))):
+            got = rerun.budget(str(path))
+        self.assertEqual(got.get("unknown"), "what an earlier run spent is unknown: the spending cap's ledger could not be read: "
+                                             f"PermissionError: [Errno 13] Permission denied: '{later}'; run again once it can be read")
+        later.unlink()
+        self.assertEqual(rerun.budget(str(path)).get("unknown"), gone.format(later))
+        path = self.job(0.7, 0.1, 1, name="killed")                             # a killed run's, past a disk that fails
+        self.crash(path, 0.4)
+        killed = path / ".work/rerun-1/ledger/ledger.json"
+        with stat_fails(killed, OSError(5, "Input/output error", str(killed))):
+            got = rerun.budget(str(path))
+        self.assertEqual(got.get("unknown"), "what an earlier run spent is unknown: the spending cap's ledger could not be read: "
+                                             f"OSError: [Errno 5] Input/output error: '{killed}'; run again once it can be read")
+        killed.unlink()                                                          # killed before it had one
+        self.assertEqual(rerun.budget(str(path))["closed"], False)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.1)
 
     def test_a_ledger_whose_error_names_it_is_named_once(self):
         path = self.job(0.7, 0.1, 1)

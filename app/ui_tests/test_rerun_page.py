@@ -461,6 +461,23 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         r = self.post("r1", {"trials": [trial_name(0)]})
         self.assertEqual((r.status_code, r.json["error"]), (409, said))
 
+    def test_a_later_run_that_kept_its_trials_costs_shows_none_as_what_it_spent(self):
+        """Its ledger could not be read at its end: its trials' costs miss its judge's call. Its ledger reads now,
+        and the job's line counts it."""
+        d = self.run_of()
+        self.capped(d, {"max_usd": 1.0, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": [], "spent_total_usd": 0.3,
+                        "closed": False},
+                    reruns=[{"at": "2026-11-20T20:41:00+00:00", "ledger_run": 1, "trials": [trial_name(1)],
+                             "replaced": [{"trial": trial_name(1), "unit": "t-1", "try": 1, "was": {"reward": 0.0}, "now": {"reward": 1.0}}],
+                             "cumulative_replies": True, "max_usd": 1.0, "left_usd": 0.9, "spent_usd": 0.2, "spent_from": "trials"}])
+        led = ledger.Ledger.create(str(d / ".work" / "rerun-1" / "ledger" / "ledger.json"), 0.9)
+        for cost in (0.2, 0.05):                                                # its unit's call, then its judge's
+            led.settle(led.reserve(cost)[0], cost)
+        self.open(d.parent)
+        later = text(self.page("/job/r1?view=results"), r'<details id="reruns" open>.*?</details>')
+        self.assertNotIn("$0.20", later)
+        self.assertTrue(later.endswith("1 task Spending cap for the whole run $1.00 · $0.35 spent"), later)
+
     def test_an_older_job_with_caps_of_its_own_runs_shows_what_every_run_spent(self):
         d = self.run_of()
         self.capped(d, {"max_usd": 0.5, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": []},
