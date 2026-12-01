@@ -4,28 +4,28 @@
     "setting": "model.model",
     "values": "any chat model",
     "default": "provider/model-name",
-    "nullius": "not offered - the agent under test brings its own model"
+    "nullius": "setup:original"
   },
   {
     "entry": "config/models/example.full.yaml",
     "setting": "model.base_url",
     "values": "an OpenAI-compatible base URL",
     "default": "${MODEL_BASE_URL}",
-    "nullius": "not offered - the agent under test reaches the Nullius relay itself"
+    "nullius": "fixed:the unit's relay - nanobot's calls in the Original setup, the agent's own otherwise"
   },
   {
     "entry": "config/models/example.full.yaml",
     "setting": "model.max_tool_iterations",
     "values": "a whole number",
     "default": "120",
-    "nullius": "not offered - the agent's own loop sets its iteration bound"
+    "nullius": "setup:original"
   },
   {
     "entry": "config/models/example.full.yaml",
     "setting": "model.memory_window",
     "values": "a whole number",
     "default": "100",
-    "nullius": "not offered - the agent's own memory is outside the benchmark"
+    "nullius": "setup:original"
   },
   {
     "entry": "config/models/example.full.yaml",
@@ -74,7 +74,7 @@
     "setting": "tools.brave_search_api_key",
     "values": "a Brave Search API key",
     "default": "${BRAVE_SEARCH_API_KEY}",
-    "nullius": "not offered - the agent uses its own tools; AppWorld supplies the persona's apps"
+    "nullius": "fixed:Settings, Custom keys - required by the Original setup's nanobot; any other agent uses its own web tools"
   },
   {
     "entry": "config/models/example.full.yaml",
@@ -102,7 +102,7 @@
     "setting": "nanobot.heartbeat_enabled",
     "values": "true, false",
     "default": "true",
-    "nullius": "not offered - the benchmark's turns drive the session"
+    "nullius": "setup:original"
   },
   {
     "entry": "src/runtime/model_config.py",

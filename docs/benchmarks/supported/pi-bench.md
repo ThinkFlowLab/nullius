@@ -36,7 +36,7 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `pi-bench` | none | none |
+| `pi-bench` | Original · Pi-Bench nanobot · Like the paper or Any of your choice | none |
 
 ## Good to know
 
@@ -47,10 +47,11 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 - Pull zzzhr97/pi-bench@sha256:3bdb960745315514150e97e7e867110ed797a51e3ae1abec94634e473ee8e41a before a run: it supplies AppWorld for the tools. A machine without Docker can answer text-only turns but cannot use the persona's apps.
 - Pi-Bench declares a simulated user and a judge, so a provider key is needed before any run, including the nop control.
 - Scoring runs an LLM judge over every task's trace; give the score phase time with --timeout score=3600 when a full persona is evaluated.
+- The Original setup needs a Brave Search API key for nanobot's web search: Settings, Custom keys.
 
 ## Upstream limitations
 
-- The official harness ships its own nanobot agent and a Docker image; it exposes no interface for an arbitrary agent, and its leaderboard ranks models inside nanobot, so scores here do not compare with it. This entry substitutes the Nullius agent under test and uses the image only for AppWorld.
+- The official harness ships its own nanobot agent and a Docker image, and exposes no interface for an arbitrary agent. Its leaderboard ranks models inside nanobot: the Original setup runs that, any other agent here uses the image only for AppWorld, and its scores do not compare with the leaderboard.
 - Twenty-four tasks declare AppWorld tool use and 27 score some checklist items on the agent's AppWorld calls; the rest still run in an AppWorld-backed persona and may use the persona's apps.
 - The benchmark has no published reference solution, so no oracle control is declared.
 

@@ -70,6 +70,33 @@
     "noun": "persona",
     "nouns": "personas"
   },
+  "setups": {
+    "original": {
+      "summary": "The upstream's own image runs its nanobot agent as the run's model over a whole persona, with its own AppWorld, user simulator, runner and evaluation, as its docker launcher does.\n\nThis is how its leaderboard ranks models.",
+      "providers": {
+        "openai": "",
+        "openrouter": "",
+        "custom": ""
+      },
+      "turn_seconds": 86400,
+      "paper": "the Pi-Bench leaderboard, COMP and PROC per persona",
+      "reference_agent": "Pi-Bench nanobot"
+    }
+  },
+  "environments": {
+    "web": {
+      "summary": "Brave Search access for the Original setup's nanobot.",
+      "dockerfile": "env/web.Dockerfile",
+      "local_ok": true,
+      "needs_secrets": [
+        {
+          "name": "BRAVE_SEARCH_API_KEY",
+          "to": "driver",
+          "summary": "Brave Search API key, for nanobot's web search in the Original setup."
+        }
+      ]
+    }
+  },
   "controls": {
     "nop": {
       "source": "nullius",

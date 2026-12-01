@@ -131,6 +131,21 @@ class PiBenchDriver(unittest.TestCase):
                                   "result": json.dumps({"response": {"cart_items": [{"product_id": 1578}]}})}])
         self.assertEqual(self.driver.new_tool_steps(state), [])   # the next turn starts after them
 
+    def test_the_original_setup_refuses_to_start_without_the_brave_key(self):
+        route = {"model": "m", "base_url": "http://127.0.0.1:1/t/v1", "key": "placeholder"}
+        with patch.dict(os.environ, {"BRAVE_SEARCH_API_KEY": ""}):
+            with self.assertRaisesRegex(ValueError, "BRAVE_SEARCH_API_KEY"):
+                self.driver.answer("researcher", str(self.root / "workspace"), "original", "m",
+                                   route["base_url"], "placeholder", simulator=route, judge=route)
+
+    def test_the_original_model_config_names_keys_by_the_upstream_placeholders_only(self):
+        import original
+        text = original.model_config("agent-model", "user-model", "judge-model")
+        for placeholder in ("${MODEL_API_KEY}", "${USER_API_KEY}", "${JUDGER_API_KEY}",
+                            "${MODEL_BASE_URL}", "${USER_BASE_URL}", "${JUDGER_BASE_URL}"):
+            self.assertIn(placeholder, text)
+        self.assertIn('"agent-model"', text)
+
 
 if __name__ == "__main__":
     unittest.main()

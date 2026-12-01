@@ -38,6 +38,7 @@ from pathlib import Path
 UPSTREAM = Path(os.environ["NULLIUS_UPSTREAM"])
 DATA = UPSTREAM / "data"
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 HISTORY = UPSTREAM / "config" / "bench" / "evaluation" / "trace_history.yaml"
 MODEL_ID = "nullius"                      # the trace/log folder: one driver, one run
 STATE = {}
@@ -57,6 +58,7 @@ INSTRUCTION = (
     "The AppWorld tools given to this session are your tools; your workspace is shared across the session. "
     "Work the request to completion, and end each turn with what the user should know."
 )
+ORIGINAL_SECONDS = 86400  # the setup's turn_seconds: the whole persona, run and evaluation
 TURN_WAIT = 580          # a turn request's own limit is 600 s; leave the driver a margin
 STOP = object()
 
@@ -349,8 +351,39 @@ def cleanup(state):
         pass
 
 
+def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None):
+    """The Original setup: the upstream's own image runs nanobot as ``model`` over the
+    whole persona, then its own evaluation (``original.py``)."""
+    if setup != "original":
+        raise ValueError(f"Pi-Bench has no {setup} setup")
+    if unit not in PERSONAS:
+        raise ValueError(f"unknown Pi-Bench persona {unit!r}")
+    if not isinstance(simulator, dict) or not isinstance(judge, dict):
+        raise ValueError("Pi-Bench's Original setup needs the simulator and judge routes")
+    brave = os.environ.get("BRAVE_SEARCH_API_KEY") or ""
+    if not brave:
+        raise ValueError("Pi-Bench's Original setup needs BRAVE_SEARCH_API_KEY for nanobot's web search: "
+                         "set it in Settings, Custom keys")
+    import appworld_mcp
+    import original
+    got = original.run(upstream=UPSTREAM, image=appworld_mcp.IMAGE, persona=unit,
+                       workspace=dir, model=model, base_url=base_url, key=key, simulator=simulator, judge=judge,
+                       brave=brave, timeout=ORIGINAL_SECONDS)
+    STATE[unit] = {"original": got, "persona": unit, "out": str(Path(got["outputs"]).parents[1]),
+                   "dataset": DATASET_ID, "judge": judge.get("model")}
+    return {"answer": f"COMP {got['comp']}, PROC {got['proc']}"}
+
+
 def score(unit, dir, transcript, answer, judge=None, **_):
     state = STATE.get(unit)
+    if state is not None and "original" in state:
+        got, parts = state["original"], task_parts(state)
+        comp, proc = got["comp"], got["proc"]
+        return {"reward": float(comp if comp is not None else (proc if proc is not None else 0.0)),
+                "detail": {"comp": comp, "proc": proc, "tasks": len(parts), "persona": unit,
+                           "judge": state["judge"], "dataset": state["dataset"], "setup": "original",
+                           "result": got["result"]},
+                **({"parts": {"n": len(parts), "by": "task", "parts": parts}} if parts else {})}
     if state is None or state["runner"] is None:
         return {"reward": 0.0, "detail": {"reason": "no conversation", "dataset": DATASET_ID}}
     try:
@@ -386,7 +419,7 @@ def score(unit, dir, transcript, answer, judge=None, **_):
         cleanup(state)
 
 
-HANDLERS = {"units": units, "setup": setup, "turn": turn, "score": score}
+HANDLERS = {"units": units, "setup": setup, "turn": turn, "answer": answer, "score": score}
 # The upstream logs to stdout, which is this driver's JSON channel: everything
 # else goes to stderr, the real stdout carries replies only.
 if __name__ == "__main__":
