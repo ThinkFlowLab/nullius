@@ -50,6 +50,7 @@ import contextlib
 import json
 import math
 import os
+import time
 import uuid
 from typing import Optional, Tuple
 
@@ -60,6 +61,9 @@ ERROR = "SpendingCapError"          # what a unit the cap ended carries: its own
 # what a unit that reached its own cap carries: an agent error, counted against the agent (runs.classify)
 UNIT_ERROR = "UnitSpendingCapError"
 WAIT = 120.0                        # seconds a call waits for the calls in flight to settle before it is refused
+# seconds before a read of ``state`` that failed is tried again: where a rename is not whole to a reader (a WSL
+# mount of a Windows drive), a read without the lock can meet the file being replaced
+AGAIN = (0.05, 0.1, 0.2, 0.4)
 _LIMITS = ("max_completion_tokens", "max_output_tokens", "max_tokens")
 
 
@@ -276,11 +280,15 @@ class Ledger:
 
     def state(self) -> dict:
         """``max_usd``, ``spent_usd``, ``unsettled_usd``, ``held_usd`` (the
-        calls in flight), ``left_usd`` and ``closed``, read without the lock."""
-        try:
-            return _state(self._read())
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise Unavailable(f"the spending cap's ledger could not be read: {type(e).__name__}: {e}")
+        calls in flight), ``left_usd`` and ``closed``, read without the lock,
+        and read again after each of ``AGAIN``'s pauses while it fails."""
+        for pause in (*AGAIN, None):
+            try:
+                return _state(self._read())
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                if pause is None:
+                    raise Unavailable(f"the spending cap's ledger could not be read: {type(e).__name__}: {e}")
+                time.sleep(pause)
 
     def closed(self) -> bool:
         """Whether a call was refused: nothing more of the run is begun. A
