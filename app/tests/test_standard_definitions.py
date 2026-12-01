@@ -118,14 +118,6 @@ class Problems(unittest.TestCase):
         self.bad(BENCH, "benchmark", lambda d: d.update(example=True), "example: true or false")
         self.assertIs(definitions.get("module", "keyword-memory", definitions.CATALOGUE).get("example"), True)
 
-    def test_task_parts_require_distinct_names_and_task_prefixes(self):
-        part = {"id": "office", "label": "Office tasks", "prefixes": ["writer__"]}
-        self.assertEqual(definitions.problems(dict(BENCH, task_parts=[part]), "benchmark"), [])
-        for parts in (None, {}, [dict(part, id="all")], [part, part],
-                      [dict(part, prefixes=[])], [dict(part, prefixes=[""])],
-                      [dict(part, prefixes="writer__")], [dict(part, label=" ")]):
-            self.bad(BENCH, "benchmark", lambda d: d.update(task_parts=parts), "task_parts:")
-
     def test_agent_company_is_optional_nonempty_text(self):
         self.assertEqual(definitions.problems(dict(AGENT, company="Maker"), "agent"), [])
         for value in (None, "", "   ", 7):
@@ -291,6 +283,20 @@ class Load(unittest.TestCase):
             self.assertEqual([d["key"] for d in got], ["toy"])
             self.assertTrue(any("not its folder's name" in b for b in bad), bad)
             self.assertTrue(any("broken" in b for b in bad), bad)
+
+    def test_a_definition_that_still_says_task_parts_loads_with_one_warning(self):
+        parts = [{"id": "office", "label": "Office tasks", "prefixes": ["writer__"]}]
+        versioned = dict(BENCH, upstream={"license": "unknown"}, default="1", versions={"1": {"task_parts": parts}, "2": {"task_parts": parts}}, task_parts=parts)
+        with tempfile.TemporaryDirectory() as root:
+            for key, body in (("toy", dict(BENCH, task_parts=parts)), ("two", dict(versioned, key="two"))):
+                os.makedirs(os.path.join(root, "benchmarks", key))
+                with open(os.path.join(root, "benchmarks", key, "standard.json"), "w") as f:
+                    json.dump(body, f)
+            got, bad = definitions.load("benchmark", root, every=True)
+        self.assertEqual((bad, [d["_ref"] for d in got]), ([], ["toy", "two@1", "two@2"]))
+        self.assertEqual([d["_warnings"] for d in got], [["benchmark toy: task_parts: no longer has an effect; remove it"]] * 1
+                         + [["benchmark two: task_parts: no longer has an effect; remove it"]] * 2)
+        self.assertEqual(definitions.warnings(BENCH, "benchmark"), [])
 
     def test_the_bundle_passes_nullius_standard_check(self):
         """Every definition, kit, settings inventory and catalogue entry, under an empty profile."""

@@ -88,6 +88,21 @@ class Reader(unittest.TestCase):
             said = json.load(f)["axes"]
         self.assertEqual({family: tuple(a for a in said if said[a]["family"] == family) for family in labels.FAMILIES}, labels.FAMILIES)
 
+    def test_the_field_guide_defines_each_axis_in_the_label_skills_words(self):
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        with open(os.path.join(root, "docs", "field-guide.md"), encoding="utf-8") as f:
+            section = f.read().split("## Leaderboard axes", 1)[1].split("\n## ", 1)[0]
+        rows = {cells[0]: cells for line in section.splitlines() if line.startswith("| ")
+                for cells in [[c.strip() for c in line.strip("|").split("|")]]}
+        self.assertEqual([a for a in rows if a in labels.AXES], list(labels.AXES))
+        self.assertEqual({a for a in labels.AXES if rows[a][3] != "Shown"}, set(labels.HIDDEN))
+        path = os.path.join(root, ".agents", "skills", "label-benchmark", "definitions.json")
+        if not os.path.isfile(path):
+            self.skipTest("no label skill in this checkout")
+        with open(path, encoding="utf-8") as f:
+            said = json.load(f)["axes"]
+        self.assertEqual({a: rows[a][2] for a in labels.AXES}, {a: said[a]["definition"] for a in labels.AXES})
+
 
 class Projection(unittest.TestCase):
     def project(self, rows, **options):

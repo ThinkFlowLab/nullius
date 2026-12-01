@@ -14,13 +14,15 @@ import os
 from dataclasses import dataclass
 
 from nullius.standard.contract import definitions
-from . import configuration
 
 FILE = "labels.json"
 SCHEMA = 1
-# The board's axes, and four it does not show yet. The label skill's definitions.json names the same ones.
-CAPABILITIES = configuration.CAPABILITIES + ("Reasoning", "Abstention", "Exactness")
-DOMAINS = configuration.DOMAINS + ("Coding",)
+# The board's axes; it shows the last three capabilities and the last domain only when asked. The label skill's
+# definitions.json names the same ones.
+CAPABILITIES = ("Memory", "Safety", "Consistency", "Personalization", "Proactivity", "Retrieval", "Communication", "Execution",
+                "Reasoning", "Abstention", "Exactness")
+DOMAINS = ("Travel", "Dining", "Shopping", "Money", "Health", "Home", "Work", "Coding")
+HIDDEN = ("Reasoning", "Abstention", "Exactness", "Coding")
 FAMILIES = {"capabilities": CAPABILITIES, "domains": DOMAINS}
 AXES = CAPABILITIES + DOMAINS
 UNCHECKED = ("omit", "include")
