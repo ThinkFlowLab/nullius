@@ -206,15 +206,15 @@ def summary_rows(jobs, baseline=True):
             row("fresh_prompt", "Fresh prompt",
                 tok([j.total_input_tokens - j.total_cache_tokens for j in jobs]),
                 [(j.total_input_tokens - j.total_cache_tokens) or None for j in jobs], "lower",
-                "Prompt tokens NOT served from cache — the expensive part", unit=filters._tokens),
+                "Prompt tokens NOT served from cache; the expensive part", unit=filters._tokens),
             # Ranked on the ratio, not the absolute: a bigger cached count only
             # means a bigger prompt. The share of the prompt reused is the claim.
             row("cached", "Cached", tok([j.total_cache_tokens for j in jobs]),
                 cached, "higher",
-                "Prompt tokens served from cache — ranked by share of the prompt, not the raw count",
+                "Prompt tokens served from cache; ranked by share of the prompt, not the raw count",
                 unit=filters._tokens, values=[j.total_cache_tokens or None for j in jobs]),
             row("cached_ratio", "Cached ratio", [filters._pct(c) for c in cached], cached, "higher",
-                "Cached ÷ prompt size — higher means less of the prompt was re-sent", unit=POINTS),
+                "Cached ÷ prompt size; higher means less of the prompt was re-sent", unit=POINTS),
             row("output_tokens", "Output tokens", tok([j.total_output_tokens for j in jobs]),
                 [j.total_output_tokens or None for j in jobs], "lower", unit=filters._tokens),
         ]),
@@ -286,12 +286,12 @@ def compare_detail(row, jobs):
         check_rows.append(
             field(vocab.gained, [fmt_tests(t, "f2p_pass", "f2p_fail") for t in row],
                   [t.f2p_fail if t else None for t in row], "lower",
-                  "Checks the attempt had to make pass — fewer failures is better"))
+                  "Checks the attempt had to make pass; fewer failures is better"))
     if vocab.held:
         check_rows.append(
             field(vocab.held, [fmt_tests(t, "p2p_pass", "p2p_fail") for t in row],
                   [t.p2p_fail if t else None for t in row], "lower",
-                  "Tests that had to keep passing — failures here are regressions"))
+                  "Tests that had to keep passing; failures here are regressions"))
 
     rows = [
         field("Outcome", [t.outcome_label if t else "—" for t in row],
@@ -308,9 +308,9 @@ def compare_detail(row, jobs):
              [phase_total(t) for t in row], "lower",
              "Container build / verifier run"),
         field("Trace steps", [_dash(s.get("steps")) for s in stats],
-             hint="Trajectory steps — not ranked, fewer isn't inherently better"),
+             hint="Trajectory steps; not ranked, fewer isn't inherently better"),
         field("Tool calls", [_dash(s.get("calls")) for s in stats],
-             hint="Real calls; writer placeholders excluded — not ranked"),
+             hint="Real calls; writer placeholders excluded; not ranked"),
         field("Failed calls", [_dash(s.get("failed")) for s in stats],
              [s.get("failed") for s in stats], "lower",
              "Tool calls that returned an error"),
@@ -319,29 +319,29 @@ def compare_detail(row, jobs):
         field("First edit", [fmt_first_edit(s) for s in stats],
              hint="Which tool call first changed a file, and how far into the run"),
         field("Edit → test cycles", [_dash(s["beh"].edit_test_cycles) if s.get("beh") else "—" for s in stats],
-             hint="Times an edit was followed by running something — the iterate loop"),
+             hint="Times an edit was followed by running something; the iterate loop"),
         field("Redundant reads", [_dash(s["beh"].n_redundant_reads) if s.get("beh") else "—" for s in stats],
              [s["beh"].n_redundant_reads if s.get("beh") else None for s in stats], "lower",
-             "Re-fetches of a target already read or searched — paid for twice"),
+             "Re-fetches of a target already read or searched; paid for twice"),
         field("Retried failed calls", [_dash(s["beh"].n_repeated_failed_calls) if s.get("beh") else "—" for s in stats],
              [s["beh"].n_repeated_failed_calls if s.get("beh") else None for s in stats], "lower",
-             "Calls repeating something that had already failed — flailing"),
+             "Calls repeating something that had already failed; flailing"),
         field("Exploration per edit", [_dash(s["beh"].exploration_per_edit) if s.get("beh") else "—" for s in stats],
-             hint="(search + read) ÷ edits — not ranked, more isn't inherently worse"),
+             hint="(search + read) ÷ edits; not ranked, more isn't inherently worse"),
         field("Prompt size", [filters._tokens(t.n_input_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [(t.n_input_tokens or None) if t else None for t in row], "lower",
              "Total prompt tokens sent, cached ones included"),
         field("Fresh prompt",
              [filters._tokens(t.n_input_tokens - t.n_cache_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [((t.n_input_tokens - t.n_cache_tokens) or None) if t else None for t in row],
-             "lower", "Prompt tokens NOT served from cache — the expensive part"),
+             "lower", "Prompt tokens NOT served from cache; the expensive part"),
         field("Cached", [filters._tokens(t.n_cache_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [_ratio(t.n_cache_tokens, t.n_input_tokens) if t else None for t in row], "higher",
-             "Prompt tokens served from cache — ranked by share of the prompt, not the raw count"),
+             "Prompt tokens served from cache; ranked by share of the prompt, not the raw count"),
         field("Cached ratio",
              [filters._pct(_ratio(t.n_cache_tokens, t.n_input_tokens)) if t else "—" for t in row],
              [_ratio(t.n_cache_tokens, t.n_input_tokens) if t else None for t in row], "higher",
-             "Cached ÷ prompt size — higher means less of the prompt was re-sent"),
+             "Cached ÷ prompt size; higher means less of the prompt was re-sent"),
         field("Output tokens", [filters._tokens(t.n_output_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [(t.n_output_tokens or None) if t else None for t in row], "lower",
              "Completion tokens"),
@@ -630,7 +630,7 @@ def _columns_requested():
         selected = comparison.resolve([ref.value for ref in refs if ref.job_id],
                                       {name: [job for _, job, _, _ in rs] for name, rs in runs.items()}, labels)
         g.flag_filter = _flag_filter(selected)
-        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["set_aside"])
+        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["trials"])
     except ValueError as exc:
         abort(400, description=str(exc))
     place = {s.ref: k for k, s in enumerate(view.selected)}
@@ -663,7 +663,7 @@ def trace_panel(t, chart_filter=None):
         return {"trace": None, "charts": None, "absent": "Didn't include this task."}
     if not t.has_trace:
         return {"trace": None, "charts": None,
-                "absent": "No trace was captured for this trial — the agent emitted no spans."}
+                "absent": "No trace was captured for this trial: the agent emitted no spans."}
     tr = trace.load(t.trace_path)
     if tr.error:
         return {"trace": tr, "charts": None, "absent": f"Trace unreadable: {tr.error}"}

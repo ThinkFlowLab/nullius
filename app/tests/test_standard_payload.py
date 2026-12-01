@@ -125,6 +125,21 @@ class Snapshot(unittest.TestCase):
         self.assertFalse((entry / "proofs.json").exists(), "an override cannot borrow bundled evidence")
         self.assertEqual((entry / "driver.py").read_text(), "print('sample')\n")
 
+    def test_the_users_proofs_of_a_bundled_entry_travel_in_its_one_document(self):
+        self.bench(self.package / "catalogue")
+        mine = {"schema": "nullius.proofs/v1", "kind": "benchmark", "key": "sample",
+                "versions": {"": {"proven": {"main": {"units": {"passed": "1 id"}}}}}}
+        self.write(Path(paths.proofs_dir(), "benchmarks/sample/proofs.json"), mine)
+        with patch.object(definitions, "CATALOGUE", str(self.package / "catalogue")):
+            _, here = self.build()
+        self.assertEqual(json.loads((Path(here) / "app/nullius/catalogue/benchmarks/sample/proofs.json").read_text()), mine)
+        # proofs this machine refuses the entry for: the entry is not sent on the bundle's alone
+        self.write(Path(paths.proofs_dir(), "benchmarks/sample/proofs.json"), dict(mine, key="other"))
+        with patch.object(definitions, "CATALOGUE", str(self.package / "catalogue")):
+            self.assertIsNone(definitions.get("benchmark", "sample"))
+            _, here = self.build()
+        self.assertFalse((Path(here) / "app/nullius/catalogue/benchmarks/sample").exists())
+
     def test_definition_code_template_and_permissions_all_change_the_address(self):
         entry = self.bench(self.catalogue)
         self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/driver.py"]},

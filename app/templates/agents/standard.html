@@ -2,7 +2,7 @@
 {% from '_page.html' import page_head %}
 {% set plural = 'Agents' if kind == 'agent' else 'Modules' %}
 {% set one, many = ('agent', 'agents') if kind == 'agent' else ('Module', 'Modules') %}
-{% block title %}{{ plural }} — Nullius{% endblock %}
+{% block title %}{{ plural }} · Nullius{% endblock %}
 {% block crumb %}/ {{ 'agents' if kind == 'agent' else 'Modules' }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">
 <script src="{{ url_for('static', filename='tables.js') }}"></script>{% endblock %}

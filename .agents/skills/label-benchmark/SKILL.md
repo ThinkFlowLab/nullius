@@ -15,7 +15,8 @@ same proposal. You write it. A person accepts it.
   `SKILL/scripts/decide.py` alone, which has a key of its own: never through your own subagents, another model or
   another route. Never read, print or pass `NULLIUS_LABEL_OPENROUTER_KEY`: the user sets it before starting you,
   ideally a dedicated OpenRouter key with a low credit limit. Not set: ask, or stop after step 1.
-- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in `definitions.json`.
+- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in
+  `REPO/app/nullius/leaderboard/definitions.json`.
   A label outside them is reported as a proposal and never written.
 - **Write only the format below.** The file is valid after any step: the user chooses how deep to go.
 - **A reason never restates a task.** It states the evidence in general terms ("asks for confirmation before
@@ -32,8 +33,8 @@ Anything else takes the entry Nullius reads and never sets the variable.
 
 A benchmark with no `standard.json` (a Harbor-only entry) cannot be labelled yet: say so and stop. The first command
 prints where the entry, and a `labels.json` it already has, is read; the second, each release's identity and datasets.
-Read `SKILL/definitions.json` whole first: its rules, and per axis its definition, when it holds (`in`) and when not
-(`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
+Read `REPO/app/nullius/leaderboard/definitions.json` whole first: its rules, and per axis its definition, when it holds
+(`in`) and when not (`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
 ```bash
 # a contribution: NULLIUS_CATALOGUE=REPO/app/nullius/catalogue before each PYTHONPATH=, here and below
 PYTHONPATH=REPO/app python3 -c 'from nullius.catalogue import catalog; print(catalog.entry_dir("KEY"))'
@@ -53,9 +54,11 @@ Before any task text, read at the pinned commit and where the data is hosted: th
 resharing or training on the data (a canary line in the README, the card or the data files). Data kept in the code
 repository with no card: each `LICENSE*` and README from the root down to the data's folder; a code licence silent on
 the data is reported as that. Put each in the report, quoted, with its place, or `none found` with those searched.
+Read the terms before the first `units` listing: it writes task text. A canary or a request against training alone is
+reported and changes nothing below: task ids and labels are not the data.
 
-Gated data, or data its authors ask not to reshare or to keep out of training: propose `units.redistribute: false` in
-the benchmark's definition, as a ```diff block for the user. With it, proposed or already set, no task id goes anywhere:
+Gated data, data its authors ask not to reshare, or records about real people (patients, clients): propose
+`units.redistribute: false` in the benchmark's definition, as a ```diff block for the user. With it, proposed or already set, no task id goes anywhere:
 not into `labels.json`, the report or a model. Skip both steps. Write dataset rules alone (no `tasks`), each from the
 benchmark's own statement in its README, paper or dataset description: the one domain it defines the dataset as, or a
 capability it says every task of the dataset is graded on. Never your reading of what a dataset is about. Such a rule
@@ -102,10 +105,14 @@ Labels cover the tasks `units` lists for each dataset with every option at its d
 value lists (`--bench-option NAME=VALUE`, a split) go through the steps when the user asks; else the report names
 those values. Two datasets with one task file (the same `path` and `sha256`) and the same assembled `policy` text, compared exactly (step 2): take one
 through the steps and write its `tasks` rules for both. Either differs (a workflow variant's policy): both go through.
+Datasets with the same task ids, questions and expected answers, differing only in the context around them (a longer
+history), are the same tasks at another size: take the smallest through the steps and write its `tasks` rules for each.
+The same tasks in another language: take every language through the steps; a label stands where all agree, for each.
 
 This step decides only a yes, and only from a field of the task's data that anyone can check again. A field whose
 value, when present and not empty, is the axis's test gives a `tasks` rule over those tasks: a graded check that
-lists what the agent must tell the user (Communication), a category the benchmark defines as one domain. A count, a
+lists what the agent must tell the user (Communication), a test script run on the environment after the agent and
+grading its end state (Execution), a category the benchmark defines as one domain. A count, a
 keyword, a tool's name or what the dataset is about is no such field. Show each field and its rule to the user.
 
 ## 2. Decision models
@@ -185,6 +192,16 @@ task at `REF`'s identity, all rules counted. Change only that task there; a rule
 - Disagreement: take the task out of every `tasks` rule that gives the axis there, add no `not`, report it unlabelled.
 - A rule without `tasks` still in the way (its `not` over a yes, its axis over a disagreement) is never lifted:
   report each such conflict to the user before presenting the proposal as complete.
+
+### A new or changed axis
+
+An axis added to `definitions.json`, or one whose meaning changed: label that axis alone.
+
+- The models read only the axis's `questions`. A change of meaning changes them too, or no answer changes.
+- Step 1 for that axis alone: its field rules checked again, `skip` holding it where one gives it.
+- Step 2 with `--axis AXIS` on the dry run, the send and `--results`; `--list-models` takes none.
+- The updates above for that axis alone, from settled pairs only. A pair still pending keeps the file's label and
+  is reported for the next run. Every other axis stays as the file gives it.
 
 ## Hand over
 

@@ -43,6 +43,7 @@ for kind in definitions.KINDS:
     assert entries, kind
     assert not problems, (kind, problems)
 assert (pathlib.Path(nullius.__file__).parent / 'judge' / 'floors.json').is_file()
+assert (pathlib.Path(nullius.__file__).parent / 'leaderboard' / 'definitions.json').is_file()
 print(json.dumps({'backend': nullius.__file__, 'providers': len(providers),
                   'version': metadata['Version']}))
 '''
@@ -59,7 +60,7 @@ before = digest()
 web.app.config.update(TESTING=True)
 client = web.app.test_client()
 pages = ['/', '/benchmarks', '/agents', '/modules', '/settings',
-         '/leaderboard', '/scoring', '/api/leaderboard', '/api/scoring',
+         '/leaderboard', '/api/leaderboard',
          '/static/catalogue/agents/swe-agent.ico', '/static/catalogue/agents/digitalmate.svg',
          '/static/style.css', '/static/fonts/DMSans-Regular.woff2',
          '/static/fonts/dmsans-OFL.txt', '/static/brand/favicon.svg',

@@ -410,8 +410,8 @@ commands share the user storage shown by `nullius paths`.
 
 The user catalogue overlays bundled entries by whole folder: a key in
 `benchmarks/`, `agents/` or `modules/` replaces that complete entry, without
-mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy and its
-local proof records; saved runs and credentials remain.
+mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy;
+its local proof records, saved runs and credentials remain. Proofs the bundled entry cannot take keep the copy: the page names their versions and file.
 
 ### A benchmark
 
@@ -748,7 +748,8 @@ What passed is recorded per dataset in the version's [proofs](#what-is-proven); 
 ## What is proven
 
 Definitions describe what runs; their sibling `proofs.json` records what passed.
-Proof runs update only that file. Each file names its `kind` and `key`, uses
+Proof runs update only that file; for a bundled entry, a file of the same shape
+in the user data directory's `proofs/`, whose versions replace the bundled ones; one the bundle does not declare stays there, unread. Each file names its `kind` and `key`, uses
 schema `nullius.proofs/v1`, and holds a `versions` map: the declared version,
 or `""` when the definition has no `upstream.version`. Each version holds its
 `proven`; a single-version agent or Module also keeps its generated `offers`

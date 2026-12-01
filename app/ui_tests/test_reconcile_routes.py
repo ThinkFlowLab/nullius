@@ -95,12 +95,12 @@ class ReconcilePage(unittest.TestCase):
             self.assertIn(said, text, said)
         # the suggestion is experimental and the recorded outcome is what it was
         suggested = re.search(r'<table class="grid" id="reconcile-suggested">.*?</table>', html, re.S).group(0)
-        self.assertIn("Setup error", text_of(suggested)); self.assertIn("the recorded outcome stays Unknown", text_of(suggested)); self.assertIn("experimental", text_of(suggested))
+        self.assertIn("Setup error", text_of(suggested)); self.assertIn("recorded outcome: Unknown", text_of(suggested)); self.assertIn("experimental", text_of(suggested))
         self.assertEqual([(t.trial_name, t.outcome, t.reward) for t in self.job.trials], before)
         self.assertIn('href="/trial/r-agent/odd__x"', self.get("/job/r-agent")); self.assertEqual(self.job.counts["unknown"], 1)   # the job page still counts it unknown
         # the join is stated on the page, non-correspondence included
-        self.assertIn("no correspondence — not comparable", text); self.assertIn("agent_error · verifier_disagrees · task_ambiguous", text)
-        self.assertIn("never a reclassification", text); self.assertIn("The recorded outcome never changes", text)
+        self.assertIn("no correspondence: not comparable", text); self.assertIn("agent_error · verifier_disagrees · task_ambiguous", text)
+        self.assertIn("These are suggestions; the recorded outcome remains Unknown", text); self.assertIn("The recorded outcome never changes", text)
 
     def test_an_earlier_vocabulary_is_badged_against_the_current_version_not_a_literal(self):
         self.seed()

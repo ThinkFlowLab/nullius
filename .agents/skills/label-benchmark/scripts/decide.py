@@ -1,12 +1,13 @@
 """Ask decision models whether a benchmark task carries each axis, for /label-benchmark's second step.
 
-    python3 decide.py TASKS.jsonl [--model A --model B [--model C]] [--max-calls N] [--decided FILE] [--dry-run] >> decisions.jsonl
-    python3 decide.py TASKS.jsonl [--model A --model B [--model C]] --decided FILE --results
+    python3 decide.py TASKS.jsonl [--model A --model B [--model C]] [--axis AXIS ...] [--max-calls N] [--decided FILE] [--dry-run] >> decisions.jsonl
+    python3 decide.py TASKS.jsonl [--model A --model B [--model C]] [--axis AXIS ...] --decided FILE --results
     python3 decide.py --list-models
 
 A line of TASKS is ``{"dataset", "task", "state": {"request": ..., "checks": ..., ...}}``, the state's fields any
 JSON (STATE names them). Every axis of ``definitions.json`` is asked, but those the line lists in ``skip``, which
-may be empty or left out; ``axes`` is refused. One request per task and model: the state as given, and every
+may be empty or left out; ``axes`` is refused. ``--axis``, repeated, asks only these axes, still minus each line's
+``skip``: a line it leaves nothing to ask is passed over. One request per task and model: the state as given, and every
 question of every axis asked (a ``noul`` each), from ``definitions.json`` so every model gets the same ones. A model
 says ``yes`` to an
 axis when any of its questions is above YES_ABOVE, ``no`` when all are below NO_BELOW, else ``unsure``. A line out
@@ -95,7 +96,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def definitions():
-    with open(os.path.join(HERE, "..", "definitions.json"), encoding="utf-8") as fh:
+    with open(os.path.join(HERE, "..", "..", "..", "..", "app", "nullius", "leaderboard", "definitions.json"), encoding="utf-8") as fh:
         return json.load(fh)
 
 
@@ -237,8 +238,8 @@ def read_decided(path, defs, models):
     return decided, kept, calls
 
 
-def read_tasks(path, defs):
-    """The tasks, each with the axes to ask, or a ValueError that names a line and never repeats what it holds."""
+def read_tasks(path, defs, only=None):
+    """The tasks, each with the axes to ask (of `only`, when given), or a ValueError that names a line and never repeats what it holds."""
     tasks, seen = [], {}
     with open(path, encoding="utf-8") as fh:
         for n, line in enumerate(fh, 1):
@@ -263,13 +264,14 @@ def read_tasks(path, defs):
             for i, axis in enumerate(named):
                 if axis not in defs["axes"]:
                     raise ValueError(f"{where}: skip[{i}] is no axis of definitions.json: report it as a proposal, never label it")
-            task["axes"] = [a for a in defs["axes"] if a not in named]
-            if not task["axes"]:
+            task["axes"] = [a for a in defs["axes"] if a not in named and (only is None or a in only)]
+            if not task["axes"] and only is None:
                 raise ValueError(f"{where}: skip leaves no axis to ask: leave the task out")
             if not isinstance(state, dict) or state.get("request") in (None, "", [], {}) or set(state) - set(STATE) \
                     or any(v is None for v in state.values()):
                 raise ValueError(f"{where}: state holds request, never empty, and {', '.join(STATE[1:])} when there are any, none null")
-            tasks.append(task)
+            if task["axes"]:
+                tasks.append(task)
     return tasks
 
 
@@ -312,6 +314,8 @@ def main(argv=None, out=None, err=None):
     ap.add_argument("tasks", nargs="?", help="JSON lines: dataset, task, state, and skip")
     ap.add_argument("--model", action="append", default=[], help="an OpenRouter decision model id; give 2 or 3, "
                     "else " + ", ".join(MODELS))
+    ap.add_argument("--axis", action="append", default=[], help="ask only this axis of definitions.json; repeat "
+                    "for more. A new or changed axis, without asking the others again")
     ap.add_argument("--max-calls", help="send only the whole tasks that fit in this many calls, those the "
                     "--decided file already holds counted")
     ap.add_argument("--decided", help="the file the output is appended to: a pair it holds is not asked again")
@@ -321,12 +325,12 @@ def main(argv=None, out=None, err=None):
     try:
         args, unknown = ap.parse_known_args(argv)
     except argparse.ArgumentError as exc:                 # the option's name at most, never what came with it
-        name = exc.argument_name if exc.argument_name in ("--model", "--max-calls", "--decided", "--dry-run", "--results", "--list-models") else None
+        name = exc.argument_name if exc.argument_name in ("--model", "--axis", "--max-calls", "--decided", "--dry-run", "--results", "--list-models") else None
         usage(f"{name or 'the arguments'}: not usable as given; see --help")
     if unknown:                                           # never repeated: one may be a key given by mistake
         usage(f"{len(unknown)} unknown argument(s); the key is read from {KEY_VAR} alone")
     if args.list_models:
-        if args.dry_run or args.results or args.tasks or args.model or args.max_calls is not None or args.decided is not None:
+        if args.dry_run or args.results or args.tasks or args.model or args.axis or args.max_calls is not None or args.decided is not None:
             usage("--list-models goes alone: it asks OpenRouter for its list")
         return list_models(out, err)
     args.model = args.model or list(MODELS)
@@ -339,10 +343,12 @@ def main(argv=None, out=None, err=None):
     if not args.tasks:
         usage("give the tasks file")
     if args.results and (args.decided is None or args.dry_run or cap is not None):
-        usage("--results takes the tasks file, --decided and the run's --model, nothing else")
+        usage("--results takes the tasks file, --decided and the run's --model and --axis, nothing else")
     defs = definitions()
+    if len(set(args.axis)) != len(args.axis) or not all(a in defs["axes"] for a in args.axis):
+        usage("--axis takes different axes of definitions.json")
     try:
-        tasks = read_tasks(args.tasks, defs)
+        tasks = read_tasks(args.tasks, defs, args.axis or None)
     except (OSError, UnicodeError) as exc:                # the kind of error alone: the path may be a key by mistake
         usage(f"the tasks file cannot be read ({type(exc).__name__})")
     except ValueError as exc:

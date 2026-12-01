@@ -14,13 +14,17 @@ import os
 from dataclasses import dataclass
 
 from nullius.standard.contract import definitions
-from . import configuration
 
 FILE = "labels.json"
 SCHEMA = 1
-# The board's axes, and four it does not show yet. The label skill's definitions.json names the same ones.
-CAPABILITIES = configuration.CAPABILITIES + ("Reasoning", "Abstention", "Exactness")
-DOMAINS = configuration.DOMAINS + ("Coding",)
+# The board's axes, as definitions.json defines them; it shows the last three capabilities and the last domain only
+# when asked.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "definitions.json"), encoding="utf-8") as _fh:
+    _DEFINED = json.load(_fh)["axes"]
+CAPABILITIES = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "capabilities")
+DOMAINS = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "domains")
+DEFINITIONS = {a: _DEFINED[a]["definition"] for a in _DEFINED}
+HIDDEN = ("Reasoning", "Abstention", "Exactness", "Coding")
 FAMILIES = {"capabilities": CAPABILITIES, "domains": DOMAINS}
 AXES = CAPABILITIES + DOMAINS
 UNCHECKED = ("omit", "include")

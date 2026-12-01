@@ -271,13 +271,17 @@ def cmd_check(a):
         try:
             d = definitions.read_document(a.path, kind)
             bad = definitions.problems(dict(d, _here=os.path.dirname(os.path.abspath(a.path))), kind)
+            notes = definitions.warnings(d, kind)
         except (OSError, ValueError) as e:
-            bad = [str(e)]
+            bad, notes = [str(e)], []
     else:
         got, bad = _all()
+        notes = list(dict.fromkeys(w for found in got.values() for d in found for w in d.get("_warnings", [])))
         for k in definitions.kits():
             bad += [f"kit {k['key']}: {p}" for p in definitions.problems(k, "benchmark")]
         bad += catalogue_problems(got["benchmark"])
+    for w in notes:                              # said, never counted: the definition still loads
+        print(f"warning: {w}")
     for b in bad:
         print(b)
     print("ok" if not bad else f"{len(bad)} problem(s)")

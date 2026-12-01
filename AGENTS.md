@@ -59,7 +59,7 @@ is: `grep -m1 '"""' app/nullius/*.py app/nullius/runs/*.py`.
 | --- | --- |
 | `app/nullius/` itself | What all share: settings, paths, providers, hosts, running a recipe |
 | `app/nullius/runs/`, `traces/`, `compare/` | Reading one job tree, a trial's trace, several runs |
-| `app/nullius/leaderboard/` | Composite scoring, selected task evidence and profile scoring documents |
+| `app/nullius/leaderboard/` | Reading `labels.json`, scoring each axis over its labelled tasks, the board's selection |
 | `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `modules/`: its definition and code |
 | `app/nullius/recipes/`, `harbor/` | What the builder offers and saves; the Harbor a recipe pins |
 | `app/nullius/importers/`, `judge/` | Foreign results in; questions to a judge model |
@@ -128,7 +128,7 @@ Add neither by default.
   another source or someone's fixes; never a change of our driver. Bring an
   official version first.
 - Definitions hold configuration. Proof runs write only `proofs.json`: a bundled
-  entry's in a user copy, which then hides the bundled one. Read both through
+  entry's under `paths.proofs_dir()`, copying nothing. Read both through
   `contract/definitions.py`; never infer proven ports from raw JSON.
 
 ## Issues and pull requests

@@ -155,7 +155,7 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('aria-controls="view-results" aria-selected="true"', html)                 # settled: Results opens
             self.assertIn('id="view-live" aria-labelledby="tab-live" hidden', html)                   # and Live is a click away
             runs = self.client.get("/runs"); self.addCleanup(runs.close)
-            row = next(r for r in re.findall(r"<tr [^>]*>.*?</tr>", runs.get_data(as_text=True), re.S) if '/job/running-run"' in r)
+            row = next(r for r in re.findall(r"<tr [^>]*>.*?</tr>", runs.get_data(as_text=True), re.S) if '/job/running-run?' in r)
             self.assertIn(">stopped</span>", row); self.assertNotIn(">running</span>", row)
         # without the record: running
         self.assertTrue(self.client.get("/job/running-run/live").get_json()["running"])
@@ -287,7 +287,7 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('aria-controls="view-live" aria-selected="true"', html)   # and the view it opens on
             self.assertNotIn('id="preparing"', html)                        # not the pre-feed banner
             out = self.render(snap)
-            self.assertTrue(out["status"].startswith("preparing — image"))
+            self.assertTrue(out["status"].startswith("preparing: image"))
             self.assertIn("in this stage", out["status"])
             self.assertFalse(out["finished"]); self.assertEqual(out["tiles"].count("lb-tile"), 0)
             self.assertIn("Preparing <b>image</b>", out["flight"]); self.assertIn("Nothing is scheduled yet", out["flight"])
@@ -335,7 +335,7 @@ class LiveBoard(unittest.TestCase):
             self.assertNotIn("asks its model once", html)  # recorded usage does not establish how many calls ran
             job = self.client.get("/job/lme-arm"); self.addCleanup(job.close)
             page = job.get_data(as_text=True)
-            self.assertIn("Trajectory judge", page); self.assertIn("The outcomes are LongMemEval's own judge: official gpt-4o · evaluate_qa.py.", page)
+            self.assertIn("Trajectory judge", page); self.assertIn("LongMemEval's judge (official gpt-4o · evaluate_qa.py) sets outcomes", page)
             runs = self.client.get("/runs"); self.addCleanup(runs.close)
             listing = runs.get_data(as_text=True)
             self.assertNotIn("No nop or oracle ran", listing)                                              # a runner's controls are its own arms
@@ -364,7 +364,7 @@ class LiveBoard(unittest.TestCase):
             html = trial.get_data(as_text=True)
             self.assertEqual(trial.status_code, 200)
             self.assertIn("Sums's score", html); self.assertNotIn("Sums's judge", html)
-            self.assertIn("the mean over its 2 cases", html)
+            self.assertIn("across 2 cases; unscored parts count nothing.", html)
             table = html.split('id="runner-parts"', 1)[1].split("</table>", 1)[0]
             self.assertIn("<th>Expected</th>", table)
             rows = [" ".join(r.split()) for r in table.split("<tr>")[2:]]
@@ -624,7 +624,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         s = json.loads((FIXTURE / "harbor-prepare-x4" / "expected-preparing.json").read_text())
         self.assertIsNone(s["counts"]["total"])
         out = self.render(s)
-        self.assertTrue(out["status"].startswith("preparing — tasks"))
+        self.assertTrue(out["status"].startswith("preparing: tasks"))
         self.assertIn("0<small>/?</small>", out["stats"]); self.assertNotIn("/0", out["stats"]); self.assertNotIn("null", out["stats"])
         self.assertIn('class="v na">—</span>', out["stats"])                  # queued: not yet known
         after = self.render(json.loads((FIXTURE / "harbor-prepare-x4" / "expected.json").read_text()))
@@ -795,7 +795,7 @@ class ARunAndItsJob(unittest.TestCase):
         web.shared.open_workspace(ws)
         html = self.client.get("/runs?view=launch").get_data(as_text=True)
         return (re.findall(r'<section class="launch" data-launch="([^"]+)"', html), re.findall(r'action="(/launch/[^"]+/delete)"', html),
-                re.findall(r'class="la-state ([^"]+)"', html), [t for t in ("continue or stop", "Open this launch's recipe") if t in html],
+                re.findall(r'class="la-state ([^"]+)"', html), [t for t in ("continue or stop", "Recipe") if ">" + t + "</a>" in html],
                 self.client.get("/runs/pulse").get_json()["signature"])
 
     def test_the_runs_page_lists_a_run_only_over_the_folder_it_writes(self):
@@ -809,7 +809,7 @@ class ARunAndItsJob(unittest.TestCase):
             self.assertEqual(self.listed(b)[:4], (["inferred:job-x"], [], ["running"], []))
             pulse = self.listed(b)[4]
             self.ex.state = "paused"
-            self.assertEqual(self.listed(self.a)[2:4], (["not-run"], ["continue or stop", "Open this launch's recipe"]))
+            self.assertEqual(self.listed(self.a)[2:4], (["not-run"], ["continue or stop", "Recipe"]))
             self.assertEqual(self.listed(b)[1:], ([], ["running"], [], pulse))
             self.ex.state = "stopped"
             self.assertEqual((delete(), os.path.isdir(self.ex.dir)), (404, True))             # B is open: not its launch
@@ -858,10 +858,12 @@ class ARunAndItsJob(unittest.TestCase):
                 self.assertNotIn('href="/job/job-x', self.client.get("/runs?view=launch").get_data(as_text=True))
                 second.state = "stopped"
 
-    def followed(self, ws):
-        """Where the links of the one block of *ws* lead: (the runs its job links show, the recipes its recipe links open)."""
+    def followed(self, ws, opened=None):
+        """Where the links of the one block of *ws*, and of its All runs, lead, followed with *opened* open (*ws* by
+        default): (the runs its job links show, the recipes its recipe links open)."""
         web.shared.open_workspace(ws)
         html = self.client.get("/runs?view=launch").get_data(as_text=True)
+        web.shared.open_workspace(opened or ws)
         strips = [re.search(r'data-stop="/run/([^"/]+)/stop"', self.client.get(unescape(u)).get_data(as_text=True))
                   for u in re.findall(r'href="(/job/job-x[^"]*)"', html)]
         return ({s and s.group(1) for s in strips}, {self.opened(unescape(u)) for u in re.findall(r'href="(/new-run\?run=[^"]*)"', html)})
@@ -873,8 +875,35 @@ class ARunAndItsJob(unittest.TestCase):
             shutil.rmtree(Path(ex.jobs) / "job-x")
         self.ex.state = "paused"
         with patch.dict(execution.EXECUTIONS, {later.id: later}):
-            self.assertEqual(self.listed(self.a)[3], ["continue or stop", "Open this launch's recipe"])
+            self.assertEqual(self.listed(self.a)[3], ["continue or stop", "Recipe"])
             self.assertEqual(self.followed(self.a), ({self.ex.id}, {(200, "runs")}))
+
+    def test_a_runs_page_links_its_own_job_run_and_recipe_whichever_workspace_is_open(self):
+        """A's and N's paused runs each write job-x and two shards into their own folder; E holds none. Every link of
+        A's Runs page - a row, its Open, a shard, "continue or stop", the recipe, an All runs row - followed with A, N
+        or E open, opens A's job, A's run and A's recipe, written or not yet."""
+        from nullius import execution
+        from tests.test_standard_shard import write_shard
+        newer = self.run_in("newer", 2.0)
+        for ex in (self.ex, newer):
+            ex.plan.jobs += [{"name": f"job-x-s-shard-{i}of2"} for i in (1, 2)]
+            for i in (1, 2):
+                write_shard(ex.jobs, f"job-x-s-shard-{i}of2", [f"u-{i}"], i, 2, total=2, launch="job-x-s")
+            ex.state = "paused"
+        (self.tmp / "e").mkdir()
+        spaces = [self.a, workspace.create(web.shared.WS_HOME, [newer.jobs], "N"), workspace.create(web.shared.WS_HOME, [str(self.tmp / "e")], "E")]
+        with patch.dict(execution.EXECUTIONS, {newer.id: newer}):
+            for written in (True, False):
+                if not written:
+                    for ex in (self.ex, newer):
+                        shutil.rmtree(ex.jobs); os.makedirs(ex.jobs)
+                web.shared.open_workspace(self.a)
+                html = self.client.get("/runs").get_data(as_text=True)
+                self.assertEqual([t in html for t in ("continue or stop", ">Recipe</a>", 'title="job-x-s-shard-2of2">shard 2')],
+                                 [True] * 3, written)
+                self.assertEqual(len(re.findall(r'<td data-col="run"><a href="/job/job-x', html)), 3 if written else 0)
+                for opened in spaces:
+                    self.assertEqual(self.followed(self.a, opened), ({self.ex.id}, {(200, "runs")}), (written, opened.label))
 
     def test_two_folders_of_one_job_in_one_workspace_show_the_first_and_offer_no_delete(self):
         """The row, its link and its state are the first root's; whose launch it is cannot be told: no Delete, no recipe."""
@@ -955,7 +984,8 @@ class ARunAndItsJob(unittest.TestCase):
                 first.state = "failed" if check else "stopped"
 
     def test_a_row_reads_the_end_of_the_record_that_placed_it(self):
-        """Two records write one folder: the block, its row's state and its withheld Delete are the first's, whichever is newer."""
+        """Two records write one folder: the block, its row's state and its withheld Delete are the first's, whichever is newer;
+        its row opens the job with neither run's controls."""
         from nullius import execution
         later = self.run_in("later", 2.0)
         shutil.rmtree(later.jobs); os.symlink(self.ex.jobs, later.jobs)
@@ -964,6 +994,13 @@ class ARunAndItsJob(unittest.TestCase):
             with self.subTest(first=first.id), patch.dict(execution.EXECUTIONS, {first.id: first, second.id: second}, clear=True):
                 first._save(); second._save()
                 self.assertEqual(self.listed(self.a)[:3], ([f"run:{first.id}"], [], [first.state]))
+                self.assertEqual(self.followed(self.a), ({None}, set()))
+                # nor can its rerun or cap routes take the newer one: they hand the job's own run, none here, to again_offer
+                for route in ("rerun", "cap"):
+                    with patch.object(web.execute, "again_offer", return_value=None) as offer, patch.object(web.shared, "_require_csrf"), \
+                            patch.object(web.shared, "_local_client", return_value=True):
+                        self.assertEqual(self.client.post(f"/job/job-x/{route}?workspace={self.a.name}", json={}).status_code, 409)
+                        self.assertIsNone(offer.call_args.args[1], route)
 
     def opened(self, url):
         """(status, the recipe the builder opens at *url*)."""
