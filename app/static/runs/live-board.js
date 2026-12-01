@@ -311,8 +311,8 @@
       stateLabel: state === 'finished' && s.ended_by ? s.ended_by[0].toUpperCase() + s.ended_by.slice(1) : STATE_LABEL[state] || state,
       finished: state === 'finished',
       // The footer says only what the board above does not: the stage a job is preparing, or that nothing has started.
-      status: state === 'preparing' ? `preparing${s.preparing && s.preparing.stage ? ' — ' + s.preparing.stage : ''}${s.preparing ? ' · ' + clock(s.preparing.elapsed_sec) + ' in this stage' : ''}`
-        : state === 'starting' ? `starting — ${C.total == null ? 'trials' : C.total + ' trial' + (C.total === 1 ? '' : 's')} queued, none has entered a phase yet`
+      status: state === 'preparing' ? `preparing${s.preparing && s.preparing.stage ? ': ' + s.preparing.stage : ''}${s.preparing ? ' · ' + clock(s.preparing.elapsed_sec) + ' in this stage' : ''}`
+        : state === 'starting' ? `starting: ${C.total == null ? 'trials' : C.total + ' trial' + (C.total === 1 ? '' : 's')} queued, none has entered a phase yet`
         : '',
       head: renderHead(s, state),
       meta: renderMeta(s),
@@ -367,7 +367,7 @@
       $('[data-lb-flight]').innerHTML = out.flight;
       const drawer = $('[data-lb-drawer]'); drawer.innerHTML = out.drawer; drawer.hidden = !out.drawer;
       board.classList.toggle('open', !!out.drawer);
-      const said = misses ? `feed unavailable (${misses}) — showing the last snapshot` : out.status;
+      const said = misses ? `feed unavailable (${misses}); showing the last snapshot` : out.status;
       $('[data-lb-status]').textContent = said; $('[data-lb-foot]').hidden = !said;
       // Trials that ended since the page loaded are not in its Results yet: the badge counts them, and the tab reads them again
       const badge = doc.getElementById('results-badge'), shown = Number(badge?.dataset.trials || 0), done = (snap.counts || {}).completed || 0;

@@ -374,7 +374,7 @@ class Charts:
             parts.append(
                 f"{self.excluded} of {self.total} spans "
                 f"{'has' if one else 'have'} no known duration and "
-                f"{'is' if one else 'are'} left out — a span with one known instant "
+                f"{'is' if one else 'are'} left out; a span with one known instant "
                 "is not a zero-length one."
             )
         if self.wrapped:
@@ -752,7 +752,7 @@ def _edges_for(samples: tuple, fallback: tuple) -> tuple:
 def _kind_note(off: frozenset, visible: tuple) -> str:
     """What the legend has done to this chart, said underneath it; "" when nothing."""
     if not visible:
-        return "Every kind is switched off — click a chip above to draw one again."
+        return "Every kind is switched off; click a chip above to draw one again."
     if not off:
         return ""
     names = ", ".join(sorted(off))

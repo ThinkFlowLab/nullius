@@ -141,7 +141,7 @@ def _requested_trace(trial, *, notify=False):
             path, viewing = alt, os.path.basename(alt)
         elif notify:
             flash(Markup(f"No saved trace called <span class=\"mono\">{escape(wanted)}</span> "
-                         "in this trial — showing the producer's own."), "error")
+                         "in this trial; showing the producer's own."), "error")
         else:
             abort(404)
     return (_parsed_trace(path, filt) if path else None), viewing
@@ -439,7 +439,7 @@ def save_trace(job_id, trial_name):
         flash("The trace this view was filtered from is no longer there.", "error")
         return redirect(back)
     if not filt.active:
-        flash("Nothing is filtered out — a saved view would just copy the original.", "error")
+        flash("Nothing is filtered out; a saved view would just copy the original.", "error")
         return redirect(back)
 
     name = (request.form.get("filename") or "").strip() or SAVED_TRACE_DEFAULT
@@ -447,12 +447,12 @@ def save_trace(job_id, trial_name):
         name += ".json"
     dest = trace_file_path(t, name)
     if not dest:
-        flash("Name it as a plain file ending in .json — letters, digits, dot, dash "
+        flash("Name it as a plain file ending in .json: letters, digits, dot, dash "
               "and underscore, no directories.", "error")
         return redirect(back)
     shown = Markup(f'<span class="mono">{escape(os.path.basename(dest))}</span>')
     if os.path.realpath(dest) == os.path.realpath(source) or os.path.basename(dest) == "trace.json":
-        flash(Markup(f"{shown} is the trace being read — save the view under another name."), "error")
+        flash(Markup(f"{shown} is the trace being read; save the view under another name."), "error")
         return redirect(back)
     created = False
     try:
@@ -479,7 +479,7 @@ def save_trace(job_id, trial_name):
 
     view = url_for("trial", job_id=job_id, trial_name=trial_name, trace=os.path.basename(dest))
     flash(Markup(
-        f"Saved {shown} beside the trial's own trace — {out['filtered']['spans_removed']} "
+        f"Saved {shown} beside the trial's own trace: {out['filtered']['spans_removed']} "
         f'span(s) removed, totals recomputed. <a href="{view}">Open it</a>.'
     ), "")
     return redirect(back)
