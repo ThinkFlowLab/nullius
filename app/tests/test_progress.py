@@ -92,14 +92,6 @@ def ev(stage, state=None, t=0.0, **kw):
 
 
 class Fold(unittest.TestCase):
-    def test_a_fresh_run_reusing_a_name_folds_as_on_main(self):
-        events = [ev("units", "start", job="j", n=1), ev("unit", "start"), ev("unit", "done", outcome="passed"),
-                  ev("units", "start", job="j", n=1), ev("unit", "start")]
-        main = dict(stages=[dict(key="units", stage="units", state="running", label="Units", t=0.0)],
-                    units=dict(n=2, noun="units", done=1, passed=1, failed=0, scored=0, errors=0, running=1),
-                    current="units", ended=None, detail=None)
-        self.assertEqual(progress.fold(events), main)
-
     def test_planned_stages_wait_then_run_then_end(self):
         got = progress.fold([ev("plan", stages="connect,uv,app"), ev("plan", stages="image,install,units"),
                              ev("connect", "start", 1.0), ev("connect", "done", seconds=2.5), ev("uv", "cached"),
@@ -157,6 +149,9 @@ class Fold(unittest.TestCase):
         named = [dict(e, **({"job": name} if e["stage"] == "units" and e.get("state") == "start" else {}))
                  for name in ("one", "two") for e in part() + [ev("done", n=3, passed=3)]]
         self.assertEqual(progress.fold(named), got)
+        again = first + part()[:3]                  # the same job run afresh, its first unit running
+        same = [dict(e, job="one") if e["stage"] == "units" and e.get("state") == "start" else e for e in again]
+        self.assertEqual(progress.fold(same), progress.fold(again))
 
     def test_a_later_run_of_a_job_counts_each_task_once(self):
         """Three tasks: the cap cuts b off and c is never begun. A later run replaces b's try and begins c, and
