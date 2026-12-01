@@ -285,10 +285,12 @@ def prerequisites_of(body: dict):
     # one ssh probe per host, all at once: an unreachable host can hold a probe for 8–12 s
     with ThreadPoolExecutor(max(1, min(8, len(wheres)))) as pool:
         machines = list(pool.map(machine, wheres))
-    # a notice, not a refusal: the provider's last test in Settings failed (providers.test)
-    choice = str(body.get("provider") or "")
-    last = providers.tests().get(choice)
-    notes = [f"{providers.label(choice)} failed its last test in Settings: {providers.said(last)}"] if isinstance(last, dict) and not last.get("ok") else []
+    # a notice, not a refusal: a provider's last test in Settings failed (providers.test), the agent's and each role's own
+    tests, notes = providers.tests(), []
+    for choice in dict.fromkeys([str(body.get("provider") or ""), *(str(recipe.get(r + "_provider") or "") for r in ("judge", "simulator"))]):
+        last = tests.get(choice) if choice else None
+        if isinstance(last, dict) and not last.get("ok"):
+            notes.append(f"{providers.label(choice)} failed its last test in Settings: {providers.said(last)}")
     return jsonify(machines=machines, ready=prerequisites.ready(machines), errors=[], notes=notes)
 
 

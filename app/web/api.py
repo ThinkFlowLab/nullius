@@ -452,8 +452,8 @@ def _checked(recipe: dict) -> tuple:
     machines = {"machines": [], "ready": False, "errors": [], "notes": []}
     provider, endpoint = recipe.get("provider"), recipe.get("endpoint")
     if not doc["errors"]:
-        missing = execute.provider_problem(provider, endpoint)
-        if missing and not standard_recipe.compile(recipe).get("keyless"):      # controls alone call no model
+        missing = execute.providers_problem(recipe, standard_recipe.compile(recipe))      # controls alone call no model
+        if missing:
             doc["errors"].append(missing)
     if not doc["errors"]:
         choice = providers.choice(str(provider or ""), str(endpoint or ""))
