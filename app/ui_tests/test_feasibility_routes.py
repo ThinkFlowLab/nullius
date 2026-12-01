@@ -83,6 +83,20 @@ class FeasibilityPage(unittest.TestCase):
         self.assertIn('<span class="feas-headline" id="feasibility-count"><strong>1</strong><span class="faint">/4</span> feasible</span>', html)
         self.assertNotIn('<div class="cards">', html)                                               # the classes are chips, non-zero only
 
+    def test_a_judgement_shows_beside_its_own_control_trial_only(self):
+        from types import SimpleNamespace
+        from tests.test_attempts import TaskIdentity
+        std = SimpleNamespace(tmp=self.tmp.name)
+        self.jobs += [parse.parse_job(TaskIdentity.written(std, "s-nop", [("u", 1.0)], version="1", control="nop")),
+                      parse.parse_job(TaskIdentity.written(std, "s-oracle", [("u", 0.0)], version="2", control="oracle"))]
+        answer = {"answer": {"choice": "task_defect", "probabilities": {}}, "p": 1.0, "confidence": None}
+        with patch.object(web.judge, "judgement_of", return_value={"answers": {"control_failure_cause": answer}}), \
+                patch.object(web.judge.store, "is_current", return_value=True), \
+                patch.object(web.judge, "_choice_row", return_value=answer):
+            html = self.get("/job/s-nop/feasibility")
+        rows = re.findall(r'<tr data-task="u"[^>]*>.*?</tr>', html, re.S)      # one unit, two versions: two rows
+        self.assertEqual(sorted(re.findall(r'data-triage="(\w+)"', row) for row in rows), [["nop"], ["oracle"]])
+
     def test_a_control_job_reads_the_same_report_and_a_stranger_has_no_controls(self):
         html = self.get("/job/tb-x4-nop/feasibility")
         self.assertIn("nop · 4 trials", text_of(html))

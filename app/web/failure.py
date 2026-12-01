@@ -71,7 +71,7 @@ def _categories(job, analysis) -> list:
     """The categories to suggest: those of the accepted flags on this benchmark, most used first, then the defaults
     not yet among them. The benchmark's other runs are the open workspace's jobs whose flags name a task of this
     one; only their failure-analysis files are read, not the jobs."""
-    tasks = {t.task_base for t in job.trials}
+    tasks = {name for t in job.trials for name in (t.task_base, t.unit)}
     used = [analysis]
     for d in parse.find_job_dirs(shared.STATE["job_roots"]):
         if d == job.dir or not os.path.isfile(fa.path(d)):
@@ -99,7 +99,7 @@ def panel(job, trial) -> dict:
     return {"models": models, "model_labels": [m for m in models if m["label"]],
             "model_flags": [m for m in models if m["flag"]], "flag_names": FLAG_NAMES,
             "attempt": _attempt(job, trial), "failed": failed(trial), "label": analysis.labels.get(trial.trial_name),
-            "flag": analysis.flags.get(trial.task_base), "suggests": fa.suggestion(cause),
+            "flag": fa.for_job(job, analysis).flags.get(fa.task_of(trial)), "suggests": fa.suggestion(cause),
             "labels": LABEL_NAMES, "kinds": fa.KINDS, "categories": _categories(job, analysis), "error": error,
             "can_write": shared._local_client() and error is None}
 
@@ -115,6 +115,8 @@ def failure_route(job_id, trial_name):
     form, action = request.form, request.form.get("action")
 
     def change(a: fa.Analysis):
+        task = fa.task_of(trial)
+        key = fa.slots(job, a.flags).get(task, (None,))[0]           # where its flag is saved
         if action == "label":
             if not failed(trial):
                 raise fa.FailureAnalysisError("only a failed trial takes a label")
@@ -123,13 +125,12 @@ def failure_route(job_id, trial_name):
         elif action == "clear_label":
             a.clear_label(trial.trial_name)
         elif action == "flag":
-            a.set_flag(trial.task_base, form.get("kind", ""), form.get("category", "").strip(), by=fa.who(),
-                       evidence=form.get("evidence", "").strip(),
-                       task_version=fa.task_versions(job, [trial.task_base]).get(trial.task_base))
+            fa.put_flag(a, job, task, form.get("kind", ""), form.get("category", "").strip(), by=fa.who(),
+                        evidence=form.get("evidence", "").strip())
         elif action == "accept":
-            a.accept(trial.task_base, by=fa.who())
+            a.accept(key, by=fa.who())
         elif action == "remove_flag":
-            a.remove_flag(trial.task_base)
+            a.remove_flag(key)
         else:
             raise fa.FailureAnalysisError(f"unknown action {action!r}")
 
