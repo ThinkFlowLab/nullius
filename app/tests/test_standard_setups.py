@@ -348,6 +348,13 @@ class Recipe(unittest.TestCase):
         self.assertIn("Check", rows)
         self.assertEqual(rows["Model"], "OpenRouter · not chosen")
         self.assertEqual((out["script"], out["jobs"], out["parts"], "shards" in out), ("", [], [], False))
+        # a procedure the benchmark lacks is no row; a Where in error shows no fallback; a container error runs nothing
+        rows = {title: value for _, title, value in self.compiled(benchmark="terminal-bench", datasets=["small"], others=["original"])["review"]}
+        self.assertFalse(any(v.endswith(" · its own procedure") for v in rows.values()), rows)
+        self.assertNotIn("Where", {title for _, title, _ in self.compiled(others=["nop"], where="bad host")["review"]})
+        out = self.compiled(benchmark="medagentbench", datasets=["v2"], others=["original"], model="openai/gpt-4o", backend="container")
+        self.assertIn("cannot be provided in a container", " ".join(e["message"] for e in out["errors"]))
+        self.assertEqual((out["script"], out["jobs"], "shards" in out), ("", [], False))
 
     def test_locomo_dataset_counts_conversations_when_only_its_original_runs(self):
         out = recipe.compile({"version": 1, "harness": "standard", "name": "locomo-experiment", "title": "LoCoMo",

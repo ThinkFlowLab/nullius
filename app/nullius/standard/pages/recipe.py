@@ -639,8 +639,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 else f"Choose an agent for {base['label']}: {ref} is not one of its own.")
             continue
         if ref == "original" or own:
-            listed.append({"control": False, "setup": True, "agent": own})
             orig = (b.get("setups") or {}).get("original") or {}
+            at = len(listed)                   # its Review row: only a procedure the benchmark has waits for its model
+            if orig or own:
+                listed.append({"control": False, "setup": True, "agent": own})
             picked = str(recipe.get("model") or "").strip()
             if not picked:
                 add("model", "Choose a model.", unset=True)
@@ -657,7 +659,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model" if orig else "agent", why_not[0].upper() + why_not[1:] + ".")
                 continue
             picks.append({"o": o, "control": False, "setup": True, "given": {}, "opts": {}, "model": picked or o["asked"], "agent": own})
-            listed[-1] = picks[-1]
+            listed[at:] = [picks[-1]]
             continue
         if control:
             o = definitions.control(b, ref)
@@ -1180,31 +1182,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      *([[STEP["limits"], f"Model calls per {noun}", str(calls)]] if calls else []),
                      *([[STEP["limits"], "Model exchanges", keep + (f" · at most {keep_mb} MB per {noun}" if keep != "off" else "")]]
                        if (keep, keep_mb) != (exchanges.DEFAULT, exchanges.MAX_MB) else []),
-                     [STEP["where"], "Where", (f"Boat sandboxes · one {boat.SIZES[boat_size]['label']} VM per {noun}" if backend == "boat"
+                     *([[STEP["where"], "Where", (f"Boat sandboxes · one {boat.SIZES[boat_size]['label']} VM per {noun}" if backend == "boat"
                       else (f"{of} shards, one per machine: " if of > 1 else "")
                       + ", ".join(where_label(t) for t in targets) + f" · {backend} backend")
                       + "".join(f" · {w.get('label') or k.replace('_', ' ').capitalize()} {(w.get('names') or {}).get(v) or v}" for k, v in {k: v for vals in per_ds.values() for k, v in vals.items()}.items()
                                 if (w := (b.get("options") or {})[k]).get("step") == "where")]]
+                       if not any(e["step"] == STEP["where"] for e in errors) else [])]
     if errors:
         return out
-    out["shards"] = []
-    commands = []
-    for i, where in enumerate(targets, 1):
-        parts, jobs = [], []
-        for d, p in pairs:
-            command = command_for(d, p, i)
-            commands.append(command)
-            parts.append({"id": word_of(d, p) or definitions.job_word(p.get("agent") or p["o"]),
-                          "label": " · ".join(([d.get("label") or d["id"]] if many else []) + [(p.get("agent") or p["o"])["label"]]) + (f" · shard {i}/{of}" if of > 1 else ""),
-                          "script": script_for(d, p, command, i)})
-            # a shard's launch id, so its run record joins the launch before its job is written (runs.launches)
-            jobs.append({"name": job_of(d, p, i), "agent": p["agent"]["key"] if p.get("agent") else p["o"]["_ref"], "dataset": definitions.ref_of(b),
-                         **({"launch": launch_of(d, p)} if of > 1 else {})})
-        out["shards"].append({"where": where, "index": i, "of": of, "name": f"{name}-shard-{i}of{of}" if of > 1 else name,
-                              "command": "\n".join(commands[-len(pairs):]), "script": parts[0]["script"], "parts": parts, "jobs": jobs})
-    out["script"] = "\n".join(pt["script"] for pt in out["shards"][0]["parts"]) if len(pairs) > 1 else out["shards"][0]["script"]
-    out["parts"] = [pt for sh in out["shards"] for pt in sh["parts"]]
-    out["jobs"] = [j for sh in out["shards"] for j in sh["jobs"]]
     # docker where it runs: the container backend, a control run in each unit's own image, whatever the backend,
     # or an agent's code checked on Boat (it comes back from the VM to the check container)
     own = any(definitions.own_image(definitions.environment_of(b, None, x)[1]) for x in dss)
@@ -1252,6 +1237,26 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # Run asks first before every task of the datasets; a task set or a start on some tasks is a choice of tasks made already
     if not isinstance(limit, int) and not set_of and not start_of:
         out["confirm"] = f"Run all {total or ''} {nouns} of {b['label']}{' (' + ', '.join(x.get('label') or x['id'] for x in dss) + ')' if many else ''} with {', '.join(p['o']['label'] for p in picks)}?".replace("  ", " ")
+    if errors:                           # a setup a container cannot hold (above): no script, no jobs either
+        return out
+    out["shards"] = []
+    commands = []
+    for i, where in enumerate(targets, 1):
+        parts, jobs = [], []
+        for d, p in pairs:
+            command = command_for(d, p, i)
+            commands.append(command)
+            parts.append({"id": word_of(d, p) or definitions.job_word(p.get("agent") or p["o"]),
+                          "label": " · ".join(([d.get("label") or d["id"]] if many else []) + [(p.get("agent") or p["o"])["label"]]) + (f" · shard {i}/{of}" if of > 1 else ""),
+                          "script": script_for(d, p, command, i)})
+            # a shard's launch id, so its run record joins the launch before its job is written (runs.launches)
+            jobs.append({"name": job_of(d, p, i), "agent": p["agent"]["key"] if p.get("agent") else p["o"]["_ref"], "dataset": definitions.ref_of(b),
+                         **({"launch": launch_of(d, p)} if of > 1 else {})})
+        out["shards"].append({"where": where, "index": i, "of": of, "name": f"{name}-shard-{i}of{of}" if of > 1 else name,
+                              "command": "\n".join(commands[-len(pairs):]), "script": parts[0]["script"], "parts": parts, "jobs": jobs})
+    out["script"] = "\n".join(pt["script"] for pt in out["shards"][0]["parts"]) if len(pairs) > 1 else out["shards"][0]["script"]
+    out["parts"] = [pt for sh in out["shards"] for pt in sh["parts"]]
+    out["jobs"] = [j for sh in out["shards"] for j in sh["jobs"]]
     return out
 
 
