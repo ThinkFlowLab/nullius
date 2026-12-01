@@ -210,25 +210,10 @@
   const r = () => recipe;
   const store = recipeStore({request: (...a) => nulliusFetch(...a), csrf: schema.csrf, storage: (() => { try { return localStorage; } catch { return {length: 0}; } })()});
   let saved = [];
-  // A message is a toast at the bottom right: a new one replaces it, its bar runs down and it goes, or its × closes it.
-  // Shown again on each message, so it lands above a dialog opened since.
+  // A message is the shared toast (nulliusNotify), stacked with the page's others; a new one replaces the builder's last.
   const status = text => {
     text = [text, ...loadNotes.splice(0)].filter(Boolean).join(' ');
-    const t = $('#nb-status'), bar = t && t.querySelector('.nb-toast-bar');
-    if (!t) return;
-    const show = on => {
-      if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); if (on) t.showPopover(); }
-      else t.hidden = !on;
-    };
-    if (!t.dataset.wired) {
-      t.dataset.wired = '1';
-      t.querySelector('.nb-toast-close').addEventListener('click', () => show(false));
-      bar.addEventListener('animationend', () => show(false));
-    }
-    if (!text) { show(false); return; }
-    show(true);
-    t.querySelector('.nb-toast-text').textContent = text;
-    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    if (text) window.nulliusNotify?.(text, {key: 'builder'});
   };
   const button = (label,attrs='',cls='nb-button') => `<button type="button" class="${cls}" ${attrs}>${label}</button>`;
   // Which Harbor runs this recipe: the one it pins (Runner step), or a
@@ -1368,7 +1353,7 @@
     }catch(e){say('✕ '+e,'nb-error');b.disabled=false;}
   }
   // The button says it is reading until the answer's toast replaces it: a toast alone would be gone before a slow answer.
-  async function refreshRegistry(){const b=$('#nb-refresh'),label=b.textContent;b.disabled=true;b.classList.add('nb-loading');b.setAttribute('aria-busy','true');b.textContent='Reading Harbor’s catalogue…';status('');try{const response=await nulliusFetch('/new-run/registry');if(!response.ok)throw Error();const data=await response.json(),names=[...new Set([...schema.datasets.map(d=>d.registry),...schema.seenRegistry,...(data.names||[]),...(data.hub||[])])].filter(Boolean);$('#nb-registry').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');status(names.length+' catalogue references available. You can also enter one directly.');}catch{status('Catalogue refresh unavailable. Existing references and custom entry still work.');}finally{if(b.isConnected){b.disabled=false;b.classList.remove('nb-loading');b.removeAttribute('aria-busy');b.textContent=label;}}}
+  async function refreshRegistry(){const b=$('#nb-refresh'),label=b.textContent;b.disabled=true;b.classList.add('nb-loading');b.setAttribute('aria-busy','true');b.textContent='Reading Harbor’s catalogue…';try{const response=await nulliusFetch('/new-run/registry');if(!response.ok)throw Error();const data=await response.json(),names=[...new Set([...schema.datasets.map(d=>d.registry),...schema.seenRegistry,...(data.names||[]),...(data.hub||[])])].filter(Boolean);$('#nb-registry').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');status(names.length+' catalogue references available. You can also enter one directly.');}catch{status('Catalogue refresh unavailable. Existing references and custom entry still work.');}finally{if(b.isConnected){b.disabled=false;b.classList.remove('nb-loading');b.removeAttribute('aria-busy');b.textContent=label;}}}
   function completeDirectory(value){clearTimeout(pendingDirs);const seq=++dirsSequence;pendingDirs=setTimeout(async()=>{try{const response=await nulliusFetch('/new-run/dirs?path='+encodeURIComponent(value));if(!response.ok)return;const data=await response.json();if(seq===dirsSequence)$('#nb-paths').innerHTML=(data.dirs||[]).map(p=>`<option value="${esc(p)}"></option>`).join('');}catch{}},180);}
   // Start over (startOver): Escape outside a dialog is Keep it; another recipe taking the page's place (a load, an import,
   // the other runner's) drops the question
