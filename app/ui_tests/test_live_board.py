@@ -995,6 +995,12 @@ class ARunAndItsJob(unittest.TestCase):
                 first._save(); second._save()
                 self.assertEqual(self.listed(self.a)[:3], ([f"run:{first.id}"], [], [first.state]))
                 self.assertEqual(self.followed(self.a), ({None}, set()))
+                # nor can its rerun or cap routes take the newer one: they hand the job's own run, none here, to again_offer
+                for route in ("rerun", "cap"):
+                    with patch.object(web.execute, "again_offer", return_value=None) as offer, patch.object(web.shared, "_require_csrf"), \
+                            patch.object(web.shared, "_local_client", return_value=True):
+                        self.assertEqual(self.client.post(f"/job/job-x/{route}?workspace={self.a.name}", json={}).status_code, 409)
+                        self.assertIsNone(offer.call_args.args[1], route)
 
     def opened(self, url):
         """(status, the recipe the builder opens at *url*)."""
