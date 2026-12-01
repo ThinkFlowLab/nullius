@@ -2,12 +2,13 @@
 (() => {
   const sections = [...document.querySelectorAll('.st-section')];
   const links = [...document.querySelectorAll('.st-index [data-section]')];
+  const index = document.querySelector('.st-index');
   const search = document.getElementById('settings-search');
   function show(id) {
     sections.forEach(section => { section.hidden = section.id !== id; });
     links.forEach(link => link.setAttribute('aria-current', link.dataset.section === id ? 'page' : 'false'));
   }
-  function fromHash() {
+  function fromHash(event) {
     let id;
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { id = ''; }
     id = {other: 'general', file: 'storage', 'other-vars': 'providers', 'agent-keys': 'custom-keys', 'benchmark-access': 'custom-keys'}[id] || id;
@@ -15,6 +16,9 @@
     const section = target?.closest('.st-section');
     show(section?.id || 'providers');
     if (target && target !== section) target.scrollIntoView({block: 'center'});
+    // On a narrow page the sections sit below the index: bring the one chosen into view.
+    else if (event && section && !document.body.classList.contains('settings-embedded') && section.getBoundingClientRect().top > index.getBoundingClientRect().bottom)
+      section.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   }
   search.addEventListener('input', () => {
     const words = search.value.trim().toLowerCase().split(/\s+/);
