@@ -89,8 +89,6 @@
 .rp .hero.none { color: var(--text-faint); }
 .rp .hero.long { padding-top: 14px; font-size: 42px; letter-spacing: -.03em; }       /* "100%", "59/60": fits the 150px column */
 .rp .hero small { font-size: 26px; color: var(--text-faint); letter-spacing: 0; }
-.rp .control-verdict.behaved .hero { color: var(--ok); }
-.rp .control-verdict.misbehaved .hero { color: var(--warn); }
 .rp .meter { margin: 12px 18px 0; display: flex; align-items: center; gap: 8px; }
 .rp .meter .mu { flex: 1 1 auto; min-width: 0; max-width: calc(var(--n) * 18px); display: flex; gap: 2px; height: 10px; }
 .rp .meter .mu i { flex: 1 1 0; max-width: 16px; min-width: 4px; border-radius: 2px; background: var(--track-res); transition: box-shadow .15s; }
