@@ -36,8 +36,8 @@
     const chips = (role, chosen) => chosen.map((slug, i) => `<span class="nb-agentchip std-served-pick"><span class="std-served-slug">${esc(slug) || '“”'}</span>`
       + button('<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>', `data-served-remove="${i}" data-served-role="${role}" aria-label="Remove ${esc(slug)} from Served by, ${NAME[role]}"`, 'nb-remove') + '</span>').join('');
     const field = (rec, role) => { if (!C.servedRoles(rec).includes(role)) return ''; const s = row(rec, role);
-      return `<label class="nb-field std-served" title="Tried in this order, and no other provider. Empty: any."${s.visible ? '' : ' hidden'}>Served by<input list="nb-served" aria-label="Served by, ${NAME[role]}" data-served-by="${role}" data-served-model="${esc(s.model)}" data-served-pending="${s.pending}" data-chosen="${esc(s.chosen.join(','))}" placeholder="${s.placeholder}" autocomplete="off" spellcheck="false">`
-        + `<span class="nb-chips std-served-list" data-served-list="${role}" data-of="${esc(JSON.stringify(s.chosen))}">${chips(role, s.chosen)}</span></label>`; };
+      return `<span class="std-served" title="Tried in this order, and no other provider. Empty: any."${s.visible ? '' : ' hidden'}><input list="nb-served" aria-label="Served by, ${NAME[role]}" data-served-by="${role}" data-served-model="${esc(s.model)}" data-served-pending="${s.pending}" data-chosen="${esc(s.chosen.join(','))}" placeholder="${s.placeholder}" autocomplete="off" spellcheck="false">`
+        + `<span class="nb-chips std-served-list" data-served-list="${role}" data-of="${esc(JSON.stringify(s.chosen))}">${chips(role, s.chosen)}</span></span>`; };
     // each Served by drawn again in place, as the recipe holds it now: its list, and the model its providers are listed
     // for. The rest of the form stays as it is: the keyboard stays where it is, and an open menu stays open.
     function sync() {
@@ -63,7 +63,7 @@
     // the model a field names, else the benchmark's official one
     const modelOf = (rec, role) => String(rec[FIELD[role]] || (role === 'model' ? '' : (C.standardBench(rec) || {})[role]) || '').trim();
     function levelsOf(rec, role) {
-      const provider = C.choiceOf(rec), model = modelOf(rec, role), key = provider + '\n' + model;
+      const provider = C.roleChoiceOf(rec, role), model = modelOf(rec, role), key = provider + '\n' + model;
       if (!model) return null;
       if (!asked.has(key)) {
         const entry = {result: null};
@@ -489,10 +489,30 @@
     const shown = !have.length ? offered : [...have, ...(have.includes(current) ? [] : [current])];
     return select('Provider', 'provider', current, shown.map(p => [p, have.length && !have.includes(p) ? C.labelOf(p) + ' · not set in Settings' : C.labelOf(p)]));
   };
+  // The standard's, a role's on its line, the same choices; the judge's and the user simulator's are Same as the
+  // agent, or another that serves chat.
+  const roleProvider = (rec, role, who) => {
+    const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
+    const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
+    const shown = (!have.length ? offered : [...have, ...(have.includes(current) || !current ? [] : [current])]).filter(p => !own || p !== agent);
+    const name = p => !p ? 'Same as ' + who.toLowerCase().replace('module', 'Module') : have.length && !have.includes(p) ? C.labelOf(p) + ' · not set in Settings' : C.labelOf(p);
+    const options = (own ? ['', ...shown] : shown).map(p => [p, name(p)]);
+    if (options.length === 1 && options[0][0] === current) return `<span class="nb-fixed">${esc(options[0][1])}</span>`;
+    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}">${options.map(([v, t]) => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  };
+  // A role's model field, listing its own provider's models (model-picker.js), or its fixed model like the paper.
+  const modelInput = (rec, role, key, value, placeholder, name) => `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
+  const fixedModel = (value, whose) => `<span class="nb-fixed">${esc(value)} (${whose})</span>`;
+  // One line of the Model step: the role, what it does on hover, its provider, model, reasoning and Served by. Each
+  // cell's own word shows where the lines stack (a phone), the heads above them elsewhere.
+  const cell = (word, html) => `<span class="nb-field std-role-cell"><small class="std-role-word">${word}</small>${html}</span>`;
+  const roleLine = (rec, role, name, tip, model, who) => `<div class="std-role" data-role-line="${role}"><span class="ui-field-copy std-role-name"${tip ? ` title="${esc(tip)}"` : ''}>${esc(name)}</span>`
+    + cell('Provider', roleProvider(rec, role, who)) + cell('Model', model) + cell('Reasoning', reasoningLine(rec, role))
+    + cell(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role)) + '</div>';
   // Show only a missing-provider blocker; configured credentials need no confirmation line.
   const keyLine = rec => {
     const blocked = C.providerBlocker(rec), at = name => button('Settings', `data-href="/settings#${name}"`, 'nb-inlinebutton');
-    if (blocked) return note('Not set in Settings', esc(blocked) + ' ' + at(C.needsOf(C.choiceOf(rec))));
+    if (blocked) return note('Not set in Settings', esc(blocked) + ' ' + at(C.needsOf(C.blockedProvider(rec))));
     return '';
   };
   // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
@@ -866,19 +886,19 @@
       return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + note('No model needed', 'A control calls no model, and its run is handed no key at all.');
     if (step === S.model) {
       const lb = rec.model_choice === 'leaderboard' ? C.leaderboard(rec) : null, paper = rec.model_choice === 'paper' || !!lb;
+      // a line per role: the agent's model, the user simulator its conversations need, the judge that grades - each its
+      // official one unless named; like the paper, the official one; like the leaderboard, its own and the options it fixes
+      const who = b.family === 'agent' ? 'Agent' : b.kind || 'Module';
+      const lines = [roleLine(rec, 'model', who, '', modelInput(rec, 'model', 'model', rec.model, paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', who), who)];
+      if (b.simulator) lines.push(roleLine(rec, 'simulator', 'User simulator', 'Plays the user in every conversation. Empty: ' + b.label + "'s official one; another compares only with runs that used it.",
+        paper ? fixedModel(lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : modelInput(rec, 'simulator', 'simulator_model', rec.simulator_model || '', b.simulator + ' (official)', 'User simulator'), who));
+      if (b.judge) lines.push(roleLine(rec, 'judge', 'Judge', b.judge_retired ? 'Grades the answers.' : 'Grades the answers. Empty: ' + b.label + "'s official judge; another compares only with runs that used it.",
+        paper ? fixedModel(lb && lb.judge || b.judge, lb && lb.judge ? 'leaderboard' : 'official') : modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', b.judge_retired ? 'Search or enter a model ID' : b.judge + ' (official)', 'Judge'), who));
+      // a judge beside the benchmark's score, never its own: run only when a model is named
+      if (b.experiment_judge && !paper) lines.push(roleLine(rec, 'judge', b.experiment_judge.label + ' (experiment)', 'A second score beside ' + b.label + "'s, never in its place. Empty: none. Its source used " + b.experiment_judge.model + '.',
+        modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', 'None', b.experiment_judge.label), who));
       return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + modelChoiceCards(rec)
-        + providerField(rec, C.providersOf(rec))
-        + field('Model', 'model', rec.model, {list:'nb-models', placeholder:paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', after: reasoningLine(rec, 'model')})
-        + servedField(rec, 'model')
-        // the benchmark's other models: the user simulator its conversations need, the judge that grades - each its official one
-        // unless named; like the paper, the official one; like the leaderboard, its own and the options it fixes
-        + (b.simulator ? (paper ? fixed('Model for the user simulator', lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : field('Model for the user simulator', 'simulator_model', rec.simulator_model || '', {list: 'nb-models', placeholder: b.simulator + ' (official)', after: reasoningLine(rec, 'simulator'),
-            hint: 'Plays the user in every conversation. Empty: ' + esc(b.label) + "'s official one; another compares only with runs that used it."})) + servedField(rec, 'simulator') : '')
-        + (b.judge ? (paper ? fixed('Model for the judge', lb && lb.judge || b.judge, lb && lb.judge ? 'leaderboard' : 'official') : field('Model for the judge', 'judge_model', rec.judge_model || '', {list: 'nb-models', placeholder: b.judge_retired ? 'Search or enter a model ID' : b.judge + ' (official)', after: reasoningLine(rec, 'judge'),
-            hint: b.judge_retired ? 'Grades the answers.' : 'Grades the answers. Empty: ' + esc(b.label) + "'s official judge; another compares only with runs that used it."})) + servedField(rec, 'judge') : '')
-        // a judge beside the benchmark's score, never its own: run only when a model is named
-        + (b.experiment_judge && !paper ? field(esc(b.experiment_judge.label) + ' (experiment)', 'judge_model', rec.judge_model || '', {list: 'nb-models', placeholder: 'None', after: reasoningLine(rec, 'judge'),
-            hint: 'A second score beside ' + esc(b.label) + "'s, never in its place. Empty: none. Its source used " + esc(b.experiment_judge.model) + '.'}) + servedField(rec, 'judge') : '')
+        + `<div class="std-roles" role="group" aria-label="Models"><div class="std-roles-head" aria-hidden="true"><span></span><small>Provider</small><small>Model</small><small>Reasoning</small><small>${C.servedRoles(rec).length ? 'Served by' : ''}</small></div>${lines.join('')}</div>`
         + (lb ? Object.entries(lb.bench_options || {}).map(([k, v]) => fixed((b.options[k] || {}).label || k, ((b.options[k] || {}).names || {})[v] || v, 'leaderboard')).join('') : '')
         + keyLine(rec);
     }
@@ -1097,7 +1117,7 @@
   // the number of units a run takes, as typed: a number past the most the field takes is that most
   const atMost = (el, value) => el.max !== '' && value !== '' && Number(value) > Number(el.max) ? Number(el.max) : value;
   // after: what sits on the input's line, after it (a model's reasoning)
-  const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false,after=''}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${after?`<span class="nb-model-line">${input}${after}</span>`:input}${hint?`<small>${hint}</small>`:''}</label>`; };
+  const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${input}${hint?`<small>${hint}</small>`:''}</label>`; };
   const select = (label,key,value,options) => `<label class="nb-field">${label}<select data-field="${key}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
@@ -1295,7 +1315,7 @@
     if(!schema.local)return note('Run from the application host','Runs start from a browser on the machine Nullius runs on.');
     // A provider not set in Settings: Run waits and says why.
     const blocked=C.providerBlocker(rec);
-    if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div><p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.choiceOf(rec))+'"','nb-inlinebutton')}</p></div>`;
+    if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div><p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.blockedProvider(rec))+'"','nb-inlinebutton')}</p></div>`;
     if(C.isStandard(rec)){
       const out=runnerOut||{errors:[{message:'Compiling the recipe…'}]}, noun=C.isStandard(rec)?unitsOf(rec).noun:'item';
       return `<div class="nb-runbox" id="nb-runbox">${(out.errors||[]).length?(runnerOut?[]:out.errors).map(e=>`<p class="nb-note">${esc(e.message)}</p>`).join(''):`<div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run"','nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(out.confirm?`<p class="nb-note nb-nolimit">${/^Run /.test(out.confirm)?`No ${esc(noun)} limit: `+esc(out.confirm.replace(/^Run /,'').replace(/\?$/,'')):esc(out.confirm.replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;
@@ -1460,7 +1480,8 @@
       else if(d.field.startsWith('adapterPath:')){const id=d.field.slice(12);if(String(value).trim())rec.adapterPaths[id]=String(value).trim();else delete rec.adapterPaths[id];}
       else if(!d.providerModel&&['model','userModel','evalModel'].includes(d.field)&&/^(openrouter|openai)\//.test(String(value))){rec.provider=C.providerOf(rec,value);rec[d.field]=C.bareModel(value);
         renderForm();refreshPlan();const f=root.querySelector(`[data-field="${d.field}"]`);if(f){f.focus();f.setSelectionRange(f.value.length,f.value.length);}return;}   // the provider the prefix named, and whether it is set
-      else if(d.field==='provider'){C.setChoice(rec,value);renderForm();refreshPlan();return;}   // whether it is set in Settings, and the names a runner's models are sent as, follow the provider
+      else if(d.field==='provider'){C.setChoice(rec,value);renderForm();refreshPlan();return;}
+      else if(d.field==='judge_provider'||d.field==='simulator_provider'){C.setRoleChoice(rec,d.field.split('_')[0],value);renderForm();refreshPlan();return;}   // its models, levels and Served by follow it   // whether it is set in Settings, and the names a runner's models are sent as, follow the provider
       else rec[d.field]=value;
       if(el.list?.id==='nb-paths')completeDirectory(el.value);
     }else if(d.stdMinutes){const t=Object.assign({},rec.timeouts);if(el.value===''||!(Number(el.value)>0))delete t[d.stdMinutes];else t[d.stdMinutes]=Number(el.value);if(Object.keys(t).length)rec.timeouts=t;else delete rec.timeouts;refreshPlan();return;

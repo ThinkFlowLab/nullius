@@ -161,6 +161,17 @@ class ProviderFromSettings(CompilerCase):
         self.assertTrue(why.startswith('Run needs a model key, and none is set in Settings: set OPENROUTER_API_KEY, OPENAI_API_KEY or MODEL_API_URL there.'))
         # a local endpoint is available by its URL, and needs no key
         self.assertEqual(self.on(['custom'], state % "'custom'", model_key=False)[1:3], ['', []])
+        # Claude Code speaks Anthropic Messages, a judge chat: Anthropic serves the agent, and Run waits for a judge's
+        # provider that serves chat, then for its key
+        judged = ("const b=C.standard().benchmarks.find(x=>x.judge);const r=C.createStandard(b.key,'claude-code');r.model='x';"
+                  "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
+                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
+                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', 'anthropic'])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
+        self.assertEqual(self.on(['anthropic'], judged % "'openrouter'")[1:],
+                         ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
+                          'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter'])
         # a recipe of controls alone calls no model: nothing to wait for
         self.assertEqual(self.on([], "const r=C.create();r.agents=['nop','oracle'];C.setBenchmark(r,'terminal-bench');r.source='local';r.path='/t';"
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
