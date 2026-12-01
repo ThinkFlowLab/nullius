@@ -44,7 +44,6 @@
     },
     {
       "id": "platinum",
-      "subset_of": "test",
       "label": "GSM8K-Platinum",
       "summary": "The test split with its errors cleaned: 110 problems removed, 10 answers corrected.",
       "url": "https://huggingface.co/datasets/madrylab/gsm8k-platinum/resolve/e762492455a1cf7967de89f05b6bef72fc713b66/main/test-00000-of-00001.parquet",
