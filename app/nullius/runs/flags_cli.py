@@ -10,9 +10,10 @@ their import, copy and acceptance.
     nullius flags feasibility <root> <job id>
 
 ``<root>`` is anything ``nullius runs`` reads. A task is named as the job names it (its ``task_base``, the name
-``nullius runs show`` prints). A flag set here is accepted at once, unless ``--pending`` (a flag an agent proposes); a flag copied, imported
-or read from the feasibility controls is pending until a person accepts it, and never replaces an accepted one. Each change writes
-only the job's ``failure-analysis.json``. Exit codes are those of ``docs/cli/exit-codes.md``.
+``nullius runs show`` prints); a standard task also by its raw unit, and only so when two units share a name. A
+flag set here is accepted at once, unless ``--pending`` (a flag an agent proposes); a flag copied, imported or read
+from the feasibility controls is pending until a person accepts it, and never replaces an accepted one. Each change
+writes only the job's ``failure-analysis.json``. Exit codes are those of ``docs/cli/exit-codes.md``.
 """
 from __future__ import annotations
 
@@ -54,23 +55,24 @@ def _job(jobs, job_id, root):
     return found[0]
 
 
-def _task(job, task):
-    if task in {t.task_base for t in job.trials}:
-        return True
-    print(f"no task named {task!r} in {job.job_id}", file=sys.stderr)
-    return False
+def _task(job, name):
+    """Say why *name* is no task of the job (``fa.named``)."""
+    units = sorted({fa.name_of(fa.task_of(t)) for t in job.trials if t.task_base == name})
+    print(f"{name!r} names {len(units)} tasks in {job.job_id}: {', '.join(units)}" if units
+          else f"no task named {name!r} in {job.job_id}", file=sys.stderr)
 
 
 def _list(job, args) -> int:
     a = fa.load(job.dir)
     if args.json:
         print(json.dumps({"job": job.job_id, "labels": {k: asdict(v) for k, v in sorted(a.labels.items())},
-                          "flags": {k: asdict(v) for k, v in sorted(a.flags.items())}}, indent=1, ensure_ascii=False))
+                          "flags": {k: fa.record(v) for k, v in sorted(a.flags.items())}}, indent=1, ensure_ascii=False))
         return EXIT_OK
-    versions = fa.task_versions(job, a.flags)
+    tasks = {key: task for task, (key, flag) in fa.slots(job, a.flags).items() if flag}    # each flag's own task
+    versions = fa.task_versions(job, tasks.values())
     rows = []
     for task, f in sorted(a.flags.items()):
-        inert = f.task_version is not None and versions.get(task) != f.task_version
+        inert = f.task_version is not None and versions.get(tasks.get(task, task)) != f.task_version
         rows.append((task, f.kind, f.category, f.status + (" (another version)" if inert else ""), f.by))
     for trial, lab in sorted(a.labels.items()):
         rows.append((trial, "label", lab.label, lab.note, lab.by))
@@ -99,7 +101,6 @@ def run(args) -> int:
     if args.action == "list":
         return _list(job, args)
     by = fa.who()
-    tasks = {t.task_base for t in job.trials}
 
     if args.action == "accept" and args.task and args.all_pending:
         print("accept takes a task or --all-pending, not both", file=sys.stderr)
@@ -109,39 +110,46 @@ def run(args) -> int:
             print(f"{args.action} needs a task" + (" or --all-pending" if args.action == "accept" else ""),
                   file=sys.stderr)
             return EXIT_USAGE
-        if not _task(job, args.task):
+        saved = fa.load(job.dir).flags
+        task = fa.named(job).get(args.task)
+        if task is None and not (args.action == "remove" and args.task in saved):   # a saved name is removed as given
+            _task(job, args.task)
             return EXIT_NOT_FOUND
+        key, flag = fa.slots(job, saved).get(task, (args.task, None))    # where the task's flag is saved, and the flag
+        args.task = args.task if task is None else fa.name_of(task)
 
     if args.action == "set":
-        version = fa.task_versions(job, [args.task]).get(args.task)
         if args.by and not args.pending:
             print("--by names who proposes a flag: it goes with --pending", file=sys.stderr)
             return EXIT_USAGE
         proposer = args.by or by
         source = f"proposed:{proposer}" if args.pending else "person"
-        before = fa.load(job.dir).flags.get(args.task)
-        got = fa.update(job.dir, lambda a: a.set_flag(args.task, args.kind, args.category, by=proposer,
-                                                      evidence=args.evidence or "", task_version=version,
-                                                      source=source))
+        got = fa.update(job.dir, lambda a: fa.put_flag(a, job, task, args.kind, args.category, by=proposer,
+                                                       evidence=args.evidence or "", source=source))
         if got is None:
             print(f"kept, already accepted: {args.task}", file=sys.stderr)
         else:
-            if before is not None and before.status == "pending":
-                print(f"replaced the pending flag from {before.source}: {args.task}", file=sys.stderr)
+            if flag is not None and flag.status == "pending":
+                print(f"replaced the pending flag from {flag.source}: {args.task}", file=sys.stderr)
             print(f"flagged {args.task} {args.kind}" + (", pending" if args.pending else ""))
     elif args.action == "accept":
-        if not args.all_pending and args.task not in fa.load(job.dir).flags:
+        if not args.all_pending and flag is None:
             print(f"no flag on {args.task}", file=sys.stderr)
             return EXIT_NOT_FOUND
 
         def accept(a):
-            names = sorted(t for t, f in a.flags.items() if f.status == "pending") if args.all_pending else [args.task]
+            # a pending flag under a name two tasks share is on neither: it waits
+            unsure = {t.task_base for t in job.trials} - {k for k, held in fa.slots(job, a.flags).values() if held}
+            names = sorted(t for t, f in a.flags.items() if f.status == "pending" and t not in unsure) if args.all_pending else [key]
             for name in names:
                 a.accept(name, by=by)
             return names
         _report("accepted", fa.update(job.dir, accept))
     elif args.action == "remove":
-        fa.update(job.dir, lambda a: a.remove_flag(args.task))
+        if isinstance(task, tuple) and flag is None:        # a unit never answers for a flag under a name it shares
+            print(f"no flag on {args.task}", file=sys.stderr)
+            return EXIT_NOT_FOUND
+        fa.update(job.dir, lambda a: a.remove_flag(key))
         print(f"removed {args.task}")
     elif args.action == "copy":
         target = _job(jobs, args.to_job_id, args.root)
@@ -154,9 +162,7 @@ def run(args) -> int:
             print(f"{job.job_id} ran {job.dataset}, {target.job_id} ran {target.dataset}: not copied", file=sys.stderr)
             return EXIT_INVALID
         source = fa.load(job.dir)
-        target_tasks = {t.task_base for t in target.trials}
-        copied, unknown, skipped = fa.update(target.dir, lambda a: fa.copy_flags(source, a, job.job_id, target_tasks,
-                                                                                  by=by))
+        copied, unknown, skipped = fa.update(target.dir, lambda a: fa.copy_flags(source, a, job, target, by=by))
         _report(f"copied to {target.job_id}, pending:", copied, unknown, skipped)
     elif args.action == "import":
         try:
@@ -172,10 +178,9 @@ def run(args) -> int:
         if not isinstance(records, list):
             print(f"{args.from_file} holds no list of flags", file=sys.stderr)
             return EXIT_INVALID
-        versions = fa.task_versions(job, {args.prefix + str(r.get("task", "")) for r in records if isinstance(r, dict)})
         source = "import:" + os.path.basename(args.from_file)
         added, unknown, skipped = fa.update(job.dir, lambda a: fa.import_flags(
-            a, records, tasks, source=source, by=args.by or by, prefix=args.prefix, versions=versions))
+            a, job, records, source=source, by=args.by or by, prefix=args.prefix))
         _report("imported, pending:", added, unknown, skipped)
     elif args.action == "feasibility":
         report = feasibility.report(job, jobs)
@@ -185,13 +190,15 @@ def run(args) -> int:
         versions = fa.task_versions(job)
         controls = [j for c in report.executed for j in jobs if j.job_id == c.job_id and j is not job]
         other = {t for cj in controls for t, v in fa.task_versions(cj).items() if versions.get(t) not in (None, v)}
-        for t in sorted(other):
+        for t in sorted(map(fa.name_of, other)):
             print(f"control ran another version: {t}", file=sys.stderr)
-        records = [{"task": r.task_base, "kind": "flawed", "category": FEASIBILITY[r.verdict], "evidence": r.why}
-                   for r in report.rows if r.verdict in FEASIBILITY and r.task_base not in other]
+        mine = fa.across(job)                # a row is this job's task when the job ran that exact task
+        rows = [r for r in report.rows if r.verdict in FEASIBILITY and mine.get(r.key, r.key) not in other]
+        records = [{"task": mine[r.key], "kind": "flawed", "category": FEASIBILITY[r.verdict], "evidence": r.why}
+                   for r in rows if r.key in mine]
         added, unknown, skipped = fa.update(job.dir, lambda a: fa.import_flags(
-            a, records, tasks, source="import:feasibility", by=by, versions=versions))
-        _report("imported, pending:", added, unknown, skipped)
+            a, job, records, source="import:feasibility", by=by, tasks={task: task for task in mine.values()}))
+        _report("imported, pending:", added, [r.task_base for r in rows if r.key not in mine] + unknown, skipped)
     return EXIT_OK
 
 

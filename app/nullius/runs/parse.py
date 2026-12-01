@@ -8,6 +8,7 @@ and redact on the way in.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import stat
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from nullius.runs import verifier
 from nullius.runs import classify
@@ -794,6 +796,35 @@ class Job:
     @property
     def n_infra(self) -> int:
         return sum(1 for t in self.trials if t.is_infra)
+
+
+class TaskRef(NamedTuple):
+    """A trial's task, as Compare, feasibility and the task flags all key it (``task_ref``)."""
+    key: object     # across runs: ``Job.task_id``; an unresolved standard trial's names its own job; else the task_base
+    name: str       # as its job shows it: a standard trial's raw unit, else its task_base
+    local: object   # within its job, where its flag is (``local_task``)
+    shared: bool    # another job's trial can carry this key
+
+
+def local_task(trial):
+    """The trial's task within its job: its raw unit, as a tuple no task name equals, else its ``task_base``."""
+    return trial.task_base if trial.unit is None else (trial.unit,)
+
+
+def task_ref(job, trial) -> TaskRef:
+    """The trial's task. A standard trial (its job's header says so, or its own record: a unit, a benchmark) matches
+    another run's on its exact identity alone; unresolved, its key holds its job, and equals no other job's key and
+    no resolved one. Any other trial keeps its ``task_base``."""
+    local = local_task(trial)
+    if not (job.standard or trial.unit is not None or trial.benchmark):
+        return TaskRef(local, local, local, True)
+    exact = job.task_id(trial)
+    return TaskRef(exact or (None, job.dir, job.job_id, local), trial.unit or trial.task_base, local, exact is not None)
+
+
+def task_selector(key) -> str:
+    """A key of tasks (``TaskRef.key``, a Compare row's) as a URL carries it."""
+    return hashlib.sha256(repr(key).encode()).hexdigest()[:16]
 
 
 def shared_tasks(jobs) -> set:
