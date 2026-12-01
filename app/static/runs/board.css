@@ -367,7 +367,7 @@
 .rp .popm .plan-set:hover { color: var(--accent); }
 .rp .tt .again-now { color: var(--text-dim); }
 dialog.std-how.rerun-ask { width: min(520px, calc(100vw - 32px)); }
-.rerun-ask p { margin: 6px 0 0; }
+.rerun-ask p { margin: 6px 0 0; overflow-wrap: anywhere; }   /* a ledger's path wraps, never cut */
 .rerun-ask p[data-error] { color: var(--bad); }
 .rerun-ask .rerun-names { max-height: 9.6em; overflow: auto; margin: 10px 0 0; padding-left: 1.2em; overflow-wrap: anywhere; }
 .rerun-ask label { display: block; margin-top: 14px; }

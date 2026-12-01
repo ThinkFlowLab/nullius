@@ -24,8 +24,8 @@ nullius standard rerun JOB_DIR (--unit ID ... | --units FILE | --unfinished | --
 | A try | The trial's folder is kept as `retried/<trial>.try-N`; the new result takes its place. |
 | A task never begun | Runs as its first try, under the name the run gave it. |
 | The settings | The job's own `config.json` and, on a host, the job's copy of the catalogue. |
-| Refused | No task, an id never planned, a running job, another version, or no cap left. |
-| A merged job | Runs again in place; `--unfinished` is refused, since it has no live feed. |
+| Refused | No task, an id never planned, a running job, another version, no cap left, or an earlier run's spend unknown: run again once the ledger it names can be read. |
+| A merged job | Runs again in place; `--unfinished` is refused, since it has no live feed; with a shard's spend unknown, run in that shard's job. |
 | The record | The trial's `standard.rerun` and the job's `reruns` keep each re-run, its reason and spend. |
 | Score and cost | The new result is the task's on every page; the job's cost of all tries adds the one replaced. |
 | One cap | Each later run of the job has its cap less what the runs before it spent. |

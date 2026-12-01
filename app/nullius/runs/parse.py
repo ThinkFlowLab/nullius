@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "28"
+SCHEMA = "29"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -102,7 +102,9 @@ def _reruns(res: dict) -> list:
                     **({"begun": [{"trial": str(x.get("trial") or ""), "unit": str(x.get("unit") or ""), "now": said(x.get("now"))}
                                   for x in begun]} if begun else {}),
                     **({"no_result": empty} if empty else {}),
-                    "max_usd": num(r.get("max_usd")), "spent_usd": num(r.get("spent_usd")), "stopped": r.get("stopped") is True})
+                    # its trials' costs, kept when its ledger could not be read at its end, are not what it spent
+                    "max_usd": num(r.get("max_usd")), "spent_usd": None if r.get("spent_from") == "trials" else num(r.get("spent_usd")),
+                    "stopped": r.get("stopped") is True})
     return out
 
 
