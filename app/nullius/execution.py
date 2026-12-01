@@ -485,7 +485,9 @@ class Execution:
         self._unread, self._events = False, value
 
 
-    def _save(self) -> None:
+    def _save(self, strict: bool = False) -> None:
+        """``run.json``, the run as it is now. A write that fails is let go, the
+        last record saved standing; ``strict`` (the first, ``start_all``): OSError."""
         with self._turn:
             data = {"id": self.id, "plan": self.plan.to_dict(), "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
                     "log_offset": self.log_offset, "exit_code": self.exit_code, "error": self.error, "question": self.question, "ends": self.ends,
@@ -496,7 +498,8 @@ class Execution:
                 os.makedirs(self.dir, exist_ok=True)
                 ondisk.write_whole(os.path.join(self.dir, RECORD), json.dumps(data, indent=1))
             except OSError:
-                pass
+                if strict:
+                    raise
 
 
     def log(self, line: str) -> None:
@@ -1727,9 +1730,32 @@ EXECUTIONS: Dict[str, Execution] = {}
 
 
 def start(plan: Plan, **kw) -> Execution:
-    ex = Execution(plan, **kw)
-    EXECUTIONS[ex.id] = ex
-    return ex.start()
+    return start_all([Execution(plan, **kw)])[0]
+
+
+def start_all(runs: List[Execution]) -> List[Execution]:
+    """Start *runs*, those of one launch, once each has its first record: a
+    run without one could not be picked up after a restart (``restore``).
+    OSError when one cannot be saved: none is registered or started, and the
+    records already saved are removed, since a restart would start them."""
+    saved = []
+    try:
+        for ex in runs:
+            ex._save(strict=True)
+            saved.append(ex)
+    except OSError:
+        for ex in runs:
+            try:
+                if ex in saved:
+                    os.remove(os.path.join(ex.dir, RECORD))
+                os.rmdir(ex.dir)                  # only the folder the save made, empty
+            except OSError:
+                pass
+        raise
+    for ex in runs:
+        EXECUTIONS[ex.id] = ex
+        ex.start()
+    return runs
 
 
 def active() -> List[Execution]:

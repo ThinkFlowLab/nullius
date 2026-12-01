@@ -234,9 +234,11 @@ def begin(plans: list, into: str = "") -> tuple:
         return [], str(error), 400
     except OSError:
         return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
-    for ex in prepared:
-        execution.EXECUTIONS[ex.id] = ex
-        ex.start()
+    try:
+        execution.start_all(prepared)
+    except OSError as error:
+        return [], (f"The run's record could not be saved ({error.strerror or error}). "
+                    f"Check the permissions and free space of {execution.runs_root()}, then retry."), 503
     return prepared, "", 200
 
 
