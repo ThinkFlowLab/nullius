@@ -489,6 +489,22 @@ class Cache(unittest.TestCase):
             job, from_cache = workspace.load_job(self.ws, self.job_dir)
             self.assertFalse(from_cache); self.assertEqual(job.trials[1].reward, reward)
 
+    def test_a_standard_trial_s_stop_reason_follows_its_score_file_alone(self):
+        self._end(n_running_trials=1)
+        trial = os.path.join(self.job_dir, "tau3-bench__t1__abc")
+        with open(os.path.join(trial, "result.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+        _write_json(os.path.join(trial, "result.json"), {**data, "standard": {}})       # a standard trial
+        score = os.path.join(trial, "verifier", "score.json")
+        _write_json(score, {"reward": 0.0, "detail": {"ended": "done"}})
+        self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "done")
+        time.sleep(0.01)
+        _write_json(score, {"reward": 0.0, "detail": {"ended": "steps"}})
+        self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "steps")
+        os.remove(score)
+        workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
+        self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "")
+
     def test_a_host_run_s_trial_copied_after_its_job_is_read_once_the_run_ends(self):
         """A host run's copy can bring the job's final result.json with a trial's
         file still mid-write, and the next copy correct the trial alone."""

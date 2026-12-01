@@ -13,8 +13,9 @@ run tree — happens once per change rather than once per page.
 ``home`` is ``WORKSPACES_DIR`` or ``workspaces/`` in the persistent user data directory.
 A name is a slug the user typed, or two words picked at random.
 
-The cache is keyed by a *signature* of the job directory (every result.json
-and trajectory.json under it, with size and mtime), never by time: a run
+The cache is keyed by a *signature* of the job directory (every result.json,
+and each trial's trajectory.json, trace.json and verifier/score.json, with
+size and mtime), never by time: a run
 still going changes its files, the signature moves, the job is parsed again.
 A cached job that was parsed by an older version of ``parse`` is refreshed
 too — the signature carries ``parse.SCHEMA`` and the Job and Trial field names, so a
@@ -414,7 +415,8 @@ def _signatures(job_dir: str) -> tuple:
         if not os.path.isdir(sub):
             continue
         own = [s for s in (stat(os.path.join(sub, rel)) for rel in
-                           ("result.json", os.path.join("agent", "trajectory.json"), os.path.join("agent", "trace.json"))) if s]
+                           ("result.json", os.path.join("agent", "trajectory.json"), os.path.join("agent", "trace.json"),
+                            os.path.join("verifier", "score.json"))) if s]
         parts += own
         trials[sub] = "\n".join(own)
     return hashlib.sha256("\n".join(parts).encode()).hexdigest(), trials
