@@ -1,14 +1,18 @@
 """A task's attempts in one job: grouped by task, numbered by start."""
 
 from datetime import datetime, timedelta, timezone
+import contextlib
+import io
 import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 
-from nullius.runs import attempts, parse
+from nullius.compare import cli as compare_cli, comparison
+from nullius.runs import attempts, failure_analysis as fa, feasibility, flags_cli, parse
 from nullius.standard.runner import job as runner, merge
-from tests.test_comparison import job, trial
+from tests.test_comparison import job, selected, trial
 
 T0 = datetime(2026, 9, 1, tzinfo=timezone.utc)
 
@@ -118,17 +122,18 @@ class TaskIdentity(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
 
-    def written(self, name, units, key="b", version="1", dataset="set", config=True):
-        """A job the runner wrote: one trial per (unit, reward)."""
+    def written(self, name, units, key="b", version="1", dataset="set", config=True, control=""):
+        """A job the runner wrote: one trial per (unit, reward). ``control``: the control it ran, nop or oracle."""
         bench = {"key": key, "family": "agent", "needs": [], "score": {"kind": "pass", "says": "passed"}, "_version": version, "_ref": f"{key}@{version}"}
         where = os.path.join(self.tmp, name)
         os.makedirs(where)
         if config:
             with open(os.path.join(where, "config.json"), "w") as f:
-                json.dump({"job_name": name, "runner": "standard", "standard": {"benchmark": key, "benchmark_version": version, "plugged": "original"},
+                json.dump({"job_name": name, "runner": "standard", "standard": {"benchmark": key, "benchmark_version": version, "plugged": control or "original", **({"control": {"name": control}} if control else {})},
                            "datasets": [{"name": f"{key}/{dataset}"}]}, f)
         for i, (unit, reward) in enumerate(units):
-            runner.write_trial(os.path.join(where, f"{name}-u{i}"), job=name, bench=bench, other={"key": "original", "_kind": "upstream"},
+            runner.write_trial(os.path.join(where, f"{name}-u{i}"), job=name, bench=bench,
+                               other={"key": control, "_kind": "control"} if control else {"key": "original", "_kind": "upstream"},
                                model="m", unit=unit, t0=0, t1=1, produce=(0, 1), score={"reward": reward, "detail": {}},
                                exception=None, calls=[], trajectory=None)
         return where
@@ -186,6 +191,189 @@ class TaskIdentity(unittest.TestCase):
         self.assertNotEqual(first.task_id(first.trials[0]), second.task_id(second.trials[0]))
         self.assertEqual(parse.shared_tasks([first, second]), set())
         self.assertEqual(parse.shared_tasks([first, again]), {("b", "1", "a", "0")})
+
+    def test_compare_matches_exact_tasks_and_leaves_an_unresolved_trial_in_its_column(self):
+        left = parse.parse_job(self.written("left", [("group/1", 1.0), ("same", 1.0)]))
+        right = parse.parse_job(self.written("right", [("group-1", 0.0), ("same", 0.0)]))
+        matched = comparison.build(selected(left, right), "matched")
+        self.assertEqual((matched.shared_tasks, matched.excluded_trials, [r.task for r in matched.tasks]), (1, (1, 1), ["same"]))
+        self.assertEqual(matched.shared_tasks, len(parse.shared_tasks([left, right])))
+        whole = compare_cli.document(comparison.build(selected(left, right)))          # what the command and the API print
+        self.assertEqual({(r["task"], tuple(r["outcomes"])) for r in whole["tasks"]},
+                         {("group/1", ("resolved", None)), ("group-1", (None, "failed_verification")),
+                          ("same", ("resolved", "failed_verification"))})
+        bare = parse.parse_job(self.written("bare", [("same", 1.0)], config=False))    # unresolved: no config
+        alone = comparison.build(selected(left, bare), "matched")
+        self.assertEqual((alone.shared_tasks, alone.excluded_trials, alone.tasks), (0, (2, 1), ()))
+        rows = comparison.build(selected(bare, bare.__class__(**{**vars(bare), "job_id": "twin"}))).tasks
+        self.assertEqual([r.shared for r in rows], [False, False])                     # each in its own column
+        flagged = comparison.build(selected(left, right), set_aside=frozenset({comparison.task_key(selected(right)[0], right.trials[0])}))
+        self.assertEqual((flagged.set_aside_trials, len(flagged.jobs[0].trials)), ((0, 1), 2))
+
+    def test_feasibility_never_pairs_two_units_under_one_name(self):
+        nop = parse.parse_job(self.written("run-nop", [("group-1", 0.0), ("same", 0.0)], control="nop"))
+        oracle = parse.parse_job(self.written("run-oracle", [("group/1", 1.0), ("same", 1.0)], control="oracle"))
+        report = feasibility.report(nop, [nop, oracle])
+        self.assertEqual([(r.task_base, r.verdict, r.nop.present, r.oracle.present) for r in report.rows],
+                         [("group-1", feasibility.MISSING, True, False), ("group/1", feasibility.MISSING, False, True),
+                          ("same", feasibility.FEASIBLE, True, True)])
+
+    def test_a_flag_sets_aside_its_unit_alone_and_a_saved_name_applies_to_a_single_unit(self):
+        where = self.written("job", [("group/1", 1.0), ("group/1", 1.0), ("group-1", 0.0), ("group-1", 0.0), ("deep/2", 0.0)])
+        run = parse.parse_job(where)
+
+        def cli(action, name, task, *argv):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                return flags_cli.main([action, self.tmp, name, task, *argv]), err.getvalue()
+        self.assertEqual(cli("set", "job", "group-1", "--kind", "flawed", "--category", "c")[0], 0)   # the raw unit, exactly
+        view = fa.filtered(run, fa.load(where), ["flawed"])
+        self.assertEqual((view.ran, view.solved, view.set_aside), (3, 2, {"flawed": 1}))      # group/1's passes stay
+        # a flag saved under a display name: deep/2 alone is shown as deep-2
+        fa.update(where, lambda a: a.set_flag("deep-2", "flawed", "c", by="ann"))
+        view = fa.filtered(run, fa.load(where), ["flawed"])
+        self.assertEqual((view.ran, view.filtered_score, view.set_aside), (2, 1.0, {"flawed": 2}))
+        self.assertEqual(fa.slots(run, fa.load(where).flags)[("deep/2",)][0], "deep-2")        # and stays where it is saved
+        self.assertEqual(cli("remove", "job", "deep/2")[0], 0)
+        self.assertEqual(set(fa.load(where).flags), {"group-1"})
+        # a name two units share names neither
+        both = parse.parse_job(self.written("both", [("a/b/c", 1.0), ("a-b/c", 0.0)]))
+        saved = fa.Analysis()
+        saved.set_flag("a-b-c", "flawed", "c", by="ann")
+        self.assertEqual((fa.for_job(both, saved).flags, fa.filtered(both, saved, ["flawed"]).ran), ({}, 2))
+        self.assertEqual(cli("set", "both", "a-b-c", "--kind", "flawed", "--category", "c"),
+                         (flags_cli.EXIT_NOT_FOUND, "'a-b-c' names 2 tasks in both: a-b/c, a/b/c\n"))
+
+    def edit(self, where, name, change):
+        """Rewrite one JSON file of a written job."""
+        with open(os.path.join(where, name), "r+") as f:
+            body = json.load(f)
+            change(body)
+            f.seek(0), json.dump(body, f), f.truncate()
+        return where
+
+    def cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            return flags_cli.main([argv[0], self.tmp, *argv[1:]]), out.getvalue(), err.getvalue()
+
+    def test_units_of_a_job_with_an_incomplete_header_stay_apart_and_in_their_job(self):
+        left, right = (parse.parse_job(self.edit(self.written(name, units), "config.json", lambda cfg: cfg.pop("standard")))
+                       for name, units in (("left", [("group/1", 1.0)]), ("right", [("group-1", 0.0)])))
+        self.assertFalse(left.standard)
+        matched = comparison.build(selected(left, right), "matched")
+        self.assertEqual((matched.shared_tasks, matched.tasks), (len(parse.shared_tasks([left, right])), ()))
+        self.assertEqual(sorted(r.task for r in comparison.build(selected(left, right)).tasks), ["group-1", "group/1"])
+        bare = parse.parse_job(self.written("bare", [("group/1", 1.0), ("group-1", 0.0)], config=False))
+        self.assertEqual([(r.task, r.attempts) for r in comparison.build(selected(bare)).tasks], [("group-1", (1,)), ("group/1", (1,))])
+        self.assertEqual(parse.task_ref(left, left.trials[0]).key[:3], (None, left.dir, "left"))   # its own job's key
+
+    def test_one_run_shares_no_unresolved_task_with_itself(self):
+        forced = parse.parse_job(self.edit(self.written("forced", [("0", 1.0)]), "config.json",
+                                           lambda cfg: cfg["standard"].update(merged_despite=["other"])))
+        matched = comparison.build(selected(forced), "matched")
+        self.assertEqual((matched.shared_tasks, matched.tasks, matched.excluded_trials), (len(parse.shared_tasks([forced])), (), (1,)))
+        self.assertEqual(len(comparison.build(selected(forced)).tasks), 1)           # the whole run keeps its row
+        self.assertEqual(comparison.build(selected(job([trial("a")])), "matched").shared_tasks, 1)   # Harbor: as before
+
+    def test_two_rows_of_one_name_have_two_selectors(self):
+        first, second = (parse.parse_job(self.written(n, [("same", 1.0)], version=v)) for n, v in (("v1", "1"), ("v2", "2")))
+        rows = comparison.build(selected(first, second)).tasks
+        self.assertEqual(([r.task for r in rows], len({r.selector for r in rows})), (["same", "same"], 2))
+        self.assertRegex(rows[0].selector, r"^[0-9a-f]{16}$")
+        slash = comparison.build(selected(parse.parse_job(self.written("slash", [("/sample", 1.0)])))).tasks[0]
+        self.assertEqual((slash.task, "/" in slash.base), ("/sample", False))            # a path takes its base
+
+    def test_an_unmarked_flag_under_a_name_two_units_share_sets_neither_aside(self):
+        where = self.written("job", [("group/1", 1.0), ("group-1", 0.0)])
+        run = parse.parse_job(where)
+        fa.update(where, lambda a: a.set_flag("group-1", "flawed", "c", by="ann"))        # saved before units were told apart
+        view = fa.filtered(run, fa.load(where), ["flawed"])
+        self.assertEqual((view.ran, view.flagged["flawed"], view.filtered_score), (2, 0, 0.5))
+        self.assertEqual(self.cli("set", "job", "group-1", "--kind", "flawed", "--category", "c")[0], 0)
+        with open(fa.path(where)) as f:
+            self.assertIs(json.load(f)["flags"]["group-1"]["unit"], True)                 # written as a raw unit, and marked
+        view = fa.filtered(run, fa.load(where), ["flawed"])
+        self.assertEqual((view.ran, view.filtered_score), (1, 1.0))
+
+    def test_a_flag_on_a_unit_whose_name_is_its_own_is_saved_as_a_release_without_marks_reads_it(self):
+        where = self.written("job", [("deep/2", 0.0), ("plain", 1.0)])
+        run = parse.parse_job(where)
+        for unit in ("deep/2", "plain"):
+            self.assertEqual(self.cli("set", "job", unit, "--kind", "flawed", "--category", "c")[0], 0)
+        records = os.path.join(self.tmp, "flags.json")
+        with open(records, "w") as f:
+            json.dump([{"task": "deep/2", "kind": "ambiguous", "category": "c"}], f)
+        self.assertEqual(self.cli("import", "job", "--from", records)[0], 0)      # kept: a person accepted it
+        with open(fa.path(where)) as f:
+            flags = json.load(f)["flags"]
+        # its display name, and the fields that release's Flag has: one more and it refuses the whole file
+        self.assertEqual({k: list(v) for k, v in flags.items()}, dict.fromkeys(("deep-2", "plain"), [
+            "kind", "category", "evidence", "task_version", "status", "source", "by", "at", "accepted_by", "accepted_at"]))
+        self.assertEqual(fa.filtered(run, fa.load(where), ["flawed"]).set_aside, {"flawed": 2})
+
+    def test_a_units_flag_leaves_a_trial_of_its_name_that_records_no_unit(self):
+        where = self.written("job", [("x", 1.0), ("x", 0.0)])
+        self.edit(where, "job-u1/result.json", lambda res: res["standard"].pop("unit"))
+        run = parse.parse_job(where)
+        unit, bare = run.trials
+        self.assertEqual((unit.unit, bare.unit, bare.task_base), ("x", None, "x"))
+        self.assertNotEqual(parse.task_ref(run, unit).key, parse.task_ref(run, bare).key)
+        fa.update(where, lambda a: fa.put_flag(a, run, fa.task_of(unit), "flawed", "c", by="ann"))
+        self.assertEqual(set(fa.for_job(run, fa.load(where)).flags), {("x",)})
+        view = fa.filtered(run, fa.load(where), ["flawed"])
+        self.assertEqual((view.ran, view.solved), (1, 0))                                 # the other trial stays
+        with self.assertRaises(fa.FailureAnalysisError):
+            fa.put_flag(fa.Analysis(), run, fa.task_of(bare), "flawed", "c", by="ann")
+
+    def test_a_flag_saved_under_a_display_name_keeps_its_version_through_the_command(self):
+        where = self.edit(self.written("job", [("deep/2", 0.0)]), "job-u0/result.json", lambda res: res.update(task_checksum="V"))
+        fa.update(where, lambda a: a.set_flag("deep-2", "flawed", "c", by="ann", task_version="V"))
+        self.assertNotIn("another version", self.cli("list", "job")[1])
+        self.assertEqual(self.cli("set", "job", "deep/2", "--kind", "ambiguous", "--category", "c")[0], 0)
+        self.assertEqual({k: (f.kind, f.task_version) for k, f in fa.load(where).flags.items()}, {"deep-2": ("ambiguous", "V")})
+        fa.update(where, lambda a: a.remove_flag("deep-2"))
+        records = os.path.join(self.tmp, "flags.json")
+        with open(records, "w") as f:
+            json.dump([{"task": "deep-2", "kind": "flawed", "category": "c"}], f)
+        self.assertEqual(self.cli("import", "job", "--from", records)[0], 0)
+        self.assertEqual({k: (f.task_version, f.unit) for k, f in fa.load(where).flags.items()}, {"deep-2": ("V", False)})
+
+    def test_a_proposal_under_a_shared_name_waits_and_is_removed_by_its_saved_name(self):
+        where = self.written("both", [("a/b/c", 1.0), ("a-b/c", 0.0)])
+        fa.update(where, lambda a: a.set_flag("a-b-c", "flawed", "c", by="ann", source="import:old"))
+        self.assertEqual(self.cli("accept", "both", "--all-pending")[:2], (0, "accepted 0\n"))
+        self.assertEqual(fa.load(where).flags["a-b-c"].status, "pending")
+        self.assertEqual(self.cli("accept", "both", "a/b/c")[0], flags_cli.EXIT_NOT_FOUND)
+        self.assertEqual(self.cli("remove", "both", "a/b/c")[::2], (flags_cli.EXIT_NOT_FOUND, "no flag on a/b/c\n"))
+        self.assertEqual(self.cli("remove", "both", "a-b-c")[0], 0)
+        self.assertEqual(fa.load(where).flags, {})
+
+    def test_a_copied_flag_goes_to_the_same_unit_never_to_one_of_its_name(self):
+        source, target = self.written("source", [("group/1", 0.0)]), self.written("target", [("group/1", 0.0), ("group-1", 0.0)])
+        fa.update(source, lambda a: a.set_flag("group-1", "flawed", "c", by="ann"))       # saved under the display name
+        self.assertEqual(self.cli("copy", "source", "target")[:2], (0, "copied to target, pending: 1\n"))
+        self.assertEqual({k: f.unit for k, f in fa.load(target).flags.items()}, {"group/1": True})
+        raw, alias = self.written("raw", [("group-1", 0.0)]), self.written("alias", [("group/1", 0.0)])
+        self.assertEqual(self.cli("set", "raw", "group-1", "--kind", "flawed", "--category", "c")[0], 0)
+        self.assertEqual(self.cli("copy", "raw", "alias")[1:], ("copied to alias, pending: 0\n", "not in the job: group-1\n"))
+        self.assertEqual(fa.load(alias).flags, {})
+
+    def test_feasibility_flags_only_the_task_its_control_ran(self):
+        agent = self.written("run-agent", [("x", 0.0), ("a/b", 0.0)])
+        self.written("run-nop", [("x", 1.0), ("a-b", 1.0)], version="2", control="nop")    # another version, another unit
+        self.assertEqual(self.cli("feasibility", "run-agent")[1], "imported, pending: 0\n")
+        self.assertEqual(fa.load(agent).flags, {})
+        same = self.written("ok-agent", [("a/b", 0.0)])
+        self.written("ok-nop", [("a/b", 1.0)], control="nop")
+        self.assertEqual(self.cli("feasibility", "ok-agent")[1], "imported, pending: 1\n")
+        self.assertEqual({k: (f.unit, f.category) for k, f in fa.load(same).flags.items()}, {"a-b": (False, "unexpected reward")})
+
+    def test_a_report_reads_each_controls_tasks_once(self):
+        nop = parse.parse_job(self.written("run-nop", [(str(i), 0.0) for i in range(5)], control="nop"))
+        oracle = parse.parse_job(self.written("run-oracle", [(str(i), 1.0) for i in range(5)], control="oracle"))
+        with unittest.mock.patch.object(feasibility, "_last_by_task", wraps=feasibility._last_by_task) as read:
+            report = feasibility.report(nop, [nop, oracle])
+        self.assertEqual((read.call_count, [r.verdict for r in report.rows]), (2, [feasibility.FEASIBLE] * 5))
 
     def test_a_job_without_units_is_unresolved_and_matches_nothing(self):
         run = job([trial("0")])
