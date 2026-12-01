@@ -350,8 +350,8 @@ class Trial:
     rerun: dict = field(default_factory=dict)
     # What the tries before this one cost, summed: kept in the job's
     # `retried/` (`tries`), never a trial of their own, but paid for all the
-    # same, so the job's cost counts them (`Job.total_cost_usd`). None when
-    # none recorded a cost.
+    # same, so the job's cost of all tries counts them
+    # (`Job.total_cost_all_tries_usd`). None when none recorded a cost.
     retried_cost_usd: float | None = None
     # A graded verdict (an F1, partial credit), beside the pass or fail the
     # reward says: the runner records it when its benchmark scores that way.
@@ -662,8 +662,16 @@ class Job:
 
     @property
     def total_cost_usd(self):
-        """The trials' costs and their earlier tries' (``Trial.retried_cost_usd``);
-        None when none reported a cost."""
+        """The trials' costs, each its last try's, as the tokens and the
+        results are; None when none reported a cost."""
+        costs = [t.cost_usd for t in self.trials if t.cost_usd is not None]
+        return sum(costs) if costs else None
+
+    @property
+    def total_cost_all_tries_usd(self):
+        """``total_cost_usd`` and the costs of the tries the trials replaced
+        (``Trial.retried_cost_usd``), paid for all the same; None when none
+        reported a cost."""
         costs = [c for t in self.trials for c in (t.cost_usd, t.retried_cost_usd) if c is not None]
         return sum(costs) if costs else None
 

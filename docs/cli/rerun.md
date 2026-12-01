@@ -27,7 +27,7 @@ nullius standard rerun JOB_DIR (--unit ID ... | --units FILE | --unfinished | --
 | Refused | No task, an id never planned, a running job, another version, or no cap left. |
 | A merged job | Runs again in place; `--unfinished` is refused, since it has no live feed. |
 | The record | The trial's `standard.rerun` and the job's `reruns` keep each re-run, its reason and spend. |
-| Score and cost | The new result is the task's on every page; the job's cost adds every try. |
+| Score and cost | The new result is the task's on every page; the job's cost of all tries adds the one replaced. |
 | One cap | Each later run of the job has its cap less what the runs before it spent. |
 | A job started on some of its plan | `--next`, `--set` or `--unfinished` runs more of its plan in the same job. |
 | The job's page | Runs chosen tasks again the same way, where the job ran ([Run tasks again](../results.md#run-tasks-again)). |
