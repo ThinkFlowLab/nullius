@@ -511,7 +511,8 @@ def _option_slots(d: dict) -> List[Tuple[str, str]]:
 def _options(d: dict) -> List[str]:
     """``options``: what a run may set of the agent's own behaviour, each with
     a ``summary``, its ``values`` (or a ``pattern`` and an ``example`` of it) and a ``default`` that is
-    the vendor's own - so a run that sets nothing is the agent as it ships.
+    the vendor's own - so a run that sets nothing is the agent as it ships; ``names``, a name pages show
+    for some values.
     Every ``{opt_<name>}`` slot a template carries must be one of them."""
     opts = d.get("options")
     if opts is not None and not isinstance(opts, dict):
@@ -546,6 +547,10 @@ def _options(d: dict) -> List[str]:
                 bad.append(f"{w}.example: a value its pattern allows besides its default, shown in its place")
         if option_problem(o, o.get("default")):
             bad.append(f"{w}.default: the vendor's own default, a value it allows")
+        nm = o.get("names", {})
+        if not isinstance(nm, dict) or any(k not in (o.get("values") or []) or not isinstance(v, str) or not v.strip() for k, v in nm.items()) \
+                or len(set(nm.values())) != len(nm):
+            bad.append(f"{w}.names: a name for some of its values, each its own")
         wr = o.get("writes")
         if wr is not None and not ("values" in o and isinstance(wr, dict) and wr and all(k in o["values"] and isinstance(t, str) for k, t in wr.items())):
             bad.append(f"{w}.writes: {{value: the text its slot writes for it}}, for some of its values")
