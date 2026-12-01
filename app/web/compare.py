@@ -677,7 +677,10 @@ def compare_task(task):
     if not view.selected:
         return redirect(url_for("compare", pick=[c["ref"].value for c in columns], cohort=view.cohort, view=_view()))
     dataset = request.args.get("dataset")
-    matches = [row for row in view.tasks if row.task == task and (dataset is None or row.dataset == dataset)]
+    # the row its link names (`TaskRow.selector`), or none; a link without one, as older links are, the one row of that name
+    selector = request.args.get("row")
+    matches = [row for row in view.tasks if row.selector == selector] if selector is not None else [
+        row for row in view.tasks if task in row.names and (dataset is None or row.dataset == dataset)]
     if len(matches) != 1:
         if len(matches) > 1:
             flash("That task name occurs in different datasets. Choose its dataset row first.", "error")
@@ -705,8 +708,8 @@ def compare_task(task):
         if group and group.n > 1:
             others = [q for q in chosen_query if q.rsplit("/", 1)[0] != selection.value]
             links = [{"trial": x, "current": x.trial_name == t.trial_name,
-                      "href": url_for("compare_task", task=task, pick=picks, cohort=view.cohort, view=_view(),
-                                      dataset=row.dataset, attempt=others + [f"{selection.value}/{x.trial_name}"],
+                      "href": url_for("compare_task", task=row.base, row=row.selector, pick=picks, cohort=view.cohort,
+                                      view=_view(), dataset=row.dataset, attempt=others + [f"{selection.value}/{x.trial_name}"],
                                       **cfilt.query)}
                      for x in group.trials]
         panels.append({"job": job, "selection": selection, "trial": t,
@@ -714,7 +717,7 @@ def compare_task(task):
                        "traj": traj if traj and not traj.error else None,
                        **trace_panel(t, cfilt)})
     return render_template(
-        "compare/compare_task.html", task=task, dataset=row.dataset, panels=panels,
+        "compare/compare_task.html", task=row.task, row=row, dataset=row.dataset, panels=panels,
         comparison=view, picks=picks, cohort=view.cohort, view=_view(), chosen=chosen_query,
         chart_filter=cfilt, no_filter=trace.Filter(),
     )
@@ -750,24 +753,27 @@ def _flag_filter(selected) -> dict:
         except failure_analysis.FailureAnalysisError:
             analysis = failure_analysis.Analysis()
             unreadable.append(job.job_id)
+        analysis = failure_analysis.for_job(job, analysis)
         versions = failure_analysis.task_versions(job, analysis.flags) if analysis.flags else {}
-        tasks = {t.task_base for t in job.trials}
-        kinds = {comparison.task_key(selection, task): kind for kind in failure_analysis.KINDS
-                 for task in analysis.set_aside([kind], versions) & tasks}
-        runs.append((selection, tasks, kinds))
-    flagged_keys = set().union(*(kinds for _, _, kinds in runs))
+        tasks = {}                            # each task of the job to its comparison keys: one per identity it ran
+        for t in job.trials:
+            tasks.setdefault(failure_analysis.task_of(t), set()).add(comparison.task_key(selection, t))
+        kinds = {key: kind for kind in failure_analysis.KINDS
+                 for task in analysis.set_aside([kind], versions) & set(tasks) for key in tasks[task]}
+        runs.append((selection, tasks, kinds, set().union(*tasks.values())))
+    flagged_keys = set().union(*(kinds for _, _, kinds, _ in runs))
     # the versions every column holding a flagged task ran, read once per run for those tasks
     ran = {}
-    for selection, tasks, _ in runs:
-        names = {key[1] for key in flagged_keys if key[1] in tasks and comparison.task_key(selection, key[1]) == key}
+    for selection, tasks, _, _ in runs:
+        names = {task for task, keys in tasks.items() if keys & flagged_keys}
         for task, version in failure_analysis.task_versions(selection.job, names).items():
-            ran.setdefault(comparison.task_key(selection, task), set()).add(version)
-    holders = {key: [r for r in runs if key[1] in r[1] and comparison.task_key(r[0], key[1]) == key]
-               for key in flagged_keys}
+            for key in tasks[task]:
+                ran.setdefault(key, set()).add(version)
+    holders = {key: [r for r in runs if key in r[3]] for key in flagged_keys}
     differ = sorted(key[1] for key in flagged_keys
-                    if len(ran.get(key, set())) > 1 or len({kinds.get(key) for _, _, kinds in holders[key]}) > 1)
+                    if len(ran.get(key, set())) > 1 or len({kinds.get(key) for _, _, kinds, _ in holders[key]}) > 1)
     set_aside = frozenset(key for key in flagged_keys if len(ran.get(key, set())) <= 1
-                          and any(kinds.get(key) in on for _, _, kinds in holders[key]))
-    return {"on": on, "flagged": {k: sum(1 for key in flagged_keys if any(kinds.get(key) == k for _, _, kinds in runs))
+                          and any(kinds.get(key) in on for _, _, kinds, _ in holders[key]))
+    return {"on": on, "flagged": {k: sum(1 for key in flagged_keys if any(kinds.get(key) == k for _, _, kinds, _ in runs))
                                   for k in failure_analysis.KINDS},
             "set_aside": set_aside, "differ": differ, "unreadable": unreadable}
