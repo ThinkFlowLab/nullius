@@ -10,7 +10,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 <tr><th>Category</th><td>General assistance</td></tr>
 <tr><th>Origin</th><td><a href="https://github.com/Gen-Verse/PAST-Bench">Official</a></td></tr>
 <tr><th>Runs on</th><td>Nullius</td></tr>
-<tr><th>Tasks</th><td>211</td></tr>
+<tr><th>Tasks</th><td>204</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2608.04003">PAST-Bench: Benchmarking the Foundations of Recursive Self-Improvement in Personal Agents</a>, arXiv · 2026</td></tr>
 <tr><th>Needs, ports proven</th><td><code>agent.<wbr>conversation/<wbr>v1</code>, <code>agent.<wbr>tools/<wbr>v1</code>, <code>agent.<wbr>workspace/<wbr>v1</code></td></tr>
 </tbody></table>
@@ -19,8 +19,8 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| All 26 families · persistence on | `past-bench` | 211 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The publisher's grader for each episode, then the evaluation-episode mean per family. |
-| All 26 families · workspace reset per episode (workspace-only control) | `past-bench-nop` | 211 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The same graders, over the same episodes with the workspace reset before each one. |
+| All 26 families · persistence on | `past-bench` | 204 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The publisher's grader for each episode, then the evaluation-episode mean per family. |
+| All 26 families · workspace reset per episode (workspace-only control) | `past-bench-nop` | 204 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The same graders, over the same episodes with the workspace reset before each one. |
 | Evaluation episodes alone · 60 units (the control) | `past-bench-isolated` | 60 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The publisher's grader for each evaluation episode, scored with nothing carried over. |
 | Memory · 5 families | `past-bench-memory` | 41 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The publisher's graders over memory_ability families. |
 | Procedural reuse · 8 families | `past-bench-procedural` | 64 | GitHub [Gen-Verse/PAST-Bench](https://github.com/Gen-Verse/PAST-Bench/tree/f8223517ae7491e776b69793d9f11e9d074ab42e) | The publisher's graders over procedural_ability families. |
@@ -44,30 +44,30 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 
 ## Good to know
 
-- A unit is one family, not one episode: its episodes run in the publisher's sequence order, share a workspace, and are judged as a sequence. The run reports 26 units for 211 episodes.
+- A unit is one family, not one episode: its episodes run in the publisher's sequence order, share a workspace, and are judged as a sequence. The run reports 26 units for 204 episodes.
 - The first message only explains how the session works and asks the agent to reply READY; every task then arrives as its own message, so the episodes can be counted and each gets its own fresh session where the manifest says so.
-- Persistence on is past-bench; the control is past-bench-nop, which runs the same families with the workspace reset before every episode. Report the two together, as the publisher's AblationLift needs both.
+- past-bench-nop and past-bench-isolated are Nullius's controls, not the publisher's: its persistence-off arm turns off the agent's memory tools, and it refuses that arm for any agent outside Hermes, nanobot and ZeroClaw.
 - The tools are the benchmark's: each episode declares its tools and their mock-service endpoints, and they reach the agent as MCP tools that change with the episode. An agent needs the tools port.
 - The mock services run beside the driver on ports it picks, so two families can run at once; their audit logs are the evidence the graders read.
-- Episode order, fresh-session rules, history anchors and the no-persistence controls come from the publisher's own configs/self_evolve_v2/*_only.yaml, not from the driver's guess.
+- Episode order, fresh-session rules and history anchors come from the publisher's configs/self_evolve_v2/*_only.yaml, which match what it generates from each family.yaml.
 - The publisher declares a judge, so a provider key is needed before any run, including the nop control. Override --judge-model when the benchmark's default model is not served by your provider.
 - An ablation compares past-bench's eval_near/eval_far episodes with past-bench-isolated's: same episodes, but the isolated unit never saw the learn episodes and has a fresh home. past-bench-nop alone is not that control - it only resets the workspace.
 
 ## Upstream limitations
 
-- The official harness drives its own agents (hermes-plus, hermes-agent, nanobot, zeroclaw, agent-zero) through its own runner and sandbox; it exposes no interface for an arbitrary agent. This entry substitutes the Nullius agent under test, keeps the publisher's own graders, services and sequence manifests, and does not use its runner or sandbox.
-- The publisher's README states 26 families and 204 episodes; the pinned tree holds 211 episode directories, 29 of them controls. The driver counts what is on disk.
-- Some episodes seed an agent-specific home directory (hermes_home_seed); that seed is not applied, because the home directory belongs to the agent under test.
-- History anchors are reproduced at the workspace level: an episode that loads an anchor gets the workspace as it stood when the anchor was saved and a new session, not a replay of the earlier conversation.
-- The graders reward the agent's own memory, skill and session-search calls, which the upstream reads only from the agents it has a persistence backend for (Hermes, nanobot, ZeroClaw). Any other agent is graded as the upstream grades its agent-zero: with nothing recorded, so 64 of the 66 evaluation episodes cap completion at 0.25, an episode at 0.40 at most.
-- The upstream sends a learn episode's reflection prompt only to an agent it has a persistence backend for; the agent under test gets none, as agent-zero gets none.
+- The official harness runs its own agents (Hermes, Hermes+, nanobot, ZeroClaw, Agent Zero, OpenClaw, Codex, Claude Code and a built-in baseline) and exposes no interface for any other. This entry runs the Nullius agent under test with the publisher's graders, services and manifests, not its runner or sandbox.
+- 7 update episodes on disk are in no manifest; the upstream does not run them, nor does this entry.
+- Some episodes seed the agent's home (hermes_home_seed); the upstream applies a seed only to an agent it has a persistence backend for, so not here.
+- The graders reward the agent's own memory, skill and session-search calls, which the upstream reads only from the agents it has a persistence backend for (Hermes, nanobot, ZeroClaw). Any other agent is graded as the upstream grades Agent Zero: with nothing recorded, so 58 of the 60 evaluation episodes cap completion at 0.25, an episode at 0.40 at most.
+- The upstream sends a learn episode's reflection prompt only to an agent it has a persistence backend for; the agent under test gets none, as Agent Zero gets none.
 
 ## Nullius limitations
 
 - No persistence means a cleaned workspace and a new session. The agent's own memory store lives in its home directory, which belongs to the unit and is not addressable by the benchmark, so an agent with durable internal memory is measured with that memory intact in both arms.
-- One episode is one agent turn: the agent is asked once per episode and its final message is the answer. An episode that would need a clarifying question is scored on what it did with one message.
 - The graders see the episode's own exchange, its MCP tool calls and the services' audit logs; internal tool calls the agent makes outside the benchmark's MCP tools are not in that evidence.
 - The communication part of an episode's score is an LLM judge on the benchmark's default model unless --judge-model says otherwise; use one judge model across arms for comparable numbers.
+- The upstream runs each episode as its own trial, a new session, and applies history anchors to the agent's home. Here a continue episode keeps the session, anchors restore the workspace, and the agent's home is never reset; evaluation and control episodes always start a new session.
+- The upstream gives an episode 300 s and 20 steps, past which it scores 0; here only the whole family has a limit, 6 h.
 
 ## Cite
 

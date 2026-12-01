@@ -50,8 +50,8 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 
 ## Upstream limitations
 
-- The official harness ships its own nanobot agent and a Docker image; it exposes no interface for an arbitrary agent. This entry substitutes the Nullius agent under test and uses the image only for AppWorld.
-- Twenty-four tasks declare AppWorld tool use; the rest still run in an AppWorld-backed persona and may use the persona's apps.
+- The official harness ships its own nanobot agent and a Docker image; it exposes no interface for an arbitrary agent, and its leaderboard ranks models inside nanobot, so scores here do not compare with it. This entry substitutes the Nullius agent under test and uses the image only for AppWorld.
+- Twenty-four tasks declare AppWorld tool use and 27 score some checklist items on the agent's AppWorld calls; the rest still run in an AppWorld-backed persona and may use the persona's apps.
 - The benchmark has no published reference solution, so no oracle control is declared.
 
 ## Nullius limitations
@@ -59,7 +59,7 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 - A unit is a whole persona, not one task: a run reports five units for 100 tasks, and a single persona is a dataset of its own.
 - The agent under test must prove AppWorld tools, conversation and a workspace; an agent without the tools port cannot run the tool tasks.
 - The official image's harness entrypoint is not used; the driver starts only its AppWorld API and serves the upstream's MCP server, so image-level harness changes are not picked up.
-- The official evaluator's own trace and log conventions are reproduced by the driver from the Nullius transcript; tool calls themselves are not rendered, as the upstream trace configuration does not render them.
+- The judge reads each turn's final message: nanobot's messages between tool calls, which the upstream trace also shows, are not in the Nullius transcript. The AppWorld calls are recorded, for the checklist items scored on them.
 
 ## Cite
 

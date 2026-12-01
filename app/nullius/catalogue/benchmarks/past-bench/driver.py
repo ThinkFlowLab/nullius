@@ -1,6 +1,6 @@
 """PAST-Bench (official, 26 families) on the Nullius standard.
 
-The benchmark is the publisher's: 26 task families over four abilities, 211
+The benchmark is the publisher's: 26 task families over four abilities, 204
 episodes, each family an ordered sequence in which an early episode teaches and
 later episodes ask, in different words, for what was taught. What it measures
 is not one answer but whether the teaching survived: the same family run with
@@ -22,11 +22,14 @@ turn   - one episode per turn. The agent's reply is kept with the episode's
 score  - each episode through the publisher's own grader for that episode
          (``<episode>/grader.py``, ``expectations.json``) and the publisher's
          own composite (``0.8*completion + 0.2*robustness``, times safety),
+         through its own ``grade_episode``, as for an agent it has no
+         persistence backend for,
          then the family's buckets: cold, learn, eval_near, eval_far, control.
 
 Two arms, two datasets: ``past-bench`` keeps persistence, and ``past-bench-nop``
-runs the same families with the workspace reset before every episode - the
-control the publisher's AblationLift is measured against. The agent's own
+runs the same families with the workspace reset before every episode - a
+control of Nullius's, since the publisher's own persistence-off arm turns off
+an agent's memory tools and exists only for its own agents. The agent's own
 memory store (its home directory) belongs to the unit and is not addressable
 here, so a fresh session and a cleaned workspace are what "no persistence"
 means for this driver; the publisher's own no-persistence episodes
@@ -505,13 +508,14 @@ def score(unit, dir, transcript, answer, judge=None, **_):
 
 HANDLERS = {"units": units, "setup": setup, "turn": turn, "score": score}
 # The publisher's graders print to stdout, which is this driver's JSON channel.
-_REPLY = sys.stdout
-sys.stdout = sys.stderr
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-        result = HANDLERS[request.pop("op")](**request)
-    except Exception as exc:
-        result = {"error": f"{type(exc).__name__}: {exc}"}
-    print(json.dumps(result, ensure_ascii=False, default=str), file=_REPLY, flush=True)
-    _REPLY.flush()
+if __name__ == "__main__":
+    _REPLY = sys.stdout
+    sys.stdout = sys.stderr
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            result = HANDLERS[request.pop("op")](**request)
+        except Exception as exc:
+            result = {"error": f"{type(exc).__name__}: {exc}"}
+        print(json.dumps(result, ensure_ascii=False, default=str), file=_REPLY, flush=True)
+        _REPLY.flush()
