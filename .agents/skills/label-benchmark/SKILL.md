@@ -107,7 +107,8 @@ through the steps and write its `tasks` rules for both. Either differs (a workfl
 
 This step decides only a yes, and only from a field of the task's data that anyone can check again. A field whose
 value, when present and not empty, is the axis's test gives a `tasks` rule over those tasks: a graded check that
-lists what the agent must tell the user (Communication), a category the benchmark defines as one domain. A count, a
+lists what the agent must tell the user (Communication), a test script run on the environment after the agent and
+grading its end state (Execution), a category the benchmark defines as one domain. A count, a
 keyword, a tool's name or what the dataset is about is no such field. Show each field and its rule to the user.
 
 ## 2. Decision models
