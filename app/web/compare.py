@@ -177,6 +177,8 @@ def summary_rows(jobs, baseline=True):
         scored.append(row("score_" + re.sub(r"\W+", "_", str(g).lower()), f"{by.capitalize()} {g}", ["—" if m is None else f"{m:.2f}" for m in means], means, "higher",
                           f"The mean score of the parts with {by} {g}", unit=SCORE))
     cached = [_ratio(j.total_cache_tokens, j.total_input_tokens) for j in jobs]
+    # a count only where the benchmark reads held tests, as the Runs page shows it
+    broke = [j.n_regressions if j.reports_regressions else None for j in jobs]
     return [
         *group("Outcomes", [row("trials", "Trials", [len(j.trials) for j in jobs], unit=COUNT, values=[len(j.trials) for j in jobs])]),
         *group("Score", scored),
@@ -188,11 +190,11 @@ def summary_rows(jobs, baseline=True):
             row("adjusted_rate", "Adjusted rate", [filters._pct(j.adjusted_solve_rate) for j in jobs],
                 [j.adjusted_solve_rate for j in jobs], "higher",
                 "Solved ÷ trials that actually ran", unit=POINTS),
-            row("infra_errors", "Infra errors", [j.n_infra or "—" for j in jobs],
+            row("infra_errors", "Infra errors", [j.n_infra for j in jobs],
                 [j.n_infra for j in jobs], "lower",
                 "Trials that never got a fair attempt", unit=COUNT),
-            row("broke_tests", "Broke tests", [j.n_regressions or "—" for j in jobs],
-                [j.n_regressions for j in jobs], "lower",
+            row("broke_tests", "Broke tests", ["—" if n is None else n for n in broke],
+                broke, "lower",
                 "Patches that broke previously-passing tests", unit=COUNT),
         ]),
         *group("Tokens", [
