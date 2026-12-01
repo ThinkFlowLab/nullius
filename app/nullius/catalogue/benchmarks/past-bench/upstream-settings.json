@@ -137,7 +137,7 @@
     "setting": "agents.*.install_policy",
     "values": "prebaked, build",
     "default": "prebaked",
-    "nullius": "fixed:prebaked - the Original setup's Codex and Claude Code CLIs are installed with the driver"
+    "nullius": "fixed:pip and prebaked - Hermes+ installs from agents/hermes-plus with the driver, as the README's pip install -e; the Codex and Claude Code CLIs too"
   },
   {
     "entry": "src/past_bench/config.py",
@@ -151,14 +151,14 @@
     "setting": "sandbox.enabled",
     "values": "true, false",
     "default": "false",
-    "nullius": "fixed:false - Nullius runs the agent under test, not the upstream's Docker sandbox"
+    "nullius": "fixed:on for Hermes+ - as the paper's runs (--sandbox --sandbox-tools); off for Codex, Claude Code and any agent through Nullius"
   },
   {
     "entry": "src/past_bench/config.py",
     "setting": "sandbox.image",
     "values": "a Docker image",
     "default": "past-bench-agent:latest",
-    "nullius": "not offered - the upstream's sandbox image is not used"
+    "nullius": "fixed:nullius-past-bench-sandbox:<commit> - the upstream's Dockerfile.agent, built by its own build-image --kind sandbox once per pin"
   },
   {
     "entry": "src/past_bench/config.py",
@@ -214,7 +214,7 @@
     "setting": "evolve --compare-no-persistence",
     "values": "a flag",
     "default": "off",
-    "nullius": "not offered - the upstream refuses it for Codex and Claude Code"
+    "nullius": "fixed:on for Hermes+ - as the paper's runs; the upstream refuses it for Codex and Claude Code"
   },
   {
     "entry": "src/past_bench/cli.py",
@@ -236,5 +236,12 @@
     "values": "npm versions",
     "default": "latest",
     "nullius": "fixed:0.160.1, 2.1.331 - the versions the catalogue's Codex and Claude Code pin, installed with the driver"
+  },
+  {
+    "entry": "README.md (agent comparison) and scripts/run_hermes_plus_mechanisms_full.sh",
+    "setting": "HERMES_PLUS_MECHANISMS",
+    "values": "all, none, or one mechanism (plan, render, route, gate, close)",
+    "default": "all in the README's runs",
+    "nullius": "fixed:all - Hermes+ as the paper's agent comparison runs it"
   }
 ]

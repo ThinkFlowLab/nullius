@@ -193,7 +193,7 @@ def units(dataset, setup=None):
         raise ValueError(f"unknown PAST-Bench dataset {dataset!r}")
     DATASET_ID = dataset
     arm, which = DATASETS[dataset]
-    if setup == "original" and arm != "persist":
+    if setup in ("original", "model") and arm != "persist":
         raise ValueError(f"{dataset}: a control of Nullius's; the Original setup runs the publisher's sequence")
     known = families()
     if which is None:
@@ -478,8 +478,8 @@ def summary(graded: List[dict], **detail) -> dict:
 
 def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
     """The family's buckets, and the number the run shows: the evaluation episodes' mean."""
-    if setup == "original":
-        return original_score(unit, (judge or {}).get("model"))
+    if setup in ("original", "model"):
+        return original_score(unit, (judge or {}).get("model"), setup)
     state = STATE.get(unit)
     if state is None:
         return {"reward": 0.0, "detail": {"reason": "no conversation", "dataset": DATASET_ID}}
@@ -532,6 +532,12 @@ def own_agent(name: str) -> dict:
     raise ValueError(f"PAST-Bench's Original setup has no agent {name!r}")
 
 
+def own_models(name: str) -> List[str]:
+    """The models agents.json says the agent is published with."""
+    rows = json.loads((HERE / "agents.json").read_text(encoding="utf-8"))["agents"]
+    return next(entry["models"] for entry in rows.values() if entry["start"]["driver"]["agent"] == name)
+
+
 def free_offset(family: str) -> int:
     """A --port-offset (the upstream's own flag for parallel runs) whose ports are all free now."""
     import socket
@@ -551,15 +557,21 @@ def free_offset(family: str) -> int:
 
 def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None):
     """The original: the upstream's own runner on the family, with the agent the run names."""
-    if setup != "original":
+    if setup not in ("original", "model"):
         raise ValueError(f"PAST-Bench has no {setup} setup")
     family, arm = arm_of(unit)
     if arm != "persist":
         raise ValueError(f"{unit}: a control of Nullius's; the Original setup runs the publisher's sequence")
     if not isinstance(judge, dict):
         raise ValueError("PAST-Bench's graders need the judge route")
-    name = os.environ.get("NULLIUS_OPTION_AGENT") or "codex"
+    name = os.environ.get("NULLIUS_OPTION_AGENT") or "hermes-plus"
     agent = own_agent(name)
+    published = own_models(name)
+    if setup == "model":
+        model = published[0]                         # the agent's own: the relay sends the model chosen
+    elif model not in published:
+        raise ValueError(f"{model} is not one of the {name} agent's models ({', '.join(published)}): "
+                         "choose one of them, or the model setup")
     state = _state_dir(dir, f"{family}-original")
     out = state / "sequence"
     # config.yaml as the upstream reads it: the judge on its relay route, the local runtime,
@@ -570,7 +582,10 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
                            "trace_dir": str(state / "traces")},
               "runtime": {"mode": "local", "cache_dir": str(state / "runtime-cache"),
                           "registry_path": str(UPSTREAM / "configs" / "agents.yaml")}}
+    if "--sandbox" in agent["argv"]:
+        config["sandbox"] = {"image": sandbox_image(state)}
     (state / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    bootstrapped(name, Path(config["runtime"]["cache_dir"]))
     slots = {"model": model, "key": key, "base_url": base_url, "state": str(state),
              "base": base_url.rstrip("/").removesuffix("/v1")}
     for name, text in (agent.get("files") or {}).items():
@@ -598,19 +613,64 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
-    if code != 0 or not (out / "sequence_results.json").is_file():
+    if code != 0 or not (arm_dir(out) / "sequence_results.json").is_file():
         tail = (state / "runner.log").read_text(encoding="utf-8", errors="replace")[-1500:]
         raise RuntimeError(f"past-bench evolve ended with {code}: {tail}")
     ORIGINAL[unit] = out
     return {"answer": ""}
 
 
-def original_score(unit, judge_model=None) -> dict:
+def bootstrapped(name: str, cache: Path) -> None:
+    """Hermes+'s bootstrap (``pip install -e agents/hermes-plus``) is what the driver's install
+    did (install.project): the runtime's own marker of it, written by its own functions, so the
+    runner neither reinstalls it nor writes into the pinned upstream."""
+    if name != "hermes-plus":
+        return
+    sys.path.insert(0, str(SRC))
+    from past_bench.runtime.manager import _bootstrap_marker_payload
+    from past_bench.runtime.registry import get_agent_spec, load_agent_registry
+    spec = get_agent_spec(name, load_agent_registry(UPSTREAM / "configs" / "agents.yaml"))
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / f"{name}.ready").write_text(json.dumps(_bootstrap_marker_payload(spec), ensure_ascii=True), encoding="utf-8")
+
+
+def arm_dir(out: Path) -> Path:
+    """Where the persistence-on arm's results are: its own folder when the runner ran both arms."""
+    return out / "with_persistence" if (out / "with_persistence").is_dir() else out
+
+
+SANDBOX = "nullius-past-bench-sandbox"
+
+
+def sandbox_image(state: Path) -> str:
+    """The upstream's sandbox image (Dockerfile.agent), built once per pinned commit by its own
+    ``past-bench build-image --kind sandbox``, under a tag of Nullius's."""
+    import fcntl
+    import subprocess
+    pin = json.loads((HERE / "standard.json").read_text(encoding="utf-8"))["upstream"]["tested"]
+    tag = f"{SANDBOX}:{pin[:12]}"
+    if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode == 0:
+        return tag
+    with open(INSTALL / ".sandbox-build.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode != 0:
+            env = dict(os.environ, PYTHONPATH=str(SRC))
+            with open(state / "sandbox-build.log", "w", encoding="utf-8") as log:
+                done = subprocess.run([sys.executable, "-m", "past_bench.cli", "build-image", "--kind", "sandbox",
+                                       "--image", tag, "--context", str(UPSTREAM)], cwd=str(UPSTREAM), env=env,
+                                      stdout=log, stderr=subprocess.STDOUT)
+            if done.returncode != 0:
+                tail = (state / "sandbox-build.log").read_text(encoding="utf-8", errors="replace")[-800:]
+                raise RuntimeError(f"the upstream's sandbox image did not build: {tail}")
+    return tag
+
+
+def original_score(unit, judge_model=None, setup="original") -> dict:
     """The upstream runner's own grades (sequence_results.json), in the same buckets."""
     out = ORIGINAL.get(unit)
     if out is None:
         return {"reward": 0.0, "detail": {"reason": "the upstream runner did not run", "dataset": DATASET_ID}}
-    run = json.loads((out / "sequence_results.json").read_text(encoding="utf-8"))["episodes"]
+    run = json.loads((arm_dir(out) / "sequence_results.json").read_text(encoding="utf-8"))["episodes"]
     graded = []
     for e in run:
         scores = e.get("scores") or {}
@@ -622,8 +682,15 @@ def original_score(unit, judge_model=None) -> dict:
             item["error"] = str(e.get("infra_block_reason") or e.get("error") or "infra_blocked")
         graded.append(item)
     family, _ = arm_of(unit)
-    return summary(graded, family=family, arm="persist", dataset=DATASET_ID, setup="original",
-                   agent=os.environ.get("NULLIUS_OPTION_AGENT") or "codex", judge=judge_model)
+    extra = {}
+    if (out / "without_persistence" / "sequence_results.json").is_file():   # the runner's own off arm
+        off = json.loads((out / "without_persistence" / "sequence_results.json").read_text(encoding="utf-8"))["episodes"]
+        evaluation = [float(e.get("task_score") or 0.0) for e in off if str(e.get("bucket") or "") == "evaluation"]
+        extra["without_persistence"] = mean(evaluation)
+    if (out / "sequence_comparison.json").is_file():
+        extra["comparison"] = json.loads((out / "sequence_comparison.json").read_text(encoding="utf-8"))
+    return summary(graded, family=family, arm="persist", dataset=DATASET_ID, setup=setup,
+                   agent=os.environ.get("NULLIUS_OPTION_AGENT") or "hermes-plus", judge=judge_model, **extra)
 
 
 HANDLERS = {"units": units, "setup": setup, "turn": turn, "score": score, "answer": answer}

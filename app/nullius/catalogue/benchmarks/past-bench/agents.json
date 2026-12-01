@@ -1,6 +1,39 @@
 {
-  "about": "The upstream's agents the Original setup runs: those of its configs/agents.yaml that are also catalogue agents, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (@openai/codex 0.160.1, @anthropic-ai/claude-code 2.1.331), not the runtime image's unpinned latest. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
+  "about": "The upstream's agents the Original setup runs: Hermes+, the paper's own, as its agent comparison runs it (HERMES_PLUS_MECHANISMS=all, --sandbox --sandbox-tools --compare-no-persistence, MiniMax-M2.7), installed from agents/hermes-plus with the driver; and those of its configs/agents.yaml that are also catalogue agents, Codex and Claude Code, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (@openai/codex 0.160.1, @anthropic-ai/claude-code 2.1.331), not the runtime image's unpinned latest. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
   "agents": {
+    "hermes-plus": {
+      "key": "hermes-plus",
+      "label": "Hermes+",
+      "summary": "The paper's own agent: Hermes with its five mechanisms (HERMES_PLUS_MECHANISMS=all), its memory, skills and session search, in the upstream's sandbox, with and without persistence.",
+      "models": [
+        "MiniMax-M2.7"
+      ],
+      "start": {
+        "driver": {
+          "agent": "hermes-plus",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "hermes-plus",
+            "--runtime",
+            "local",
+            "--sandbox",
+            "--sandbox-tools",
+            "--compare-no-persistence",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base_url}"
+          ],
+          "env": {
+            "HERMES_PLUS_MECHANISMS": "all"
+          }
+        }
+      }
+    },
     "codex": {
       "key": "codex",
       "label": "Codex",

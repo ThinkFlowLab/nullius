@@ -54,6 +54,25 @@ class PastBenchOriginal(unittest.TestCase):
         self.assertEqual([p["group"] for p in got["parts"]["parts"]],
                          ["baseline", "learn", "evaluation", "evaluation", "control"])
 
+    def test_with_both_arms_the_score_is_the_persistence_arm_and_the_off_arm_is_beside_it(self):
+        # Hermes+ runs with --compare-no-persistence, as the paper's runs: one folder per arm
+        out = self.root / "sequence"
+        for arm, near in (("with_persistence", 0.8), ("without_persistence", 0.2)):
+            (out / arm).mkdir(parents=True)
+            (out / arm / "sequence_results.json").write_text(json.dumps({"episodes": [
+                {"label": "near", "stage": "eval_near", "bucket": "evaluation", "task_score": near, "scores": {}}]}))
+        self.driver.ORIGINAL["SM01_preference_adoption"] = out
+        got = self.driver.score("SM01_preference_adoption", str(self.root / "ws"), [], "", judge={"model": "j"}, setup="original")
+        self.assertEqual(got["reward"], 0.8)
+        self.assertEqual(got["detail"]["without_persistence"], 0.2)
+
+    def test_the_original_takes_only_a_model_the_agent_is_published_with(self):
+        judge = {"model": "j", "base_url": "http://r/v1", "key": "k"}
+        with patch.dict(os.environ, {"NULLIUS_OPTION_AGENT": "hermes-plus"}):
+            with self.assertRaisesRegex(ValueError, "not one of the hermes-plus agent's models"):
+                self.driver.answer("SM01_preference_adoption", str(self.root), "original", "gpt-x",
+                                   "http://r/v1", "k", judge=judge)
+
     def test_the_original_runs_the_publishers_sequence_not_nullius_controls(self):
         with self.assertRaisesRegex(ValueError, "control of Nullius's"):
             self.driver.units("past-bench-nop", setup="original")
