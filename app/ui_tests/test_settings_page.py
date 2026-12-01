@@ -1188,6 +1188,12 @@ class SettingsPage(unittest.TestCase):
                 r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4", "above_present": "1"},
                                      headers=headers); self.addCleanup(r.close)
                 self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "max_output": limit})
+        for bad in ("1e309", '"invalid"', "0", "-1", "[4096]", '{"n": 4096}', "false"):      # one written by hand that is no limit: dropped, as before
+            with self.subTest(bad=bad):
+                with open(prices.own_path(), "w") as f:
+                    f.write('{"own": {"model-b": {"input": 1, "output": 2, "max_output": %s}}}' % bad)
+                r = self.client.post("/settings/prices/set", data={"model": "model-b", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+                self.assertEqual((r.status_code, (r.json.get("own") or {}).get("model-b")), (200, {"input": 3.0, "output": 4.0}))
 
     def ask(self, provider, csrf=None, **kw):
         r = self.client.post("/settings/providers/test", data={"csrf": self.token() if csrf is None else csrf, "provider": provider},
