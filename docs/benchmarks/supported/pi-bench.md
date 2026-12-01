@@ -44,7 +44,7 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 - The user is the upstream's hidden-intent simulator: it probes for requirements the opening request does not state, so several turns per task are normal.
 - The reward is COMP, the upstream checklist score; PROC, the hidden-intent coverage score, is reported beside it in the job.
 - The persona's AppWorld tools come from the official image, one container per unit. The image's own nanobot harness is not used.
-- Pull zzzhr97/pi-bench:latest before a run: it supplies AppWorld for the tools. A machine without Docker can answer text-only turns but cannot use the persona's apps.
+- Pull zzzhr97/pi-bench@sha256:3bdb960745315514150e97e7e867110ed797a51e3ae1abec94634e473ee8e41a before a run: it supplies AppWorld for the tools. A machine without Docker can answer text-only turns but cannot use the persona's apps.
 - Pi-Bench declares a simulated user and a judge, so a provider key is needed before any run, including the nop control.
 - Scoring runs an LLM judge over every task's trace; give the score phase time with --timeout score=3600 when a full persona is evaluated.
 

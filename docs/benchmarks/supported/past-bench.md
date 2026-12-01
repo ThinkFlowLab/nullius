@@ -59,6 +59,8 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 - The publisher's README states 26 families and 204 episodes; the pinned tree holds 211 episode directories, 29 of them controls. The driver counts what is on disk.
 - Some episodes seed an agent-specific home directory (hermes_home_seed); that seed is not applied, because the home directory belongs to the agent under test.
 - History anchors are reproduced at the workspace level: an episode that loads an anchor gets the workspace as it stood when the anchor was saved and a new session, not a replay of the earlier conversation.
+- The graders reward the agent's own memory, skill and session-search calls, which the upstream reads only from the agents it has a persistence backend for (Hermes, nanobot, ZeroClaw). Any other agent is graded as the upstream grades its agent-zero: with nothing recorded, so 64 of the 66 evaluation episodes cap completion at 0.25, an episode at 0.40 at most.
+- The upstream sends a learn episode's reflection prompt only to an agent it has a persistence backend for; the agent under test gets none, as agent-zero gets none.
 
 ## Nullius limitations
 
