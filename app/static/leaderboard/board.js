@@ -35,6 +35,8 @@
   const shown = r => !onTable || onTable.has(r.key);
   /* the average is the server's own mean, taken over the cohort: a search or a filter leaves it as it is */
   const fieldAverage = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
+  /* the best is the highest of the same cohort, axis by axis */
+  const fieldBest = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?Math.max(...v):null; };
   const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
   /* what tells a row from the others of its agent and version: the parts of its setup that differ among them */
@@ -42,8 +44,10 @@
   const setup = r => { const twins=data.rows.filter(v=>v.agent===r.agent&&v.version===r.version);
     return twins.length>1 ? ['model','effort','provider','backend','options','limits'].filter(k=>new Set(twins.map(v=>part(v.identity[k]))).size>1).map(k=>part(r.identity[k])).filter(Boolean).join(' ') : ''; };
   const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', setup(r)].filter(Boolean).join(' ');
-  const compared = axis => versus === 'average' ? fieldAverage(axis) : value(row(versus), axis);
-  const comparedName = () => row(versus) ? label(row(versus)) : null;
+  const compared = axis => versus === 'average' ? fieldAverage(axis) : versus === 'best' ? fieldBest(axis) : value(row(versus), axis);
+  const comparedName = () => row(versus) ? label(row(versus)) : versus === 'best' ? 'Best' : null;
+  /* who holds the best of an axis, ties joined */
+  const bestBy = axis => { const top=fieldBest(axis); return data.rows.filter(r=>value(r,axis)===top).map(label).join(', '); };
   /* a difference that rounds to nothing is 0.0, neither up nor down */
   const signed = v => { const n=Math.abs(v*100).toFixed(1); return Number(n) ? `${v < 0 ? '−' : '+'}${n}` : '0.0'; };
   const pop = document.getElementById('lb-evidence');
@@ -59,8 +63,11 @@
     else evidence(target);
   }
   function evidence(target) {
-    const current = row(target.closest('tr')?.dataset.key || selected); if (!current) return;
+    if (target.dataset.axisName) { about(target); return; }
     const axisName = target.dataset.axis; if (!axisName) return;
+    const compare = target.dataset.versus != null;
+    if (compare && !row(versus)) { versusCard(target, axisName); return; }
+    const current = row(compare ? versus : target.closest('tr')?.dataset.key || selected); if (!current) return;
     shownFor = {row: target.closest('tr')?.dataset.key || '', axis: axisName};
     /* a score's evidence: its tasks by benchmark version, each with both rates and its runs, then coverage and pass^3 */
     const c = cell(current, axisName);
@@ -84,6 +91,24 @@
     const covered=current.coverage[axisName];
     if(covered)pop.append(element('p',`Coverage ${covered.evaluated} of ${covered.labelled??'?'} labelled tasks`));
     pop.append(element('p',`pass^3 ${pass3(axisName==='Overall'?view(current).pass3:view(current).evidence.pass3[axisName])}`));
+    /* on a radar the agent's point can hide the compared one: its card names the comparison too */
+    if (!compare && shared && target.closest('[data-chart^="radars-"]') && compared(axisName)!=null) pop.append(element('p',versusLine(axisName)));
+    focusBefore = target; pop.hidden = false; place(target);
+  }
+  /* an axis's name says what the axis is, whoever is chosen */
+  function about(target) {
+    const name=target.dataset.axisName, axis=data.about[name];
+    if (!axis) { dismiss(); return; }
+    shownFor = {row: '', axis: name};
+    pop.replaceChildren(element('strong', name), element('p', axis.definition));
+    focusBefore = target; pop.hidden = false; place(target);
+  }
+  const versusLine = axis => `${comparedName()||'Average'} ${whole(compared(axis))}${versus==='best'?`: ${bestBy(axis)}`:''}`;
+  /* Best and Average have no runs of their own: their card is the value and who holds it */
+  function versusCard(target, axisName) {
+    if (compared(axisName)==null) { dismiss(); return; }
+    shownFor = {row: '', axis: axisName};
+    pop.replaceChildren(element('strong', `${axisName} · ${comparedName()||'Average'}`), element('p', versusLine(axisName)));
     focusBefore = target; pop.hidden = false; place(target);
   }
   /* the card never covers what it explains: a radar's whole chart, beside it, else the score itself: below it, else
@@ -141,13 +166,16 @@
   document.addEventListener('scroll', track, true); addEventListener('resize', track);
   /* hovering shows a score's evidence while the pointer is on it or on the card; a click or keyboard focus keeps it open */
   let pinned=false;
-  document.addEventListener('pointerdown', e => { if (!pop.contains(e.target) && !e.target.closest('[data-axis]')) { pinned=false; dismiss(); } });
+  /* what opens a card: a score, or an axis's name, in a chart or heading the table */
+  const scores='[data-axis],[data-axis-name]';
+  data.axes.forEach(axis => table.tHead.querySelector(`th[data-col="${CSS.escape(axis)}"]`)?.setAttribute('data-axis-name', axis));
+  document.addEventListener('pointerdown', e => { if (!pop.contains(e.target) && !e.target.closest(scores)) { pinned=false; dismiss(); } });
   /* the card closes once focus is on something that is neither a score nor the card */
-  document.addEventListener('focusin', e => { const target=e.target.closest('[data-axis]'); if(target&&!returningFocus) { pinned=target.matches(':focus-visible'); evidence(target); } else if(!target&&!pop.hidden&&!pop.contains(e.target)) { pinned=false; dismiss(); } });
+  document.addEventListener('focusin', e => { const target=e.target.closest(scores); if(target&&!returningFocus) { pinned=target.matches(':focus-visible'); evidence(target); } else if(!target&&!pop.hidden&&!pop.contains(e.target)) { pinned=false; dismiss(); } });
   let leaving=0;
-  document.addEventListener('pointerover', e => { const target=e.target.closest('[data-axis]'); if(target||pop.contains(e.target))clearTimeout(leaving); if(target&&!pinned) evidence(target); });
-  document.addEventListener('pointerout', e => { if(pinned||pop.hidden)return; if(!e.target.closest('[data-axis]')&&!pop.contains(e.target))return; clearTimeout(leaving); leaving=setTimeout(()=>{if(!pinned)dismiss();},180); });
-  document.addEventListener('click', e => { const target=e.target.closest('[data-axis]'); if(target) { pinned=true; evidence(target); } });
+  document.addEventListener('pointerover', e => { const target=e.target.closest(scores); if(target||pop.contains(e.target))clearTimeout(leaving); if(target&&!pinned) evidence(target); });
+  document.addEventListener('pointerout', e => { if(pinned||pop.hidden)return; if(!e.target.closest(scores)&&!pop.contains(e.target))return; clearTimeout(leaving); leaving=setTimeout(()=>{if(!pinned)dismiss();},180); });
+  document.addEventListener('click', e => { const target=e.target.closest(scores); if(target) { pinned=true; evidence(target); } });
   function medal(rank) {
     if (!rank) return document.createTextNode('');
     if (rank > 4) return document.createTextNode(String(rank));
@@ -408,7 +436,7 @@
     const other=!!row(versus);
     data[group].forEach((name,i)=>{
       let line=container.children[i];
-      if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval'}));container.append(line);}
+      if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
       const track=line.children[1], keep=new Map([...track.children].map(n=>[n.dataset.node,n])), want=[];
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
       /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
@@ -436,29 +464,28 @@
       const [ex,ey]=at(i,1),ux=(ex-cx)/R,uy=(ey-cy)/R,lx=ex+ux*30,anchor=ux<-.2?'end':ux>.2?'start':'middle';
       const block=36, top=ey+uy*30-(uy<-.3?block:uy>.3?0:block/2), ly=top+14+4;
       plot.append(svg('line',{x1:cx,y1:cy,x2:ex,y2:ey,class:'lb-ring','data-node':'spoke'+i}));
-      const text=svg('text',{x:lx,y:ly-4,'text-anchor':anchor,tabindex:0,'data-axis':name,'data-node':'label:'+name,class:'lb-axis-label'});
+      const text=svg('text',{x:lx,y:ly-4,'text-anchor':anchor,tabindex:0,'data-axis-name':name,'data-node':'label:'+name,class:'lb-axis-label'});
       text.append(document.createTextNode(name),svg('tspan',{x:lx,dy:19,class:'lb-me'},whole(value(current,name))));
-      const v=compared(name);if(row(versus)&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
-      const label=svg('g',{class:'lb-label','data-node':'pill:'+name});label.append(svg('rect',{class:'lb-pill',rx:8,'data-axis':name}),text);plot.append(label);
+      const v=compared(name);if((shared||row(versus))&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
+      const label=svg('g',{class:'lb-label','data-node':'pill:'+name});label.append(svg('rect',{class:'lb-pill',rx:8,'data-axis-name':name}),text);plot.append(label);
     });
     const series=(value,comparison)=>names.forEach((name,i)=>{
       const a=value(name),j=(i+1)%n,b=value(names[j]);
       if(a!=null&&b!=null){const p=at(i,a),q=at(j,b);
         if(!comparison)plot.append(svg('polygon',{points:points([[cx,cy],p,q]),class:'lb-wedge','data-node':'wedge:'+name,'data-reveal':i}));
         plot.append(svg('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],class:'lb-radar-line'+(comparison?' lb-comparison':''),'data-node':`segment:${comparison}:${name}`,'data-reveal':i}));}
-      if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:comparison?2.5:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':comparison?null:name,class:'lb-point'+(comparison?' lb-comparison':'')});if(comparison)point.removeAttribute('data-axis');point.append(svg('title',{},`${name}: ${whole(a)}`));plot.append(point);}
+      if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':name,'data-versus':comparison?'':null,'aria-label':comparison?`${name}: ${versusLine(name)}`:`${name}: ${whole(a)}`,class:'lb-point'+(comparison?' lb-comparison':'')});if(!comparison)point.removeAttribute('data-versus');plot.append(point);}
     });
     if(shared)series(name=>compared(name),true);
     series(name=>value(current,name),false);
-    plot.classList.toggle('lb-versus-agent',!!row(versus));
-    plot.querySelectorAll('text[data-axis]').forEach(label=>{
-      const grow=on=>plot.querySelectorAll(`circle[data-axis="${label.dataset.axis}"]`).forEach(point=>point.classList.toggle('lb-hover',on));
+    plot.querySelectorAll('text[data-axis-name]').forEach(label=>{
+      const grow=on=>plot.querySelectorAll(`circle[data-axis="${label.dataset.axisName}"]`).forEach(point=>point.classList.toggle('lb-hover',on));
       /* the whole box answers the pointer, not only the letters */
       const box=label.parentNode;box.addEventListener('pointerenter',()=>grow(true));box.addEventListener('pointerleave',()=>grow(false));
       label.addEventListener('focus',()=>grow(true));label.addEventListener('blur',()=>grow(false));
     });
     const live=container.querySelector('svg');
-    if(live){live.classList.toggle('lb-versus-agent',!!row(versus));motion.morph(live,plot);}
+    if(live)motion.morph(live,plot);
     else {container.append(plot);motion.reveal(plot,'radars');}
     pills(container.querySelector('svg'));
   }
@@ -472,7 +499,7 @@
   function swatches() {
     const agent=!!row(versus);
     document.querySelectorAll('.lb-swatch').forEach(s=>{
-      const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?(agent?'var(--series-2)':'var(--text-dim)'):'var(--accent)';
+      const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?(agent||line?'var(--series-2)':'var(--text-dim)'):'var(--accent)';
       s.replaceChildren();
       if(line){s.append(svg('line',{x1:1,x2:21,y1:7,y2:7,stroke:color,'stroke-width':2,'stroke-dasharray':second?'4 3':''}));if(!second)s.append(svg('circle',{cx:11,cy:7,r:4,fill:color}));}
       else if(!second)s.append(svg('circle',{cx:11,cy:7,r:6,fill:color}));
@@ -512,10 +539,10 @@
     const rows=scored(), current=row(selected), agents=current&&!rows.includes(current)?[current,...rows]:rows;
     const option=r=>element('option',label(r),{value:r.key});
     const others=rows.filter(r=>r.key!==selected);
-    if(shared&&versus!=='average'&&!others.some(r=>r.key===versus))versus='average';
+    if(shared&&versus!=='average'&&versus!=='best'&&!others.some(r=>r.key===versus))versus='average';
     document.querySelectorAll('[data-versus]').forEach(e=>{e.hidden=!shared;});
     document.querySelectorAll('[data-agent-select]').forEach(s=>{s.replaceChildren(...agents.map(option));setSelect(s,selected);});
-    document.querySelectorAll('[data-vs-select]').forEach(s=>{s.replaceChildren(element('option','Average',{value:'average'}),...others.map(option));setSelect(s,versus);});
+    document.querySelectorAll('[data-vs-select]').forEach(s=>{s.replaceChildren(element('option','Average',{value:'average'}),element('option','Best',{value:'best'}),...others.map(option));setSelect(s,versus);});
   }
   function draw() {
     if(!row(selected))return;

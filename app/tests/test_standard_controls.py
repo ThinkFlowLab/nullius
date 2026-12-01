@@ -61,7 +61,7 @@ class Schema(unittest.TestCase):
         b = dict(self.b, upstream={"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"})
         named = lambda **u: definitions.problems(dict(b, units=dict(self.b["units"], **u)), "benchmark")
         self.assertEqual(named(redistribute=False, public_ids="data/tasks.json"), [])
-        for path in ("", "/etc/tasks", "../tasks", True):
+        for path in ("", "/etc/tasks", "../tasks", ".", "./tasks", ":/", "a b", True):
             self.assertIn("units.public_ids: the path in the upstream repository where it publishes the task ids",
                           named(redistribute=False, public_ids=path))
         held = "units.public_ids: only with units.redistribute: false and an upstream repository"

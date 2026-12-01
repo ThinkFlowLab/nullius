@@ -5,6 +5,7 @@ on shared tasks; None is every row with an evaluated task, and an unknown key is
 ``shared`` or ``every``; a row holds both. The selection: ``hide_axes``, ``show_axes`` for those hidden unless asked
 (``labels.HIDDEN``), ``hide_versions`` as ``benchmark@version``, ``hide_runs``. A hidden run or version is left out
 before anything is scored, so another run may count; a hidden axis leaves Overall. ``unchecked``: ``labels.UNCHECKED``.
+``about``: each shown axis's definition.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
@@ -153,6 +154,7 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     counted = {id for r in out for id in r["runs"]}
     return {"rows": out, "tasks": tasks, "unchecked": got["unchecked"], "cohort": got["cohort"],
             "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
+            "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
             **shown_by,
             "n": got["n"], "n_overall": {family: compared["overall"][family]["n"] if compared else 0 for family in labelling.FAMILIES},
             "warnings": got["warnings"] + [f"{name(*version)}: {len(ids)} {'run' if len(ids) == 1 else 'runs'} set aside. Hide a run to count another."
