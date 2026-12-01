@@ -396,7 +396,7 @@ def settings_prices_set():
         r = prices.row(f.get("input") or None, f.get("output") or None, f.get("cached") or None,
                        f.get("cache_write") or None, cache_write_1h=f.get("cache_write_1h") or None,
                        above=f.getlist("above"))
-        sizes = (prices.load()["own"].get(str(f.get("model", "")).strip(), {}).get("above")
+        sizes = (prices.table().get(str(f.get("model", "")).strip(), {}).get("above")
                  if "above_present" not in f and "above" not in f else r.get("above"))
         prices.set_own(f.get("model", ""), {**r, "above": sizes} if sizes else r)
     except (ValueError, TypeError) as e:

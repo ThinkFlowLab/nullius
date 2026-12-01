@@ -1167,6 +1167,15 @@ class SettingsPage(unittest.TestCase):
                 self.assertEqual(self.client.post(f"/settings/prices/{route}", data={"model": "x", "input": "1", "output": "2"}, **kw).status_code, 403)
         self.assertIsNone(self.file())
 
+    def test_a_save_without_tier_fields_keeps_the_tiers_of_the_list(self):
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
+        listing = {"model-a": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06,
+                               "input_cost_per_token_above_100k_tokens": 5e-06, "output_cost_per_token_above_100k_tokens": 1e-05}}
+        prices.update(fetch=lambda source: json.dumps(listing).encode())
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token()}
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
+
     def ask(self, provider, csrf=None, **kw):
         r = self.client.post("/settings/providers/test", data={"csrf": self.token() if csrf is None else csrf, "provider": provider},
                              headers={"Origin": "http://localhost"}, **kw)
