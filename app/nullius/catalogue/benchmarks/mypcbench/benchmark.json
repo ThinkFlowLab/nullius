@@ -19,8 +19,7 @@
     "The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider."
   ],
   "limitations": [
-    "The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. The paper's VM build has not been identified.",
-    "Boat is untested."
+    "The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. The paper's VM build has not been identified."
   ],
   "datasets": [
     {

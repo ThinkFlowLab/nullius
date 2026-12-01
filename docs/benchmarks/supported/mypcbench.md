@@ -63,7 +63,6 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 ## Nullius limitations
 
 - The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. The paper's VM build has not been identified.
-- Boat is untested.
 
 ## Cite
 
