@@ -66,7 +66,8 @@
   "units": {
     "noun": "task",
     "nouns": "tasks",
-    "redistribute": false
+    "redistribute": false,
+    "public_ids": "data/medagentbench/test_data_v2.json"
   },
   "controls": {
     "nop": {
