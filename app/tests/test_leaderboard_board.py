@@ -89,6 +89,11 @@ class Board(unittest.TestCase):
         mixed = build([thrice, of("codex", "once", {"a": "resolved"}, version="v2")], unchecked="include")[1]["codex"]["every"]
         self.assertEqual(mixed["pass3"], [{"name": "Shop v1", "value": .5, "n": 2}])
 
+    def test_each_shown_axis_says_what_it_is(self):
+        got = build(self.jobs, show_axes=["Coding"], hide_axes=["Safety"])[0]
+        self.assertEqual(got["about"], {a: {"definition": labels.DEFINITIONS[a]} for a in got["axes"]})
+        self.assertEqual(("Coding" in got["about"], "Safety" in got["about"]), (True, False))
+
     def test_time_and_cost_are_read_from_each_view_and_familys_own_trials(self):
         sources = {}
         got = board.build(self.jobs, AGENTS, BENCHMARKS, {"shop": GOOD}, metric_sources=sources)

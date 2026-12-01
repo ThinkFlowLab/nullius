@@ -141,11 +141,9 @@
 .lb-chart-pair svg .lb-versus { fill: var(--series-2); }
 .lb-wedge { fill: var(--accent); opacity: .14; }
 .lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; }
-.lb-radar-line.lb-comparison { stroke: var(--text-dim); stroke-dasharray: 4 4; }
-.lb-versus-agent .lb-radar-line.lb-comparison { stroke: var(--series-2); }
+.lb-radar-line.lb-comparison { stroke: var(--series-2); stroke-dasharray: 4 4; }
 .lb-point { fill: var(--accent); cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform 150ms; outline: none; }
-.lb-point.lb-comparison { fill: var(--text-dim); cursor: default; }
-.lb-versus-agent .lb-point.lb-comparison { fill: var(--series-2); }
+.lb-point.lb-comparison { fill: var(--series-2); cursor: default; }
 .lb-point:not(.lb-dot):is(:hover, :focus-visible, .lb-hover) { transform: scale(1.6); }
 .lb-dot.lb-point { transform: none; }
 
