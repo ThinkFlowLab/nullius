@@ -52,7 +52,7 @@ If one of the recipe's providers failed its last [test in Settings](settings/mod
 
 ### Which providers
 
-A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe. A judge and a user simulator speak chat: on Anthropic, give the judge a provider of its own. Run waits for each provider the recipe uses, and the run gets those keys alone.
+A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe.
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
