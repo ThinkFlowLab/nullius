@@ -56,6 +56,7 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 
 ## Nullius limitations
 
+- Original runs the paper's closed models only; its open-weight models and memory baselines (RAG, Mem0, Letta-Sim, A-MEM) are not offered.
 - Task ids hide which variant a task is at a glance only; the salt is in this repository.
 
 ## Cite
