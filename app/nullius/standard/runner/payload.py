@@ -27,7 +27,7 @@ PACKAGE = Path(__file__).resolve().parents[2]
 FORMAT = 1
 _KINDS = {"benchmarks": ("benchmark.json", "standard.json"),
           "agents": ("agent.json",), "modules": ("capability.json",)}
-_DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "capability.json",
+_DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "agents.json", "capability.json",
               "proofs.json", "upstream-settings.json", "images.json", "data-source.json"}
 _PRIVATE = {"credentials", "credentials.json", "secret", "secret.json", "secrets", "secrets.json", "settings.json",
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "node_modules", "__pycache__"}

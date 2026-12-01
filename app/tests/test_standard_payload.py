@@ -104,6 +104,14 @@ class Snapshot(unittest.TestCase):
         self.write(changed, evidence)
         self.assertNotEqual(self.build()[0], key)
 
+    def test_a_benchmarks_own_agents_travel_though_its_command_never_names_them(self):
+        """agents.json builds options.agent: without it the host refuses the benchmark ("no benchmark")."""
+        entry = self.bench(self.catalogue)
+        self.write(entry / "agents.json", {"agents": {"one": {"key": "one"}}})
+        _, here = self.build()
+        copied = Path(here) / "app/nullius/catalogue/benchmarks/sample/agents.json"
+        self.assertEqual(copied.read_bytes(), (entry / "agents.json").read_bytes())
+
     def test_effective_user_entry_replaces_the_whole_bundled_folder(self):
         bundled = self.bench(self.package / "catalogue")
         self.write(bundled / "obsolete.py", "# never part of the override\n")
