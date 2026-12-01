@@ -344,6 +344,20 @@ class Decide(unittest.TestCase):
             self.assertEqual(self.run_script(JEV, YES, argv=["--dry-run"], key="")[0], script.USAGE, bad)
         self.assertEqual(Fake.seen, [])
 
+    def test_axis_asks_only_those_axes_minus_each_skip(self):
+        axes = script.definitions()["axes"]
+        ids = lambda names: [q["id"] for a in names for q in axes[a]["questions"]]
+        self.lines({}, {"skip": ["Travel"]}, {"skip": ["Travel", "Memory"]})   # the last has nothing left: passed over
+        code, lines, err = self.run_script(JEV, YES, argv=["--axis", "Travel", "--axis", "Memory", "--dry-run"], key="")
+        self.assertEqual((code, json.loads(err.splitlines()[-1])["pairs"], len(lines)), (script.OK, 3, 4))
+        self.assertEqual(list(lines[0]["body"]["questions"]), ids(a for a in axes if a in ("Travel", "Memory")))
+        self.assertEqual(list(lines[2]["body"]["questions"]), ids(["Memory"]))
+        for bad in (["Stamina"], ["Travel", "Travel"]):
+            code, lines, err = self.run_script(JEV, YES, argv=[*(x for a in bad for x in ("--axis", a)), "--dry-run"], key="")
+            self.assertEqual((code, lines), (script.USAGE, []), bad)
+            self.assertNotIn("Stamina", err)                                    # an argument is never repeated
+        self.assertEqual(Fake.seen, [])
+
     def test_a_line_that_names_its_axes_is_refused_and_told_what_to_write(self):
         for bad in ({"axes": ["Execution"]}, {"skip": ["Travel"], "axes": ["Safety"]}, {"axes": []}):
             self.lines(bad)                                                     # never a way to ask fewer axes

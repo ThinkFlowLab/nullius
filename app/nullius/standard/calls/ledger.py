@@ -299,6 +299,12 @@ class Ledger:
             return True
 
 
+def unread(e: Exception, path: str) -> str:
+    """Why the ledger at ``path`` could not be read, naming the file once: an error that names it says it already."""
+    said = str(e)
+    return said if path in said else f"{said} ({path})"
+
+
 def _usual(doc: dict, model) -> Optional[int]:
     replies, tokens = doc["seen"].get(model) or (0, 0)
     return math.ceil(tokens / replies) if replies else None

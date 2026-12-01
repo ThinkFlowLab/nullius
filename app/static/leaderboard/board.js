@@ -33,8 +33,8 @@
   /* the charts, the card and the pickers show who is on the board: an agent filtered out of the table leaves them too */
   let onTable = null;
   const shown = r => !onTable || onTable.has(r.key);
-  /* the average is the server's own mean, taken over the agents on the board */
-  const fieldAverage = axis => { const v=data.rows.filter(shown).map(r=>value(r,axis)).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
+  /* the average is the server's own mean, taken over the cohort: a search or a filter leaves it as it is */
+  const fieldAverage = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
   const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
   /* what tells a row from the others of its agent and version: the parts of its setup that differ among them */
@@ -209,26 +209,13 @@
       th.replaceChildren(th.dataset.label, element('span', `${n} shared`, {class:'lb-n muted small'}));
     });
   }
-  /* the rank is the server's, over the cohort the address names: a search or filter that asks reads the board again for
-     the rows that pass, and a redraw that does not ask never renumbers */
+  /* the rank is the server's, over the cohort the address names (Scoring's Agents): a search or a filter only shows
+     and hides rows, and never renumbers */
   table.addEventListener('table:drawn',e=>{
     const keys=new Set(e.detail.rows.map(tr=>tr.dataset.key));
-    if(asked){asked=false;cohort(keys);}
     const moved=!onTable||keys.size!==onTable.size||[...keys].some(k=>!onTable.has(k));onTable=keys;
     if(moved)follow();
   });
-  /* the agents a filter or a search leaves are the cohort: the board is read again for them, compared on the tasks they
-     share, and the address says who. Only the reader's own change of the search or a filter asks: a cohort the address
-     came with stays until then, and so does the one asked when its scores, drawn, move a row past a filter. */
-  let asked=false;
-  function cohort(keys) {
-    /* every evaluated row is the default, no row at all is an empty `row=`: never the default's N */
-    const all=data.rows.filter(r=>r.evaluated).map(r=>r.key), on=all.filter(k=>keys.has(k)), want=on.length===all.length?[]:on.length?on:[''];
-    const q=address();
-    if(JSON.stringify([...want].sort())===JSON.stringify(q.getAll('row').sort()))return;
-    q.delete('row');want.forEach(k=>q.append('row',k));history.replaceState(null,'','?'+q);
-    fetchBoard().then(got=>{if(got)apply(got);}).catch(()=>{});
-  }
   function follow() {
     const first=scored().sort((a,b)=>(rankOf(a)??1e9)-(rankOf(b)??1e9))[0]||data.rows.find(shown);
     if(row(versus)&&!shown(row(versus))){versus='average';document.querySelectorAll('[data-vs-select]').forEach(v=>setSelect(v,versus));}
@@ -264,7 +251,6 @@
     settle();
   }
   const tools=document.getElementById(`${table.id}-tools`);
-  Object.entries({input:'[data-search]',change:'[data-filter-menu]',click:'[data-clear],[data-all],[data-none]'}).forEach(([type,asks])=>tools?.addEventListener(type,e=>{if(e.target.closest(asks))asked=true;},true));
   function applyFamily() {
     document.querySelectorAll('[data-family]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.family===family)));
     table.querySelectorAll('[data-col]').forEach(cell=> { if(data.axes.includes(cell.dataset.col)) cell.hidden=!data[family].includes(cell.dataset.col); });
@@ -274,6 +260,8 @@
   function menus() {
     const showing=new Set(shownHeads().map(th=>th.dataset.col));
     tools?.querySelectorAll('input[data-sort-col]').forEach(box=>{if(box.value)box.closest('label').hidden=!showing.has(box.value);});
+    /* Columns lists the shown family's axes, never the other's */
+    tools?.querySelectorAll('[data-tools="columns"] input[data-col]').forEach(box=>{if(data.axes.includes(box.dataset.col))box.closest('label').hidden=!data[family].includes(box.dataset.col);});
     const sorted=table.tHead.querySelector('th[data-sorted]')?.dataset.col;
     if(sorted&&!showing.has(sorted))unsort();
   }
@@ -555,18 +543,31 @@
   /* the table's score columns and every chart show one measure, and each chart's title says which */
   const measureName=()=>measure==='resolved'?'Resolved':'Mean score';
   const showMeasure=()=>{press('lb-measure','data-measure',measure);document.querySelectorAll('[data-measure-name]').forEach(e=>{e.textContent=measureName();});};
+  /* Scoring asks for a board with itself open: said after the address, and gone from it once read */
+  const scoringAsked=location.hash==='#scoring';
   /* the measure, the family and the unchecked-labels mode are in the address, like the rest of the view */
   const addressed=()=>{const q=address();if(measure==='resolved')q.delete('measure');else q.set('measure',measure);if(family==='capabilities')q.delete('family');else q.set('family',family);history.replaceState(null,'','?'+q);};
   showMeasure();addressed();
   document.querySelectorAll('[data-measure]').forEach(b=>b.onclick=()=>{measure=b.dataset.measure;showMeasure();addressed();updateTable();draw();});
   /* the view, the unchecked labels and the selection are the address: a change opens the board it names */
-  document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{location.assign('?'+address({[b.dataset.set]:b.value}));});
-  tools?.addEventListener('change',e=>{
+  /* a weight being saved is saved first: a board is opened only once every save asked was answered, those asked
+     meanwhile too, and not after one that failed: Scoring stays open to try again, the box unticked as it was */
+  let saving=Promise.resolve(), last=0, failed=0, saved=null;
+  const go=async(q,undo)=>{const before=failed;let asked;do{asked=saving;await asked;}while(asked!==saving);if(failed===before)location.assign('?'+q+'#scoring');else undo?.();};
+  document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>go(address({[b.dataset.set]:b.value})));
+  const scoring=document.getElementById('lb-scoring');
+  /* Agents names each row as the charts do: as much as tells it from the others */
+  scoring.querySelectorAll('[data-choose="row"]').forEach(b=>{const r=row(b.value);if(r&&b.nextSibling)b.nextSibling.textContent=' '+label(r);});
+  scoring.addEventListener('change',e=>{
     if(!e.target.matches('[data-choose]'))return;
-    const q=address(), boxes=[...tools.querySelectorAll('[data-choose]')];
-    /* an axis hidden unless asked is named when ticked; anything else when not */
-    new Set(boxes.map(b=>b.dataset.choose)).forEach(name=>{q.delete(name);boxes.filter(b=>b.dataset.choose===name&&b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));});
-    location.assign('?'+q);
+    /* only the group changed is rewritten: the agents counted stay unnamed until Agents itself is changed.
+       An axis hidden unless asked is named when ticked; anything else when not; the agents counted are named when
+       not all of them, an empty `row=` when none */
+    const q=address(), name=e.target.dataset.choose, boxes=[...scoring.querySelectorAll('[data-choose]')].filter(b=>b.dataset.choose===name), on=boxes.filter(b=>b.checked);
+    q.delete(name);
+    if(name==='row'){if(on.length<boxes.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
+    else boxes.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
+    go(q,()=>{e.target.checked=!e.target.checked;});
   });
   document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>{metric=b.dataset.metric;press('lb-metric','data-metric',metric);drawScatter();});
   /* the measures answer for the board they were asked about; when it changed meanwhile (a run that wrote a trial), the
@@ -579,7 +580,66 @@
   async function fetchBoard(){const turn=++generation;const response=await nulliusFetch(`/api/leaderboard?${address()}`);if(!response.ok)return null;const next=await response.json();return turn===generation?{next,turn}:null;}
   /* each family has its own Overall and ranks: the shown family's ranking orders the rows */
   function useFamily(){data.rows.sort((a,b)=>(rankOf(a)??1e9)-(rankOf(b)??1e9)||!a.evaluated-!b.evaluated||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));}
-  function apply({next,turn}){if(turn!==generation)return;data=next;useFamily();if(!row(selected))selected=data.selected;updateTable();draw();deferred(turn).catch(()=>{});}
+  function apply({next,turn},restore){if(turn!==generation)return;data=next;useFamily();if(!row(selected))selected=data.selected;updateTable();draw();weights(restore);deferred(turn).catch(()=>{});}
+  /* Scoring, a dialog: the view and the unchecked labels open the board they name with it still open; the function
+     and its weights are saved one change at a time, in the order asked. Only the last one asked draws its board,
+     and only for the address it was asked under; one that failed draws what the server holds, the saves before it
+     included, or the last board answered when the server cannot be read; an emptied cell is 1 again */
+  const weightsBox=document.getElementById('lb-weights');
+  document.getElementById('lb-scoring-open').onclick=()=>scoring.showModal();
+  document.getElementById('lb-scoring-close').onclick=()=>scoring.close();
+  /* the selection's menus, as a toolbar's; Escape in an open one closes the menu alone */
+  scoring.querySelectorAll('[data-dropdown]').forEach(b=>NulliusTable.menu(b,b.parentNode.querySelector('.menu')));
+  scoring.addEventListener('keydown',e=>{if(e.key==='Escape'&&scoring.querySelector('.menu:not([hidden])'))e.preventDefault();});
+  scoring.addEventListener('click',e=>{   // the backdrop, not the dialog's own padding
+    const r=scoring.getBoundingClientRect();
+    if(e.target===scoring&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))scoring.close();
+  });
+  if(scoringAsked)scoring.showModal();
+  function weigh(body){
+    const turn=++last;
+    saving=saving.then(async()=>{
+      const at=String(address());let response=null;
+      try{response=await nulliusFetch(`/leaderboard/weights?${at}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':scoring.dataset.csrf},body:JSON.stringify(body)});}catch(_){}
+      const next=await response?.json().catch(()=>null), ok=response?.ok&&next;
+      if(!ok){failed++;window.nulliusNotify?.(next?.error||'Weights not saved.',{error:true,key:'weights'});}
+      if(ok)saved={next,at};
+      if(turn!==last)return;
+      if(ok&&at===String(address()))apply({next,turn:++generation});
+      else{const got=await fetchBoard().catch(()=>null);if(got)apply(got,!ok);else if(!ok){if(saved?.at===String(address()))apply({next:saved.next,turn:++generation},true);else weights(true);}}
+    });
+  }
+  function weights(restore){
+    /* a cell being typed in keeps its text through another's answer, unless its own save failed */
+    const w=data.weights, fn=data.function, at=document.activeElement?.dataset?.cell, typed=at&&!restore?document.activeElement.value:'', grid=weightsBox.querySelector('table'), note=name=>weightsBox.querySelector(`[data-note="${name}"]`);
+    document.querySelectorAll('[data-function]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.function===fn)));
+    const says=document.getElementById('lb-weights-on');says.hidden=!w.note;says.textContent=w.note;weightsBox.hidden=fn==='counts';
+    /* what is no number is said by the field and saves nothing: the saved weight stays */
+    const cell=(name,id,weight,body)=>{const td=element('td'),input=element('input',null,{type:'number',min:'0',step:'any','aria-label':name,'data-cell':id});input.value=Number(weight.toPrecision(3));
+      input.onchange=()=>{if(!input.validity.valid){input.reportValidity();return;}weigh(body(input.value.trim()===''?null:Number(input.value)));};td.append(input);return td;};
+    const head=element('tr'),thead=element('thead'),body=element('tbody');
+    if(fn==='vector'){
+      /* one row, an axis a cell, each family under its name */
+      const groups=element('tr'),tr=element('tr');
+      [['capabilities','Capabilities'],['domains','Domains']].forEach(([family,title])=>{if(!data[family].length)return;groups.append(element('th',title,{colspan:String(data[family].length)}));
+        data[family].forEach(a=>{head.append(element('th',a));tr.append(cell(a,a,w.vector[a],weight=>({axis:{axis:a,weight}})));});});
+      thead.append(groups,head);body.append(tr);
+    }else{
+      const axes=w.axes.filter(a=>w.benchmarks.some(b=>b.cells[a]));
+      head.append(element('th','Benchmark'));axes.forEach(a=>head.append(element('th',a)));thead.append(head);
+      w.benchmarks.forEach(b=>{const tr=element('tr');tr.append(element('td',b.name));
+        axes.forEach(a=>tr.append(b.cells[a]?cell(`${b.name} ${a}`,`${b.key} ${a}`,b.cells[a].weight,weight=>({cell:{benchmark:b.key,axis:a,weight}})):element('td')));body.append(tr);});
+    }
+    grid.replaceChildren(thead,body);
+    const unused=fn==='matrix'?w.unused:[];
+    note('unused').hidden=!unused.length;note('unused').textContent=`Not applied: ${unused.map(u=>`${u.name} ${u.axis} ${Number(u.weight.toPrecision(3))}`).join(' · ')}. No compared task of the benchmark has the label.`;
+    note('zero').hidden=!w.zero.length;note('zero').textContent=`Not scored: ${w.zero.join(', ')}. The weights sum to 0.`;
+    const again=at&&[...grid.querySelectorAll('input')].find(i=>i.dataset.cell===at);
+    if(again){again.focus();if(typed)again.value=typed;}
+  }
+  document.querySelectorAll('[data-function]').forEach(b=>b.onclick=()=>weigh({function:b.dataset.function}));
+  scoring.querySelectorAll('[data-weights-do]').forEach(b=>b.onclick=()=>weigh({[b.dataset.weightsDo]:data.function}));
+  weights();
   tools?.addEventListener('change',e=>{
     const box=e.target;if(!box.matches('input[data-col]')||passing)return;
     if(!box.checked){e.stopPropagation();shrink(box);}

@@ -57,6 +57,17 @@ class Schema(unittest.TestCase):
         self.assertIn("units.redistribute: false when the data may not be redistributed",
                       definitions.problems(dict(self.b, units=dict(units, redistribute="no")), "benchmark"))
 
+    def test_public_ids_name_a_path_of_a_repository_whose_data_may_not_be_redistributed(self):
+        b = dict(self.b, upstream={"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"})
+        named = lambda **u: definitions.problems(dict(b, units=dict(self.b["units"], **u)), "benchmark")
+        self.assertEqual(named(redistribute=False, public_ids="data/tasks.json"), [])
+        for path in ("", "/etc/tasks", "../tasks", True):
+            self.assertIn("units.public_ids: the path in the upstream repository where it publishes the task ids",
+                          named(redistribute=False, public_ids=path))
+        held = "units.public_ids: only with units.redistribute: false and an upstream repository"
+        self.assertIn(held, named(public_ids="tasks"))
+        self.assertIn(held, definitions.problems(dict(self.b, units=dict(self.b["units"], redistribute=False, public_ids="tasks")), "benchmark"))
+
     def test_an_agent_cannot_take_a_controls_name(self):
         a = definitions.get("agent", "fake", FIX)
         self.assertIn("key: nop is the word for a benchmark's control", definitions.problems(dict(a, key="nop"), "agent"))
