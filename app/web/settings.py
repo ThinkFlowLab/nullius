@@ -389,14 +389,16 @@ def settings_prices_update():
 
 @app.route("/settings/prices/set", methods=["POST"])
 def settings_prices_set():
-    """A price of the user's own, including its rates over prompt sizes."""
+    """A price of the user's own, including its rates over prompt sizes. The output limit, which the
+    form does not show, stays as the row in effect had it."""
     _sandbox_guard("Prices are set")
     f = request.form
     try:
+        held = prices.table().get(str(f.get("model", "")).strip(), {})
         r = prices.row(f.get("input") or None, f.get("output") or None, f.get("cached") or None,
-                       f.get("cache_write") or None, cache_write_1h=f.get("cache_write_1h") or None,
+                       f.get("cache_write") or None, held.get("max_output"), cache_write_1h=f.get("cache_write_1h") or None,
                        above=f.getlist("above"))
-        sizes = (prices.table().get(str(f.get("model", "")).strip(), {}).get("above")
+        sizes = (held.get("above")
                  if "above_present" not in f and "above" not in f else r.get("above"))
         prices.set_own(f.get("model", ""), {**r, "above": sizes} if sizes else r)
     except (ValueError, TypeError) as e:
