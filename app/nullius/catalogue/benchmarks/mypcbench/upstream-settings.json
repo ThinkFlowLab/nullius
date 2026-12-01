@@ -74,7 +74,7 @@
     "setting": "--docker_image / --pull always",
     "values": "an image",
     "default": "ljang/mypcbench-qemu:latest",
-    "nullius": "fixed:the image's digest of 2026-11-09 - pinned; the upstream's latest moves"
+    "nullius": "option:vm_image"
   },
   {
     "entry": "agent-harness/run_mypcbench.py",

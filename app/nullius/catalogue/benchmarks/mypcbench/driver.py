@@ -40,12 +40,11 @@ import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UP = os.environ.get("NULLIUS_UPSTREAM", "")
-# driver.py AGENTS_JSON RUNNER_PY CONTACTS_PY: the definition's command names them, so a host's runner snapshot carries them
-_ARGS = sys.argv[1:4] if sys.argv[1:2] != ["--keep"] else []
+# The definition's command names these files so a host's runner snapshot carries them.
+_ARGS = sys.argv[1:5] if sys.argv[1:2] != ["--keep"] else []
 AGENTS_FILE, RUNNER = _ARGS[:2] if len(_ARGS) >= 2 else [os.path.join(HERE, "agents.json"), os.path.join(HERE, "runner.py")]
-CONTACTS = _ARGS[2] if len(_ARGS) == 3 else os.path.join(HERE, "contacts.py")
-# the driver's environment pulls it as it installs (standard.json, driver.install.commands)
-IMAGE = "ljang/mypcbench-qemu@sha256:1648bfe424202a84a4bed1d62cb1812e3eb8113a209cf878e6846677bb5b4f60"
+CONTACTS = _ARGS[2] if len(_ARGS) >= 3 else os.path.join(HERE, "contacts.py")
+IMAGES_FILE = _ARGS[3] if len(_ARGS) >= 4 else os.path.join(HERE, "images.json")
 API_PORT, APP_PORTS = 5000, range(3001, 3019)       # env.py's CONTROL_API_PORT and the apps' ports it publishes
 RESULTS = "results"
 AGENT_SECONDS = 7200                                 # an agent's, the upstream's --timeout
@@ -125,6 +124,8 @@ class VM:
 
     def __enter__(self):
         from nullius.standard.backends import container
+        with open(IMAGES_FILE, encoding="utf-8") as f:
+            image = json.load(f)[os.environ.get("NULLIUS_OPTION_VM_IMAGE", "current")]["image"]
         self.socket_door = container.use_socket_doors()
         self.relay_image = container.base_image() if self.socket_door else ""
         self.name = "nullius-mypcbench-" + uuid.uuid4().hex[:12]
@@ -135,7 +136,7 @@ class VM:
             ports = [a for p in (API_PORT, 5901, *APP_PORTS) for a in ("-p", f"127.0.0.1:0:{p}")]
             r = subprocess.run(["docker", "run", "-d", "--name", self.name, "--device", "/dev/kvm",
                                 "-e", "PERSONA=michael_scott", "-e", "VM_ID=michael_scott", "-e", "WORLD=scranton-office",
-                                *ports, IMAGE], capture_output=True, text=True)
+                                *ports, image], capture_output=True, text=True)
             if r.returncode:
                 raise RuntimeError("EnvironmentSetupError: the task's VM did not start: " + r.stderr.strip()[-400:])
         except BaseException:

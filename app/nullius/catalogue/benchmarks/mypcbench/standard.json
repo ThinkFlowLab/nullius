@@ -20,7 +20,8 @@
       "{here}/driver.py",
       "{here}/agents.json",
       "{here}/runner.py",
-      "{here}/contacts.py"
+      "{here}/contacts.py",
+      "{here}/images.json"
     ],
     "install": {
       "python": "3.12",
@@ -30,14 +31,6 @@
         "httpx==0.28.1",
         "requests==2.34.2",
         "pillow==12.3.0"
-      ],
-      "commands": [
-        [
-          "docker",
-          "pull",
-          "-q",
-          "ljang/mypcbench-qemu@sha256:1648bfe424202a84a4bed1d62cb1812e3eb8113a209cf878e6846677bb5b4f60"
-        ]
       ]
     },
     "participant": true,
@@ -135,6 +128,29 @@
     }
   },
   "options": {
+    "vm_image": {
+      "label": "VM image",
+      "step": "dataset",
+      "summary": "The desktop image each task starts from.",
+      "values": [
+        "current",
+        "paper"
+      ],
+      "names": {
+        "current": "Current VM",
+        "paper": "Paper baseline VM"
+      },
+      "default": "current",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ],
+      "about": {
+        "current": "Upstream v0.1, pinned for repeatable runs.",
+        "paper": "Upstream's archived v0.0 image (eval-round0). Task and rubric selection is independent."
+      }
+    },
     "agent": {
       "label": "Agent",
       "summary": "Which of MyPCBench's own agents runs.",

@@ -21,7 +21,7 @@ from unittest.mock import patch
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.path.join(APP, "nullius", "catalogue", "benchmarks", "mypcbench")
 
-DOCKER = "#!/bin/sh\necho \"$1 $2 $3 $4\" >> \"$DOCKER_LOG\"\n"
+DOCKER = "#!/bin/sh\necho \"$*\" >> \"$DOCKER_LOG\"\n"
 DOCKER += 'if [ "$1" = network ]; then echo 127.0.0.1; fi\n'
 RUNNER = '''
 import argparse, json, os, time
@@ -157,12 +157,23 @@ class MyPCBench(unittest.TestCase):
         os.chmod(os.path.join(self.dir, "bin", "docker"), 0o755)
         self.unit = os.path.join(self.dir, "trial", "workspace")
         os.makedirs(self.unit)
-        env = dict(os.environ, NULLIUS_UPSTREAM=os.path.join(self.dir, "up"), DOCKER_LOG=os.path.join(self.dir, "log"),
+        self.env = dict(os.environ, NULLIUS_UPSTREAM=os.path.join(self.dir, "up"), DOCKER_LOG=os.path.join(self.dir, "log"),
                    NULLIUS_DATASET=os.path.join(self.dir, "tasks.json"), PYTHONPATH=APP, TMPDIR=self.dir,
                    MYPCBENCH_RUBRIC_JUDGE_MODEL="gemini-user", PATH=os.path.join(self.dir, "bin") + os.pathsep + os.environ["PATH"])
-        self.p = subprocess.Popen([sys.executable, os.path.join(ENTRY, "driver.py"), os.path.join(ENTRY, "agents.json"),
-                                   os.path.join(ENTRY, "runner.py")], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.start()
         self.addCleanup(self._close)
+
+    def start(self, image=None, images_file=None):
+        env = dict(self.env)
+        env.pop("NULLIUS_OPTION_VM_IMAGE", None)
+        if image is not None:
+            env["NULLIUS_OPTION_VM_IMAGE"] = image
+        with open(os.path.join(ENTRY, "standard.json")) as f:
+            command = json.load(f)["driver"]["command"]
+        if images_file:
+            command[-1] = images_file
+        self.p = subprocess.Popen([sys.executable, *(arg.replace("{here}", ENTRY) for arg in command[1:])],
+                                  env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def _close(self):
         self.p.kill()
@@ -213,6 +224,20 @@ class MyPCBench(unittest.TestCase):
             pass
         self.assertIn("chat services did not accept", self.original()["error"])
         self.assertEqual(self.docker("run")[0][3], self.docker("rm")[0][2])
+
+    def test_image_choice_reaches_upstream_and_external_agents(self):
+        images_file = os.path.join(self.dir, "images.json")
+        with open(images_file, "w") as f:
+            json.dump({"current": {"image": "test:current"}, "paper": {"image": "test:paper"}}, f)
+        for choice, image in ((None, "test:current"), ("paper", "test:paper")):
+            with self.subTest(image=choice):
+                self._close()
+                self.start(choice, images_file)
+                self.assertIn("answer", self.original())
+                self.assertEqual(self.docker("run")[-1][-1], image)
+                self.assertIn("prompt", self.ask("setup", participant="agent"))
+                self.assertEqual(self.docker("run")[-1][-1], image)
+                self.assertEqual(self.ask("end"), {})
 
     def test_no_result_and_no_judge_are_errors(self):
         self.assertIn("errored: no VM", self.original("broken")["error"])

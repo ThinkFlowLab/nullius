@@ -12,14 +12,14 @@
     "A pass is every rubric met, the paper's Perfect rate; the mean reward is its rubric score.",
     "Claude runs on OpenRouter; GPT needs an OpenAI key; Qwen runs on OpenRouter or your model server.",
     "The judge is Gemini 3.1 Flash Lite Preview, one call per rubric with every screenshot: the run's provider must serve it, or choose another judge model.",
-    "Each task's VM takes 4 cores and 8 GB of memory; the VM image is 5 GB to download and needs /dev/kvm."
+    "Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB."
   ],
   "upstream_limitations": [
     "A judge call that fails counts its rubric as not met.",
     "The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider."
   ],
   "limitations": [
-    "The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. The paper's VM build has not been identified."
+    "The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. Paper baseline selects the archived VM only; the harness and rubrics have not been verified against the paper's runs."
   ],
   "datasets": [
     {

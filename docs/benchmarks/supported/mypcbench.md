@@ -31,7 +31,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `mypcbench` | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_provider` |
+| `mypcbench` | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
 
 ## Options
 
@@ -42,6 +42,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 | `max_steps` | default `100` | The agent's step limit. | `original`, `model`, `yours` |
 | `pause` | default `1.0` | Seconds to wait after each action before the next screenshot. | `original`, `model`, `yours` |
 | `reasoning_effort` | `low`, `medium`, **`high`**, `max` | The effort asked of the model. | `original`, `model` |
+| `vm_image` | **`current` (Current VM)**, `paper` (Paper baseline VM) | The desktop image each task starts from. | `original`, `model`, `yours` |
 | `vm_provider` | **`docker`** | Where each task's VM runs. | `original`, `model`, `yours` |
 
 | Option | Value | Refused without (`host`: the driver's machine; `embeddings`: a model the provider serves) |
@@ -53,7 +54,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 - A pass is every rubric met, the paper's Perfect rate; the mean reward is its rubric score.
 - Claude runs on OpenRouter; GPT needs an OpenAI key; Qwen runs on OpenRouter or your model server.
 - The judge is Gemini 3.1 Flash Lite Preview, one call per rubric with every screenshot: the run's provider must serve it, or choose another judge model.
-- Each task's VM takes 4 cores and 8 GB of memory; the VM image is 5 GB to download and needs /dev/kvm.
+- Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB.
 
 ## Upstream limitations
 
@@ -62,7 +63,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 
 ## Nullius limitations
 
-- The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. The paper's VM build has not been identified.
+- The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. Paper baseline selects the archived VM only; the harness and rubrics have not been verified against the paper's runs.
 
 ## Cite
 
