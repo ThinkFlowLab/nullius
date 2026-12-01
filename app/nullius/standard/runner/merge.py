@@ -333,9 +333,7 @@ def merge(job_dirs: List[str], out: str, force: bool = False) -> dict:
                 res = _read(os.path.join(src, "result.json"))
                 std = dict(res.get("standard") or {}, job=name, shard_job=s["name"])
                 res["standard"] = std
-                os.unlink(os.path.join(dest, "result.json"))
-                with open(os.path.join(dest, "result.json"), "w", encoding="utf-8") as f:
-                    json.dump(res, f, indent=1)
+                ondisk.write_whole(os.path.join(dest, "result.json"), json.dumps(res, indent=1))
             results.append(_read(os.path.join(out, t, "result.json")))
     summary = result_of(shards, results)
     planned = summary["n_total_trials"]
