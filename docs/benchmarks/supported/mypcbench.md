@@ -31,7 +31,10 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `mypcbench` | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
+| `mypcbench@937ec49` (default) | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
+| `mypcbench@paper-release` | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
+
+- `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 
 ## Options
 
@@ -63,7 +66,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 
 ## Nullius limitations
 
-- The default uses upstream's revised August rubrics; legacy offers the earlier rubrics. Paper baseline selects the archived VM only; the harness and rubrics have not been verified against the paper's runs.
+- For the original published harness, rubrics and VM, select main (14533b5), the June paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image.
 
 ## Cite
 

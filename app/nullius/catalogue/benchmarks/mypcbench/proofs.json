@@ -3,7 +3,7 @@
   "kind": "benchmark",
   "key": "mypcbench",
   "versions": {
-    "": {
+    "937ec49": {
       "proven": {
         "final": {
           "units": {

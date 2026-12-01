@@ -270,5 +270,49 @@
   "simulator": {
     "model": "gpt-5.4-mini",
     "says": "The desktop\u2019s chat contacts in BuzzChat and WorkBuzz, using the upstream apps\u2019 reply code and default model."
+  },
+  "default": "937ec49",
+  "versions": {
+    "937ec49": {},
+    "paper-release": {
+      "upstream": {
+        "branch": "main",
+        "tested": "14533b53d1f6966c77e3e826771237e95d7c4cd4",
+        "tested_date": "2026-12-01",
+        "origin": "official"
+      },
+      "datasets": [
+        {
+          "id": "final",
+          "label": "Paper-release tasks",
+          "summary": "The original June 2026 release: 184 tasks and 1,191 rubric items.",
+          "path": "tasks/final/all_tasks_with_grading.json",
+          "sha256": "a6d69af246a64dfac99b0396fae1127f8cee6f99e8819d21a21400e1e82ea02a",
+          "units": 184
+        }
+      ],
+      "options": {
+        "vm_image": {
+          "label": "VM image",
+          "step": "dataset",
+          "summary": "The desktop image each task starts from.",
+          "values": [
+            "paper"
+          ],
+          "names": {
+            "paper": "Paper baseline VM"
+          },
+          "default": "paper",
+          "setups": [
+            "original",
+            "model",
+            "yours"
+          ],
+          "about": {
+            "paper": "Upstream's archived v0.0 image (eval-round0), paired with the original published harness and rubrics."
+          }
+        }
+      }
+    }
   }
 }
