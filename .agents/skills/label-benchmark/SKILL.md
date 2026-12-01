@@ -53,9 +53,11 @@ Before any task text, read at the pinned commit and where the data is hosted: th
 resharing or training on the data (a canary line in the README, the card or the data files). Data kept in the code
 repository with no card: each `LICENSE*` and README from the root down to the data's folder; a code licence silent on
 the data is reported as that. Put each in the report, quoted, with its place, or `none found` with those searched.
+Read the terms before the first `units` listing: it writes task text. A canary or a request against training alone is
+reported and changes nothing below: task ids and labels are not the data.
 
-Gated data, or data its authors ask not to reshare or to keep out of training: propose `units.redistribute: false` in
-the benchmark's definition, as a ```diff block for the user. With it, proposed or already set, no task id goes anywhere:
+Gated data, data its authors ask not to reshare, or records about real people (patients, clients): propose
+`units.redistribute: false` in the benchmark's definition, as a ```diff block for the user. With it, proposed or already set, no task id goes anywhere:
 not into `labels.json`, the report or a model. Skip both steps. Write dataset rules alone (no `tasks`), each from the
 benchmark's own statement in its README, paper or dataset description: the one domain it defines the dataset as, or a
 capability it says every task of the dataset is graded on. Never your reading of what a dataset is about. Such a rule
