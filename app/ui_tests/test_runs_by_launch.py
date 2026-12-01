@@ -174,15 +174,14 @@ class RunsByLaunch(unittest.TestCase):
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
         first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False)
         second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
-        with patch("web.shared.run_for", side_effect=lambda key: {"first": first, "second": second}[key]), \
-             patch("web.runs._control_planned", return_value=""):
-            self.assertEqual(_launch_view(group, {}, {}, {})["paused"], "second")
+        with patch("web.runs._control_planned", return_value=""):
+            self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
     def test_a_run_record_groups_its_jobs_and_names_the_ones_not_written_yet(self):
         plan = SimpleNamespace(name="sweep-0919", recipe={"agents": ["my-agent", "opencode", "claude-code"]}, runner="harbor",
                                jobs=[{"name": "sweep-0919-strong"}, {"name": "sweep-0919-weak"}, {"name": "sweep-0919-claude-code"}])
         ex = SimpleNamespace(id="r1", plan=plan, state="paused", started=1.0, finished=None, job_state=lambda job_id: None, live_state=lambda job_id: "paused",
-                             summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": "paused"})
+                             jobs=self.temp.name, summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": "paused"})
         with patch.dict(execution.EXECUTIONS, {"r1": ex}, clear=True):
             html = self.get("/runs")
         rec = next(b for b in blocks(html) if 'data-launch="run:r1"' in b)
@@ -197,10 +196,10 @@ class RunsByLaunch(unittest.TestCase):
         """Not "not in this workspace": its job was never written anywhere."""
         from nullius import progress
         plan = execution.Plan(name="std-0919", script="", runner="standard", jobs=[{"name": "std-0919"}],
-                              parts=[{"id": "reference", "label": "Reference", "script": "true"}])
+                              parts=[{"id": "goose", "label": "Goose", "script": "true"}])
         with tempfile.TemporaryDirectory() as root:
-            ex = execution.Execution(plan, root=root, record={"id": "r3", "state": "failed", "launched": "reference", "error": "Reference exited 2",
-                                                               "ends": {"reference": {"rc": 2, "at": 1.0, "label": "Reference"}}})
+            ex = execution.Execution(plan, root=root, record={"id": "r3", "state": "failed", "launched": "goose", "error": "Goose exited 2",
+                                                               "ends": {"goose": {"rc": 2, "at": 1.0, "label": "Goose"}}})
             ex.jobs = self.ws.roots[0]                                          # its job root is the workspace's: a launch here
             progress.Reporter(f"{ex.jobs}/std-0919").emit("refused", detail="could not install what the run needs: npm is not on this machine")
             self.addCleanup(shutil.rmtree, f"{ex.jobs}/std-0919", True)

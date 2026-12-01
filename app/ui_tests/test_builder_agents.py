@@ -33,7 +33,7 @@ class AgentGrid(unittest.TestCase):
 
     def test_its_greying_is_the_builders_for_every_benchmark(self):
         st = self.schema()
-        offered = {o["key"] for o in st["agents"] + st["capabilities"]}
+        offered = {o["key"] for o in st["agents"] + st["modules"]}
         for b in st["benchmarks"]:
             with self.subTest(b["key"]):
                 _, cards = self.grid(b["key"])
@@ -41,14 +41,17 @@ class AgentGrid(unittest.TestCase):
                 self.assertEqual({k for k in cards if k != "original"}, set(fits))
                 self.assertEqual({k for k, c in cards.items() if " disabled" in c[:c.index("</button>")]}, {k for k, v in fits.items() if v})
 
-    def test_a_benchmark_without_own_agents_keeps_its_original_and_greys_osworlds(self):
+    def test_the_version_procedure_is_the_first_card_and_other_benchmarks_agents_are_disabled(self):
         _, cards = self.grid("gsm8k")
         self.assertEqual(list(cards)[0], "original")
-        self.assertIn(">No agent · Original</button>", cards["original"])
-        self.assertIn('<span class="std-tag">As published</span>', cards["original"])            # how it runs, not a protocol
-        self.assertIn('data-f-protocol=""', cards["original"])
-        html, _ = self.grid("gsm8k")
-        self.assertNotIn('data-value="reference"', html)
+        self.assertIn(">GSM8K</button>", cards["original"])                                    # named as its settings tab
+        _, cards = self.grid("locomo@full")
+        self.assertIn(">LoCoMo · full</button>", cards["original"])                            # the version's, no commit
+        for c in cards.values():                                                            # origin, protocol, source: filters
+            self.assertNotIn("origin-tag", c); self.assertNotIn("bench-harness", c); self.assertNotIn("std-tag", c)
+        html, mem = self.grid("longmemeval")
+        self.assertIn("mem0@2.2.1", mem)                                                # each version its card
+        self.assertNotIn("keyword-memory", html)                                          # an example, there to read, never to choose
         for k, c in cards.items():
             if k.startswith("osworld"):
                 self.assertIn(" disabled", c)

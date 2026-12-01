@@ -4,22 +4,31 @@
     PYTHONPATH=app python3 -m nullius.standard.cli check [PATH]
     PYTHONPATH=app python3 -m nullius.standard.cli fit BENCHMARK[@VERSION]
     PYTHONPATH=app python3 -m nullius.standard.cli pins BENCHMARK[@VERSION] [--tag TAG] [--limit N]
-    PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|capability KEY [--family F] [--port P]
+    PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
-    PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|CAPABILITY --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|CAPABILITY --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container | --backend boat [--boat-size SIZE]]
+    PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --shard I/N [--launch ID]
     PYTHONPATH=app python3 -m nullius.standard.cli merge JOB_DIR... -o OUT [--force]
+    PYTHONPATH=app python3 -m nullius.standard.cli set create|list|show|rename|delete|import ...
+    PYTHONPATH=app python3 -m nullius.standard.cli run ... --set NAME
+    PYTHONPATH=app python3 -m nullius.standard.cli run ... --start-with N|FILE|set:NAME|ids:ID,ID...
+    PYTHONPATH=app python3 -m nullius.standard.cli units BENCHMARK --dataset D [--search TEXT] [--category FIELD=VALUE ...] [--json]
+    PYTHONPATH=app python3 -m nullius.standard.cli rerun JOB_DIR (--unit ID ... | --units FILE | --unfinished | --next N | --set NAME) [--reason TEXT] [-j N] [--retries N] [--max-usd USD]
     PYTHONPATH=app python3 -m nullius.standard.cli fidelity AGENT --model M [--provider P] [--option NAME=VALUE ...] [--passes N] --unsandboxed
+    PYTHONPATH=app python3 -m nullius.standard.cli replay JOB_DIR TRIAL --call N --times K --max-usd USD [changes] [--read CMD] [-j N] [--dry-run] [--out DIR] [--json]
+    PYTHONPATH=app python3 -m nullius.standard.cli replay JOB_DIR TRIAL --list [--read CMD] [--json]
+    PYTHONPATH=app python3 -m nullius.standard.cli study DIR --times K --max-usd USD [--targets FILE] [--job JOB_DIR --trial TRIAL ... [--every N] [--where REGEX]] [--arm NAME=CHANGES ...] [--read CMD] [--yes REGEX] [--compare A B] [-j N] [--stop-after N] [--dry-run] [--json]
+    PYTHONPATH=app python3 -m nullius.standard.cli recount DIR [--read CMD] [--yes REGEX] [--compare A B] [--json]
 
 An agent runs commands as you on the local backend, which is not a sandbox:
 an agent's run or conformance check there is refused without ``--unsandboxed``.
-``--backend container`` (``docker`` alias) runs each unit's agent or capability in a container whose
+``--backend container`` (``docker`` alias) runs each unit's agent or Module in a container whose
 only way out is the unit's relay, or a public web proxy when its environment
 declares ``network`` (``standard/backends/container.py``), and needs no such yes.
-``--backend boat`` runs each unit's agent or capability in a boat.dev VM of its
+``--backend boat`` runs each unit's agent or Module in a boat.dev VM of its
 own, whose only way out is a tunnel to the unit's relay on this machine
 (``standard/backends/boat.py``); its API key is Settings → Sandbox's, or ``BOAT_API_KEY``.
 A benchmark's control (``nop``, ``oracle``: its ``controls``) runs no agent
@@ -27,28 +36,41 @@ and calls no model - only a judged benchmark's judge - so it asks for neither.
 ``prove`` runs a benchmark's controls and checks its units and that nothing
 leaks, and writes what passed into its ``proven`` (``standard/proofs/prove.py``).
 
-A benchmark, an agent or a capability is named by its key (its default
+A benchmark, an agent or a Module is named by its key (its default
 version) or ``key@version``. ``list`` shows every definition - each version - and which
 pairs fit; ``check`` checks the
 definitions (or one file); ``new`` writes a definition to fill in, or a new
-version of an agent or a capability (``new version``: the default's pins, with
+version of an agent or a Module (``new version``: the default's pins, with
 the version replaced, and nothing proven); ``fit`` says, for one benchmark, what can run it and
 why the rest cannot; ``conform`` runs the kits and writes what passed into
 ``proofs.json`` - the port, and each skill of its kit shown or not (``--attempts K``:
 each check K times, held by a majority); ``run`` runs a benchmark into a job under ``--jobs`` (``jobs_standard/``);
 ``fidelity`` drives an agent over
 ACP and through its own command, compares the requests its model was sent, and
-writes the verdict into ``proofs.json`` (``standard/proofs/fidelity.py``). ``--shard I/N`` runs one
+writes the verdict into ``proofs.json`` (``standard/proofs/fidelity.py``); ``replay`` sends one
+recorded call of a trial again K times under a spending cap, as it was or changed, and
+counts the answers (``standard/runner/replay.py``); ``study`` does it for calls of several trials under named arms of
+changes, one cap for all, and compares the arms call by call, and ``recount`` reads a kept study or replay
+again by another rule (``standard/runner/study.py``). ``--shard I/N`` runs one
 shard of the dataset's units (``standard/runner/shard.py``: by the unit id's hash, then
 ``--limit``), the job recording its shard and its launch (``--launch``); ``--units FILE``
 runs only the units a file lists (``run.units_file``: one id a line), read on
 the machine the command runs on, ``--from-run`` or not; ``merge``
-puts a launch's shard jobs together into one job (``standard/runner/merge.py``). ``--option``
-sets one of the agent's or capability's options (``options`` in its definition);
+puts a launch's shard jobs together into one job (``standard/runner/merge.py``); ``rerun`` runs
+chosen tasks of an ended job again in that job, with its settings, each earlier
+try kept (``standard/runner/rerun.py``). ``run --start-with`` plans the whole and
+starts with some of it; ``rerun --next``, ``--set`` or ``--unfinished`` runs the
+rest in the job later. ``set``
+keeps a named list of a benchmark's units in the user catalogue, frozen once
+made (``standard/runner/sets.py``), and ``run --set NAME`` runs one: its dataset taken
+from it, the job recording which set ran. ``units`` lists a
+dataset's tasks, searched and counted by category (``standard/runner/units.py``). ``--option``
+sets one of the agent's or Module's options (``options`` in its definition);
 the rest keep the vendor's defaults, and the job's config records them all.
 ``--served-by [MODEL=]SLUG[,SLUG...]`` lets only those serving providers answer
 a model on OpenRouter, in that order (``run.served_by``); each call's record
-names the provider that served it. ``--exchanges`` says what each unit's relay
+names the provider that served it. ``--reasoning [MODEL=]LEVEL`` sets how much
+a model reasons on every call sent as it (``run.reasoning``). ``--exchanges`` says what each unit's relay
 keeps of its agent's calls (``standard/calls/exchanges.py``): ``whole`` by default,
 ``text`` without the pictures' bytes, or ``off``; ``--exchanges-max-mb`` bounds
 a unit's.
@@ -85,10 +107,11 @@ if __name__ == "__main__" and "--from-run" not in sys.argv[1:]:
     settings.load(paths.settings_file())
 
 from nullius.standard.backends import boat
-from nullius.standard.calls import exchanges
+from nullius.standard.calls import exchanges, relay
 from nullius.standard.contract import definitions, match, ports, proofs
 from nullius.standard.proofs import conform, fidelity, pins, prove
-from nullius.standard.runner import job, merge, run, shard
+from nullius.standard.runner import job, merge, rerun, run, sets, shard
+from nullius.standard.runner import units as unit_list
 
 ENV_FILE = paths.settings_file()
 
@@ -102,9 +125,9 @@ def _all():
 
 
 def _other(key):
-    o = definitions.get("agent", key) or definitions.get("capability", key)
+    o = definitions.get("agent", key) or definitions.get("module", key)
     if not o:
-        sys.exit(f"no agent or capability {key!r}: {[d['_ref'] for k in ('agent', 'capability') for d in definitions.load(k, every=True)[0]]}")
+        sys.exit(f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'module') for d in definitions.load(k, every=True)[0]]}")
     return o
 
 
@@ -190,11 +213,11 @@ def cmd_pins(a):
 def cmd_list(a):
     got, bad = _all()
     for kind in definitions.KINDS:
-        print(definitions.KINDS[kind]["dir"] + ":")
+        print(("Modules" if kind == "module" else definitions.KINDS[kind]["dir"]) + ":")
         for d in got[kind]:
             side = d.get("needs") if kind == "benchmark" else d.get("offers")
             print(f"  {d.get('_ref') or d['key']:<18} {('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'nothing proven yet'}"
-                  + (f" · {definitions.origin_of(d).capitalize()}" if kind != "capability" else ""))
+                  + (f" · {definitions.origin_of(d).capitalize()}" if kind != "module" else ""))
             up = d.get("upstream") or {}
             if up.get("repository"):
                 print(f"  {'':<18}   upstream {up['repository'].removeprefix('https://')} @ "
@@ -203,7 +226,7 @@ def cmd_list(a):
                 print(f"  {'':<18}   and the skills " + "; ".join(f"{', '.join(s)} of {p}" for p, s in d["needs_skills"].items()))
             for note in ([] if kind == "benchmark" else older(d) + skills(d)):
                 print(f"  {'':<18}   {note}")
-    t = match.table(got["benchmark"], got["agent"], got["capability"])
+    t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
         print(f"  {b}: " + ", ".join(f"{o} {'fits' if not why else 'no'}" for o, why in row.items()))
@@ -265,13 +288,13 @@ def cmd_fit(a):
     b = definitions.get("benchmark", a.benchmark)
     if not b:
         sys.exit(f"no benchmark {a.benchmark!r}")
-    print(f"{b['label']} ({b['family']} benchmark) needs: " + ", ".join(b["needs"]))
+    print(f"{b['label']} ({definitions.said(b['family'])} benchmark) needs: " + ", ".join(b["needs"]))
     for p in b["needs"]:
         print(f"  {p}: {ports.PORTS[p]['summary']}")
         have = definitions.port_skills(p)
         for s in (b.get("needs_skills") or {}).get(p) or []:
             print(f"    and its {s} skill: {have.get(s, '')}")
-    others = definitions.load("agent" if b["family"] == "agent" else "capability", every=True)[0]
+    others = definitions.load("agent" if b["family"] == "agent" else "module", every=True)[0]
     for o in others:
         why = match.fit(b, o)
         notes = [] if why else older(o, b["needs"]) + skills(o, b["needs"])
@@ -308,7 +331,7 @@ def units(dataset):
 
 def setup(unit, dir):
     # fill dir, the unit's workspace; return the prompt (agent family) or
-    # {{"memory": {{"add": [...], "recall": [...]}}}} (a memory capability)
+    # {{"memory": {{"add": [...], "recall": [...]}}}} (a memory Module)
     return {{"prompt": ""}}
 {extra}
 
@@ -335,15 +358,16 @@ for line in sys.stdin:
             "model": {"apis": ["chat"], "env": {"OPENAI_BASE_URL": "{base_url}", "OPENAI_API_KEY": "{key}", "MODEL": "{model}"}},
         },
     },
-    "capability": {
+    "module": {
         "capability.json": {
-            "schema": "nullius.capability/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT THE CAPABILITY KEEPS AND WHAT IT GIVES BACK.",
+            "schema": "nullius.capability/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT THE MODULE KEEPS AND WHAT IT GIVES BACK.",
             "kind": "memory", "start": {"command": ["python3", "{here}/capability.py"]},
         },
         "capability.py": '''"""{key}: cap.memory/v1 in JSON lines.
 
 add {{session}}      keep a session: {{id, date, turns: [{{role, text}}], text}}
-recall {{question}}  -> {{"memory": "what was kept that bears on the question"}}
+recall {{question, date}}  -> {{"memory": "what was kept that bears on the question"}}
+                     (date: when the question is asked, only when the benchmark has one)
 """
 import json
 import sys
@@ -366,25 +390,25 @@ for line in sys.stdin:
 PRODUCE = '''
 
 def produce(unit, dir, recalled, model, base_url, key):
-    # a capability benchmark's own step: answer from what the capability recalled,
+    # a Module benchmark's own step: answer from what the Module recalled,
     # calling the model at base_url (the relay) with key (a placeholder)
     return {{"answer": ""}}
 '''
 
 
 def new_version(key: str, version: str) -> str:
-    """Add ``version`` to an agent's or a capability's file: a copy of its default
+    """Add ``version`` to an agent's or a Module's file: a copy of its default
     version's block with the old version replaced in its pins, nothing proven.
     A file without ``versions`` is turned into one first, its one version kept
     as it was. Existing evidence stays in ``proofs.json``; the new version has
     none. Returns the definition's path."""
     if not definitions._KEY.match(key):
-        sys.exit(f"no agent, capability or benchmark {key!r}")
-    kind = next((k for k in ("agent", "capability", "benchmark")
+        sys.exit(f"no agent, Module or benchmark {key!r}")
+    kind = next((k for k in ("agent", "module", "benchmark")
                  if (folder := definitions.entry_dir(k, key))
                  and os.path.isfile(definitions.definition_path(folder, k))), None)
     if not kind:
-        sys.exit(f"no agent, capability or benchmark {key!r}")
+        sys.exit(f"no agent, Module or benchmark {key!r}")
     if not definitions._VERSION.match(version):
         sys.exit("a version is letters, digits and . + _ -")
     source = definitions.definition_path(definitions.entry_dir(kind, key), kind)
@@ -416,9 +440,11 @@ def new_version(key: str, version: str) -> str:
         # Old-version evidence is valid for both manifests; publish it first so
         # interruption cannot discard proofs while stripping their legacy fields.
         proofs.write(folder, evidence)
+        if "family" in d:
+            d["family"] = definitions.names.wire(d["family"])
         ondisk.write_whole(path, json.dumps(d, indent=2) + "\n")
     print(f"wrote {path}: {key}@{version} beside {', '.join(v for v in d['versions'] if v != version)} (default still {old})")
-    if kind != "capability":
+    if kind != "module":
         print('a fork, or someone\'s fixes: say "origin": "experiment" in its upstream')
     if kind == "benchmark":
         print(f"next: say what differs in it (upstream, datasets, driver, score, limits, controls, environments), then: "
@@ -439,9 +465,8 @@ def cmd_new(a):
     kind, key = a.kind, a.key
     if not definitions._KEY.match(key):
         sys.exit("a key is lower case letters, digits and dashes")
-    name = definitions.KINDS[kind]["file"]
     selected_dir = definitions.entry_dir(kind, key)
-    selected = os.path.join(selected_dir, name) if selected_dir else None
+    selected = definitions.definition_path(selected_dir, kind) if selected_dir else None
     if selected and os.path.exists(selected):
         sys.exit(f"{selected} exists already")
     folder = definitions.writable_dir(kind, key)
@@ -450,10 +475,10 @@ def cmd_new(a):
     port = a.port or ("agent.task/v1" if family == "agent" else "cap.memory/v1")
     for fname, body in TEMPLATES[kind].items():
         if isinstance(body, dict):
-            text = json.dumps(body, indent=2).replace('"<KEY>"', json.dumps(key)).replace('"{family}"', json.dumps(family)) \
+            text = json.dumps(body, indent=2).replace('"<KEY>"', json.dumps(key)).replace('"{family}"', json.dumps(definitions.names.wire(family))) \
                 .replace('"{port}"', json.dumps(port))
         else:
-            feat = family == "capability"
+            feat = family == "module"
             text = body.format(key=key, extra=PRODUCE.format() if feat else "", handlers=', "produce": produce' if feat else "")
         path = os.path.join(folder, fname)
         if os.path.exists(path):
@@ -463,10 +488,10 @@ def cmd_new(a):
             f.write(text + ("\n" if not text.endswith("\n") else ""))
         print("wrote", path)
     if kind == "benchmark":
-        then = f"cli run {key} reference --model gpt-5-mini --limit 2 --unsandboxed"
+        then = f"cli run {key} goose --model gpt-5-mini --limit 2 --unsandboxed"
     else:
         then = f"cli conform {key} --model gpt-5-mini" + (" --unsandboxed" if kind == "agent" else "")
-    if kind != "capability":
+    if kind != "module":
         print("recommended: an official version first (a tag, branch or commit of the official source), an experiment after it")
     print(f"next: fill in the CAPITALS{', add benchmark.json beside it (the catalogue entry)' if kind == 'benchmark' else ''}, "
           f"then: cli check, and {then}")
@@ -504,7 +529,7 @@ def constraint_values(pairs) -> dict:
 
 
 def prices(given) -> dict:
-    """``--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]``, repeatable: this run's own prices, over the user's list."""
+    """``--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]``, repeatable: this run's own prices, over the user's list."""
     out = {}
     for p in given or []:
         try:
@@ -555,6 +580,14 @@ def _bench(key):
 
 def cmd_run(a):
     b = _bench(a.benchmark)
+    task_set, dataset, bench_options = None, a.dataset, options(a.bench_option)
+    if a.task_set is not None:
+        # the set's dataset over the run's, refused where it differs: before anything starts
+        try:
+            task_set, dataset = sets.for_run(b, a.task_set, dataset=a.dataset, units_given=a.units is not None)
+        except sets.Refused as e:
+            print("refused:", e)
+            return 2
     if a.other in definitions.CONTROLS:
         other = definitions.control(b, a.other)
         if other is None:
@@ -565,7 +598,7 @@ def cmd_run(a):
             print("refused:", why)
             return 2
     elif not a.model:
-        sys.exit("--model: the model the agent or the capability is run with")
+        sys.exit("--model: the model the agent or the Module is run with")
     else:
         other = _other(a.other)
     given = constraint_values(a.constraint)
@@ -588,19 +621,27 @@ def cmd_run(a):
             price_list.update()
         except ValueError as e:
             unreachable = str(e)
+    try:
+        start = start_with(b, a.start_with, dataset) if a.start_with is not None else None
+    except (run.Refused, sets.Refused) as e:
+        print("refused:", e)
+        return 2
     held, spill = licences(b, from_run=a.from_run)
     try:
-        job, failed = run.run_and_report(b, other, model=a.model or "", provider=a.provider, dataset=a.dataset, limit=a.limit,
+        job, failed = run.run_and_report(b, other, model=a.model or "", provider=a.provider, dataset=dataset, limit=a.limit,
                       concurrency=a.concurrency, jobs_root=a.jobs, name=a.name, unsandboxed=a.unsandboxed, judge_model=a.judge_model, backend=a.backend,
                       boat_size=a.boat_size, relay_container=a.relay_container, simulator_model=a.simulator_model, options=options(a.option), shard=_shard(a.shard), launch=a.launch,
-                      shard_by=a.shard_by, licences=held, bench_options=options(a.bench_option), repeat=a.repeat, retries=a.retries,
+                      shard_by=a.shard_by, licences=held, bench_options=bench_options, repeat=a.repeat, retries=a.retries,
                       remove_images=a.remove_images,
                       prices=prices(a.price), max_usd=a.max_usd, max_usd_per_unit=a.max_usd_per_unit, prices_unreachable=unreachable,
                       constraints=given,
                       timeouts=timeouts(a.timeout), max_turns=a.max_turns, max_calls=a.max_calls,
                       exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
                       **({"units_file": run.units_file(a.units)} if a.units is not None else {}),
+                      **({"task_set": task_set} if task_set else {}),
+                      **({"start_with": start} if start else {}),
                       **({"served_by": run.served_by(a.served_by, a.model or "")} if a.served_by else {}),
+                      **({"reasoning": run.reasoning(a.reasoning, a.model or "")} if a.reasoning else {}),
                       **({"env": run_env(a.provider)} if a.from_run else {}))
     except run.Refused as e:
         print("refused:", e)
@@ -615,12 +656,54 @@ def cmd_run(a):
     return 3 if failed else 0
 
 
+def start_with(bench: dict, value: str, dataset: str | None = None) -> dict:
+    """``run --start-with``: the tasks a run starts with (``run.Run``'s ``start_with``). A whole number is a count,
+    ``set:NAME`` a task set of the benchmark (of a set of several datasets, its list of the run's ``dataset``),
+    ``ids:ID,ID,...`` the units named there (the run builder's form), anything else a file of ids
+    (``run.units_file``)."""
+    value = value.strip()
+    if value.isdigit():
+        if int(value) < 1:
+            raise run.Refused(f"--start-with {value}: begin with one unit at least")
+        return {"count": int(value)}
+    if value.startswith("ids:"):
+        ids = value[4:].split(",")
+        if not value[4:] or any(not u or u != u.strip() or u.startswith("#") for u in ids):
+            raise run.Refused(f"--start-with ids:ID,ID,...: ids separated by commas, none empty or with a space around it")
+        twice = sorted({u for u in ids if ids.count(u) > 1})
+        if twice:
+            raise run.Refused(f"--start-with ids: {', '.join(twice)} given more than once")
+        return {"ids": ids}
+    if value.startswith("set:"):
+        return set_units(bench["key"], value[4:], dataset, "--start-with set:")
+    try:
+        return {"units_file": run.units_file(value)}
+    except run.Refused as e:
+        raise run.Refused(str(e).replace("--units", "--start-with", 1))
+
+
+def set_units(benchmark: str, ref: str, dataset: str | None, flag: str) -> dict:
+    """The task set ``ref`` as the tasks of a run of ``dataset``: {"task_set": its record, "dataset": its dataset}. Of
+    a set of several datasets, its list of ``dataset``, refused when it holds none; of a set of one, that one, for
+    the run to check against its own."""
+    name, rev = sets.split_ref(ref)
+    entry = sets.load(benchmark, name)
+    got = sets.latest(entry, rev)
+    if "datasets" not in entry:
+        return {"task_set": sets.record(entry, got), "dataset": entry["dataset"]}
+    if dataset not in entry["datasets"]:
+        raise sets.Refused(f"{flag}{ref}: the task set {name} mixes the datasets {', '.join(entry['datasets'])}"
+                           + (f", not {dataset}" if dataset else "; give --dataset, one of them"))
+    return {"task_set": sets.record(entry, got, dataset), "dataset": dataset}
+
+
 def boat_credentials(a, bench, other, vals) -> dict:
     """Only the selected provider and declared benchmark licences cross SSH stdin."""
     import base64
     needs = definitions.option_needs(bench, vals)
     out = {}
-    if other["_kind"] != "control" or (bench.get("score") or {}).get("judge") or needs["embeddings"] or needs["reranker"]:
+    if (other["_kind"] != "control" or (bench.get("score") or {}).get("judge") or needs["embeddings"] or needs["reranker"]
+            or (a.judge_model and (bench.get("score") or {}).get("experiment_judge"))):
         base, key = run.provider_endpoint(a.provider, run_env(a.provider) if a.from_run else os.environ)
         out.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base)
     held, spill = licences(bench, from_run=a.from_run)
@@ -647,8 +730,8 @@ def boat_credentials(a, bench, other, vals) -> dict:
 def _boat_units(a, b, other) -> int:
     """A benchmark whose units boot VMs of their own, on Boat: each unit whole in a Boat VM (``boat_units``)."""
     from nullius.standard.runner import boat_units
-    if a.units or a.shard:
-        print("refused: whole-task Boat runs do not accept --units or --shard; choose a dataset and --limit")
+    if a.units or a.shard or a.start_with is not None:
+        print("refused: whole-task Boat runs do not accept --units, --shard or --start-with; choose a dataset and --limit")
         return 2
     ds = a.dataset or b["datasets"][0]["id"]
     vals, bad = definitions.bench_options_of(b, ds, options(a.bench_option),
@@ -658,23 +741,23 @@ def _boat_units(a, b, other) -> int:
         print("refused:", "; ".join(bad))
         return 2
     words = [b["key"] if "_version" not in b else definitions.ref_of(b), a.other, "--provider", a.provider,
-             "--dataset", ds, "--attempts", str(a.repeat), "--retries", str(a.retries)]
+             "--dataset", ds, "--attempts", str(a.repeat), *(["--retries", str(a.retries)] if a.retries is not None else [])]
     for field in ("model", "judge_model", "simulator_model", "max_usd_per_unit", "max_turns", "max_calls"):
         value = getattr(a, field)
         if value is not None:
             words += ["--" + field.replace("_", "-"), str(value)]
-    for field in ("bench_option", "option", "timeout", "constraint", "served_by", "price"):
+    for field in ("bench_option", "option", "timeout", "constraint", "served_by", "reasoning", "price"):
         for value in getattr(a, field) or []:
             words += ["--" + field.replace("_", "-"), value]
     # Saved price overrides belong to the launching profile, not the fresh VM.
     needs = definitions.option_needs(b, vals)
-    models = [a.model, other.get("sent"), a.judge_model or providers.served_as((b.get("score", {}).get("judge") or {}).get("model", ""), a.provider),
-              a.simulator_model or providers.served_as((b.get("simulator") or {}).get("model", ""), a.provider),
+    models = [a.model, other.get("sent"), a.judge_model or providers.official_as((b.get("score", {}).get("judge") or {"model": ""}), a.provider),
+              a.simulator_model or providers.official_as((b.get("simulator") or {"model": ""}), a.provider),
               *[providers.served_as(m, a.provider) for m in needs["embeddings"] + needs["reranker"]]]
     explicit = prices(a.price)
     for model, row in price_list.given(models, price_list.table()).items():
         if model not in explicit:
-            words += ["--price", model + "=" + ",".join(str(row.get(k, "")) for k in price_list.RATES).rstrip(",")]
+            words += ["--price", model + "=" + price_list.text(row)]
     if a.remove_images:
         words.append("--remove-images")
     try:
@@ -744,6 +827,324 @@ def cmd_merge(a):
     return 0
 
 
+SET_EPILOG = """\
+A set is frozen once made: another list of tasks is another set. Its name is
+any words; the name commands take is made from them, in lower case with
+hyphens ("first ten" makes first-ten), with -2 and on for a second equal one.
+
+examples:
+  nullius standard set create humaneval "first ten" --dataset humaneval --units ten.txt --description "a quick look"
+  nullius standard set create humaneval misses --from-job jobs_standard/JOB --outcome failed,infra
+  nullius standard set create osworld1@044bc33 "chrome tabs" --dataset test_nogdrive --search tab --category domain=chrome
+  nullius standard set create gaia "twenty" --dataset gaia-validation --sample 20 --seed 7
+  nullius standard set show humaneval first-ten --json
+  nullius standard set rename humaneval misses "misses of June"
+  nullius standard set delete humaneval misses-of-june
+  nullius standard run humaneval goose --model M --set first-ten --unsandboxed
+
+exit codes:
+  0  done
+  1  unexpected error (a traceback: report it)
+  2  usage, or refused: a name not allowed, a list the set cannot hold, an import that conflicts,
+     an entry of the earlier format, a --sample larger than the list
+  3  not found: no such benchmark, set, file or job
+"""
+
+
+def _refused(e: Exception) -> int:
+    print(f"refused: {e}", file=sys.stderr)
+    return 3 if isinstance(e, (sets.NotFound, unit_list.NotFound)) else 2
+
+
+def _listed_units(path: str) -> list:
+    """A ``--units`` file's ids, read by the rules ``run --units`` reads it by."""
+    if not os.path.isfile(path):
+        raise sets.NotFound(f"--units {path}: no such file")
+    try:
+        return run.units_file(path)["units"]
+    except run.Refused as e:
+        raise sets.Refused(str(e))
+
+
+def _set_rows(entry: dict) -> dict:
+    return {"benchmark": entry["benchmark"], "name": entry["name"], "label": sets.label_of(entry), "id": entry["id"],
+            "units": sets.size(entry), "dataset": sets.datasets_of(entry)[0], "datasets": sets.datasets_of(entry),
+            "parts": {d: len(ids) for d, ids in sets.parts(entry).items()}, "version": entry.get("version") or "",
+            "description": entry.get("description") or ""}
+
+
+def _parts_line(parts: dict) -> str:
+    """A set's datasets as a line says them: its one, or each with its number of ids."""
+    return next(iter(parts)) if len(parts) == 1 else ", ".join(f"{d} {n}" for d, n in parts.items())
+
+
+def _find_bench(key):
+    """A benchmark of the catalogue, or a conformance kit, by its key; None when there is none."""
+    return definitions.get("benchmark", key) or next((k for k in definitions.kits() if k["key"] == key), None)
+
+
+def cmd_set_create(a):
+    b = _find_bench(a.benchmark)
+    if b is None:
+        raise sets.NotFound(f"no benchmark {a.benchmark!r}")
+    filtered = a.search is not None or bool(a.category)
+    listed = filtered or a.sample is not None
+    if a.seed is not None and a.sample is None:
+        raise sets.Refused("--seed draws --sample's tasks: give it with --sample")
+    if sum((a.units is not None, a.questions is not None, a.from_job is not None, listed)) != 1:
+        raise sets.Refused("set create: --units FILE, --questions FILE, --from-job JOB_DIR, or --search, --category and --sample")
+    if a.from_job is None and (a.outcome or a.unit):
+        raise sets.Refused("--outcome and --unit choose a job's trials: give them with --from-job")
+    seed = None
+    given = a.dataset or []
+    if a.units is None and len(given) > 1:
+        raise sets.Refused("--dataset once, but with --units: a set of several datasets is each --dataset D --units FILE")
+    a.dataset = given[0] if given else None
+    if a.questions is not None:
+        got = sets.from_questions(b, sets._dataset(b, a.dataset), _listed_units(a.questions))
+        got["note"] = "questions from " + os.path.basename(a.questions)
+    elif a.units is not None:
+        # each --units FILE the ids of the --dataset beside it, in order: two or more pairs make a mixed set
+        if len(a.units) != max(1, len(given)) or (len(a.units) > 1 and len(set(given)) != len(given)):
+            raise sets.Refused("--dataset D --units FILE for each dataset of the set, each dataset once")
+        named = given or [None]
+        got = {"parts": {sets._dataset(b, d): _listed_units(f) for d, f in zip(named, a.units)},
+               "note": "from " + ", ".join(os.path.basename(f) for f in a.units)}
+    elif listed:
+        # the ids the listing matches today, under the benchmark's default options, or --sample of them drawn at
+        # random; the note keeps the filter and the seed
+        dataset = sets._dataset(b, a.dataset)
+        chosen = unit_list.categories_of(a.category)
+        found = unit_list.find(b, dataset, search=a.search or "", categories=chosen, size=None,
+                               licences=run.Licences(b, environ=os.environ))
+        if not found["total"]:
+            raise sets.Refused(f"no task of {dataset} matches {unit_list.filter_text(a.search or '', chosen)}")
+        ids = [t["id"] for t in found["tasks"]]
+        if a.sample is not None:
+            ids, seed = unit_list.draw(ids, a.sample, a.seed)
+            note = unit_list.sample_note(a.sample, seed, a.search or "", chosen)
+        else:
+            note = f"matched by {unit_list.filter_text(a.search or '', chosen)}"
+        got = {"dataset": dataset, "units": ids, "note": note}
+    else:
+        got = sets.from_job(b, a.from_job, a.outcome, a.unit)
+        if a.dataset and a.dataset != got["dataset"]:
+            raise sets.Refused(f"--dataset {a.dataset}: the job ran the dataset {got['dataset']}")
+    if "parts" in got:
+        entry = sets.create(b, a.label, parts=got["parts"], questions=got.get("questions"), description=a.description, note=got["note"])
+    else:
+        entry = sets.create(b, a.label, dataset=got["dataset"], units=got["units"], questions=got.get("questions"), description=a.description, note=got["note"])
+    n = sets.size(entry)
+    print(f"wrote {sets.path_of(entry['benchmark'], entry['name'])}: {_named(entry)}, "
+          f"{n} {b['units']['nouns'] if n != 1 else b['units']['noun']} of "
+          + _parts_line({d: len(ids) for d, ids in sets.parts(entry).items()})
+          + (f" at {sets.version_label(b, entry['version'])}" if entry.get("version") else "")
+          + (f", drawn with --seed {seed}" if seed is not None else ""))
+    return 0
+
+
+def _named(entry: dict) -> str:
+    """A set as a line of output names it: its name, and its label when that is other words."""
+    label = sets.label_of(entry)
+    return entry["name"] if label == entry["name"] else f"{entry['name']} ({label})"
+
+
+def cmd_set_list(a):
+    got, bad = sets.entries(a.benchmark)
+    for problem in bad:
+        print("problem:", problem, file=sys.stderr)
+    rows = [_set_rows(e) for e in got]
+    if a.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    for r in rows:
+        print(f"{r['benchmark']:<16} {r['name']:<24} {r['units']:>6} units of {_parts_line(r['parts'])}"
+              + (f" at {r['version']}" if r["version"] else "")
+              + (f"  {r['label']}" if r["label"] != r["name"] else "") + (f"  {r['description']}" if r["description"] else ""))
+    return 0
+
+
+def cmd_set_show(a):
+    name, rev = sets.split_ref(a.ref)
+    entry = sets.load(a.benchmark, name)
+    got = sets.latest(entry, rev)
+    if a.json:
+        listed = {"parts": got["parts"]} if "parts" in got else {"units": got["units"]}
+        print(json.dumps({**{k: entry[k] for k in sets.HEADER if k in entry}, "label": sets.label_of(entry),
+                          "date": got["date"], "note": got["note"], "hash": got["hash"], **({"questions": got["questions"]} if got.get("questions") else {}), **listed}, indent=2))
+        return 0
+    bench = _find_bench(a.benchmark)
+    each = sets.parts(entry, got)
+    print(f"{_named(entry)}: {sets.size(entry, got)} units of {entry['benchmark']} "
+          + _parts_line({d: len(ids) for d, ids in each.items()})
+          + (f", made at {sets.version_label(bench, entry['version'])}" if entry.get("version") else ""))
+    if entry.get("description"):
+        print(f"  {entry['description']}")
+    print(f"  id {entry['id']}")
+    print(f"  {got['date']}  {got['hash'][:12]}" + (f"  {got['note']}" if got["note"] else ""))
+    for d, ids in each.items():
+        print(f"units of {d}:" if len(each) > 1 else "units:")
+        for u in ids:
+            print(f"  {u}")
+            for q in got.get("questions", {}).get(d, {}).get(u, []):
+                print(f"    {q}")
+    return 0
+
+
+def cmd_set_rename(a):
+    entry = sets.rename(a.benchmark, a.name, a.new)
+    print(f"renamed {a.name} to {_named(entry)} ({sets.path_of(entry['benchmark'], entry['name'])}): its id and its "
+          "tasks kept; jobs that ran it find it by its id")
+    return 0
+
+
+def cmd_set_delete(a):
+    path = sets._file_of(a.benchmark, a.name, None)
+    entry = sets.delete(a.benchmark, a.name)
+    if entry is None:
+        print(f"deleted {path}: an entry this version could not read")
+        return 0
+    print(f"deleted {path}: {_named(entry)}, {sets.size(entry)} units; jobs that ran it keep their record")
+    return 0
+
+
+def cmd_set_import(a):
+    entry, added = sets.import_path(a.path)
+    if added:
+        print(f"{_named(entry)} of {entry['benchmark']}: imported into {sets.path_of(entry['benchmark'], entry['name'])}")
+    else:
+        print(f"{_named(entry)} of {entry['benchmark']}: here already, with the same tasks")
+    return 0
+
+
+def cmd_set(a):
+    try:
+        return {"create": cmd_set_create, "list": cmd_set_list, "show": cmd_set_show,
+                "rename": cmd_set_rename, "delete": cmd_set_delete, "import": cmd_set_import}[a.set_cmd](a)
+    except (sets.Refused, unit_list.Refused) as e:
+        return _refused(e)
+
+
+UNITS_EPILOG = """\
+examples:
+  nullius standard units humaneval --dataset humaneval
+  nullius standard units osworld1 --dataset test_nogdrive --search "tab" --category domain=chrome --category domain=vlc
+  nullius standard units longmemeval --dataset longmemeval_oracle --bench-option question_type=multi-session --json
+
+exit codes:
+  0  listed, a match of no task included
+  1  unexpected error (a traceback: report it)
+  2  usage, or refused: an option or a category not known, a licence its driver needs not set, a program the
+     listing needs not on this machine, a driver that could not list the dataset
+  3  not found: no such benchmark or dataset
+
+A first listing fetches what it needs first (the upstream, the dataset, the driver's environment unless the
+benchmark names a light listing command), said in one line on stderr; later listings read the cache. The driver
+gets the benchmark's saved licences marked to: driver, as a run's does (HF_TOKEN from the environment first).
+"""
+
+
+def cmd_units(a):
+    try:
+        b = _find_bench(a.benchmark)
+        if b is None:
+            raise unit_list.NotFound(f"no benchmark {a.benchmark!r}")
+        try:
+            given = options(a.bench_option, "--bench-option")
+        except SystemExit as e:
+            raise unit_list.Refused(str(e))
+        chosen = unit_list.categories_of(a.category)
+        held = run.Licences(b, environ=os.environ)     # as a headless run holds them: a provider's variable first
+        before = unit_list.state(b, a.dataset, given, held)
+        if before["state"] == "refused":
+            raise unit_list.Refused(before["reason"])
+        if before["fetch"]:
+            print(f"first listing of {a.dataset}: fetching " + ", then ".join(f["text"] for f in before["fetch"]),
+                  file=sys.stderr, flush=True)
+        found = unit_list.find(b, a.dataset, given, search=a.search or "", categories=chosen, size=None, licences=held)
+    except unit_list.Refused as e:
+        return _refused(e)
+    if a.json:
+        print(json.dumps(found, indent=2, ensure_ascii=False))
+        return 0
+    words = b["units"]
+    print(f"{found['total']} of {found['of']} {words['nouns']} of {a.dataset}"
+          + ("" if found["described"] else " (its driver gives ids alone: a search reads the ids)"))
+    for field, values in found["categories"].items():
+        said = found["fields"][field]["label"]                 # the field and the values as named, the key each takes
+        print((f"{said} ({field})" if said.lower() != field.replace("_", " ") else field) + ": "
+              + ", ".join(f"{v['name']}" + (f" ({v['value']})" if v["name"] != v["value"] else "") + f" {v['count']}" for v in values))
+    for t in found["tasks"]:
+        print(f"  {t['id']}" + (f"  {t['title']}" if t["title"] else ""))
+    return 0
+
+
+RERUN_EPILOG = """examples:
+  nullius standard rerun jobs_standard/JOB --unit HumanEval/12 --reason "the provider failed"
+  nullius standard rerun jobs_standard/JOB --units again.txt --max-usd 2
+  nullius standard rerun jobs_standard/JOB --unfinished --max-usd 5
+  nullius standard rerun jobs_standard/JOB --next 20
+  nullius standard rerun jobs_standard/JOB --set chrome-tabs
+
+exit codes:
+  0  the tasks ran, or --unfinished or --set found none to run (a refusal on stderr otherwise)
+  2  refused before anything moved, or a bad flag
+  3  no such job directory"""
+
+
+def cmd_rerun(a):
+    if not os.path.isdir(a.job):
+        print(f"no such directory: {a.job}", file=sys.stderr)
+        return 3
+    try:
+        ids = list(a.unit or []) + (run.units_file(a.units)["units"] if a.units is not None else [])
+        with open(os.path.join(a.job, "config.json"), encoding="utf-8") as f:
+            cfg = json.load(f)
+        std = cfg.get("standard") or {}
+        given = std.get("constraints") or {}
+        ran = str(((cfg.get("datasets") or [{}])[0] or {}).get("name") or "").partition("/")[2]
+    except run.Refused as e:
+        print("refused:", e, file=sys.stderr)
+        return 2
+    except (OSError, ValueError, AttributeError):
+        std, given, ran = {}, {}, ""
+    if isinstance(given, dict) and given.get("cpu_set") is not None:
+        try:
+            limits.confine(given)                # before any thread, as for its run
+        except OSError as e:
+            print(f"refused: constraints: cpu_set: {e.strerror or e}", file=sys.stderr)
+            return 2
+    unreachable = None
+    if a.max_usd is not None:
+        try:
+            price_list.update()
+        except ValueError as e:
+            unreachable = str(e)
+    # started by Nullius (--from-run): the key it was handed, and on a host the licences its launcher handed it
+    bench = definitions.get("benchmark", str(std.get("benchmark_ref") or std.get("benchmark") or "")) if isinstance(std, dict) else None
+    held, spill = licences(bench, from_run=a.from_run) if bench else (None, None)
+    provider = str(std.get("provider") or "openai") if isinstance(std, dict) else "openai"
+    try:
+        chosen = None
+        if a.task_set is not None:
+            # a set of the job's benchmark: its tasks the job planned and has not run
+            chosen = set_units(str(std.get("benchmark") or "") if isinstance(std, dict) else "", a.task_set, ran or None, "--set ")
+        got = rerun.rerun(a.job, ids, reason=a.reason or "", concurrency=a.concurrency, retries=a.retries,
+                          max_usd=a.max_usd, prices_unreachable=unreachable, licences=held, every_unfinished=a.unfinished,
+                          count=a.next, task_set=chosen, **({"env": run_env(provider)} if a.from_run else {}))
+    except sets.NotFound as e:
+        print("refused:", e, file=sys.stderr)
+        return 3
+    except (run.Refused, sets.Refused) as e:
+        print("refused:", e, file=sys.stderr)
+        return 2
+    finally:
+        if spill:
+            shutil.rmtree(spill, ignore_errors=True)
+    print(got["job"])
+    return 0
+
+
 def cmd_fidelity(a):
     o = definitions.get("agent", a.other)
     if not o:
@@ -779,6 +1180,328 @@ def cmd_prove(a):
     return 0 if all(r["ok"] for checks in got.values() for r in checks.values()) else 1
 
 
+REPLAY_EPILOG = """\
+changes, applied in this order, each recorded with the request's sha256 before and after:
+  --through CMD, --system FILE, --tools FILE, --tool-description NAME TEXT, --replace OLD NEW,
+  --drop-last K, --param FIELD=JSON, --model M, --served-by SLUG[,SLUG...], --provider P
+  (a TEXT, OLD or NEW that starts with @ is the text of that file)
+
+examples:
+  nullius standard replay jobs_standard/JOB TRIAL --list
+  nullius standard replay jobs_standard/JOB TRIAL --call 8 --times 8 --max-usd 0.5 --dry-run
+  nullius standard replay jobs_standard/JOB TRIAL --call 8 --times 8 --max-usd 0.5 --json
+  nullius standard replay jobs_standard/JOB TRIAL --call 8 --times 8 --max-usd 0.5 --replace @old.txt @new.txt
+
+exit codes:
+  0  done: every send made under the cap, or the dry run or the list printed
+  1  unexpected error (a traceback: report it)
+  2  usage, or refused: a change that does not apply, a stored conversation, no price, no key, a folder in use,
+     a send whose most cost has no bound or passes the cap
+  3  input not found: no such job, trial, exchange record or call
+  4  the operation could not be completed: a request that is not whole in the record, or no send answered
+With --json, stdout is exactly one JSON document; everything else goes to stderr.
+"""
+
+
+def _text_arg(v: str) -> str:
+    """An option's text, or the text of the file it names after ``@``."""
+    from nullius.standard.runner import replay as rp
+    if not v.startswith("@"):
+        return v
+    try:
+        with open(v[1:], encoding="utf-8") as f:
+            return f.read()
+    except OSError as e:
+        raise rp.Refused(f"cannot read {v[1:]}: {e.strerror or e}")
+
+
+def replay_changes(a) -> list:
+    """The changes a replay's options name, in the order the help gives."""
+    from nullius.standard.runner import replay as rp
+    out = []
+    if a.through:
+        out.append(rp.through(a.through))
+    if a.system:
+        out.append(rp.system_text(_text_arg("@" + a.system)))
+    if a.tools:
+        try:
+            out.append(rp.tools(json.loads(_text_arg("@" + a.tools))))
+        except ValueError as e:
+            raise rp.Refused(f"--tools {a.tools}: not JSON ({e})")
+    for name, text in a.tool_description or []:
+        out.append(rp.tool_description(name, _text_arg(text)))
+    for old, new in a.replace or []:
+        out.append(rp.replace_text(_text_arg(old), _text_arg(new)))
+    if a.drop_last is not None:
+        out.append(rp.drop_last(a.drop_last))
+    for pair in a.param or []:
+        name, eq, value = pair.partition("=")
+        try:
+            value = json.loads(value) if eq else ValueError
+        except ValueError:
+            value = ValueError
+        if value is ValueError:
+            raise rp.Refused(f"--param {pair!r}: FIELD=JSON, the value as JSON (a number, true, null, \"text\")")
+        out.append(rp.set_field(name.strip(), value))
+    if a.model:
+        out.append(rp.model(a.model))
+    if a.served_by is not None:
+        out.append(rp.served_by([s.strip() for s in a.served_by.split(",") if s.strip()]))
+    if a.provider:
+        out.append(rp.provider(a.provider))
+    return out
+
+
+def _cut_line(text: str, n: int = 150) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def _said_replay(doc: dict, dry: bool) -> None:
+    from nullius.standard.calls.ledger import usd
+    s, r = doc["source"], doc["request"]
+    print(("dry run, nothing sent: " if dry else "") + f"call {s['call']} of {s['trial']}, POST {r['path']}, "
+          f"{r['bytes']} bytes, sha256 {r['sha256'][:16]}" + (" (the recorded one)" if r["unchanged"] else " (changed)"))
+    print(f"  {r['model']} on {r['provider']} ({r['endpoint']})" + (f", served by {','.join(r['served_by'])}" if r["served_by"] else "")
+          + f"; key from {r['key_setting']} ({r['key_header']})")
+    for c in doc["changes"]:
+        print(f"  change {c['name']}: {c['sha256_before'][:16]} -> {c['sha256_after'][:16]}")
+    e = doc["estimate_usd"]
+    print(f"  estimate {usd(e['per_call'])} USD a call, {usd(e['all'])} USD for {doc['times']} (no upper bound), cap {usd(doc['max_usd'])} USD"
+          + ("" if doc.get("fits") is None else ": fits" if doc["fits"] else ": over the cap, the last sends would be refused")
+          + (f"; the recorded call cost {usd(e['recorded_call'])} USD" if isinstance(e.get("recorded_call"), (int, float)) else ""))
+    b = doc["booked_usd"]
+    print(f"  booked {usd(b['per_call'])} USD a send until its answer, the most it can cost ({b['output_tokens']} output tokens)"
+          if b["per_call"] is not None else "  no bound on an answer's length: a send is refused until one is set")
+    if dry:
+        return
+    n, sp = doc["sends"], doc["spend"]
+    print(f"  {n['answered']} answered, {n['failed']} failed, {n['refused']} refused, {n['not_sent']} not sent; "
+          f"spent {usd(sp.get('spent_usd') or 0.0)} USD of {usd(doc['max_usd'])}" + (f"; stopped: {doc['stopped']}" if doc.get("stopped") else ""))
+    print(f"  rule: {doc['rule'].get('name')}; the recorded answer is marked *")
+    for row in doc["counts"]:
+        print(f"  {row['count']:>5} {'*' if row['recorded'] else ' '} {_cut_line(row['label'])}")
+    print(f"  folder: {doc['out']}")
+
+
+def cmd_replay(a):
+    from nullius.standard.runner import replay as rp
+    try:
+        if a.list:
+            rows = rp.calls(a.job_dir, a.trial, rule=rp.command_rule(a.read) if a.read else None)
+            if a.json:
+                json.dump(rows, sys.stdout, indent=1)
+                print()
+            else:
+                print(f"{'n':>4}  {'status':>6}  {'bytes':>10}  whole  model" + ("  recorded answer" if a.read else ""))
+                for c in rows:
+                    print(f"{c['n']:>4}  {str(c['status']):>6}  {str(c['bytes'] or '-'):>10}  {'yes' if c['whole'] else 'no ':<5}  "
+                          f"{c['model'] or '-'}" + (" (side)" if c["side"] else "") + (f"  {c['why']}" if c["why"] else "")
+                          + (f"  {_cut_line(c['label'], 100)}" if a.read else ""))
+            return 0
+        given = {}
+        for p in a.price or []:
+            try:
+                name, row = price_list.parse(p)
+            except ValueError as e:
+                raise rp.Refused(str(e))
+            given[name] = row
+        src = rp.source(a.job_dir, a.trial, a.call)
+        prep = rp.prepare(src, replay_changes(a), prices=given)
+        if a.dry_run:
+            doc = dict(prep.summary(a.times, a.max_usd), dry_run=True)
+        else:
+            doc = rp.send(prep, a.times, a.max_usd, a.out or rp.default_out(src),
+                          rule=rp.command_rule(a.read) if a.read else None, concurrency=a.concurrency)
+    except rp.NotFound as e:
+        print(str(e), file=sys.stderr)
+        return 3
+    except rp.NotWhole as e:
+        print(str(e), file=sys.stderr)
+        return 4
+    except rp.Refused as e:
+        print("refused:", e, file=sys.stderr)
+        return 2
+    if a.json:
+        json.dump(doc, sys.stdout, indent=1, ensure_ascii=False)
+        print()
+    else:
+        _said_replay(doc, a.dry_run)
+    return 0 if a.dry_run or doc["sends"]["answered"] else 4
+
+
+STUDY_EPILOG = """\
+targets: --targets FILE (lines JOB_DIR TRIAL CALL), and the calls of --job's trials (--trial, repeatable):
+  every one, every Nth (--every N: its number a multiple of N), or those whose recorded answer the rule
+  (--read) labels with a match of --where REGEX
+arms: the call as recorded, then each --arm NAME=CHANGES; CHANGES is a JSON list of [NAME, ARG...], or @FILE:
+  ["replace_text", OLD, NEW], ["system_text", TEXT], ["tool_description", TOOL, TEXT], ["tools", [...]],
+  ["drop_last", K], ["set_field", FIELD, VALUE], ["model", M], ["served_by", [SLUG...]], ["provider", P],
+  ["through", CMD]
+the same command again goes on with a study that stopped: only what was not answered is sent, under the
+same cap or a new --max-usd above what was spent; a study whose targets, arms, rule or model changed is refused
+
+examples:
+  nullius standard study studies/s1 --job jobs_standard/JOB --trial TRIAL --every 4 --times 4 --max-usd 0.6 \\
+      --arm 'short=[["replace_text", "Act now.", "Act now. Answer in one action."]]' --dry-run
+  nullius standard study studies/s1 --targets targets.txt --arm short=@short.json --times 4 --max-usd 0.6 --json
+  nullius standard recount studies/s1 --read 'python3 read.py' --json
+
+exit codes:
+  0  done: every send answered, or stopped as --stop-after asked, or the dry run printed
+  1  unexpected error (a traceback: report it)
+  2  usage, or refused: a change that does not apply, a plan unlike the study's, no price, no key, a folder in use,
+     a send whose most cost has no bound or does not fit what is left, a cap not above what was spent
+  3  input not found: no such job, trial, exchange record, call, targets file or study
+  4  the operation could not be completed: a request not whole in the record, or the study stopped before its end
+With --json, stdout is exactly one JSON document; everything else goes to stderr.
+"""
+
+RECOUNT_EPILOG = """\
+examples:
+  nullius standard recount studies/s1 --read 'python3 read.py'
+  nullius standard recount replays/JOB/TRIAL/call-8__TIME --read 'python3 read.py' --json
+
+exit codes:
+  0  counted: the counts written to recounts/ in the folder, beside the earlier ones
+  1  unexpected error (a traceback: report it)
+  2  usage, or refused: a pattern that is no regular expression, arms the study does not have
+  3  input not found: the folder holds no study and no replay
+With --json, stdout is exactly one JSON document; everything else goes to stderr.
+"""
+
+
+def _prices_given(given) -> dict:
+    from nullius.standard.runner import replay as rp
+    out = {}
+    for p in given or []:
+        try:
+            name, row = price_list.parse(p)
+        except ValueError as e:
+            raise rp.Refused(str(e))
+        out[name] = row
+    return out
+
+
+def _said_table(doc: dict) -> None:
+    arms = [a["name"] for a in doc["plan"]["arms"]] if "plan" in doc else list(doc["table"][0]["arms"]) if doc["table"] else []
+    width = max([len(f"{r['target']} {r['name']}") for r in doc["table"]] + [6])
+    print(f"  {'target':<{width}}  " + "  ".join(f"{a:>9}" for a in arms) + "  recorded answer")
+    for r in doc["table"]:
+        print(f"  {r['target'] + ' ' + r['name']:<{width}}  " + "  ".join(f"{c['yes']}/{c['answered']:<4}".rjust(9) for c in r["arms"].values())
+              + f"  {_cut_line(r['recorded'] or '-', 60)}")
+    t = doc.get("test")
+    if t:
+        ties = f" ({', '.join(t['tie_names'])})" if t["tie_names"] else ""
+        print(f"  {t['b']} against {t['a']}: {len(t['higher'])} higher, {len(t['lower'])} lower, {len(t['ties'])} "
+              f"tie{'' if len(t['ties']) == 1 else 's'}{ties}" + (f", {len(t['not_counted'])} not counted" if t["not_counted"] else "")
+              + f"; sign test, two-sided p = {t['p_two_sided']:.4g}")
+    print("  counts (* the recorded answer):")
+    for c in doc["counts"]:
+        for arm, rows in c["arms"].items():
+            print(f"  {c['target']} {arm}: " + " | ".join(f"{x['count']}{'*' if x['recorded'] else ''} {_cut_line(x['label'], 80)}"
+                                                    for x in rows if x["count"] or x["recorded"]))
+
+
+def _said_study(doc: dict) -> None:
+    from nullius.standard.calls.ledger import usd
+    if doc.get("dry_run"):
+        s = doc["sends"]
+        print(f"dry run, nothing sent: {len(doc['targets'])} targets x {len(doc['arms'])} arms x {doc['times']} sends = {s['all']}; "
+              f"{s['to_send']} to send" + (f" (the study goes on: {s['answered']} answered)" if doc["goes_on"] else ""))
+        for t in doc["targets"]:
+            cost = t.get("recorded_cost_usd")
+            print(f"  {t['target']} {t['trial']} call {t['call']}: {t['bytes']} bytes"
+                  + (f", the recorded call cost {usd(cost)} USD" if isinstance(cost, (int, float)) else "") + "; "
+                  + ", ".join(f"{a['arm']} {usd(a['estimate_usd'])} USD a call" + ("" if a["unchanged"] else " (changed)")
+                              + (f", booked at {usd(a['booked_usd'])}" if a["booked_usd"] is not None else ", no bound on its answer")
+                              for a in t["arms"]))
+        print(f"  estimate {usd(doc['estimate_usd'])} USD for {s['to_send']} (an estimate, no upper bound), cap {usd(doc['max_usd'])} USD, "
+              f"spent {usd(doc['spent_usd'])}" + (": fits" if doc["fits"] else ": over the cap, the last sends would be refused"))
+        return
+    n = sum(r["arms"][a]["answered"] for r in doc["table"] for a in r["arms"])
+    sp = doc["spend"]
+    print(f"study {doc['out']}: {n} of {n + doc['left']} answered ({doc['state']}), spent {usd(sp.get('spent_usd') or 0.0)} USD "
+          f"of {usd(doc['max_usd'])}" + (f"; stopped: {doc['starts'][-1]['stopped']}" if doc["left"] and doc["starts"][-1].get("stopped") else ""))
+    print(f"  rule: {doc['plan']['rule'].get('command') or doc['plan']['rule'].get('name')}; yes: {doc['yes'].get('pattern') or doc['yes']['name']}")
+    _said_table(doc)
+
+
+def _on_term_interrupt():
+    """A study stopped by TERM ends as by Ctrl-C: what is in flight is answered and written, nothing more is sent."""
+    def stopped(signum, frame):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stopped)
+
+
+def cmd_study(a):
+    from nullius.standard.runner import replay as rp, study as sd
+    try:
+        rule = rp.command_rule(a.read) if a.read else None
+        targets = sd.read_targets(a.targets) if a.targets else []
+        if a.job:
+            targets += sd.targets(a.job, a.trial, every=a.every or 1, where=a.where, rule=rule)
+        if not targets:
+            raise rp.Refused("no target: the trials named hold no call that can be sent again" + (" and that --where finds" if a.where else ""))
+        arms = []
+        for spec in a.arm or []:
+            name, eq, text = spec.partition("=")
+            if not eq:
+                raise rp.Refused(f"--arm {spec!r}: NAME=CHANGES, CHANGES a JSON list of [NAME, ARG...] or @FILE")
+            try:
+                changes = json.loads(_text_arg(text))
+            except ValueError as e:
+                raise rp.Refused(f"--arm {name}: not JSON ({e})")
+            arms.append(sd.Arm(name.strip(), sd.changes_of(changes)))
+        if not a.dry_run:
+            _on_term_interrupt()
+        doc = sd.study(a.out, targets, arms, a.times, a.max_usd, rule=rule, yes=a.yes, compare=a.compare,
+                       prices=_prices_given(a.price), concurrency=a.concurrency, stop_after=a.stop_after, dry_run=a.dry_run,
+                       say=lambda line: print(line, file=sys.stderr, flush=True))
+    except rp.NotFound as e:
+        print(str(e), file=sys.stderr)
+        return 3
+    except rp.NotWhole as e:
+        print(str(e), file=sys.stderr)
+        return 4
+    except rp.Refused as e:
+        print("refused:", e, file=sys.stderr)
+        return 2
+    if a.json:
+        json.dump(doc, sys.stdout, indent=1, ensure_ascii=False)
+        print()
+    else:
+        _said_study(doc)
+    if a.dry_run or doc["state"] == "done":
+        return 0
+    return 0 if str(doc["starts"][-1].get("stopped") or "").startswith("stopped after") else 4
+
+
+def cmd_recount(a):
+    from nullius.standard.runner import replay as rp, study as sd
+    try:
+        doc = sd.recount(a.folder, rule=rp.command_rule(a.read) if a.read else None, yes=a.yes, compare=a.compare)
+    except rp.NotFound as e:
+        print(str(e), file=sys.stderr)
+        return 3
+    except rp.Refused as e:
+        print("refused:", e, file=sys.stderr)
+        return 2
+    if a.json:
+        json.dump(doc, sys.stdout, indent=1, ensure_ascii=False)
+        print()
+        return 0
+    print(f"recount of the {doc['of']} in {a.folder}: {doc['read']} answers read again, rule "
+          f"{doc['rule'].get('command') or doc['rule'].get('name')}; written to {doc['file']}")
+    if doc["of"] == "study":
+        _said_table(doc)
+    else:
+        for row in doc["counts"]:
+            print(f"  {row['count']:>5} {'*' if row['recorded'] else ' '} {_cut_line(row['label'])}")
+    return 0
+
+
 def _exit_on_term():
     """Stop sends SIGTERM, whose default skips cleanup and can leave containers running. The first TERM is an exit, which runs every ``finally``; a
     second one (Stop signals the group, then the process) is ignored so it
@@ -790,7 +1513,7 @@ def _exit_on_term():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="nullius.standard.cli", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="nullius standard", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="every definition, and which pairs fit")
     c = sub.add_parser("check", help="check the definitions, or one file")
@@ -813,7 +1536,7 @@ def main(argv=None):
         p = sub.add_parser(name, help=helps[name])
         if name == "run":
             p.add_argument("benchmark")
-        p.add_argument("other", help="an agent or a capability: KEY (its default version) or KEY@VERSION"
+        p.add_argument("other", help="an agent or a Module: KEY (its default version) or KEY@VERSION"
                        + ("; or nop, oracle: a control the benchmark declares; or original, model: one of its setups" if name == "run" else ""))
         p.add_argument("--model", required=name == "conform",
                        help="the model (a control needs none; original takes one of the paper's, its first by default)" if name == "run" else None)
@@ -832,7 +1555,7 @@ def main(argv=None):
         p.add_argument("--from-run", action="store_true",
                        help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
         p.add_argument("--option", action="append", metavar="NAME=VALUE",
-                       help="one of the agent's or capability's options (repeatable); the rest keep their defaults")
+                       help="one of the agent's or Module's options (repeatable); the rest keep their defaults")
         if name == "fidelity":
             p.add_argument("--passes", type=int, default=2, help="runs of each way (default 2: the second shows the noise)")
         elif name == "conform":
@@ -848,16 +1571,24 @@ def main(argv=None):
             p.add_argument("--units", metavar="FILE",
                            help="only the units this file lists, one id a line (# starts a comment): in the dataset's order, "
                                 "before --shard and --limit; the job's config records the file's name, sha256 and units")
+            p.add_argument("--set", dest="task_set", metavar="NAME",
+                           help="only the units of this task set (nullius standard set): its dataset is the run's, the "
+                                "options the run's own; the job's config records the set")
             p.add_argument("--limit", type=int)
+            p.add_argument("--start-with", metavar="N|FILE|set:NAME|ids:ID,ID...",
+                           help="plan the whole (the dataset, or what --units, --set, --limit name) and start with some of it: "
+                                "its first N units, the units a file lists, a task set's, or the units named after ids:, "
+                                "separated by commas; the rest stay planned with no attempt, for rerun to run in the job later")
             p.add_argument("-j", "--concurrency", type=int, default=4)
-            p.add_argument("--judge-model", help="a benchmark scored by a model: this judge instead of its official one")
+            p.add_argument("--judge-model", help="a benchmark scored by a model: this judge instead of its official one; "
+                                                 "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
             p.add_argument("--attempts", "--repeat", dest="repeat", type=int, default=1, metavar="K",
                            help="run each unit K times, each an attempt counted whatever its result "
                                 "(the upstream's --num-trials, pass^k); default 1")
-            p.add_argument("--retries", type=_retries, default=RETRIES, metavar="N",
+            p.add_argument("--retries", type=_retries, metavar="N",
                            help="run a failed attempt again, up to N times, after the other units: never after a timeout, "
-                                f"a wrong key or model, spent credit or a cap; 0 to {MAX_RETRIES}, default {RETRIES}")
+                                f"a wrong key or model, spent credit or a cap; 0 to {MAX_RETRIES}, default the benchmark's limits.retries, else {RETRIES}")
             p.add_argument("--remove-images", action="store_true",
                            help="remove each image this run pulls or builds when its last unit ends (default: kept for the next run)")
             p.add_argument("--name")
@@ -868,8 +1599,8 @@ def main(argv=None):
             p.add_argument("--launch", help="the launch id every shard records (default: the day, the benchmark, the agent, the model)")
             p.add_argument("--bench-option", action="append", metavar="NAME=VALUE",
                            help="one of the benchmark's own options (repeatable: a search, a mode); the rest keep their defaults")
-            p.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]",
-                           help="this run's price for a model in USD per million tokens, over your price list (repeatable; nullius prices)")
+            p.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
+                           help="this run's price for a model in USD per million tokens, over your price list; after each /, the rates of a prompt over TOKENS (repeatable; nullius prices)")
             p.add_argument("--max-usd", type=float, metavar="USD",
                            help="the run's spending cap: no call goes out once the spend plus the calls in flight would pass it")
             p.add_argument("--constraint", action="append", metavar="KEY=VALUE",
@@ -878,6 +1609,9 @@ def main(argv=None):
             p.add_argument("--served-by", action="append", metavar="[MODEL=]SLUG[,SLUG...]",
                            help="on OpenRouter, the serving providers that may answer a model, tried in this order and no "
                                 "other (repeatable; without MODEL=, the run's model); each call records which one did")
+            p.add_argument("--reasoning", action="append", metavar="[MODEL=]LEVEL",
+                           help="how much a model reasons on every call sent as it, in place of the caller's own (repeatable; "
+                                "without MODEL=, the run's model): " + ", ".join(relay.LEVELS))
             p.add_argument("--max-usd-per-unit", type=float, metavar="USD",
                            help="each unit's own spending cap: a unit that reaches it is cut off there, and the run goes on")
             p.add_argument("--timeout", action="append", metavar="PHASE=SECONDS",
@@ -915,23 +1649,195 @@ def main(argv=None):
     g.add_argument("jobs", nargs="+", metavar="JOB_DIR")
     g.add_argument("-o", "--out", required=True, help="the merged job's directory (its name is the job's)")
     g.add_argument("--force", action="store_true", help="merge shards of different launches, versions, models or agents")
+    st = sub.add_parser("set", help="task sets: named lists of a benchmark's units, frozen once made",
+                        epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ss = st.add_subparsers(dest="set_cmd", required=True, metavar="COMMAND")
+    sc = ss.add_parser("create", help="a new task set, from a units file or from a job's trials",
+                       epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sc.add_argument("benchmark", metavar="BENCH")
+    sc.add_argument("label", metavar="NAME",
+                    help="any words; the name commands take is made from them (lower case, hyphens, -2 for a second one)")
+    sc.add_argument("--dataset", action="append", metavar="D",
+                    help="the dataset the set is cut from (from a job: the job's); with --units, once per file, "
+                         "for a set of several datasets")
+    source = sc.add_mutually_exclusive_group()
+    source.add_argument("--units", action="append", metavar="FILE",
+                        help="the units a file lists, one id a line (# starts a comment): the ids of the --dataset beside it")
+    source.add_argument("--questions", metavar="FILE", help="question ids, one per line; keep their conversations as units")
+    source.add_argument("--from-job", metavar="JOB_DIR", help="the units a standard job ran (each trial's full unit id)")
+    sc.add_argument("--outcome", action="append", metavar="O,...",
+                    help="with --from-job: the trials of these outcomes (the pages' names, or passed, failed, infra)")
+    sc.add_argument("--unit", action="append", metavar="ID", help="with --from-job: this unit too (repeatable)")
+    sc.add_argument("--search", metavar="TEXT",
+                    help="the tasks whose id, title or text hold each word (nullius standard units): those matched today")
+    sc.add_argument("--category", action="append", metavar="FIELD=VALUE",
+                    help="the tasks of this category's value (repeatable: values of one field widen, fields narrow)")
+    sc.add_argument("--sample", type=int, metavar="N",
+                    help="N of the listed tasks (of those --search and --category match) drawn at random")
+    sc.add_argument("--seed", type=int, metavar="S",
+                    help="with --sample: the draw's seed; the same seed and listing give the same set "
+                         "(default: one drawn, and shown)")
+    sc.add_argument("--description", default="")
+    sl = ss.add_parser("list", help="the task sets, of one benchmark or all",
+                       epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sl.add_argument("benchmark", metavar="BENCH", nargs="?")
+    sl.add_argument("--json", action="store_true", help="one JSON array of rows")
+    sw = ss.add_parser("show", help="one task set: what it holds",
+                       epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sw.add_argument("benchmark", metavar="BENCH")
+    sw.add_argument("ref", metavar="NAME", help="the set's name")
+    sw.add_argument("--json", action="store_true", help="the set as one JSON document")
+    sr = ss.add_parser("rename", help="another name for a task set: its id and tasks kept",
+                       epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sr.add_argument("benchmark", metavar="BENCH")
+    sr.add_argument("name", metavar="NAME")
+    sr.add_argument("new", metavar="NEW", help="any words; the name commands take is made from them again")
+    sd = ss.add_parser("delete", help="remove a task set from this catalogue: jobs that ran it keep their record",
+                       epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sd.add_argument("benchmark", metavar="BENCH")
+    sd.add_argument("name", metavar="NAME")
+    si = ss.add_parser("import", help="a task set from its file, or from a job that ran one, into this catalogue",
+                       epilog=SET_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    si.add_argument("path", metavar="PATH", help="an entry's .json file, or a job's directory")
+    un = sub.add_parser("units", help="a dataset's tasks: their ids, titles and categories, searched and counted",
+                        epilog=UNITS_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    un.add_argument("benchmark", metavar="BENCH")
+    un.add_argument("--dataset", required=True, help="the dataset whose tasks are listed")
+    un.add_argument("--bench-option", action="append", metavar="NAME=VALUE",
+                    help="a benchmark option the driver lists under (repeatable); the others at their defaults")
+    un.add_argument("--search", metavar="TEXT", help="the tasks whose id, title or text hold each word, whatever the case")
+    un.add_argument("--category", action="append", metavar="FIELD=VALUE",
+                    help="the tasks of this category's value (repeatable: values of one field widen, fields narrow)")
+    un.add_argument("--json", action="store_true",
+                    help="one JSON document: total, of, described, tasks and each category's values with their counts")
+    rr = sub.add_parser("rerun", help="run chosen tasks of an ended job again in that job, each earlier try kept",
+                        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=RERUN_EPILOG)
+    rr.add_argument("job", metavar="JOB_DIR", help="a job of the standard that has ended")
+    named = rr.add_mutually_exclusive_group()
+    named.add_argument("--unit", action="append", metavar="ID",
+                       help="a trial's name, or a unit's id for each of its attempts (repeatable): run again whatever its result")
+    named.add_argument("--units", metavar="FILE", help="the ids a file lists, one a line (# starts a comment)")
+    named.add_argument("--unfinished", action="store_true",
+                       help="every planned trial with no result (never begun or killed), cut off by the run's spending cap, "
+                            "or ended by a Stop; excludes scores and agent errors")
+    named.add_argument("--next", type=int, metavar="N",
+                       help="the next N planned tasks with no result, in the plan's order, each with all its attempts")
+    named.add_argument("--set", dest="task_set", metavar="NAME",
+                       help="the planned tasks with no result that this task set of the job's dataset names")
+    rr.add_argument("--reason", help="why, kept in the job's record of the re-run")
+    rr.add_argument("-j", "--concurrency", type=int, help="units at once (default: the job's)")
+    rr.add_argument("--retries", type=_retries, default=RETRIES, metavar="N",
+                    help=f"run a failed try again, up to N times, as a run's --retries; 0 to {MAX_RETRIES}, default {RETRIES}")
+    rr.add_argument("--max-usd", type=float, metavar="USD",
+                    help="the job's spending cap from now on, for this run and every later one: each later run of the job has what the runs before it left")
+    rr.add_argument("--from-run", action="store_true",
+                    help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
     tr = sub.add_parser("traces", help="give past standard trials a trace, from the files they kept")
     tr.add_argument("root", metavar="DIR", help="a job, or a folder of jobs")
     tr.add_argument("--dry-run", action="store_true", help="say what it would write, and write nothing")
     v.add_argument("--from-run", action="store_true",
                    help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
+    rp = sub.add_parser("replay", help="send one recorded model call of a trial again K times under a spending cap, and count the answers",
+                        description="Send one recorded model call of a trial again, as it was or changed, K times under a "
+                                    "spending cap; read each answer by a rule and count the distinct answers. Everything "
+                                    "is kept in one folder outside the run's tree. The key comes from the environment, "
+                                    "then the saved settings, by the provider's setting name.",
+                        epilog=REPLAY_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    rp.add_argument("job_dir", metavar="JOB_DIR", help="a job's folder, whose trials saved their exchange record")
+    rp.add_argument("trial", metavar="TRIAL", help="a trial's name (an earlier try: NAME.try-N)")
+    rp.add_argument("--list", action="store_true",
+                    help="list the trial's recorded calls instead: number, status, size, and whether the request is whole")
+    rp.add_argument("--call", type=int, metavar="N", help="the call to send again, as the call record numbers it (n)")
+    rp.add_argument("--times", type=int, metavar="K", help="how many times to send it")
+    rp.add_argument("--max-usd", type=float, metavar="USD",
+                    help="the replay's spending cap: each send is booked at the most it can cost, and none ends past it")
+    rp.add_argument("--through", metavar="CMD",
+                    help="a command that reads the request's JSON on stdin and prints the request to send (run without a key)")
+    rp.add_argument("--system", metavar="FILE", help="the system text replaced by this file's text")
+    rp.add_argument("--tools", metavar="FILE", help="the tools replaced by this file's JSON list, in the request's own form")
+    rp.add_argument("--tool-description", nargs=2, action="append", metavar=("NAME", "TEXT"),
+                    help="the description of the tool NAME replaced by TEXT (repeatable)")
+    rp.add_argument("--replace", nargs=2, action="append", metavar=("OLD", "NEW"),
+                    help="OLD replaced by NEW in the system text or a message; OLD must appear exactly once (repeatable)")
+    rp.add_argument("--drop-last", type=int, metavar="K", help="the last K messages left out")
+    rp.add_argument("--param", action="append", metavar="FIELD=JSON",
+                    help="a top-level parameter set (temperature=0, max_tokens=2048); null removes it (repeatable)")
+    rp.add_argument("--model", help="another model; the request's pin is left out unless --served-by gives one")
+    rp.add_argument("--served-by", metavar="SLUG[,SLUG...]",
+                    help="on OpenRouter, only these serving providers, in this order; an empty value: no pin")
+    rp.add_argument("--provider", choices=sorted(providers.PROVIDERS),
+                    help="another provider than the job's; one that does not route to serving providers takes no pin")
+    rp.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
+                    help="a price in USD per million tokens, over the job's and your price list (repeatable)")
+    rp.add_argument("--read", metavar="CMD",
+                    help="the reading rule: a command that reads one reply's body on stdin and prints its label "
+                         "(default: the first tool call's name and arguments; run without a key)")
+    rp.add_argument("-j", "--concurrency", type=int, default=1, metavar="N", help="sends in flight at once (default 1)")
+    rp.add_argument("--dry-run", action="store_true", help="print what would be sent, its estimated cost and its booking; send nothing")
+    rp.add_argument("--out", metavar="DIR",
+                    help="the replay's folder, new or empty, outside the job (default replays/<job>/<trial>/call-<N>__<time>)")
+    rp.add_argument("--json", action="store_true", help="one JSON document on stdout")
+    sy = sub.add_parser("study", help="send recorded model calls of several trials again, as recorded and changed, and compare them call by call",
+                        description="Send recorded model calls of several trials again, each K times as recorded and under "
+                                    "each named arm of changes, under one spending cap; read each answer by one rule kept "
+                                    "before the first send; count the answers by target and arm and compare two arms with "
+                                    "an exact sign test. Everything is kept in one folder outside every run's tree.",
+                        epilog=STUDY_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sy.add_argument("out", metavar="DIR", help="the study's folder: new, or the study's own to go on with it")
+    sy.add_argument("--targets", metavar="FILE", help="a file of lines JOB_DIR TRIAL CALL, one target each (# starts a comment)")
+    sy.add_argument("--job", metavar="JOB_DIR", help="a job whose trials (--trial) give targets")
+    sy.add_argument("--trial", action="append", metavar="TRIAL", help="a trial of --job: its calls are targets (repeatable)")
+    sy.add_argument("--every", type=int, metavar="N", help="only every Nth call of the trials: its number a multiple of N")
+    sy.add_argument("--where", metavar="REGEX", help="only the calls whose recorded answer the rule labels with a match")
+    sy.add_argument("--arm", action="append", metavar="NAME=CHANGES",
+                    help="an arm after the call as recorded: its changes as a JSON list of [NAME, ARG...], or @FILE (repeatable)")
+    sy.add_argument("--times", type=int, metavar="K", help="sends of each target under each arm")
+    sy.add_argument("--max-usd", type=float, metavar="USD",
+                    help="the study's spending cap, over all its starts, each send booked at the most it can cost; a new one above the spend replaces it")
+    sy.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
+                    help="a price in USD per million tokens, over the job's and your price list (repeatable)")
+    sy.add_argument("--read", metavar="CMD",
+                    help="the reading rule: a command that reads one answer as JSON on stdin and prints its label "
+                         "(default: the first tool call's name and arguments; run without a key)")
+    sy.add_argument("--yes", metavar="REGEX", help="an answer reads yes when its label matches (default: the label is the recorded answer's)")
+    sy.add_argument("--compare", nargs=2, metavar=("A", "B"), help="the two arms of the sign test (default: the first two)")
+    sy.add_argument("-j", "--concurrency", type=int, default=1, metavar="N", help="sends in flight at once (default 1)")
+    sy.add_argument("--stop-after", type=int, metavar="N", help="at most N sends in this start; the same command again goes on")
+    sy.add_argument("--dry-run", action="store_true", help="print the number of sends and the estimate; send nothing, write nothing")
+    sy.add_argument("--json", action="store_true", help="one JSON document on stdout")
+    rc = sub.add_parser("recount", help="count a kept study or replay again with another rule, with no send",
+                        description="Read the answers a study or a replay kept again by another rule, with no send and no "
+                                    "key; the counts are written to recounts/ in its folder, beside the earlier ones.",
+                        epilog=RECOUNT_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    rc.add_argument("folder", metavar="DIR", help="a study's folder (study.json) or a replay's (replay.json)")
+    rc.add_argument("--read", metavar="CMD", help="the reading rule: a command, as study --read (default: the first tool call)")
+    rc.add_argument("--yes", metavar="REGEX", help="a study: an answer reads yes when its label matches (default: the study's reading)")
+    rc.add_argument("--compare", nargs=2, metavar=("A", "B"), help="a study: the two arms of the sign test (default: the study's)")
+    rc.add_argument("--json", action="store_true", help="one JSON document on stdout")
     # Bootstrap decides whether settings may be read before these modules are
     # imported. Keep --from-run exact here too, so --from-r cannot bypass it.
-    for parser in (ap, *sub.choices.values()):
+    for parser in (ap, *sub.choices.values(), *ss.choices.values()):
         parser.allow_abbrev = False
     a = ap.parse_args(argv)
-    if a.cmd in ("run", "prove", "conform", "fidelity"):
+    if a.cmd == "replay" and not a.list and (a.call is None or a.times is None or a.max_usd is None):
+        rp.error("--call N, --times K and --max-usd USD go together (or --list)")
+    if a.cmd == "replay" and a.list and (a.call is not None or a.dry_run):
+        rp.error("--list goes alone, with --read and --json or without")
+    if a.cmd == "study" and (a.times is None or a.max_usd is None or not (a.targets or a.job)):
+        sy.error("--times K, --max-usd USD and the targets (--targets FILE, or --job JOB_DIR --trial TRIAL) go together")
+    if a.cmd == "study" and bool(a.job) != bool(a.trial):
+        sy.error("--job JOB_DIR and --trial TRIAL go together")
+    if a.cmd == "study" and (a.every or a.where) and not a.job:
+        sy.error("--every and --where take the calls of --job's trials")
+    if a.cmd in ("run", "prove", "conform", "fidelity", "rerun"):
         _exit_on_term()
         progress.ECHO = sys.stderr           # each stage as a line (nullius/progress.py): stdout stays the job and its units
     if not getattr(a, "from_run", False):
         settings.load(ENV_FILE)
     return {"list": cmd_list, "check": cmd_check, "fit": cmd_fit, "pins": cmd_pins, "new": cmd_new, "conform": cmd_conform, "run": cmd_run,
-            "fidelity": cmd_fidelity, "prove": cmd_prove, "merge": cmd_merge, "traces": cmd_traces}[a.cmd](a)
+            "fidelity": cmd_fidelity, "prove": cmd_prove, "merge": cmd_merge, "rerun": cmd_rerun, "traces": cmd_traces,
+            "set": cmd_set, "units": cmd_units,
+            "replay": cmd_replay, "study": cmd_study, "recount": cmd_recount}[a.cmd](a)
 
 
 if __name__ == "__main__":

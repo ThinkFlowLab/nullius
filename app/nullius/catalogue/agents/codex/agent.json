@@ -2,6 +2,7 @@
   "schema": "nullius.agent/v1",
   "key": "codex",
   "label": "Codex",
+  "company": "OpenAI",
   "summary": "OpenAI's coding agent.",
   "upstream": {
     "license": "Apache-2.0"
@@ -36,6 +37,19 @@
         "high"
       ],
       "default": "medium"
+    },
+    "web_tools": {
+      "label": "Web tools",
+      "summary": "web_search, the search OpenAI runs for Codex: `off` writes web_search = \"disabled\" into its config.toml, `default` leaves Codex's own.",
+      "values": [
+        "default",
+        "off"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "",
+        "off": "web_search = \"disabled\""
+      }
     }
   },
   "default": "2.2.2",

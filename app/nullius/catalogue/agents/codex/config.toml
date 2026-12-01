@@ -13,6 +13,7 @@ model_reasoning_effort = "{opt_reasoning_effort}"
 model_provider = "nullius"
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
+{opt_web_tools}
 
 [features]
 plugins = false

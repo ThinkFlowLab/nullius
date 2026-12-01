@@ -1,4 +1,4 @@
-# Conform an agent or a capability
+# Conform an agent or a Module
 
 Run each port's conformance kit; a port enters `offers` only through a pass, recorded in [proofs.json](../standard.md#what-is-proven).
 
@@ -13,7 +13,7 @@ nullius standard conform <other>[@version] --model M [--provider P] [--port PORT
 | `--model`, `--provider` | The kits' model; `anthropic`, `custom`, `openai` or `openrouter` |
 | `--port PORT` | Only this port's kit (repeatable) |
 | `--unsandboxed`, `--backend` | As for a run: as you on this machine, or each check in a container |
-| `--option NAME=VALUE` | An agent's or capability's option (repeatable) |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable) |
 | `--attempts K` | Each check K times; a majority passes it. Default 1 |
 | `--jobs`, `--stamp` | Where kit jobs go (default `jobs_standard/`), and their time stamp |
 | `--from-run` | Started by Nullius: `OPENAI_API_KEY` only, saved settings unread |

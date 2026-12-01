@@ -18,7 +18,7 @@ list, no history.
   an issue.
 - **Nearby code over assumptions.** Remove the code and comments your change makes
   obsolete.
-- **Facilitator, not re-implementer.** A benchmark, agent or capability runs its
+- **Facilitator, not re-implementer.** A benchmark, agent or Module runs its
   upstream's code at a pin, in its own environment. Ask before writing more
   than glue.
 - **Reuse before adding**, for example `ondisk`, `redact`, `paths`, `providers`.
@@ -59,7 +59,8 @@ is: `grep -m1 '"""' app/nullius/*.py app/nullius/runs/*.py`.
 | --- | --- |
 | `app/nullius/` itself | What all share: settings, paths, providers, hosts, running a recipe |
 | `app/nullius/runs/`, `traces/`, `compare/` | Reading one job tree, a trial's trace, several runs |
-| `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `capabilities/`: its definition and code |
+| `app/nullius/leaderboard/` | Composite scoring, selected task evidence and profile scoring documents |
+| `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `modules/`: its definition and code |
 | `app/nullius/recipes/`, `harbor/` | What the builder offers and saves; the Harbor a recipe pins |
 | `app/nullius/importers/`, `judge/` | Foreign results in; questions to a judge model |
 | `app/nullius/standard/` | The standard: `contract/`, `requirements/`, `protocols/`, `calls/`, `backends/`, `runner/`, `proofs/`, `pages/`, whose imports never loop, and the conformance `kits/` |
@@ -163,11 +164,12 @@ Short and plain: issues, pull requests, their comments, docs.
 | Any page | `.claude/rules/ui.md`; `/ui-sweep` only when asked |
 | Vocabulary | `docs/concepts.md` |
 | The standard, its ports and kits | `docs/standard.md` |
-| Adding an entry | `/import-benchmark`, `/import-standard`, `/import-agent`, `/import-capability`; by hand, `add-manually.md` under its `docs/` folder |
+| Adding an entry | `/import-benchmark`, `/import-standard`, `/import-agent`, `/import-module`; by hand, `add-manually.md` under its `docs/` folder |
 | Removing an entry | `/remove-integration` |
 | The run builder | `docs/builder.md`; `app/nullius/recipes/launch.py`; `app/static/builder/command-builder-core.js` |
 | A whole design | Docstrings of `execution.py`, `catalogue/catalog.py`, `harbor/source.py`, `runs/live.py` |
 | A command | `docs/cli/README.md` |
+| The API, its client, `nullius remote`, MCP | `docs/api.md`; docstring of `app/web/api.py` |
 | Settings and storage | `docs/settings/README.md`; `app/nullius/settings.py` |
 | Judgement; the PR judge | `docs/judgement.md`; docstring of `.github/scripts/judge_pr.py` |
 | A run that looks wrong, comparing runs | `/run-analysis` |

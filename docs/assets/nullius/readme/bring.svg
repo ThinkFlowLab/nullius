@@ -24,7 +24,7 @@ text{font-family:Arial,sans-serif;fill:#dedfe2;font-size:17px} .muted{fill:#a1a7
 </style><rect width="800" height="350" fill="#18191b"/><path d="M280 110C375 110 375 170 440 170M280 170H440M280 230C375 230 375 170 440 170" class="line"/>
 <g class="arrive"><rect x="150" y="88" width="130" height="44" rx="4" class="fill tone-blue"/><text x="215" y="116" text-anchor="middle">Benchmark</text></g>
 <g class="arrive" style="animation-delay:-.3s"><rect x="150" y="148" width="130" height="44" rx="4" class="fill tone-teal"/><text x="215" y="176" text-anchor="middle">Agent</text></g>
-<g class="arrive" style="animation-delay:-.6s"><rect x="150" y="208" width="130" height="44" rx="4" class="fill tone-amber"/><text x="215" y="236" text-anchor="middle">Capability</text></g>
+<g class="arrive" style="animation-delay:-.6s"><rect x="150" y="208" width="130" height="44" rx="4" class="fill tone-amber"/><text x="215" y="236" text-anchor="middle">Module</text></g>
 <path d="M440 132v-18h220v18M440 208v18h220v-18" class="ink"/>
 <g class="slide"><path d="M463 144h174M463 170h174M463 196h174" class="line"/><circle cx="468" cy="144" r="3" class="dot"/><circle cx="468" cy="170" r="3" class="signal-teal"/><circle cx="468" cy="196" r="3" class="signal-amber"/></g>
 <text x="550" y="270" text-anchor="middle" class="muted">Catalogue</text><circle cx="360" cy="170" r="4" class="dot pulse"/><circle r="3.5" class="signal packet" style="offset-path:path('M280 110C375 110 375 170 440 170')"/><circle r="3.5" class="signal-teal packet delay" style="offset-path:path('M280 170H440')"/><circle r="3.5" class="signal-amber packet delay2" style="offset-path:path('M280 230C375 230 375 170 440 170')"/></svg>

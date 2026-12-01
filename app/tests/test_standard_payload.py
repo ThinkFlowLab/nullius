@@ -84,7 +84,7 @@ class Snapshot(unittest.TestCase):
     def test_separate_proofs_travel_for_each_catalogue_kind_and_kits(self):
         entries = [(self.bench(self.catalogue), "benchmark", "catalogue/benchmarks/sample")]
         for kind, group, filename in (("agent", "agents", "agent.json"),
-                                      ("capability", "capabilities", "capability.json")):
+                                      ("module", "modules", "capability.json")):
             entry = self.catalogue / group / "sample"
             self.write(entry / filename, {"key": "sample"})
             entries.append((entry, kind, f"catalogue/{group}/sample"))
@@ -271,19 +271,19 @@ class Snapshot(unittest.TestCase):
             self.build()
 
     def test_real_runtime_snapshot_loads_user_definition_from_an_unrelated_directory(self):
-        source = payload.PACKAGE / "catalogue/agents/reference"
-        entry = self.catalogue / "agents/reference"
+        source = payload.PACKAGE / "catalogue/agents/goose"
+        entry = self.catalogue / "agents/goose"
         shutil.copytree(source, entry)
         definition = definitions.read_document(str(entry / "agent.json"), "agent")
-        definition["label"] = "User reference"
+        definition["label"] = "User Goose"
         self.write(entry / "proofs.json", proofs.document(definition, "agent"))
         self.write(entry / "agent.json", proofs.strip(definition))
-        expected = definitions.get("agent", "reference", root=str(self.catalogue))
+        expected = definitions.get("agent", "goose", root=str(self.catalogue))
         key, here = payload.build(str(self.cache))
         self.assertFalse((Path(here) / "app/.env").exists())
         other = self.tmp / "elsewhere"; other.mkdir()
         ran = subprocess.run([sys.executable, "-c", "import json; from nullius.standard.contract import definitions; "
-                             "d = definitions.get('agent', 'reference'); "
+                             "d = definitions.get('agent', 'goose'); "
                              "print(json.dumps({k: d[k] for k in ('label', 'offers', 'proven')}))"],
                              cwd=other, env=dict(os.environ, PYTHONPATH=str(Path(here) / "app"),
                                                   NULLIUS_CATALOGUE=str(Path(here) / "app/nullius/catalogue")),
@@ -292,37 +292,37 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(json.loads(ran.stdout), {k: expected[k] for k in ("label", "offers", "proven")})
 
     def test_proof_metadata_saves_to_the_selected_catalogue_without_mutating_the_snapshot(self):
-        source = payload.PACKAGE / "catalogue/agents/reference"
-        local = self.catalogue / "agents/reference"
+        source = payload.PACKAGE / "catalogue/agents/goose"
+        local = self.catalogue / "agents/goose"
         shutil.copytree(source, local)
         definition = json.loads((local / "agent.json").read_text())
-        definition["label"] = "Selected reference"
+        definition["label"] = "Selected Goose"
         self.write(local / "agent.json", definition)
         key, here = payload.build(str(self.cache))
         frozen = Path(here) / "app/nullius/catalogue"
         snapshot_before = {p.relative_to(here): p.read_bytes() for p in Path(here).rglob("*") if p.is_file()}
         remote = self.tmp / "remote-run/catalogue"
         shutil.copytree(frozen, remote)
-        ambient = self.tmp / "host-profile/data/catalogue/agents/reference"
+        ambient = self.tmp / "host-profile/data/catalogue/agents/goose"
         shutil.copytree(source, ambient)
         untouched = (ambient / "agent.json").read_bytes()
         other = self.tmp / "elsewhere"; other.mkdir()
         for selected in (self.catalogue, remote):
             with self.subTest(selected=selected):
-                authored = selected / "agents/reference/agent.json"
+                authored = selected / "agents/goose/agent.json"
                 before = authored.read_bytes()
                 ran = subprocess.run([sys.executable, "-c",
                     "from nullius.standard.contract import definitions; "
-                    "d = definitions.get('agent', 'reference'); "
-                    "assert d['label'] == 'Selected reference'; "
+                    "d = definitions.get('agent', 'goose'); "
+                    "assert d['label'] == 'Selected Goose'; "
                     "d.setdefault('proven', {})['fixture-proof'] = {'job': 'fixture-evidence'}; "
                     "definitions.save(d); print(d['_here'])"],
                     cwd=other, env=dict(os.environ, PYTHONPATH=str(Path(here) / "app"),
                                        PYTHONDONTWRITEBYTECODE="1", NULLIUS_HOME=str(self.tmp / "host-profile"),
                                        NULLIUS_CATALOGUE=str(selected)), capture_output=True, text=True)
                 self.assertEqual(ran.returncode, 0, ran.stderr)
-                self.assertEqual(ran.stdout.strip(), str(selected / "agents/reference"))
-                saved = json.loads((selected / "agents/reference/proofs.json").read_text())
+                self.assertEqual(ran.stdout.strip(), str(selected / "agents/goose"))
+                saved = json.loads((selected / "agents/goose/proofs.json").read_text())
                 version = definitions.versions(definition)[0]
                 self.assertEqual(saved["versions"][version]["proven"]["fixture-proof"], {"job": "fixture-evidence"})
                 self.assertEqual(authored.read_bytes(), before)
@@ -347,13 +347,13 @@ class Snapshot(unittest.TestCase):
                               env=env, capture_output=True, text=True, check=True).stdout.strip()
         installed = Path(site) / "nullius"
         shutil.copytree(payload.PACKAGE, installed, ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(installed / "catalogue/agents/reference", self.catalogue / "agents/reference")
+        shutil.copytree(installed / "catalogue/agents/goose", self.catalogue / "agents/goose")
         self.write(installed / "standard/cli.py", '''import json, os, pathlib, sys
 import nullius
 from nullius.standard.contract import definitions
 providers = sorted({str((pathlib.Path(p or os.getcwd()) / "nullius").resolve()) for p in sys.path
                     if (pathlib.Path(p or os.getcwd()) / "nullius").is_dir()})
-definition = definitions.get("agent", "reference")
+definition = definitions.get("agent", "goose")
 if "--no-proof" not in sys.argv:
     definition.setdefault("proven", {})["fixture-proof"] = {"job": "fixture-evidence"}
     definitions.save(definition)
@@ -417,15 +417,15 @@ print(json.dumps({"providers": providers, "backend": nullius.__file__,
         self.assertEqual((probe["isolated"], probe["no_site"]), (1, 1))
         self.assertTrue(probe["no_bytecode"])
         self.assertTrue(probe["helper_exists"])
-        self.assertEqual(probe["catalogue_entry"], str(self.catalogue / "agents/reference"))
+        self.assertEqual(probe["catalogue_entry"], str(self.catalogue / "agents/goose"))
         self.assertEqual(probe["args"], ["probe", "--from-run"])
-        saved = json.loads((self.catalogue / "agents/reference/proofs.json").read_text())
-        authored = self.catalogue / "agents/reference/agent.json"
+        saved = json.loads((self.catalogue / "agents/goose/proofs.json").read_text())
+        authored = self.catalogue / "agents/goose/agent.json"
         version = definitions.versions(json.loads(authored.read_text()))[0]
         self.assertEqual(saved["versions"][version]["proven"]["fixture-proof"], {"job": "fixture-evidence"})
-        self.assertEqual(authored.read_bytes(), (installed / "catalogue/agents/reference/agent.json").read_bytes())
+        self.assertEqual(authored.read_bytes(), (installed / "catalogue/agents/goose/agent.json").read_bytes())
         for root in (installed, snapshot / "app/nullius"):
-            untouched = definitions.read_document(str(root / "catalogue/agents/reference/agent.json"), "agent")
+            untouched = definitions.read_document(str(root / "catalogue/agents/goose/agent.json"), "agent")
             self.assertNotIn("fixture-proof", untouched.get("proven", {}))
 
 

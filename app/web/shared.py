@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import ipaddress
+from dataclasses import replace
 from itertools import islice
 import secrets
 import os
@@ -16,7 +17,7 @@ from nullius.runs import parse
 from nullius import execution
 from nullius.catalogue import catalog
 from nullius import workspace
-from nullius import settings, paths
+from nullius import settings, paths, ondisk
 from nullius.redact import redact
 
 from .core import app
@@ -56,7 +57,8 @@ def _served_name(name: str) -> bool:
 
 @app.before_request
 def _refuse_foreign_host():
-    if not _served_name(_host_name(request.host)):
+    # the API's routes take a token no page can send (web/api.py): a client names the server as it reaches it
+    if not _served_name(_host_name(request.host)) and not request.path.startswith("/api/v1"):
         abort(421, description="This server answers on its own address only (localhost, an IP address or its --host name).")
 
 
@@ -310,9 +312,9 @@ def open_workspace(ws, refresh=False):
     workspace.touch(ws)
 
 
-def close_workspace():
+def close_workspace(save=True):
     ws = STATE["workspace"]
-    if ws is not None:
+    if ws is not None and save:
         ws.closed = True
         workspace.save(ws)
     STATE.update({"workspace": None, "roots": [], "label": "", "job_roots": []})
@@ -330,8 +332,9 @@ def adopt_roots(roots, label="", new=False, into=""):
     if into and not (ws and ws.name == into):
         ws = workspace.load(WS_HOME, into)
     if ws and not new:
-        ws.roots = list(ws.roots) + [r for r in roots if r not in ws.roots]
-        workspace.save(ws)
+        added = list(ws.roots) + [r for r in roots if r not in ws.roots]
+        workspace.save(replace(ws, roots=added))
+        ws.roots = added
         if STATE["workspace"] is ws:
             open_workspace(ws)
         return ws
@@ -342,12 +345,25 @@ def adopt_roots(roots, label="", new=False, into=""):
     return ws
 
 
-def adopt_runs(runs):
+def adopt_runs(runs, into="", *, persist=True):
     """Runs just started: their jobs into a workspace as ``adopt_roots`` puts
-    them, each record naming it for a restart to put them back."""
-    ws = adopt_roots([ex.jobs for ex in runs])
+    them - ``into``, made under that name when there is none, the open one
+    left as it is. With ``persist=False``, the runs have not started: their
+    first record will name the workspace, without writing a resumable run yet."""
+    roots = [ex.jobs for ex in runs]
+    if into:
+        os.makedirs(WS_HOME, exist_ok=True)
+        with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
+            if workspace.load(WS_HOME, into, strict=True) is None:
+                workspace.create(WS_HOME, [], into, opened=False, exact=True)
+            ws = adopt_roots(roots, into=into)
+    else:
+        ws = adopt_roots(roots)
     for ex in runs:
-        ex.file_under(ws.name)
+        if persist:
+            ex.file_under(ws.name)
+        else:
+            ex.file_under(ws.name, persist=False)
 
 
 def _load_jobs():
@@ -362,30 +378,44 @@ def request_memo(name: str) -> dict:
     return g.setdefault(f"_memo_{name}", {}) if has_request_context() else {}
 
 
-def _owners() -> dict:
-    """``execution.owners``, once per request: a page asks it of every job it lists."""
-    memo = request_memo("owners")
-    if "owners" not in memo:
-        memo["owners"] = execution.owners()
-    return memo["owners"]
+def _writers() -> dict:
+    """``execution.writers``, once per request: a page asks it of every job it lists."""
+    memo = request_memo("writers")
+    if "writers" not in memo:
+        memo["writers"] = execution.writers()
+    return memo["writers"]
 
 
-def run_for(job_id):
-    """``execution.for_job`` over this request's ``_owners``."""
-    return execution.for_job(job_id, _owners())
+def run_for(job_id, job=None, roots=None):
+    """``execution.writing`` over this request's ``_writers``; ``job``: the one read from disk, when there is one."""
+    return execution.writing(_writers().get(job_id, ()), job_id, job and job.dir, roots)
 
 
-def ended_for(job_id):
-    """``execution.ended_for`` over this request's ``_owners``."""
-    return execution.ended_for(job_id, _owners())
+def run_on_page(job_id, job, here=False):
+    """``run_for`` for a page of one job. Of a job not on disk, with a
+    workspace asked for by name, or the open one when ``here``: a run that
+    writes it under that workspace's roots. No workspace open: by name."""
+    ws = _record_workspace() if here or request.args.get("workspace") else None
+    if job is not None or ws is None:
+        return run_for(job_id, job)
+    return run_for(job_id, roots={os.path.realpath(r) for r in ws.job_roots or ws.roots})
+
+
+def ended_for(job_id, job=None):
+    """``(state, finished_at)`` once ``run_for``'s run ended this job
+    (``Execution.job_state``), else None. A Harbor killed by a Stop leaves its
+    feed without ``job.end`` and its result record with trials "running":
+    this is the fact that says the job does not go on."""
+    ex = run_for(job_id, job)
+    return ex.job_state(job_id) if ex is not None else None
 
 
 def run_ends():
-    """``execution.run_ends`` over this request's ``_owners``, once per request:
+    """``execution.run_ends`` over this request's ``_writers``, once per request:
     the Workspaces page reads every workspace."""
     memo = request_memo("run_ends")
     if "run_ends" not in memo:
-        memo["run_ends"] = execution.run_ends(_owners())
+        memo["run_ends"] = execution.run_ends({name: runs[0] for name, runs in _writers().items()})
     return memo["run_ends"]
 
 
@@ -427,11 +457,9 @@ def _jobs_for_request():
 
 @app.url_defaults
 def _preserve_record_workspace(endpoint, values):
-    """Carry evidence provenance through links, forms, and lazy detail requests."""
-    record_endpoints = {"job", "trial", "save_trace", "artifact_page", "conversation_data",
-                        "trace_span_data", "reconcile_page", "feasibility_page", "judge_trial_route",
-                        "judge_job_route", "judge_tasks_route", "judge_feasibility_route"}
-    if has_request_context() and endpoint in record_endpoints and "workspace" not in values:
+    """Carry evidence provenance through links, forms, and lazy detail requests:
+    every route of a job's record takes its `job_id`."""
+    if has_request_context() and "job_id" in values and "workspace" not in values:
         name = request.args.get("workspace")
         if name:
             values["workspace"] = name

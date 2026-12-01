@@ -24,7 +24,7 @@ units at places ``I-1``, ``I-1+N``, ... of the dataset's order, so ``N`` equal t
 the dataset's units gives each shard exactly one.
 
 Every shard of one launch records the same ``launch`` id: ``--launch``, or by
-default the day (UTC), the benchmark, the agent or capability and the model, so
+default the day (UTC), the benchmark, the agent or Module and the model, so
 shards started separately still say
 they belong together. Two launches of the same pair on the same day need
 ``--launch`` to stay apart.

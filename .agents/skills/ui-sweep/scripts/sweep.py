@@ -5,8 +5,8 @@
 
 Every benchmark the builder offers, on both runners, on every step that has a
 choice, light and dark; the Agent step again at phone width with every
-reference setup and the first agent or capability that fits chosen, each
-settings tab opened. Then the Benchmarks, Agents and Capabilities pages. Nothing
+reference setup and the first agent or Module that fits chosen, each
+settings tab opened. Then the Benchmarks, Agents and Modules pages. Nothing
 is named here: the benchmarks are read from the page, so a new one is swept
 too. It starts the builder over first (Start over), so a draft in this
 browser profile is not left as it was; it writes only under --out.
@@ -113,7 +113,7 @@ def main():
                                 pg.set_viewport_size({"width": 1400, "height": 1000})
                         else:
                             shot(f"{rname}-{key}-{slug(label)}")
-            for page in ("benchmarks", "agents", "capabilities"):
+            for page in ("benchmarks", "agents", "modules"):
                 pg.goto(a.url.rstrip("/") + "/" + page, wait_until="networkidle")
                 shot(f"page-{page}")
             pg.close()

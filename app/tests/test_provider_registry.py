@@ -109,8 +109,8 @@ class Consumers(unittest.TestCase):
         self.assertEqual(providers.protocol_for("anthropic", ["chat", "messages"], env), "messages")
         self.assertEqual(run.key_header("anthropic", {"model": {"apis": ["messages"]}}, env), "x-api-key")
         self.assertEqual(run.key_header("openrouter", {"model": {"apis": ["chat"]}}, env), "authorization")
-        with self.assertRaisesRegex(run.Refused, "Anthropic does not serve what reference speaks"):
-            run.key_header("anthropic", {"key": "reference", "model": {"apis": ["chat"]}}, env)     # as recipe.compile refuses it
+        with self.assertRaisesRegex(run.Refused, "Anthropic does not serve what chat-agent speaks"):
+            run.key_header("anthropic", {"key": "chat-agent", "model": {"apis": ["chat"]}}, env)     # as recipe.compile refuses it
 
     def test_each_judge_setting_takes_only_a_provider_that_judge_can_use(self):
         s1, llm = settings.BY_NAME["DECISION_PROVIDER"].validate, settings.BY_NAME["LLM_JUDGE_PROVIDER"].validate

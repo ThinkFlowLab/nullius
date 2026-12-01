@@ -2,6 +2,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -115,6 +117,33 @@ class Website(unittest.TestCase):
         authored = {p.relative_to(docs).as_posix() for p in docs.rglob('*.md')}
         self.assertEqual(sorted(authored - listed), [], 'pages missing from the nav in app/site/mkdocs.yml')
         self.assertEqual(sorted(listed - authored), [], 'nav entries without a page under docs/')
+
+    def test_each_modules_page_keeps_its_earlier_capabilities_address(self):
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory)
+            for page in ('modules/supported', 'modules/supported/mem0', 'modules/add-manually', 'modules/add-with-assistant'):
+                (site / page).mkdir(parents=True)
+                (site / page / 'index.html').write_text('<h1>page</h1>')
+            module('hooks').on_post_build({'site_dir': str(site)})
+            for page, to in (('supported', '../../modules/supported/'), ('supported/mem0', '../../../modules/supported/mem0/'),
+                             ('add-manually', '../../modules/add-manually/'), ('add-with-assistant', '../../modules/add-with-assistant/')):
+                old = site / 'capabilities' / page / 'index.html'
+                self.assertIn(f'content="0; url={to}"', old.read_text())
+                self.assertTrue((old.parent / to / 'index.html').is_file())
+            # with scripts, the query and section come along, a renamed section under its new id
+            if not shutil.which('node'):
+                self.skipTest('Node is required to run the redirect')
+            for page, search, hash, to in (
+                    ('supported/mem0', '?tag=a%2Bb&tag=two+words', '#versions',
+                     '../../../modules/supported/mem0/?tag=a%2Bb&tag=two+words#versions'),
+                    ('supported', '', '#available-capabilities', '../../modules/supported/#available-modules'),
+                    ('supported', '', '#available%2Dcapabilities', '../../modules/supported/#available-modules'),
+                    ('supported', '', '#%E0%A4%A', '../../modules/supported/#%E0%A4%A')):
+                script = (site / 'capabilities' / page / 'index.html').read_text().split('<script>')[1].split('</script>')[0]
+                went = subprocess.run(['node', '-e', 'const l={search:process.argv[1],hash:process.argv[2],replace(u){console.log(u)}};'
+                                       'new Function("location",process.argv[3])(l)', search, hash, script],
+                                      capture_output=True, text=True, check=True).stdout.strip()
+                self.assertEqual(went, to)
 
     def test_a_folder_of_generated_pages_is_a_section_under_its_readme(self):
         hook = module('hooks').on_config

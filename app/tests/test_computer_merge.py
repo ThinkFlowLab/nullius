@@ -28,7 +28,7 @@ class MeetingPoints(unittest.TestCase):
         bench = definitions.get("benchmark", "osworld1")
         self.assertEqual(definitions.problems(bench, "benchmark"), [])
         for scope, kind in (("original", "upstream"), ("model", "upstream"), ("yours", "agent"),
-                            ("yours", "control"), ("yours", "capability")):
+                            ("yours", "control"), ("yours", "module")):
             with self.subTest(scope=scope, kind=kind):
                 values, bad = definitions.bench_options_of(bench, "test_small", setup=scope, kind=kind)
                 self.assertEqual((values["max_steps"], bad), ("default", []))

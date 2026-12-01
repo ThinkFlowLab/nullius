@@ -2,7 +2,7 @@
 
 Everything goes under ``STANDARD_DIR`` (``standard/`` in the persistent user data directory):
 
-- ``agents/<key>/<digest>/`` and ``capabilities/<key>/<digest>/``: the packages a
+- ``agents/<key>/<digest>/`` and ``capabilities/<key>/<digest>/`` (a Module's): the packages a
   definition's ``install`` names (``npm`` into ``node_modules``, ``pip`` and
   ``wheels`` - a wheel by its URL, checked by its sha256 - into a ``uv`` environment, then
   its ``commands``, the upstream's own install steps), the digest taken over that list so a re-pin installs
@@ -18,7 +18,7 @@ Everything goes under ``STANDARD_DIR`` (``standard/`` in the persistent user dat
 - ``datasets/<sha256>/<file>``: a dataset or auxiliary file served outside its upstream, under
   ``STANDARD_DATA_DIR`` instead when that is set.
 
-On the container backend an agent's or a capability's packages are installed in
+On the container backend an agent's or a Module's packages are installed in
 the base image (``container.install_argv``), and the base image's tag is part
 of their folder's digest. A driver's packages, and all packages on the local
 backend, are installed with this machine's ``npm`` and ``uv``. Git always runs
@@ -110,7 +110,7 @@ def _digest(obj) -> str:
 
 def packages(d: dict, home: str = HOME, run_in: Optional[Callable[..., List[str]]] = None,
              src: Optional[str] = None, image: Optional[str] = None) -> str:
-    """The folder an agent's or a capability's packages are installed in,
+    """The folder an agent's or a Module's packages are installed in,
     installing them first when they are not. A definition installing nothing
     gets an empty folder all the same, so ``{install}`` always names one.
 
@@ -140,7 +140,7 @@ def packages(d: dict, home: str = HOME, run_in: Optional[Callable[..., List[str]
 def packages_dir(d: dict, home: str = HOME, image: Optional[str] = None) -> str:
     """Where ``packages`` installs a definition's packages, installed or not."""
     inst = d.get("install") or {}
-    kind = {"agent": "agents", "driver": "drivers"}.get(d.get("_kind"), "capabilities")
+    kind = {"agent": "agents", "driver": "drivers"}.get(d.get("_kind"), "capabilities")      # a Module's earlier name: installs made under it stay in use
     up = (d.get("upstream") or {}) if inst.get("project") else {}
     key = dict(inst, _at=up.get("tested")) if up else inst
     return os.path.join(home, kind, d["key"], _digest(dict(key, _image=image) if image else key))
@@ -267,7 +267,7 @@ def process_env(d: dict, where: str, home: str, options: Optional[dict] = None) 
     ``env`` rendered (``{opt_<name>}`` from ``options``, the run's values), and
     ``HF_HUB_CACHE`` when it prefetched models."""
     slots = {"install": where, "home": home, "here": d.get("_here", ""),
-             **{"opt_" + k: v for k, v in (options or {}).items()}}
+             **definitions.option_slots(d, options or {})}
     out = {}
     if (d.get("install") or {}).get("prefetch"):
         out["HF_HUB_CACHE"] = os.path.join(where, HF)

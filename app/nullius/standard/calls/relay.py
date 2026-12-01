@@ -1,4 +1,4 @@
-"""The model endpoint every agent, driver and capability of a run is given.
+"""The model endpoint every agent, driver and Module of a run is given.
 
 It listens on 127.0.0.1, holds the real key and adds it on the way out, so
 what it relays for never holds one: their requests carry a placeholder. Each
@@ -19,7 +19,7 @@ key's usage compared with the relay's sum would show one billed after all.
 What the relay changes on the way is kept small, so a call through it costs
 what the same call made directly would: the connection to the provider is
 kept open between calls; the caller's headers go on as they came - an agent's session
-and capability headers are the provider's to read - except the credentials,
+and Module headers are the provider's to read - except the credentials,
 which the relay replaces with its own key, and the headers of the hop itself;
 the provider's headers come back the same way (its request id, its rate
 limits). It never answers for the provider: a 429 reaches the caller and the
@@ -38,6 +38,10 @@ A run may pin, for a model, the serving providers that may answer it
 ``provider: {order, allow_fallbacks: false}`` on every request it sends as
 that model, in place of the caller's own, and records both, cleaned of
 credentials. Without a pin a request's body goes on as it did.
+
+A run may also set, for a model, how much it reasons (``reasoning``, one of
+``LEVELS``): the relay puts it on every request sent as that model, in place
+of the caller's own, in the field the request's API reads (:func:`think`).
 
 A run may also keep each call of an agent's route whole (``exchanges``):
 the request as sent, by part, and the reply as it arrived, beside the call
@@ -65,8 +69,9 @@ import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
+from nullius import prices as price_list
 from nullius.redact import redact
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 
@@ -96,7 +101,8 @@ OVERFLOW = "context window"
 COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses)$")
 _WHOLE = ((b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82", "image/png"), (b"\xff\xd8\xff", b"\xff\xd9", "image/jpeg"),
           (b"GIF87a", b";", "image/gif"), (b"GIF89a", b";", "image/gif"))
-_CONTEXT = re.compile(r"context[ _-]?(length|window|limit)|prompt is too long|token count .{0,40}exceeds", re.I)
+_CONTEXT = re.compile(r"context[ _-]?(length|window|limit)|prompt is too long|token count .{0,40}exceeds"
+                      r"|input length .{0,40}exceeds", re.I)          # the last: vLLM's, DeepInfra's
 
 
 def _cut(text, n=4000):
@@ -361,6 +367,66 @@ def serving_problems(serving) -> List[str]:
     return bad
 
 
+# -- reasoning: the level a run sets for a model, as OpenRouter's model list names its levels --
+LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "off", "on")
+
+
+def parse_reasoning(given, model: str) -> tuple:
+    """``--reasoning [MODEL=]LEVEL``, repeatable, as ``({model: level}, problems)``. Without ``MODEL=`` it is
+    ``model``, the run's. A model named twice is a problem, and so is a level not in ``LEVELS``."""
+    out: Dict[str, str] = {}
+    bad = []
+    for g in given or []:
+        name, eq, level = str(g).rpartition("=")
+        name, level = (name.strip() if eq else (model or "")), level.strip()
+        if not name:
+            bad.append(f"--reasoning {g!r}: MODEL=LEVEL, or LEVEL for the run's model")
+        elif name in out:
+            bad.append(f"--reasoning names {name} twice")
+        elif level not in LEVELS:
+            bad.append(f"--reasoning {g!r}: the level is one of {', '.join(LEVELS)}")
+        else:
+            out[name] = level
+    return out, bad
+
+
+def think(req: dict, path: str, level: str, routed: bool) -> None:
+    """Sets ``req``'s reasoning to ``level``, in place of the caller's own, in the field its API reads: Messages'
+    ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
+    routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
+    ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
+    does not offer is the provider's to refuse."""
+    off, on = level in ("none", "off"), level == "on"
+    route = path.split("?")[0]
+    if route.endswith("/messages"):
+        config = {k: v for k, v in (req.get("output_config") or {}).items() if k != "effort"}
+        if off or on:
+            req["thinking"] = {"type": "adaptive" if on else "disabled"}
+        else:
+            config["effort"] = level
+        if config:
+            req["output_config"] = config
+        else:
+            req.pop("output_config", None)
+        return
+    if not (route.endswith("/chat/completions") or route.endswith("/responses")) or (on and not routed):
+        return
+    kept = req.get("reasoning") if isinstance(req.get("reasoning"), dict) else {}
+    if routed:                                   # one field for both APIs, OpenRouter's
+        req.pop("reasoning_effort", None)
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k in ("exclude", "summary")},
+                            **({"enabled": on} if level in ("on", "off") else {"effort": level})}
+    elif level == "off":
+        req.pop("reasoning", None)
+        req.pop("reasoning_effort", None)
+    elif route.endswith("/responses"):
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": level}
+    else:
+        req.pop("reasoning", None)
+        req["reasoning_effort"] = level
+
+
 def parse_served_by(given, model: str) -> tuple:
     """``--served-by [MODEL=]SLUG[,SLUG...]``, repeatable, as ``({model: [slug, ...]}, problems)``. Without
     ``MODEL=`` it is ``model``, the run's. A model named twice is a problem; so is each of :func:`serving_problems`."""
@@ -527,8 +593,8 @@ def reply_facts(path: str, body: bytes, streamed: bool) -> dict:
 def _request_tail(req: dict) -> dict:
     """The part of a request a reader needs: the model, how many messages,
     the last two, abridged, and the reasoning effort it asked for (chat's
-    ``reasoning_effort``, the Responses API's ``reasoning.effort``; None when
-    it sent none). A coding
+    ``reasoning_effort``, the Responses API's ``reasoning.effort``, Messages'
+    ``output_config.effort``; None when it sent none). A coding
     agent resends its whole context on every call; the trajectory comes from
     the session, not from here."""
     items = req.get("messages") if isinstance(req.get("messages"), list) else req.get("input")
@@ -545,6 +611,8 @@ def _request_tail(req: dict) -> dict:
     effort = req.get("reasoning_effort")
     if effort is None and isinstance(req.get("reasoning"), dict):
         effort = req["reasoning"].get("effort")
+    if effort is None and isinstance(req.get("output_config"), dict):
+        effort = req["output_config"].get("effort")
     return {"n_messages": len(items), "last": tail, "stream": bool(req.get("stream")),
             "reasoning_effort": effort if isinstance(effort, str) else None}
 
@@ -702,7 +770,9 @@ class Relay:
                  model: Optional[str] = None, side_models=(), key_header: str = "authorization", fields: bool = False,
                  ledger: Optional[str] = None, unit_caps: bool = True, serving: Optional[Dict[str, List[str]]] = None,
                  facts: Optional[bool] = None, timeout: float = TIMEOUT, max_calls: Optional[int] = None,
-                 exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB):
+                 exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
+                 reasoning: Optional[Dict[str, str]] = None, routed: Optional[bool] = None,
+                 booking: Optional[Callable[[bytes], Optional[float]]] = None):
         """``base``: the provider's endpoint (``https://api.openai.com/v1``).
         ``model``: when given, every call is sent as this model, whatever the
         caller named - the run's model is the recipe's, not the agent's. A
@@ -729,8 +799,14 @@ class Relay:
         ``exchanges``: ``whole`` or ``text`` keeps each call of an agent's
         route whole in ``<record_dir>/exchanges`` (``exchanges``), bounded at
         ``exchanges_max_mb``, and numbers its calls in the record (``n``);
-        ``off``, the default, keeps the call record alone."""
+        ``off``, the default, keeps the call record alone. ``reasoning``: by
+        model, the level put on every request sent as that model (:func:`think`);
+        ``routed``: ``base`` routes a model to several serving providers, by default when it is OpenRouter's.
+        ``booking``: what a capped call is booked at, by the bytes it sends, in
+        place of the ledger's estimate (:func:`ledgers.bound`): the most it can
+        cost, held whole until its reply; None, a call it cannot bound, refused unsent."""
         self.fields = fields
+        self.booking = booking
         self.max_calls = max_calls
         if exchanges not in exchange_store.MODES:
             raise ValueError(f"exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
@@ -739,8 +815,11 @@ class Relay:
         self.numbered: Dict[str, int] = {}       # the calls each agent route was sent, for the record's n
         self.answered: Dict[str, int] = {}       # the calls each agent route had answered, for max_calls
         self.serving = {m: list(s) for m, s in (serving or {}).items()}
+        self.reasoning = dict(reasoning or {})
         host = (urllib.parse.urlsplit(base).hostname or "").lower()
-        self.facts = (host == "openrouter.ai" or host.endswith(".openrouter.ai")) if facts is None else bool(facts)
+        openrouter = host == "openrouter.ai" or host.endswith(".openrouter.ai")
+        self.routed = openrouter if routed is None else bool(routed)
+        self.facts = openrouter if facts is None else bool(facts)
         self.ledger = ledgers.Ledger(ledger) if ledger else None
         # False for the benchmark's own relay: its calls (an option's embeddings) are no one unit's, so only the run's cap holds them
         self.unit_caps = unit_caps
@@ -786,6 +865,7 @@ class Relay:
         p = self.prices.get(model)                # exactly this model: one whose name only starts the same is another
         if not p:
             return None, None
+        p = price_list.rates(p, usage["input"])  # the rates of a prompt this size: input counts every prompt token
         written = min(usage.get("cache_write") or 0, max(0, usage["input"] - usage["cached"]))
         hour = min(usage.get("cache_write_1h") or 0, written)
         fresh = max(0, usage["input"] - usage["cached"] - written)
@@ -867,6 +947,8 @@ class Relay:
             if pinned:
                 routing_asked = req.get("provider")
                 req["provider"] = routing(pinned)
+            if isinstance(req.get("model"), str) and self.reasoning.get(req["model"]):
+                think(req, rest, self.reasoning[req["model"]], self.routed)
             raw, dumped = json.dumps(req).encode(), True
         if not side and not self.models.get(tag) and self._asked():
             h.send_error(400, "the unit was asked to stop")
@@ -1051,11 +1133,14 @@ class Relay:
         row = self.prices.get(req.get("model"))
         if not row:
             return None, None, f"no price for the model {req.get('model')!r}: a run with a spending cap sends no call it cannot price", "price"
+        most = self.booking(raw) if self.booking is not None else None
+        if self.booking is not None and most is None:
+            return None, None, "nothing bounds what this call can cost: a capped call is booked at its most", "price"
         try:
             deadline = time.time() + ledgers.WAIT
-            least = ledgers.bound(req, raw, row, rest, output=False)
+            least = None if most is not None else ledgers.bound(req, raw, row, rest, output=False)
             while True:
-                booking, seen = self.ledger.reserve(lambda usual: ledgers.bound(req, raw, row, rest, usual),
+                booking, seen = self.ledger.reserve(most if most is not None else lambda usual: ledgers.bound(req, raw, row, rest, usual),
                                                     ledgers.unit_of(tag) if self.unit_caps and tag else None, req.get("model"),
                                                     wait=time.time() < deadline, least=least)
                 if booking or seen["by"] != "wait":
@@ -1230,7 +1315,7 @@ def overflowed(call: dict) -> bool:
 def serve(argv=None) -> int:
     """``python3 -m nullius.standard.calls.relay serve --listen HOST:PORT --base URL
     --record DIR --key-file PATH [--model M] [--route TAG=MODEL ...] [--side-model M ...] [--key-header NAME]
-    [--public URL] [--prices JSON] [--ledger FILE] [--served-by MODEL=SLUG[,SLUG...] ...]
+    [--public URL] [--prices JSON] [--ledger FILE] [--served-by MODEL=SLUG[,SLUG...] ...] [--reasoning MODEL=LEVEL ...]
     [--exchanges whole|text|off] [--exchanges-max-mb N]``.
 
     ``--base``: provider endpoint. ``--route``: send a tag as another model. ``--public``: address returned by ``url``.
@@ -1257,6 +1342,8 @@ def serve(argv=None) -> int:
                     help="the serving providers that may answer a request sent as MODEL, in order, and no other; "
                          "MODEL one this relay sends (--model, a --route's, a --side-model's), and --base OpenRouter's "
                          "or --routing given")
+    ap.add_argument("--reasoning", action="append", default=[], metavar="MODEL=LEVEL",
+                    help=f"the reasoning put on every request sent as MODEL: one of {', '.join(LEVELS)}")
     ap.add_argument("--routing", action="store_true",
                     help="the endpoint at --base routes a model to several serving providers, as OpenRouter does")
     ap.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds one call may wait for the provider's reply")
@@ -1281,6 +1368,10 @@ def serve(argv=None) -> int:
     if bad:
         print(json.dumps({"error": "--served-by: " + "; ".join(bad)}), flush=True)
         return 2
+    reasoning, bad = parse_reasoning(a.reasoning, "")
+    if bad:
+        print(json.dumps({"error": "; ".join(bad)}), flush=True)
+        return 2
     try:
         with open(a.key_file) as f:
             key = f.read().strip()
@@ -1292,8 +1383,8 @@ def serve(argv=None) -> int:
         return 2
     host, _, port = a.listen.rpartition(":")
     r = Relay(a.base, key, a.record, prices=json.loads(a.prices) if a.prices else None, model=a.model,
-              side_models=a.side_model, key_header=a.key_header, ledger=a.ledger, serving=serving,
-              timeout=a.timeout, max_calls=a.max_calls, exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb)
+              side_models=a.side_model, key_header=a.key_header, ledger=a.ledger, serving=serving, reasoning=reasoning,
+              routed=True if a.routing else None, timeout=a.timeout, max_calls=a.max_calls, exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb)
     for route in a.route:
         tag, _, model = route.partition("=")
         if not _TAG.match(tag) or not model:

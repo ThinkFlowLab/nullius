@@ -18,7 +18,7 @@ from unittest.mock import patch
 from nullius import workspace
 from nullius.runs import launches, parse
 from nullius.standard.proofs import prove
-from nullius.standard.runner import job, merge, shard
+from nullius.standard.runner import job, merge, rerun, shard
 
 BENCH = {"key": "fakebench", "_ref": "fakebench", "family": "agent", "needs": ["agent.workspace/v1"],
          "units": {"noun": "task", "nouns": "tasks"}, "score": {"kind": "pass", "says": "the tests pass"}}
@@ -66,7 +66,7 @@ class Partition(unittest.TestCase):
 
 def write_shard(root, name, units, index, of, *, total=10, launch="L1", model="gpt-5-mini", bench=BENCH, other=AGENT,
                 planned=None, t0=1_760_000_000.0, failed=(), budget=None, backend="local", bench_options=None,
-                reward=lambda place: float(place % 2)):
+                reward=lambda place: float(place % 2), task_set=None):
     """A shard job as a run writes it: its config, a trial per unit (tagged by
     the unit's place in the whole dataset), its result."""
     d = os.path.join(root, name)
@@ -74,7 +74,7 @@ def write_shard(root, name, units, index, of, *, total=10, launch="L1", model="g
     planned = list(units) if planned is None else planned
     job.write_config(d, job=name, bench=bench, other=other, model=model, provider="openai", dataset="all", units=planned,
                      concurrency=2, granted=True, launch=launch, shard=shard.record(index, of, total, planned), backend=backend,
-                     bench_options=bench_options)
+                     bench_options=bench_options, task_set=task_set)
     results = []
     for k, u in enumerate(units):
         place = int(u.split("-")[1])
@@ -212,6 +212,36 @@ class Merge(unittest.TestCase):
         self.assertNotIn("budget", read(os.path.join(part["out"], "result.json")))
         self.assertEqual(parse.parse_job(part["out"]).budget, {})
 
+    def test_the_merged_budget_keeps_later_runs_and_accepts_older_shards(self):
+        # Each shard spent 1 initially and 7 in a later run.
+        for totals, spent in (((8, 8), 16), ((8, None), 9.25), ((None, None), 2.5)):
+            with self.subTest(totals=totals), tempfile.TemporaryDirectory(dir=self.tmp) as root:
+                dirs = []
+                for i, total in enumerate(totals):
+                    budget = {"max_usd": 10, "spent_usd": 1}
+                    if total is None:
+                        budget["unsettled_usd"] = 0.25
+                    else:
+                        budget["spent_total_usd"] = total
+                    dirs.append(write_shard(root, f"shard-{i}", [f"t-{i}"], i + 1, 2, total=2, budget=budget))
+                before = [read(os.path.join(d, "result.json")) for d in dirs]
+                out = merge.merge(dirs, os.path.join(root, "merged"))["out"]
+                got = rerun.budget(out)
+                self.assertEqual((got["max_usd"], got["spent_usd"], got["left_usd"]), (20, spent, 20 - spent))
+                self.assertEqual([read(os.path.join(d, "result.json")) for d in dirs], before)
+
+    def test_a_merged_job_one_shard_of_which_stopped_at_its_share_keeps_what_the_others_left(self):
+        # two shards capped at 10 each: one stopped at 9.90, the other spent 1; the merged job has 9.10 left
+        with tempfile.TemporaryDirectory(dir=self.tmp) as root:
+            dirs = [write_shard(root, f"shard-{i}", [f"t-{i}"], i + 1, 2, total=2,
+                                budget={"max_usd": 10, "spent_usd": spent, "stopped": stopped, "cut_off": [], "not_run": []})
+                    for i, (spent, stopped) in enumerate(((9.9, True), (1, False)))]
+            out = merge.merge(dirs, os.path.join(root, "merged"))["out"]
+            self.assertEqual(read(os.path.join(out, "result.json"))["budget"]["shards_stopped"], 1)
+            got = rerun.budget(out)
+            self.assertEqual((got["max_usd"], got["closed"]), (20, False))
+            self.assertAlmostEqual(got["left_usd"], 9.1)
+
     def test_a_recorded_cap_is_read_leniently_and_an_amount_missing_is_not_zero(self):
         self.assertEqual(parse._budget(None), {})
         self.assertEqual(parse._budget({"max_usd": "2", "spent_usd": 1}), {})                # no cap named: no cap
@@ -235,7 +265,7 @@ class Merge(unittest.TestCase):
         a = write_shard(self.tmp, "a", self.split[1], 1, 3)
         for kw, word in (({"launch": "L2"}, "launch"), ({"model": "gpt-4o"}, "model"),
                          ({"bench": dict(BENCH, _ref="fakebench@2", _version="2")}, "benchmark version"),
-                         ({"other": dict(AGENT, key="other", _ref="other")}, "agent or capability")):
+                         ({"other": dict(AGENT, key="other", _ref="other")}, "agent or Module")):
             b = write_shard(self.tmp, "b-" + word.replace(" ", "-"), self.split[2], 2, 3, **kw)
             with self.assertRaises(merge.Refused) as e:
                 merge.merge([a, b], os.path.join(self.tmp, "never"))
@@ -243,6 +273,31 @@ class Merge(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(self.tmp, "never")))
         got = merge.merge([a, b], os.path.join(self.tmp, "forced"), force=True)
         self.assertIn("merged_despite", read((os.path.join(got["out"], "config.json")))["standard"])
+
+    def test_shards_of_two_task_sets_or_revisions_are_refused_unless_forced_and_the_merge_keeps_the_set(self):
+        units = sorted(self.split[1] + self.split[2] + self.split[3])
+        def of(name="dev", rev=1, id_="a" * 32, digest=None):
+            return {"id": id_, "name": name, "revision": rev, "hash": digest or f"{rev}" * 64, "units": units}
+        a = write_shard(self.tmp, "a", self.split[1], 1, 3, task_set=of())
+        # the whole id and hash are compared: one changed in its last character is another set, never named whole
+        changed = ("a" * 31 + "b", "1" * 63 + "b")
+        for name, rec in (("b-rev", of(rev=2)), ("b-other", of(name="other", id_="b" * 32)),
+                          ("b-id", of(id_=changed[0])), ("b-hash", of(digest=changed[1])), ("b-none", None)):
+            with self.subTest(other=name):
+                b = write_shard(self.tmp, name, self.split[2], 2, 3, task_set=rec)
+                with self.assertRaisesRegex(merge.Refused, "task set: a 'dev@1 ") as refused:
+                    merge.merge([a, b], os.path.join(self.tmp, "never"))
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "never")))
+                self.assertFalse([value for value in changed if value in str(refused.exception)])
+                got = merge.merge([a, b], os.path.join(self.tmp, "forced-" + name), force=True)
+                cfg = read(os.path.join(got["out"], "config.json"))["standard"]
+                self.assertEqual(cfg["task_set"], of())
+                self.assertTrue(any(d.startswith("task set: ") for d in cfg["merged_despite"]))
+        b = write_shard(self.tmp, "b", self.split[2], 2, 3, task_set=of())
+        got = merge.merge([a, b], os.path.join(self.tmp, "out", "run"))
+        cfg = read(os.path.join(got["out"], "config.json"))["standard"]
+        self.assertEqual(cfg["task_set"], of())
+        self.assertNotIn("merged_despite", cfg)
 
     def test_a_shard_recorded_with_docker_is_of_one_launch_with_a_container_shard(self):
         a = write_shard(self.tmp, "a", self.split[1], 1, 3, backend="docker")      # the container backend's earlier name

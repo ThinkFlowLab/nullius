@@ -1,4 +1,4 @@
-"""How to add an agent or a capability, as the Agents and Capabilities tabs show it:
+"""How to add an agent or a Module, as the Agents and Modules tabs show it:
 the commands to type and the files to write, in order.
 
 Each step is ``{title, text, code, lang, file}``: ``code`` is what is typed or
@@ -83,7 +83,7 @@ for line in sys.stdin:
             s = req["session"]
             store.add(s["text"], id=s["id"], date=s["date"])
             out = {}
-        elif req["op"] == "recall":               # question: the text
+        elif req["op"] == "recall":               # question: the text; date: when it is asked, if the benchmark says
             hits = store.search(req["question"], k=5)
             out = {"memory": "\\n\\n".join(h.text for h in hits)}
         else:
@@ -107,9 +107,9 @@ def _json(d) -> str:
 
 def steps(kind: str) -> list:
     agent = os.path.join(paths.catalogue_dir(), "agents", "my-agent", "agent.json")
-    capability = os.path.join(paths.catalogue_dir(), "capabilities", "my-memory")
-    definition = os.path.join(capability, "capability.json")
-    wrapper = os.path.join(capability, "capability.py")
+    module = os.path.join(paths.catalogue_dir(), "modules", "my-memory")
+    definition = os.path.join(module, "capability.json")
+    wrapper = os.path.join(module, "capability.py")
     if kind == "agent":
         return [
             {"title": "Create its folder and definition", "lang": "shell",
@@ -159,7 +159,7 @@ def steps(kind: str) -> list:
     return [
         {"title": "Create its folder, definition and wrapper", "lang": "shell",
          "text": "The key is lower case letters, digits and dashes; it names the folder in your catalogue.",
-         "code": f"{CLI} new capability my-memory\n# wrote {definition}\n# wrote {wrapper}"},
+         "code": f"{CLI} new module my-memory\n# wrote {definition}\n# wrote {wrapper}"},
         {"title": "Write capability.py around your memory", "lang": "python", "file": wrapper,
          "text": "Nullius sends <code>add</code> once per session of the history, then <code>recall</code> with the question, "
                  "and gives what comes back to the benchmark's reader. Replace the three marked calls with your library's.",
@@ -177,8 +177,8 @@ def steps(kind: str) -> list:
          "code": _json(FEATURE_FROM_REPO)},
         {"title": "Check, then prove its port", "lang": "shell", "text": "Or use <i>Prove its ports</i> on its page.",
          "code": f"{CLI} check\n# ok\n{CLI} conform my-memory --model gpt-5-mini\n# cap.memory/v1: passed 2/2"},
-        {"title": "Run a capability benchmark with it", "lang": "shell",
-         "text": "Or from the Run builder: runner <i>Nullius</i>, a benchmark that takes its port, then your capability on "
+        {"title": "Run a Module benchmark with it", "lang": "shell",
+         "text": "Or from the Run builder: runner <i>Nullius</i>, a benchmark that takes its port, then your Module on "
                  "the step named after its kind (Memory for a memory).",
          "code": f"{CLI} run BENCHMARK my-memory --model gpt-5-mini --limit 10"},
     ]
@@ -189,20 +189,21 @@ def steps(kind: str) -> list:
 # with what was typed: {name}, {source}, {remark} - what the assistant should
 # know beyond what it reads from the source; the Remark line is left out when
 # there is none (``static/catalogue/add.js``).
-_KINDS = ("benchmark", "agent", "capability")
+_KINDS = ("benchmark", "agent", "module")
 
 
 def prompt(kind: str) -> str:
     if kind not in _KINDS:
         raise ValueError(f"unknown catalogue kind: {kind}")
-    folder = "capabilities" if kind == "capability" else kind + "s"
+    folder = "modules" if kind == "module" else kind + "s"
     target = os.path.join(paths.catalogue_dir(), folder, "<key>")
     specific = {
         "benchmark": "First ask me how it should run: Harbor or the Nullius standard (its Original setup). Recommend a route.\n",
         "agent": "Ask before running unsandboxed. Verify native capabilities and supported extensions.\n",
-        "capability": "Verify its callable operations and proven ports.\n",
+        "module": "Verify its callable operations and proven ports.\n",
     }[kind]
-    return (f'Add the {kind} "{{name}}" to Nullius.\nSource: {{source}}\nRemark: {{remark}}\n\n'
+    word = "Module" if kind == "module" else kind
+    return (f'Add the {word} "{{name}}" to Nullius.\nSource: {{source}}\nRemark: {{remark}}\n\n'
             f"Follow /import-{kind}, or .agents/skills/import-{kind}/SKILL.md in the source checkout, "
             "with docs/standard.md and AGENTS.md. If unavailable, ask for the checkout.\n"
             f"Write to {target}, even when the skill names package paths. "

@@ -1137,6 +1137,19 @@ class SettingsPage(unittest.TestCase):
         r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "1", "output": "2",
                              "cache_write": "1.25", "cache_write_1h": "2"}, headers=headers); self.addCleanup(r.close)
         self.assertEqual(r.json["own"]["model-a"], {"input": 1.0, "output": 2.0, "cache_write": 1.25, "cache_write_1h": 2.0})
+        prices.set_own("model-a", prices.row(1, 2, above=["100000=5,10"]))           # an older client omitting tier fields preserves them
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
+        data = {"model": "model-a", "input": "3", "output": "4", "above_present": "1",
+                "above": ["100000=5,10", "200000=8,16,0.5"]}
+        r = self.client.post("/settings/prices/set", data=data, headers=headers); self.addCleanup(r.close)
+        expected = prices.row(3, 4, above=data["above"])
+        self.assertEqual(r.json["own"]["model-a"], expected)
+        r = self.client.post("/settings/prices/set", data={**data, "above": ["0=5,10"]}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(prices.table()["model-a"], expected)
+        r = self.client.post("/settings/prices/set", data={**data, "above": []}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0})
         for bad in ({"model": "m", "input": "free", "output": "2"}, {"model": "m", "input": "1"}, {"model": "", "input": "1", "output": "2"}):
             r = self.client.post("/settings/prices/set", data=bad, headers=headers); self.addCleanup(r.close)
             self.assertEqual((r.status_code, r.json["ok"]), (400, False), bad)
@@ -1209,6 +1222,9 @@ class StartUp(unittest.TestCase):
                 os.environ.pop(name, None)
             os.environ.update(env)
             return web.parser().parse_args(list(argv))
+
+    def test_help_names_the_command_as_typed(self):
+        self.assertTrue(web.parser().format_help().startswith("usage: nullius serve "))
 
     def test_app_host_and_app_port_are_the_defaults_and_the_flags_win(self):
         a = self.args(APP_HOST="0.0.0.0", APP_PORT="6000")

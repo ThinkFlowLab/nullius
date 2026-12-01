@@ -1,4 +1,4 @@
-"""Capability sentences, asserted against the rendered pages.
+"""Module sentences, asserted against the rendered pages.
 
 Each test here is one statement a user could confirm by looking: it opens a
 workspace on the recorded fixture jobs, requests the page through the app's

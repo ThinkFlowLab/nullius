@@ -75,7 +75,7 @@
     </div>
     <div class="st-nav-group">
       <div class="st-nav-label">Evaluation</div>
-      {{ section_link('providers', 'Model providers', 'capability', 'openrouter openai anthropic openai-compatible local endpoint ollama vllm api key model_api_url') }}
+      {{ section_link('providers', 'Model providers', 'module', 'openrouter openai anthropic openai-compatible local endpoint ollama vllm api key model_api_url') }}
       {% set access_search = namespace(words='agent keys agent_keys cursor copilot dataset credentials token licence benchmark access') %}
       {% for b in benchmark_access %}{% set access_search.words = access_search.words ~ ' ' ~ b.title %}{% for s in b.needs %}{% set access_search.words = access_search.words ~ ' ' ~ s.name ~ ' ' ~ s.summary %}{% endfor %}{% endfor %}
       {{ section_link('data-providers', 'Data providers', 'cloud-down', 'hugging face huggingface hf_token docker hub login registry token dataset pull limit') }}
@@ -90,6 +90,7 @@
     </div>
     <div class="st-nav-group">
       <div class="st-nav-label">Application</div>
+      {{ section_link('api-access', 'API access', 'api', 'api token tokens remote access another machine client sdk script mcp assistant') }}
       {{ section_link('storage', 'Local data', 'disk', 'settings.json config catalogue workspaces runs cache licences storage paths file') }}
     </div>
     <p class="st-search-empty" role="status" hidden>No settings found.</p>
@@ -233,6 +234,12 @@
       {{ judge_rows('LLM_JUDGE', llm_providers, llm, "The LLM judge's provider") }}
       {{ field(by['LLM_JUDGE_MODEL'], 'Model', writable, picker='[data-picker]') }}
     </fieldset>
+    {% endif %}
+    {% if old_judgements and writable %}
+    <div class="st-card" data-move-judgements-row>
+      <div class="st-row"><span class="st-row-label">In workspaces</span>
+        <span class="st-row-value st-value">{{ old_judgements|sum(attribute=1) }} judgement{{ '' if old_judgements|sum(attribute=1) == 1 else 's' }}<button type="button" class="btn sm" data-move-judgements>Move judgements</button></span></div>
+    </div>
     {% endif %}
   </section>
 
@@ -391,6 +398,7 @@
     {% endfor %}{% endfor %}
   </div>{% endif %}
   {% include 'settings/data_providers.html' %}
+  {% include 'settings/api_access.html' %}
   <section class="st-section" id="sandbox" aria-labelledby="sandbox-h" data-sandbox="{{ url_for('settings_sandbox') }}"{% if writable %} data-csrf="{{ csrf }}" data-boat="{{ url_for('settings_sandbox_boat') }}"{% endif %}>
     <div class="st-section-head"><h2 id="sandbox-h">Sandbox</h2><p>Where agents run, apart from this machine.</p></div>
     <div class="st-card" data-boat-card>
@@ -434,7 +442,9 @@
           <div class="st-row-value"><input class="st-input" id="price-cache-write" name="cache_write" type="number" min="0" step="any" inputmode="decimal"></div></div>
         <div class="st-row"><label class="st-row-label" for="price-cache-write-1h">Cache write · 1 hour</label>
           <div class="st-row-value"><input class="st-input" id="price-cache-write-1h" name="cache_write_1h" type="number" min="0" step="any" inputmode="decimal"></div></div>
-        <div class="st-row"><span class="st-row-label"></span><span class="st-row-value st-value"><button type="submit" class="btn sm">Add</button></span></div>
+        <div data-price-tiers></div>
+        <div class="st-row"><span class="st-row-label">Prompt-size tiers</span><span class="st-row-value st-value"><button type="button" class="btn sm ghost" data-tier-add>Add tier</button></span></div>
+        <div class="st-row"><span class="st-row-label"></span><span class="st-row-value st-value"><button type="submit" class="btn sm">Save</button></span></div>
       </form>
       {% endif %}
     </fieldset>
@@ -481,6 +491,7 @@
 <script src="{{ url_for('static', filename='settings/sandbox.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/prices.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/data-providers.js') }}"></script>
+<script src="{{ url_for('static', filename='settings/api-access.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/constraints.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/hosts.js') }}"></script>
 {% if writable %}

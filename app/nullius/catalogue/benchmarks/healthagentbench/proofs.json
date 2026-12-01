@@ -1,0 +1,219 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "healthagentbench",
+  "versions": {
+    "v2": {
+      "proven": {
+        "data-quality": {
+          "units": {
+            "units": 8,
+            "passed": "8 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          }
+        },
+        "ehr-qa": {
+          "units": {
+            "units": 6,
+            "passed": "6 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          }
+        },
+        "survival": {
+          "units": {
+            "units": 5,
+            "passed": "5 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          }
+        },
+        "pathology-slide": {
+          "units": {
+            "units": 10,
+            "passed": "10 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          }
+        }
+      }
+    },
+    "v1": {
+      "proven": {
+        "data-quality": {
+          "units": {
+            "units": 8,
+            "passed": "8 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          }
+        },
+        "trial-matching": {
+          "units": {
+            "units": 9,
+            "passed": "9 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "judge": "gpt-5.4",
+            "limit": 2
+          }
+        }
+      }
+    }
+  }
+}

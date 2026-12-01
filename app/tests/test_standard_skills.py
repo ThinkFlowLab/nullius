@@ -137,7 +137,7 @@ class Repeat(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_each_check_runs_k_times_and_the_proof_counts_them(self):
-        d = definitions.get("capability", "fakemem", self.root)
+        d = definitions.get("module", "fakemem", self.root)
         got = conform.check(d, model="m", provider="custom", which=["cap.memory/v1"], jobs_root=os.path.join(self.tmp, "jobs"),
                             say=lambda s: None, env={"MODEL_API_URL": "http://127.0.0.1:9/v1"}, repeat=2)
         rec = got["cap.memory/v1"]
@@ -147,7 +147,7 @@ class Repeat(unittest.TestCase):
         trials = sorted(n for n in os.listdir(os.path.join(self.tmp, "jobs", rec["job"])) if "__u" in n)
         self.assertEqual(len(trials), 4)
         self.assertEqual(sorted(t.rsplit("__", 1)[1] for t in trials), ["u0000r1", "u0000r2", "u0001r1", "u0001r2"])
-        saved = definitions.get("capability", "fakemem", self.root)["proven"]["cap.memory/v1"]
+        saved = definitions.get("module", "fakemem", self.root)["proven"]["cap.memory/v1"]
         self.assertEqual(saved["checks"], rec["checks"])
         self.assertNotIn("ok", saved)
 

@@ -1,5 +1,5 @@
 """The builder's Benchmark step grid (/new-run/benchmarks): the Benchmarks page's cards as single-choice pick cards,
-with what each benchmark evaluates, agents or capabilities, as a menu of its own."""
+with what each benchmark evaluates, agents or Modules, as a menu of its own."""
 import json
 import os
 import re
@@ -34,11 +34,12 @@ class BenchmarkGrid(unittest.TestCase):
         for k, c in cards.items():
             self.assertIn(f'data-pick="{k}" data-pick-one aria-pressed="false"', c)
         self.assertIn('data-f-evaluates="capability&#10;"', cards["locomo"])
-        self.assertIn('<span class="std-tag" title="Memory capabilities">Capabilities</span>', cards["locomo"])
+        self.assertIn('<span class="std-tag" title="Memory Modules">Modules</span>', cards["locomo"])
         self.assertIn('<span class="std-tag">Agents</span>', cards["swe-bench-verified"])         # Harbor runs agents
         self.assertIn('<dt>Tasks</dt><dd>1,319</dd>', cards["gsm8k"])
         self.assertIn('<span class="cat-tag">Math</span>', cards["gsm8k"])
-        self.assertIn('<span class="origin-tag official">Official</span>', cards["gsm8k"])
+        self.assertIn('data-f-origin="official&#10;experiment&#10;"', cards["locomo"])              # a filter, not a tag
+        self.assertNotIn('origin-tag', cards["locomo"])
         self.assertIn('title="Real-world questions', cards["gaia"])                                 # its domain, as its tooltip
 
         html = self.get("/new-run/benchmarks?view=table")

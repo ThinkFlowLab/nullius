@@ -5,12 +5,14 @@ step, evaluate, close, the controller's execute_python_command, get_file and get
 upload, the used mark and the guest's password. Guest code is not run: execute_python_command answers with the code's length and its first line,
 and an uploaded file is kept in memory, readable with get_file. Every event goes to $FAKE_DESKTOP_LOG, one JSON line
 each, with whether it ran inside env.step. evaluate gives 1 when the last action is the one the task expects (FAIL
-for an infeasible task, DONE otherwise), 0 otherwise.
+for an infeasible task, DONE otherwise), 0 otherwise. A step whose action names NO_SCREENSHOT returns no screenshot,
+as the upstream's step does when its desktop gives none.
 """
 import base64
 import json
 import os
 
+NO_SCREENSHOT = "no screenshot"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 
 
@@ -89,7 +91,10 @@ class DesktopEnv:
                 self.controller.execute_python_command(action)
             finally:
                 self.in_step = False
-        return self._get_obs(), 0, done, {}
+        obs = self._get_obs()
+        if NO_SCREENSHOT in str(action):
+            obs["screenshot"] = None
+        return obs, 0, done, {}
 
     def evaluate(self):
         expected = "FAIL" if (self.task.get("evaluator") or {}).get("func") == "infeasible" else "DONE"

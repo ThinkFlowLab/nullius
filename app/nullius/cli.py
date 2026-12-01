@@ -15,6 +15,7 @@ COMMANDS = {
     "serve": "open the web application",
     "runs": "inspect run output",
     "compare": "compare runs",
+    "leaderboard": "workspace composite agent scores",
     "flags": "write a run's task flags",
     "import": "import ATIF or OpenTelemetry output",
     "standard": "inspect and run standard definitions",
@@ -22,10 +23,14 @@ COMMANDS = {
     "paths": "show persistent storage locations",
     "prices": "show and update model prices",
     "migrate": "copy legacy storage into the user profile",
+    "access": "create and revoke the tokens of this server's HTTP API",
+    "remote": "ask a Nullius server on another machine",
+    "mcp": "a Nullius server as MCP tools, over stdio",
 }
 MODULES = {
     "runs": "nullius.runs.cli",
     "compare": "nullius.compare.cli",
+    "leaderboard": "nullius.leaderboard.cli",
     "flags": "nullius.runs.flags_cli",
     "import": "nullius.importers.cli",
     "standard": "nullius.standard.cli",
@@ -33,6 +38,9 @@ MODULES = {
     "paths": "nullius.paths",
     "prices": "nullius.prices",
     "migrate": "nullius.migrate",
+    "access": "nullius.access",
+    "remote": "nullius.client",
+    "mcp": "nullius.mcp_server",
 }
 
 

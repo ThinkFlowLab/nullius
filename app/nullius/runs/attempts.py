@@ -7,11 +7,12 @@ task was failed, and only its last try is kept as the attempt's trial: Harbor
 deletes the others, the standard moves them into the job's ``retried/``. So a
 job records one trial per attempt.
 
-Two trials are attempts at the same task when they carry the same
-``task_name``. They are numbered by the run's own number when every one carries
-it - the standard names attempt 2 of unit 42 ``..._u0042r2`` - so an attempt
-retried after the others keeps its place; otherwise by when they started, a
-trial with no recorded start after every one that has, ties by trial name.
+Two trials are attempts at the same task when they carry the same raw unit
+(``Trial.unit``), else, when they record none, the same ``task_name``. They
+are numbered by the run's own number when every one carries it - the standard
+names attempt 2 of unit 42 ``..._u0042r2`` - so an attempt retried after the
+others keeps its place; otherwise by when they started, a trial with no
+recorded start after every one that has, ties by trial name.
 
 The attempts at a task are read as the run's adjusted rate reads its trials:
 an infra attempt (a rate limit, a provider or setup error, the spending cap, a
@@ -168,22 +169,27 @@ class Attempts:
         return next((i for i, t in enumerate(self.trials, 1) if t.trial_name == trial.trial_name), None)
 
 
-def _by_task_name(job) -> dict[str, list]:
-    """The job's trials by task name, the tasks in the order they first appear."""
-    groups: dict[str, list] = {}
+def _task(job, trial):
+    """The trial's task in its job: its raw unit, which a job holds once (never a task name: a tuple), else its task name."""
+    return trial.task_name if trial.unit is None else (trial.unit,)
+
+
+def _by_task_name(job) -> dict:
+    """The job's trials by task, the tasks in the order they first appear."""
+    groups: dict = {}
     for t in job.trials:
-        groups.setdefault(t.task_name, []).append(t)
+        groups.setdefault(_task(job, t), []).append(t)
     return groups
 
 
-def by_task(job) -> dict[str, Attempts]:
-    """Every task of the job that was attempted more than once, by task name."""
+def by_task(job) -> dict:
+    """Every task of the job that was attempted more than once, by ``_task``."""
     return {task: Attempts(tuple(ordered(ts)), job.scored_only) for task, ts in _by_task_name(job).items() if len(ts) > 1}
 
 
 def of(job, trial) -> Attempts | None:
     """The attempts at this trial's task, or None when it was attempted once."""
-    same = [t for t in job.trials if t.task_name == trial.task_name]
+    same = [t for t in job.trials if _task(job, t) == _task(job, trial)]
     return Attempts(tuple(ordered(same)), job.scored_only) if len(same) > 1 else None
 
 
@@ -194,11 +200,11 @@ def grouped(job) -> list[tuple]:
     groups = by_task(job)
     out, seen = [], set()
     for t in job.trials:
-        group = groups.get(t.task_name)
+        group = groups.get(_task(job, t))
         if group is None:
             out.append((t, None))
-        elif t.task_name not in seen:
-            seen.add(t.task_name)
+        elif _task(job, t) not in seen:
+            seen.add(_task(job, t))
             out.extend((a, group) for a in group.trials)
     return out
 
@@ -244,5 +250,5 @@ def for_tasks(tasks: Iterable[Sequence]) -> dict | None:
 
 
 def for_job(job) -> dict | None:
-    """``for_tasks`` over a parsed job, its tasks by task name; None for a job with scores and no pass or fail."""
+    """``for_tasks`` over a parsed job, its tasks by ``_task``; None for a job with scores and no pass or fail."""
     return None if job.scored_only else for_tasks(_by_task_name(job).values())
