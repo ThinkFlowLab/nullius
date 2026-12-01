@@ -20,16 +20,6 @@
 #nullius-builder .nb-dialoghead h2 { margin: 0; }
 #nullius-builder .nb-dialogclose { flex: none; display: grid; place-items: center; padding: 0; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--nb-muted); font-size: 20px; line-height: 1; cursor: pointer; }
 #nullius-builder .nb-dialogclose:hover { background: var(--nb-soft); color: var(--nb-text); }
-/* a message: a toast at the bottom right, its bar counting down the seconds it stays; paused while pointed at */
-#nullius-builder .nb-toast { position: fixed; inset: auto 16px 16px auto; margin: 0; z-index: 50; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 32px)); padding: 12px 10px 14px 16px; border: 1px solid var(--nb-line); border-radius: 10px; background: var(--nb-surface); color: var(--nb-text); font-size: 13px; box-shadow: 0 12px 32px #0005; overflow: hidden; }
-#nullius-builder .nb-toast:not(:popover-open) { display: none; }
-#nullius-builder .nb-toast[hidden] { display: none; }
-#nullius-builder .nb-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#nullius-builder .nb-toast-close { flex: none; display: grid; place-items: center; padding: 0; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--nb-muted); font-size: 18px; line-height: 1; cursor: pointer; }
-#nullius-builder .nb-toast-close:hover { background: var(--nb-soft); color: var(--nb-text); }
-#nullius-builder .nb-toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--nb-blue); transform-origin: left; animation: nb-toast-time 5s linear forwards; }
-#nullius-builder .nb-toast:hover .nb-toast-bar, #nullius-builder .nb-toast:focus-within .nb-toast-bar { animation-play-state: paused; }
-@keyframes nb-toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 #nullius-builder .nb-savedrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
 #nullius-builder .nb-savedrow > span { min-width: 0; overflow-wrap: anywhere; }
 #nullius-builder .nb-savedrow small { display: block; }
@@ -40,7 +30,6 @@
 @media(max-width:520px) { #nullius-builder .nb-errorlist { padding: 10px; } #nullius-builder .nb-field input { font-size: 16px; } }
 
 #nullius-builder h3 { text-transform: none; letter-spacing: -.1px; }
-#nullius-builder #nb-status:empty { min-height: 0; margin: 0; }
 
 #nullius-builder h2 { scroll-margin-top: 90px; }
 
