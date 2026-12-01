@@ -392,12 +392,17 @@ def run_for(job_id, job=None, roots=None):
 
 
 def run_on_page(job_id, job, here=False):
-    """``run_for`` for a page of one job. Of a job not on disk, with a
-    workspace asked for by name, or the open one when ``here``: a run that
-    writes it under that workspace's roots. No workspace open: by name."""
+    """``run_for`` for a page of one job. Of a job on disk: the run that
+    writes its folder; none when two do, which one it is cannot be told. Of a
+    job not on disk, with a workspace asked for by name, or the open one when
+    ``here``: a run that writes it under that workspace's roots. No workspace
+    open: by name."""
     ws = _record_workspace() if here or request.args.get("workspace") else None
-    if job is not None or ws is None:
-        return run_for(job_id, job)
+    if job is not None:
+        runs = [e for e in _writers().get(job_id, ()) if execution.writing([e], job_id, job.dir)]
+        return runs[0] if len(runs) == 1 else None
+    if ws is None:
+        return run_for(job_id)
     return run_for(job_id, roots={os.path.realpath(r) for r in ws.job_roots or ws.roots})
 
 
@@ -475,7 +480,7 @@ def _job_for_request(job_id):
     of a job's agents is ``<folder>~<agent>``). The whole workspace on any
     doubt: another workspace asked for, no such folder, or several."""
     ws = STATE["workspace"]
-    if ws is not None and not request.args.get("workspace") and "" not in request_memo("jobs"):
+    if ws is not None and request.args.get("workspace", "") in ("", ws.name) and "" not in request_memo("jobs"):
         names = {job_id, job_id.rsplit("~", 1)[0]}
         dirs = [d for d in parse.find_job_dirs(STATE["job_roots"]) if os.path.basename(d) in names]
         if len(dirs) == 1:
