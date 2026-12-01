@@ -1353,10 +1353,7 @@ class Run:
             self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
                      f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
         if self.halted:
-            why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
-                   else "the endpoint refused")
-            self.say(f"stopped: {why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: "
-                     f"{redact(str(self.halted[1]))[:200]}); the {len(first) - len(results)} units not begun were not run")
+            self.say(self.halt_said(len(first) - len(results)))
         rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
         if self.bench["score"]["kind"] == "pass":
             ok = sum(1 for w in rewards if w.get("reward") == 1.0)
@@ -1492,6 +1489,14 @@ class Run:
             errored = sum(1 for x in results if x.get("exception_info"))
             self.feed.emit("job.end", n_completed=len(results) - errored, n_errored=errored, n_cancelled=len(work) - len(results))
         return results, budget, u0
+
+    def halt_said(self, not_begun: int) -> str:
+        """The line that says why a halted run (``halted``) began no more units, a re-run's too."""
+        why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
+               else "the endpoint refused")
+        said = (self.halted[1] if self.halted[0] is ledgers.Unavailable
+                else f"{why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: {redact(str(self.halted[1]))[:200]})")
+        return f"stopped: {said}; the {not_begun} units not begun were not run"
 
     def counted(self, results: List[dict]) -> str:
         """What ended, as the run's last line says it: ``3 problems``, and
@@ -1829,9 +1834,17 @@ class Run:
     def _unit(self, i: int, unit: str, r: int = 1, retry: int = 0) -> Optional[dict]:
         if self._stopped.is_set() or (getattr(self, "_halt", None) is not None and self._halt.is_set()):
             return None                          # the endpoint refused the run: nothing more is begun
-        if getattr(self, "ledger", None) is not None and self.ledger.closed():
-            self._halt.set()                     # the spending cap refused a call: every later one is refused too
-            return None
+        if getattr(self, "ledger", None) is not None:
+            try:
+                closed = self.ledger.state()["closed"]
+            except ledgers.Unavailable as e:     # read again in vain: no call it guards would be sent, and the run fails
+                with self._said:
+                    if self.halted is None:
+                        self.halted = (ledgers.Unavailable, f"{e} ({self.ledger.path})")
+                closed = True
+            if closed:
+                self._halt.set()                 # the spending cap refused a call: every later one is refused too
+                return None
         tag = self.tag_of(i, r)
         self.local.attempt = r
         trial = os.path.join(self.job_dir, self.trial_name(i, unit, r))
@@ -3045,8 +3058,9 @@ def run(bench: dict, other: dict, **kw) -> str:
 
 
 def run_and_report(bench: dict, other: dict, **kw) -> tuple:
-    """(job directory, whether it failed): it stopped on a refusing endpoint,
-    or units ran and none reached a verdict - what the CLI's exit status says.
+    """(job directory, whether it failed): it stopped on a refusing endpoint or
+    a spending cap's ledger it could not read, or units ran and none reached a
+    verdict - what the CLI's exit status says.
     A run its spending cap stopped ended as it was asked to: no failure,
     whatever it reached."""
     r = Run(bench, other, **kw)
