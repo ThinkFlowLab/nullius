@@ -161,7 +161,7 @@ class TaskBrokenRow(unittest.TestCase):
         self.assertIn('<span class="feas-headline" id="feasibility-count"><strong>1</strong><span class="faint">/2</span> feasible</span>', html)
         self.assertIn('<span class="chip fv-task_broken">Task broken <b>1</b></span>', html)
         glossary = text_of(re.search(r'<div class="glossary">.*?</dl>', html, re.S).group(0))
-        self.assertIn("Task broken The empty solution failed tests that were passing before it.", glossary)
+        self.assertIn("Task broken The empty solution failed previously passing tests.", glossary)
         self.assertIn("Not feasible, whatever the oracle did.", glossary)
 
 

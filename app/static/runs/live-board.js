@@ -294,7 +294,7 @@
       ${t.state !== 'running' && (t.activity || t.last_line) ? `<p class="lb-last"><span>Last line, redacted</span>${redacted(t.activity || t.last_line)}</p>` : ''}
       ${facts.length ? `<dl class="lb-facts">${facts.map(([k, v, f]) => `<div><dt>${k}</dt><dd>${f(v)}</dd></div>`).join('')}</dl>` : ''}
       <div class="lb-evl"><span>events.jsonl, latest</span><span>${events.length} in the tail</span></div>
-      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span>${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
+      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span title="${esc(e.phase || e.outcome || e.activity || e.line || '')}">${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
       ${href ? `<a class="lb-open-trial" href="${esc(href)}">Open the trial →</a>` : ''}`;
   }
 
@@ -311,8 +311,8 @@
       stateLabel: state === 'finished' && s.ended_by ? s.ended_by[0].toUpperCase() + s.ended_by.slice(1) : STATE_LABEL[state] || state,
       finished: state === 'finished',
       // The footer says only what the board above does not: the stage a job is preparing, or that nothing has started.
-      status: state === 'preparing' ? `preparing${s.preparing && s.preparing.stage ? ' — ' + s.preparing.stage : ''}${s.preparing ? ' · ' + clock(s.preparing.elapsed_sec) + ' in this stage' : ''}`
-        : state === 'starting' ? `starting — ${C.total == null ? 'trials' : C.total + ' trial' + (C.total === 1 ? '' : 's')} queued, none has entered a phase yet`
+      status: state === 'preparing' ? `preparing${s.preparing && s.preparing.stage ? ': ' + s.preparing.stage : ''}${s.preparing ? ' · ' + clock(s.preparing.elapsed_sec) + ' in this stage' : ''}`
+        : state === 'starting' ? `starting: ${C.total == null ? 'trials' : C.total + ' trial' + (C.total === 1 ? '' : 's')} queued, none has entered a phase yet`
         : '',
       head: renderHead(s, state),
       meta: renderMeta(s),
@@ -367,7 +367,7 @@
       $('[data-lb-flight]').innerHTML = out.flight;
       const drawer = $('[data-lb-drawer]'); drawer.innerHTML = out.drawer; drawer.hidden = !out.drawer;
       board.classList.toggle('open', !!out.drawer);
-      const said = misses ? `feed unavailable (${misses}) — showing the last snapshot` : out.status;
+      const said = misses ? `feed unavailable (${misses}); showing the last snapshot` : out.status;
       $('[data-lb-status]').textContent = said; $('[data-lb-foot]').hidden = !said;
       // Trials that ended since the page loaded are not in its Results yet: the badge counts them, and the tab reads them again
       const badge = doc.getElementById('results-badge'), shown = Number(badge?.dataset.trials || 0), done = (snap.counts || {}).completed || 0;

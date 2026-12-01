@@ -125,7 +125,7 @@ def workspace_refresh():
         return redirect(url_for("index"))
     shared.open_workspace(ws, refresh=True)
     n = len(parse.find_job_dirs(shared.STATE["job_roots"]))
-    flash(Markup(f"Refreshed <span class=\"mono\">{escape(ws.label)}</span> — {n} run(s) "
+    flash(Markup(f"Refreshed <span class=\"mono\">{escape(ws.label)}</span>: {n} run(s) "
                  "re-read; imported trees converted again."), "")
     return redirect(request.referrer or url_for("index"))
 
