@@ -44,7 +44,6 @@
           ${open ? `<ul class="onb-subs">${subs.map(x => `<li class="${isDone(x) ? 'done' : ''}${x === next ? ' next' : ''}"><button type="button" data-onb-sub="${s.id}:${x.id}"><span class="onb-tick" aria-hidden="true">${isDone(x) ? '✓' : ''}</span><span>${esc(x.text)}${x.optional ? ' <span class="onb-opt">optional</span>' : ''}</span></button></li>`).join('')}</ul>` : ''}
         </div>`;
       }).join('')}
-      <div class="onb-hint">Click a step: Nullius opens its page and points at what to do.</div>
       <button class="onb-restart" type="button" data-onb="tour">Replay the tour</button>`;
   }
 
@@ -135,7 +134,7 @@
     const spot = document.createElement('div'); spot.className = 'onb-spot';
     Object.assign(spot.style, {top: y0 + 'px', left: x0 + 'px', width: x1 - x0 + 'px', height: r.top + Math.min(r.height, innerHeight - r.top - 16) + pad - y0 + 'px'});
     const pop = document.createElement('div'); pop.className = 'onb-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', s.k);
-    pop.innerHTML = `<span class="onb-k">${i + 1} of ${TOUR.length} · ${esc(s.k)}</span><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p>
+    pop.innerHTML = `<span class="onb-k">${i + 1} of ${TOUR.length} · ${esc(s.k)}</span><h3>${esc(s.h)}</h3>${s.p ? `<p>${esc(s.p)}</p>` : ''}
       <div class="onb-actions"><span class="onb-dots">${TOUR.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</span>
       <span class="onb-actions"><button class="btn ghost sm" type="button" data-t="skip">Skip tour</button><button class="btn sm" type="button" data-t="next">${i === TOUR.length - 1 ? 'Start the checklist' : 'Next'}</button></span></div>`;
     document.body.append(spot, pop);

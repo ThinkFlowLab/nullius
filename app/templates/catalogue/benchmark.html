@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% from "catalogue/use_bundle.html" import use_bundle %}
-{% block title %}{{ b.title }} — Nullius{% endblock %}
+{% block title %}{{ b.title }} · Nullius{% endblock %}
 {% block crumb %}/ <a href="{{ url_for('benchmarks_page') }}">benchmarks</a> / {{ b.key }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
@@ -28,7 +28,7 @@
   {% endset %}
   {{ page_head(b.title, sub=tags, actions=actions, mark=mark) }}
   {% if b.domain %}<p class="bench-domain">{{ b.domain }}</p>{% endif %}
-  {% if b.blocker %}<p class="bench-blocked" role="note">No usable route — {{ b.blocker }}</p>{% endif %}
+  {% if b.blocker %}<p class="bench-blocked" role="note">No usable route: {{ b.blocker }}</p>{% endif %}
 
   <div class="bench-body">
     <div class="bench-main">
@@ -59,10 +59,10 @@
       {% if std %}
       {#- The standard's proofs of it, per dataset (standard/proofs/prove.py): its controls as chips, their source in the title, then its units and leak checks; and Prove it, cli prove as a run. -#}
       {% macro proof(rec, failed, expect, short='') -%}
-        {%- if rec %}{% set notes = [short, ('over the first ' ~ rec.limit) if rec.limit, ('shard ' ~ rec.shard) if rec.shard]|select|list %}<span class="std-proof std-proof-{{ 'part' if short else 'ok' }}"{% if notes %} title="{{ notes|join(' · ') }}"{% endif %}>✓ {{ rec.passed }}{% if rec.limit %} · first {{ rec.limit }}{% endif %}</span>
+        {%- if rec %}{% set notes = [short, ('over the first ' ~ rec.limit) if rec.limit, ('shard ' ~ rec.shard) if rec.shard]|select|list %}<span class="std-proof std-proof-{{ 'part' if short else 'ok' }}"{% if notes %} title="{{ notes|join(' · ') }}"{% else %} title="✓ {{ rec.passed }}"{% endif %}>✓ {{ rec.passed }}{% if rec.limit %} · first {{ rec.limit }}{% endif %}</span>
         {%- elif failed and failed.value is defined %}{% set e = (failed.expect or expect or {'at_least': 1}) %}{% set k = e|list|first %}<span class="std-proof std-proof-no" title="not proven: {{ ([failed.passed] + (failed.problems or []))|select|join(' · ') }}">✕ {{ failed.value }} {{ '>' if k == 'at_most' else '<' }} {{ e[k] }}</span>
-        {%- elif failed %}<span class="std-proof std-proof-no" title="{{ (failed.problems or [])|join(' · ') }}">✕ not proven</span>
-        {%- else %}<span class="std-proof std-proof-none">not run</span>{% endif -%}
+        {%- elif failed %}<span class="std-proof std-proof-no" title="{{ (failed.problems or [])|join(' · ') or '✕ not proven' }}">✕ not proven</span>
+        {%- else %}<span class="std-proof std-proof-none" title="not run">not run</span>{% endif -%}
       {%- endmacro %}
       {% macro chip(c) -%}
         <span class="std-ctl" title="{{ {'nop': 'no answer at all', 'oracle': 'the reference answers'}.get(c.key, '') }}: must score {{ c.must }} - {{ {'official': 'from the authors', 'adapter': 'from Harbor\'s adapter', 'nullius': 'made by Nullius'}.get(c.source, c.source) }}: {{ c.from }}"><b>{{ c.key }}</b>{{ proof(c.proven, c.failed, c.expect, c.short) }}</span>
@@ -73,7 +73,6 @@
       {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
       {% macro proofs(s) -%}
         {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
-        <p class="bench-ds-note">Null and reference controls check each task's environment and scorer; stability and leak checks, the tasks themselves.</p>
 
         <table class="std-prooftable">
           <tbody>
@@ -118,7 +117,7 @@
         {% endif %}
       {%- endmacro %}
       <section class="bench-section std-proofs" id="standard" aria-labelledby="standard-title">
-        <h2 id="standard-title">Proofs</h2>
+        <h2 id="standard-title" title="Null and reference controls check each task’s environment and scorer; stability and leak checks check the tasks.">Proofs</h2>
         {% for x in views %}
         <div{{ vattr(x) }}>
         {{ proofs(x.std) }}
@@ -152,7 +151,7 @@
         {% for h, r in y.std.host.items() %}
         <div class="std-hostreq" id="setup-{{ h }}{{ sfx }}">
           <h3 class="std-optname">Setup: {{ r.label }}</h3>
-          <p class="bench-ds-note">{{ r.summary }} Checked by {{ r.check|join(', ') }} on PATH, on each machine a run uses; the builder's Where step checks it{% if r.install %} and can install it{% endif %}.</p>
+          <p class="bench-ds-note">{{ r.summary }} Required on each run machine: {{ r.check|join(', ') }}.</p>
           {% if r.install %}<div class="std-code"><div class="std-code-head"><span>install, on each machine</span><button type="button" class="std-copy">Copy</button></div><pre><code>{{ r.install|join('\n') }}</code></pre></div>{% endif %}
         </div>
         {% endfor %}
