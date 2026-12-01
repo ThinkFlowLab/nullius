@@ -471,6 +471,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     names have no price in the user's list (``nullius.prices``): a run
     with a cap is refused without one.
 
+    ``judge_provider``, ``simulator_provider``: a provider of that role's own,
+    as the Model step names one (``providers.choice``), compiled into
+    ``--judge-provider``, ``--simulator-provider``; empty or the agent's,
+    the agent's. ``roles`` says which a job calls, for the run's keys.
     ``served_by``: on OpenRouter, the serving providers each model field
     pins, ``{model|simulator|judge: [slug, ...]}``, checked as ``--served-by``
     is and compiled into it for each job that calls that model, by the name
@@ -486,7 +490,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if not any(e["step"] == STEP[step] and e["message"] == message for e in errors):
             errors.append({"step": STEP[step], "message": message, **({"shown": True} if shown else {}), **({"field": field} if field else {}), **({"unset": True} if unset else {})})
     out = {"errors": errors, "notes": notes, "review": [], "jobs": [], "confirm": "", "script": "", "parts": [], "model": "",
-           "served_models": {}, "own_reasoning": {}}
+           "served_models": {}, "own_reasoning": {}, "roles": {}}
     name = str(recipe.get("name") or "")
     if not _NAME.match(name):
         add("limits", "The recipe's name may hold letters, digits, dots, dashes and underscores.")
@@ -746,6 +750,17 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     provider = recipe.get("provider")
     if provider not in PROVIDERS:
         add("model", CHOOSE_PROVIDER)
+    # the judge's and the user simulator's own providers, by role; one not named, or the agent's, is the agent's
+    agent_choice = providers.choice(str(provider or ""), str(recipe.get("endpoint") or ""))
+    role_choice: Dict[str, str] = {}
+    for role_ in ("judge", "simulator"):
+        c_ = str(recipe.get(role_ + "_provider") or "")
+        if c_ and c_ != agent_choice:
+            if providers.split(c_)[0] in PROVIDERS:
+                role_choice[role_] = c_
+            else:
+                add("model", f"Choose the {SERVED_LABEL[role_]}'s provider: Same as agent, or one of the providers.")
+    prov = lambda role: providers.split(role_choice[role])[0] if role in role_choice else provider_
     # what each part asks of the provider, as the builder reads it (command-builder-core.js, consumersOf): an agent its
     # apis, a setup chat; a judged benchmark's judge chat
     for pk in picks if provider in PROVIDERS else ():
@@ -755,8 +770,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     judge_model = str(recipe.get("judge_model") or "").strip()
     # the judge the run asks: the official one, or an experiment judge whose model the recipe names
     judges = bool((b.get("score") or {}).get("judge") or (judge_model and (b.get("score") or {}).get("experiment_judge")))
-    if provider in PROVIDERS and judges and provider not in providers.offered(["chat"]):
-        add("model", f"{providers.label(provider)} does not serve what {b['label']}'s judge speaks: choose another provider.")
+    for role_, used_ in (("judge", judges), ("simulator", bool(b.get("simulator")) and any(not p["control"] for p in picks))):
+        on_ = prov(role_)
+        if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]) and (role_ == "judge" or role_ in role_choice):
+            add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
     model = str(recipe.get("model") or "").strip()
     if not _MODEL.match(model) and (needs_model or model):
         add("model", "Choose a model or enter its ID.", unset=not model)
@@ -782,14 +799,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     for what, role, m in (("the user simulator's", "simulator", sim_model), ("the judge's", "judge", judge_model)):
         if m and not _MODEL.match(m):
             add("model", f"Enter {what} model as the provider lists it, or leave it empty for its official one.")
-        elif m and like and m not in (fixed[role], providers.served_as(fixed[role], provider_),
-                                      providers.official_as({"model": fixed[role], **({} if lb.get(role) else spec[role] or {})}, provider_)):
+        elif m and like and m not in (fixed[role], providers.served_as(fixed[role], prov(role)),
+                                      providers.official_as({"model": fixed[role], **({} if lb.get(role) else spec[role] or {})}, prov(role))):
             add("model", f"{like} uses {what} model {fixed[role]}: choose Any of your choice for {m}.")
     if ((b.get("score") or {}).get("judge") or {}).get("retired") and not judge_model and not like:
         add("model", f"{b['label']}'s official judge, {official['judge']}, is retired: enter a model for the judge.")
     # the leaderboard's own models, as the run's provider spells them; the official ones stay the run's default
-    sim_model = providers.served_as(lb["simulator"], provider_) if lb.get("simulator") else sim_model
-    judge_model = providers.served_as(lb["judge"], provider_) if lb.get("judge") else judge_model
+    sim_model = providers.served_as(lb["simulator"], prov("simulator")) if lb.get("simulator") else sim_model
+    judge_model = providers.served_as(lb["judge"], prov("judge")) if lb.get("judge") else judge_model
     # served_by is {model|simulator|judge: [slug, ...]}; an empty list pins nothing
     roles = {"model": "the model", "simulator": "the user simulator's model", "judge": "the judge's model"}
     pins = recipe.get("served_by")
@@ -801,7 +818,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             served = {k: v for k, v in pins.items() if v not in (None, [], "")}
             for problem in relay.serving_problems({roles[k]: v for k, v in served.items()}):
                 add("model", "Served by " + problem + ".")
-            if served and provider_ != "openrouter":
+            if any(prov(r) != "openrouter" for r in served):
                 add("model", "Served by needs OpenRouter, the provider that routes a model to several: choose it, or leave Served by empty.")
     # reasoning is {model|simulator|judge: level}, one of the levels the builder asked the model for (relay.LEVELS)
     asked_levels = recipe.get("reasoning")
@@ -939,8 +956,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         judge, sim = (b.get("score") or {}).get("judge"), b.get("simulator")
         called = [m for x in dss for p in picks for m in ledger.models(
             p["o"], None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
-            (judge_model or providers.official_as(judge, provider)) if judge else judge_model if judges else None,
-            (sim_model or providers.official_as(sim, provider)) if sim else None,
+            (judge_model or providers.official_as(judge, prov("judge"))) if judge else judge_model if judges else None,
+            (sim_model or providers.official_as(sim, prov("simulator"))) if sim else None,
             providers.served_as((definitions.option_needs(b, per_ds[x["id"]])["embeddings"] or [""])[0], provider), control=p["control"])]
         called += [providers.served_as(m, provider) for m in needs["reranker"]]
         missing = unpriced([m for m in dict.fromkeys(called) if isinstance(m, str) and m])
@@ -956,8 +973,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     def sent_of(p: dict) -> Dict[str, Optional[str]]:
         """Each model field's model as job ``p`` sends it; None where it has none (a control has no model of its own)."""
         return {"model": None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
-                "judge": (judge_model or providers.official_as(judge_def, provider)) if judge_def else judge_model if judges else None,
-                "simulator": (sim_model or providers.official_as(sim_def, provider)) if sim_def else None}
+                "judge": (judge_model or providers.official_as(judge_def, prov("judge"))) if judge_def else judge_model if judges else None,
+                "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if sim_def else None}
 
     def called_of(p: dict) -> List[str]:
         s = sent_of(p)
@@ -1024,6 +1041,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model", f"Served by: no job of this recipe calls {roles[role]}; leave it empty.")
     if errors:
         return out
+    # the roles whose own provider a job calls: their keys are the run's too (execution.Plan.roles)
+    out["roles"] = {r: c for r, c in role_choice.items()
+                    if (judges if r == "judge" else bool(b.get("simulator")) and any(not p["control"] for p in picks))}
     nouns = bench_nouns = (b.get("units") or {}).get("nouns", "units")   # a dataset's count is always the benchmark's
     if picks and all(p.get("setup") for p in picks):          # only setups: a unit is theirs (a conversation)
         nouns = picks[0]["o"]["units"]["nouns"]
@@ -1074,7 +1094,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                  *(["--exchanges", keep] if keep != exchanges.DEFAULT else []),
                  *(["--exchanges-max-mb", str(keep_mb)] if keep_mb != exchanges.MAX_MB else []),
                  *(["--simulator-model", sim_model] if sim_model and not p["control"] else []),
+                 *(["--simulator-provider", prov("simulator")] if "simulator" in out["roles"] and not p["control"] else []),
                  *(["--judge-model", judge_model] if judge_model else []),
+                 *(["--judge-provider", prov("judge")] if "judge" in out["roles"] else []),
                  "--name", job_of(d, p, index), *[w for k, v in given.items() for w in ("--option", f"{k}={v}")],
                  *(["--backend", backend] if backend != "local" else []),
                  *(["--boat-size", boat_size] if backend == "boat" and (whole or not control and not p.get("setup")) else []),
@@ -1091,7 +1113,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 + (f": shard {index} of {of}.\n" if of > 1 else ".\n") +
                 "# Uses installed nullius or --app PATH ($NULLIUS_STANDARD for an execution payload). The key and\n"
                 "# endpoint come from the run's environment: OPENAI_API_KEY, and OPENAI_BASE_URL for an endpoint\n"
-                "# other than the provider's own.\n"
+                "# other than the provider's own; a judge's or user simulator's own provider, NULLIUS_<ROLE>_API_KEY\n"
+                "# and NULLIUS_<ROLE>_BASE_URL.\n"
                 + _script(command))
 
     out["shards"] = []
@@ -1198,8 +1221,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      [STEP["model"], "Model", "none: a control calls no model" if out["keyless"]
                       else f"{providers.label(providers.choice(provider, str(recipe.get('endpoint') or '')))} · " + (model if needs_model else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
                       + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if b.get("simulator") else "")
+                      + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
                       + (f" · judge {judge_model or b['score']['judge']['model']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
                       + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")
+                      + (f" on {providers.label(out['roles']['judge'])}" if "judge" in out["roles"] else "")
                       + "".join(f" · {SERVED_LABEL[r_]} served by {', '.join(s)}" for r_, s in served.items())
                       + "".join(f" · {SERVED_LABEL[r_]} reasoning {', '.join(out['own_reasoning'][r_])} ({'the agent' if r_ == 'model' else 'the benchmark'}'s)"
                                 if r_ in out["own_reasoning"] else f" · {SERVED_LABEL[r_]} reasoning {levels[r_]}"

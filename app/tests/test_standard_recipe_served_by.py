@@ -70,6 +70,27 @@ class TheRecipe(unittest.TestCase):
         for part in out["parts"]:
             self.assertIn("--served-by openai/gpt-4o-mini=prov-a", part["script"])
 
+    def test_a_judge_on_its_own_provider_is_named_spelled_and_pinned_by_it(self):
+        d = defs(judged())
+        r = a_recipe(provider="openai", model="gpt-5-mini", judge_provider="openrouter", served_by={"judge": ["prov-j"]})
+        out = recipe.compile(r, d)
+        self.assertEqual(out["errors"], [])
+        self.assertEqual(out["roles"], {"judge": "openrouter"})
+        self.assertIn("--provider openai ", out["script"])
+        self.assertIn("--judge-provider openrouter", out["script"])
+        self.assertIn("--served-by openai/gpt-4o-mini=prov-j", out["script"])          # the official judge, as OpenRouter names it
+        self.assertIn("judge gpt-4o-mini (official) on OpenRouter", next(row[2] for row in out["review"] if row[1] == "Model"))
+        for same in ({}, {"judge_provider": ""}, {"judge_provider": "openai"}):         # a recipe from before, or the agent's own
+            plain = recipe.compile(a_recipe(provider="openai", model="gpt-5-mini", **same), d)
+            self.assertEqual((plain["errors"], plain["roles"]), ([], {}))
+            self.assertNotIn("--judge-provider", plain["script"])
+        for kw, said in (({"judge_provider": "anthropic"}, "does not serve what Fake bench's judge speaks"),
+                         ({"judge_provider": "nowhere"}, "Choose the judge's provider"),
+                         ({"served_by": {"model": ["a"]}}, "needs OpenRouter")):
+            with self.subTest(kw=kw):
+                bad = recipe.compile(a_recipe(**{**r, **kw}), d)
+                self.assertTrue(any(said in e["message"] for e in bad["errors"]), bad["errors"])
+
     def test_a_pin_is_refused_as_the_option_is(self):
         for kw, said in (({"provider": "openai", "model": "gpt-5-mini", "served_by": {"model": ["deepinfra"]}}, "needs OpenRouter"),
                          ({"served_by": {"model": ["bad slug"]}}, "not a serving provider's slug"),
