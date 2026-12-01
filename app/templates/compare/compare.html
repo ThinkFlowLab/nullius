@@ -119,7 +119,7 @@
   <label class="filter-choice" title="Tasks a person flagged {{ k }} in any of these runs"><input type="checkbox" aria-label="Exclude {{ ff.flagged[k] }} {{ k }} task{{ '' if ff.flagged[k] == 1 else 's' }}" id="compare-filter-{{ k }}" name="{{ k }}" value="1"{{ ' checked' if k in ff.on }}> {{ k|capitalize }}</label>
   {% endif %}{% endfor %}
   {% if ff.flagged.values()|sum %}<noscript><button type="submit" class="btn sm">Apply</button></noscript>{% endif %}
-  {% if ff.on %}<span class="small" id="compare-set-aside">Filtered: {{ ff.set_aside|length }} task{{ '' if ff.set_aside|length == 1 else 's' }} set aside in every column</span>{% endif %}
+  {% set gone = comparison.set_aside_tasks %}{% if ff.on %}<span class="small" id="compare-set-aside">Filtered: {% if gone|unique|list|length > 1 %}{{ gone|join(', ') }} tasks set aside, by column{% else %}{{ gone[0] }} task{{ '' if gone[0] == 1 else 's' }} set aside in every column{% endif %}</span>{% endif %}
   {% if ff.unreadable %}<span class="small warn" id="compare-flags-unreadable">Flags unreadable: {{ ff.unreadable|join(', ') }}</span>{% endif %}
   {% if ff.differ %}<span class="small warn" id="compare-flags-differ" title="{{ ff.differ|join(', ') }}">Flags differ on {{ ff.differ|length }} task{{ '' if ff.differ|length == 1 else 's' }}</span>{% endif %}
 </form>
