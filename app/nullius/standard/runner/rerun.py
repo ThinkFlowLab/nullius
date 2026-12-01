@@ -599,7 +599,12 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
             counts[outcome] += 1
         return dict(snapshot=True, n=len(counted), **counts)
 
-    seconds = sum(e.get("seconds") or 0 for e in progress.read(job_dir) if e.get("stage") == "units" and e.get("state") == "done")
+    seconds = 0                              # the Units seconds of the job's runs since its last first run
+    for e in progress.read(job_dir):
+        if e.get("stage") == "units" and e.get("state") == "start" and e.get("job") is not None and not e.get("snapshot"):
+            seconds = 0
+        elif e.get("stage") == "units" and e.get("state") == "done":
+            seconds += e.get("seconds") or 0
     p.emit("units", "start", job=r.name, of=len(trials) + len(empty), noun=r.bench["units"]["nouns"], previous_seconds=seconds,
            **snapshot({name: res for name, res in trials.items() if name not in picked}))
     path = os.path.join(job_dir, live_feed.FEED)

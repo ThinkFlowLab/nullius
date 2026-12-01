@@ -216,8 +216,11 @@ class ProgressRecords(unittest.TestCase):
         self.assertFalse((path / "wrong__u0001/result.json").exists())
         self.assertTrue((path / "retried/wrong__u0001.try-1/result.json").is_file())
         self.again(path, ["wrong"])
-        u = progress.fold(progress.read(str(path)))["units"]
-        self.assertEqual((u["n"], u["done"], u["failed"]), (3, 3, 3))
+        events = progress.read(str(path))
+        got = progress.fold(events)
+        u, row = got["units"], next(s for s in got["stages"] if s["key"] == "units")
+        took = round(sum(e["seconds"] for e in events if e["stage"] == "units" and e.get("state") == "done"), 3)
+        self.assertEqual((u["n"], u["done"], u["failed"], row["seconds"]), (3, 3, 3, took))   # the seconds before the kill kept
 
     def test_killed_continuation_counts_unstarted_selections_once(self):
         for ids in (["wrong", "model"], ["wrong"]):
@@ -434,6 +437,11 @@ class RerunTest(unittest.TestCase):
                 self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 2 * CALL)
                 saved = list(path.glob(".work/earlier-reruns.*/rerun-1/ledger/ledger.json"))
                 self.assertEqual([p.read_bytes() for p in saved], [old_ledger])
+                # and its Units seconds are its own runs', none of the earlier run's of the name
+                events = progress.read(str(path))
+                fresh = max(i for i, e in enumerate(events) if e["stage"] == "units" and e.get("state") == "start" and not e.get("snapshot"))
+                took = round(sum(e["seconds"] for e in events[fresh:] if e["stage"] == "units" and e.get("state") == "done"), 3)
+                self.assertEqual(next(s for s in progress.fold(events)["stages"] if s["key"] == "units")["seconds"], took)
 
     def test_a_stop_during_a_rerun_puts_the_try_before_back(self):
         """Stop is a SystemExit in the CLI, landing on the re-run's own thread: whether the try was waiting or

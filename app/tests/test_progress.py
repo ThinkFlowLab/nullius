@@ -151,30 +151,22 @@ class Fold(unittest.TestCase):
         self.assertEqual(progress.fold(named), got)
 
     def test_a_later_run_of_a_job_counts_each_task_once(self):
-        """Three tasks: the cap cuts b off and c is never begun. A later run replaces b's try and begins c, both
-        counted by the first run: 3 of 3 at the end, b's error gone, the two runs' seconds added."""
+        """Three tasks: the cap cuts b off and c is never begun. A later run replaces b's try and begins c, and
+        starts from the job's results, a's pass alone: 3 of 3 at the end, b's error gone, the two runs' seconds added."""
         first = [ev("plan", stages="units"), ev("units", "start", n=3, noun="tasks"), ev("unit", "start", unit="a"),
                  ev("unit", "done", outcome="passed"), ev("unit", "start", unit="b"),
                  ev("unit", "done", outcome="error", error="SpendingCapError"), ev("units", "done", seconds=1.5), ev("done")]
-        later = [ev("plan", stages="units"), ev("units", "start", n=2, counted=2), ev("unit", "start", unit="b"),
-                 ev("unit", "done", outcome="passed"), ev("unit", "replaced", unit="b", outcome="error"),
+        later = [ev("plan", stages="units"), ev("units", "start", job="j", snapshot=True, n=3, done=1, passed=1, failed=0,
+                                                 scored=0, errors=0, previous_seconds=1.5), ev("unit", "start", unit="b"),
+                 ev("unit", "done", outcome="passed"),
                  ev("unit", "start", unit="c"), ev("unit", "done", outcome="failed"), ev("units", "done", seconds=0.5), ev("done")]
         got = progress.fold(first + later)
         u, row = got["units"], next(s for s in got["stages"] if s["key"] == "units")
         self.assertEqual((u["n"], u["done"], u["passed"], u["failed"], u["errors"], u["running"], row["seconds"]), (3, 3, 2, 1, 0, 0, 2.0))
-        # a task its job had not counted (a job begun on some of its plan) grows n
-        u = progress.fold(first + later + [ev("plan", stages="units"), ev("units", "start", n=1, counted=0), ev("unit", "start", unit="d")])["units"]
-        self.assertEqual((u["n"], u["done"], u["running"]), (4, 3, 1))
 
     def test_a_download_shows_its_bytes(self):
         got = progress.fold([ev("dataset", "start", 1.0), ev("dataset", "progress", bytes=5_000_000, total=9_000_000)])
         self.assertEqual((got["stages"][0]["bytes"], got["stages"][0]["total"]), (5_000_000, 9_000_000))
-
-    def test_completed_seconds_survive_an_interrupted_rerun(self):
-        events = [ev("units", "start", n=1), ev("units", "done", seconds=1.5),
-                  ev("units", "start", n=1, counted=1), ev("unit", "start", unit="a"),
-                  ev("units", "start", n=1, counted=1), ev("units", "done", seconds=0.5)]
-        self.assertEqual(progress.fold(events)["stages"][0]["seconds"], 2.0)
 
     def test_a_snapshot_reconciles_one_job_and_preserves_the_other_jobs(self):
         first = [ev("units", "start", job="one", n=2), ev("unit", "start"), ev("unit", "done", outcome="passed"),

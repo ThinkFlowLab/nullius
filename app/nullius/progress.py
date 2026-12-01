@@ -231,7 +231,6 @@ def fold(events: Iterable[dict]) -> dict:
       starts from a snapshot of its job's records, with selected trials
       pending, and reconciles the results it keeps when it ends. Its Units
       seconds include the completed durations of earlier runs of that job.
-      Older ``counted`` and ``unit replaced`` lines remain readable.
     - ``current``: the stage running now, else None; ``ended``: ``done``,
       ``refused`` (with ``detail``) or None while the run goes on.
     """
@@ -259,17 +258,17 @@ def fold(events: Iterable[dict]) -> dict:
             continue
         if st == "unit":
             units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "errors": 0, "running": 0}
-            bucket = {"passed": "passed", "failed": "failed", "scored": "scored"}.get(ev.get("outcome"), "errors")
             if state == "start":
                 started_units += 1
             elif state == "done":
                 units["done"] += 1
+                outcome = ev.get("outcome")
+                bucket = {"passed": "passed", "failed": "failed", "scored": "scored"}.get(outcome, "errors")
                 units[bucket] += 1
-            elif state in ("retried", "replaced") and units["done"] and units[bucket]:
-                # a retry, or a later run of the job, ended: it takes the place of its try before in the count
-                # (a retry's was an error; a later run says how its own ended)
+            elif state == "retried" and units["done"] and units["errors"]:
+                # a retry ended: it takes the place of its try before, an error, in the count
                 units["done"] -= 1
-                units[bucket] -= 1
+                units["errors"] -= 1
                 started_units -= 1
             units["running"] = max(0, started_units - units["done"])
             continue
@@ -286,8 +285,7 @@ def fold(events: Iterable[dict]) -> dict:
         row = stages[key]
         if state == "start":
             # A later part or retry starts this stage afresh; a later run of the same job adds to its seconds.
-            earlier[key] = (ev.get("previous_seconds", row.get("seconds", earlier.get(key)))
-                            if ev.get("snapshot") or ev.get("counted") is not None else None)
+            earlier[key] = ev.get("previous_seconds") if ev.get("snapshot") else None
             for field in ("seconds", "bytes", "total", "detail"):
                 row.pop(field, None)
         full = label(ev)
@@ -312,8 +310,7 @@ def fold(events: Iterable[dict]) -> dict:
                 units.update({k: ev[k] for k in ("n", "done", "passed", "failed", "scored", "errors")})
                 units["running"], started_units = 0, units["done"]
             elif ev.get("n") is not None and state == "start":
-                # each part's units: the run's are all of them, a later run's that its job had not counted
-                units["n"] = (units["n"] or 0) + ev["n"] - (ev.get("counted") or 0)
+                units["n"] = (units["n"] or 0) + ev["n"]     # each part's units: the run's are all of them
             if ev.get("noun"):
                 units["noun"] = ev["noun"]
     rows = list(stages.values())
