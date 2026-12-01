@@ -1167,6 +1167,34 @@ class SettingsPage(unittest.TestCase):
                 self.assertEqual(self.client.post(f"/settings/prices/{route}", data={"model": "x", "input": "1", "output": "2"}, **kw).status_code, 403)
         self.assertIsNone(self.file())
 
+    def test_a_save_without_tier_fields_keeps_the_tiers_of_the_list(self):
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
+        listing = {"model-a": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06,
+                               "input_cost_per_token_above_100k_tokens": 5e-06, "output_cost_per_token_above_100k_tokens": 1e-05}}
+        prices.update(fetch=lambda source: json.dumps(listing).encode())
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token()}
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
+
+    def test_a_save_keeps_the_output_limit_the_form_does_not_show(self):
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
+        listing = {"model-a": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06, "max_output_tokens": 4096}}
+        prices.update(fetch=lambda source: json.dumps(listing).encode())
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token()}
+        for limit, own in ((4096, None), (2048, prices.row(1, 2, max_output=2048))):     # the list's row, then a row of the user's
+            with self.subTest(limit=limit):
+                if own:
+                    prices.set_own("model-a", own)
+                r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4", "above_present": "1"},
+                                     headers=headers); self.addCleanup(r.close)
+                self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "max_output": limit})
+        for bad in ("1e309", '"invalid"', "0", "-1", "[4096]", '{"n": 4096}', "false"):      # one written by hand that is no limit: dropped, as before
+            with self.subTest(bad=bad):
+                with open(prices.own_path(), "w") as f:
+                    f.write('{"own": {"model-b": {"input": 1, "output": 2, "max_output": %s}}}' % bad)
+                r = self.client.post("/settings/prices/set", data={"model": "model-b", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+                self.assertEqual((r.status_code, (r.json.get("own") or {}).get("model-b")), (200, {"input": 3.0, "output": 4.0}))
+
     def ask(self, provider, csrf=None, **kw):
         r = self.client.post("/settings/providers/test", data={"csrf": self.token() if csrf is None else csrf, "provider": provider},
                              headers={"Origin": "http://localhost"}, **kw)

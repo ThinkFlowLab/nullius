@@ -280,10 +280,11 @@ class Workspaces(Scratch):
 
 class CompareScoredRuns(unittest.TestCase):
     """A benchmark that scores (an F1) and gives no pass or fail: the CLI
-    carries the mean score, its breakdown and each task's score, as the
-    page's rows do, and counts nothing as solved."""
+    carries the mean score, over the planned trials too for whole runs, its
+    breakdown and each task's score, as the page's rows do, and counts
+    nothing as solved."""
 
-    def runs(self):
+    def runs(self, cohort="whole"):
         from datetime import datetime, timedelta
         from nullius.compare import comparison
 
@@ -302,12 +303,12 @@ class CompareScoredRuns(unittest.TestCase):
         def job(job_id, groups):
             start = datetime(2026, 9, 1)
             return parse.Job(job_id=job_id, dir="/unused", model_name="model", dataset="locomo10",
-                             n_tasks=1, started_at=start, finished_at=start + timedelta(minutes=10),
+                             n_tasks=2, started_at=start, finished_at=start + timedelta(minutes=10),
                              trials=[scored("conv-26", groups)], agent_name="reader")
 
         a, b = job("a", {"1": (3.0, 4), "2": (1.0, 4)}), job("b", {"1": (2.0, 4), "2": (3.0, 4)})
         return comparison.build(tuple(comparison.SelectedRun(comparison.RunRef("ws", j.job_id), j, "ws")
-                                      for j in (a, b)), "whole")
+                                      for j in (a, b)), cohort)
 
     def test_the_document_carries_the_scores(self):
         from nullius.compare import cli as compare_cli
@@ -318,6 +319,8 @@ class CompareScoredRuns(unittest.TestCase):
                          [[("1", 0.75), ("2", 0.25)], [("1", 0.5), ("2", 0.75)]])
         self.assertTrue(all(t["scored_only"] for t in totals))
         self.assertEqual(doc["tasks"][0]["scores"], [0.5, 0.625])
+        self.assertEqual([t["mean_score_planned"] for t in totals], [0.25, 0.3125])     # two planned, one ran
+        self.assertNotIn("mean_score_planned", compare_cli.document(self.runs("matched"))["runs"][0]["totals"])
 
     def test_the_table_prints_the_score_rows_and_nothing_solved(self):
         from nullius.compare import cli as compare_cli
@@ -325,7 +328,7 @@ class CompareScoredRuns(unittest.TestCase):
         with redirect_stdout(out):
             compare_cli._print(self.runs())
         text = out.getvalue()
-        self.assertRegex(text, r"(?m)^  Mean score\s+0\.50\s+0\.62$")
+        self.assertRegex(text, r"(?m)^  Mean score\s+0\.50\s+0\.62\n  Mean over planned\s+0\.25\s+0\.31\n  Category 1\s")
         self.assertRegex(text, r"(?m)^  Category 1\s+0\.75\s+0\.50$")
         self.assertRegex(text, r"(?m)^  Category 2\s+0\.25\s+0\.75$")
         self.assertRegex(text, r"(?m)^  Solved\s+—\s+—$")

@@ -393,6 +393,23 @@ class CompareFilters(unittest.TestCase):
         self.assertEqual([sorted(t.task_base for t in j.trials) for j in view.jobs], [["t1", "t2", "t4"]] * 2)
         self.assertEqual(view.set_aside_trials, (1, 1))
         self.assertEqual(view.shared_tasks, 3)                                 # the shared tasks left
+        # the command, for the same choice: the page's totals and rows; without it, none set aside
+        import io
+        from contextlib import redirect_stdout
+        from nullius.compare import cli as compare_cli
+
+        def run(*argv):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(compare_cli.main([str(Path(self.temp.name) / "jobs"), "run-a", "run-b", *argv]), 0)
+            return out.getvalue()
+        doc = json.loads(run("--exclude", "ambiguous", "--json"))
+        self.assertEqual([(t["n_trials"], t["n_resolved"], t["adjusted_solve_rate"]) for t in (r["totals"] for r in doc["runs"])],
+                         [(len(j.trials), j.n_resolved, j.adjusted_solve_rate) for j in view.jobs])
+        self.assertEqual([r["task"] for r in doc["tasks"]], [row.task for row in view.tasks])
+        self.assertEqual((doc["flags"]["set_aside"], doc["flags"]["set_aside_trials"], doc["flags"]["differ"]), (["t3"], [1, 1], ["t3"]))
+        self.assertIn("filtered (ambiguous): 1 task set aside in every column · trials set aside 1, 1", run("--exclude", "ambiguous"))
+        self.assertEqual([r["totals"]["n_trials"] for r in json.loads(run("--json"))["runs"]], [4, 4])
 
     def test_the_sidebars_compare_link_does_not_carry_the_filters(self):
         html = self.page(self.base + "&flawed=1")
