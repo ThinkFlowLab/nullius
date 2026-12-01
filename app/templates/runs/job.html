@@ -288,7 +288,7 @@
     </div>
     <div class="run-outcome-filters" role="group" aria-label="Filter trials by outcome">
     {% for k in ORDER %}{% if oc[k] %}{% set h = 45 + 30 * ((nlines.get(k) or 1) - 1) %}
-      <a class="row lg fx hl oc-{{ k }}" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}"{% if h != 45 %} style="height:{{ h }}px"{% endif %}
+      <a class="row lg fx hl oc-{{ k }}" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}"{% if h != 45 %} style="min-height:{{ h }}px"{% endif %}
          data-tip="{{ DESCRIPTIONS[k] }}"><i class="sw"></i><b>{{ oc[k] }}</b><span>{{ LABELS[k] }}{% if k in INFRA %}<span class="infra">infra</span>{% endif %}</span></a>
     {% endif %}{% endfor %}
     </div>
