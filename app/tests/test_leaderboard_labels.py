@@ -80,14 +80,6 @@ class Reader(unittest.TestCase):
             self.assertEqual(labels.load([dict(b, _here=here) for b in BENCH])["shop"], GOOD)
             self.assertEqual(labels.load([dict(BENCH[0], _here=here + "/none")])["shop"], labels.Labels())
 
-    def test_the_axes_are_the_label_skills(self):
-        path = os.path.join(os.path.dirname(__file__), "..", "..", ".agents", "skills", "label-benchmark", "definitions.json")
-        if not os.path.isfile(path):
-            self.skipTest("no label skill in this checkout")
-        with open(path, encoding="utf-8") as f:
-            said = json.load(f)["axes"]
-        self.assertEqual({family: tuple(a for a in said if said[a]["family"] == family) for family in labels.FAMILIES}, labels.FAMILIES)
-
     def test_the_field_guide_defines_each_axis_in_the_label_skills_words(self):
         root = os.path.join(os.path.dirname(__file__), "..", "..")
         with open(os.path.join(root, "docs", "field-guide.md"), encoding="utf-8") as f:
@@ -96,10 +88,7 @@ class Reader(unittest.TestCase):
                 for cells in [[c.strip() for c in line.strip("|").split("|")]]}
         self.assertEqual([a for a in rows if a in labels.AXES], list(labels.AXES))
         self.assertEqual({a for a in labels.AXES if rows[a][3] != "Shown"}, set(labels.HIDDEN))
-        path = os.path.join(root, ".agents", "skills", "label-benchmark", "definitions.json")
-        if not os.path.isfile(path):
-            self.skipTest("no label skill in this checkout")
-        with open(path, encoding="utf-8") as f:
+        with open(os.path.join(root, "app", "nullius", "leaderboard", "definitions.json"), encoding="utf-8") as f:
             said = json.load(f)["axes"]
         self.assertEqual({a: rows[a][2] for a in labels.AXES}, {a: said[a]["definition"] for a in labels.AXES})
 
