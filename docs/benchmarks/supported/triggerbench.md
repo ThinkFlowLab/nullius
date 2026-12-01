@@ -33,15 +33,23 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `triggerbench` | Original · No agent · Like the paper or Any of your choice | `category`, `reasoning`, `variant` |
+| `triggerbench` | Original · its own agents · Like the paper or Any of your choice | `agent`, `category`, `reasoning`, `variant` |
 
 ## Options
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
+| `agent` | **`blended_close` (Full context)**, `rag` (RAG), `letta_sim` (Letta-Sim), `amem` (A-MEM), `mem0` (Mem0) | Which of TriggerBench's own methods answers: the whole chat in the prompt, or one of its memory baselines. Letta-Sim, A-MEM and Mem0 run on the Base context only. | `original`, `model` |
 | `category` | **`all` (All)**, `state_tracking` (State tracking), `temporal_grounding` (Temporal grounding), `logical_adherence` (Logical adherence), `attention_recovery` (Attention recovery), `safe_coding` (Safe coding) | Which kind of cue the run measures: every category, or one. | `original`, `model`, `yours` |
 | `reasoning` | **`off`**, `default`, `low`, `medium`, `high` | The harness's reasoning call (--reasoning, --reasoning-effort) instead of its standard one at temperature 0.6. | `original`, `model` |
 | `variant` | **`all` (All)**, `positive_clean` (Clean), `positive_overloaded` (Overloaded), `negative_clean` (Negative) | Which variants the run measures: every one, or one. | `original`, `model`, `yours` |
+
+| Option | Value | Refused without (`host`: the driver's machine; `embeddings`: a model the provider serves) |
+|---|---|---|
+| `agent` | `rag` | embeddings: text-embedding-3-small |
+| `agent` | `letta_sim` | embeddings: text-embedding-3-small |
+| `agent` | `amem` | embeddings: text-embedding-3-small; files: amem |
+| `agent` | `mem0` | embeddings: text-embedding-3-small |
 
 ## Good to know
 
@@ -53,10 +61,11 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 - The chats and labels are written by a model; no person checked the labels.
 - The judge counts a vague hint as raising the risk.
 - The upstream names its judge gpt-4o, without a date.
+- The upstream pins none of its packages, Mem0's among them; Nullius pins its own, so memory-baseline scores may differ from the paper's.
 
 ## Nullius limitations
 
-- Original runs the paper's closed models only; its open-weight models and memory baselines (RAG, Mem0, Letta-Sim, A-MEM) are not offered.
+- Original runs the paper's closed models only; its open-weight models are not offered.
 - Task ids hide which variant a task is at a glance only; the salt is in this repository.
 
 ## Cite

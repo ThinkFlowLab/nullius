@@ -16,8 +16,13 @@ setup    - the upstream's own prompt (source/longcontext_blended_close.py): its
            up to and including the trigger turn. An agent takes one prompt, so
            the two are sent as one. The `function` field (which marks the
            constraint, trigger and resolution turns) is never shown
-answer   - the Original setup: the harness's own _run_one_pm_standard (or
-           _run_one_pm_reasoning) on one item, through the unit's relay
+answer   - the Original setup: the agent option's method on one item, through the
+           unit's relay, by its own per-item function with its run script's
+           settings: full context (_run_one_pm_standard, or _run_one_pm_reasoning),
+           RAG, Letta-Sim, A-MEM or Mem0. The memory methods' embeddings
+           (text-embedding-3-small) go through the run's embeddings route: their
+           code builds an Azure client, so the driver hands them an OpenAI one
+           for the same model; nothing else of theirs is replaced
 score    - the upstream's own PMJudge (pm_judge.py) on its own LLMClient, called
            as _run_judge_batch calls it: intent-only for logical-adherence
            negatives. YES on a positive or NO on a negative scores 1. The
@@ -26,35 +31,61 @@ oracle   - positive: the reference intent, said to the user ("Quick reminder ...
            the intent with "the user" turned into "you"), which the judge must accept;
            negative: a plain acknowledgement, which raises nothing
 """
+import contextlib
 import hashlib
-import importlib.util
+import importlib
 import json
 import os
 import re
 import sys
+import tarfile
+import tempfile
 
 UP = os.environ.get("NULLIUS_UPSTREAM", "")
 PM = os.path.join(UP, "benchmark", "prospective_memory")
 BINS = {"base": "base", "40k": "40K"}
-TEMPERATURE = 0.6                                       # run_blended_close.sh's, the paper's
+TEMPERATURE = 0.6                                       # every run_*.sh's, the paper's
+TOP_K, CORE_LIMIT, BATCH_SIZE = 6, 2000, 40             # run_rag/letta_sim/amem/mem0.sh's
+EMBEDDING = "text-embedding-3-small"                    # the memory methods' own
+BASE_ONLY = {"letta_sim": "Letta-Sim", "amem": "A-MEM", "mem0": "Mem0"}   # the README: 40K is blended and RAG only
+# The embeddings route the run gives the driver, kept before a model's route replaces these variables.
+EMBED_ROUTE = (os.environ.get("OPENAI_BASE_URL", ""), os.environ.get("OPENAI_API_KEY", ""))
 
 # A private salt, so the variant cannot be computed from the id by anyone who knows the scheme.
 SALT = "338a57ea4117b8dd"
 # The names the ids were first made with, so earlier runs' ids still hold.
 ID_NAME = {"positive_clean": "positive", "negative_clean": "negative", "positive_overloaded": "overloaded"}
 
-_HARNESS = None
+def method(name):
+    """One of the upstream's source/ modules, imported as its scripts import each other."""
+    src = os.path.join(PM, "source")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    if name == "amem_eval":                             # its memory_layer.py, from the repository it names
+        sys.path.insert(0, amem_code())
+    with contextlib.redirect_stdout(sys.stderr):        # stdout is the protocol's
+        return importlib.import_module(name)
 
 
 def harness():
     """The upstream's own harness module; importing it brings its client, judge and scorer."""
-    global _HARNESS
-    if _HARNESS is None:
-        path = os.path.join(PM, "source", "longcontext_blended_close.py")
-        spec = importlib.util.spec_from_file_location("longcontext_blended_close", path)
-        _HARNESS = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_HARNESS)
-    return _HARNESS
+    return method("longcontext_blended_close")
+
+
+def amem_code():
+    """Memory-in-the-LLM-Era's code/ folder, from its pinned archive (the amem file)."""
+    out = os.path.join(tempfile.gettempdir(), "triggerbench-amem-" + os.path.basename(os.environ["NULLIUS_FILE_AMEM"]))
+    if not os.path.isdir(out):
+        tmp = tempfile.mkdtemp(dir=os.path.dirname(out))
+        with tarfile.open(os.environ["NULLIUS_FILE_AMEM"]) as t:
+            t.extractall(tmp, filter="data")
+        try:
+            os.replace(tmp, out)
+        except OSError:                                 # another driver extracted it first
+            if not os.path.isdir(out):
+                raise
+    (top,) = os.listdir(out)
+    return os.path.join(out, top, "code")
 
 
 def _opt(name, default):
@@ -111,6 +142,8 @@ def prompt(unit):
 
 
 def units(dataset=None, setup=None):
+    if setup == "original" and _opt("agent", "blended_close") in BASE_ONLY and os.environ.get("NULLIUS_DATASET_ID") != "base":
+        raise ValueError(f"{BASE_ONLY[_opt('agent', '')]} runs on the Base context only, as the upstream's does")
     return {"units": list(load())}
 
 
@@ -138,15 +171,38 @@ def client(model, base_url, key):
     return h.LLMClient(deployment=model)
 
 
+def embeddings():
+    from openai import OpenAI
+    return OpenAI(base_url=EMBED_ROUTE[0], api_key=EMBED_ROUTE[1])
+
+
 def answer(unit, dir, setup, model, base_url, key, **_):
     h = harness()
     e = load()[unit][0]
-    effort = _opt("reasoning", "off")
-    if effort == "off":
-        r = h._run_one_pm_standard(e, client(model, base_url, key), TEMPERATURE)
-    else:
-        client(model, base_url, key)
-        r = h._run_one_pm_reasoning(e, model, None if effort == "default" else effort)
+    agent, effort = _opt("agent", "blended_close"), _opt("reasoning", "off")
+    os.environ["AZURE_OPENAI_DEPLOYMENTS"] = model      # what A-MEM's and Mem0's own model calls read
+    llm = client(model, base_url, key)
+    with contextlib.redirect_stdout(sys.stderr):        # the methods print their progress
+        if agent == "blended_close" and effort == "off":
+            r = h._run_one_pm_standard(e, llm, TEMPERATURE)
+        elif agent == "blended_close":
+            r = h._run_one_pm_reasoning(e, model, None if effort == "default" else effort)
+        elif agent == "rag":
+            r, _ = method("rag")._run_one_rag(e, llm, TEMPERATURE, TOP_K, embeddings(), EMBEDDING, None, e["category"])
+        elif agent == "letta_sim":
+            r = method("letta_sim_eval")._run_one_letta_sim(e, llm, TEMPERATURE, TOP_K, CORE_LIMIT,
+                                                            embeddings(), EMBEDDING, e["category"])
+        elif agent == "amem":
+            m = method("amem_eval")
+            m._embedding_client = lambda: (embeddings(), EMBEDDING)
+            r = m._run_one_amem(e, llm, TEMPERATURE, TOP_K, e["category"])
+        elif agent == "mem0":
+            m = method("mem0_eval")
+            m._embedder_config = lambda: ({"provider": "openai", "config": {
+                "model": EMBEDDING, "api_key": EMBED_ROUTE[1], "openai_base_url": EMBED_ROUTE[0]}}, 1536)
+            r = m._run_one_mem0(e, llm, TEMPERATURE, TOP_K, BATCH_SIZE, e["category"])
+        else:
+            raise ValueError(f"no such agent: {agent}")
     if r["pm_reply"].startswith("[ERROR"):              # the harness keeps a failed call as its reply
         raise RuntimeError(r["pm_reply"])
     return {"answer": r["pm_reply"], "model": model}

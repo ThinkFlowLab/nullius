@@ -15,10 +15,11 @@
   "upstream_limitations": [
     "The chats and labels are written by a model; no person checked the labels.",
     "The judge counts a vague hint as raising the risk.",
-    "The upstream names its judge gpt-4o, without a date."
+    "The upstream names its judge gpt-4o, without a date.",
+    "The upstream pins none of its packages, Mem0's among them; Nullius pins its own, so memory-baseline scores may differ from the paper's."
   ],
   "limitations": [
-    "Original runs the paper's closed models only; its open-weight models and memory baselines (RAG, Mem0, Letta-Sim, A-MEM) are not offered.",
+    "Original runs the paper's closed models only; its open-weight models are not offered.",
     "Task ids hide which variant a task is at a glance only; the salt is in this repository."
   ],
   "datasets": [
