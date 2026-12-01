@@ -1066,7 +1066,9 @@ class Execution:
     def _copy_back(self, run: Optional[Callable] = None, timeout: float = 900.0) -> tuple:
         started = time.monotonic()
         copy = run or self._run
-        result = copy(["rsync", "-az", "-e", self._ssh_prefix(), f"{self._target()}:{self._remote('runs', self.plan.name, 'jobs')}/", self.jobs + "/"], timeout)
+        # a file being written there (ondisk.write_whole's .part, renamed once whole) would stay here: not copied
+        result = copy(["rsync", "-az", "--exclude=.*.part", "-e", self._ssh_prefix(),
+                       f"{self._target()}:{self._remote('runs', self.plan.name, 'jobs')}/", self.jobs + "/"], timeout)
         if result[0] == 0 and self.plan.runner == STANDARD and self.catalogue_on_target:
             # Proofs write back to this run's definitions. Keep them beside
             # the job evidence, without replacing this user's catalogue.

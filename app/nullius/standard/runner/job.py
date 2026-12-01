@@ -232,17 +232,12 @@ def _version(bench: dict) -> dict:
 
 
 def _write(path: str, text: str) -> None:
-    """A trial file written as a new regular file: whatever is at the path -
+    """A trial file written whole (``ondisk.write_whole``) as a new regular file: whatever is at the path -
     a link the agent planted in a folder it could write, above all - is
     replaced, never written through (verifier/score.json -> ~/.bashrc)."""
-    if os.path.islink(path) or (os.path.lexists(path) and not os.path.isfile(path)):
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)                      # a rename replaces anything else, never a folder
+    ondisk.write_whole(path, text, mode=0o644)
 
 
 def mean_score(results: List[dict]):
