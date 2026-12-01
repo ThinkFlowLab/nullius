@@ -41,7 +41,7 @@ class SettingsModalBrowser(unittest.TestCase):
         ssh.start()
         self.addCleanup(ssh.stop)
 
-    def add_host_over_a_page(self):
+    def hosts_over_a_page(self):
         context = self.browser.new_context(viewport={'width': 1280, 'height': 900}, reduced_motion='reduce')
         self.addCleanup(context.close)
         page = context.new_page()
@@ -65,6 +65,10 @@ class SettingsModalBrowser(unittest.TestCase):
         page.locator('.nav-item[href="/settings"]').click()
         frame = page.frame_locator('#settings-frame')
         frame.locator('.st-index [data-section="hosts"]').click()
+        return page, frame
+
+    def add_host_over_a_page(self):
+        page, frame = self.hosts_over_a_page()
         frame.locator('#hosts [data-add-host]').click()
         frame.locator('[form=add-host-form][name=display_name]').fill('GPU lab')
         return page, frame
@@ -80,6 +84,22 @@ class SettingsModalBrowser(unittest.TestCase):
                 expect(frame.locator('[form=add-host-form][name=display_name]')).to_have_value('GPU lab')
                 press()
                 expect(page.locator('#settings-modal')).to_be_hidden()
+
+    def test_escape_shuts_a_host_rows_panel_and_then_settings(self):
+        self.fixture.post({'HOSTS': 'bench'})
+        page, frame = self.hosts_over_a_page()
+        row = frame.locator('#HOSTS [data-machine="bench"]')
+        for panel in ('info', 'edit', 'limits', 'delete'):
+            with self.subTest(panel=panel):
+                row.locator(f'[data-open="{panel}"]').click()
+                if panel == 'edit':
+                    row.locator('[data-field="alias"]').fill('lab')
+                page.keyboard.press('Escape')
+                expect(page.locator('#settings-modal')).to_be_visible()
+                expect(row.locator(f'[data-panel="{panel}"]')).to_be_hidden()
+        expect(row.locator('[data-field="alias"]')).to_have_value('lab')        # typed, not saved: kept as on /settings
+        page.keyboard.press('Escape')
+        expect(page.locator('#settings-modal')).to_be_hidden()
 
 
 if __name__ == "__main__":

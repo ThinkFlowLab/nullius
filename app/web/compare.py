@@ -177,6 +177,8 @@ def summary_rows(jobs, baseline=True):
         scored.append(row("score_" + re.sub(r"\W+", "_", str(g).lower()), f"{by.capitalize()} {g}", ["—" if m is None else f"{m:.2f}" for m in means], means, "higher",
                           f"The mean score of the parts with {by} {g}", unit=SCORE))
     cached = [_ratio(j.total_cache_tokens, j.total_input_tokens) for j in jobs]
+    # a count only where the benchmark reads held tests, as the Runs page shows it
+    broke = [j.n_regressions if j.reports_regressions else None for j in jobs]
     return [
         *group("Outcomes", [row("trials", "Trials", [len(j.trials) for j in jobs], unit=COUNT, values=[len(j.trials) for j in jobs])]),
         *group("Score", scored),
@@ -188,11 +190,11 @@ def summary_rows(jobs, baseline=True):
             row("adjusted_rate", "Adjusted rate", [filters._pct(j.adjusted_solve_rate) for j in jobs],
                 [j.adjusted_solve_rate for j in jobs], "higher",
                 "Solved ÷ trials that actually ran", unit=POINTS),
-            row("infra_errors", "Infra errors", [j.n_infra or "—" for j in jobs],
+            row("infra_errors", "Infra errors", [j.n_infra for j in jobs],
                 [j.n_infra for j in jobs], "lower",
                 "Trials that never got a fair attempt", unit=COUNT),
-            row("broke_tests", "Broke tests", [j.n_regressions or "—" for j in jobs],
-                [j.n_regressions for j in jobs], "lower",
+            row("broke_tests", "Broke tests", ["—" if n is None else n for n in broke],
+                broke, "lower",
                 "Patches that broke previously-passing tests", unit=COUNT),
         ]),
         *group("Tokens", [
@@ -628,7 +630,7 @@ def _columns_requested():
         selected = comparison.resolve([ref.value for ref in refs if ref.job_id],
                                       {name: [job for _, job, _, _ in rs] for name, rs in runs.items()}, labels)
         g.flag_filter = _flag_filter(selected)
-        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["set_aside"])
+        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["trials"])
     except ValueError as exc:
         abort(400, description=str(exc))
     place = {s.ref: k for k, s in enumerate(view.selected)}
@@ -738,42 +740,6 @@ def _keep_flag_filters(endpoint, values):
 
 
 def _flag_filter(selected) -> dict:
-    """The flag filters of a comparison: one list of tasks set aside in every column, the union of the runs'
-    accepted flags of the kinds switched on, keyed as the comparison keys a task (`comparison.task_key`). A flag
-    counts only on the task version it names, and a task is set aside only when every column holding it ran the
-    same version; otherwise it stays, and is named in `differ` with the tasks the runs flag differently.
-    `flagged` counts each kind over all runs, for the switches; `unreadable` names runs whose file is broken."""
-    from nullius.compare import comparison
-    on = [k for k in failure_analysis.KINDS if request.args.get(k) == "1"]
-    runs, unreadable = [], []                 # per run: {task key: version}, {task key: kind}
-    for selection in selected:
-        job = selection.job
-        try:
-            analysis = failure_analysis.load(job.dir)
-        except failure_analysis.FailureAnalysisError:
-            analysis = failure_analysis.Analysis()
-            unreadable.append(job.job_id)
-        analysis = failure_analysis.for_job(job, analysis)
-        versions = failure_analysis.task_versions(job, analysis.flags) if analysis.flags else {}
-        tasks = {}                            # each task of the job to its comparison keys: one per identity it ran
-        for t in job.trials:
-            tasks.setdefault(failure_analysis.task_of(t), set()).add(comparison.task_key(selection, t))
-        kinds = {key: kind for kind in failure_analysis.KINDS
-                 for task in analysis.set_aside([kind], versions) & set(tasks) for key in tasks[task]}
-        runs.append((selection, tasks, kinds, set().union(*tasks.values())))
-    flagged_keys = set().union(*(kinds for _, _, kinds, _ in runs))
-    # the versions every column holding a flagged task ran, read once per run for those tasks
-    ran = {}
-    for selection, tasks, _, _ in runs:
-        names = {task for task, keys in tasks.items() if keys & flagged_keys}
-        for task, version in failure_analysis.task_versions(selection.job, names).items():
-            for key in tasks[task]:
-                ran.setdefault(key, set()).add(version)
-    holders = {key: [r for r in runs if key in r[3]] for key in flagged_keys}
-    differ = sorted(key[1] for key in flagged_keys
-                    if len(ran.get(key, set())) > 1 or len({kinds.get(key) for _, _, kinds, _ in holders[key]}) > 1)
-    set_aside = frozenset(key for key in flagged_keys if len(ran.get(key, set())) <= 1
-                          and any(kinds.get(key) in on for _, _, kinds, _ in holders[key]))
-    return {"on": on, "flagged": {k: sum(1 for key in flagged_keys if any(kinds.get(key) == k for _, _, kinds, _ in runs))
-                                  for k in failure_analysis.KINDS},
-            "set_aside": set_aside, "differ": differ, "unreadable": unreadable}
+    """The flag filters of a comparison (``flags.flag_filter``), of the kinds this URL switches on."""
+    from nullius.compare import flags
+    return flags.flag_filter(selected, [k for k in failure_analysis.KINDS if request.args.get(k) == "1"])

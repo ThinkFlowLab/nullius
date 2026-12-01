@@ -567,6 +567,16 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertEqual(re.findall(r'<rect class="(bar[^"]*)"', infra)[1], "bar s2 check")   # its 0 infra errors, a real count
         self.assertNotIn("best", self.chart_of(self.get(view="chart")))
 
+    def test_broke_tests_is_a_count_only_where_held_tests_are_read_and_infra_errors_always(self):
+        self.left.trials = [trial("shared", p2p_pass=3), trial("left-only", p2p_pass=2)]    # read, none broke
+        body = self.get()
+        self.assertEqual(self.cells(body, "Broke tests"), ["0", "—"])
+        self.assertEqual(self.cells(body, "Infra errors"), ["0", "0"])
+        broke, infra = self.cards(self.get(view="chart", chart=["dots:broke_tests", "dots:infra_errors"]))
+        self.assertEqual(broke["rows"], [("A · model (baseline)", "0"), ("B · model", "—")])
+        self.assertEqual(re.findall(r'<circle class="(dot[^"]*)"', broke["html"]), ["dot s1"])   # no dot where nothing was read
+        self.assertEqual(infra["rows"], [("A · model (baseline)", "0"), ("B · model", "0 ±0")])
+
     def test_one_run_and_an_empty_column_chart_the_one_run(self):
         body = self.get(pick=["active:run", "foreign:"], view="chart")
         cards = self.cards(body)
