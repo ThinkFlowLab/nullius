@@ -153,8 +153,9 @@ def _record(ex, merged=(), have=()) -> tuple:
 
 def _every() -> tuple:
     """Every launch Nullius made, newest first: every run record, grouped as
-    the Runs page groups them, each record's jobs read without their trials,
-    and a merge of them written beside them. Returns (job id -> job, launches).
+    the Runs page groups them, each record holding the jobs of its own folder
+    (``launches.group``'s ``folders``), read without their trials, and a merge
+    of them written beside them. Returns (job folder -> job, launches).
     Kept while the records' states and their folders' heads are unchanged and
     every job had ended (``workspace.heads``)."""
     recs = list(execution.EXECUTIONS.values())
@@ -165,7 +166,7 @@ def _every() -> tuple:
     named = {str(x.get("name")) for e in recs for x in e.plan.jobs}
     jobs = [parse.parse_job(d, trials=False) for d in parse.find_job_dirs([e.jobs for e in recs if os.path.isdir(e.jobs)])]
     jobs = [j for j in jobs if j.job_id in named or named & set(getattr(j, "merged_from", []))]
-    every = {j.job_id: j for j in jobs}, launches.group(jobs, {e.id: _record(e) for e in recs})
+    every = {j.dir: j for j in jobs}, launches.group(jobs, {e.id: _record(e) for e in recs}, folders={e.id: e.jobs for e in recs})
     if all(j.state == "finished" for j in jobs):
         _EVERY["last"] = (key, every)
     else:
@@ -174,6 +175,32 @@ def _every() -> tuple:
 
 
 _EVERY: dict = {}       # "last": (key, _every()) of the last call that found every job ended
+
+
+def _by_folder(g, by_dir) -> tuple:
+    """A launch of ``_every``: its jobs by id (``by_dir``, ``_every``'s), and a
+    job id's run, the one that writes that very folder (``Launch.dirs``); a
+    merge beside its shards: their run."""
+    writers = shared._writers()
+    jobs = {i: by_dir[g.dirs[i]] for i in g.job_ids}
+
+    def owner(i):
+        ex = execution.writing(writers.get(i, ()), i, g.dirs[i])
+        if ex is None and i in jobs:
+            ex = next(filter(None, (execution.writing(writers.get(m, ()), m, g.dirs[m])
+                                    for m in getattr(jobs[i], "merged_from", []) if m != i and m in g.dirs)), None)
+        return ex
+    return jobs, owner
+
+
+def _launch_in_every(key) -> tuple:
+    """The launch *key* of ``_every`` and its runs (``_runs_of``), each job's the one that writes its folder; 404 when
+    there is no such launch."""
+    by_dir, every = _every()
+    g = next((g for g in every if g.key == key), None)
+    if g is None:
+        abort(404)
+    return g, _runs_of(g, _by_folder(g, by_dir)[1])
 
 
 def _tally(g, by_id, owner=None) -> dict:
@@ -909,24 +936,22 @@ def _held_launches() -> tuple:
     """Every launch Nullius made (``_every``) as the Launches page lists it:
     [(launch, its runs, the workspaces with a root in their folders)];
     ``held``: a record's real folder -> ``workspace.holding`` of it; and
-    ``_every``'s job id -> job. The Workspaces page counts each workspace's
+    ``_every``'s job folder -> job. The Workspaces page counts each workspace's
     launches from it."""
     recs = sorted(execution.EXECUTIONS.values(), key=lambda e: e.started)
     held = workspace.holding_all(shared.WS_HOME, {os.path.realpath(e.dir) for e in recs})
-    owner = execution.owners()
-    by_id, every = _every()
-    for j in by_id.values():                                                # a merge beside its shards: their run's
-        owner.setdefault(j.job_id, next((owner[m] for m in getattr(j, "merged_from", []) if m in owner), None))
+    by_dir, every = _every()
     rows = [(g, runs, list({w.name: w for e in runs for w, _ in held.get(os.path.realpath(e.dir), [])}.values()))
-            for g in every for runs in [_runs_of(g, owner.get)]]
-    return rows, held, by_id
+            for g in every for runs in [_runs_of(g, _by_folder(g, by_dir)[1])]]
+    return rows, held, by_dir
 
 
-def _inventory(g, runs, wss, by_id) -> dict:
+def _inventory(g, runs, wss, by_dir) -> dict:
     """One launch as a row of the Launches page (``_held_launches``' row); what
     its Delete would take is asked only when it opens (``launch_ask``)."""
+    by_id, owner = _by_folder(g, by_dir)
     return {"launch": g, "runs": runs, "why": _undeletable(runs), "shards": len(runs), "state": _most_telling(map(_run_state, runs)),
-            **_tally(g, by_id), "machines": list(dict.fromkeys(e.plan.host.label if e.plan.host else "this machine" for e in runs)),
+            **_tally(g, by_id, owner), "machines": list(dict.fromkeys(e.plan.host.label if e.plan.host else "this machine" for e in runs)),
             "bytes": sum(map(execution.run_size, runs)), "workspaces": wss,
             # the agents its jobs recorded, and those its records name for jobs not written yet
             "agents": sorted({by_id[i].agent_label for i in g.job_ids if by_id[i].agent_label} | {str(x["agent"]) for e in runs for x in e.plan.jobs if x.get("agent")})}
@@ -937,8 +962,8 @@ def launches_page():
     """Every launch Nullius made, in a workspace or not. ``?ws=<name>``: the
     Workspaces filter starts on that workspace alone."""
     wss = workspace.list_all(shared.WS_HOME)
-    held_rows, _, by_id = _held_launches()
-    rows = [_inventory(g, runs, holders, by_id) for g, runs, holders in held_rows]
+    held_rows, _, by_dir = _held_launches()
+    rows = [_inventory(g, runs, holders, by_dir) for g, runs, holders in held_rows]
     std = standard_definitions.load("benchmark")[0]
     for r in rows:
         r["bench"], r["datasets"] = _catalogued(r["runs"][0].plan.recipe if r["runs"] else {}, r["launch"].dataset, std)
@@ -955,10 +980,7 @@ def launches_page():
 def launch_ask(key):
     """What the Launches page's Delete asks of a launch, in the dialog: the
     Runs page's question, worked out only now; 409 when it cannot be deleted."""
-    g = next((g for g in _every()[1] if g.key == key), None)
-    if g is None:
-        abort(404)
-    runs = _runs_of(g)
+    g, runs = _launch_in_every(key)
     gone = _deletion(runs)
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
@@ -969,12 +991,18 @@ def launch_ask(key):
 
 def _key_here(key) -> str:
     """The key the open workspace's Runs page gives the launch *key* of the
-    Launches page: its block keys a launch by the records launched there."""
+    Launches page: its own record's block, else the block holding its jobs in
+    their own folders (a job of that name in another folder is another run's),
+    else *key*."""
     g = next((g for g in _every()[1] if g.key == key), None)
     if g is None or shared.STATE["workspace"] is None:
         return key
-    ids = set(g.job_ids + g.pending)
-    return next((h.key for h in _grouped()[3] if ids & set(h.job_ids + h.pending)), key)
+    _, have, _, grouped, _, _ = _grouped()
+    if any(h.key == key for h in grouped):
+        return key
+    real = {os.path.realpath(d) for d in g.dirs.values()}
+    ids = {i for i in g.job_ids + g.pending if i in have and os.path.realpath(have[i]) in real}
+    return next((h.key for h in grouped if ids & set(h.job_ids + h.pending)), key)
 
 
 @app.route("/launch/<key>/open")
@@ -990,12 +1018,12 @@ def launch_add(key):
     shared._require_csrf()
     if not shared._local_client():
         abort(403)
-    g = next((g for g in _every()[1] if g.key == key), None)
+    g, runs = _launch_in_every(key)
     name = request.form.get("workspace", "")
     ws = workspace.load(shared.WS_HOME, name) if name else None
-    if g is None or (name and ws is None):
+    if name and ws is None:
         abort(404)
-    roots = [e.jobs for e in _runs_of(g) if os.path.isdir(e.jobs)]
+    roots = [e.jobs for e in runs if os.path.isdir(e.jobs)]
     if roots:
         if ws:
             shared.adopt_roots(roots, into=ws.name)
@@ -1019,11 +1047,14 @@ def launch_delete(key):
     if shared.STATE["workspace"] is None and not every:
         abort(404)
     back = url_for("launches_page") if every else url_for("index", view="launch")
-    grouped, here, twice = (_every()[1], {}, ()) if every else _grouped()[3:]
-    g = next((g for g in grouped if g.key == key), None)
-    if g is None:
-        abort(404)
-    runs = _runs_of(g, None if every else here.get, twice)
+    if every:
+        g, runs = _launch_in_every(key)
+    else:
+        grouped, here, twice = _grouped()[3:]
+        g = next((g for g in grouped if g.key == key), None)
+        if g is None:
+            abort(404)
+        runs = _runs_of(g, here.get, twice)
     if not runs:
         flash(f"{g.title} has runs that Nullius did not start: it cannot be deleted here.", "error")
         return redirect(back)
