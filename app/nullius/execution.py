@@ -485,7 +485,9 @@ class Execution:
         self._unread, self._events = False, value
 
 
-    def _save(self) -> None:
+    def _save(self, strict: bool = False) -> None:
+        """``run.json``, the run as it is now. A write that fails is let go, the
+        last record saved standing; ``strict`` (the first, ``start_all``): OSError."""
         with self._turn:
             data = {"id": self.id, "plan": self.plan.to_dict(), "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
                     "log_offset": self.log_offset, "exit_code": self.exit_code, "error": self.error, "question": self.question, "ends": self.ends,
@@ -496,7 +498,8 @@ class Execution:
                 os.makedirs(self.dir, exist_ok=True)
                 ondisk.write_whole(os.path.join(self.dir, RECORD), json.dumps(data, indent=1))
             except OSError:
-                pass
+                if strict:
+                    raise
 
 
     def log(self, line: str) -> None:
@@ -1066,7 +1069,9 @@ class Execution:
     def _copy_back(self, run: Optional[Callable] = None, timeout: float = 900.0) -> tuple:
         started = time.monotonic()
         copy = run or self._run
-        result = copy(["rsync", "-az", "-e", self._ssh_prefix(), f"{self._target()}:{self._remote('runs', self.plan.name, 'jobs')}/", self.jobs + "/"], timeout)
+        # a file being written there (ondisk.write_whole's .part, renamed once whole) would stay here: not copied
+        result = copy(["rsync", "-az", "--exclude=.*.part", "-e", self._ssh_prefix(),
+                       f"{self._target()}:{self._remote('runs', self.plan.name, 'jobs')}/", self.jobs + "/"], timeout)
         if result[0] == 0 and self.plan.runner == STANDARD and self.catalogue_on_target:
             # Proofs write back to this run's definitions. Keep them beside
             # the job evidence, without replacing this user's catalogue.
@@ -1727,9 +1732,32 @@ EXECUTIONS: Dict[str, Execution] = {}
 
 
 def start(plan: Plan, **kw) -> Execution:
-    ex = Execution(plan, **kw)
-    EXECUTIONS[ex.id] = ex
-    return ex.start()
+    return start_all([Execution(plan, **kw)])[0]
+
+
+def start_all(runs: List[Execution]) -> List[Execution]:
+    """Start *runs*, those of one launch, once each has its first record: a
+    run without one could not be picked up after a restart (``restore``).
+    OSError when one cannot be saved: none is registered or started, and the
+    records already saved are removed, since a restart would start them."""
+    saved = []
+    try:
+        for ex in runs:
+            ex._save(strict=True)
+            saved.append(ex)
+    except OSError:
+        for ex in runs:
+            try:
+                if ex in saved:
+                    os.remove(os.path.join(ex.dir, RECORD))
+                os.rmdir(ex.dir)                  # only the folder the save made, empty
+            except OSError:
+                pass
+        raise
+    for ex in runs:
+        EXECUTIONS[ex.id] = ex
+        ex.start()
+    return runs
 
 
 def active() -> List[Execution]:
@@ -1771,13 +1799,19 @@ def owners() -> Dict[str, Execution]:
     return {name: runs[0] for name, runs in writers().items()}
 
 
-def run_ends(owner: Optional[Dict[str, Execution]] = None) -> Dict[str, Optional[tuple]]:
-    """Each job a run writes -> its ``job_state`` once the whole run has ended,
-    None while the run is alive: the ``runs`` of ``workspace.load_jobs``. A
-    part's end is written down before the run's last copy from its host.
-    ``owner``: ``owners()``, when the caller holds it."""
-    return {name: None if e.state in ALIVE else e.job_state(name)
-            for name, e in (owners() if owner is None else owner).items()}
+def run_ends(writer: Optional[Dict[str, List[Execution]]] = None) -> Callable[[str], object]:
+    """The ``runs`` of ``workspace.load_jobs``: a job folder -> the end of the
+    run that writes that very folder (``writing``), its ``job_state`` once the
+    whole run has ended, None while the run is alive, "" when no run writes
+    it. A part's end is written down before the run's last copy from its
+    host. ``writer``: ``writers()``, when the caller holds it."""
+    writer = writers() if writer is None else writer
+
+    def end(job_dir: str):
+        name = os.path.basename(job_dir)
+        e = writing(writer[name], name, job_dir) if name in writer else None
+        return "" if e is None else None if e.state in ALIVE else e.job_state(name)
+    return end
 
 
 ENDED = ("stopped", "failed", "done")
@@ -1927,7 +1961,7 @@ def deletable(names: List[str], root: Optional[str] = None) -> None:
         _deletable(n, root)
 
 
-def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, ends: dict, final: bool = False) -> dict:
+def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, ends: Callable, final: bool = False) -> dict:
     """What deleting the run *name* removes. Its judgements are counted, the
     older records its workspaces kept included, nothing written; *final* (the
     delete itself) copies in first those older records one of its jobs alone

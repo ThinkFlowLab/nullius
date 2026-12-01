@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
-{% block title %}Feasibility · {{ job.job_id }} — Nullius{% endblock %}
+{% block title %}Feasibility · {{ job.job_id }} · Nullius{% endblock %}
 {% block crumb %}/ <a href="{{ url_for('job', job_id=job.job_id) }}">{{ job.job_id }}</a> / feasibility{% endblock %}
 {% block head %}
 <style>
@@ -61,14 +61,14 @@
 {# The judge's triage of the sides that did not behave: why, over that control's own small state.
    The verdict column is feasibility.verdict's and stays so; this sits beside it, advisory. #}
 <div class="judgement-job" id="triage">
-  <span class="small"><strong>Triage</strong> <span class="badge" title="A judge model's reading of why a control side did not behave — bad task, bad environment, bad verifier — from that control's own recorded error, verifier text and transcript. Experimental beside the verdict, which it never changes.">experimental</span>
+  <span class="small"><strong>Triage</strong> <span class="badge" title="A judge model's reading of why a control side did not behave (bad task, bad environment, bad verifier), from that control's own recorded error, verifier text and transcript. Experimental beside the verdict, which it never changes.">experimental</span>
     · {{ triage.judged }} of {{ triage.sides }} misbehaving control side{{ '' if triage.sides == 1 else 's' }} judged{% if triage.unjudged %}, {{ triage.unjudged }} not judged{% endif %}</span>
   {% if triage.unjudged and triage.keyed %}
   <form method="post" action="{{ url_for('judge_feasibility_route', job_id=job.job_id) }}" class="header-form" id="judge-triage">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn sm ghost" type="submit" title="Ask why each unjudged control side misbehaved: one call per side over its own state">Triage {{ triage.unjudged }} side{{ '' if triage.unjudged == 1 else 's' }}</button>
   </form>
-  {% elif triage.unjudged %}<span class="small faint">Decision model not configured: needs a model — <a href="{{ url_for('settings_page') }}#judge">choose one in Settings</a></span>{% endif %}
+  {% elif triage.unjudged %}<span class="small faint">Decision model not configured: <a href="{{ url_for('settings_page') }}#judge">choose a model in Settings</a>.</span>{% endif %}
 </div>
 {% endif %}
 
@@ -103,9 +103,8 @@
       <td><span class="tag fv-{{ r.verdict }}">{{ r.label }}</span></td>
       <td class="faint">{% if r.verdict == 'task_broken' %}nop broke {{ r.nop.p2p_fail }} passing test{{ '' if r.nop.p2p_fail == 1 else 's' }}:<ul class="feas-broke">{% for name in r.nop.p2p_failures %}<li class="mono bad">{{ name }}</li>{% endfor %}</ul>{% else %}{{ r.why }}{% endif %}</td>
       {% if triage and triage.sides %}<td class="triage-cell">
-        {%- set tr = triage.rows.get(r.task_base) or {} -%}
-        {%- for c in ('nop', 'oracle') if c in tr %}{% set a = tr[c] %}
-        <span class="small" data-triage="{{ c }}" data-cause="{{ a.answer.choice }}" title="{{ c }}: {{ a.answer.choice }} {{ '%.0f'|format((a.p or 0) * 100) }}%{% if a.confidence is not none %}, confidence {{ '%.0f'|format(a.confidence * 100) }}%{% endif %} — {% for k, v in a.answer.probabilities.items() %}{{ k }} {{ '%.0f'|format(v * 100) }}%{{ ' · ' if not loop.last }}{% endfor %}"><span class="muted">{{ c }}</span> <strong>{{ a.answer.choice }}</strong> <span class="mono small">{{ '%.0f'|format((a.p or 0) * 100) }}%</span></span>
+        {%- for s in (r.nop, r.oracle) if (s.job_id, s.trial_name) in triage.rows %}{% set a = triage.rows[(s.job_id, s.trial_name)] %}{% set c = s.control %}
+        <span class="small" data-triage="{{ c }}" data-cause="{{ a.answer.choice }}" title="{{ c }}: {{ a.answer.choice }} {{ '%.0f'|format((a.p or 0) * 100) }}%{% if a.confidence is not none %}, confidence {{ '%.0f'|format(a.confidence * 100) }}%{% endif %}: {% for k, v in a.answer.probabilities.items() %}{{ k }} {{ '%.0f'|format(v * 100) }}%{{ ' · ' if not loop.last }}{% endfor %}"><span class="muted">{{ c }}</span> <strong>{{ a.answer.choice }}</strong> <span class="mono small">{{ '%.0f'|format((a.p or 0) * 100) }}%</span></span>
         {%- else %}{% if r.verdict != 'feasible' %}<span class="faint small">not judged</span>{% endif %}{% endfor -%}
       </td>{% endif %}
     </tr>

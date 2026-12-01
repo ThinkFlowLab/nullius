@@ -56,15 +56,16 @@ class StopBetweenParts(Base):
         host: until the run itself ends, ``run_ends`` says the job is still written."""
         plan = execution.Plan(name="r", script="", parts=self.PARTS, jobs=[{"name": "r-oracle", "agent": "oracle"}])
         ex = execution.Execution(plan, root=str(self.tmp))
+        end = lambda: execution.run_ends({"r-oracle": [ex]})(str(Path(ex.jobs, "r-oracle")))
         seen = []
         class Seen(StopAsItEnds):
             def __setitem__(self, key, value):
                 super().__setitem__(key, value)
-                seen.append((ex.state, execution.run_ends({"r-oracle": ex})["r-oracle"]))
+                seen.append((ex.state, end()))
         ex.ends = Seen(ex)
         self.wait(ex.start(), 5)
         self.assertEqual(seen, [("stopping", None)])
-        self.assertEqual(execution.run_ends({"r-oracle": ex})["r-oracle"][0], "failed")    # the part's own result, once the run ended
+        self.assertEqual(end()[0], "failed")    # the part's own result, once the run ended
 
     def test_a_run_stopped_before_any_part_says_it_was_stopped(self):
         """Stopped as the target was made ready: no part ran, the run's exit

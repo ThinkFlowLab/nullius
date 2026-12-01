@@ -210,25 +210,10 @@
   const r = () => recipe;
   const store = recipeStore({request: (...a) => nulliusFetch(...a), csrf: schema.csrf, storage: (() => { try { return localStorage; } catch { return {length: 0}; } })()});
   let saved = [];
-  // A message is a toast at the bottom right: a new one replaces it, its bar runs down and it goes, or its × closes it.
-  // Shown again on each message, so it lands above a dialog opened since.
+  // A message is the shared toast (nulliusNotify), stacked with the page's others; a new one replaces the builder's last.
   const status = text => {
     text = [text, ...loadNotes.splice(0)].filter(Boolean).join(' ');
-    const t = $('#nb-status'), bar = t && t.querySelector('.nb-toast-bar');
-    if (!t) return;
-    const show = on => {
-      if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); if (on) t.showPopover(); }
-      else t.hidden = !on;
-    };
-    if (!t.dataset.wired) {
-      t.dataset.wired = '1';
-      t.querySelector('.nb-toast-close').addEventListener('click', () => show(false));
-      bar.addEventListener('animationend', () => show(false));
-    }
-    if (!text) { show(false); return; }
-    show(true);
-    t.querySelector('.nb-toast-text').textContent = text;
-    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    if (text) window.nulliusNotify?.(text, {key: 'builder'});
   };
   const button = (label,attrs='',cls='nb-button') => `<button type="button" class="${cls}" ${attrs}>${label}</button>`;
   // Which Harbor runs this recipe: the one it pins (Runner step), or a
@@ -338,7 +323,7 @@
     const segments = ['branch', 'tag', 'commit'].map(k => {
       const unknown = k !== 'commit' && (got.loading || got.error), none = k !== 'commit' && !unknown && !totals[k];
       const count = k === 'commit' ? '' : `<span class="nb-seg-count" aria-label="${totals[k] || 'none'}">${totals[k] || '0'}</span>`;
-      return `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${k === kind}" data-${o.kindAttr}="${k}" ${(unknown || none) && k !== kind ? 'disabled' : ''}>${KIND_LABEL[k]}${count}</button>`;
+      return `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${k === kind}" tabindex="${k === kind ? 0 : -1}" data-${o.kindAttr}="${k}" ${(unknown || none) && k !== kind ? 'disabled' : ''}>${KIND_LABEL[k]}${count}</button>`;
     }).join('');
     const said = got.loading ? 'Reading branches and tags…' : got.error ? cap(got.error) + '.' : '';
     let body;
@@ -361,7 +346,7 @@
   const harbor = {releases: null, refs: {}, scans: {}, kept: {}};
   const harborPanel = rec => {
     const h = rec.harbor || {kind: 'release', version: '', extras: []};
-    const kinds = [['release', 'Release'], ['repo', 'Repository']].map(([k, t]) => `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${h.kind === k}" data-harbor-kind="${k}">${t}</button>`).join('');
+    const kinds = [['release', 'Release'], ['repo', 'Repository']].map(([k, t]) => `<button type="button" class="nb-seg-btn" role="radio" aria-checked="${h.kind === k}" tabindex="${h.kind === k ? 0 : -1}" data-harbor-kind="${k}">${t}</button>`).join('');
     let body = '';
     if (h.kind === 'repo') {
       const url = C.harborRepoUrl(h.repo), got = url ? harbor.refs[url] : null;
@@ -473,7 +458,8 @@
   };
   // A segmented control: the segments are buttons with role radio; one pill
   // slides under the chosen one. A re-render draws a new control, so the pill
-  // starts where that control's last one was and slides from there.
+  // starts where that control's last one was and slides from there. The chosen
+  // segment is the group's one tab stop; the arrows choose (keydown below).
   // Harbor's own mark where Harbor fetches the tasks; a plain icon where no one's mark belongs. Square tiles, so
   // a mark is never read as a second radio button.
   const HARBOR_MARK = '<svg class="nb-radio-mark" aria-hidden="true"><use href="/static/brand/marks.svg#harbor"/></svg>';
@@ -534,7 +520,7 @@
     if (failed) return {state: 'no', text: '✕ not proven', title: (failed.problems || []).join(' · ')};
     return {state: 'none', text: 'not run'};
   }
-  const proofSpan = p => `<span class="std-proof std-proof-${p.state}"${p.title ? ` title="${esc(p.title)}"` : ''}>${esc(p.text)}</span>`;
+  const proofSpan = p => `<span class="std-proof std-proof-${p.state}" title="${esc(p.title || p.text)}">${esc(p.text)}</span>`;
   // A control or a check as a plain chip: its name and its proof; where the control comes from is in its title.
   const controlChip = (c, proof = true, of = '') => `<span class="std-ctl" title="${of ? esc(of) + ' · ' : ''}${esc((c.key === 'nop' ? 'no answer at all' : c.key === 'oracle' ? 'the reference answers' : '') + ': must score ' + (c.must || (c.key === 'nop' ? 'nothing' : 'everything')))} - ${esc(SOURCE_SAYS[c.source] || c.source)}: ${esc(c.from)}"><b>${esc(c.key)}</b>${of ? `<em>${esc(of)}</em>` : ''}`
     + (proof ? proofSpan(proofOf(c.proven, c.failed, c.expect, c.short)) : '') + '</span>';
@@ -710,12 +696,13 @@
       if (scope === 'where' && o.values.length === 1 && Object.values(o.needs || {}).some(x => x && x.vm)) return '';   // on the How it runs line
       if (scope === 'where' && o.values.length === 1) return `<div class="nb-sectionhead std-wherehead"><h3 title="${esc(o.summary)}">${esc(o.label)}</h3></div><p class="nb-fixed"${(o.about || {})[cur] ? ` title="${esc(o.about[cur])}"` : ''}>${esc((o.names || {})[cur] || cur)}</p>`;
       if (o.pattern) return `<label class="nb-field std-optselect" title="${esc(o.summary)}${o.example ? esc(' e.g. ' + o.example) : ''}">${esc(o.label)}<input data-bench-opt-select="${esc(n)}" value="${esc(cur === o.default ? '' : cur)}" placeholder="${esc(o.default === 'default' && !o.limit ? 'Provider default' : o.default)}" aria-label="${esc(o.label)}" pattern="${esc(o.pattern)}" autocomplete="off" spellcheck="false"></label>`;
+      const on = v => given_ === undefined ? defaults.has(v) : v === cur, radio = radioOf(o.values, on);
       const tileOf = v => { const need = (o.needs || {})[v] || {};
         const foot = [need.embeddings ? `<span class="nb-tick" title="${esc(need.embeddings)} through the run's relay">${need.embeddings.includes('/') ? 'OpenRouter key' : 'OpenAI or OpenRouter key'}</span>` : '',
           need.reranker ? `<span class="nb-tick">reranker ${esc(need.reranker)}</span>` : '',
           ...(need.host || []).filter(h => local[h]).map(h => `<span class="nb-tick no" title="${esc(((b.host || {})[h] || {}).summary || '')}">needs ${esc(((b.host || {})[h] || {}).label || h)}</span>`),
           defaults.has(v) ? '<span class="nb-tag">default</span>' : ''].join('');
-        return tile({attr: 'bench-opt', key: n, data: ` data-bench-val="${esc(v)}"`, on: given_ === undefined ? defaults.has(v) : v === cur, title: (o.names || {})[v] || v, mark: '', tip: (o.about || {})[v] || '', foot}); };
+        return tile({attr: 'bench-opt', key: n, data: ` data-bench-val="${esc(v)}"`, on: on(v), radio: radio(v), title: (o.names || {})[v] || v, mark: '', tip: (o.about || {})[v] || '', foot}); };
       return `<div class="nb-sectionhead std-wherehead"><h3 title="${esc(o.summary)}">${esc(o.label)}${o.datasets.length ? ' · ' + esc(o.datasets.join(', ')) : ''}</h3></div>`
         // by the data: every value with its line (or a need) - cards of one size, the line whole; plain values - one small
         // card each, all one size, or a select past five of them (a line some have is their tooltip)
@@ -723,7 +710,7 @@
           ? `<div class="nb-pick-grid std-optgrid" role="radiogroup" aria-label="${esc(o.label)}">${o.values.map(tileOf).join('')}</div>`
           : o.values.length > 5
           ? `<label class="nb-field std-optselect"><select data-bench-opt-select="${esc(n)}" aria-label="${esc(o.label)}">${o.values.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''} title="${esc((o.about || {})[v] || '')}">${esc(v === 'default' && !(o.names || {})[v] ? 'Default' : ((o.names || {})[v] || v) + (defaults.has(v) ? ' (default)' : ''))}</option>`).join('')}</select></label>`
-          : `<div class="std-valgrid" style="--w:${Math.max(7, ...o.values.map(v => String((o.names || {})[v] || v).length))}ch" role="radiogroup" aria-label="${esc(o.label)}">${o.values.map(v => `<button class="nb-tile std-val" data-bench-opt="${esc(n)}" data-bench-val="${esc(v)}" aria-pressed="${given_ === undefined ? defaults.has(v) : v === cur}" title="${esc((o.about || {})[v] || (defaults.has(v) ? 'default' : v))}"><strong>${esc((o.names || {})[v] || v)}</strong>${defaults.has(v) ? '<small>default</small>' : ''}</button>`).join('')}</div>`);
+          : `<div class="std-valgrid" style="--w:${Math.max(7, ...o.values.map(v => String((o.names || {})[v] || v).length))}ch" role="radiogroup" aria-label="${esc(o.label)}">${o.values.map(v => `<button class="nb-tile std-val" data-bench-opt="${esc(n)}" data-bench-val="${esc(v)}" ${radio(v)} title="${esc((o.about || {})[v] || (defaults.has(v) ? 'default' : v))}"><strong>${esc((o.names || {})[v] || v)}</strong>${defaults.has(v) ? '<small>default</small>' : ''}</button>`).join('')}</div>`);
     }).join('');
   }
   // Only credentials needing attention belong in the builder. Without a dataset's default
@@ -744,11 +731,15 @@
       return `<p class="nb-note nb-error">${state ? `Replace the expired ${what}` : `Add ${provider ? 'a ' : ''}${what}`} in ${settings}${required ? '' : ' (some tasks may need it)'}.</p>`;
     }).join('');
   }
-  // one tile: {attr, key, on, title, mark, line, note, meta, foot, data (more attributes), tip (its title)}
-  const tile = t => `<button class="nb-tile${t.disabled ? ' nb-tile-unfit' : ''}" data-${t.attr}="${esc(t.key)}" aria-pressed="${t.on}"${t.data || ''}${t.disabled ? ` disabled aria-disabled="true" title="${esc(t.why || '')}"` : t.tip ? ` title="${esc(t.tip)}"` : ''}>`
+  // one tile: {attr, key, on, title, mark, line, note, meta, foot, data (more attributes), tip (its title), radio (its role
+  // and state in a group that holds one value, radioOf; else a toggle)}
+  const tile = t => `<button class="nb-tile${t.disabled ? ' nb-tile-unfit' : ''}" data-${t.attr}="${esc(t.key)}" ${t.radio || `aria-pressed="${t.on}"`}${t.data || ''}${t.disabled ? ` disabled aria-disabled="true" title="${esc(t.why || '')}"` : t.tip ? ` title="${esc(t.tip)}"` : ''}>`
     + `<span class="nb-tile-head">${t.mark ? `<span class="nb-mark">${t.mark}</span>` : ''}<strong>${esc(t.title)}</strong><span class="nb-tile-check" aria-hidden="true">${t.on ? '<svg class="ic"><use href="#i-check"/></svg>' : ''}</span></span>`
-    + (t.line ? `<span class="nb-tile-line">${esc(t.line)}</span>` : '') + (t.note ? `<span class="nb-tile-note">${esc(t.note)}</span>` : '')
+    + (t.line ? `<span class="nb-tile-line" title="${esc(t.line)}">${esc(t.line)}</span>` : '') + (t.note ? `<span class="nb-tile-note">${esc(t.note)}</span>` : '')
     + (t.meta || t.foot ? `<span class="nb-tile-foot">${t.meta ? `<span>${esc(t.meta)}</span>` : ''}${t.foot || ''}</span>` : '') + '</button>';
+  // A group that holds one value, as radios: radioOf(values, on)(v) is v's role and state. Its one tab stop is the first
+  // checked, else the first (two are checked where each participant keeps its own default); the arrows choose (keydown below).
+  const radioOf = (values, on) => { const stop = values.find(on) ?? values[0]; return v => `role="radio" aria-checked="${on(v)}" tabindex="${v === stop ? 0 : -1}"`; };
   // a machine to run on: this one or a host, its connection state filled in by Test connection
   const icon = name => `<svg class="ic ic-lg" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const machineTile = (attr, v, t, sub, on) => tile({attr, key: v, on, mark: v === 'local' ? icon('machine') : icon('network'), title: t, tip: sub,
@@ -923,8 +914,9 @@
   // What each unit's relay keeps of its agent's calls, read on the trial's Conversation tab (recipe.py: run --exchanges):
   // the pictures and the text, the text alone (each picture's size and kind kept), or nothing; small cards, the first the default
   const KEEPS = [['whole', 'Pictures and text'], ['text', 'Text alone'], ['off', 'Nothing']];
-  const exchangesKept = rec => '<div class="std-exchanges-row"><span class="ui-field-copy" title="What each trial keeps of its calls to the model, shown on its Conversation tab. The pictures take most of the room.">Model calls saved</span>'
-    + `<div class="std-valgrid std-exchanges" role="radiogroup" aria-label="Model calls saved">${KEEPS.map(([v, t]) => `<button type="button" class="nb-tile std-val" data-std-exchanges="${v}" aria-pressed="${(rec.exchanges || 'whole') === v}"><strong>${t}</strong></button>`).join('')}</div></div>`;
+  const exchangesKept = rec => { const radio = radioOf(KEEPS.map(([v]) => v), v => (rec.exchanges || 'whole') === v);
+    return '<div class="std-exchanges-row"><span class="ui-field-copy" title="What each trial keeps of its calls to the model, shown on its Conversation tab. The pictures take most of the room.">Model calls saved</span>'
+      + `<div class="std-valgrid std-exchanges" role="radiogroup" aria-label="Model calls saved">${KEEPS.map(([v, t]) => `<button type="button" class="nb-tile std-val" data-std-exchanges="${v}" ${radio(v)}><strong>${t}</strong></button>`).join('')}</div></div>`; };
   // A chosen dataset's tasks: all of them, or one of its task sets (its name, its number of tasks), small cards, a
   // select past five; and the page of its tasks, where a set is made. A recipe from before sets were frozen may name
   // one NAME@N: it is that set.
@@ -1152,7 +1144,8 @@
     else if(own&&step<S.where)html=standardForm(rec);
     if(!own&&step===S.dataset){
       html='<div class="nb-sectionhead"><h2>Where do the tasks come from?</h2></div>';
-      if(C.sources(rec).length>1)html+=`<div class="nb-pick-grid" role="radiogroup" aria-label="Where the tasks come from">${C.sources(rec).map(([v,t])=>tile({attr:'harbor-source',key:v,on:v===rec.source,mark:SOURCE_MARK[v],title:t,tip:SOURCE_HINT[v]||''})).join('')}</div>`;
+      const radio=radioOf(C.sources(rec).map(([v])=>v),v=>v===rec.source);
+      if(C.sources(rec).length>1)html+=`<div class="nb-pick-grid" role="radiogroup" aria-label="Where the tasks come from">${C.sources(rec).map(([v,t])=>tile({attr:'harbor-source',key:v,on:v===rec.source,radio:radio(v),mark:SOURCE_MARK[v],title:t,tip:SOURCE_HINT[v]||''})).join('')}</div>`;
       if(rec.source==='generate'){
         const g=d?.generate||{};
         html+=field(g.checkout||'Generator checkout','generatorRoot',rec.generatorRoot,{list:'nb-paths',placeholder:g.example||''})+field('Generated task destination','path',rec.path,{list:'nb-paths',placeholder:(d?.local)||''});
@@ -1368,12 +1361,15 @@
     }catch(e){say('✕ '+e,'nb-error');b.disabled=false;}
   }
   // The button says it is reading until the answer's toast replaces it: a toast alone would be gone before a slow answer.
-  async function refreshRegistry(){const b=$('#nb-refresh'),label=b.textContent;b.disabled=true;b.classList.add('nb-loading');b.setAttribute('aria-busy','true');b.textContent='Reading Harbor’s catalogue…';status('');try{const response=await nulliusFetch('/new-run/registry');if(!response.ok)throw Error();const data=await response.json(),names=[...new Set([...schema.datasets.map(d=>d.registry),...schema.seenRegistry,...(data.names||[]),...(data.hub||[])])].filter(Boolean);$('#nb-registry').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');status(names.length+' catalogue references available. You can also enter one directly.');}catch{status('Catalogue refresh unavailable. Existing references and custom entry still work.');}finally{if(b.isConnected){b.disabled=false;b.classList.remove('nb-loading');b.removeAttribute('aria-busy');b.textContent=label;}}}
+  async function refreshRegistry(){const b=$('#nb-refresh'),label=b.textContent;b.disabled=true;b.classList.add('nb-loading');b.setAttribute('aria-busy','true');b.textContent='Reading Harbor’s catalogue…';try{const response=await nulliusFetch('/new-run/registry');if(!response.ok)throw Error();const data=await response.json(),names=[...new Set([...schema.datasets.map(d=>d.registry),...schema.seenRegistry,...(data.names||[]),...(data.hub||[])])].filter(Boolean);$('#nb-registry').innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');status(names.length+' catalogue references available. You can also enter one directly.');}catch{status('Catalogue refresh unavailable. Existing references and custom entry still work.');}finally{if(b.isConnected){b.disabled=false;b.classList.remove('nb-loading');b.removeAttribute('aria-busy');b.textContent=label;}}}
   function completeDirectory(value){clearTimeout(pendingDirs);const seq=++dirsSequence;pendingDirs=setTimeout(async()=>{try{const response=await nulliusFetch('/new-run/dirs?path='+encodeURIComponent(value));if(!response.ok)return;const data=await response.json();if(seq===dirsSequence)$('#nb-paths').innerHTML=(data.dirs||[]).map(p=>`<option value="${esc(p)}"></option>`).join('');}catch{}},180);}
   // Start over (startOver): Escape outside a dialog is Keep it; another recipe taking the page's place (a load, an import,
   // the other runner's) drops the question
   const startOverClick=id=>startOver(id,{button:$('#nb-startover'),ask:$('#nb-startover-ask'),keep:$('#nb-startover-keep')},()=>C.atDefaults(r()),()=>{try{localStorage.removeItem(draftKey);}catch{}recipe=C.prefill({});savedId='';runnerOut=null;runnerKey='';modelActed=false;step=S.benchmark;tab='select';status('Started over from the defaults.');render();});
   const dropStartOverAsk=()=>{$('#nb-startover-ask').hidden=true;$('#nb-startover').setAttribute('aria-expanded','false');};
+  // A radio group's arrows, a segmented control's or radioOf's tiles': the next radio that can be chosen, around the ends,
+  // is chosen, and the keyboard stays on it even where a click hands it on (Repository: to its field)
+  root.addEventListener('keydown',event=>{const on=event.target.closest('[role=radio]'),by={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[event.key];if(!on||!by||event.altKey||event.ctrlKey||event.metaKey)return;event.preventDefault();const open=[...on.closest('[role=radiogroup]').querySelectorAll('[role=radio]:not(:disabled)')],next=open[(open.indexOf(on)+by+open.length)%open.length];if(next!==on){next.focus();keepFocus($('#nb-form'),()=>next.click());}});
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#nb-startover-ask').hidden&&!event.target.closest('dialog')){event.preventDefault();startOverClick('nb-startover-keep');}});
   // Saved recipes and its Delete's question: dialogs that a click on the backdrop closes, as Esc does (a button's click, by key too, is not one)
   for(const dialog of [$('#nb-saved'),$('#nb-ask')])dialog.addEventListener('click',event=>{if(event.target!==event.currentTarget)return;const box=event.currentTarget.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)event.currentTarget.close();});

@@ -239,8 +239,9 @@ class RunRoutes(unittest.TestCase):
         r = self.post({"name": "std-x", "script": script, "where": "local", "jobs": [{"name": "std-x"}]})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         ex = execution.EXECUTIONS[r.json["id"]]
+        self.addCleanup(lambda: (ex.stop(), ex.thread.join(10)))
         for _ in range(250):
-            if ex.stages()["units"]: break
+            if (ex.stages()["units"] or {}).get("done") == 2: break    # both units logged, not only their stage
             time.sleep(0.02)
         s = self.client.get(f"/run/{r.json['id']}"); self.addCleanup(s.close)
         got = s.json["stages"]
@@ -253,7 +254,6 @@ class RunRoutes(unittest.TestCase):
         self.assertIn('<li class="xs running"', html)
         self.assertIn('aria-current="step"><i aria-hidden="true">', html)   # the running step, numbered
         self.assertRegex(html, r"<b>2 / 10</b> problems · 1 passed · 1 failed")
-        ex.stop(); ex.thread.join(10)
 
     def test_continue_answers_a_pause(self):
         r = self.post({"name": "x", "script": "true", "where": "local"}); self.wait()
@@ -441,6 +441,25 @@ class ReopenAtStart(unittest.TestCase):
                 start.assert_not_called()
                 self.assertEqual(execution.EXECUTIONS, {})
                 self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+
+    def test_a_run_record_failure_starts_no_worker_and_leaves_no_run_record(self):
+        started, write = [], execution.ondisk.write_whole
+
+        def fail_second(path, data, mode=None):            # the first run's record saved, the second's refused
+            if Path(path).parent.name == "second":
+                raise OSError(28, "No space left on device")
+            return write(path, data, mode)
+
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "_main", lambda ex: started.append(ex.plan.name)), \
+                patch.object(execution.ondisk, "write_whole", fail_second):
+            runs, problem, status = web.execute.begin([
+                execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertIn(str(self.tmp / "runs"), problem)
+            self.assertEqual((started, execution.EXECUTIONS), ([], {}))
+            self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
 
     def test_a_failed_workspace_save_does_not_add_roots_in_memory(self):
         ws = workspace.create(self.home, [str(self.root)], "trials")
@@ -1193,6 +1212,42 @@ class LaunchesPage(unittest.TestCase):
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/launches"))
         self.assertFalse((self.tmp / "runs" / "r3").exists())
         self.assertNotIn(f"run:{orphan.id}", self.rows())
+
+    def test_two_runs_of_one_job_name_are_a_row_each_whose_delete_takes_its_own_folder(self):
+        """Two ended runs write a job ``job-x``, each into its own folder: listed first or not, newer or not, the
+        folders in a workspace each or both in one, a row each, whose Ask names its own size and workspace and
+        whose Delete removes its own run alone."""
+        from itertools import product
+        from jinja2.filters import do_filesizeformat
+        for n, (first, newer, split) in enumerate(product("ab", "ab", (True, False))):
+            with self.subTest(first=first, newer=newer, split=split):
+                made = {}
+                for x, trials in sorted((("a", 1), ("b", 6)), key=lambda p: p[0] != first):
+                    rec = {"id": f"{x}{n}", "plan": execution.Plan(name=f"{x}{n}", script="true", jobs=[{"name": "job-x"}]).to_dict(),
+                           "state": "done", "step": "run", "started": 2.0 if x == newer else 1.0}
+                    self._write_json(str(self.tmp / "runs" / rec["id"] / "run.json"), rec)
+                    self._job_dir(str(self.tmp / "runs" / rec["id"] / "jobs"), "job-x", trials)
+                    made[x] = execution.EXECUTIONS[rec["id"]] = execution.Execution(execution.Plan.from_dict(rec["plan"]),
+                                                                                   root=str(self.tmp / "runs"), record=rec)
+                held = ({x: workspace.create(self.home, [e.jobs], label=f"{x}{n}") for x, e in made.items()} if split else
+                        dict.fromkeys(made, workspace.create(self.home, [e.jobs for e in made.values()], label=f"both{n}")))
+                rows = self.rows()
+                for x, e in made.items():
+                    size = do_filesizeformat(execution.size_of(e.dir))
+                    self.assertEqual([self.cells(rows[f"run:{e.id}"])[c] for c in ("size", "ws")], [size, held[x].label])
+                    self.assertIn(f"1 folder · {size} · workspace {held[x].label}</p>", self.get(f"/launch/run:{e.id}/ask").get_data(as_text=True))
+                if not split:                    # both folders open in one workspace: each row's Open its own place on Runs
+                    with patch.dict(web.shared.STATE):
+                        web.shared.open_workspace(held["a"])
+                        to = {x: self.get(f"/launch/run:{e.id}/open").headers["Location"].rsplit("#", 1)[-1] for x, e in made.items()}
+                    self.assertEqual(len(set(to.values())), 2, to)
+                older, newest = made["b" if newer == "a" else "a"], made[newer]
+                for e, left in ((older, newest), (newest, None)):
+                    self.assertEqual(self.post(f"/launch/run:{e.id}/delete", back="launches").status_code, 302)
+                    self.assertEqual((os.path.exists(e.dir), e.id in execution.EXECUTIONS), (False, False))
+                    if left is not None:
+                        self.assertEqual((os.path.isdir(left.dir), left.id in execution.EXECUTIONS), (True, True))
+                        self.assertIn(f"run:{left.id}", self.rows())
 
     def test_a_launch_still_going_has_no_delete(self):
         running = self.record("r4")

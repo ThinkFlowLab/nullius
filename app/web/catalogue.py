@@ -458,7 +458,10 @@ def catalogue_use_bundled(group, key):
         abort(404)
     bundled = catalog.ROOT if group == "benchmarks" else standard_definitions.CATALOGUE
     try:
-        storage.use_bundled(group, key, bundled)
+        standard_definitions.use_bundled(group, key, bundled)
+    except standard_definitions.Unfit as error:
+        flash(str(error), "error")
+        return redirect(url_for(endpoints[group], key=key))
     except (ValueError, OSError) as error:
         abort(409, description=str(error))
     flash("Using the bundled entry. Saved runs and results are unchanged.", "ok")

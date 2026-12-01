@@ -99,7 +99,7 @@ class RunsByLaunch(unittest.TestCase):
                 self.assertIn("unmerged", html)
                 self.assertEqual(len(blocks(html)), 1)
                 self.assertIn('class="dataset-count">2 runs<span class="dot">·</span>3 trials', html)
-                self.assertIn("Compare these 2", html)
+                self.assertIn("Compare 2", html)
             # Removing the merge makes both source jobs count again.
             self.jobs = [j for j in jobs if j.job_id != "merged"]
             self.assertIn('data-runs="3" data-trials="3"', self.get("/runs"))
@@ -122,7 +122,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertEqual(sweep.count('<tr class="la-control'), 2)
         self.assertIn("75%", text); self.assertIn("33%", text)                         # weak: 1 of the 3 that ran; the rate limit is infra
         self.assertIn("?job=sweep-0919-strong&amp;job=sweep-0919-weak", sweep)      # compare the two finished agents
-        self.assertIn("Compare these 2", text)
+        self.assertIn("Compare 2", text)
         self.assertIn("No nop or oracle ran with this launch", text_of(later))
         self.assertIn("Compare needs two finished agents", text_of(later))
 
@@ -188,7 +188,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertIn("sweep-0919-claude-code", rec)                                   # named by the record, not written yet
         self.assertIn('<span class="la-state paused">', rec); self.assertIn("Open to resume", rec)
         self.assertIn(">claude-code</a>", rec)                                          # its name after the launch's prefix
-        self.assertIn("Open this launch's recipe", rec)
+        self.assertIn("Recipe", rec)
         inferred = next(b for b in blocks(html) if "sweep-0919-nop" in b)
         self.assertNotIn("sweep-0919-strong", inferred)                                 # the record's jobs are not also inferred
 
@@ -317,7 +317,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertEqual(between.count("<div"), between.count("</div>"))           # a sibling, never inside the hidden view
         self.assertIn('aria-pressed="true">All runs</a>', html)
         for job in self.jobs:
-            self.assertIn(f'<td data-col="run"><a href="/job/{job.job_id}">', html)   # every run, one row
+            self.assertIn(f'<td data-col="run"><a href="/job/{job.job_id}?', html)   # every run, one row
         self.assertIn("Tick two or more runs to compare", html)
 
 

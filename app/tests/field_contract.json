@@ -331,6 +331,7 @@
    "references",
    "repeated_trials",
    "selected",
+   "set_aside_tasks",
    "set_aside_trials",
    "shared_tasks",
    "tasks"
@@ -349,10 +350,14 @@
   ],
   "TaskRow": [
    "attempts",
+   "base",
    "dataset",
    "differs",
+   "key",
    "movement",
+   "names",
    "rate_moved",
+   "selector",
    "shared",
    "task",
    "trials",
@@ -377,6 +382,7 @@
    "dir",
    "duration_min",
    "finished_at",
+   "forced_merge",
    "harbor_command",
    "harbor_editable",
    "harbor_label",
@@ -434,9 +440,17 @@
    "uid_source",
    "vocab"
   ],
+  "TaskRef": [
+   "key",
+   "local",
+   "name",
+   "shared"
+  ],
   "Trial": [
    "agent_info_name",
    "agent_version",
+   "benchmark",
+   "benchmark_version",
    "complement",
    "cost_usd",
    "dir",
@@ -493,6 +507,7 @@
    "trace_path",
    "trajectory_path",
    "trial_name",
+   "unit",
    "vocab"
   ]
  },

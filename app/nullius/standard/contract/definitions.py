@@ -171,8 +171,10 @@ _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven")
 MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
-BENCH_VERSIONED = ("upstream", "datasets", "task_parts", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
+BENCH_VERSIONED = ("upstream", "datasets", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
                    "options", "host", "setups", "proven", "leaderboard", "agent_options")
+# What a benchmark definition, or a version of it, may still carry and nothing reads: accepted, ignored, said (warnings).
+RETIRED = ("task_parts",)
 # What a benchmark option may need: embedding and reranker models through the relay,
 # machine requirements (host), and digest-pinned auxiliary files.
 NEED_KEYS = ("embeddings", "reranker", "host", "files")
@@ -920,7 +922,7 @@ def _versioned(d: dict, kind: str) -> List[str]:
         if not isinstance(block, dict):
             bad.append(f"versions.{v}: an object")
             continue
-        extra = [k for k in block if k not in own]
+        extra = [k for k in block if k not in own and not (kind == "benchmark" and k in RETIRED)]
         if extra:
             bad.append(f"versions.{v}: {', '.join(extra)} cannot differ between versions (only {', '.join(own)})")
         if (block.get("upstream") or {}).get("version"):
@@ -1627,6 +1629,15 @@ def mount_problems(mount) -> List[str]:
     return []
 
 
+def warnings(d: dict, kind: str) -> List[str]:
+    """What definition ``d`` of ``kind`` carries that no longer has an effect, each said once; never a problem."""
+    if names.kind(kind) != "benchmark" or not isinstance(d, dict):
+        return []
+    versions_ = d.get("versions")
+    blocks = [d] + [b for b in (versions_.values() if isinstance(versions_, dict) else ()) if isinstance(b, dict)]
+    return [f"{k}: no longer has an effect; remove it" for k in RETIRED if any(k in b for b in blocks)]
+
+
 def problems(d: dict, kind: str) -> List[str]:
     """What is wrong with definition ``d`` of ``kind``; empty when it may be offered."""
     kind = names.kind(kind)
@@ -1661,20 +1672,6 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _ports("needs", needs, d.get("family"))
         if isinstance(needs, list) and not needs:
             bad.append("needs: at least one port")
-        parts = d.get("task_parts", [])
-        seen_parts = {x.get("id") for x in (d.get("datasets") or []) if isinstance(x, dict)}
-        if not isinstance(parts, list):
-            bad.append("task_parts: a list of named task-prefix selections")
-        else:
-            for part in parts:
-                if (not isinstance(part, dict) or set(part) != {"id", "label", "prefixes"}
-                    or not isinstance(part["id"], str) or not part["id"] or part["id"] in seen_parts
-                    or not isinstance(part["label"], str) or not part["label"].strip()
-                    or not isinstance(part["prefixes"], list) or not part["prefixes"]
-                    or any(not isinstance(p, str) or not p for p in part["prefixes"])):
-                    bad.append("task_parts: unique id, label and nonempty task-name prefixes required")
-                else:
-                    seen_parts.add(part["id"])
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)
@@ -1877,14 +1874,115 @@ def writable_dir(kind: str, key: str, root: Optional[str] = None) -> str:
     """The user folder, copying all bundled files before an edit if needed."""
     if not _KEY.fullmatch(key):
         raise ValueError("a key is lower case letters, digits and dashes")
-    return storage.writable_dir(KINDS[names.kind(kind)]["dir"], key, CATALOGUE, root)
+    return copied(kind, key, root)
+
+
+def copied(kind: str, key: str, root: Optional[str] = None, bundled: Optional[str] = None) -> str:
+    """The user folder of an entry, first copied from ``bundled`` if it is
+    there alone. The user's proofs of the bundled entry are written into the
+    copy before it takes its place."""
+    kind = names.kind(kind)
+    group = KINDS[kind]["dir"]
+    with _lock(f"{group}/{key}"):
+        source = storage.entry_dir(group, key, bundled or CATALOGUE, root)
+        evidence = with_own(source, kind) if source else None
+        return storage.writable_dir(group, key, bundled or CATALOGUE, root,
+                                    (lambda staged: proofs.write(staged, evidence)) if evidence else None)
+
+
+def _own(folder: str, kind: str) -> Optional[str]:
+    """Where the user's proofs of a bundled entry are kept, apart from the
+    package and the user catalogue; None for a folder outside the bundle."""
+    try:
+        storage.ensure_writable(folder, CATALOGUE)
+    except ValueError:
+        return os.path.join(paths.proofs_dir(), KINDS[names.kind(kind)]["dir"], os.path.basename(folder))
+    return None
+
+
+def with_own(folder: str, kind: str) -> Optional[dict]:
+    """A bundled entry's evidence with the user's proofs of it, as its copy
+    or a host is given it in one ``proofs.json``; None when the user has none."""
+    kind = names.kind(kind)
+    user, path = _own(folder, kind), definition_path(folder, kind)
+    if not user or not os.path.lexists(os.path.join(user, proofs.FILE)) or not os.path.isfile(path):
+        return None
+    with open(path) as f:
+        return proofs.combined(names.definition(json.load(f)), kind, folder, user)
+
+
+class Unfit(ValueError):
+    """A user copy's proofs that the bundled entry cannot take: the copy stays."""
+
+
+def _held(folder: str, d: Optional[dict], kind: str) -> dict:
+    """The version blocks a user copy holds as evidence of the bundled ``d``:
+    its ``proofs.json``, else what its definition embeds. A bundled entry
+    without a definition, ``d`` None, can take none."""
+    file = os.path.join(folder, proofs.FILE)
+    try:
+        value = proofs.read(folder)
+    except ValueError:
+        value = []                               # not a document: said below
+    if value is None:
+        file = definition_path(folder, kind)
+        try:
+            with open(file) as f:
+                value = proofs.document(names.definition(json.load(f)), kind)
+        except (FileNotFoundError, ValueError, TypeError, AttributeError, KeyError):
+            return {}                            # a definition that does not read embeds no evidence
+        value["versions"] = {v: b for v, b in value["versions"].items() if b}
+        if not value["versions"]:
+            return {}
+    if d is None:
+        vs = value.get("versions") if isinstance(value, dict) else None
+        bad = sorted(v for v, b in vs.items() if b and (not isinstance(b, dict) or any(b.values()))) \
+            if isinstance(vs, dict) else [""]
+        value = {"versions": {}}
+    else:
+        bad = proofs.unfit(value, d, kind)
+    if bad:
+        of = ", ".join(v for v in bad if v)
+        raise Unfit(f"{said(kind).capitalize()} {os.path.basename(folder)}: the copy is kept. Its proofs"
+                    f"{' of ' + of if of else ''} do not fit the bundled entry; remove them from {file} first.")
+    return value["versions"]
+
+
+def use_bundled(group: str, key: str, bundled_root: Optional[str] = None) -> None:
+    """Remove the user's copy of a bundled entry, of ``bundled_root`` for a
+    catalogue-only benchmark. The proofs it holds that the bundle does not
+    are kept, as the user's proofs of the bundled entry, and replace the ones
+    kept before of the versions it holds; ``Unfit`` before anything is
+    removed when the bundled entry cannot take them."""
+    kind = next((k for k, spec in KINDS.items() if spec["dir"] == group), None)
+    with _lock(f"{group}/{key}"):
+        bundled = kind and storage.can_restore(group, key, CATALOGUE) and entry_dir(kind, key, root=CATALOGUE)
+        if bundled:
+            path, d, held = definition_path(bundled, kind), None, {}
+            if os.path.isfile(path):
+                with open(path) as f:
+                    d = names.definition(json.load(f))
+            for directory in (storage.LEGACY if group == "modules" else (group,)):
+                folder = os.path.join(paths.catalogue_dir(), directory, key)
+                if os.path.isdir(folder):
+                    held.update(_held(folder, d, kind))
+            if held:
+                shipped = (proofs.read(bundled) or proofs.document(d, kind))["versions"]
+                user = _own(bundled, kind)
+                was = proofs.own(d, kind, user) or dict(proofs.document(d, kind), versions={})
+                mine = {v: b for v, b in held.items() if b != shipped.get(v)}
+                if mine or set(held) & set(was["versions"]):
+                    kept = {v: b for v, b in was["versions"].items() if v not in held}
+                    proofs.write_own(user, dict(was, versions={**kept, **mine}), d, kind)
+        storage.use_bundled(group, key, bundled_root or CATALOGUE)
 
 
 def read_document(path: str, kind: str) -> dict:
     """An authored definition with sibling evidence, before semantic checks."""
     with open(path) as f:
         d = names.definition(json.load(f))
-    return proofs.attach(d, names.kind(kind), os.path.dirname(path))
+    folder = os.path.dirname(path)
+    return proofs.attach(d, names.kind(kind), folder, _own(folder, kind))
 
 
 def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
@@ -1905,7 +2003,10 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
         bad.append(f"{said(kind)} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
     if bad:
         return None, bad
+    notes = warnings(d, kind)
     d = dict(d, _here=os.path.dirname(path), _kind=kind)
+    if notes:                                    # carried by each of its versions: ``nullius standard check`` says them once
+        d["_warnings"] = [f"{said(kind)} {key}: {p}" for p in notes]
     if kind == "benchmark":
         d["_origin"] = _entry_origin(os.path.dirname(path))
     if kind == "agent":                          # where it comes from: the user's catalogue, or the bundle
@@ -2091,17 +2192,34 @@ def path_of(d: dict) -> str:
     return definition_path(d["_here"], d["_kind"])
 
 
+def _slot(folder: str) -> Optional[str]:
+    """``group/key`` for an entry folder of the bundled or the user catalogue."""
+    parent, key = os.path.split(os.path.realpath(folder))
+    base, group = os.path.split(parent)
+    group = "modules" if group in storage.LEGACY else group
+    if group in {spec["dir"] for spec in KINDS.values()} and base in {os.path.realpath(r) for r in storage.roots(CATALOGUE)}:
+        return f"{group}/{key}"
+    return None
+
+
 @contextlib.contextmanager
-def _locked(path: str):
-    """One writer of a definition file at a time, across processes."""
+def _lock(name: str):
     where = os.path.join(paths.cache_dir(), "locks")
     os.makedirs(where, exist_ok=True)
-    with ondisk.locked(os.path.join(where, hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:24])):
+    with ondisk.locked(os.path.join(where, hashlib.sha256(name.encode()).hexdigest()[:24])):
         yield
 
 
+def _locked(path: str):
+    """One writer of an entry at a time, across processes: of its definition,
+    its proofs, its copy and the copy's removal. A catalogue entry is one
+    whichever folder holds it; any other is its file."""
+    return _lock(_slot(os.path.dirname(path)) or os.path.realpath(path))
+
+
 def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
-    """Write only generated evidence to the entry's sibling ``proofs.json``.
+    """Write only generated evidence to the entry's sibling ``proofs.json``;
+    a bundled entry's to the user's proofs of it, its version alone.
 
     ``change``: what the run decided, applied to the definition as it is on
     disk now, under a lock - not to the copy loaded when a long run started,
@@ -2111,18 +2229,13 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
     Without it, save the caller's evidence for its version. Authored fields
     are never written, including legacy embedded evidence; the sibling then
     supersedes that evidence. A deleted or replaced definition is refused."""
-    # Explicit fixture roots remain local. Only a loaded bundled entry needs
-    # copying; helpers and model files beside its definition must follow it.
-    folder = d["_here"]
-    inside = os.path.realpath(folder).startswith(os.path.join(os.path.realpath(CATALOGUE), ""))   # never scan the bundle for a user entry
-    bundled = inside and entry_dir(d["_kind"], d["key"], root=CATALOGUE)      # under any of a Module's folder names
-    if bundled and os.path.realpath(folder) == os.path.realpath(bundled):
-        d["_here"] = writable_dir(d["_kind"], d["key"])
-    storage.ensure_writable(d["_here"], CATALOGUE)
+    user = _own(d["_here"], d["_kind"])           # explicit fixture roots remain local
     path = path_of(d)
     with _locked(path):
         current = read_document(path, d["_kind"])
-        if not isinstance(current, dict) or current.get("key") != d["key"] or current.get("schema") != KINDS[d["_kind"]]["schema"]:
+        selected = user and entry_dir(d["_kind"], d["key"])    # a copy made since hides the bundled entry
+        if (not isinstance(current, dict) or current.get("key") != d["key"] or current.get("schema") != KINDS[d["_kind"]]["schema"]
+                or (selected and os.path.realpath(selected) != os.path.realpath(d["_here"]))):
             raise ValueError("the definition changed identity while its proof ran")
         version = d.get("_version", str((d.get("upstream") or {}).get("version") or ""))
         resolved = resolve(current, version)
@@ -2134,10 +2247,15 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
         else:
             work = {"offers": d.get("offers") or [], "proven": d.get("proven") or {}}
         evidence = proofs.document(current, d["_kind"])
+        if user:
+            evidence["versions"] = dict((proofs.own(current, d["_kind"], user) or {}).get("versions") or {})
         fields = ("proven",) if d["_kind"] == "benchmark" or "versions" in current else proofs.FIELDS
         evidence["versions"][version] = {f: work[f] for f in fields}
-        proofs.validate(evidence, current, d["_kind"])
-        proofs.write(d["_here"], evidence)
+        if user:
+            proofs.write_own(user, evidence, current, d["_kind"])
+        else:
+            proofs.validate(evidence, current, d["_kind"])
+            proofs.write(d["_here"], evidence)
         d["proven"] = work["proven"]
         if d["_kind"] != "benchmark":
             d["offers"] = ([p for p in ports.PORTS if p in d["proven"]]

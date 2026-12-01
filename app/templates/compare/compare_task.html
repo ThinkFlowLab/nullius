@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from 'traces/_attempts.html' import attempt_count %}
 {% from '_page.html' import page_head %}
-{% block title %}{{ task }} side by side — Nullius{% endblock %}
+{% block title %}{{ task }} side by side · Nullius{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='compare/comparison.css') }}">
 <style>
   /* The distributions panel is the trial page's, unchanged; inside a grid cell
@@ -17,7 +17,7 @@
    call it without knowing which page they are on. Only the legend state rides
    in it: this page has no trace filter, so `f` is always the empty one. #}
 {% macro view_url(f, cf=none) -%}
-{{ url_for('compare_task', task=task, pick=picks, cohort=cohort, view=view, dataset=dataset, attempt=chosen,
+{{ url_for('compare_task', task=row.base, row=row.selector, pick=picks, cohort=cohort, view=view, dataset=dataset, attempt=chosen,
            **((cf if cf is not none else chart_filter).query)) }}
 {%- endmacro %}
 
@@ -120,7 +120,7 @@
       {% if p.trial.dur_agent_setup|phase %}<span class="seg ph-setup" style="flex:{{ p.trial.dur_agent_setup|phase }}" title="Agent setup {{ p.trial.dur_agent_setup|secs }}"></span>{% endif %}
       {% if p.trial.dur_agent|phase %}<span class="seg ph-agent" style="flex:{{ p.trial.dur_agent|phase }}" title="Agent {{ p.trial.dur_agent|secs }}"></span>{% endif %}
       {% if p.trial.dur_verifier|phase %}<span class="seg ph-verify" style="flex:{{ p.trial.dur_verifier|phase }}" title="Verify {{ p.trial.dur_verifier|secs }}"></span>{% endif %}
-      {% if p.trial.dur_other|phase %}<span class="seg ph-other" style="flex:{{ p.trial.dur_other|phase }}" title="Other {{ p.trial.dur_other|secs }} — time in the trial that Harbor does not attribute to a phase: image pull, container start and teardown, artifact collection"></span>{% endif %}
+      {% if p.trial.dur_other|phase %}<span class="seg ph-other" style="flex:{{ p.trial.dur_other|phase }}" title="Other {{ p.trial.dur_other|secs }}: time in the trial that Harbor does not attribute to a phase: image pull, container start and teardown, artifact collection"></span>{% endif %}
     </div>
     <div class="legend" style="margin:.5rem 0 0">
       <span class="chip ph-env">Env <b>{{ p.trial.dur_env|secs }}</b></span>
@@ -141,16 +141,13 @@
      Each side is loaded alone: two trials never shared a clock,
      so there is no pooled population, no combined wall clock and no waterfall.
      A side without a trace says so in its own cell rather than vanishing. #}
-  <h3 class="cmp-section">Traces
-    <span class="muted" style="font-weight:400">· each side from its own capture, nothing pooled across them</span></h3>
+  <h3 class="cmp-section" title="Each side uses its own capture.">Traces</h3>
   {% for p in panels %}
   <div class="cmp-cell">
     {% if p.charts %}
-    {% set breakdown_tail %}<b>Time breakdown</b> below is this side's accounting of where its seconds went; this is the shape of the calls that spent them.{% endset %}
     {# `empty_note` names this page's one reason for an empty plot: there is no
        filter here, so "every span is filtered out" could never be it. #}
-    {{ ui.charts_panel(p.charts, chart_filter, no_filter, view_url, tail=breakdown_tail,
-                       empty_note="None of the " ~ p.charts.total ~ " spans in this trace has a known duration — there is nothing to plot.") }}
+    {{ ui.charts_panel(p.charts, chart_filter, no_filter, view_url, empty_note="No calls have known durations.") }}
     {% else %}<p class="muted" style="margin:0">{{ p.absent }}</p>{% endif %}
   </div>
   {% endfor %}
@@ -200,14 +197,8 @@
       <span class="chip tt-{{ s.key }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></span>
       {% endfor %}
     </div>
-    {% else %}<p class="muted small" style="margin:0">No span carries a usable clock — nothing to partition.</p>{% endif %}
-    <p class="muted small" style="margin:.75rem 0 0">Two accountings of the same {{ tr.totals.wall_ns|nsdur if tr.totals.wall_ns else 'run' }},
-      shown apart and never mixed. The first is the producer's own and is displayed as reported —
-      producers differ, and one that sums its LLM spans can exceed its wall clock. The second charges
-      every instant to exactly one category (waiting on a human beats real work, which beats the
-      call it ran inside) and is the same arithmetic on every side of this page, so it is the strip
-      to read across. Neither is summed from the charts above: spans nest, so adding them up
-      double-counts.</p>
+    {% else %}<p class="muted small" style="margin:0">No usable span clocks; nothing to partition.</p>{% endif %}
+    <p class="muted small" style="margin:.75rem 0 0">Producer totals may overlap. The partition counts each instant once; compare partitions across runs.</p>
     {% else %}<p class="muted" style="margin:0">{{ p.absent }}</p>{% endif %}
   </div>
   {% endfor %}
@@ -219,7 +210,7 @@
     <div class="flow">
       {% for c in p.traj.calls %}
       <span class="flow-cell cat-{{ c.category }}{% if c.failure %} failed{% endif %}"
-            title="#{{ c.step_id }} {{ c.category }}{% if c.target %} · {{ c.target[:70] }}{% endif %}{% if c.failure %} — {{ c.failure[:80] }}{% endif %}"></span>
+            title="#{{ c.step_id }} {{ c.category }}{% if c.target %} · {{ c.target[:70] }}{% endif %}{% if c.failure %}: {{ c.failure[:80] }}{% endif %}"></span>
       {% endfor %}
     </div>
     <div class="legend" style="margin:.6rem 0 0">
@@ -325,11 +316,12 @@
         const after = e.clientX > box.left + box.width / 2;
         const next = ORDER.filter(id => id !== dragged);
         next.splice(next.indexOf(target) + (after ? 1 : 0), 0, dragged);
-        const url = new URL({{ url_for('compare_task', task=task)|tojson }}, location.origin);
+        const url = new URL({{ url_for('compare_task', task=row.base)|tojson }}, location.origin);
         next.forEach(id => url.searchParams.append('pick', id));
         url.searchParams.set('cohort', {{ cohort|tojson }});
         {% if view %}url.searchParams.set('view', {{ view|tojson }});{% endif %}
         url.searchParams.set('dataset', {{ dataset|tojson }});
+        url.searchParams.set('row', {{ row.selector|tojson }});
         {{ chosen|tojson }}.forEach(a => url.searchParams.append('attempt', a));
         location.href = url;
       });

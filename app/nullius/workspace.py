@@ -13,8 +13,9 @@ run tree — happens once per change rather than once per page.
 ``home`` is ``WORKSPACES_DIR`` or ``workspaces/`` in the persistent user data directory.
 A name is a slug the user typed, or two words picked at random.
 
-The cache is keyed by a *signature* of the job directory (every result.json
-and trajectory.json under it, with size and mtime), never by time: a run
+The cache is keyed by a *signature* of the job directory (every result.json,
+and each trial's trajectory.json, trace.json, gateway.log, verifier/score.json
+and verifier/parts.json, with size and mtime), never by time: a run
 still going changes its files, the signature moves, the job is parsed again.
 A cached job that was parsed by an older version of ``parse`` is refreshed
 too — the signature carries ``parse.SCHEMA`` and the Job and Trial field names, so a
@@ -44,6 +45,7 @@ import re
 import threading
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
+from typing import Callable
 
 from nullius.runs import parse, verifier
 from nullius import ondisk, paths
@@ -414,7 +416,9 @@ def _signatures(job_dir: str) -> tuple:
         if not os.path.isdir(sub):
             continue
         own = [s for s in (stat(os.path.join(sub, rel)) for rel in
-                           ("result.json", os.path.join("agent", "trajectory.json"), os.path.join("agent", "trace.json"))) if s]
+                           ("result.json", os.path.join("agent", "trajectory.json"), os.path.join("agent", "trace.json"),
+                            os.path.join("agent", "gateway.log"), os.path.join("verifier", "score.json"),
+                            os.path.join("verifier", "parts.json"))) if s]
         parts += own
         trials[sub] = "\n".join(own)
     return hashlib.sha256("\n".join(parts).encode()).hexdigest(), trials
@@ -624,13 +628,13 @@ def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) 
     ondisk.write_whole(path, write)
 
 
-def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: dict | None = None) -> tuple:
+def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Callable | None = None) -> tuple:
     """(Job, from_cache). Parses only when the signature changed; an ended job
     whose head is unchanged is not stated trial by trial. ``index``: the
     rail's index as load_jobs holds it, noted in place. ``runs``: job folder
-    name -> the end of the run of this application that writes it, None while
-    that run goes on; a job no run writes has no entry."""
-    run = (runs or {}).get(os.path.basename(job_dir), "")
+    -> the end of the run of this application that writes that very folder
+    (``execution.run_ends``), None while that run goes on, "" when none does."""
+    run = runs(job_dir) if runs else ""
     short = run is not None     # the head alone may answer
     head = _head(job_dir) + (f"\nrun={run}" if run else "")       # before anything is read: a change after it is caught next time
     path = _cache_file(ws, job_dir)
@@ -675,7 +679,7 @@ def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: dict 
     return job, False
 
 
-def load_jobs(ws: Workspace, roots, runs: dict | None = None) -> list:
+def load_jobs(ws: Workspace, roots, runs: Callable | None = None) -> list:
     """Every job under *roots*, each from the cache when its files are
     unchanged. Same order and de-duplication as ``parse.load_all``.
     ``runs``: as ``load_job``'s."""

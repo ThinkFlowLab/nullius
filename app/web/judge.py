@@ -426,7 +426,7 @@ LEGACY_QUESTION = "better_of_two"          # v1 only: a pair state, a pick by th
 
 
 def pairs_of(view) -> list:
-    """The matched pairs a two-run comparison can judge: (task, trial A, trial B),
+    """The matched pairs a two-run comparison can judge: (its row, trial A, trial B),
     both with a trajectory. Empty for anything but two runs."""
     if len(view.jobs) != 2:
         return []
@@ -434,7 +434,7 @@ def pairs_of(view) -> list:
     for row in view.tasks:
         a, b = (list(row.trials) + [None, None])[:2]
         if a and b and a.has_trajectory and b.has_trajectory:
-            out.append((row.task, a, b))
+            out.append((row, a, b))
     return out
 
 
@@ -473,21 +473,21 @@ def side_of(job, trial, column) -> dict | None:
 
 
 def pair_records(view) -> dict:
-    """{task: record} for the pairs judged under v1 - the pair state, the
+    """{row key: record} for the pairs judged under v1 - the pair state, the
     model's own pick - under job A. Read, never written."""
     if not view.selected or len(view.jobs) != 2:
         return {}
     out, uid, old = {}, job_key(view.jobs[0]), old_of(view.jobs[0], view.selected[0].workspace)
-    for task, a, b in pairs_of(view):
+    for row, a, b in pairs_of(view):
         rec = store.load(store.home(), uid, store.pair_key(a.trial_name, b.trial_name), old=old,
                          strict=strict(a) or strict(b))          # a pair record names no start: none of a retried try's
         if rec and (rec.get("answers") or {}).get(LEGACY_QUESTION):
-            out[task] = rec
+            out[row.key] = rec
     return out
 
 
 def compare_summary(view) -> dict | None:
-    """For the compare page, per matched task: each side's score, the pick
+    """For the compare page, per matched row (`TaskRow.key`, never its name): each side's score, the pick
     made in code (`comparison.better_of`) with ties explicit; a v1 pair
     record shown under its version, marked earlier, where no side is scored
     under v2; the judged-pair population; the unjudged count."""
@@ -498,16 +498,17 @@ def compare_summary(view) -> dict | None:
     legacy = pair_records(view)
     rows, judged, earlier = {}, 0, 0
     da, db = (s.workspace for s in view.selected)
-    for task, a, b in pairs:
+    for row, a, b in pairs:
+        k = row.key
         sa, sb = side_of(view.jobs[0], a, da), side_of(view.jobs[1], b, db)
         if sa or sb:
             verdict = comparison.better_of(sa and sa["score"], sb and sb["score"])
-            rows[task] = {"a": sa, "b": sb, "verdict": verdict, "earlier": False}
+            rows[k] = {"a": sa, "b": sb, "verdict": verdict, "earlier": False}
             judged += bool(verdict)
-        elif task in legacy:
-            ans = legacy[task]["answers"][LEGACY_QUESTION]
-            rows[task] = {"a": None, "b": None, "verdict": None, "earlier": True, "choice": ans["choice"], "p": (ans.get("probabilities") or {}).get(ans["choice"]),
-                          "probabilities": ans.get("probabilities") or {}, "questions": legacy[task].get("questions"), "asked_at": legacy[task].get("asked_at"), "model": legacy[task]["judge"]["model"]}
+        elif k in legacy:
+            ans = legacy[k]["answers"][LEGACY_QUESTION]
+            rows[k] = {"a": None, "b": None, "verdict": None, "earlier": True, "choice": ans["choice"], "p": (ans.get("probabilities") or {}).get(ans["choice"]),
+                          "probabilities": ans.get("probabilities") or {}, "questions": legacy[k].get("questions"), "asked_at": legacy[k].get("asked_at"), "model": legacy[k]["judge"]["model"]}
             earlier += 1
     return {"rows": rows, "pairs": len(pairs), "judged": judged, "earlier": earlier, "unjudged": len(pairs) - judged, "keyed": bool(key()),
             "margin": comparison.TIE_MARGIN, "question": SIDE_QUESTION}
@@ -536,13 +537,13 @@ def judge_side(job, trial, column, api_key: str, post=None, calibration=None) ->
 
 
 def _sides_todo(view) -> list:
-    """(task, job, trial, its column's workspace) for every side of an unjudged pair that lacks its score."""
+    """(task name, job, trial, its column's workspace, row key) for every side of an unjudged pair that lacks its score."""
     out = []
     da, db = (s.workspace for s in view.selected)
-    for task, a, b in pairs_of(view):
+    for row, a, b in pairs_of(view):
         for job, t, d in ((view.jobs[0], a, da), (view.jobs[1], b, db)):
             if side_of(job, t, d) is None:
-                out.append((task, shard_of(job, t, d), t, d))
+                out.append((row.task, shard_of(job, t, d), t, d, row.key))
     return out
 
 
@@ -555,7 +556,7 @@ def judge_compare_route():
     if len(view.jobs) != 2:
         abort(400, description="A judged comparison needs exactly two runs.")
     sides = _sides_todo(view)
-    todo = list(dict.fromkeys(s[0] for s in sides))
+    todo = list(dict.fromkeys(s[4] for s in sides))
     _guard()
     k, cal = key(), batch_calibration()
     done, failed = run_batch(sides, lambda s: judge_side(s[1], s[2], s[3], k, calibration=cal), lambda s: f"{s[0]} ({s[1].agent_label or s[1].job_id})")
@@ -623,7 +624,7 @@ def judge_control(side, jobs, api_key: str, post=None, calibration=None) -> dict
 
 
 def triage_summary(report, jobs) -> dict:
-    """For the feasibility page: per task and side the judged cause, the
+    """For the feasibility page: the judged cause of each side, by its control job and trial, the
     counts, and what judging the rest would cost."""
     sides = triage_sides(report)
     rows, judged, todo = {}, 0, []
@@ -632,7 +633,7 @@ def triage_summary(report, jobs) -> dict:
         rec = judgement_of(job, trial) if trial else None
         a = ((rec.get("answers") or {}).get("control_failure_cause")) if store.is_current(rec) else None
         if a:
-            rows.setdefault(row.task_base, {})[s.control] = _choice_row("control_failure_cause", a)
+            rows[s.job_id, s.trial_name] = _choice_row("control_failure_cause", a)
             judged += 1
         else:
             todo.append((row, s))

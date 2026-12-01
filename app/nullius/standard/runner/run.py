@@ -1342,21 +1342,22 @@ class Run:
                              f"{len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run"} if budget and budget["stopped"] else {}))
         self.n_verdicts, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
         if budget and budget["stopped"]:
-            spent = "unknown" if budget["spent_usd"] is None else ledgers.usd(budget["spent_usd"])
-            self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD "
-                     f"({spent} spent): {len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run")
+            spent = "" if budget["spent_usd"] is None else f" ({ledgers.usd(budget['spent_usd'])} spent)"
+            self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD"
+                     f"{spent}: {len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run")
+        elif budget and budget["spent_usd"] is None:
+            pass                                 # its ledger could not be read: what it spent is unknown, said below
         elif budget and budget["max_usd"] is not None:
-            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} of the {ledgers.usd(budget['max_usd'])} USD cap")
+            self.say(f"spent {ledgers.usd(budget['spent_usd'])} of the {ledgers.usd(budget['max_usd'])} USD cap")
         elif budget:
-            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} USD")
+            self.say(f"spent {ledgers.usd(budget['spent_usd'])} USD")
+        if unread := self.unread_said(budget):
+            self.say(unread)
         if budget and budget.get("over_unit"):
             self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
                      f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
         if self.halted:
-            why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
-                   else "the endpoint refused")
-            self.say(f"stopped: {why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: "
-                     f"{redact(str(self.halted[1]))[:200]}); the {len(first) - len(results)} units not begun were not run")
+            self.say(self.halt_said(len(first) - len(results)))
         rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
         if self.bench["score"]["kind"] == "pass":
             ok = sum(1 for w in rewards if w.get("reward") == 1.0)
@@ -1492,6 +1493,21 @@ class Run:
             errored = sum(1 for x in results if x.get("exception_info"))
             self.feed.emit("job.end", n_completed=len(results) - errored, n_errored=errored, n_cancelled=len(work) - len(results))
         return results, budget, u0
+
+    def halt_said(self, not_begun: int) -> str:
+        """The line that says why a halted run (``halted``) began no more units, a re-run's too."""
+        why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
+               else "the endpoint refused")
+        said = (self.halted[1] if self.halted[0] is ledgers.Unavailable
+                else f"{why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: {redact(str(self.halted[1]))[:200]})")
+        return f"stopped: {said}; the {not_begun} units not begun were not run"
+
+    def unread_said(self, budget: Optional[dict]) -> Optional[str]:
+        """The line that says what a run spent is unknown, its ledger unread at its end (``budget``, a re-run's
+        too); None when it was read, or the run's halt names the ledger already (``halt_said``)."""
+        if not budget or budget["spent_usd"] is not None or (self.halted and self.halted[0] is ledgers.Unavailable):
+            return None
+        return f"what this run spent is unknown: {self.unread}"
 
     def counted(self, results: List[dict]) -> str:
         """What ended, as the run's last line says it: ``3 problems``, and
@@ -1829,9 +1845,17 @@ class Run:
     def _unit(self, i: int, unit: str, r: int = 1, retry: int = 0) -> Optional[dict]:
         if self._stopped.is_set() or (getattr(self, "_halt", None) is not None and self._halt.is_set()):
             return None                          # the endpoint refused the run: nothing more is begun
-        if getattr(self, "ledger", None) is not None and self.ledger.closed():
-            self._halt.set()                     # the spending cap refused a call: every later one is refused too
-            return None
+        if getattr(self, "ledger", None) is not None:
+            try:
+                closed = self.ledger.state()["closed"]
+            except ledgers.Unavailable as e:     # read again in vain: no call it guards would be sent, and the run fails
+                with self._said:
+                    if self.halted is None:
+                        self.halted = (ledgers.Unavailable, ledgers.unread(e, self.ledger.path))
+                closed = True
+            if closed:
+                self._halt.set()                 # the spending cap refused a call: every later one is refused too
+                return None
         tag = self.tag_of(i, r)
         self.local.attempt = r
         trial = os.path.join(self.job_dir, self.trial_name(i, unit, r))
@@ -2093,16 +2117,20 @@ class Run:
         stopped the run, the units it cut off and those never begun. With a
         cap per unit, that cap and the units that reached it
         (``unit_max_usd``, ``over_unit``); ``max_usd`` is then None when the
-        run itself had none. None for a run without a cap."""
+        run itself had none. None for a run without a cap. A ledger that
+        cannot be read: spent None (``unread`` says why), and the cap stopped
+        the run only if it cut a unit off before."""
         if getattr(self, "ledger", None) is None:
             return None
+        self.unread = None
         try:
             got = self.ledger.state()
-        except ledgers.Unavailable:
-            got = {"spent_usd": None, "unsettled_usd": 0.0, "held_usd": 0.0, "closed": True}
+        except ledgers.Unavailable as e:
+            got = {"spent_usd": None, "unsettled_usd": 0.0, "held_usd": 0.0, "closed": False}
+            self.unread = ledgers.unread(e, self.ledger.path)
         unsettled = round(got["unsettled_usd"] + got["held_usd"], 6)
-        stopped = bool(got["closed"]) and self.max_usd is not None     # only the run's cap stops a run
         cut = getattr(self, "_cut", [])
+        stopped = (bool(got["closed"]) or bool(cut)) and self.max_usd is not None     # only the run's cap stops a run
         return {"max_usd": self.max_usd, "spent_usd": None if got["spent_usd"] is None else round(got["spent_usd"], 6),
                 **({"unsettled_usd": unsettled} if unsettled else {}), "stopped": stopped,
                 "cut_off": list(dict.fromkeys(cut)), "not_run": list(dict.fromkeys(not_run)) if stopped else [],
@@ -3045,8 +3073,9 @@ def run(bench: dict, other: dict, **kw) -> str:
 
 
 def run_and_report(bench: dict, other: dict, **kw) -> tuple:
-    """(job directory, whether it failed): it stopped on a refusing endpoint,
-    or units ran and none reached a verdict - what the CLI's exit status says.
+    """(job directory, whether it failed): it stopped on a refusing endpoint or
+    a spending cap's ledger it could not read, or units ran and none reached a
+    verdict - what the CLI's exit status says.
     A run its spending cap stopped ended as it was asked to: no failure,
     whatever it reached."""
     r = Run(bench, other, **kw)

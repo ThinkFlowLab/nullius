@@ -551,6 +551,55 @@ class RunTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(job_dir, ".work", "ledger")))
         self.assertFalse(any("booked_usd" in c for c in self.relay_calls(job_dir)))
 
+    def test_a_ledger_read_that_fails_is_read_again_and_one_never_read_stops_the_run_and_fails_it(self):
+        real, fails = ledger.Ledger._read, [OSError(5, "Input/output error")]      # the first read: the first unit's look
+
+        def read(self_):
+            if fails:
+                raise fails.pop()
+            return real(self_)
+        with mock.patch.object(ledger.Ledger, "_read", read):
+            job_dir, failed, result, said = self.calling(max_usd=1.0)
+        self.assertEqual((failed, result["budget"]["stopped"], len(self.outcomes(job_dir)[0])), (False, False, 8))
+        def denied(led):
+            raise PermissionError(13, "Permission denied", led.path)
+        with mock.patch.object(ledger.Ledger, "_read", denied):
+            job_dir, failed, result, said = self.calling(max_usd=1.0, name="unreadable")
+        self.assertTrue(failed)                                              # the CLI's exit status is not 0
+        self.assertEqual(self.outcomes(job_dir)[0], {})                      # nothing begun
+        path = os.path.join(job_dir, ".work", "ledger", "ledger.json")
+        self.assertIn(f"stopped: the spending cap's ledger could not be read: PermissionError: [Errno 13] Permission denied: "
+                      f"'{path}'; the 8 units not begun were not run", said)                    # its path named once
+        # no call was refused: the record does not say the cap stopped the run, nor does a line
+        self.assertEqual((result["budget"]["spent_usd"], result["budget"]["stopped"], result["budget"]["not_run"]), (None, False, []))
+        self.assertEqual([s for s in said if "spending cap" in s and "ledger" not in s], [])
+
+    UNKNOWN = "what this run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] Input/output error ({})"
+
+    def lost_at_the_end(self, **kw):
+        """``calling``, its ledger read in vain from when the run reads it at its end (``Run.budget``)."""
+        real, end, lost = ledger.Ledger._read, run.Run.budget, []
+
+        def read(led):
+            if lost:
+                raise OSError(5, "Input/output error")
+            return real(led)
+        with mock.patch.object(ledger.Ledger, "_read", read), \
+                mock.patch.object(run.Run, "budget", lambda r, not_run: lost.append(1) or end(r, not_run)):
+            return self.calling(**kw)
+
+    def test_a_ledger_lost_at_the_end_leaves_the_spend_unknown_and_says_so(self):
+        job_dir, failed, result, said = self.lost_at_the_end(max_usd=1.0)
+        self.assertIn(self.UNKNOWN.format(os.path.join(job_dir, ".work", "ledger", "ledger.json")), said)
+        self.assertEqual((failed, result["budget"]["spent_usd"], result["budget"]["stopped"]), (False, None, False))
+
+    def test_a_cap_that_cut_a_unit_off_stopped_the_run_whatever_its_ledger_says_at_the_end(self):
+        job_dir, _, result, said = self.lost_at_the_end(max_usd=0.00011)
+        self.assertEqual(result["budget"], {"max_usd": 0.00011, "spent_usd": None, "stopped": True,
+                                            "cut_off": ["m3"], "not_run": ["m4", "m5", "m6", "m7"]})
+        self.assertIn("stopped: a call did not fit the spending cap of 0.00011 USD: 1 cut off, 4 not run", said)
+        self.assertIn(self.UNKNOWN.format(os.path.join(job_dir, ".work", "ledger", "ledger.json")), said)
+
     def test_a_spending_cap_is_refused_without_a_price_for_each_model_or_an_amount(self):
         with self.assertRaises(run.Refused) as e:
             self.calling(max_usd=1.0, prices={"another": {"input": 1.0, "output": 1.0}})
