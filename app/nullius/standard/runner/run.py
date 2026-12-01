@@ -1,11 +1,11 @@
-"""A run: a benchmark, an agent or a capability, a model - units, then a job.
+"""A run: a benchmark, an agent or a Module, a model - units, then a job.
 
 The plan is units × stages. The driver names the units (``units``); each is
 set up (``setup``: its workspace filled, its prompt and environment
 returned), produced - the agent driven over ACP in that workspace, or the
-capability driven through its port - and scored (``score``). Units run
+Module driven through its port - and scored (``score``). Units run
 ``concurrency`` at a time, each with a driver process per worker, an agent or
-capability process of its own, a home of its own, and a relay of its own.
+Module process of its own, a home of its own, and a relay of its own.
 
 A relay per unit, not one for the run: a shared relay is one more thing whose
 failure stops every unit, and a network hop for a unit sandboxed elsewhere.
@@ -16,12 +16,12 @@ unit backs off on its own. Its record sits in the trial's
 
 Backends (``backend``). ``local``: processes on this machine, which are
 not a sandbox - what an agent runs, it runs as the user (``docs/standard.md``,
-"Safety"). ``docker``: the agent or the capability in a container of its own on
+"Safety"). ``docker``: the agent or the Module in a container of its own on
 an internal network with the unit's relay beside it (``container``); an
 own-image task may grant a public-address proxy with ``internet: true``, and
 an agent whose environment declares ``network`` gets a public web proxy.
-On docker the agent's or capability's packages are installed in the base image, on the libc and tools its container runs on.
-A third, ``boat``: the agent's or capability's process alone in a Boat VM of
+On docker the agent's or Module's packages are installed in the base image, on the libc and tools its container runs on.
+A third, ``boat``: the agent's or Module's process alone in a Boat VM of
 its own, its relay still here, reached through the VM's tunnel (``boat.Backend``);
 a check or a setup on it runs on local processes.
 The driver, its environment installed here, stays on this machine either
@@ -125,10 +125,24 @@ _PROBED = threading.Lock()                # a run's first unit, claimed once (Ru
 
 HELD: dict = {}
 LIVE: dict = {}
+JOB_LOCK = "rerun.lock"                   # shared by an ordinary run and a re-run, including name reuse
 
 
 class Refused(Exception):
     """The run cannot start: the pair does not fit, or a setting is missing."""
+
+
+def hold_job(job_dir: str):
+    """Hold the job through validation and execution; closing the file releases it. Another caller is refused."""
+    os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
+    held = open(os.path.join(job_dir, ".work", JOB_LOCK), "a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        held.close()
+        raise Refused(f"another run under the job name {os.path.basename(job_dir)} is running: "
+                      "start this one once it ends, or under another name") from None
+    return held
 
 
 class BenchmarkRefused(Refused):
@@ -142,15 +156,14 @@ def computer_port(bench: dict) -> bool:
 
 def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tuple:
     """What a unit's ``setup`` is sent besides the unit and its folder, and how long it may take, for a unit that
-    ``kind`` runs (agent, capability, control): ``attempt`` when the benchmark tells attempts apart
+    ``kind`` runs (agent, Module, control): ``attempt`` when the benchmark tells attempts apart
     (``limits.attempts``), ``participant`` when its driver asks (``driver.participant``); the benchmark's
-    ``limits.setup_seconds`` for an agent's unit,
-    ``DRIVER_SECONDS`` for any other."""
+    ``limits.setup_seconds``, else ``DRIVER_SECONDS``, whoever runs the unit: a control's setup stages what an agent's does."""
     limits, drv = bench.get("limits") or {}, bench.get("driver") or {}
     sent = {"attempt": attempt} if attempt and limits.get("attempts") else {}
     if drv.get("participant"):
-        sent["participant"] = kind
-    return sent, (limits.get("setup_seconds") if kind == "agent" else None) or DRIVER_SECONDS
+        sent["participant"] = definitions.names.wire(kind)
+    return sent, limits.get("setup_seconds") or DRIVER_SECONDS
 
 
 def provider_endpoint(provider: str, env=os.environ) -> tuple:
@@ -218,13 +231,23 @@ def forced_timeouts(given: Optional[dict]) -> Dict[str, float]:
 
 
 def key_header(provider: str, other: dict, env=os.environ) -> str:
-    """How the agent's relay sends the key: by the protocol the agent (or capability) speaks on this
+    """How the agent's relay sends the key: by the protocol the agent (or Module) speaks on this
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
     if provider not in providers.offered(apis, env):
         raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
     return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
+
+
+def reasoning(given, model: str) -> Dict[str, str]:
+    """``--reasoning [MODEL=]LEVEL``, repeatable: by model, how much it reasons (``relay.LEVELS``, as
+    OpenRouter's model list names them). Without ``MODEL=`` it is the run's model. Refused as
+    ``relay.parse_reasoning`` finds it wrong."""
+    out, bad = relay.parse_reasoning(given, model)
+    if bad:
+        raise Refused("; ".join(bad))
+    return out
 
 
 def served_by(given, model: str) -> Dict[str, List[str]]:
@@ -339,14 +362,14 @@ def _render(template: str, slots: Dict[str, str]) -> str:
 
 
 def agent_env(agent: dict, inst: str, home: str, base_url: str, model: str, options: Optional[dict] = None) -> dict:
-    """The environment of an agent - or of a capability that calls a model - and
+    """The environment of an agent - or of a Module that calls a model - and
     its config files written into its home, from its definition's ``model``
     templates; then its own ``env`` (``install.process_env``). ``options``:
     the run's value of each option (``definitions.options_of``), the slots
     ``{opt_<name>}``; an option left out is filled with its default."""
     options = definitions.options_of(agent, options)[0]
-    slots = {"base_url": base_url, "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
-             **{"opt_" + k: v for k, v in options.items()}}
+    slots = {"base_url": base_url, "base": base_url.removesuffix("/v1"), "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
+             **definitions.option_slots(agent, options)}
     m = agent.get("model") or {}
     for dest, src in (m.get("files") or {}).items():
         path = _render(dest, slots)
@@ -716,6 +739,7 @@ class Run:
     timeouts: Dict[str, float] = {}           # the run's own time limits by phase (__init__)
     forced_turns: Optional[int] = None
     max_calls: Optional[int] = None           # the run's cap on a unit's agent's model calls (__init__)
+    _tries: Dict[str, int] = {}               # by trial, the try a re-run by hand begins it with (``rerun``); none in a run
     exchanges: str = "off"                    # whether a unit's relay keeps its agent's calls whole (__init__: whole by default)
     exchanges_max_mb: int = exchange_store.MAX_MB
     def __init__(self, bench: dict, other: dict, *, model: str, provider: str, dataset: Optional[str] = None,
@@ -723,16 +747,16 @@ class Run:
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
                  proving: bool = False, unsandboxed: bool = False, judge_model: Optional[str] = None,
                  backend: str = "local", options: Optional[dict] = None, shard: Optional[tuple] = None, shard_by: str = "id",
-                 launch: Optional[str] = None, repeat: int = 1, retries: int = RETRIES,
+                 launch: Optional[str] = None, repeat: int = 1, retries: Optional[int] = None,
                  retry_if: Optional[Callable[[dict], bool]] = None, simulator_model: Optional[str] = None,
                  licences: Optional[Licences] = None, bench_options: Optional[dict] = None, which=shutil.which,
                  remove_images: bool = False, prices: Optional[dict] = None, max_usd: Optional[float] = None,
                  max_usd_per_unit: Optional[float] = None, prices_unreachable: Optional[str] = None,
-                 units_file: Optional[dict] = None, task_set: Optional[dict] = None,
+                 units_file: Optional[dict] = None, task_set: Optional[dict] = None, start_with: Optional[dict] = None,
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None, boat_size: str = boat.SIZE,
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
-                 exchanges_max_mb: int = exchange_store.MAX_MB):
+                 exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None):
         """``proving``: the run is a conformance kit's, the one run that may
         start before the port it checks is proven - the family must still match.
         ``unsandboxed``: consent to execute code as the user: required for
@@ -744,7 +768,7 @@ class Run:
         ``boat_size``: its VMs' machine type (``boat.SIZES``), refused when the
         account cannot start it.
         ``options``: the
-        agent's or capability's options set for this run, by name; the rest keep
+        agent's or Module's options set for this run, by name; the rest keep
         their defaults, and the job's config records every value.
         ``shard``: (I, N), only the units of shard I of N (``shard``), before
         ``limit``, ``shard_by`` its units' id (by hash) or place (``shard.BY``); ``launch``: the id every
@@ -757,6 +781,15 @@ class Run:
         ``task_set``: a task set's record (``sets.record``): its units run as
         a file's would, and the job's config keeps the record. Refused beside
         ``units_file``.
+        ``start_with``: the tasks of the plan the run starts with (``run --start-with``):
+        ``{"count": N}``, the plan's first N units; ``{"units_file": ...}`` or
+        ``{"task_set": ..., "dataset": D}``, the plan's units the file or the set
+        lists. The plan is the whole (the dataset, the file, the set, the shard and
+        the limit, as without it): the job records it, its feed queues each of its
+        trials, and only the start's begin, each with all its attempts; the rest
+        stand planned with no attempt, for ``rerun`` to run in the job later.
+        Refused before any unit starts for a start that names a unit outside the
+        plan, more units than it holds, or a set of another dataset.
         ``repeat``: each unit run that many times (a conformance check run for
         confidence, ``conform``), each run a trial of its own tagged
         ``u0042r2``; once by default, tagged ``u0042``. Each is an
@@ -806,6 +839,9 @@ class Run:
         run's relays (``relay.routing``) and recorded in the job's config.
         Refused when the provider routes no model to several (only
         ``openrouter`` does), or when it names a model the run does not call.
+        ``reasoning``: by model, the reasoning put on every request sent as
+        that model (:func:`reasoning`, ``relay.think``), recorded the same way;
+        refused when it names a model the run does not call.
         ``exchanges``: what each unit's relay keeps of its agent's calls
         (``exchanges``): ``whole``, the request as sent and the reply as it
         arrived; ``text``, without the pictures' bytes; ``off``, the call
@@ -814,7 +850,7 @@ class Run:
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
-        if backend == "boat" and other.get("_kind") not in ("agent", "capability"):
+        if backend == "boat" and other.get("_kind") not in ("agent", "module"):
             # a setup or a check runs on the machine; on Boat it would run here unasked, beside the VMs
             raise Refused(f"{other['label']} runs on a machine, not in a Boat VM: run it on this machine or a host "
                           "(--backend local or container)")
@@ -873,18 +909,25 @@ class Run:
         self.licences = licences or Licences(bench)     # where a benchmark's environments find the licences they need
         self.unsandboxed = bool(unsandboxed)
         self.image = ""
-        self.options, bad = definitions.options_of(other, options)
+        self.options, bad = definitions.agent_options_of(bench, other, options)
         if bad:
             raise Refused("; ".join(bad))
         # A benchmark scored by a model: its official judge, or the one asked for; its calls go through the relay
         # on a route of their own (<tag>-judge), recorded beside the unit's and never counted as the agent's.
         # The official one is written as its maker spells it; the run's provider may spell it otherwise.
+        # An experiment judge (``score.experiment_judge``) runs only when the run names its model.
         j = (bench.get("score") or {}).get("judge")
-        self.judge_model = (judge_model or providers.served_as(j["model"], provider)) if j else None
+        # A retired one is never the default: an agent's run names another; a control's run without one sends none.
+        if j and j.get("retired") and not judge_model:
+            if other.get("_kind") != "control":
+                raise Refused(f"{bench.get('label') or bench['key']}'s official judge, {j['model']}, is retired: name another with --judge-model")
+            j = None
+        self.judge_model = ((judge_model or providers.official_as(j, provider)) if j
+                            else judge_model or None if (bench.get("score") or {}).get("experiment_judge") else None)
         # A benchmark whose user a model plays: its driver's turns ask that model the same way, on <tag>-simulator.
         # A control holds no conversation, so it never asks it.
         sim = bench.get("simulator")
-        self.simulator_model = (simulator_model or providers.served_as(sim["model"], provider)) if sim else None
+        self.simulator_model = (simulator_model or providers.official_as(sim, provider)) if sim else None
         # A control (definitions.control) calls no model: its run needs a key only for the benchmark's judge.
         ds = [d for d in bench["datasets"] if dataset in (None, d["id"])]
         if not ds:
@@ -979,6 +1022,16 @@ class Run:
             if stray:
                 raise Refused(f"--served-by names {', '.join(stray)}, which this run does not call: it calls "
                               + (", ".join(called) or "no model"))
+        self.reasoning = dict(reasoning or {})
+        if self.reasoning:
+            bad = [f"{m}={v}" for m, v in self.reasoning.items() if v not in relay.LEVELS]
+            if bad:
+                raise Refused(f"--reasoning {', '.join(bad)}: the level is one of {', '.join(relay.LEVELS)}")
+            called = ([m for m in (self.judge_model,) if m] if other.get("_kind") == "control" else self.models_called())
+            stray = [m for m in self.reasoning if m not in called]
+            if stray:
+                raise Refused(f"--reasoning names {', '.join(stray)}, which this run does not call: it calls "
+                              + (", ".join(called) or "no model"))
         self.bench_relay = None
         keyless = other.get("_kind") == "control" and not self.judge_model and not self.embed_model and not self.rerank_model
         self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env)
@@ -989,8 +1042,22 @@ class Run:
             raise Refused("a run takes its units from a file or from a task set, not both")
         self.units_file = units_file
         self.task_set = task_set
+        if start_with is not None:
+            n = start_with.get("count", 1)
+            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                raise Refused(f"--start-with {n!r}: a whole number of units, at least 1")
+            if shard and shard[1] > 1:
+                raise Refused("--start-with and --shard: a run started on some of its plan is run on one machine")
+            given = start_with.get("task_set") and start_with.get("dataset")
+            if given and given != self.ds["id"]:
+                raise Refused(f"--start-with: the task set {start_with['task_set']['name']} is cut from the dataset "
+                              f"{given}, and the run plans {self.ds['id']}")
+        self.start_with = start_with
+        if (task_set or {}).get("questions") and not (bench.get("driver") or {}).get("questions"):
+            raise Refused(f"{bench['key']} does not offer the task set's question selection")
         self.repeat = max(1, int(repeat or 1))
-        self.retries = max(0, int(retries or 0))
+        # not given: the upstream's own retries (limits.retries), else none
+        self.retries = max(0, int((bench.get("limits") or {}).get("retries", RETRIES) if retries is None else retries))
         self.retry_if = retry_if or retryable
         # an attempt a try may follow keeps what that try needs: its own image (removed when no try follows,
         # ``release_image``), its unit's count of what it spent (``ledger.forget``), and a rate limit's end
@@ -1012,9 +1079,9 @@ class Run:
         self.forced_turns = max_turns
         if max_calls is not None and (isinstance(max_calls, bool) or not isinstance(max_calls, int) or not 1 <= max_calls <= 1000000):
             raise Refused(f"--max-calls {max_calls!r}: a whole number of model calls, at least 1")
-        if max_calls is not None and other.get("_kind") == "capability":
-            # a capability's route carries the benchmark's reader too (produce): the cap would charge its calls to the capability
-            raise Refused("--max-calls caps an agent's model calls: a capability's unit route carries the benchmark's reader too")
+        if max_calls is not None and other.get("_kind") == "module":
+            # a Module's route carries the benchmark's reader too (produce): the cap would charge its calls to the Module
+            raise Refused("--max-calls caps an agent's model calls: a Module's unit route carries the benchmark's reader too")
         self.max_calls = max_calls
         if exchanges not in exchange_store.MODES:
             raise Refused(f"--exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
@@ -1056,6 +1123,11 @@ class Run:
         self.drivers: List[jsonl.Proc] = []
         self._stopped = threading.Event()
 
+    def question_env(self) -> dict:
+        """The selected questions of this job's dataset, for local or container drivers."""
+        chosen = (getattr(self, "task_set", None) or {}).get("questions", {}).get(self.ds["id"], {})
+        return {"NULLIUS_TASK_QUESTIONS": json.dumps(chosen)} if chosen else {}
+
     def driver(self) -> jsonl.Proc:
         d = getattr(self.local, "driver", None)
         if d is not None and d.p is not None and d.p.poll() is not None:
@@ -1069,7 +1141,7 @@ class Run:
                 os.makedirs(cwd, exist_ok=True)
                 env = {"HOME": home, "NULLIUS_UPSTREAM": self.up or "", "NULLIUS_DATASET": self.data or "",
                        "NULLIUS_DATASET_ID": self.ds["id"], "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
-                       **option_env(self.bench_options), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets()}
+                       **option_env(self.bench_options), **self.question_env(), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets()}
                 files = [h["path"] for s in definitions.secrets_of(self.bench)
                          if s.get("to") == "driver" and s.get("kind") == "file"
                          for h in [self.licences.get(s["name"])] if h] + list(self.file_env.values())
@@ -1089,7 +1161,7 @@ class Run:
                             "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                             "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
                             **({container.CHECK_IMAGE: self.image, **container.check_env()} if self.image else {}),
-                            **option_env(getattr(self, "bench_options", {})), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets(),
+                            **option_env(getattr(self, "bench_options", {})), **self.question_env(), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets(),
                             **limits.environment(getattr(self, "constraints", {}))})
             os.makedirs(env["HOME"], exist_ok=True)
             # its working directory is the job's, never its catalogue folder: an upstream that writes
@@ -1103,12 +1175,13 @@ class Run:
         return d
 
     def start(self) -> str:
-        lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
-        try:
-            return self._start(lck, mine)
-        finally:
-            if LIVE.get(lck) is mine:
-                del LIVE[lck]
+        with hold_job(self.job_dir):
+            lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
+            try:
+                return self._start(lck, mine)
+            finally:
+                if LIVE.get(lck) is mine:
+                    del LIVE[lck]
 
     def _start(self, lck, mine) -> str:
         t0 = time.time()
@@ -1185,6 +1258,9 @@ class Run:
             wanted = set(listed)
             mine = [(i, u) for i, u in mine if u in wanted]
         mine = mine[: self.limit] if self.limit else mine
+        start = None
+        if not why and self.start_with is not None:
+            start, why = self.start_of_plan([u for _, u in mine])
         if why:
             # what the run holds is let go as when its driver cannot list the units: on the container
             # backend that includes the containers its driver or its doors started
@@ -1206,13 +1282,31 @@ class Run:
             p.emit("refused", detail=why)
             raise Refused(why)
         units = [u for _, u in mine]
-        self.n_units = len(units)
+        begin = units if start is None else start
+        self.n_units = len(begin)
         if getattr(self, "boat", None) is not None:
-            why = self.boat.starts(len(units) * self.repeat)
+            why = self.boat.starts(len(begin) * self.repeat)
             if why:
                 self.say(why)
-        p.emit("units", "start", n=len(units) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
+        p.emit("units", "start", n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
+               **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
+        # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
+        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run.
+        work_dir = os.path.join(self.job_dir, ".work")
+        earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir) if re.fullmatch(r"rerun-[1-9][0-9]*", n)]
+        retried = os.path.join(self.job_dir, "retried")
+        if os.path.lexists(retried):
+            earlier.append(retried)
+        if earlier:
+            kept = os.path.join(work_dir, f"earlier-reruns.{time.time_ns()}")
+            os.mkdir(kept)
+            for path in earlier:
+                os.replace(path, os.path.join(kept, os.path.basename(path)))
+            for name in ("config.json", "result.json"):
+                path = os.path.join(self.job_dir, name)
+                if os.path.isfile(path):
+                    shutil.copy2(path, os.path.join(kept, name))
         job.write_config(self.job_dir, job=self.name, bench=self.bench, other=self.other, model=self.model,
                          provider=self.provider, dataset=self.ds["id"], units=units, concurrency=self.concurrency,
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
@@ -1222,19 +1316,106 @@ class Run:
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,
-                         repeat=self.repeat, retries=self.retries, prices=self.prices_record(), constraints=self.constraints, served_by=self.serving,
+                         start_with=self.start_record(start) if start is not None else None,
+                         repeat=self.repeat, retries=self.retries, prices=self.prices_record(), constraints=self.constraints, served_by=self.serving, reasoning=self.reasoning,
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "")
         # every unit once, then every unit again: a repeat cut short still has each unit's first run
         work = [(i, u, r) for r in range(1, self.repeat + 1) for i, u in mine]
-        self.n_units = len(work)                 # what the progress counts: every run of every unit
+        # started on some of the plan: the plan's every trial queued, the start's begun; the rest stand planned for a re-run
+        begun = set(start or ())
+        first = work if start is None else [(i, u, r) for i, u, r in work if u in begun]
+        self.n_units = len(first)                # what the progress counts: every run of every unit
         self.feed = live_feed.Writer(os.path.join(self.job_dir, live_feed.FEED), self.name)
         self.feed.emit("job.start", n_total=len(work), n_concurrent=self.concurrency, agents=[job.agent_name(self.other)], tasks=units,
                        **({"budget": {k: v for k, v in (("max_usd", self.max_usd), ("unit_max_usd", self.unit_max_usd)) if v is not None}}
                           if self.ledger is not None else {}))   # the live board says the cap
         for pos, (i, u, r) in enumerate(work):
             self.feed.emit("trial.queued", self.trial_name(i, u, r), agent=job.agent_name(self.other), position=pos)
+        results, budget, u0 = self.run_units(first, lambda results, budget: job.write_result(
+            self.job_dir, self.name, t0, time.time(), results, len(work), budget=budget,
+            served=job.served(self.benchmark_calls(), getattr(self, "serving", None))))
+        # the units' stage says why it ended early: a line of its own would be a stage that never starts
+        p.emit("units", "done", seconds=round(time.time() - u0, 1),
+               **({"detail": f"stopped at the spending cap of {ledgers.usd(budget['max_usd'])} USD: "
+                             f"{len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run"} if budget and budget["stopped"] else {}))
+        self.n_verdicts, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
+        if budget and budget["stopped"]:
+            spent = "unknown" if budget["spent_usd"] is None else ledgers.usd(budget["spent_usd"])
+            self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD "
+                     f"({spent} spent): {len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run")
+        elif budget and budget["max_usd"] is not None:
+            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} of the {ledgers.usd(budget['max_usd'])} USD cap")
+        elif budget:
+            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} USD")
+        if budget and budget.get("over_unit"):
+            self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
+                     f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
+        if self.halted:
+            why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
+                   else "the endpoint refused")
+            self.say(f"stopped: {why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: "
+                     f"{redact(str(self.halted[1]))[:200]}); the {len(first) - len(results)} units not begun were not run")
+        rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
+        if self.bench["score"]["kind"] == "pass":
+            ok = sum(1 for w in rewards if w.get("reward") == 1.0)
+            p.emit("done", n=len(results), passed=ok, seconds=round(time.time() - t0, 1))
+            self.say(f"done: {self.counted(results)}, {ok} passed")
+        else:
+            scores = [w["score"] for w in rewards if "score" in w]
+            mean = job.mean_score(results)
+            p.emit("done", n=len(results), scored=len(scores), mean=round(mean, 3) if mean is not None else None,
+                   seconds=round(time.time() - t0, 1))
+            self.say(f"done: {self.counted(results)}, {len(scores)} scored"
+                     + (f", mean {mean:.3f}" if mean is not None else ""))
+        if start is not None:
+            words, ran = self.bench["units"], len({(x.get("standard") or {}).get("unit") for x in results})
+            self.say(f"{ran} of {len(units)} planned {words['noun'] if len(units) == 1 else words['nouns']} run"
+                     + (f"; the rest in this job: nullius standard rerun {self.job_dir} --unfinished (or --next N, --set NAME)"
+                        if len(begin) < len(units) else ""))
+        return self.job_dir
+
+    def start_of_plan(self, plan: List[str]) -> tuple:
+        """(the units of ``plan`` the run begins with, in the plan's order; why it is refused, or "")."""
+        given, words = self.start_with or {}, self.bench["units"]
+        many = lambda n: words["noun"] if n == 1 else words["nouns"]
+        if "count" in given:
+            n = given["count"]
+            if n > len(plan):
+                return None, (f"--start-with {n}: more {words['nouns']} than the plan holds, {len(plan)} "
+                              f"{many(len(plan))} of {self.ds['id']}")
+            return plan[:n], ""
+        source = given.get("units_file") or given.get("task_set") or ({"units": given["ids"]} if "ids" in given else {})
+        named = (f"set:{source['name']}" if given.get("task_set") else ("ids:" + ",".join(given["ids"][:3]) + (",..." if len(given["ids"]) > 3 else "")) if "ids" in given
+                 else source.get("name", ""))
+        held = set(plan)
+        outside = [u for u in source.get("units") or [] if u not in held]
+        if outside:
+            return None, (f"--start-with {named} names {len(outside)} {many(len(outside))} outside the plan of "
+                          f"{len(plan)} {many(len(plan))}: " + ", ".join(outside[:5]) + (", ..." if len(outside) > 5 else ""))
+        wanted = set(source.get("units") or [])
+        return [u for u in plan if u in wanted], ""
+
+    def start_record(self, start: List[str]) -> dict:
+        """What the job's config keeps of the tasks it started with (``standard.start_with``): how it was named -
+        a count, a file (its name, sha256 and units) or a task set (``sets.record``); ids named on the command
+        line, nothing more - and its units, in the plan's order."""
+        given = self.start_with or {}
+        how = ({"count": given["count"]} if "count" in given else {"units_file": given["units_file"]} if given.get("units_file")
+               else {"task_set": given["task_set"]} if given.get("task_set") else {})
+        return dict(how, units=list(start))
+
+    def run_units(self, work: list, write: Callable[[List[dict], Optional[dict]], None], first=None) -> tuple:
+        """The units of ``work`` ((i, unit, r) each), as many at once as the
+        concurrency, then each attempt's retries (``run_again``). Whatever
+        ends them - their end, a Stop, an error - what the run holds is let
+        go, the spending cap's record is read, ``write`` is given the
+        attempts that ended (each its last try) and that record, and the feed
+        says the job's end. ``first``: how each item begins, given the item
+        and the unit's own run: the unit run (by default), or a further try
+        of a trial already in the job (``try_again``, a re-run by hand).
+        Returns (the attempts that ended, the cap's record, when they began)."""
         results = []
         u0 = time.time()
         self._halt, self._refused, self.halted = threading.Event(), [], None
@@ -1272,7 +1453,7 @@ class Run:
             if (self.backend == "container" or self.relay_container) and self.base and container.on_loopback(self.base):
                 self.loopback = container.Loopback(self.base, image=self.image, job=self.name).start()
             for iur in work:
-                futures.append(pool.submit(work_unit, iur))
+                futures.append(pool.submit(work_unit, iur) if first is None else pool.submit(first, iur, work_unit))
             pending = set(futures)
             while pending:
                 # timed: Python runs signal handlers only in this thread, and Stop's SIGTERM can reach another thread
@@ -1307,42 +1488,10 @@ class Run:
                 self.loopback.stop()
             budget = self.budget([self.attempt_name(u, r) for n, (_, u, r) in enumerate(work) if n >= len(begun) or not begun[n]])
             self.capped = bool(budget and budget["stopped"])
-            job.write_result(self.job_dir, self.name, t0, time.time(), results, len(work), budget=budget,
-                             served=job.served(self.benchmark_calls(), getattr(self, "serving", None)))
+            write(results, budget)
             errored = sum(1 for x in results if x.get("exception_info"))
             self.feed.emit("job.end", n_completed=len(results) - errored, n_errored=errored, n_cancelled=len(work) - len(results))
-        # the units' stage says why it ended early: a line of its own would be a stage that never starts
-        p.emit("units", "done", seconds=round(time.time() - u0, 1),
-               **({"detail": f"stopped at the spending cap of {ledgers.usd(budget['max_usd'])} USD: "
-                             f"{len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run"} if budget and budget["stopped"] else {}))
-        self.n_verdicts, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
-        if budget and budget["stopped"]:
-            spent = "unknown" if budget["spent_usd"] is None else ledgers.usd(budget["spent_usd"])
-            self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD "
-                     f"({spent} spent): {len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run")
-        elif budget and budget["max_usd"] is not None:
-            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} of the {ledgers.usd(budget['max_usd'])} USD cap")
-        elif budget:
-            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} USD")
-        if budget and budget.get("over_unit"):
-            self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
-                     f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
-        if self.halted:
-            self.say(f"stopped: the endpoint refused {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: "
-                     f"{redact(str(self.halted[1]))[:200]}); the {len(work) - len(results)} units not begun were not run")
-        rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
-        if self.bench["score"]["kind"] == "pass":
-            ok = sum(1 for w in rewards if w.get("reward") == 1.0)
-            p.emit("done", n=len(results), passed=ok, seconds=round(time.time() - t0, 1))
-            self.say(f"done: {self.counted(results)}, {ok} passed")
-        else:
-            scores = [w["score"] for w in rewards if "score" in w]
-            mean = job.mean_score(results)
-            p.emit("done", n=len(results), scored=len(scores), mean=round(mean, 3) if mean is not None else None,
-                   seconds=round(time.time() - t0, 1))
-            self.say(f"done: {self.counted(results)}, {len(scores)} scored"
-                     + (f", mean {mean:.3f}" if mean is not None else ""))
-        return self.job_dir
+        return results, budget, u0
 
     def counted(self, results: List[dict]) -> str:
         """What ended, as the run's last line says it: ``3 problems``, and
@@ -1419,7 +1568,7 @@ class Run:
                 return
             self.progress.emit("units", "progress", detail=f"trying {len(todo)} again: retry {retry} of {self.retries}")
             self.say(f"trying again: {len(todo)}, retry {retry} of {self.retries}")
-            tries = {pool.submit(self.try_again, name, by_name[name], retry, work_unit): name for name in todo}
+            tries = {pool.submit(self.try_again, name, by_name[name], self._tries.get(name, 0) + retry, work_unit): name for name in todo}
             pending = set(tries)
             while pending:
                 # Poll so this thread can handle Stop.
@@ -1467,13 +1616,31 @@ class Run:
                     os.rmdir(os.path.dirname(keep))
                 except OSError:
                     pass
+                self._back(name, iur[1], here)
         return res
+
+    def _back(self, name: str, unit: str, here: str) -> None:
+        """The try before, back in its place: said on the feed as its end once more (``back``), so the live
+        board's card reads it, and not a try that never ended."""
+        if self.feed is None:
+            return
+        try:
+            with open(os.path.join(here, "result.json"), encoding="utf-8") as f:
+                res = json.load(f)
+        except (OSError, ValueError):
+            return
+        ei = res.get("exception_info") or {}
+        exc = (str(ei["exception_type"]), str(ei.get("exception_message") or "")) if ei.get("exception_type") else None
+        self.feed.emit("trial.end", name, task=unit, agent=self.other["key"], back=True,
+                       **job.feed_outcome(self.bench["score"]["kind"], (res.get("verifier_result") or {}).get("rewards") or {}, exc),
+                       **{k: v for k, v in (res.get("agent_result") or {}).items() if k in FEED_TOTALS},
+                       durations=job.feed_durations(res))
 
     def ready(self) -> None:
         """What the run needs before its first unit, each a stage said as it
         goes - or as there already: the base image (docker), the benchmark's
         upstream, its dataset when it is downloaded, its driver's environment
-        when it declares one (``driver.install``), the agent's or capability's
+        when it declares one (``driver.install``), the agent's or Module's
         packages. Refused when one cannot be had."""
         from ..requirements import network_requirements
         p = self.progress
@@ -1640,7 +1807,7 @@ class Run:
     def over_acp(self) -> bool:
         """Whether the unit's other is an agent driven over ACP: the one kind with a setup of its own,
         its start and its session. A command agent starts and runs in one call, an upstream setup and a
-        control are the driver's, and a capability's process answers nothing until its first request."""
+        control are the driver's, and a Module's process answers nothing until its first request."""
         return self.other["_kind"] == "agent" and "command" not in self.other["start"]
 
     def unit(self, i: int, unit: str, r: int = 1, retry: int = 0) -> Optional[dict]:
@@ -1692,6 +1859,7 @@ class Run:
         rl, environment, box, changes = None, None, None, None
         image, finished = None, False            # its own image; whether it ended, or was broken off (a Stop)
         retry_ok = True                          # whether its failure is one a further try may mend
+        again = retry - self._tries.get(name, 0)  # the run's own retry this try is: its tries before the run counted out
         try:
             try:
                 # a setup's unit needs none: the upstream's answerer reads its data itself. The unit is set up
@@ -1723,6 +1891,8 @@ class Run:
                 raise _Ended("EnvironmentSetupError", "the unit's setup: verify runs in an own image, and this unit has none", retryable=False)
             if setup.get("prepare") is not None and not own:
                 raise _Ended("EnvironmentSetupError", "the unit's setup: prepare runs in an own image, and this unit has none", retryable=False)
+            if setup.get("mount") is not None and not own:
+                raise _Ended("EnvironmentSetupError", "the unit's setup: mount is an own image's, and this unit has none", retryable=False)
             try:
                 rl = self.unit_relay(tag, trial, setup, env_def, own)
             except (container.Unavailable, OSError) as e:
@@ -1867,13 +2037,13 @@ class Run:
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
         verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"
         self.say(f"  {unit}: {verdict}")
-        self.said_unit(unit, score, exc, retry)
+        self.said_unit(unit, score, exc, again)
         if self.feed is not None:
             self.feed.emit("trial.end", name, task=unit, agent=self.other["key"],
                            **job.feed_outcome(self.bench["score"]["kind"], score, exc),
                            **{k: v for k, v in (res.get("agent_result") or {}).items() if k in FEED_TOTALS},
                            durations=job.feed_durations(res))
-        self.note_refusal(exc)
+        self.note_refusal(exc, calls)
         if exc and exc[0] == ledgers.ERROR and getattr(self, "_halt", None) is not None:
             with self._said:
                 self._cut.append(self.attempt_name(unit, r))
@@ -1889,7 +2059,7 @@ class Run:
         self._counted[name] = tag
         if image:
             self._held_images[name] = image
-        if not (retry < self.retries and self.retry_if(res) and not self._stopped.is_set()
+        if not (again < self.retries and self.retry_if(res) and not self._stopped.is_set()
                 and not (getattr(self, "_halt", None) is not None and self._halt.is_set()) and not self.cap_spent(i, r)):
             self.let_go(name)                    # its rate limit's end stays: the next unit's pause reads it (``paced``)
         return res
@@ -1939,15 +2109,19 @@ class Run:
                 **({"unit_max_usd": self.unit_max_usd, "over_unit": list(dict.fromkeys(getattr(self, "_over", [])))}
                    if self.unit_max_usd is not None else {})}
 
-    def note_refusal(self, exc: Optional[tuple]) -> None:
+    def note_refusal(self, exc: Optional[tuple], calls: Optional[List[dict]] = None) -> None:
         """A unit's end, counted toward the endpoint refusing the run: a wrong
         key or an unknown model fails every unit the same way, and running
-        the rest only repeats it (with their containers and relays). After
+        the rest only repeats it (with their containers and relays). So does
+        a model whose context window the agent's first call already overflows:
+        the unit's prompt and tools alone are longer. After
         ``REFUSED_IN_A_ROW`` such ends in a row, nothing more is begun."""
         if getattr(self, "_halt", None) is None:
             return
+        first = bool(exc) and exc[0] == relay.CONTEXT_ERROR and \
+            not any(c.get("status") == 200 and not c.get("side") for c in calls or [])
         with self._said:
-            if exc and exc[0] in REFUSALS:
+            if exc and (exc[0] in REFUSALS or first):
                 self._refused.append(exc)
                 if len(self._refused) >= REFUSED_IN_A_ROW and self.halted is None:
                     self.halted = exc
@@ -2114,7 +2288,7 @@ class Run:
         """The unit's own relay, started: in this process on the local
         backend, else a sidecar container. Either answers ``url`` (the
         driver's way in, on this machine), ``calls`` and ``stop``;
-        ``unit_url`` is the address the agent or capability is given. ``own``:
+        ``unit_url`` is the address the agent or Module is given. ``own``:
         the unit runs in its own image (:meth:`own_box`), not one of the
         benchmark's layers on the base."""
         if not self.base:
@@ -2122,7 +2296,8 @@ class Run:
         record = os.path.join(trial, ".work", "relay")
         # whether the relay keeps its agent's calls whole, and its bound: the class's defaults for a stand-in of a run
         keep = {"exchanges": getattr(self, "exchanges", Run.exchanges),
-                "exchanges_max_mb": getattr(self, "exchanges_max_mb", Run.exchanges_max_mb)}
+                "exchanges_max_mb": getattr(self, "exchanges_max_mb", Run.exchanges_max_mb),
+                "reasoning": getattr(self, "reasoning", None)}
         side = tuple((self.other.get("model") or {}).get("side_models") or ())
         key_header = self.key_header
         if self.backend in ("local", "boat") and not getattr(self, "relay_container", False):     # boat: the agent reaches it through its VM's tunnel
@@ -2290,7 +2465,7 @@ class Run:
         wrote into the workspace, or, in an own image (``box``), the step its
         reply names (``solve``: the reference solution copied in and run in
         the unit's container). Either goes to ``score`` as an agent's answer
-        would; a capability benchmark's skips ``produce``."""
+        would; a Module benchmark's skips ``produce``."""
         if self.other["key"] != "oracle":
             return ""
         try:
@@ -2316,8 +2491,8 @@ class Run:
     # -- an own image: the unit's container ------------------------------------
     @contextmanager
     def unit_vm(self, ws: str, home: str, trial: str, setup: dict):
-        """On the boat backend, the unit's VM while its agent or capability runs (``boat.Backend.unit``),
-        living as long as its work may take: an agent's limit is its whole unit's, a capability's each add's and recall's."""
+        """On the boat backend, the unit's VM while its agent or Module runs (``boat.Backend.unit``),
+        living as long as its work may take: an agent's limit is its whole unit's, a Module's each add's and recall's."""
         if getattr(self, "boat", None) is None:
             yield
             return
@@ -2363,7 +2538,8 @@ class Run:
 
     def own_box(self, tag: str, setup: dict, rl, home: str):
         """The unit's own container, started (``container.Box``): the image its
-        setup names, built or pulled on first use and said as a stage; for an
+        setup names, built or pulled on first use and said as a stage, with
+        the setup's ``mount``; for an
         agent, its install, definition, home and runtimes mounted, and each
         runtime shown to start in the image - a unit where one cannot (a
         glibc runtime in a musl image) is not run, which is no one's result."""
@@ -2374,6 +2550,8 @@ class Run:
             bad += ["verify." + p for p in container.step_problems(setup["verify"], collect=True)]
         if setup.get("prepare") is not None:
             bad += ["prepare." + p for p in container.step_problems(setup["prepare"], collect=False)]
+        if setup.get("mount") is not None:
+            bad += container.mount_problems(setup["mount"])
         if setup.get("workdir") is not None and not (isinstance(setup["workdir"], str) and setup["workdir"].startswith("/")):
             bad.append("workdir: an absolute path inside the image")
         if bad:
@@ -2385,6 +2563,7 @@ class Run:
         try:
             image = self.own_image(spec)
             cfg = container.image_config(image)
+            volumes = {container.within(self.up or self.bench["_here"], src): inside for src, inside in (setup.get("mount") or {}).items()}
             mounted, runtimes = [], {}
             if self.other["_kind"] == "agent":
                 # as on the base: the unit home, install, definition, and MCP files, and what it runs on, under /opt/nullius
@@ -2394,7 +2573,7 @@ class Run:
                 runtimes = self.runtimes
             box = container.Box(self.name, tag, image, workdir=setup.get("workdir") or cfg["workdir"], path=cfg["path"],
                                 network=rl.names["network"] if isinstance(rl, container.Unit) else None,
-                                mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"),
+                                mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"), volumes=volumes,
                                 task={k: spec[k] for k in ("cpus", "memory_mb") if k in spec}).start()
             for name in runtimes:
                 why = box.runtime_problem(name)
@@ -2761,7 +2940,7 @@ class Run:
                   {"t": time.time(), "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": r.stdout}}}]
         return r.stdout.strip(), job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), {}
 
-    # -- a capability, through its port -------------------------------------------
+    # -- a Module, through its port -------------------------------------------
     def drive_feature(self, unit, ws, home, tag, setup, transcript, rl):
         f = self.other
         cmd = install.words(f["start"]["command"], {"here": f["_here"], "install": self.inst})
@@ -2794,7 +2973,7 @@ class Run:
                                                                **({"date": q["date"]} if q.get("date") else {})).get("memory", "")}
                             for q in plan.get("recall") or []]
             except jsonl.Failed as e:
-                raise _Ended("NonZeroAgentExitCodeError", "the capability: " + str(e),
+                raise _Ended("NonZeroAgentExitCodeError", "the Module: " + str(e),
                              job.trajectory_from_exchanges(exchanges, [], f, self.model, f"{self.name}/{unit}"), retryable=not isinstance(e, jsonl.NoReply))
         finally:
             proc.close()
@@ -2804,7 +2983,7 @@ class Run:
         except jsonl.Failed as e:
             raise _Ended("VerifierError", "the benchmark's reader: " + str(e),
                          job.trajectory_from_exchanges(exchanges, rl.calls(tag), f, self.model, f"{self.name}/{unit}"), retryable=not isinstance(e, jsonl.NoReply))
-        transcript.append({"role": "capability", "recalled": recalled})
+        transcript.append({"role": "capability", "recalled": recalled})     # the word a driver's score reads
         return out.get("answer"), job.trajectory_from_exchanges(exchanges, rl.calls(tag), f, self.model, f"{self.name}/{unit}")
 
 

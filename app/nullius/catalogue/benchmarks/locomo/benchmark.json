@@ -9,13 +9,13 @@
   ],
   "origin": "official",
   "good_to_know": [
-    "Each conversation is one task, with its questions inside. The smallest run is one conversation.",
+    "Each conversation is one task. A task set can select questions inside each conversation, keeping its full memory.",
     "The score is the mean token F1 over the questions, as in the paper. There is no pass or fail.",
     "What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries."
   ],
   "upstream_limitations": [
     "The 446 adversarial questions are left out, because the published code cannot ask or score them. 1,540 of the 1,986 questions remain. The experiment version, full, includes them.",
-    "The reader's model name must contain gpt-4 or gpt-3.5, as LoCoMo's own code requires. Any other model fails every question.",
+    "The reader's model name must contain gpt-4 or gpt-3.5, as LoCoMo's own code requires. Any other model fails every question. The experiment version, full, takes any model.",
     "OpenAI has retired gpt-4-turbo and gpt-3.5-turbo, so Original cannot run Like the paper. Choose Any of your choice; its scores do not compare with the paper's.",
     "The reader gets 32 tokens per answer. A reasoning model can spend them all reasoning, and that question fails.",
     "One unreadable reply stops the whole conversation, because LoCoMo's script writes its answers only at the end.",
@@ -58,7 +58,7 @@
   "versions": {
     "full": {
       "good_to_know": [
-        "Each conversation is one task, with its questions inside. The smallest run is one conversation.",
+        "Each conversation is one task. A task set can select questions inside each conversation, keeping its full memory.",
         "The score is the mean over the 1,986 questions: token F1, or for the 446 adversarial ones, 1 when the answer says the conversation does not mention it. Compare it with runs of this version only.",
         "What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries."
       ],
@@ -66,7 +66,6 @@
         "An adversarial question is a choice between its false answer and \"Not mentioned in the conversation\". A refusal in other words counts as wrong.",
         "At least one adversarial question is answered in the conversation (conv-26, Caroline's hand-painted bowl; LoCoMo's issue 43). The right answer counts as wrong.",
         "Original draws the order of the two choices at random, so it can differ from run to run.",
-        "The reader's model name must contain gpt-4 or gpt-3.5, as LoCoMo's own code requires. Any other model fails every question.",
         "OpenAI has retired gpt-4-turbo and gpt-3.5-turbo, so Original cannot run Like the paper. Choose Any of your choice; its scores do not compare with the paper's.",
         "The reader gets 32 tokens per answer. A reasoning model can spend them all reasoning, and that question fails.",
         "One unreadable reply stops the whole conversation, because LoCoMo's script writes its answers only at the end.",

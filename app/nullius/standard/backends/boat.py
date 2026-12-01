@@ -1,9 +1,9 @@
-"""The ``boat`` backend: each unit's agent or capability in a boat.dev VM of its own.
+"""The ``boat`` backend: each unit's agent or Module in a boat.dev VM of its own.
 
 A boat VM is a cloud Ubuntu machine created by its API (``API``) and reached
 over plain OpenSSH. Everything that holds an answer or a key stays on this
 machine: the driver, the unit's relay, the spending cap, the scoring. Only
-the process of the agent (or the capability) runs in the VM, as ``USER``, a
+the process of the agent (or the Module) runs in the VM, as ``USER``, a
 user of its own whose only way out is the VM's loopback (``LOCK``): no
 public address, no DNS. Its model calls reach the unit's relay through a
 reverse tunnel on the same port (``ssh -R``), so the address it is given is
@@ -496,7 +496,7 @@ class Backend:
     @contextmanager
     def unit(self, trial: str, ws: str, home: str, stopped: Optional[threading.Event] = None, *,
              inst: Optional[str] = None, here: Optional[str] = None, seconds: float = 0):
-        """The unit's VM while its agent or capability runs, given before it starts, each at its own
+        """The unit's VM while its agent or Module runs, given before it starts, each at its own
         path: the install (``inst``) and the runtimes it links to outside itself, and the definition
         (``here``). ``agent/boat.json`` says which VM, and how long it took to come up and be sent
         all that. Its workspace and home (sent by :meth:`place`) are brought back

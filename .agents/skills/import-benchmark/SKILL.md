@@ -6,7 +6,7 @@ description: >-
   already in the catalogue (refresh it), in Harbor's registry, Hub or Harbor's
   adapters, or container tasks an agent works in (Harbor, via a new adapter),
   or scripts that answer and score (Nullius: its own scripts run as published
-  as its Original setup, beside any agent or capability that fits; a user's fork
+  as its Original setup, beside any agent or Module that fits; a user's fork
   is a version of it). Writes a Harbor catalogue entry when asked; for
   Nullius, hands over to import-standard. Use whenever someone wants to add,
   import, onboard or "support" a benchmark, a paper's repo or their own fork.
@@ -25,8 +25,8 @@ A route that would need our own copy of upstream logic is not taken by
 default: say what and why, and ask with the question tool before anything of
 it is written.
 
-Two skills share the work (an agent goes to `import-agent`, a capability to
-`import-capability`):
+Two skills share the work (an agent goes to `import-agent`, a Module to
+`import-module`):
 
 - **`import-benchmark`** (this one) - the route, a Harbor catalogue entry, and
   the workflow below;
@@ -90,9 +90,9 @@ repository's layout: minutes, no download.
 | what you find | route | recommend |
 |---|---|---|
 | it is in the catalogue already | refresh that entry: a newer version, the current repository; on the standard, a new version (`import-standard`) | strongly - never a second way in for a benchmark the app runs |
-| it is in Harbor's registry or Hub, Harbor has an adapter for it (`adapters/<name>/` in Harbor's repository), or its README runs `harbor run` | Harbor: a catalogue entry for that dataset | strongly, for Harbor's agents; the standard too when any agent or capability should run it |
+| it is in Harbor's registry or Hub, Harbor has an adapter for it (`adapters/<name>/` in Harbor's repository), or its README runs `harbor run` | Harbor: a catalogue entry for that dataset | strongly, for Harbor's agents; the standard too when any agent or Module should run it |
 | container tasks: an agent works in an environment, a verifier scores inside it | Harbor style (an adapter, `harbor adapter init`), or the standard's own images (`import-standard`) | Harbor when it has the tasks already |
-| scripts that answer and score: a QA set, a memory benchmark, a paper's evaluation script | Nullius: the paper's pipeline as its `original` setup, and a port for any agent or capability | as published; a user's fork is a version of the same entry |
+| scripts that answer and score: a QA set, a memory benchmark, a paper's evaluation script | Nullius: the paper's pipeline as its `original` setup, and a port for any agent or Module | as published; a user's fork is a version of the same entry |
 
 Then ask the route - with the question tool, before any deep work, even when
 the table is clear: the user picks how it runs. Two options, the recommended
@@ -101,7 +101,7 @@ one first with the table's reason in its description:
 - **Harbor** - its tasks as Harbor trials (a catalogue entry for a dataset
   Harbor has, or an adapter in Harbor's repository);
 - **Nullius** - through the Nullius standard: the paper's own scripts as
-  published (its Original setup) and any agent or capability that proved the
+  published (its Original setup) and any agent or Module that proved the
   ports it needs: hand over to `import-standard`.
 
 Leave out a route that cannot carry it, and say why in one line. If the user

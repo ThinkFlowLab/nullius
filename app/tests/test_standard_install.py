@@ -243,13 +243,13 @@ class WheelsTest(unittest.TestCase):
         self.url = f"http://127.0.0.1:{srv.server_address[1]}/m/model-1.0-py3-none-any.whl"
         self.sha = hashlib.sha256(body).hexdigest()
 
-    def capability(self, sha):
-        return {"key": "c", "_kind": "capability", "install": {"pip": ["lib==1.0"], "wheels": [{"url": self.url, "sha256": sha}]}}
+    def module(self, sha):
+        return {"key": "c", "_kind": "module", "install": {"pip": ["lib==1.0"], "wheels": [{"url": self.url, "sha256": sha}]}}
 
     def test_a_wheel_is_installed_with_the_pins_once_its_digest_matches(self):
         runs = []
         with mock.patch.object(install, "_run", side_effect=lambda cmd, *a, **k: runs.append(cmd)):
-            where = install.packages(self.capability(self.sha), self.home)
+            where = install.packages(self.module(self.sha), self.home)
         wheel = os.path.join(where, install.WHEELS, "model-1.0-py3-none-any.whl")
         self.assertEqual(open(wheel, "rb").read(), self.body)
         self.assertEqual(runs[-1][-2:], ["lib==1.0", wheel])          # one resolution: the wheel's dependencies are pip's
@@ -275,8 +275,8 @@ class WheelsTest(unittest.TestCase):
     def test_a_wheel_whose_digest_differs_is_refused_and_not_kept(self):
         with mock.patch.object(install, "_run"):
             with self.assertRaisesRegex(install.InstallFailed, "wheel .*sha256"):
-                install.packages(self.capability("0" * 64), self.home)
-        where = install.packages_dir(self.capability("0" * 64), self.home)
+                install.packages(self.module("0" * 64), self.home)
+        where = install.packages_dir(self.module("0" * 64), self.home)
         self.assertFalse(os.path.exists(os.path.join(where, install.WHEELS, "model-1.0-py3-none-any.whl")))
         self.assertFalse(os.path.exists(os.path.join(where, install.MARK)))
 

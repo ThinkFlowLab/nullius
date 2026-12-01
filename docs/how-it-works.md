@@ -29,7 +29,7 @@ overrides bundled entries by whole folder.
 
 | Recipe | Runs |
 | --- | --- |
-| Nullius | [The standard](standard.md): agents or capabilities that proved the benchmark's ports, several per run, or its own scripts as Original |
+| Nullius | [The standard](standard.md): agents or Modules that proved the benchmark's ports, several per run, or its own scripts as Original |
 | Harbor | Harbor's task environments through the Harbor it pins ([Which Harbor](builder.md#which-harbor)) |
 
 ## Path 3: the same on an SSH host
@@ -78,12 +78,12 @@ workspace root. `nullius paths` shows the active location.
 | Page | Shows |
 | --- | --- |
 | `/runs` | Runs by launch; `?view=all` the flat table |
-| `/job/<id>` | Trials, or the live board while it runs |
+| `/job/<id>` | Trials, or the live board while it runs; chosen tasks run again |
 | `/trial/<job>/<name>` | Conversation, trace, artifacts, judgement |
 | `/job/<id>/reconcile` | Outcome versus judged failure cause |
 | `/job/<id>/feasibility` | Oracle and nop brackets, broken tasks |
 | `/compare` | Runs, whole or matched by task |
-| `/benchmarks`, `/agents`, `/capabilities`, `/kits` | Catalogue cards and entry pages |
+| `/benchmarks`, `/agents`, `/modules`, `/kits` | Catalogue cards and entry pages |
 
 <div class="grid cards" markdown>
 

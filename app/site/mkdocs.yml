@@ -78,6 +78,7 @@ nav:
           - Core concepts: concepts.md
       - Run evaluations:
           - Run builder: builder.md
+          - From another machine: api.md
       - Understand results:
           - Read results: results.md
           - Judgement: judgement.md
@@ -93,10 +94,10 @@ nav:
           - Add manually: agents/add-manually.md
           - Add with an assistant: agents/add-with-assistant.md
           - SWE-agent: agents/swe-agent.md
-      - Capabilities:
-          - Supported capabilities: capabilities/supported/README.md
-          - Add manually: capabilities/add-manually.md
-          - Add with an assistant: capabilities/add-with-assistant.md
+      - Modules:
+          - Supported Modules: modules/supported/README.md
+          - Add manually: modules/add-manually.md
+          - Add with an assistant: modules/add-with-assistant.md
       - CLI:
           - cli/README.md
           - Read jobs: cli/read-jobs.md
@@ -105,10 +106,12 @@ nav:
           - Definitions: cli/definitions.md
           - Run a benchmark: cli/run.md
           - Prove a benchmark: cli/prove.md
-          - Conform an agent or a capability: cli/conform.md
+          - Conform an agent or a Module: cli/conform.md
           - Fidelity: cli/fidelity.md
+          - Replay a model call: cli/replay.md
           - Shard and merge: cli/shard-and-merge.md
           - Task sets: cli/task-sets.md
+          - Run tasks again: cli/rerun.md
           - Pages from a shell: cli/pages.md
           - Exit codes and output: cli/exit-codes.md
       - Settings:
@@ -133,6 +136,7 @@ nav:
       - Metrics:
           - Metric field guide: field-guide.md
       - Release notes:
+          - v0.3.0: releases/v0.3.0.md
           - v0.2.0: releases/v0.2.0.md
           - v0.1.1: releases/v0.1.1.md
           - v0.1.0: releases/v0.1.0.md

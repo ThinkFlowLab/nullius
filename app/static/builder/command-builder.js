@@ -52,6 +52,54 @@
     }
     return {field, sync, acceptCompile};
   }
+  // Reasoning: a select on each model field's line, with the levels its model offers (POST /new-run/reasoning), asked
+  // when the model is chosen and kept only while the page is open. A model with none to choose says so, greyed. A field
+  // whose agent or benchmark sets its own reasoning in every job (the compile's own_reasoning) shows theirs, greyed.
+  function reasoningSelects({C, root, r, esc, request, csrf, compiled}) {
+    const FIELD = {model: 'model', simulator: 'simulator_model', judge: 'judge_model'};
+    const NAME = {model: 'model', simulator: 'user simulator', judge: 'judge'};
+    const asked = new Map();
+    const name = v => C.LEVEL_NAMES[v] || v;
+    // the model a field names, else the benchmark's official one
+    const modelOf = (rec, role) => String(rec[FIELD[role]] || (role === 'model' ? '' : (C.standardBench(rec) || {})[role]) || '').trim();
+    function levelsOf(rec, role) {
+      const provider = C.choiceOf(rec), model = modelOf(rec, role), key = provider + '\n' + model;
+      if (!model) return null;
+      if (!asked.has(key)) {
+        const entry = {result: null};
+        asked.set(key, entry);
+        request('/new-run/reasoning', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({provider, model})})
+          .then(res => res.json()).catch(() => ({ok: false, levels: []}))
+          .then(result => { entry.result = result; sync(); });
+      }
+      return asked.get(key).result;
+    }
+    function select(rec, role) {
+      if (!C.reasoningRoles(rec).includes(role)) return '';
+      const label = `aria-label="Reasoning, ${NAME[role]}"`, own = ((compiled() || {}).own_reasoning || {})[role];
+      if (own && own.length) return `<select data-reasoning="${role}" ${label} title="Set by ${role === 'model' ? 'the agent' : 'the benchmark'}" disabled>`
+        + `<option>${esc(own.length === 1 ? name(own[0]) : 'Set by each agent')}</option></select>`;
+      const got = levelsOf(rec, role), levels = got && got.ok && Array.isArray(got.levels) ? got.levels : [];
+      if (got && got.ok && !levels.length) return `<select data-reasoning="${role}" ${label} disabled><option>No reasoning</option></select>`;   // the model has none to choose
+      if (!levels.length) return '';             // not known yet, or the list could not be read
+      // nothing chosen: the model's default, shown as a placeholder is, and any level may still be chosen
+      const set = (rec.reasoning || {})[role] || '', chosen = set || got.default || '';
+      const unset = v => !set && v === chosen ? ' data-placeholder' : '';
+      return `<select data-reasoning="${role}" ${label} data-default="${esc(got.default || '')}">` + (got.default ? '' : `<option value=""${unset('')}>Default</option>`)
+        + [...levels, ...(chosen && !levels.includes(chosen) ? [chosen] : [])].map(v => `<option value="${esc(v)}"${v === chosen ? ' selected' : ''}${unset(v)}>${esc(name(v))}${v === got.default ? ' (default)' : ''}</option>`).join('')
+        + '</select>';
+    }
+    const line = (rec, role) => `<span class="nb-reasoning" data-reasoning-of="${role}">${select(rec, role)}</span>`;
+    // each select drawn again in place when what it shows has changed: its levels arrived, its model or its owner changed
+    function sync() {
+      const rec = r();
+      root.querySelectorAll('[data-reasoning-of]').forEach(span => {
+        const html = select(rec, span.dataset.reasoningOf);
+        if (span.drawn !== html) { span.drawn = html; span.innerHTML = html; }
+      });
+    }
+    return {line, sync};
+  }
   // Saved recipes are the server's (/new-run/recipes, nullius/recipes/store.py); a browser on its host alone writes them.
   // move() sends what this browser kept before (nullius.recipes.v1, and the older nullius.recipes.v1.<workspace> lists)
   // to the lenient import, which skips names already saved, and removes those keys once the server answered. The
@@ -148,12 +196,13 @@
   // leaving for another page and coming back finds the recipe as it was left.
   // A run's own recipe (?run=) or a prefill from a run's fields comes first.
   const draftKey = 'nullius.recipe-draft.v1';
+  const loadNotes = [];
   let opened = '', savedId = '';   // savedId: the saved recipe this page holds, which a save updates (renames)
-  if (schema.loadRecipe) { try { recipe = C.fromJSON(schema.loadRecipe); step = REVIEW; opened = 'Opened the recipe of run “' + schema.loadRun + '”. Run gives it a new name.'; } catch (e) { opened = 'This run’s recipe cannot be read: ' + e.message; } }
+  if (schema.loadRecipe) { try { recipe = C.fromJSON(schema.loadRecipe, loadNotes); step = REVIEW; opened = 'Opened the recipe of run “' + schema.loadRun + '”. Run gives it a new name.'; } catch (e) { opened = 'This run’s recipe cannot be read: ' + e.message; } }
   else if (schema.loadLike) { const o = C.fromJob(schema.loadLike); recipe = o.recipe; step = REVIEW; opened = o.notes.join(' '); }
-  else if (schema.loadSaved) { try { recipe = C.fromJSON(schema.loadSaved.recipe); savedId = schema.loadSaved.id; step = REVIEW; opened = 'Loaded “' + schema.loadSaved.name + '”.'; } catch (e) { opened = 'This saved recipe cannot be read: ' + e.message; } }
+  else if (schema.loadSaved) { try { recipe = C.fromJSON(schema.loadSaved.recipe, loadNotes); savedId = schema.loadSaved.id; step = REVIEW; opened = 'Loaded “' + schema.loadSaved.name + '”.'; } catch (e) { opened = 'This saved recipe cannot be read: ' + e.message; } }
   // An unsupported draft opens nothing; its rejection is shown as a toast.
-  else { let d = null; try { d = C.unpackDraft(localStorage.getItem(draftKey), query); } catch {} if (d && d.recipe) { recipe = d.recipe; step = d.step; tab = d.tab; savedId = d.saved; } else if (d && d.gone) opened = d.gone; }
+  else { let d = null; try { d = C.unpackDraft(localStorage.getItem(draftKey), query, loadNotes); } catch {} if (d && d.recipe) { recipe = d.recipe; step = d.step; tab = d.tab; savedId = d.saved; } else if (d && d.gone) opened = d.gone; }
   const saveDraft = () => { try { localStorage.setItem(draftKey, C.packDraft({recipe, step, tab, saved: savedId})); } catch {} };
   // Settings closed: reload from the draft to read what changed
   document.addEventListener('close', e => { if (e.target.id === 'settings-modal') { saveDraft(); location.replace(location.pathname); } }, true);
@@ -164,6 +213,7 @@
   // A message is a toast at the bottom right: a new one replaces it, its bar runs down and it goes, or its × closes it.
   // Shown again on each message, so it lands above a dialog opened since.
   const status = text => {
+    text = [text, ...loadNotes.splice(0)].filter(Boolean).join(' ');
     const t = $('#nb-status'), bar = t && t.querySelector('.nb-toast-bar');
     if (!t) return;
     const show = on => {
@@ -247,6 +297,7 @@
   // Served by's rows (servedRows above), given the models the server last named and what decided them (C.servedCompiled)
   const {field: servedField, sync: syncServed, acceptCompile} = servedRows({C, root, r, esc, button, compiled: () => runnerServed, providers: window.NulliusServingProviders,
     typing: role => !!root.querySelector(`[data-field="${role === 'model' ? role : role + '_model'}"][data-typing]`)});
+  const {line: reasoningLine, sync: syncReasoning} = reasoningSelects({C, root, r, esc, request: nulliusFetch, csrf: schema.csrf, compiled: () => runnerOut});
   // Switching runner keeps the recipe being edited, one per runner, for as long as the page is open: switching back finds it as it was.
   const keptByRunner = {};
   // Nullius's own mark for the standard; Harbor's for Harbor
@@ -458,7 +509,7 @@
     if (blocked) return note('Not set in Settings', esc(blocked) + ' ' + at(C.needsOf(C.choiceOf(rec))));
     return '';
   };
-  // The Nullius standard (C.isStandard): a benchmark, then an agent or a capability among every one there is - the
+  // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
   // ones that have not proved the ports it needs shown greyed, with the reasons - a model and a scope.
   // what a unit is: the benchmark's, or a setup's own when only setups run (a conversation, where the paper batches its questions)
   const unitsOf = rec => { const b = C.standardBench(rec) || {}, runs = C.runsOf(rec), own = (b.setups || []).filter(x => runs.includes(x.key));
@@ -560,11 +611,21 @@
   function optionNeeds(rec) {
     const b = C.standardBench(rec), out = {embeddings: [], host: []};
     if (!b) return out;
-    for (const [n, o] of Object.entries(b.options || {})) {
-      if (o.datasets.length && !C.datasetsOf(rec).some(id => o.datasets.includes(id))) continue;
-      const v = (rec.bench_options || {})[n] ?? o.default, need = (o.needs || {})[v] || {};
-      if (need.embeddings && !out.embeddings.includes(need.embeddings)) out.embeddings.push(need.embeddings);
-      for (const h of need.host || []) if (!out.host.includes(h)) out.host.push(h);
+    // each participant's values, as the run gets them (definitions.bench_options_of): the setups chosen, and
+    // 'yours' for every agent, Module or check; an option applies under its setups and its `when`
+    const runs = C.runsOf(rec), setups = (b.setups || []).map(x => x.key);
+    const scopes = [...runs.filter(k => setups.includes(k)), ...(runs.some(k => !setups.includes(k)) || !runs.length ? ['yours'] : [])];
+    for (const scope of scopes) {
+      const opts = Object.entries(b.options || {}).filter(([, o]) => (!o.datasets.length || C.datasetsOf(rec).some(id => o.datasets.includes(id)))
+        && (o.setups || ['yours']).some(s => s === scope || (scope === 'yours' && s === 'agent')));
+      const vals = Object.fromEntries(opts.map(([n, o]) => [n, (rec.bench_options || {})[n]
+        ?? (scope === 'yours' && o.yours && !Object.keys(o.by || {}).length ? o.yours : o.default)]));
+      for (const [n, o] of opts) {
+        if (!Object.entries(o.when || {}).every(([k, vs]) => vs.includes(vals[k] ?? (b.options[k] || {}).default))) continue;
+        const need = (o.needs || {})[vals[n]] || {};
+        if (need.embeddings && !out.embeddings.includes(need.embeddings)) out.embeddings.push(need.embeddings);
+        for (const h of need.host || []) if (!out.host.includes(h)) out.host.push(h);
+      }
     }
     return out;
   }
@@ -614,7 +675,7 @@
     renderForm();
   }
   // A benchmark's own options (a search, a mode), for the chosen datasets they apply to, and what a value needs of this
-  // machine. Those an agent's or capability's run takes ('yours') on the Agent step, with the agents; those only a setup
+  // machine. Those an agent's or Module's run takes ('yours') on the Agent step, with the agents; those only a setup
   // takes (a retriever, a top-k of the paper's pipeline) in the procedure's tab, while it runs.
   // A benchmark with agents of its own: its agent option is each one's own choice, and an option whose `when` names
   // agents is in the tab of each of them (scope 'own', `agent` the one); else the options of `scope`.
@@ -638,7 +699,14 @@
         return scope === 'setup' ? !on.includes('yours') && !on.includes('agent') && on.some(k => chosen.includes(k)) : on.includes('yours') || on.includes('agent');
       })
       .map(([n, o]) => {
-      const cur = (rec.bench_options || {})[n] ?? o.default;
+      // the defaults of the participants it applies to: the setups' own, an agent's or a Module's (yours) when it
+      // has one; a value some setups alone take (only) is left out when none of them runs
+      const yours = ['shared', 'yours'].includes(scope) && chosen.some(k => !(b.setups || []).some(x => x.key === k)),
+        theirs = scope !== 'yours' && (o.setups || []).some(s => chosen.includes(s));
+      const defaults = new Set([...(theirs || !yours ? [o.default] : []), ...(yours ? [o.yours && !Object.keys(o.by || {}).length ? o.yours : o.default] : [])]);
+      const values = o.values && o.values.filter(v => !(o.only || {})[v] || o.only[v].some(s => chosen.includes(s)));
+      const given_ = (rec.bench_options || {})[n], cur = given_ ?? [...defaults][0];
+      if (values) o = {...o, values};
       if (scope === 'where' && o.values.length === 1 && Object.values(o.needs || {}).some(x => x && x.vm)) return '';   // on the How it runs line
       if (scope === 'where' && o.values.length === 1) return `<div class="nb-sectionhead std-wherehead"><h3 title="${esc(o.summary)}">${esc(o.label)}</h3></div><p class="nb-fixed"${(o.about || {})[cur] ? ` title="${esc(o.about[cur])}"` : ''}>${esc((o.names || {})[cur] || cur)}</p>`;
       if (o.pattern) return `<label class="nb-field std-optselect" title="${esc(o.summary)}${o.example ? esc(' e.g. ' + o.example) : ''}">${esc(o.label)}<input data-bench-opt-select="${esc(n)}" value="${esc(cur === o.default ? '' : cur)}" placeholder="${esc(o.default === 'default' && !o.limit ? 'Provider default' : o.default)}" aria-label="${esc(o.label)}" pattern="${esc(o.pattern)}" autocomplete="off" spellcheck="false"></label>`;
@@ -646,16 +714,16 @@
         const foot = [need.embeddings ? `<span class="nb-tick" title="${esc(need.embeddings)} through the run's relay">${need.embeddings.includes('/') ? 'OpenRouter key' : 'OpenAI or OpenRouter key'}</span>` : '',
           need.reranker ? `<span class="nb-tick">reranker ${esc(need.reranker)}</span>` : '',
           ...(need.host || []).filter(h => local[h]).map(h => `<span class="nb-tick no" title="${esc(((b.host || {})[h] || {}).summary || '')}">needs ${esc(((b.host || {})[h] || {}).label || h)}</span>`),
-          v === o.default ? '<span class="nb-tag">default</span>' : ''].join('');
-        return tile({attr: 'bench-opt', key: n, data: ` data-bench-val="${esc(v)}"`, on: v === cur, title: (o.names || {})[v] || v, mark: '', tip: (o.about || {})[v] || '', foot}); };
+          defaults.has(v) ? '<span class="nb-tag">default</span>' : ''].join('');
+        return tile({attr: 'bench-opt', key: n, data: ` data-bench-val="${esc(v)}"`, on: given_ === undefined ? defaults.has(v) : v === cur, title: (o.names || {})[v] || v, mark: '', tip: (o.about || {})[v] || '', foot}); };
       return `<div class="nb-sectionhead std-wherehead"><h3 title="${esc(o.summary)}">${esc(o.label)}${o.datasets.length ? ' · ' + esc(o.datasets.join(', ')) : ''}</h3></div>`
         // by the data: every value with its line (or a need) - cards of one size, the line whole; plain values - one small
         // card each, all one size, or a select past five of them (a line some have is their tooltip)
         + (o.values.some(v => ((o.needs || {})[v] || {}).embeddings || ((o.needs || {})[v] || {}).reranker || (((o.needs || {})[v] || {}).host || []).some(h => local[h]))
           ? `<div class="nb-pick-grid std-optgrid" role="radiogroup" aria-label="${esc(o.label)}">${o.values.map(tileOf).join('')}</div>`
           : o.values.length > 5
-          ? `<label class="nb-field std-optselect"><select data-bench-opt-select="${esc(n)}" aria-label="${esc(o.label)}">${o.values.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''} title="${esc((o.about || {})[v] || '')}">${esc(v === 'default' && !(o.names || {})[v] ? 'Default' : ((o.names || {})[v] || v) + (v === o.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
-          : `<div class="std-valgrid" style="--w:${Math.max(7, ...o.values.map(v => String((o.names || {})[v] || v).length))}ch" role="radiogroup" aria-label="${esc(o.label)}">${o.values.map(v => `<button class="nb-tile std-val" data-bench-opt="${esc(n)}" data-bench-val="${esc(v)}" aria-pressed="${v === cur}" title="${esc((o.about || {})[v] || (v === o.default ? 'default' : v))}"><strong>${esc((o.names || {})[v] || v)}</strong>${v === o.default ? '<small>default</small>' : ''}</button>`).join('')}</div>`);
+          ? `<label class="nb-field std-optselect"><select data-bench-opt-select="${esc(n)}" aria-label="${esc(o.label)}">${o.values.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''} title="${esc((o.about || {})[v] || '')}">${esc(v === 'default' && !(o.names || {})[v] ? 'Default' : ((o.names || {})[v] || v) + (defaults.has(v) ? ' (default)' : ''))}</option>`).join('')}</select></label>`
+          : `<div class="std-valgrid" style="--w:${Math.max(7, ...o.values.map(v => String((o.names || {})[v] || v).length))}ch" role="radiogroup" aria-label="${esc(o.label)}">${o.values.map(v => `<button class="nb-tile std-val" data-bench-opt="${esc(n)}" data-bench-val="${esc(v)}" aria-pressed="${given_ === undefined ? defaults.has(v) : v === cur}" title="${esc((o.about || {})[v] || (defaults.has(v) ? 'default' : v))}"><strong>${esc((o.names || {})[v] || v)}</strong>${defaults.has(v) ? '<small>default</small>' : ''}</button>`).join('')}</div>`);
     }).join('');
   }
   // Only credentials needing attention belong in the builder. Without a dataset's default
@@ -770,7 +838,7 @@
       return `<div class="nb-sectionhead"><h2>Which datasets?</h2></div>`
         + `<div class="nb-pick-grid std-optgrid">${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
           tip: x.summary || '', meta: x.units ? x.units + ' ' + du.nouns : '', foot: datasetChecks(b, x)})).join('')}</div>`
-        + b.datasets.filter(x => chosen.includes(x.id)).map(x => nested ? familyChoice(rec, b, x, du) : taskSetChoice(rec, b, x, du)).join('')
+        + b.datasets.filter(x => chosen.includes(x.id)).map(x => (nested ? familyChoice(rec, b, x, du) : taskSetChoice(rec, b, x, du)) + startChoice(rec, b, x, du)).join('')
         + benchOptions(rec, b, 'dataset') + credentialWarnings(b, b.datasets.filter(x => chosen.includes(x.id)));
     }
     if (step === S.agent) {
@@ -780,13 +848,15 @@
       const chosen = others.filter(o => C.chosenOf(rec).includes(o.key) && !o.why.length), mine = chosen.filter(o => !o.own);
       const optionsOf = o => { const mine = (rec.options || {})[o.key] || {}, opts = Object.entries(o.options || {});
         return !opts.length ? '' : `<div class="std-options">` + opts.map(([n, x]) => {
+          // one the benchmark sets for every agent that has it (recipe.py: agent_options), as its rules require
+          if ((b.agent_options || {})[n] !== undefined) return fixed(words(n), b.agent_options[n], b.label);
           const cur = mine[n] ?? x.default;
           return x.values
             ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(words(n))}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${x.values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v === 'default' ? 'Default' : v + (v === x.default ? ' (its default)' : ''))}</option>`).join('')}</select></label>`
             : `<label class="nb-field std-optselect" title="${esc(x.summary)}${x.example ? esc(' e.g. ' + x.example) : ''}">${esc(words(n))}<input data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}" value="${esc(mine[n] ?? '')}" placeholder="${esc(x.default ?? '')} (its default)" spellcheck="false" autocomplete="off"></label>`;
         }).join('') + '</div>'; };
       // the chosen ones' settings, one tab each: the benchmark's own way, the benchmark's settings every agent takes, each one's own
-      const yoursWord = agent ? 'agent' : (b.kind || 'capability');
+      const yoursWord = agent ? 'agent' : (b.kind || 'Module');
       const controlTile = o => tile({attr: 'std-other', key: o.key, on: C.chosenOf(rec).includes(o.key), mark: o.key === 'nop' ? '∅' : '≡', title: o.label,
         tip: o.summary + (b.judged ? ' The judge still runs.' : ''), foot: controlChips(o, b, C.datasetsOf(rec))});
       const onSetups = setups.filter(o => C.chosenOf(rec).includes(o.key)).concat(chosen.some(o => o.own) ? [{label: b.procedure}] : []);
@@ -796,7 +866,7 @@
         + settingsTabs([
             ...(chosen.length || onSetups.length ? [['shared', 'Every ' + yoursWord, benchOptions(rec, b, 'shared')]] : []),
             ...(C.runsOf(rec).includes('original') ? [['setup', b.procedure, benchOptions(rec, b, 'setup')]] : []),
-            ...(mine.length ? [['yours', agent ? 'Selected agents' : 'Selected capabilities', benchOptions(rec, b)]] : []),
+            ...(mine.length ? [['yours', agent ? 'Selected agents' : 'Selected Modules', benchOptions(rec, b)]] : []),
             ...chosen.map(o => [o.key, o.label, o.own ? benchOptions(rec, b, 'own', o) : optionsOf(o)])])
         + (controls.length ? `<div class="nb-sectionhead std-controlshead std-sethead"><h3>Checks</h3></div><div class="nb-pick-grid">${controls.map(controlTile).join('')}</div>` : '')
         ;
@@ -807,14 +877,17 @@
       const lb = rec.model_choice === 'leaderboard' ? C.leaderboard(rec) : null, paper = rec.model_choice === 'paper' || !!lb;
       return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + modelChoiceCards(rec)
         + providerField(rec, C.providersOf(rec))
-        + field('Model', 'model', rec.model, {list:'nb-models', placeholder:paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID'})
+        + field('Model', 'model', rec.model, {list:'nb-models', placeholder:paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', after: reasoningLine(rec, 'model')})
         + servedField(rec, 'model')
         // the benchmark's other models: the user simulator its conversations need, the judge that grades - each its official one
         // unless named; like the paper, the official one; like the leaderboard, its own and the options it fixes
-        + (b.simulator ? (paper ? fixed('Model for the user simulator', lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : field('Model for the user simulator', 'simulator_model', rec.simulator_model || '', {list: 'nb-models', placeholder: b.simulator + ' (official)',
+        + (b.simulator ? (paper ? fixed('Model for the user simulator', lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : field('Model for the user simulator', 'simulator_model', rec.simulator_model || '', {list: 'nb-models', placeholder: b.simulator + ' (official)', after: reasoningLine(rec, 'simulator'),
             hint: 'Plays the user in every conversation. Empty: ' + esc(b.label) + "'s official one; another compares only with runs that used it."})) + servedField(rec, 'simulator') : '')
-        + (b.judge ? (paper ? fixed('Model for the judge', lb && lb.judge || b.judge, lb && lb.judge ? 'leaderboard' : 'official') : field('Model for the judge', 'judge_model', rec.judge_model || '', {list: 'nb-models', placeholder: b.judge + ' (official)',
-            hint: 'Grades the answers. Empty: ' + esc(b.label) + "'s official judge; another compares only with runs that used it."})) + servedField(rec, 'judge') : '')
+        + (b.judge ? (paper ? fixed('Model for the judge', lb && lb.judge || b.judge, lb && lb.judge ? 'leaderboard' : 'official') : field('Model for the judge', 'judge_model', rec.judge_model || '', {list: 'nb-models', placeholder: b.judge_retired ? 'Search or enter a model ID' : b.judge + ' (official)', after: reasoningLine(rec, 'judge'),
+            hint: b.judge_retired ? 'Grades the answers.' : 'Grades the answers. Empty: ' + esc(b.label) + "'s official judge; another compares only with runs that used it."})) + servedField(rec, 'judge') : '')
+        // a judge beside the benchmark's score, never its own: run only when a model is named
+        + (b.experiment_judge && !paper ? field(esc(b.experiment_judge.label) + ' (experiment)', 'judge_model', rec.judge_model || '', {list: 'nb-models', placeholder: 'None', after: reasoningLine(rec, 'judge'),
+            hint: 'A second score beside ' + esc(b.label) + "'s, never in its place. Empty: none. Its source used " + esc(b.experiment_judge.model) + '.'}) + servedField(rec, 'judge') : '')
         + (lb ? Object.entries(lb.bench_options || {}).map(([k, v]) => fixed((b.options[k] || {}).label || k, ((b.options[k] || {}).names || {})[v] || v, 'leaderboard')).join('') : '')
         + keyLine(rec);
     }
@@ -830,14 +903,14 @@
         + field('Concurrent ' + u.nouns, 'concurrency', rec.concurrency, {type: 'number', min: 1, max: 32, placeholder: rec.backend === 'boat' ? String((schema.standardHere || {}).boatSlots || 'Boat\'s limit') : '1'}) + '</div>'
         + '<div class="nb-two">' + field('Attempts per ' + u.noun, 'repeat', rec.repeat || '', {type: 'number', min: 1, max: 32, placeholder: '1',
             hint: 'Each ' + esc(u.noun) + ' is run and scored this many times.'})
-        + field('Retries after an error', 'retries', rec.retries ?? '', {type: 'number', min: 0, max: 9, placeholder: '0',
+        + field('Retries after an error', 'retries', rec.retries ?? '', {type: 'number', min: 0, max: 9, placeholder: String(b.retries || 0),
             hint: 'Retry errors such as rate limits or crashes, but not failed ' + esc(u.nouns) + '.'}) + '</div>'
         // a conversation's most agent turns (recipe.py: run --max-turns): only a benchmark that holds conversations has turns
         + ((b.needs || []).includes('agent.conversation/v1')
           ? field('Turns per conversation', 'turns', rec.turns ?? '', {type: 'number', min: 1, placeholder: String((b.timeouts || {}).turns || ''),
               declared: ((b.timeouts || {}).catalogue || []).includes('turns')}) : '')
         // the most model calls a unit's agent may make, the whole unit through (recipe.py: run --max-calls); none calls no model
-        // an agent's alone: a capability's route carries the benchmark's reader too (run.py refuses it)
+        // an agent's alone: a Module's route carries the benchmark's reader too (run.py refuses it)
         + (C.standardKeyless(rec) || (b.needs || []).some(n => n.startsWith('cap.')) ? '' : field('Model calls per ' + u.noun, 'max_calls', rec.max_calls ?? '', {type: 'number', min: 1, placeholder: 'none'}))
         // the whole run's, shared by its jobs (recipe.py); a run that calls no model spends nothing: no cap to offer
         + (C.standardKeyless(rec) ? '' : field('Spending cap (USD)', 'max_usd', rec.max_usd ?? '', {type: 'number', min: 0, placeholder: 'none'})
@@ -899,6 +972,63 @@
     return `<div class="nb-sectionhead std-sethead"><h3>${head}</h3><a class="btn ghost sm" href="${page}${picked ? '?set=' + encodeURIComponent(picked.name) : ''}">${picked ? 'Open ' + esc(picked.label) : 'Choose its tasks'} <span aria-hidden="true">→</span></a></div>`
       + `<div class="nb-pick-grid std-optgrid">${own.join('')}</div>` + (yours.length ? `<div class="nb-pick-grid std-optgrid std-yoursets" aria-label="Your task sets">${yours.join('')}</div>` : '');
   }
+  // A chosen dataset's plan started on some of it: all of it, or specific tasks, ticked in the list of the plan's tasks (the
+  // dataset's, or the set's it runs; pickTasks), the rest planned and run later from the job's page. A recipe from
+  // before holds a number or a task set: shown chosen, as it is, until another choice.
+  function startChoice(rec, b, x, u) {
+    const on = (rec.start_with || {})[x.id] || '', ids = Array.isArray(on) ? on : null, data = ` data-of="${esc(x.id)}"`;
+    const set = typeof on === 'string' && on.startsWith('set:') ? (x.sets || []).find(s => s.name === on.slice(4).split('@')[0]) : null;
+    const older = typeof on === 'string' && on ? (/^\d+$/.test(on) ? 'The first ' + on : set ? set.label : on.slice(4)) : '';
+    // each tile names its dataset (data-of): the step drawn again finds the tile, not the Change button of the same pick
+    const tiles = [tile({attr: 'std-start', key: '', data, on: !on, title: 'All of it'}),
+      tile({attr: 'std-start-pick', key: x.id, data, on: !!ids, title: 'Specific ' + u.nouns, meta: ids ? ids.length + ' chosen' : ''}),
+      ...(older ? [tile({attr: 'std-start', key: on, data, on: true, title: older})] : [])];
+    return `<div class="nb-sectionhead std-sethead"><h3>${C.datasetsOf(rec).length > 1 ? esc(x.label) + ': start with' : 'Start with'}</h3>`
+      + (ids ? `<button type="button" class="btn ghost sm" data-std-start-pick="${esc(x.id)}">Change the ${esc(u.nouns)} <span aria-hidden="true">→</span></button>` : '')
+      + `</div><div class="nb-pick-grid std-optgrid">${tiles.join('')}</div>`;
+  }
+  // Specific tasks: the tasks page's list (catalogue/tasks.js) in a dialog, of the dataset's tasks at the recipe's
+  // version, or of the set it runs; each tick goes into the recipe at once. Closed with none ticked: all of it.
+  function pickTasks(id) {
+    const rec = r(), b = C.standardBench(rec), x = b && b.datasets.find(d => d.id === id), dialog = document.getElementById('nb-tasks');
+    if (!x || !dialog || !globalThis.nulliusTasks) return;
+    const u = b.units || {noun: 'unit', nouns: 'units'}, plan = ((rec.task_sets || {})[id] || '').split('@')[0], set = plan && (x.sets || []).find(s => s.name === plan);
+    const page = document.getElementById('nb-tasks-list').content.firstElementChild.cloneNode(true);
+    // the tasks page's routes: this base, the dataset, then listing, prepare or rows
+    Object.assign(page.dataset, {base: `/benchmarks/${encodeURIComponent(b.key)}/tasks/`, dataset: id, csrf: schema.csrf || '',
+      local: schema.local ? 'true' : 'false', nouns: u.nouns, version: b.version || '', within: set ? set.name : '',
+      limit: rec.limit || '', options: JSON.stringify({...(rec.model_choice === 'leaderboard' ? (b.leaderboard || {}).bench_options : {}), ...rec.bench_options})});
+    const go = page.querySelector('#tasks-list-go');
+    if (go) go.textContent = 'List ' + u.nouns;
+    document.getElementById('nb-tasks-body').replaceChildren(page);
+    document.getElementById('nb-tasks-title').textContent = 'Start with: ' + (set ? set.label : x.label);
+    const was = (rec.start_with || {})[id];
+    globalThis.nulliusTasks(page, {chosen: Array.isArray(was) ? was : [], onChange: ids => { C.setStartWith(r(), id, ids); }});
+    if (!Array.isArray(was)) C.setStartWith(rec, id, []);
+    const close = () => {
+      const now = (r().start_with || {})[id];
+      if (Array.isArray(now) && !now.length) C.setStartWith(r(), id, '');
+      dialog.close(); renderForm(); refreshPlan();
+    };
+    document.getElementById('nb-tasks-done').onclick = close;
+    document.getElementById('nb-tasks-close').onclick = close;
+    dialog.oncancel = e => { e.preventDefault(); close(); };
+    dialog.showModal();
+  }
+  // the tasks ticked that the plan no longer holds (a lower number, another option): unticked, said once
+  function dropStartTasks(rec, errors) {
+    let changed = false;
+    for (const e of errors || []) {
+      const chosen = (rec.start_with || {})[e.dataset];
+      if (!e.dropped || !Array.isArray(chosen)) continue;
+      const gone = chosen.filter(id => e.dropped.includes(id)), u = (C.standardBench(rec) || {}).units || {noun: 'unit', nouns: 'units'};
+      if (!gone.length) continue;
+      C.setStartWith(rec, e.dataset, chosen.filter(id => !e.dropped.includes(id)));
+      window.nulliusNotify?.(`Unticked ${gone.length} ${gone.length === 1 ? u.noun : u.nouns} no longer in the plan: ${gone.join(', ')}.`);
+      changed = true;
+    }
+    return changed;
+  }
   // The bounds the benchmark's upstream has of its own (its steps, its errors: options with ``limit``), in a section
   // of the benchmark's name after the run's scope and its time limits: those the chosen datasets and participants
   // take, each empty at its default, shown greyed - an agent's own under ``by`` (OSWorld's agents' steps).
@@ -913,7 +1043,7 @@
       .filter(([, o]) => (o.setups || ['yours']).some(s => s === 'yours' ? yours : chosen.includes(s)))
       .map(([n, o]) => {
         const [k, by] = Object.entries(o.by || {})[0] || [];
-        // an agent's or a capability's run alone gets the benchmark's value for it (``yours``), the benchmark's own agents theirs
+        // an agent's or a Module's run alone gets the benchmark's value for it (``yours``), the benchmark's own agents theirs
         const def = yours ? (!theirs && o.yours) || o.default : (k && by[of(k)]) || o.default;
         return `<label class="nb-field" title="${esc(o.summary)}">${esc(o.label)}<input class="nb-declared" data-bench-opt-select="${esc(n)}" type="number" min="1" step="1" value="${esc(given[n] ?? '')}" placeholder="${esc(def)}" aria-label="${esc(o.label)}" autocomplete="off"></label>`;
       });
@@ -941,10 +1071,7 @@
     // each field shows, greyed, the value used while it is empty; a task that declares its own keeps it
     const m = s => String(+(s / 60).toFixed(2));
     // [placeholder, declared]: the benchmark's or the agent's own reads as a value, Nullius's default stays grey
-    const setupSeconds = C.runsOf(rec).map(k => !['original', 'model'].includes(k) && !(b.controls || []).some(x => x.key === k) && b.family === 'agent' ? (d.setup_agent || d.setup) : d.setup);
-    const setup = setupSeconds.length && setupSeconds.some(s => s !== setupSeconds[0]) ? ['per setup', true]
-      : [m(setupSeconds[0] || d.setup), (setupSeconds[0] || d.setup) !== d.setup];
-    const def = {setup, image: [m(d.image), false], agent: agentDefault(rec, b), verify: ['per task', true], score: [m(d.score), (d.catalogue || []).includes('score')]};
+    const def = {setup: [m(d.setup), (d.catalogue || []).includes('setup')], image: [m(d.image), false], agent: agentDefault(rec, b), verify: ['per task', true], score: [m(d.score), (d.catalogue || []).includes('score')]};
     const label = (k, l) => k === 'agent' ? 'Agent, whole ' + u.noun : l;
     return '<div class="nb-sectionhead nb-sectionnext"><h2>Time limits</h2></div>'
       + C.STANDARD_PHASES.map(([k, l]) => minutesRow(k, label(k, l), t[k], def[k])).join('');
@@ -953,6 +1080,10 @@
     const rec = r(), key = JSON.stringify(rec);
     if (key === runnerKey) return;
     runnerKey = key;
+    if (Object.values(rec.start_with || {}).some(Array.isArray)) {
+      runnerOut = {errors: [{step: S.dataset, message: 'Checking the tasks ticked.'}], notes: [], review: []};
+      if (step === REVIEW) renderForm();
+    }
     clearTimeout(runnerTimer);
     runnerTimer = setTimeout(async () => {
       let out;
@@ -964,14 +1095,17 @@
       runnerServed = accepted.served;
       if (step === S.model) syncServed();
       if (!accepted.current) return;
+      const dropped = dropStartTasks(r(), out.errors);
       runnerOut = out; runnerOutKey = key;
-      if (step === REVIEW) renderForm();
+      if (step === S.model) syncReasoning();
+      if (step === REVIEW || dropped && step === S.dataset) renderForm();
       refreshPlan();
     }, 120);
   }
   // the number of units a run takes, as typed: a number past the most the field takes is that most
   const atMost = (el, value) => el.max !== '' && value !== '' && Number(value) > Number(el.max) ? Number(el.max) : value;
-  const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false}={}) => `<label class="nb-field">${label}<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">${hint?`<small>${hint}</small>`:''}</label>`;
+  // after: what sits on the input's line, after it (a model's reasoning)
+  const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false,after=''}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${after?`<span class="nb-model-line">${input}${after}</span>`:input}${hint?`<small>${hint}</small>`:''}</label>`; };
   const select = (label,key,value,options) => `<label class="nb-field">${label}<select data-field="${key}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
@@ -1088,7 +1222,7 @@
       if(rec.modelFormat!=='provider-id'){for(const k of ['model','userModel','evalModel'])if(typeof rec[k]==='string')rec[k]=C.bareModel(rec[k]);rec.modelFormat='provider-id';}
       C.setModelOf(rec,key,value);saveDraft();   // the field's pin goes with its model
     }
-    const show=()=>{syncServed();refreshPlan();};      // asks nothing of a recipe already checked
+    const show=()=>{syncServed();syncReasoning();refreshPlan();};      // asks nothing of a recipe already checked
     if(pressing)afterPress=show;
     else queueMicrotask(show);
   }
@@ -1114,7 +1248,7 @@
   const moveUnderline=()=>{const nav=$('.nb-steps'),on=nav.querySelector('.nb-step[aria-pressed=true]'),bar=nav.querySelector('.nb-stepbar');if(!on||!bar)return;const u=underlineAt(on,[...nav.querySelectorAll('.nb-step')].pop());bar.style.left=u.left+'px';bar.style.bottom=u.bottom+'px';bar.style.width=u.width+'px';};
   new ResizeObserver(moveUnderline).observe($('.nb-steps'));
   function stepName(t,i){const rec=r(),b=C.isStandard(rec)&&C.standardBench(rec);
-    return i===S.agent&&b?(b.family==='agent'?'Agent':(b.kind||'capability').replace(/^./,c=>c.toUpperCase())):t;}
+    return i===S.agent&&b?(b.family==='agent'?'Agent':(b.kind||'Module').replace(/^./,c=>c.toUpperCase())):t;}
   // Next and Back skip a step no recipe shows (Setup, its number kept for saved drafts)
   const nextShown=(i,dir)=>{let j=i+dir;while(j>S.benchmark&&j<REVIEW&&!C.stepShown(r(),j))j+=dir;return Math.max(S.benchmark,Math.min(REVIEW,j));};
   // draw again where the reader is: every scrolled box the builder sits in keeps its offset (a pick redraws the step)
@@ -1171,7 +1305,7 @@
     if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div><p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.choiceOf(rec))+'"','nb-inlinebutton')}</p></div>`;
     if(C.isStandard(rec)){
       const out=runnerOut||{errors:[{message:'Compiling the recipe…'}]}, noun=C.isStandard(rec)?unitsOf(rec).noun:'item';
-      return `<div class="nb-runbox" id="nb-runbox">${(out.errors||[]).length?(runnerOut?[]:out.errors).map(e=>`<p class="nb-note">${esc(e.message)}</p>`).join(''):`<div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run"','nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(out.confirm?`<p class="nb-note nb-nolimit">No ${esc(noun)} limit: ${esc(out.confirm.replace(/^Run /,'').replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;
+      return `<div class="nb-runbox" id="nb-runbox">${(out.errors||[]).length?(runnerOut?[]:out.errors).map(e=>`<p class="nb-note">${esc(e.message)}</p>`).join(''):`<div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run"','nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(out.confirm?`<p class="nb-note nb-nolimit">${/^Run /.test(out.confirm)?`No ${esc(noun)} limit: `+esc(out.confirm.replace(/^Run /,'').replace(/\?$/,'')):esc(out.confirm.replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;
     }
     const plan=C.runnable(rec), listed=C.compile(rec).errors.map(e=>e.message);   // the red box's, not said twice
     return `<div class="nb-runbox" id="nb-runbox">${plan.errors.length?plan.errors.filter(e=>!listed.includes(e)).map(e=>`<p class="nb-note">${esc(e)}</p>`).join(''):`<div class="nb-runline">${button('▶ Run on '+esc(where),'id="nb-run"'+(C.validate(rec).errors.length?' disabled data-held':''),'nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(plan.confirm?`<p class="nb-note nb-nolimit">No task limit: ${esc(plan.confirm.replace(/^Run /,'').replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;
@@ -1266,11 +1400,13 @@
     else if(d.runner){toRunner(d.runner,C.benchKey(r()));}
     else if(d.stdBench){C.setStandardBenchmark(r(),d.stdBench);}
     else if(d.stdOther){C.toggleParticipant(r(),d.stdOther);}   // a check
-    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);}
+    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);}
     // the choice's group is drawn again as the chosen list's: so named (data-was), the redraw finds the choice in that group
     else if(d.stdFamily!==undefined){C.swapDataset(r(),d.was,d.stdFamily);d.was=d.stdFamily;}
     else if(d.stdFamilySet!==undefined){C.swapDataset(r(),d.was,d.in);C.setTaskSet(r(),d.in,d.stdFamilySet);d.was=d.in;}
     else if(d.stdTaskset!==undefined){C.setTaskSet(r(),d.of,d.stdTaskset);}
+    else if(d.stdStart!==undefined){C.setStartWith(r(),d.of,d.stdStart);}
+    else if(d.stdStartPick!==undefined){pickTasks(d.stdStartPick);return;}
     // the standard's machines: each a toggle, one at least; several split the run into shards
     else if(d.stdWhere){const rec=r(),list=C.whereList(rec),on=list.includes(d.stdWhere),next=on?list.filter(w=>w!==d.stdWhere):[...list,d.stdWhere];if(!next.length)return;rec.where=next.length>1?next:next[0];}
     // hosts or Boat sandboxes: a sandbox run starts from this machine alone
@@ -1293,7 +1429,7 @@
       return;
     }
     else if(d.remove!==undefined){r().custom.splice(Number(d.remove),1);render();$('#nb-add').focus();return;}   // the next row takes its number: not to its Remove
-    else if(d.load){try{recipe=C.fromJSON(saved.find(s=>s.id===d.load).recipe);savedId=d.load;step=REVIEW;dropStartOverAsk();$('#nb-saved').close();status('Loaded “'+(recipe.title||recipe.name)+'”.');}catch(error){status('This saved recipe cannot be read: '+error.message);return;}}
+    else if(d.load){try{recipe=C.fromJSON(saved.find(s=>s.id===d.load).recipe, loadNotes);savedId=d.load;step=REVIEW;dropStartOverAsk();$('#nb-saved').close();status('Loaded “'+(recipe.title||recipe.name)+'”.');}catch(error){status('This saved recipe cannot be read: '+error.message);return;}}
     else if(d.ask){const q=$('#nb-ask');q.innerHTML=C.deleteAsk(saved.find(s=>s.id===d.ask),'nb-ask-h',esc);q.showModal();return;}
     else if(d.close!==undefined){$('#nb-ask').close();return;}
     else if(d.delete){$('#nb-ask').close();try{await store.remove(d.delete);saved=saved.filter(s=>s.id!==d.delete);if(savedId===d.delete)savedId='';renderSaved();$('#nb-saved-close').focus();status('Saved recipe deleted.');}catch(e){status('Not deleted: '+e.message);}return;}
@@ -1312,7 +1448,7 @@
     // Review's link to an error a field holds: to that field, not the step's heading
     const f=d.errorField&&$(`#nb-form [data-field="${d.errorField}"]`);if(f){f.focus({preventScroll:true});f.scrollIntoView({block:'center'});}
   });
-  // a benchmark chosen on the Benchmark step's grid, or an agent or capability picked or let go on the
+  // a benchmark chosen on the Benchmark step's grid, or an agent or Module picked or let go on the
   // Agent step's; the page stays where it is and the focus on its card
   root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k);}inPlace(()=>render());event.target.focus({preventScroll:true});});
   root.addEventListener('input',event=>{
@@ -1356,6 +1492,7 @@
     if(d.providerModel)commitModel(el);
     else if(d.custom?.endsWith(':type'))keepFocus($('#nb-parameters'),()=>{$('#nb-parameters').innerHTML=customRows(!['common','extra'].includes(tab)?tab:'');});
     else if(d.stdUnsandboxed!==undefined){r().unsandboxed=el.checked;refreshPlan();}
+    else if(d.reasoning!==undefined){C.setReasoning(r(),d.reasoning,el.value===(d.default||'')?'':el.value);refreshPlan();}   // the default is no level: the provider's
     else if(d.stdVersion!==undefined){   // keep the grid's filters while refreshing the version's origin and settings
       C.setStandardBenchmark(r(),el.value);inPlace(()=>render());}
     else if(d.stdTasksetSelect!==undefined){C.setTaskSet(r(),d.stdTasksetSelect,el.value);renderForm();refreshPlan();}
@@ -1372,7 +1509,7 @@
     else if(d.harborChoice!==undefined){const rec=r(),v=el.value;if(v==='path')rec.harborDev='';else if(v==='dev')rec.harborDev=rec.harborDev||'~/harbor-dev/.venv/bin/harbor';renderForm();refreshPlan();if(v==='dev')root.querySelector('[data-field="harborDev"]')?.select();}
     else if(el.id==='nb-import-file'){
       const file=el.files[0];if(!file)return;
-      try{if(file.size>100000)throw Error('Recipe file is too large.');recipe=C.fromJSON(await file.text());savedId='';step=REVIEW;dropStartOverAsk();render(true);status('Imported “'+(recipe.title||recipe.name)+'”. Check it, then Run.');}catch(error){status('Could not import recipe: '+error.message);}el.value='';
+      try{if(file.size>100000)throw Error('Recipe file is too large.');recipe=C.fromJSON(await file.text(), loadNotes);savedId='';step=REVIEW;dropStartOverAsk();render(true);status('Imported “'+(recipe.title||recipe.name)+'”. Check it, then Run.');}catch(error){status('Could not import recipe: '+error.message);}el.value='';
     }
   });
   { const dl=document.getElementById('nb-models'); if(dl){const seen=new Set(); for(const o of [...dl.options]){const v=C.bareModel(o.value); if(!v||seen.has(v)){o.remove();continue;} seen.add(v); o.value=v;}} }

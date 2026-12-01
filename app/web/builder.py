@@ -91,7 +91,7 @@ def _values(v) -> list:
 @app.route("/new-run/agents")
 def new_run_agents():
     """The Agent step's grid for one benchmark of the standard (?benchmark=key or key@version), as a fragment the
-    builder puts in its page: its agents or capabilities as pick cards (templates/builder/agents.html), or rows with
+    builder puts in its page: its agents or Modules as pick cards (templates/builder/agents.html), or rows with
     ?view=table, from the entries the Agents page lists (``recipe.entries``), each greyed with the reasons it does not fit."""
     benches = definitions.load("benchmark", every=True)[0]
     b = definitions.find(benches, request.args.get("benchmark", ""))
@@ -118,7 +118,7 @@ def new_run_agents():
 
 
 def _setup_card(b: dict, key: str, procedure: str) -> dict:
-    """The selected version's own procedure, run by its own code: a pick card beside the agents or capabilities, named
+    """The selected version's own procedure, run by its own code: a pick card beside the agents or Modules, named
     as its settings tab is."""
     x = b["setups"][key]
     return {"pick": {"value": key}, "id": "pick-" + key, "icon": "#i-origin", "title": {"text": procedure, "title": x.get("summary", "")},
@@ -128,7 +128,7 @@ def _setup_card(b: dict, key: str, procedure: str) -> dict:
 
 
 def _pick_card(b: dict, e: dict) -> dict:
-    """An agent's or a capability's pick card for the benchmark ``b``: its name and mark, its protocol, where it comes
+    """An agent's or a Module's pick card for the benchmark ``b``: its name and mark, its protocol, where it comes
     from, and a tick for each doubt about a port ``b`` needs (that it proved them is what lets it run ``b``); greyed, why (whole in its tooltip)."""
     d, why = e["d"], e["fits"][0]["why"]
     rows = {r["port"]: r for r in e["ports"] if r["state"] == "proven"}
@@ -226,8 +226,9 @@ def new_run_runner():
 def _standard_compile(recipe: dict) -> dict:
     out = standard_recipe.compile(recipe, docker_unusable=execute.docker_problem, boat_unusable=boat.unusable,
                                   boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced)
-    # served_models: each model field's model as the run sends it, which Served by lists the providers of
-    return {k: out[k] for k in ("errors", "notes", "review", "jobs", "confirm", "served_models")}
+    # served_models: each model field's model as the run sends it, which Served by lists the providers of;
+    # own_reasoning: by field, what sets its reasoning in every job, which greys its select
+    return {k: out[k] for k in ("errors", "notes", "review", "jobs", "confirm", "served_models", "own_reasoning")}
 
 
 @app.route("/new-run/prerequisites", methods=["POST"])
@@ -239,7 +240,11 @@ def new_run_prerequisites():
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Machines are checked from a browser on the application host only.")
-    body = request.get_json(silent=True) or {}
+    return prerequisites_of(request.get_json(silent=True) or {})
+
+
+def prerequisites_of(body: dict):
+    """``new_run_prerequisites`` past its guards, for the page and the API (``web/api.py``)."""
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
     if len(json.dumps(recipe)) > 200_000:
         abort(413)
@@ -576,6 +581,25 @@ def new_run_endpoints():
         return jsonify(ok=True, endpoints=providers.list_endpoints(provider, model))
     except ValueError as error:
         return jsonify(ok=False, endpoints=[], message=str(error)), 502
+
+
+@app.route("/new-run/reasoning", methods=["POST"])
+def new_run_reasoning():
+    """The reasoning levels one model offers, for the Model step's select beside it: asked each time it is chosen,
+    never kept. ``levels`` empty: it has none to choose."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    body = request.get_json(silent=True)
+    provider = body.get("provider") if isinstance(body, dict) else None
+    model = body.get("model") if isinstance(body, dict) else None
+    if providers.split(provider)[0] not in providers.PROVIDERS or not isinstance(model, str) or not model.strip():
+        return jsonify(ok=False, levels=[], default=None, message="Choose a provider and a model."), 400
+    try:
+        found = providers.list_reasoning(provider, model) or {"levels": [], "default": None}
+    except ValueError as error:
+        return jsonify(ok=False, levels=[], default=None, message=str(error)), 502
+    return jsonify(ok=True, **found)
 
 
 @app.route("/new-run/models", methods=["POST"])

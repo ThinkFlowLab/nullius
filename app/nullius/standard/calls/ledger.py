@@ -53,7 +53,7 @@ import os
 import uuid
 from typing import Optional, Tuple
 
-from nullius import ondisk
+from nullius import ondisk, prices
 
 OUTPUT = 4096                       # output tokens booked for a call before the run has had a reply from its model
 ERROR = "SpendingCapError"          # what a unit the cap ended carries: its own outcome outside the rate, never a miss (runs.classify)
@@ -70,7 +70,7 @@ class Unavailable(Exception):
 def models(other: dict, model, judge, simulator, embed, control: bool = False) -> list:
     """Every model a run's relays may send a call to, as sent: the run's own, the judge's, the simulated
     user's (never a control's: it holds no conversation), an option's embeddings and the side models of
-    ``other`` (the agent, capability or setup). What a capped run must have a price for."""
+    ``other`` (the agent, Module or setup). What a capped run must have a price for."""
     side = [(to or name) for name, _, to in (str(m).partition("=") for m in (other.get("model") or {}).get("side_models") or ())]
     return [m for m in dict.fromkeys([model, judge, None if control else simulator, embed, *side]) if m]
 
@@ -85,13 +85,14 @@ def unit_of(tag: str) -> Optional[str]:
 
 def bound(req: dict, raw: bytes, row: dict, path: str = "", seen: Optional[int] = None, output: bool = True) -> float:
     """What a call is likely to cost, in USD, at ``row`` (a price row, USD
-    per million tokens). Input: the request's characters over three - its
+    per million tokens), at its rates for a prompt that size (``prices.rates``). Input: the request's characters over three - its
     JSON whole, less what it carries as base64 - at the dearer of the input
     and the cache-write price. Output: ``seen``, the average reply the run
     has had from this model, or ``OUTPUT`` before any; never more than the
     limit the call names or the row's own. An embeddings call has none.
     ``output`` False: the request alone, which is no guess."""
     tokens = math.ceil(max(0, len(raw) - _blobs(req)) / 3)
+    row = prices.rates(row, tokens)
     rate = max(row["input"], row.get("cache_write") or 0, row.get("cache_write_1h") or 0)
     out = 0
     if output and not path.split("?")[0].endswith("/embeddings"):
@@ -119,14 +120,24 @@ class Ledger:
         self.path = path
 
     @classmethod
-    def create(cls, path: str, max_usd: Optional[float] = None, unit_max_usd: Optional[float] = None) -> "Ledger":
-        """``max_usd``: the run's cap, or None for a run with a cap per unit alone. ``unit_max_usd``: each unit's."""
+    def create(cls, path: str, max_usd: Optional[float] = None, unit_max_usd: Optional[float] = None,
+               seen: Optional[dict] = None) -> "Ledger":
+        """``max_usd``: the run's cap, or None for a run with a cap per unit alone. ``unit_max_usd``: each unit's.
+        ``seen``: the replies earlier runs of the job had from each model ([count, output tokens]), so that a later
+        run's first calls are booked at their average, not guessed."""
         os.makedirs(os.path.dirname(path), exist_ok=True)
         led = cls(path)
         led._write({"max_usd": None if max_usd is None else float(max_usd),
                     "unit_max_usd": None if unit_max_usd is None else float(unit_max_usd),
-                    "spent_usd": 0.0, "unsettled_usd": 0.0, "held": {}, "closed": False, "seen": {}, "units": {}, "of": {}})
+                    "spent_usd": 0.0, "unsettled_usd": 0.0, "held": {}, "closed": False, "seen": dict(seen or {}), "units": {}, "of": {}})
         return led
+
+    def replies(self) -> dict:
+        """The replies this ledger has had from each model, {model: [count, output tokens]}; {} when it cannot be read."""
+        try:
+            return {m: list(v) for m, v in self._read()["seen"].items()}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
 
     @contextlib.contextmanager
     def _locked(self):
@@ -225,6 +236,16 @@ class Ledger:
             doc["of"].pop(booking, None)
             if doc["held"].pop(booking, None) is not None:
                 self._write(doc)
+
+    def reopen(self, max_usd: float) -> None:
+        """A new start of what the ledger caps (a study that goes on), under
+        ``max_usd``: open again, what was spent kept; a cap it replaces is
+        kept in ``caps``, with what had been spent under it."""
+        with self._locked() as doc:
+            if doc["max_usd"] != float(max_usd):
+                doc.setdefault("caps", []).append({"max_usd": doc["max_usd"], "spent_usd": doc["spent_usd"]})
+            doc["max_usd"], doc["closed"] = float(max_usd), False
+            self._write(doc)
 
     def unit_left(self, unit: str) -> Optional[float]:
         """What ``unit`` may still spend under its own cap, every try of it

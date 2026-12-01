@@ -45,6 +45,8 @@ PARAMETERS = [
 LAUNCH = {
     "swe-bench-verified": {"local": "../harbor-datasets/swe-bench-verified"},
     "terminal-bench": {"local": "../harbor-datasets/terminal-bench"},
+    # Its tasks read ../../../assets and ../../../.env, so the folder stays in its clone.
+    "healthagentbench": {"local": "../HealthAgentBench/tasks"},
     # A generator: the program `uv run` starts in a checkout of the repository that holds it, writing to --output-dir.
     "tau3-bench": {"local": "../harbor-datasets/tau3-bench",
                    "generate": {"program": "tau3-bench", "checkout": "tau2-bench checkout · dev/tau3 branch", "example": "../tau2-bench"}},
@@ -65,7 +67,7 @@ def payload(cat, jobs):
         "runnerGone": providers.GONE,
         # the providers a run is sent to, from the registry
         "providers": providers.run_choices(),
-        # the standard's benchmarks, agents and capabilities, and why a pair does not fit (standard/pages/recipe.py, choices)
+        # the standard's benchmarks, agents and Modules, and why a pair does not fit (standard/pages/recipe.py, choices)
         "standard": standard.choices(),
         "parameters": PARAMETERS, "benchmarks": [asdict(b) | {"label": b.label} for b in cat.benchmarks],
         "datasets": [asdict(d) | LAUNCH.get(d.key, {}) for d in cat.datasets],

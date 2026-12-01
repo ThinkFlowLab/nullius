@@ -7,13 +7,15 @@ own code at the tested commit ($NULLIUS_UPSTREAM), imported, not copied: its
 modules import torch, bert_score and the vendors' clients, so the driver runs
 in the environment of its own that standard.json declares (driver.install).
 
-units    - every question of categories 1 to 4, as <sample_id>:<n>: the
+units    - every conversation, by its sample_id, as the paper batches its
+           questions: the memory is given a conversation once and asked its selected
+           questions. Those of categories 1 to 4, each <sample_id>:<n>: the
            published code cannot ask or score the adversarial category 5, whose
            records have no "answer". The version "full", whose
            upstream reads their "adversarial_answer", has them too
-setup    - the question's conversation, a session at a time, for ``add``;
-           the question, for ``recall``
-produce  - LoCoMo's reader prompt over what the memory recalled, as its RAG
+setup    - the conversation, a session at a time, for ``add``; each of its
+           questions, for ``recall``
+produce  - for each question, LoCoMo's reader prompt over what the memory recalled, as its RAG
            mode builds it (task_eval/gpt_utils.py: the context, a blank line,
            QA_PROMPT; a category-2 question carries the date hint
            get_gpt_answers adds), asked by LoCoMo's own run_chatgpt
@@ -27,18 +29,19 @@ produce  - LoCoMo's reader prompt over what the memory recalled, as its RAG
            "gpt-3.5" is asked as gpt-3.5-turbo, as the system; one with
            "gpt-4", as the user; any other raises), it retries API,
            connection and unavailable errors without end (a rate limit with
-           no wait), and a reply with no text fails the question. The run's
-           turn_seconds bounds it: past them the question is the reader's
-           error and the driver is started again for the next. A category-5
+           no wait), and a reply with no text fails the question: that
+           question is left unscored, with its error, and the others go on.
+           The run's turn_seconds bounds the whole conversation. A category-5
            question is a choice between its false answer and "Not mentioned in
            the conversation", in get_gpt_answers' words and QA_PROMPT_CAT_5, its
            reply read by get_cat_5_answer; which comes first is drawn from the
-           unit's id, so every memory is asked the same
+           question's id, so every memory is asked the same
 score    - LoCoMo's own eval_question_answering (task_eval/evaluation.py) on
-           the one question: token F1 with its normalisation and Porter
+           each question: token F1 with its normalisation and Porter
            stemming, category 1 by comma-separated parts, category 3 against
            the reference's part before the first ";", category 5 whether it
-           says the conversation does not mention it
+           says the conversation does not mention it; the mean over the
+           questions scored, each question a part
 answer   - a setup's (original, model): LoCoMo's own task_eval/evaluate_qa.py,
            run as published on the one conversation - the version's
            questions, as its scripts feed it - with --model
@@ -56,7 +59,15 @@ answer   - a setup's (original, model): LoCoMo's own task_eval/evaluate_qa.py,
            scripts/generate_observations.sh and generate_session_summaries.sh
            pass (the latter's "---data-file" read as the --data-file it
            means). Its encoders run on a CUDA GPU, as published
-oracle   - the reference control: the question's own "answer" field as that
+judge    - the experiment judge, only when the run names its model, whichever
+           memory runs: the LLM judge Mem0 published for LoCoMo (evaluation/metrics/llm_judge.py
+           at mem0ai/mem0 aae5989, Apache-2.0; its prompt and call copied
+           below, as that repository no longer holds them), asked of each
+           answer of categories 1 to 4 against the whole reference, as Mem0's
+           script reads it; the share it marks CORRECT is the score's
+           complement, beside the F1 and never in its place. A question whose
+           judge call failed is left unjudged, with its error
+oracle   - the reference control: each question's own "answer" field as that
            scorer reads it - for category 3, its first part (``gold``): there
            the field can carry the authors' reasoning after a ";", which
            LoCoMo's evaluation cuts off before scoring, so the whole field
@@ -69,14 +80,16 @@ import inspect
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import textwrap
 
-sys.path.insert(0, os.environ["NULLIUS_UPSTREAM"])
-with contextlib.redirect_stdout(sys.stderr):    # stdout is the protocol's: the upstream's prints go to the log
-    from task_eval import evaluation, gpt_utils  # noqa: E402  as published
-import openai                                    # noqa: E402  0.28, the client run_chatgpt is written for
+if "--list-only" not in sys.argv:
+    sys.path.insert(0, os.environ["NULLIUS_UPSTREAM"])
+    with contextlib.redirect_stdout(sys.stderr):    # upstream prints belong in the log
+        from task_eval import evaluation, gpt_utils
+    import openai                                # 0.28, the client run_chatgpt is written for
 
 DATA = {}
 CATEGORIES = (1, 2, 3, 4, 5) if os.environ.get("NULLIUS_VERSION") == "full" else (1, 2, 3, 4)
@@ -90,34 +103,51 @@ def load():
     return DATA
 
 
-def question(unit):
-    sid, n = unit.rsplit(":", 1)
-    return load()[sid], load()[sid]["qa"][int(n)]
+def selected_questions():
+    """A task set's per-conversation question membership, checked before any unit runs."""
+    selected = json.loads(os.environ.get("NULLIUS_TASK_QUESTIONS", "{}"))
+    if not isinstance(selected, dict):
+        raise ValueError("task set questions: expected a mapping by conversation")
+    for unit, ids in selected.items():
+        if unit not in load():
+            raise ValueError(f"task set questions: unknown conversation {unit}")
+        known = {f"{unit}:{i}" for i, q in enumerate(load()[unit]["qa"]) if q.get("category") in CATEGORIES}
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in known for i in ids):
+            raise ValueError(f"task set questions: unknown or excluded by this version in {unit}: {ids}")
+        if len(set(ids)) != len(ids):
+            raise ValueError("task set questions: list each question once")
+    return selected
+
+
+def questions(unit):
+    """Selected questions with original ids; unmentioned conversations keep every question."""
+    selected = selected_questions().get(unit)
+    return {f"{unit}:{i}": q for i, q in enumerate(load()[unit]["qa"])
+            if q.get("category") in CATEGORIES and (selected is None or f"{unit}:{i}" in selected)}
 
 
 def units(dataset, setup=None):
-    if setup:                                    # a setup's unit is a conversation, as the paper batches its questions
-        return {"units": list(load())}
-    out = []
-    for sid, conv in load().items():
-        out += [f"{sid}:{i}" for i, q in enumerate(conv["qa"]) if q.get("category") in CATEGORIES]
-    return {"units": out}
+    selected_questions()
+    return {"units": list(load())}
 
 
 def describe(dataset, **_):
     out = {}
     for unit in units(dataset)["units"]:
-        q = question(unit)[1]
-        text = q["question"]
-        out[unit] = {"title": text, "text": text, "categories": {"category": str(q["category"])}}
+        conv = load()[unit]
+        c = conv["conversation"]
+        n = sum(1 for k in c if k.startswith("session_") and not k.endswith("date_time"))
+        out[unit] = {"title": f"{c.get('speaker_a')} and {c.get('speaker_b')}",
+                     "text": f"{n} sessions, {len(questions(unit))} questions",
+                     "questions": [{"id": i, "text": q["question"]} for i, q in questions(unit).items()]}
     return {"units": out}
 
 
-# What goes into the memory for each session: the run's ``rag_mode`` option, LoCoMo's --rag-mode - dialog
+# What goes into the memory for each session: the run's ``retrieval`` option, LoCoMo's --rag-mode - dialog
 # (the conversation), or the authors' own released extractions, observation (facts per speaker) and
-# summary (one per session). How a fact or a summary is put as a turn is ours: a fact is its speaker's
-# turn, a summary one turn whose role is "summary".
-RAG_MODE = os.environ.get("NULLIUS_OPTION_RAG_MODE", "dialog")
+# summary (one per session); none is the setups' alone. How a fact or a summary is put as a turn is ours:
+# a fact is its speaker's turn, a summary one turn whose role is "summary".
+RAG_MODE = os.environ.get("NULLIUS_OPTION_RETRIEVAL", "dialog")
 
 
 def sessions(conv):
@@ -141,8 +171,7 @@ def sessions(conv):
 
 
 def setup(unit, dir):
-    conv, q = question(unit)
-    return {"memory": {"add": sessions(conv), "recall": [{"id": unit, "question": q["question"]}]}}
+    return {"memory": {"add": sessions(load()[unit]), "recall": [{"id": i, "question": q["question"]} for i, q in questions(unit).items()]}}
 
 
 def reader_words(category):
@@ -163,18 +192,31 @@ def reader_words(category):
     raise RuntimeError(f"LoCoMo's get_gpt_answers no longer words a category-{category} question as it did")
 
 
-HINT, _ = reader_words(2)
-CHOICE, UNMENTIONED = reader_words(5) if 5 in CATEGORIES else ("", "")
+HINT, _ = reader_words(2) if "--list-only" not in sys.argv else ("", "")
+CHOICE, UNMENTIONED = reader_words(5) if 5 in CATEGORIES and "--list-only" not in sys.argv else ("", "")
 
 
 def produce(unit, dir, recalled, model, base_url, key):
-    _, q = question(unit)
-    memory = recalled[0]["memory"] if recalled else ""
+    """Each question's answer by its id; a question the reader failed, its error."""
+    asked = questions(unit)
+    out = {}
+    for r in recalled:
+        try:
+            out[r["id"]] = read(r["id"], asked[r["id"]], r.get("memory") or "", model, base_url, key)
+        except Exception as e:
+            out[r["id"]] = {"error": f"{type(e).__name__}: {e}"}
+    if out and all(isinstance(a, dict) for a in out.values()):
+        raise RuntimeError(f"the reader answered none of the {len(out)} questions; the first: {next(iter(out.values()))['error']}")
+    return {"answer": json.dumps(out)}
+
+
+def read(qid, q, memory, model, base_url, key):
+    """LoCoMo's reader on one question."""
     asked = q["question"] + (HINT if q["category"] == 2 else "")
     prompt, choices = gpt_utils.QA_PROMPT, {}
     if q["category"] == 5:
         pair = [UNMENTIONED, q["adversarial_answer"]]
-        if random.Random(unit).random() >= 0.5:
+        if random.Random(qid).random() >= 0.5:
             pair.reverse()
         prompt, choices, asked = gpt_utils.QA_PROMPT_CAT_5, dict(zip("ab", pair)), q["question"] + CHOICE.format(*pair)
     query = (memory or "(nothing recalled)") + "\n\n" + prompt.format(asked)
@@ -187,7 +229,7 @@ def produce(unit, dir, recalled, model, base_url, key):
                                        temperature=0, wait_time=2)
     if choices:
         answer = gpt_utils.get_cat_5_answer(answer, choices)
-    return {"answer": answer.strip()}
+    return answer.strip()
 
 
 def reference(q):
@@ -236,9 +278,9 @@ def upstream(script, argv, dir, env):
         raise RuntimeError(f"{script} exited {rc}: " + " | ".join(tail))
 
 
-def answer(unit, dir, setup, model, base_url, key):
+def answer(unit, dir, setup, model, base_url, key, **_):
     conv = load()[unit]
-    fed = dict(conv, qa=[q for q in conv["qa"] if q.get("category") in CATEGORIES])
+    fed = dict(conv, qa=list(questions(unit).values()))
     asked = os.path.join(dir, ASKED)
     with open(asked, "w") as f:
         json.dump([fed], f)
@@ -263,7 +305,63 @@ def answer(unit, dir, setup, model, base_url, key):
     return {"answer": json.dumps({str(i): q.get(f"{k}_prediction", "") for i, q in enumerate(qa)}), "model": model}
 
 
-def score(unit, dir, transcript, answer, setup=None, **_):
+# The judge prompt Mem0 published for LoCoMo, mem0ai/mem0 evaluation/metrics/llm_judge.py at aae5989e78a6188b3b047c104d960c9ad0927e75, word for word.
+JUDGE_PROMPT = """
+Your task is to label an answer to a question as ’CORRECT’ or ’WRONG’. You will be given the following data:
+    (1) a question (posed by one user to another user), 
+    (2) a ’gold’ (ground truth) answer, 
+    (3) a generated answer
+which you will score as CORRECT/WRONG.
+
+The point of the question is to ask about something one user should know about the other user based on their prior conversations.
+The gold answer will usually be a concise and short answer that includes the referenced topic, for example:
+Question: Do you remember what I got the last time I went to Hawaii?
+Gold answer: A shell necklace
+The generated answer might be much longer, but you should be generous with your grading - as long as it touches on the same topic as the gold answer, it should be counted as CORRECT. 
+
+For time related questions, the gold answer will be a specific date, month, year, etc. The generated answer might be much longer or use relative time references (like "last Tuesday" or "next month"), but you should be generous with your grading - as long as it refers to the same date or time period as the gold answer, it should be counted as CORRECT. Even if the format differs (e.g., "May 7th" vs "7 May"), consider it CORRECT if it's the same date.
+
+Now it's time for the real question:
+Question: {question}
+Gold answer: {gold_answer}
+Generated answer: {generated_answer}
+
+First, provide a short (one sentence) explanation of your reasoning, then finish with CORRECT or WRONG. 
+Do NOT include both CORRECT and WRONG in your response, or it will break the evaluation script.
+
+Just return the label CORRECT or WRONG in a json format with the key as "label".
+"""
+JUDGE_LABEL = "Judge"
+JUDGE_WHY = ("The mean score counts words shared with the reference, so a right answer in other words scores low. "
+             "A judge model reads the meaning instead")
+
+
+def judge_says(q, answer, judge):
+    """Mem0's evaluate_llm_judge on one answer: its request, its reading of the reply (extract_json, then "label")."""
+    reply = openai.ChatCompletion.create(
+        model=judge["model"], api_base=judge["base_url"], api_key=judge["key"],
+        messages=[{"role": "user", "content": JUDGE_PROMPT.format(question=q["question"], gold_answer=q["answer"], generated_answer=answer)}],
+        response_format={"type": "json_object"}, temperature=0.0)
+    text = reply["choices"][0]["message"]["content"].strip()
+    found = re.search(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL)
+    return "CORRECT" if json.loads(found.group(1) if found else text)["label"] == "CORRECT" else "WRONG"
+
+
+def judged(rows, judge):
+    """Each row (its question, answer and record) given the judge's label, or its error; the complement over them."""
+    said = []
+    for q, answer, row in rows:
+        if q["category"] == 5:                   # Mem0's script skips them
+            continue
+        try:
+            row["judge"] = judge_says(q, answer, judge)
+            said.append(row["judge"] == "CORRECT")
+        except Exception as e:
+            row["judge_error"] = f"{type(e).__name__}: {e}"
+    return {"label": JUDGE_LABEL, "score": sum(said) / len(said), "n": len(said), "why": JUDGE_WHY} if said else None
+
+
+def score(unit, dir, transcript, answer, setup=None, judge=None, **_):
     if setup:                                    # the upstream's own F1 per question, as evaluate_qa.py wrote it
         with open(os.path.join(dir, ANSWERS)) as f:
             qa = json.load(f)[0]["qa"]
@@ -279,22 +377,34 @@ def score(unit, dir, transcript, answer, setup=None, **_):
         parts = {"n": len(got), "by": "category",
                  "parts": [{"n": i + 1, "text": q["question"], "group": q["category"], "score": q.get(f"{k}_f1")}
                            for i, q in enumerate(qa) if isinstance(q.get(f"{k}_f1"), (int, float))]}
-        return {"reward": sum(got) / len(got) if got else 0.0, **({"parts": parts} if got else {}),
-                "detail": dict({"questions": len(qa), "scored": len(got), "model": model,
-                                "per_question": [dict({"question": q["question"], "reference": reference(q), "category": q["category"],
-                                                       "answer": q.get(f"{k}_prediction"), "f1": q.get(f"{k}_f1")},
-                                                      **({"retrieved": q.get(f"{k}_prediction_context"), "recall": q.get(f"{k}_recall")} if rag else {}))
-                                                 for q in qa]}, **rag)}
-    _, q = question(unit)
-    with contextlib.redirect_stdout(sys.stderr):
-        values, _, _ = evaluation.eval_question_answering([dict(q, prediction=answer or "")], "prediction")
-    return {"reward": float(values[0]), "detail": {"question": q["question"], "reference": reference(q), "category": q["category"],
-                                                  "answer": answer, "evidence": q.get("evidence")}}
+        per = [dict({"id": qid, "question": q["question"], "reference": reference(q), "category": q["category"],
+                     "answer": q.get(f"{k}_prediction"), "f1": q.get(f"{k}_f1")},
+                    **({"retrieved": q.get(f"{k}_prediction_context"), "recall": q.get(f"{k}_recall")} if rag else {}))
+               for qid, q in zip(questions(unit), qa)]
+        also = judged([(q, row["answer"] or "", row) for q, row in zip(qa, per) if isinstance(row["f1"], (int, float))], judge) if judge else None
+        return {"reward": sum(got) / len(got) if got else 0.0, **({"parts": parts} if got else {}), **({"complement": also} if also else {}),
+                "detail": dict({"questions": len(qa), "scored": len(got), "model": model, "per_question": per}, **rag)}
+    asked = questions(unit)
+    given = json.loads(answer) if answer else {}                 # nop: nothing, so every answer empty
+    got = {i: given.get(i, "") for i in asked if not isinstance(given.get(i), dict)}
+    values = []
+    if got:
+        with contextlib.redirect_stdout(sys.stderr):
+            values, _, _ = evaluation.eval_question_answering([dict(asked[i], prediction=a) for i, a in got.items()], "prediction")
+    f1 = dict(zip(got, (float(v) for v in values)))
+    parts = [{"n": n + 1, "text": q["question"], "group": q["category"], "score": f1[i]}
+             for n, (i, q) in enumerate(asked.items()) if i in f1]
+    per = [dict({"id": i, "question": q["question"], "reference": reference(q), "category": q["category"], "evidence": q.get("evidence")},
+                **({"answer": got[i], "f1": f1[i]} if i in f1 else {"error": given[i]["error"]}))
+           for i, q in asked.items()]
+    also = judged([(q, got[i], row) for (i, q), row in zip(asked.items(), per) if i in f1], judge) if judge else None
+    return {"reward": sum(f1.values()) / len(f1) if f1 else 0.0, **({"parts": {"n": len(f1), "by": "category", "parts": parts}} if f1 else {}),
+            **({"complement": also} if also else {}),
+            "detail": {"questions": len(asked), "scored": len(f1), "per_question": per}}
 
 
 def oracle(unit, dir):
-    _, q = question(unit)
-    return {"answer": gold(q)}
+    return {"answer": json.dumps({i: gold(q) for i, q in questions(unit).items()})}
 
 
 HANDLERS = {"describe": describe, "units": units, "setup": setup, "produce": produce, "score": score, "oracle": oracle, "answer": answer}

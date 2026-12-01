@@ -96,9 +96,9 @@ class StandardBenchmarkSwitch(CompilerCase):
                                "standard", "harbor", "standard", "harbor"])
 
     def test_like_the_paper_is_offered_when_the_paper_fixes_a_model(self):
-        out = self.js('process.stdout.write(JSON.stringify(["longmemeval","tau3-bench","gsm8k","locomo"].map(k=>{const r=C.createStandard(k);'
+        out = self.js('process.stdout.write(JSON.stringify(["longmemeval","tau3-bench","gsm8k","locomo","vitabench"].map(k=>{const r=C.createStandard(k);'
                       'return [C.paperOffered(r),C.paperListed(r)];})));')
-        self.assertEqual(out, [[True, True], [True, False], [False, False], [False, False]])
+        self.assertEqual(out, [[True, True], [True, False], [False, False], [False, False], [False, False]])
 
     def test_like_the_leaderboard_sets_its_options_and_attempts_and_leaving_it_gives_them_back(self):
         out = self.js('const r=C.createStandard("tau3-bench");r.repeat=2;r.simulator_model="x";'
@@ -131,11 +131,11 @@ class StandardBenchmarkSwitch(CompilerCase):
         self.assertEqual(out, [2, None, False])
 
     def test_another_benchmarks_options_are_dropped(self):
-        # a memory benchmark's RAG mode does not follow the recipe to an agent benchmark; a value the benchmark takes stays
-        out = self.js('const r=C.createStandard("locomo");r.bench_options={rag_mode:"summary",retrieval:"nope"};'
+        # a memory benchmark's retrieval does not follow the recipe to an agent benchmark; a value the benchmark takes stays
+        out = self.js('const r=C.createStandard("locomo");r.bench_options={retrieval:"summary",top_k:"nope"};'
                       'const kept=JSON.stringify(C.setStandardBenchmark(JSON.parse(JSON.stringify(r)),"locomo").bench_options);'
                       'C.setStandardBenchmark(r,"tau3-bench");process.stdout.write(JSON.stringify([kept,r.bench_options]));')
-        self.assertEqual(out, ['{"rag_mode":"summary"}', {}])
+        self.assertEqual(out, ['{"retrieval":"summary"}', {}])
 
 
 class CommonAndPerAgent(CompilerCase):

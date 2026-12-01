@@ -9,8 +9,8 @@ verdicts, the earliest start and the latest end - and its ``config.json``
 the shards' with ``shard`` taken out and ``merged_from`` put in.
 
 What is merged must be one launch: the same launch id, benchmark and
-version, dataset, agent or capability and model, the same serving providers
-pinned for each model (``served_by``) and the same number of shards - else it
+version, dataset, agent or Module and model, the same serving providers
+pinned for each model (``served_by``), the same reasoning (``reasoning``) and the same number of shards - else it
 is refused, naming what differs, unless ``force``. Two trials of
 one unit are always refused, with the units named: one of them would be
 counted twice. So are shards whose lists of units (``run.units_file``) hold
@@ -48,15 +48,15 @@ from nullius.standard.contract.names import backend as backend_name
 # What every shard of one launch shares, as (what a refusal calls it, where it is in config.json).
 SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmark")),
         ("benchmark version", ("standard", "benchmark_version")), ("dataset", ("datasets", 0, "name")),
-        ("agent or capability", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
-        ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")),
+        ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
+        ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
         ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
         ("task set", ("standard", "task_set")))
 
 
 LISTED = 1000
 OWN = (("benchmark", ("standard", "benchmark")), ("benchmark version", ("standard", "benchmark_version")),
-       ("control", ("standard", "control", "name")), ("agent or capability", ("standard", "plugged")))
+       ("control", ("standard", "control", "name")), ("agent or Module", ("standard", "plugged")))
 
 
 class Refused(Exception):
@@ -276,9 +276,13 @@ def _budget(budgets: list) -> Optional[dict]:
     if not whole and not number(each):
         return None
     spent = [x.get("spent_usd") for x in budgets]
+    totals = [x["spent_total_usd"] if number(x.get("spent_total_usd")) else
+              x["spent_usd"] + (x.get("unsettled_usd") or 0) if number(x.get("spent_usd")) else None for x in budgets]
     unsettled = round(sum(x.get("unsettled_usd") or 0 for x in budgets), 6)
     return {"max_usd": round(sum(x["max_usd"] for x in budgets), 6) if whole else None,
             "spent_usd": None if any(not isinstance(v, (int, float)) for v in spent) else round(sum(spent), 6),
+            **({"spent_total_usd": sum(totals)} if all(number(v) for v in totals)
+               and any(number(x.get("spent_total_usd")) for x in budgets) else {}),
             **({"unsettled_usd": unsettled} if unsettled else {}), "stopped": whole and any(x.get("stopped") for x in budgets),
             # how many shards there were and how many stopped: each at its own share, not the launch at the sum
             **({"shards": len(budgets), "shards_stopped": sum(1 for x in budgets if x.get("stopped"))} if whole else {}),

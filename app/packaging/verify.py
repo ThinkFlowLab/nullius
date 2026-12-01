@@ -58,7 +58,7 @@ def digest():
 before = digest()
 web.app.config.update(TESTING=True)
 client = web.app.test_client()
-pages = ['/', '/benchmarks', '/agents', '/capabilities', '/settings',
+pages = ['/', '/benchmarks', '/agents', '/modules', '/settings',
          '/leaderboard', '/scoring', '/api/leaderboard', '/api/scoring',
          '/static/catalogue/agents/swe-agent.ico', '/static/catalogue/agents/digitalmate.svg',
          '/static/style.css', '/static/fonts/DMSans-Regular.woff2',

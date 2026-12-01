@@ -19,13 +19,14 @@ import tempfile
 from pathlib import Path
 
 from nullius import paths
+from nullius.catalogue import storage
 from nullius.standard.contract import definitions
 from nullius.standard.runner import sets as task_sets
 
 PACKAGE = Path(__file__).resolve().parents[2]
 FORMAT = 1
 _KINDS = {"benchmarks": ("benchmark.json", "standard.json"),
-          "agents": ("agent.json",), "capabilities": ("capability.json",)}
+          "agents": ("agent.json",), "modules": ("capability.json",)}
 _DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "capability.json",
               "proofs.json", "upstream-settings.json", "images.json", "data-source.json"}
 _PRIVATE = {"credentials", "credentials.json", "secret", "secret.json", "secrets", "secrets.json", "settings.json",
@@ -201,12 +202,15 @@ def _cached(destination: Path, marker: str, files: dict) -> bool:
 
 
 def recipe_sets(recipe: dict) -> list[tuple[str, str]]:
-    """The task sets a standard recipe runs (``task_sets``), as (benchmark, name): what its snapshot carries."""
+    """The task sets a standard recipe runs (``task_sets``) and those it begins with (``start_with``, set:NAME),
+    as (benchmark, name): what its snapshot carries."""
     asked = (recipe or {}).get("task_sets")
+    begun = (recipe or {}).get("start_with")
     bench = str((recipe or {}).get("benchmark") or "").partition("@")[0]
     if not bench:
         return []
     refs = [ref for ref in (asked.values() if isinstance(asked, dict) else []) if isinstance(ref, str) and ref]
+    refs += [ref[4:] for ref in (begun.values() if isinstance(begun, dict) else []) if isinstance(ref, str) and ref.startswith("set:")]
     return sorted({(bench, ref.partition("@")[0]) for ref in refs if ref})
 
 
@@ -225,7 +229,7 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
     files = {}
     for relative in _python(package):
         pieces = Path(relative).parts
-        if ((len(pieces) > 2 and pieces[0] == "catalogue" and pieces[1] in _KINDS)
+        if ((len(pieces) > 2 and pieces[0] == "catalogue" and pieces[1] in (*_KINDS, *storage.LEGACY))
                 or pieces[:2] == ("standard", "kits")):
             continue
         files[relative] = _read(package, relative)
@@ -238,7 +242,7 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
     for kind in _KINDS:
         entries = {}
         for catalogue_root in (bundled, user):
-            for directory in (("features", "capabilities") if kind == "capabilities" else (kind,)):
+            for directory in (storage.LEGACY if kind == "modules" else (kind,)):
                 base = catalogue_root / directory
                 if base.is_symlink():
                     raise ValueError("catalogue folders cannot be symlinks")

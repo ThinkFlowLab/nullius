@@ -118,6 +118,38 @@ class SearchOption(unittest.TestCase):
                 self.assertEqual(env["WEB_RESEARCH_MAX_FETCHES"], value)
 
 
+class WebTools(unittest.TestCase):
+    """A benchmark that turns agents' web tools off (``web_tools``): 0.2.9's search and page fetch denied in its config."""
+    def test_off_denies_its_web_tools_and_default_leaves_the_config_alone(self):
+        yaml = SimpleNamespace(safe_load=json.load, safe_dump=lambda data, stream, **kw: json.dump(data, stream))   # JSON is YAML
+        with tempfile.TemporaryDirectory() as directory, patch.dict("sys.modules", {"yaml": yaml}), \
+                patch.object(agent, "CONFIG", directory):
+            path = os.path.join(directory, "config.yaml")
+            before = {"permissions": {"enabled": False, "package_builtin_rules": True,
+                                      "tools": {"bash": "allow", "mcp_free_search": "allow"}}, "react": {}}
+            off = {"enabled": True, "package_builtin_rules": False,                  # the guard on, its own extra rules off
+                   "tools": {"bash": "allow", **{n: "deny" for n in agent.WEB_TOOLS}}}
+            for value, expected in (("default", before["permissions"]), ("off", off)):
+                with self.subTest(value=value), patch.dict(os.environ, {"NULLIUS_WEB_TOOLS": value}):
+                    with open(path, "w") as f:
+                        json.dump(before, f)
+                    agent.web_tools()
+                    with open(path) as f:
+                        self.assertEqual(json.load(f)["permissions"], expected)
+
+    def test_every_version_hands_the_wrapper_the_runs_value(self):
+        from nullius.standard.contract import definitions
+        from nullius.standard.runner import run
+        path = os.path.join(APP, "nullius", "catalogue", "agents", "jiuwenswarm", "agent.json")
+        with open(path) as f:
+            raw = json.load(f)
+        for version in ("0.2.7", "0.2.8", "0.2.9"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as home:
+                current = dict(definitions.resolve(raw, version), _here=os.path.dirname(path))
+                env = run.agent_env(current, "/install", home, "http://127.0.0.1:1", "fixture", {"web_tools": "off"})
+                self.assertEqual(env["NULLIUS_WEB_TOOLS"], "off")
+
+
 class RuntimeSocket(unittest.TestCase):
     def test_startup_uses_the_installed_acp_entry_point(self):
         # Upstream moved the bridge module into agent_gateway in 0.2.9;

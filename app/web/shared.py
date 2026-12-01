@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import ipaddress
+from dataclasses import replace
 from itertools import islice
 import secrets
 import os
@@ -16,7 +17,7 @@ from nullius.runs import parse
 from nullius import execution
 from nullius.catalogue import catalog
 from nullius import workspace
-from nullius import settings, paths
+from nullius import settings, paths, ondisk
 from nullius.redact import redact
 
 from .core import app
@@ -56,7 +57,8 @@ def _served_name(name: str) -> bool:
 
 @app.before_request
 def _refuse_foreign_host():
-    if not _served_name(_host_name(request.host)):
+    # the API's routes take a token no page can send (web/api.py): a client names the server as it reaches it
+    if not _served_name(_host_name(request.host)) and not request.path.startswith("/api/v1"):
         abort(421, description="This server answers on its own address only (localhost, an IP address or its --host name).")
 
 
@@ -330,8 +332,9 @@ def adopt_roots(roots, label="", new=False, into=""):
     if into and not (ws and ws.name == into):
         ws = workspace.load(WS_HOME, into)
     if ws and not new:
-        ws.roots = list(ws.roots) + [r for r in roots if r not in ws.roots]
-        workspace.save(ws)
+        added = list(ws.roots) + [r for r in roots if r not in ws.roots]
+        workspace.save(replace(ws, roots=added))
+        ws.roots = added
         if STATE["workspace"] is ws:
             open_workspace(ws)
         return ws
@@ -342,12 +345,25 @@ def adopt_roots(roots, label="", new=False, into=""):
     return ws
 
 
-def adopt_runs(runs):
+def adopt_runs(runs, into="", *, persist=True):
     """Runs just started: their jobs into a workspace as ``adopt_roots`` puts
-    them, each record naming it for a restart to put them back."""
-    ws = adopt_roots([ex.jobs for ex in runs])
+    them - ``into``, made under that name when there is none, the open one
+    left as it is. With ``persist=False``, the runs have not started: their
+    first record will name the workspace, without writing a resumable run yet."""
+    roots = [ex.jobs for ex in runs]
+    if into:
+        os.makedirs(WS_HOME, exist_ok=True)
+        with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
+            if workspace.load(WS_HOME, into, strict=True) is None:
+                workspace.create(WS_HOME, [], into, opened=False, exact=True)
+            ws = adopt_roots(roots, into=into)
+    else:
+        ws = adopt_roots(roots)
     for ex in runs:
-        ex.file_under(ws.name)
+        if persist:
+            ex.file_under(ws.name)
+        else:
+            ex.file_under(ws.name, persist=False)
 
 
 def _load_jobs():

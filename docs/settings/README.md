@@ -13,6 +13,7 @@ Existing results open without credentials.
 | [Hosts](run-hosts.md) | SSH machines |
 | [Data providers](data-providers.md) | Hugging Face and Docker Hub connections |
 | [Sandbox](sandbox.md) | Docker on this machine, the Boat key |
+| [API access](../api.md#tokens) | Tokens for scripts and assistants on other machines |
 | [General](other.md) | Tour and checklist |
 
 ## Variables
@@ -96,7 +97,7 @@ Personal settings and catalogue additions survive package upgrades. A user
 catalogue folder replaces the entire bundled folder of the same kind and key;
 files are never mixed between them. Standard commands that edit a bundled
 definition first copy that entry to the user catalogue. On a customized benchmark,
-agent or capability page, **Use bundled entry** removes that copy and its local
+agent or Module page, **Use bundled entry** removes that copy and its local
 proof records. Saved runs, results and credentials stay unchanged.
 
 ## Migrate an existing checkout

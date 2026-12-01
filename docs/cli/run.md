@@ -1,21 +1,22 @@
 # Run a benchmark
 
-One benchmark and one agent, capability, control or setup, into a job.
+One benchmark and one agent, Module, control or setup, into a job.
 
 ```bash title="Run"
-nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [-j N] \
+nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
     [--unsandboxed | --backend container|boat] [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
-    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
+    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
-    [--served-by [MODEL=]SLUG[,SLUG...]]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
+    [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
     [--attempts K] [--retries N] [--remove-images] [--judge-model M] [--simulator-model M] [--name NAME] [--jobs DIR] [--provider P]
 ```
 
 ```bash title="Examples"
-nullius standard run humaneval reference --model gpt-5-mini --limit 2 --unsandboxed
+nullius standard run humaneval goose --model gpt-5-mini --limit 2 --unsandboxed
 nullius standard run humaneval oracle --limit 6
 nullius standard run humaneval oracle --units tasks.txt
 nullius standard run humaneval oracle --set first-ten
+nullius standard run humaneval oracle --start-with 10
 nullius standard run locomo original --model gpt-3.5-turbo-4k
 nullius standard run locomo model --model gpt-4o-mini
 ```
@@ -29,22 +30,24 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
 | `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
 | `--set NAME` | Only the units of a [task set](task-sets.md), in its dataset |
+| `--start-with N\|FILE\|set:NAME\|ids:ID,ID...` | Plan the whole, start with some of it: [below](#plan-the-whole-start-with-some-of-it) |
 | `--unsandboxed` | An agent runs as you; else `--backend container` |
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
-| `--option NAME=VALUE` | An agent's or capability's option (repeatable) |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
-| `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
+| `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
 | `--timeout PHASE=SECONDS`, `--max-turns N` | A unit's time limit for a phase, a conversation's most turns, forced: [below](#time-limits) |
 | `--max-calls N` | The most model calls a unit's agent may make: [below](#a-cap-on-model-calls) |
 | `--constraint KEY=VALUE` | What the machine allows the run (repeatable): `cpus`, `memory_mb`, `processes`, `cpu_set`, `concurrency`, `gpu_ids` (indices, empty for none); [constraints](../settings/run-hosts.md#constraints). A recipe passes each machine's own |
 | `--served-by [MODEL=]SLUG[,SLUG...]` | On OpenRouter, the serving providers that may answer a model (repeatable): [below](#serving-providers) |
+| `--reasoning [MODEL=]LEVEL` | How much a model reasons, on every call sent as it (repeatable): [below](#reasoning) |
 | `--exchanges MODE`, `--exchanges-max-mb N` | What each unit's relay keeps of its agent's calls, and its bound ([below](#the-exchange-record)) |
 | `--attempts K` | Each unit K times; `result.json` carries `pass_hat_k` |
 | `--retries N` | Run a failed attempt again, up to N times: [below](#retries) |
 | `--remove-images` | Remove each image the run pulls or builds when its last unit ends (never with `--attempts`); by default they stay for the next run |
-| `--judge-model` | Instead of the official judge |
+| `--judge-model` | Instead of the official judge; on a benchmark with an experiment judge, runs it as this model |
 | `--simulator-model` | Instead of the official simulated user |
 | `--name` | The job's name |
 | `--jobs` | Where jobs are written (default `jobs_standard/` relative to the current directory) |
@@ -68,9 +71,9 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 
 | Phase | Default | A unit past it |
 | --- | --- | --- |
-| `setup` | The benchmark's `limits.setup_seconds` for an agent's unit, else 600 s; an own image's `prepare` step its `seconds` | Environment setup error |
+| `setup` | The benchmark's `limits.setup_seconds`, else 600 s; an own image's `prepare` step its `seconds` | Environment setup error |
 | `image` | 3600 s: an own image's pull or build | Environment setup error |
-| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the agent's whole work on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a capability (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Agent timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
+| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the agent's whole work on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a Module (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Agent timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
 | `verify` | The verify step's `seconds`, else the agent's default | Verifier error |
 | `score` | The benchmark's `limits.score_seconds`, else 600 s: the driver's `score` | Verifier error |
 
@@ -78,7 +81,7 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 
 ## A cap on model calls
 
-`--max-calls 60` lets a unit's agent make at most 60 model calls, the whole unit through, every turn of a conversation. Agents only: a capability run refuses it.
+`--max-calls 60` lets a unit's agent make at most 60 model calls, the whole unit through, every turn of a conversation. Agents only: a Module run refuses it.
 
 | Rule | Detail |
 | --- | --- |
@@ -108,6 +111,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | `off` | No exchange record: the call record in `agent/calls.jsonl` alone. |
 | The bound | `--exchanges-max-mb`, 256 MB a unit by default; later calls are marked `cut`. |
 | Not kept | The judge's and the simulated user's calls: their call record alone. |
+| A request sent again | A recorded call sent K times, as it was or changed: [Replay a model call](replay.md) |
 | The result | `config.json`: `standard.exchanges` and `standard.exchanges_max_mb`. |
 
 ## A spending cap
@@ -125,25 +129,30 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | Cached input | Estimated as if not cached, so a unit can be cut off short of its cap |
 | The result | `result.json` carries `budget` |
 | From the builder | *Limits*: one cap shared in equal parts by the run's jobs, and one per unit |
+| Later runs | The job's one cap: each later run of the job has what the runs before it left ([Run tasks again](rerun.md)) |
 | Shards | A shard's cap is its own: [Shard and merge](shard-and-merge.md) |
 
 ## Retries
 
-`--retries N` (at most 9) runs a failed attempt again after the other units; the last try counts.
+`--retries N` (default: 0, or the benchmark's own; at most 9) runs a failed attempt again after the other units; the last try counts.
 
 | Failure | Retried |
 | --- | --- |
 | Rate limit | After the [pause](../standard.md#a-run) |
 | Provider, network or setup error; agent crash; setup timeout | Yes |
 | Run or check out of time | Only if the provider was refusing the calls |
-| Wrong key, spent credit | No; three in a row stop the run |
+| Wrong key, spent credit, an agent's first call over the model's context window | No; three in a row stop the run |
 | A setup this machine lacks, a missing secret, a cap reached, Stop, a unit a guard asked to stop, a full context window, failed task | No |
 
-`conform` and `prove` retry a rate limit once.
+`conform` and `prove` retry a rate limit once. Chosen tasks of an ended job run again by hand: [Run tasks again](rerun.md).
 
 ## A list of units
 
 `--units tasks.txt` runs only the units the file lists.
+
+For LoCoMo, units remain conversations. A [task set](task-sets.md) can select questions
+inside them: `--set NAME` keeps the full memory and asks and scores only those questions.
+
 
 ```text title="tasks.txt"
 # one unit id a line, as the benchmark names it
@@ -163,12 +172,30 @@ HumanEval/12
 | The builder | A recipe has no field for a list |
 | A named list | A [task set](task-sets.md) keeps one, frozen: `--set NAME` |
 
+## Plan the whole, start with some of it
+
+`--start-with` plans the whole run and starts with some of it; the rest stay planned, run later in the same job by [`rerun`](rerun.md).
+
+| The start | Runs first |
+| --- | --- |
+| `N` | The plan's first N units, in its order |
+| `FILE` | The units a file lists, as [a list of units](#a-list-of-units) |
+| `set:NAME` | The units of a [task set](task-sets.md) of the run's dataset |
+| `ids:ID,ID,...` | The units named, separated by commas with no space |
+
+| Rule | Detail |
+| --- | --- |
+| Refused | A unit outside the plan, more units than it holds, another dataset's set, `--shard`, or a [VM benchmark on Boat](../standard.md#the-boat-backend). |
+| Attempts | A unit begun gets all its `--attempts`; a unit not begun has none. |
+| The record | `config.json` keeps the plan's size, `datasets[0].n_tasks`, and the start, `standard.start_with`. |
+| The rates | Over the tasks run; the job's page and `runs show` say how many have run. |
+
 ## Serving providers
 
 On OpenRouter one model is served by several providers. They may differ in precision, speed and price. `--served-by deepinfra` lets only DeepInfra answer the run's model; `--served-by m=deepinfra/fp8,together` lets DeepInfra's fp8 endpoint answer the model `m`, then Together when it cannot.
 
 ```bash title="One provider for the run's model"
-nullius standard run humaneval reference --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
+nullius standard run humaneval goose --provider openrouter --model meta-llama/llama-3.3-70b-instruct --served-by deepinfra --unsandboxed
 ```
 
 | Rule | Detail |
@@ -183,6 +210,19 @@ nullius standard run humaneval reference --provider openrouter --model meta-llam
 | What `held` reads | The provider's name alone: a reply names no endpoint variant, and `held` for `deepinfra/fp8` is true for any endpoint of `deepinfra`. A reply gives the provider's display name. Where that name is not the slug once lowercased, `held` reads `unknown` though the provider served the call (`Google` for `google-vertex`, `SambaNova` for `sambanova-turbo`) |
 | Shards | `merge` refuses shards whose pins differ, unless `--force`; a model pinned differently in the merged shards reads `held: unknown` |
 | The builder | *Model* step, **Served by** after each model field, on OpenRouter alone: the recipe's `served_by`, by field (`model`, `simulator`, `judge`), compiled into `--served-by` for each job that calls that model. |
+
+## Reasoning
+
+`--reasoning high` sets the run's model; `--reasoning m=off` the model `m`.
+
+| Rule | Detail |
+| --- | --- |
+| A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
+| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
+| An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
+| Refused before any unit | A model the run does not call; a model named twice; an unknown level |
+| The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |
+| The builder | *Model* step, a select on each model field's line, with the levels that model offers: OpenRouter's public model list, asked with no key. Greyed when the agent or the benchmark sets it, or the model has none (No reasoning). The recipe's `reasoning`, by field |
 
 <div class="grid cards" markdown>
 

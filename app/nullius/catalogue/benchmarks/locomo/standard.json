@@ -2,7 +2,7 @@
   "schema": "nullius.benchmark/v1",
   "key": "locomo",
   "label": "LoCoMo",
-  "summary": "Each question is a unit: its conversation's sessions go into the memory under test, the question is recalled against it, and LoCoMo's reader prompt answers from what came back; the answer is scored by token F1.",
+  "summary": "Each conversation is a unit: its sessions go into the memory under test once, each of its questions is recalled against it, and LoCoMo's reader prompt answers from what came back; each answer is scored by token F1.",
   "family": "capability",
   "needs": [
     "cap.memory/v1"
@@ -15,6 +15,8 @@
   },
   "driver": {
     "describe": true,
+    "questions": true,
+    "list_command": ["python3", "{here}/driver.py", "--list-only"],
     "command": [
       "{install}/.venv/bin/python",
       "{here}/driver.py"
@@ -50,12 +52,15 @@
       "label": "LoCoMo-10",
       "path": "data/locomo10.json",
       "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
-      "units": 1540
+      "units": 10
     }
   ],
   "units": {
-    "noun": "question",
-    "nouns": "questions"
+    "noun": "conversation",
+    "nouns": "conversations"
+  },
+  "limits": {
+    "turn_seconds": 3600
   },
   "controls": {
     "nop": {
@@ -70,26 +75,17 @@
   },
   "score": {
     "kind": "score",
-    "says": "token F1 of the answer against the reference, by LoCoMo's own eval_question_answering (task_eval/evaluation.py): its normalisation and Porter stemming, category 1 by comma-separated parts, category 3 against the reference's part before the first ';' (categories 1 to 4)"
+    "says": "token F1 of the answer against the reference, by LoCoMo's own eval_question_answering (task_eval/evaluation.py): its normalisation and Porter stemming, category 1 by comma-separated parts, category 3 against the reference's part before the first ';' (categories 1 to 4); a conversation's score is the mean over its questions",
+    "experiment_judge": {
+      "label": "Judge",
+      "model": "gpt-4o-mini",
+      "says": "An LLM judge, with the prompt Mem0 published for LoCoMo (mem0ai/mem0 evaluation/metrics/llm_judge.py at aae5989), whichever memory runs: each answer of categories 1 to 4 against the whole reference, CORRECT or WRONG; the share marked CORRECT. Beside the F1, never LoCoMo's score."
+    }
   },
   "options": {
-    "rag_mode": {
-      "label": "RAG mode",
-      "summary": "Whether the memory stores conversation turns, extracted facts, or session summaries.",
-      "values": [
-        "dialog",
-        "observation",
-        "summary"
-      ],
-      "default": "dialog",
-      "about": {
-        "dialog": "Each session's turns, speaker by speaker, with its date. What every earlier run fed.",
-        "observation": "Each session's observations: the facts about each speaker the authors extracted, one turn a fact, its speaker's.",
-        "summary": "Each session's summary, written by the authors, one turn a session (its role: summary)."
-      }
-    },
     "retrieval": {
-      "summary": "Whether the model receives the whole conversation or retrieves relevant turns, extracted facts, or session summaries.",
+      "label": "Retrieval",
+      "summary": "What the reader retrieves from: conversation turns, extracted facts, or session summaries. LoCoMo's own reader gets the whole conversation by default (none); a memory stores turns by default (dialog).",
       "values": [
         "none",
         "dialog",
@@ -97,32 +93,23 @@
         "summary"
       ],
       "default": "none",
-      "about": {
-        "none": "The whole conversation in the prompt, as the paper's long-context rows.",
-        "dialog": "Each turn embedded, with its date; the reader gets the top-k turns.",
-        "observation": "The upstream's get_facts.py first writes each session's observations (gpt-3.5-turbo, as published), embedded with their dates; the reader gets the top-k.",
-        "summary": "The upstream's get_session_summaries.py first writes a summary of each session (gpt-3.5-turbo, temperature 1, as published); the reader gets the top-k summaries."
+      "yours": "dialog",
+      "only": {
+        "none": [
+          "original",
+          "model"
+        ]
       },
-      "needs": {
-        "dialog": {
-          "host": [
-            "cuda_gpu"
-          ]
-        },
-        "observation": {
-          "host": [
-            "cuda_gpu"
-          ]
-        },
-        "summary": {
-          "host": [
-            "cuda_gpu"
-          ]
-        }
+      "about": {
+        "none": "LoCoMo's own reader alone: the whole conversation in the prompt, as the paper's long-context rows.",
+        "dialog": "Each session's turns, speaker by speaker, with its date. LoCoMo's own reader embeds each turn and gets the top-k; a memory stores them.",
+        "observation": "Each session's facts about each speaker. A memory stores the authors' released ones, one turn a fact. LoCoMo's own reader has the upstream's get_facts.py write them anew (gpt-3.5-turbo, as published) and gets the top-k.",
+        "summary": "Each session's summary. A memory stores the authors' released ones, one turn a session (its role: summary). LoCoMo's own reader has the upstream's get_session_summaries.py write them anew (gpt-3.5-turbo, temperature 1, as published) and gets the top-k."
       },
       "setups": [
         "original",
-        "model"
+        "model",
+        "yours"
       ]
     },
     "retriever": {
@@ -142,6 +129,18 @@
       "about": {
         "dragon": "facebook/dragon-plus context and query encoders, as scripts/evaluate_rag_gpts.sh runs.",
         "dpr": "facebook/dpr-ctx_encoder and question_encoder, single-nq-base."
+      },
+      "needs": {
+        "dragon": {
+          "host": [
+            "cuda_gpu"
+          ]
+        },
+        "dpr": {
+          "host": [
+            "cuda_gpu"
+          ]
+        }
       },
       "setups": [
         "original",
@@ -204,10 +203,6 @@
         "openai": "",
         "openrouter": "openai/"
       },
-      "units": {
-        "noun": "conversation",
-        "nouns": "conversations"
-      },
       "turn_seconds": 3600,
       "side_models": [
         "gpt-3.5-turbo"
@@ -229,11 +224,12 @@
       "upstream": {
         "repository": "https://github.com/aitianshi/locomo",
         "branch": "full",
-        "tested": "66d303a5505b5a26b211e7542ad5dc582033239d",
-        "tested_date": "2026-11-25",
+        "tested": "0abf4e6d728f759b4931327f7ca614b931b0d0c4",
+        "tested_date": "2026-11-30",
         "origin": "experiment",
         "fixes": [
-          "The 446 adversarial questions are asked and scored too, 1,986 in all, with LoCoMo's open pull request #41 (https://github.com/snap-research/locomo/pull/41)."
+          "The 446 adversarial questions are asked and scored too, 1,986 in all, with LoCoMo's open pull request #41 (https://github.com/snap-research/locomo/pull/41).",
+          "Any model reads the answers: LoCoMo's own run_chatgpt asks a model it does not name as it asks gpt-4, where it refused it."
         ]
       },
       "datasets": [
@@ -242,7 +238,7 @@
           "label": "LoCoMo-10",
           "path": "data/locomo10.json",
           "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
-          "units": 1986
+          "units": 10
         }
       ],
       "controls": {
@@ -258,7 +254,12 @@
       },
       "score": {
         "kind": "score",
-        "says": "token F1 of the answer against the reference, by LoCoMo's own eval_question_answering (task_eval/evaluation.py), category 5 scored 1 when the answer says it is not mentioned, else 0: its normalisation and Porter stemming, category 1 by comma-separated parts, category 3 against the reference's part before the first ';' (categories 1 to 5)"
+        "says": "token F1 of the answer against the reference, by LoCoMo's own eval_question_answering (task_eval/evaluation.py), category 5 scored 1 when the answer says it is not mentioned, else 0: its normalisation and Porter stemming, category 1 by comma-separated parts, category 3 against the reference's part before the first ';' (categories 1 to 5); a conversation's score is the mean over its questions",
+        "experiment_judge": {
+          "label": "Judge",
+          "model": "gpt-4o-mini",
+          "says": "An LLM judge, with the prompt Mem0 published for LoCoMo (mem0ai/mem0 evaluation/metrics/llm_judge.py at aae5989), whichever memory runs: each answer of categories 1 to 4 against the whole reference, CORRECT or WRONG; the share marked CORRECT. Beside the F1, never LoCoMo's score."
+        }
       }
     }
   }

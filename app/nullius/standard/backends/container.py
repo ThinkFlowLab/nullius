@@ -1,4 +1,4 @@
-"""The container backend: each unit's agent, or capability, in a container of its
+"""The container backend: each unit's agent, or Module, in a container of its
 own, and its relay in another beside it. This module shells out to the
 engine's program (:data:`DOCKER`) and imports nothing outside the standard
 library. That is ``docker``, or ``podman`` on a machine without Docker or
@@ -38,7 +38,7 @@ only, as an owner-only file under :func:`key_root`, mounted read-only and
 removed from this machine once the relay listens: never on an argument list
 (``ps``) or in the container's environment (``docker inspect``). The relay
 publishes its port on 127.0.0.1 so the driver (on the machine for
-agent/capability runs) reaches the judge's route and a capability
+agent/Module runs) reaches the judge's route and a Module
 benchmark's reader. Its record folder is mounted read-write, so the host
 reads each call as the local relay's are read. On podman the default bridge
 is Nullius's own (:data:`BRIDGE`, :func:`way_out`). A model endpoint on this machine's loopback is reached by the relays alone (:class:`Loopback`).
@@ -117,7 +117,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from nullius import constraints, ondisk, paths
 from nullius.standard.calls import exchanges as exchange_store
 from nullius.standard.contract import definitions
-from nullius.standard.contract.definitions import step_problems
+from nullius.standard.contract.definitions import mount_problems, step_problems
 from nullius.standard.requirements import install
 
 def _runs_podman(path: str) -> bool:
@@ -625,7 +625,7 @@ def env_args(env: Dict[str, str], path: str) -> Tuple[List[str], List[str]]:
 def run_argv(image: str, cmd: List[str], *, name: str, network: str, job: str, workdir: str,
              mounted: List[Tuple[str, bool]], env: Dict[str, str], path: str, interactive: bool = True,
              binds: Iterable[Tuple[str, str]] = ()) -> List[str]:
-    """``docker run`` for a unit's agent or capability, its environment as
+    """``docker run`` for a unit's agent or Module, its environment as
     :func:`env_args` gives it. ``binds``: (a file on this machine, its path
     inside), each read-only - a licence file where its environment says the
     software looks for it. The machine's constraints: :func:`capped`."""
@@ -731,7 +731,7 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
                key_header: str = "authorization", hosts: Optional[Dict[str, str]] = None,
                ledger: Optional[str] = None, serving: Optional[Dict[str, List[str]]] = None,
                timeout: Optional[int] = None, max_calls: Optional[int] = None, exchanges: str = "off",
-               exchanges_max_mb: int = exchange_store.MAX_MB) -> List[str]:
+               exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None) -> List[str]:
     """``docker run`` for a unit's relay: on the default bridge (its way to the
     provider), its port published on 127.0.0.1 only. The key is never given:
     ``key_file``, its file, is mounted read-only at ``RELAY_KEY_IN`` with
@@ -741,7 +741,8 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
     ``ledger``: the file of the run's spending cap, its folder mounted so
     this relay books its calls where every other relay of the job does.
     ``serving``: by model, the serving providers that may answer it, as the
-    unit's own relay is given them (``relay.Relay``). ``exchanges`` and
+    unit's own relay is given them (``relay.Relay``); ``reasoning`` the same,
+    by model, the level its requests are sent with. ``exchanges`` and
     ``exchanges_max_mb``: whether its calls are kept whole in its record
     folder, and the bound, always said."""
     a = [DOCKER, "run", "-d", "--name", name, "--label", f"{LABEL}={job}", *way_out(), *_userns(), "--user", _user(),
@@ -771,6 +772,9 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
     for m, slugs in sorted((serving or {}).items()):
         if m in sends:
             a += ["--served-by", f"{m}={','.join(slugs)}"]
+    for m, level in sorted((reasoning or {}).items()):
+        if m in sends:
+            a += ["--reasoning", f"{m}={level}"]
     if key_header != "authorization":
         a += ["--key-header", key_header]
     if timeout:
@@ -1051,12 +1055,14 @@ class Unit:
                  doors: Iterable[Tuple[str, int, str]] = (), hosts: Optional[Dict[str, str]] = None,
                  ledger: Optional[str] = None, network_probe: Optional[str] = None, probe_now: bool = True,
                  serving: Optional[Dict[str, List[str]]] = None, timeout: Optional[int] = None, max_calls: Optional[int] = None,
-                 exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB):
+                 exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
+                 reasoning: Optional[Dict[str, str]] = None):
         self.job, self.tag, self.dir, self.image, self.app = job, tag, record_dir, image, app
         self.max_calls = max_calls
         self.exchanges, self.exchanges_max_mb = exchanges, exchanges_max_mb
         self.ledger = ledger
         self.serving = dict(serving or {})       # by model, the serving providers that may answer it
+        self.reasoning = dict(reasoning or {})   # by model, the reasoning its requests are sent with
         self.timeout = timeout
         self.servers = list(servers)             # licence servers, host:port each: a forwarder apiece
         self.doors = list(doors)                 # servers on this machine: (alias, port, socket), a door apiece
@@ -1085,7 +1091,8 @@ class Unit:
                               prices=self.prices, side_models=self.side_models, key_header=self.key_header,
                               hosts=self.hosts, ledger=self.ledger, serving=self.serving,
                               timeout=self.timeout, max_calls=self.max_calls,
-                              exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb)
+                              exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
+                              reasoning=self.reasoning)
             self.started.append(self.names["relay"])
             _docker(argv[1:])
             _docker(["network", "connect", "--alias", RELAY_ALIAS, self.names["network"], self.names["relay"]])
@@ -1639,18 +1646,24 @@ class Box:
     (unless the task keeps its processes).
 
     **Its limits** are the machine's constraints (:func:`capped`) and the
-    task's own ``cpus`` and ``memory_mb`` (``task``), the lower value of each."""
+    task's own ``cpus`` and ``memory_mb`` (``task``), the lower value of each.
+
+    **A task's staged data is mounted, not copied** (``volumes``, its setup's
+    ``mount``): folders of the upstream at their paths inside for the whole
+    unit, read-only when the path ends in ``:ro``, as its compose file's volume
+    gives them to its service."""
 
     def __init__(self, job: str, tag: str, image: str, *, workdir: str, path: str = IMAGE_PATH,
                  network: Optional[str] = None, mounted: Iterable[Tuple[str, bool]] = (),
-                 runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None):
+                 runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None,
+                 volumes: Optional[Dict[str, str]] = None):
         n = names(job, tag)
         self.job, self.image, self.workdir, self.path = job, image, workdir, path
         self.env = dict(env or {})
         self.name = n["agent"]
         self.net = network or n["network"]
         self.own_net = network is None
-        self.mounted, self.runtimes = list(mounted), dict(runtimes or {})
+        self.mounted, self.runtimes, self.volumes = list(mounted), dict(runtimes or {}), dict(volumes or {})
         self.task, self.app = dict(task or {}), app
         self.up = False
         self.keep: Optional[str] = None          # the keep-alive's PID inside, found at the start
@@ -1660,7 +1673,7 @@ class Box:
     def start(self) -> "Box":
         if self.app:
             app = os.path.abspath(self.app)
-            for p, _ in self.mounted:            # the application's folder holds the keys' file
+            for p in [p for p, _ in self.mounted] + list(self.volumes):     # the application's folder holds the keys' file
                 if app == p or app.startswith(p.rstrip(os.sep) + os.sep):
                     raise ValueError(f"{p} would show the agent this application's folder and its keys")
         try:
@@ -1675,6 +1688,8 @@ class Box:
                 a += ["-v", f"{p}:{p}:{'ro' if ro else 'rw'}"]
             for host, inside in self.runtimes.values():
                 a += ["-v", f"{host}:{inside}:ro"]
+            for host, inside in self.volumes.items():
+                a += ["-v", f"{host}:{inside}" if inside.endswith(":ro") else f"{host}:{inside}:rw"]
             self.up = True
             _docker(a + ["--entrypoint", KEEP_ALIVE[0], self.image] + KEEP_ALIVE[1:], timeout=300)
             self.keep = self.keeper()

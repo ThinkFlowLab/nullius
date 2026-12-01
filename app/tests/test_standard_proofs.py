@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from nullius.standard.contract import definitions, match, proofs
 from tests import APP
-from .test_standard_definitions import AGENT, BENCH, CAPABILITY
+from .test_standard_definitions import AGENT, BENCH, MODULE
 from .test_standard_versions import FLAT, PROOF, VERSIONED
 
 
@@ -49,7 +49,7 @@ class ProofFiles(unittest.TestCase):
         return value
 
     def test_missing_file_keeps_legacy_evidence_without_rewriting_it(self):
-        for kind, value in (("agent", AGENT), ("capability", CAPABILITY), ("agent", VERSIONED)):
+        for kind, value in (("agent", AGENT), ("module", MODULE), ("agent", VERSIONED)):
             with self.subTest(kind=kind, key=value["key"], versioned="versions" in value):
                 path = self.manifest(kind, value)
                 before = path.read_bytes()
@@ -112,7 +112,7 @@ class ProofFiles(unittest.TestCase):
         self.assertEqual(self.get("agent", "bot@2.0.0")["offers"], ["agent.task/v1"])
 
     def test_empty_external_evidence_withdraws_flat_legacy_offers(self):
-        for kind, value in (("agent", AGENT), ("capability", CAPABILITY)):
+        for kind, value in (("agent", AGENT), ("module", MODULE)):
             with self.subTest(kind=kind):
                 path = self.manifest(kind, value)
                 self.write_proofs(path, self.envelope(kind, value, {}))
@@ -151,7 +151,7 @@ class ProofFiles(unittest.TestCase):
         })
         cases = {
             "schema": dict(valid, schema="nullius.proofs/v2"),
-            "kind": dict(valid, kind="capability"),
+            "kind": dict(valid, kind="module"),
             "key": dict(valid, key="another-agent"),
             "unknown field": dict(valid, extra="ignored?"),
             "versions type": dict(valid, versions=[]),

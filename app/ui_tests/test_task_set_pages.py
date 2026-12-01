@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from contextlib import ExitStack
 from html import unescape
 from pathlib import Path
@@ -26,7 +27,7 @@ from nullius.standard.pages import recipe
 from nullius.standard.protocols import jsonl
 from nullius.standard.requirements import install
 from nullius.standard.runner import job, sets, units
-from tests.test_standard_units_listing import DRIVER, REJECTING_DRIVER, gated
+from tests.test_standard_units_listing import DRIVER, MODE, REJECTING_DRIVER, gated
 from .test_routes import web
 
 FIXTURES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "standard", "catalogue")
@@ -88,6 +89,84 @@ class Case(unittest.TestCase):
 
 
 class TheTaskFilters(unittest.TestCase):
+    def test_detached_responses_cannot_change_another_picker(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required for the task picker")
+        script = Path(__file__).resolve().parents[1] / "static/catalogue/tasks.js"
+        program = r"""
+const assert = require('node:assert/strict');
+const source = require('node:fs').readFileSync(process.argv[1], 'utf8');
+async function check(rows, detached, failed) {
+  let active;
+  const requests = [], callbacks = {a: [], b: []};
+  function picker(name) {
+    const elements = new Map();
+    const element = id => {
+      if (['tasks-chosen-parts', 'tasks-savebar', 'tasks-create', 'tasks-to-save'].includes(id)) return null;
+      if (!elements.has(id)) elements.set(id, {
+        innerHTML: '', textContent: '', listeners: {}, attributes: {}, classList: {toggle() {}},
+        addEventListener(type, callback) { this.listeners[type] = callback; },
+        setAttribute(key, value) { this.attributes[key] = value; },
+        querySelector() { return {disabled: false}; }
+      });
+      return elements.get(id);
+    };
+    return {isConnected: true, element,
+      dataset: {writable: 'true', base: '/', dataset: name},
+      querySelector: selector => selector.startsWith('#') ? element(selector.slice(1)) : null,
+      querySelectorAll: () => []};
+  }
+  const scope = {
+    document: {getElementById: id => id === 'tasks-page' ? null : active.element(id),
+      querySelector: () => null, querySelectorAll: () => [], addEventListener() {}},
+    URLSearchParams, window: {}, setTimeout, clearTimeout,
+    nulliusFetch: url => new Promise((resolve, reject) => requests.push({url, resolve, reject}))
+  };
+  require('node:vm').runInNewContext(source, scope);
+  async function flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
+  function answer(request, id) {
+    request.resolve({json: async () => ({ok: true, ready: true, total: 1, of: 1,
+      page: 1, pages: 1, described: true, categories: {}, unknown: [], tasks: [{id}]})});
+    return flush();
+  }
+  const a = active = picker('a');
+  scope.nulliusTasks(a, {chosen: ['task-a'], onChange: ids => callbacks.a.push(ids)});
+  let pending = requests[0];
+  if (rows) {
+    await answer(pending, 'task-a');
+    a.element('tasks-show').listeners.click();
+    await answer(requests[1], 'task-a');
+    pending = requests[2];
+    assert.equal(pending.url, '/a/rows');
+  }
+  a.isConnected = !detached;
+  const before = a.element('tasks-rows').innerHTML;
+  const b = active = picker('b');
+  scope.nulliusTasks(b, {onChange: ids => callbacks.b.push(ids)});
+  await answer(requests.at(-1), 'task-b');
+  if (failed) { pending.reject(Error('unavailable')); await flush(); }
+  else await answer(pending, 'late-a');
+  assert.ok(b.element('tasks-rows').innerHTML.includes('data-id="task-b"'));
+  assert.equal(b.element('tasks-state-text').textContent, '');
+  if (detached) {
+    assert.equal(a.element('tasks-rows').innerHTML, before);
+    assert.equal(a.element('tasks-state-text').textContent, '');
+  }
+  const box = {checked: true, dataset: {}, closest: () => ({dataset: {id: 'task-b'}})};
+  b.element('tasks-rows').listeners.change({target: {closest: () => box}});
+  assert.equal(JSON.stringify(callbacks.b), '[["task-b"]]');
+  assert.equal(callbacks.a.length, 0);
+}
+(async () => {
+  for (const rows of [false, true]) for (const detached of [false, true])
+    for (const failed of [false, true]) await check(rows, detached, failed);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        got = subprocess.run([node, "-e", program, str(script)], stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(got.returncode, 0, got.stderr)
+
     def filtered(self, action):
         node = shutil.which("node")
         if not node:
@@ -105,6 +184,8 @@ function element(id) {
   });
   return elements.get(id);
 }
+element('tasks-page').querySelector = s => s.startsWith('#') ? element(s.slice(1)) : null;
+element('tasks-page').querySelectorAll = () => [];
 element('tasks-page').dataset = {set: 'dev', writable: 'true', base: '/t/', dataset: 'all'};
 element('tasks-chosen-parts').textContent = '{"all": ["alpha","beta"]}';
 const tasks = ['alpha', 'beta'].map(id => ({id, title: id, categories: {kind: id}}));
@@ -177,6 +258,37 @@ class TheTasksPagesData(Case):
                 self.assertIn(f'data-version="{version}"', response.get_data(as_text=True))
         self.get("/benchmarks/fakebench/tasks/all?version=unknown", status=404)
 
+    def test_the_picker_lists_the_limited_plan_under_its_benchmark_options(self):
+        units.listing(self.fake, "all")
+        path = "/benchmarks/fakebench/tasks/all/listing?limit=1"
+        self.assertEqual([t["id"] for t in self.get(path).get_json()["tasks"]], ["good"])
+        self.assertEqual(self.get(path + "&q=wrong&ids=1").get_json()["ids"], [])
+        self.b["options"] = MODE
+        units.listing(self.b, "all", {"mode": "short"})
+        self.assertFalse(self.listing()["ready"])
+        path = '/benchmarks/described/tasks/all/listing?options={"mode":"short"}&limit=10'
+        got = self.get(path).get_json()
+        self.assertEqual(([t["id"] for t in got["tasks"]], got["of"]), ([f"t{i:03}" for i in range(10)], 10))
+        self.assertEqual(self.get(path + "&q=t019&ids=1").get_json()["ids"], [])
+        got = self.post('/benchmarks/described/tasks/all/rows?options={"mode":"short"}', {"units": ["t007", "t024"]})
+        self.assertEqual(([t["id"] for t in got["tasks"]], got["unknown"]), (["t007"], ["t024"]))
+
+    def test_options_too_deep_or_too_long_are_refused_as_a_wrong_value_is(self):
+        self.b["options"] = MODE
+        units.listing(self.b, "all", {"mode": "short"})
+        before = self.starts()
+        path = "/benchmarks/described/tasks/all/"
+        for name, value in (("a list", "[1]"), ("a list nested 3,000 deep", "[" * 3000),
+                            ("10,000 brackets", "[" * 10000),
+                            ("an object of many options", "{" + ",".join(f'"k{i}": "v"' for i in range(500)) + "}")):
+            with self.subTest(name=name):
+                query = "options=" + urllib.parse.quote(value)
+                self.get(path + "listing?" + query, status=400)
+                self.post(path + "rows?" + query, {"units": ["t007"]}, status=400)
+                self.post(path + "prepare?" + query, {}, status=400)
+        self.assertTrue(self.get(path + 'listing?options={"mode":"short"}').get_json()["ready"])
+        self.assertEqual(self.starts(), before)
+
     def test_each_search_category_and_page_gives_what_the_listings_function_gives(self):
         units.listing(self.b, "all")                         # in the cache: the page reads it
         before = self.starts()
@@ -193,6 +305,19 @@ class TheTasksPagesData(Case):
         self.assertEqual(len(self.listing(page=2)["tasks"]), 100)
         self.assertEqual(self.listing(ids=1, cat=["kind=alpha"])["ids"], [t["id"] for t in units.find(self.b, "all", categories={"kind": ["alpha"]}, size=None)["tasks"]])
         self.assertEqual(self.starts(), before)             # every answer from the cache: no driver started
+
+    def test_within_a_set_the_listing_holds_its_tasks_alone(self):
+        units.listing(self.b, "all")
+        sets.create(self.b, "Three", dataset="all", units=["t001", "t007", "t120"])
+        got = self.listing(within="three")
+        self.assertEqual(([t["id"] for t in got["tasks"]], got["total"], got["of"]), (["t001", "t007", "t120"], 3, 3))
+        self.assertEqual(got, dict(units.find(self.b, "all", within=["t001", "t007", "t120"]), ok=True, ready=True))
+        self.assertEqual(self.listing(within="three", ids=1)["ids"], ["t001", "t007", "t120"])
+        searched = self.listing(within="three", q="spreadsheet")
+        self.assertEqual([t["id"] for t in searched["tasks"]], [t["id"] for t in units.find(self.b, "all", search="spreadsheet")["tasks"]
+                                                                if t["id"] in ("t001", "t007", "t120")])
+        r = self.client.get("/benchmarks/described/tasks/all/listing?within=nowhere"); self.addCleanup(r.close)
+        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "There is no task set nowhere."))
 
     def test_pick_at_random_draws_as_set_create_sample_does_and_the_set_keeps_its_seed(self):
         units.listing(self.b, "all")
@@ -254,6 +379,8 @@ function element(id) {
   return elements.get(id);
 }
 const writable = process.argv[2] === 'true';
+element('tasks-page').querySelector = s => s.startsWith('#') ? element(s.slice(1)) : null;
+element('tasks-page').querySelectorAll = () => [];
 element('tasks-page').dataset = {writable: process.argv[2], base: '/t/', dataset: 'all'};
 const long = 'Open the report and ' + 'make the second table match the first one, '.repeat(6);
 const tasks = [{id: 'os__a', title: long.slice(0, 99) + '…', text: long, categories: {}}, {id: 'b', title: '', text: '', categories: {}}];
@@ -279,10 +406,10 @@ require('node:vm').runInNewContext(require('node:fs').readFileSync(process.argv[
   const input = (rows.match(/<tr data-id="os__a"[\s\S]*?<\/tr>/) || [''])[0].match(/<input\b[^>]*>/)?.[0] || '';
   const checkbox = /\stype="checkbox"/.test(input), enabled = checkbox && !/\sdisabled\b/.test(input);
   assert.ok(checkbox && enabled === writable, input);
-  const box = {checked: false, closest: () => ({dataset: {id: 'os__a'}}),
+  const box = {checked: false, dataset: {}, closest: () => ({dataset: {id: 'os__a'}}),
     click() { if (!enabled) return; this.checked = !this.checked; element('tasks-rows').listeners.change({target: {closest: () => box}}); }};
   const tr = {querySelector: s => s === 'input[type=checkbox]' && checkbox ? box : null};
-  const click = own => element('tasks-rows').listeners.click({target: {closest: s => s === 'input, a, button' ? own : s === 'tr[data-id]' ? tr : null}});
+  const click = own => element('tasks-rows').listeners.click({target: {closest: s => s === 'input, a, button, details' ? own : s === 'tr[data-id]' ? tr : null}});
   if (!writable) { click(null); assert.equal(box.checked, false); return; }        // read-only: a click ticks nothing
   click(null); assert.equal(element('tasks-chosen').textContent, '1 chosen');
   click({}); assert.equal(element('tasks-chosen').textContent, '1 chosen');          // the box, a link or a button: its own action alone
@@ -299,6 +426,53 @@ require('node:vm').runInNewContext(require('node:fs').readFileSync(process.argv[
         self.assertIn(".tasks-row .tasks-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }", css)
         self.assertIn(".tasks-table tr:hover .tasks-id, .tasks-table tr:focus-within .tasks-id { display: inline; }", css)
         self.assertIn(".tasks-table tr:has(:focus-visible) .tasks-whole { display: block; }", css)
+
+
+class QuestionSelection(unittest.TestCase):
+    def test_question_ticks_persist_and_save_with_the_conversation(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required")
+        script = Path(__file__).resolve().parents[1] / "static/catalogue/tasks.js"
+        program = r"""
+const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs');
+const kept = new Map(), storage = {getItem:k=>kept.get(k),setItem:(k,v)=>kept.set(k,v),removeItem:k=>kept.delete(k)};
+let saved;
+function mount() {
+  const elements = new Map();
+  function el(id) {
+    if(!elements.has(id)) elements.set(id,{dataset:{},textContent:'',innerHTML:'',listeners:{},classList:{toggle(){}},
+      addEventListener(k,f){this.listeners[k]=f},setAttribute(){},querySelector:s=>el(s[0]==='#'?s.slice(1):id+s),querySelectorAll:()=>[]});
+    return elements.get(id);
+  }
+  el('tasks-page').dataset={bench:'b',version:'v',dataset:'d',base:'/t/',writable:'true',questions:'true',nouns:'conversations'};
+  const request = async (url, opts) => ({json:async()=>{
+    if(url.split('?')[0].endsWith('/save')) {saved=JSON.parse(opts.body);return {ok:true,open:'/saved'};}
+    return {ok:true,ready:true,total:1,of:1,pages:1,page:1,described:true,categories:{},
+      tasks:[{id:'conv',title:'Conversation',questions:[{id:'conv:0',text:'First?'},{id:'conv:1',text:'Second?'}]}]};
+  }});
+  vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document:{getElementById:el,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},
+    sessionStorage:storage,location:{},URLSearchParams,nulliusFetch:request,setTimeout(){},clearTimeout(){}});
+  return el;
+}
+async function flush(){for(let n=0;n<20;n++)await Promise.resolve()}
+(async()=>{
+  let el=mount();await flush();
+  const change=(question,checked)=>el('tasks-rows').listeners.change({target:{closest:()=>({dataset:question?{question}:{},checked,closest:()=>({dataset:{id:'conv'}})})}});
+  change('conv:1',true);
+  assert.equal(el('tasks-chosen').textContent,'1 conversation · 1 question chosen');
+  el=mount();await flush();
+  assert.ok(el('tasks-rows').innerHTML.includes('data-question="conv:1" aria-label="Choose conv:1" checked'));
+  assert.ok(!el('tasks-rows').innerHTML.includes('data-question="conv:0" aria-label="Choose conv:0" checked'));
+  const save=()=>el('tasks-create').listeners.submit({preventDefault(){},target:{elements:{namedItem:n=>({value:n==='name'?'Questions':''})}}});
+  save();await flush();assert.deepEqual(saved.parts,{d:['conv']});assert.deepEqual(saved.questions,{d:{conv:['conv:1']}});
+  change(null,true);change('conv:0',false);
+  save();await flush();assert.deepEqual(saved.questions,{d:{conv:['conv:1']}});
+  change('conv:1',false);assert.equal(el('tasks-chosen').textContent,'0 chosen');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+        got = subprocess.run([node, "-e", program, str(script)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(got.returncode, 0, got.stderr)
 
 
 class AFirstListing(Case):
@@ -323,7 +497,7 @@ class AFirstListing(Case):
         self.addCleanup(join)
         first = self.post("/benchmarks/described/tasks/all/prepare", {})
         join()
-        record = catalogue._PREPARING[catalogue._listing_key(self.b, "all")]
+        record = catalogue._PREPARING[catalogue._listing_key(self.b, "all", {})]
         shown = self.listing()
         for value in (json.dumps(first), record["error"], json.dumps(shown)):
             self.assertNotIn(token, value)
@@ -340,7 +514,7 @@ class AFirstListing(Case):
         self.stack.enter_context(patch.dict(catalogue._PREPARING, {}, clear=True))
         called = []
         def make(bench, dataset, options=None):
-            called.append(bench["_version"])
+            called.append((bench["_version"], options))
             if bench["_version"] == "1":
                 raise units.Refused("Version 1 is unavailable")
         self.stack.enter_context(patch.object(units, "listing", make))
@@ -350,18 +524,18 @@ class AFirstListing(Case):
                 self.assertFalse(job["thread"].is_alive())
         self.addCleanup(join)
         path = '/benchmarks/described/tasks/all/'
-        self.post(path + 'prepare?version=1', {})
+        self.post(path + 'prepare?version=1&options={"mode":"short"}', {})
         join()
-        failed = self.get(path + 'listing?version=1').get_json()
+        failed = self.get(path + 'listing?version=1&options={"mode":"short"}').get_json()
         self.assertEqual(failed["error"], "Version 1 is unavailable")
-        for suffix in ('', '?version=2'):
-            got = self.get(path + 'listing' + suffix).get_json()
+        for suffix in ('', '&version=2'):
+            got = self.get(path + 'listing?options={"mode":"short"}' + suffix).get_json()
             self.assertEqual((got["state"], got["error"], got["preparing"]), ("light", "", False))
-        self.post(path + 'prepare', {})
+        self.post(path + 'prepare?options={"mode":"short"}', {})
         join()
-        self.assertEqual(called, ["1", "2"])
-        self.assertEqual(self.get(path + 'listing?version=2').get_json()["error"], "")
-        self.assertEqual(self.get(path + 'listing?version=1').get_json()["error"], failed["error"])
+        self.assertEqual(called, [("1", {"mode": "short"}), ("2", {"mode": "short"})])
+        self.assertEqual(self.get(path + 'listing?version=2&options={"mode":"short"}').get_json()["error"], "")
+        self.assertEqual(self.get(path + 'listing?version=1&options={"mode":"short"}').get_json()["error"], failed["error"])
 
     def no_fetch_no_install(self):
         def refuse(*a, **k):
@@ -457,6 +631,30 @@ class AFirstListing(Case):
 class Saving(Case):
     def save(self, body, status=200):
         return self.post("/benchmarks/described/tasks/all/save", body, status)
+
+    def test_pasted_questions_resolve_to_their_conversation(self):
+        self.b["driver"]["questions"] = True
+        rows = [{"id": "t001", "questions": [{"id": "t001:1", "text": "Second?"}]}]
+        with patch.object(units, "state", return_value={"state": "cached"}), \
+             patch.object(units, "listing", return_value={"tasks": rows}):
+            got = self.post("/benchmarks/described/tasks/all/rows", {"units": ["t001:1"], "resolve": True})
+            self.assertEqual(got["units"], ["t001"])
+            self.assertEqual(got["questions"], {"t001": ["t001:1"]})
+            self.post("/benchmarks/described/tasks/all/rows", {"units": ["missing"], "resolve": True}, 400)
+
+    def test_selected_questions_save_and_reopen_with_the_set(self):
+        self.b["driver"]["questions"] = True
+        questions = {"all": {"t001": ["t001:1"]}}
+        with patch.object(sets, "question_rows", return_value={"t001": [{"id": "t001:0", "text": "First?"},
+                                                                       {"id": "t001:1", "text": "Second?"}]}):
+            got = self.save({"name": "Questions", "units": ["t001"], "questions": questions})
+            self.save({"name": "Bad", "units": ["t001"], "questions": {"all": {"t001": ["missing"]}}}, 400)
+        entry = sets.load("described", got["name"])
+        self.assertEqual(sets.latest(entry)["questions"], questions)
+        html = self.get(got["open"]).get_data(as_text=True)
+        kept = re.search(r'<script id="tasks-chosen-questions" type="application/json">(.*?)</script>', html).group(1)
+        self.assertEqual(json.loads(kept), questions)
+        self.assertIn('data-questions="true"', html)
 
     def test_the_chosen_ids_become_a_set_named_by_the_words_typed(self):
         got = self.save({"name": "Custom task set", "description": "four of them", "units": ["t001", "t002", "t003", "t004"]})
@@ -770,12 +968,13 @@ class TheBenchmarksOwnSets(Case):
         self.assertEqual(re.findall(r'aria-pressed="true"[^>]*>.*?<strong>(.*?)</strong>', got["mine"]), ["Chrome tabs"])
         self.assertEqual((got["whole"]["datasets"], got["whole"].get("task_sets")), (["test_all"], None))
 
-    def test_a_saved_recipe_of_two_lists_of_one_family_keeps_the_first(self):
+    def test_a_saved_recipe_reports_the_list_and_task_set_it_drops(self):
         got = self.node_program(
-            "const r=C.fromJSON({version:1,harness:'standard',benchmark:'gaia',others:['original'],"
-            "datasets:['gaia-validation-level1','gaia-validation-level2'],task_sets:{'gaia-validation-level2':'x'}});"
-            "process.stdout.write(JSON.stringify({datasets:r.datasets,sets:r.task_sets||null}));")
-        self.assertEqual(got, {"datasets": ["gaia-validation-level1"], "sets": None})
+            "const notes=[];const r=C.fromJSON({version:1,harness:'standard',benchmark:'gaia',others:['original'],"
+            "datasets:['gaia-validation-level1','gaia-validation-level2'],task_sets:{'gaia-validation-level2':'x'}},notes);"
+            "process.stdout.write(JSON.stringify({datasets:r.datasets,sets:r.task_sets||null,notes}));")
+        self.assertEqual(got, {"datasets": ["gaia-validation-level1"], "sets": None,
+                               "notes": ["Removed Validation · Level 2: choose one list per dataset."]})
 
     def test_a_benchmark_that_declares_nothing_is_drawn_as_before(self):
         got = self.node_program("const b=C.standardBench(C.createStandard('open-telco'));"
@@ -791,6 +990,7 @@ class BuilderCase(Case):
         super().setUp()
         load = definitions.load
         self.stack.enter_context(patch.object(definitions, "load", lambda kind, root=None, every=False: load(kind, FIXTURES, every=every)))
+        units.listing(self.fake, "all")
         sets.create(self.fake, "dev", dataset="all", units=["good", "wrong"], description="two of them")
 
 
@@ -813,7 +1013,99 @@ class TheBuilder(BuilderCase):
 
 
 class TheDatasetStep(BuilderCase):
-    """Which tasks?, under the chosen datasets: the dataset's name in its title only when several are chosen."""
+    """Which tasks? and Start with, under the chosen datasets: the dataset's name in their titles only when several
+    are chosen."""
+
+    def test_the_picker_and_selection_follow_limits_and_benchmark_options(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required for the dataset step")
+        html = self.get("/new-run").get_data(as_text=True)
+        schema = json.loads(re.search(r'<script id="nb-schema" type="application/json">(.*?)</script>', html, re.S).group(1))
+        folder = Path(__file__).resolve().parents[1] / "static/builder"
+        page = (folder / "command-builder.js").read_text()
+        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
+        program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
+                   + cut("  function pickTasks(", "  function benchLimits(")
+                   + cut("  function compileRunner(", "  // the number of units"))
+        program += r"""
+const assert = require('node:assert/strict'), timers = [], notices = [];
+const rec = C.createStandard('fakebench'), r = () => rec;
+const S = {model: 3, dataset: 2}, REVIEW = 6, step = S.dataset;
+const unitsOf = () => ({noun: 'task', nouns: 'tasks'}), window = {nulliusNotify: text => notices.push(text)};
+let runnerKey = '', runnerOut, runnerTimer, runnerServed, result;
+const setTimeout = f => { timers.push(f); return timers.length; }, clearTimeout = () => {};
+const refreshPlan = () => {}, renderForm = () => {};
+const acceptCompile = (rec, served, out, key, current) => ({served, current: key === current && key === JSON.stringify(rec)});
+let nulliusFetch = async (url, args) => {
+  assert.equal(JSON.parse(args.body).recipe.limit, rec.limit);
+  return {json: async () => result};
+};
+const mount = {dataset: {}, querySelector: () => null}, dialog = {showModal() {}}, elements = {
+  'nb-tasks': dialog, 'nb-tasks-list': {content: {firstElementChild: {cloneNode: () => mount}}},
+  'nb-tasks-body': {replaceChildren: p => assert.equal(p, mount)}, 'nb-tasks-title': {},
+  'nb-tasks-close': {}, 'nb-tasks-done': {}
+};
+const document = {getElementById: id => elements[id]};
+let picked;
+globalThis.nulliusTasks = (p, options) => { picked = options; };
+(async () => {
+  rec.limit = 2; rec.bench_options = {mode: 'short'};
+  C.setStartWith(rec, 'all', ['good', 'wrong']);
+  pickTasks('all');
+  assert.equal(mount.dataset.limit, 2);
+  assert.deepEqual(JSON.parse(mount.dataset.options), {mode: 'short'});
+  assert.deepEqual(picked.chosen, ['good', 'wrong']);
+  for (const change of ['limit', 'option']) {
+    C.setStartWith(rec, 'all', ['good', 'wrong']);
+    if (change === 'limit') rec.limit = 1;
+    else rec.bench_options.mode = 'long';
+    result = {errors: [{dataset: 'all', dropped: ['wrong'], message: 'Outside the plan.'}]};
+    compileRunner();
+    assert.equal(runnerOut.errors[0].message, 'Checking the tasks ticked.');
+    await timers.shift()();
+    assert.deepEqual(rec.start_with.all, ['good']);
+    assert.equal(notices.at(-1), 'Unticked 1 task no longer in the plan: wrong.');
+  }
+  assert.equal(notices.length, 2);
+  // the recipe the drop changed compiles again: Review waits for that answer alone, and no notice repeats
+  const clean = {errors: [], notes: [], review: [[6, 'Scope', '1 first, nothing later']]};
+  result = clean;
+  compileRunner();
+  assert.equal(runnerOut.errors[0].message, 'Checking the tasks ticked.');
+  await timers.shift()();
+  assert.equal(runnerOut, clean);
+  assert.equal(notices.length, 2);
+  // an answer for an older recipe leaves the wait to the latest one, which ends it
+  rec.limit = 2; compileRunner();
+  const older = timers.shift();
+  rec.limit = 3; compileRunner();
+  await older();
+  assert.equal(runnerOut.errors[0].message, 'Checking the tasks ticked.');
+  await timers.shift()();
+  assert.equal(runnerOut, clean);
+  // a failed request ends the wait too, with its own error
+  rec.limit = 4; compileRunner();
+  const fetched = nulliusFetch;
+  nulliusFetch = async () => { throw new Error('offline'); };
+  await timers.shift()();
+  nulliusFetch = fetched;
+  assert.match(runnerOut.errors[0].message, /^The recipe could not be compiled here: /);
+  // with the ticked ids named once each, even when the answer names an id no longer ticked
+  rec.limit = 1; C.setStartWith(rec, 'all', ['good', 'wrong', 'slow']);
+  result = {errors: [{dataset: 'all', dropped: ['wrong', 'slow', 'model'], message: 'Outside the plan.'}]};
+  compileRunner(); await timers.shift()();
+  assert.deepEqual(rec.start_with.all, ['good']);
+  assert.equal(notices.at(-1), 'Unticked 2 tasks no longer in the plan: wrong, slow.');
+  assert.equal(notices.length, 3);
+  C.setStartWith(rec, 'all', ['wrong']);
+  result = {errors: [{dataset: 'all', dropped: ['wrong'], message: 'Outside the plan.'}]};
+  compileRunner(); await timers.shift()();
+  assert.deepEqual(rec.start_with.all, []);
+})().catch(e => { console.error(e); process.exitCode = 1; });
+"""
+        got = subprocess.run([node, "-e", program], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+        self.assertEqual(got.returncode, 0, got.stderr)
 
     def test_the_titles_name_the_dataset_only_when_several_are_chosen(self):
         node = shutil.which("node")
@@ -828,13 +1120,13 @@ class TheDatasetStep(BuilderCase):
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
                    + line("esc") + cut("  const tile = t =>", "  // The grids drawn by the server") + cut("  function taskSetChoice(", "  function benchLimits(")
                    + "const r=C.createStandard('fakebench'),b=C.standardBench(r),x=b.datasets[0],u={noun:'task',nouns:'tasks'};"
-                   + "r.datasets=[x.id];const one=taskSetChoice(r,b,x,u);"
-                   + "r.datasets=[x.id,'more'];const two=taskSetChoice(r,b,x,u);"
+                   + "r.datasets=[x.id];const one=taskSetChoice(r,b,x,u)+startChoice(r,b,x,u);"
+                   + "r.datasets=[x.id,'more'];const two=taskSetChoice(r,b,x,u)+startChoice(r,b,x,u);"
                    + "process.stdout.write(JSON.stringify({one,two,label:x.label}));")
         got = json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True, timeout=10).stdout)
         heads = lambda h: re.findall(r"<h3>(.*?)</h3>", h)
-        self.assertEqual(heads(got["one"]), ["Which tasks?"])
-        self.assertEqual(heads(got["two"]), [f"{got['label']}: which tasks?"])
+        self.assertEqual(heads(got["one"]), ["Which tasks?", "Start with"])
+        self.assertEqual(heads(got["two"]), [f"{got['label']}: which tasks?", f"{got['label']}: start with"])
 
 
 class TheBuilderAfterAChange(BuilderCase):

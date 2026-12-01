@@ -169,6 +169,26 @@ class ControlRun(unittest.TestCase):
         with self.assertRaises(run.Refused):
             run.Run(b, definitions.control(b, "nop"), model="", provider="openai", env={})
 
+    def test_a_retired_judge_is_never_the_default(self):
+        b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
+        b["score"] = dict(b["score"], judge={"model": "judge-1", "says": "x", "retired": True})
+        env = {"OPENAI_API_KEY": "k"}
+        with self.assertRaises(run.Refused) as e:
+            run.Run(b, {"_kind": "agent", "key": "a", "label": "A"}, model="m", provider="openai", env=env, unsandboxed=True, proving=True)
+        self.assertIn("judge-1, is retired: name another with --judge-model", str(e.exception))
+        self.assertIsNone(run.Run(b, definitions.control(b, "nop"), model="", provider="openai", env={}).judge_model)
+        self.assertEqual(run.Run(b, definitions.control(b, "nop"), model="", provider="openai", env=env,
+                                 judge_model="judge-2").judge_model, "judge-2")
+
+    def test_a_runs_retries_default_to_the_benchmarks_own(self):
+        b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
+        nop = definitions.control(b, "nop")
+        self.assertEqual(run.Run(b, nop, model="", provider="openai", env={}).retries, 0)
+        b["limits"] = dict(b.get("limits") or {}, retries=3)
+        self.assertEqual([run.Run(b, nop, model="", provider="openai", env={}, retries=r).retries for r in (None, 0, 1)], [3, 0, 1])
+        self.assertIn("limits.retries: the upstream's own retries of a failed unit, a whole number from 0 to 9",
+                      definitions.problems(dict(b, limits={"retries": 10}), "benchmark"))
+
     def test_a_standard_job_named_oracle_without_the_record_is_no_control(self):
         j = parse.parse_job(self.go("agent-task-v1", "oracle"))
         with open(os.path.join(j.dir, "config.json")) as f:
@@ -335,6 +355,13 @@ class Prove(unittest.TestCase):
         self.assertNotIn("limit", proven["oracle"])
         self.assertEqual(definitions.problems(written, "benchmark"), [])
 
+    def test_a_proof_names_the_judge_its_job_ran_with_and_none_without_one(self):
+        b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
+        b["score"] = dict(b["score"], judge={"model": "judge-1", "says": "x", "retired": True})
+        got = self.prove(b, write=False)["kit"]
+        self.assertTrue(got["nop"]["ok"], got)
+        self.assertNotIn("judge", got["nop"])                              # never the retired one it did not ask
+
     def test_a_shard_s_proof_runs_its_controls_on_its_units_and_says_which(self):
         from nullius.standard.runner import shard
         b = kit("agent-workspace-v1", os.path.join(self.tmp, "kits"))
@@ -424,7 +451,8 @@ class ProveOptions(unittest.TestCase):
             src = f.read()
         with open(os.path.join(here, "driver.py"), "w") as f:
             f.write(src.replace('return {"units": list(WORDS)}',
-                                'import os\n    return {"units": list(WORDS) if os.environ.get("NULLIUS_OPTION_SITES") == "on" else []}'))
+                                'import os\n    if os.environ.get("NULLIUS_OPTION_WORDS") == "on" and not os.path.isfile(os.environ.get("NULLIUS_FILE_WORDS", "")):\n        return {"units": []}\n'
+                                '    return {"units": list(WORDS) if os.environ.get("NULLIUS_OPTION_SITES") == "on" else []}'))
         with open(os.path.join(here, "standard.json")) as f:
             d = json.load(f)
         d["options"] = {"sites": {"summary": "The sites.", "values": ["off", "on"], "default": "off"},
@@ -464,6 +492,17 @@ class ProveOptions(unittest.TestCase):
         dflt = self.prove(write=False, stamp="2026-01-02__03-04-06")["kit"]
         self.assertEqual(dflt["units"]["problems"], ["units: no ids"])
         self.assertEqual(dflt["nop"]["problems"], ["the units check failed: the control was not run"])
+
+    def test_the_files_an_option_needs_reach_the_units_driver(self):
+        words = os.path.join(self.tmp, "words.txt")
+        open(words, "w").close()
+        self.b["files"] = {"words": {"url": "https://example.invalid/words.txt", "sha256": "0" * 64}}
+        self.b["options"]["words"] = {"summary": "Words.", "values": ["off", "on"], "default": "off",
+                                      "needs": {"on": {"files": ["words"]}}}
+        with patch.object(install, "download", return_value=words) as got:
+            kit = self.prove(bench_options={"sites": "on", "words": "on"}, write=False)["kit"]
+        self.assertEqual(kit["units"]["units"], 3, kit["units"])
+        self.assertEqual({c.args for c in got.call_args_list}, {("https://example.invalid/words.txt", "0" * 64)})
 
     def test_a_name_or_a_value_the_benchmark_does_not_allow_is_refused_before_anything_runs(self):
         was = json.dumps(self.b.get("proven"))
@@ -679,6 +718,22 @@ serve({"units": units, "setup": setup, "oracle": oracle, "score": score})
 '''
 
 
+RECALLED = '''from nullius.standard.protocols.jsonl import serve
+import json
+ASKED = {"c:0": "Is it the red kite or the blue one?", "c:1": "Where did she move to last year?"}
+ANSWERS = {"c:0": "the red kite", "c:1": "the blue one"}
+def units(dataset):
+    return {"units": ["c"]}
+def setup(unit, dir):
+    return {"memory": {"add": [], "recall": [{"id": i, "question": q} for i, q in ASKED.items()]}}
+def oracle(unit, dir):
+    return {"answer": json.dumps(ANSWERS)}
+def score(unit, dir, transcript, answer):
+    return {"reward": 0.0}
+serve({"units": units, "setup": setup, "oracle": oracle, "score": score})
+'''
+
+
 class Leak(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -702,6 +757,16 @@ class Leak(unittest.TestCase):
         self.assertEqual(r["short"], 1)
         self.assertIn("under 12 characters", r["note"])
 
+    def test_a_modules_answers_by_question_are_each_looked_for_in_their_own_question(self):
+        here = os.path.join(self.tmp, "recalled")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write(RECALLED)
+        b = dict(self.b, key="recalled", family="module", _here=here, datasets=[{"id": "all", "units": 1}])
+        r = prove.leak_check(prove._Driver(b, b["datasets"][0], self.tmp), ["c"], "module")
+        # c:1's answer is in c:0's question, not its own: no leak; c:0's is in its own
+        self.assertEqual((r["looked_for"], r["problems"]), (2, ["c: c:0's answer is already there after setup, in the prompt"]))
+
     def test_a_declared_choice_question_is_counted_in_the_prompt_never_in_a_file(self):
         r = prove.leak_check(self.d, ["prompt", "file", "clean"], "agent", in_prompt="A choice question names its answer.")
         self.assertEqual(r["problems"], ["file: answer.txt is already there after setup, in a file"])
@@ -710,7 +775,7 @@ class Leak(unittest.TestCase):
 
 class Builder(unittest.TestCase):
     def defs(self):
-        d = {k: definitions.load(k, FIX)[0] for k in ("benchmark", "agent", "capability")}
+        d = {k: definitions.load(k, FIX)[0] for k in ("benchmark", "agent", "module")}
         d["benchmark"][0]["controls"] = CONTROLS
         return d
 

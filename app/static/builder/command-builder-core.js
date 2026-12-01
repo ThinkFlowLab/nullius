@@ -27,7 +27,7 @@
   const RUNNER_GONE = schema.runnerGone || 'Only Harbor and Nullius recipes are supported.';
   // The standard's choices and why a pair does not fit come with the schema; the server compiles the recipe.
   const isStandard = r => !!(r && r.harness === 'standard');
-  const standard = () => schema.standard || {benchmarks: [], agents: [], capabilities: [], fits: {}, ports: {}};
+  const standard = () => schema.standard || {benchmarks: [], agents: [], modules: [], fits: {}, ports: {}};
   // A recipe names a benchmark by its key (its default version) or key@version, one of the page's versions.
   // The entry is the default version's; another version's own page (its upstream, datasets, proofs, setups) is what a
   // recipe naming it reads. standardBase is the entry itself, with the list of versions.
@@ -38,7 +38,7 @@
     const v = b && (b.versions || []).find(x => x.ref === r.benchmark && !x.default && x.page);
     return v ? v.page : b;
   };
-  // Every agent (or capability) a benchmark of the standard could take, each with the reasons it does not fit: none, it fits.
+  // Every agent (or Module) a benchmark of the standard could take, each with the reasons it does not fit: none, it fits.
   // Then the controls it declares (nop, oracle): no agent, no model, always runnable - each with its source
   // (official, adapter, nullius) and, per dataset, its proof.
   // A benchmark's own agents (recipe.py, _other_page: its `benchmark`), each run by its driver as its Original setup.
@@ -49,18 +49,18 @@
     const why = standard().fits[r.benchmark] || standard().fits[b.key] || {};
     const controls = (b.controls || []).map(c => ({key: c.key, label: c.label, summary: c.from, protocol: 'no agent', source: c.source,
       version: '', offers: [], proven: {}, options: {}, control: true, why: []}));
-    // its setups (recipe.py, _bench_page): the benchmark as published, run by its own code - beside the agents or capabilities;
+    // its setups (recipe.py, _bench_page): the benchmark as published, run by its own code - beside the agents or Modules;
     // a benchmark with agents of its own runs them in its Original setup instead, first among the agents
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
     const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], proven: {}, options: {}, setup: true, why: []}));
-    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key) : standard().capabilities;
+    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key) : standard().modules;
     return own.concat(rest.map(o => ({...o, why: why[o.key] || []})), setups, controls);
   }
   // the chosen ones of a benchmark's own agents, and what each choice runs as: its own agent, its Original setup
   const ownChosen = r => ownAgentsOf(standardBench(r)).filter(a => chosenOf(r).includes(a.key));
   const runsOf = r => { const own = ownAgentsOf(standardBench(r)); return [...new Set(chosenOf(r).map(k => own.some(a => a.key === k) ? 'original' : k))]; };
   // A control that calls no model at all - on a benchmark with no judge - needs no key to run.
-  // The agents, capabilities and controls a standard recipe runs, each its own job of the one run.
+  // The agents, Modules and controls a standard recipe runs, each its own job of the one run.
   const chosenOf = r => Array.isArray(r.others) ? r.others : (r.other ? [r.other] : []);
   // A participant ticked or unticked; the selected version's procedure is one of them, on by default and back when
   // none is left.
@@ -75,7 +75,9 @@
   }
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
-  const standardKeyless = r => { const b = standardBench(r), c = chosenOf(r); return !!b && !b.judged && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
+  // The run asks a judge: the benchmark's official one, or its experiment judge once a model is named for it.
+  const judgesRun = r => { const b = standardBench(r); return !!b && (b.judged || (!!b.experiment_judge && !!String(r.judge_model || '').trim())); };
+  const standardKeyless = r => { const b = standardBench(r), c = chosenOf(r); return !!b && !judgesRun(r) && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
   // Where a standard recipe runs: a list of machines, 'local' or a host's entry; one machine is kept as a word.
   const whereList = r => Array.isArray(r.where) ? r.where : [r.where || 'local'];
   const stepShown = (r, i) => i !== STEP.setup;
@@ -89,7 +91,9 @@
   }
   // Like the paper keeps what the paper fixed: its models when it lists them, its judge and its user simulator.
   const paperListed = r => !!(paperModels(r).models || []).length;
-  const paperOffered = r => { const b = standardBench(r) || {}; return paperListed(r) || !!(b.judge || b.simulator); };
+  // none of what the paper ran can run any more (comparable: []): a retired model, judge or user simulator
+  const paperGone = r => !!(((standardBench(r) || {}).setups || []).find(x => x.key === 'original') || {}).gone;
+  const paperOffered = r => { const b = standardBench(r) || {}; return !paperGone(r) && (paperListed(r) || !!(b.judge || b.simulator)); };
   // Like the leaderboard: what the upstream's leaderboard fixes besides the ranked model, when the benchmark declares it.
   const leaderboard = r => (standardBench(r) || {}).leaderboard || null;
   // Choose how the model is chosen: paper or leaderboard keep their fixed models (the leaderboard also its options and
@@ -99,7 +103,7 @@
     r.model_choice = choice;
     if (paperListed(r)) r.model = '';
     if (choice !== 'any') { delete r.judge_model; delete r.simulator_model; }
-    if (choice !== was) delete r.served_by;     // its models change with it: a pin belongs to the model it was set for
+    if (choice !== was) { delete r.served_by; delete r.reasoning; }     // its models change with it: a pin or a level belongs to the model it was set for
     if (lb && was === 'leaderboard' && choice !== 'leaderboard') {
       r.bench_options = {...(r.bench_options || {})};
       for (const k of Object.keys(lb.bench_options || {})) delete r.bench_options[k];
@@ -118,7 +122,7 @@
   function servedRoles(r) {
     const b = standardBench(r);
     if (!b || r.provider !== 'openrouter' || standardKeyless(r)) return [];
-    return SERVED_ROLES.filter(k => k === 'model' || (k === 'simulator' && b.simulator) || (k === 'judge' && b.judge));
+    return SERVED_ROLES.filter(k => k === 'model' || (k === 'simulator' && b.simulator) || (k === 'judge' && (b.judge || judgesRun(r))));
   }
   // A field's text, "deepinfra, together", as the pin's list, every part kept for the server to check ("a,,b" is
   // refused in sight, as the option refuses it); a field with nothing in it pins nothing.
@@ -127,6 +131,7 @@
   const SERVED_FIELD = {model: 'model', simulator_model: 'simulator', judge_model: 'judge'};
   function setModelOf(r, field, value) {
     if (SERVED_FIELD[field] && r[field] !== value && r.served_by) setServed(r, SERVED_FIELD[field], []);
+    if (SERVED_FIELD[field] && r[field] !== value && r.reasoning) setReasoning(r, SERVED_FIELD[field], '');
     r[field] = value;
     return r;
   }
@@ -134,7 +139,7 @@
   // (recipe.py, served_models: a paper model's served name, an official one's with its maker), else the one shown.
   const servedModelOf = (role, shown, compiled) => ((compiled || {}).served_models || {})[role] || shown || '';
   // What decides the models the run sends: the recipe but its pins. A pin added or taken out changes none of them.
-  const servedKey = r => JSON.stringify({...r, served_by: undefined});
+  const servedKey = r => JSON.stringify({...r, served_by: undefined, reasoning: undefined});
   // The models the server last named, and what decided them ({out, key}): a compile that names them (`out`, the
   // compile route's answer for the recipe `recipeKey`, its JSON) replaces them; one that failed keeps the last ones.
   const servedCompiled = (last, out, recipeKey) => out && out.served_models && typeof out.served_models === 'object'
@@ -148,6 +153,20 @@
     const visible = !!chosen.length || !!providers && (!providers.ok || providers.models.length !== 1);
     return {shown, model, pending: !model && !!shown, chosen, visible, placeholder: chosen.length ? 'Add a provider' : 'any provider'};
   }
+  // Reasoning (recipe.py, reasoning): a level for each model field, one its model offers; any provider, the same fields.
+  function reasoningRoles(r) {
+    const b = standardBench(r);
+    if (!b || standardKeyless(r)) return [];
+    return SERVED_ROLES.filter(k => k === 'model' || (k === 'simulator' && b.simulator) || (k === 'judge' && (b.judge || judgesRun(r))));
+  }
+  function setReasoning(r, role, level) {
+    r.reasoning = {...(r.reasoning || {})};
+    if (level) r.reasoning[role] = level; else delete r.reasoning[role];
+    if (!Object.keys(r.reasoning).length) delete r.reasoning;
+    return r;
+  }
+  // a level as the select says it (relay.LEVELS)
+  const LEVEL_NAMES = {none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', off: 'Off', on: 'On'};
   function setServed(r, role, slugs) {
     const list = Array.isArray(slugs) ? slugs : servedList(slugs);
     r.served_by = {...(r.served_by || {})};
@@ -180,13 +199,14 @@
     const b = standardBench({benchmark: key});
     if (!b) return r;
     const was = standardBench(r), same = !!was && was.key === b.key;     // another version of it keeps the choices
-    if (!same) { r.model_choice = 'any'; delete r.served_by; }
-    if (was !== b) delete r.task_sets;
+    if (!same) { r.model_choice = 'any'; delete r.served_by; delete r.reasoning; }
+    if (was !== b) { delete r.task_sets; delete r.start_with; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
     r.datasets = kept.length ? kept : [b.datasets[0].id];
     delete r.dataset;
     keepTaskSets(r);
+    keepStartWith(r);
     const fitting = standardOthers(r).filter(o => !o.why.length);
     const keys = fitting.map(o => o.key), first = fitting.find(o => o.own) || fitting.find(o => o.setup && o.key === 'original')
       || fitting.find(o => !o.control && !o.setup);
@@ -202,25 +222,29 @@
   }
   // A benchmark whose lists name the list they are cut from (``subset_of``): the dataset a list is drawn under, its
   // own id for one cut from none. A choice of another list of that dataset takes the place of the one chosen, its task
-  // set dropped with it.
+  // set and its start dropped with it.
   const nestedDatasets = b => !!b && (b.datasets || []).some(d => d.subset_of);
   const wholeOf = (b, id) => ((b && b.datasets || []).find(d => d.id === id) || {}).subset_of || id;
   function swapDataset(r, was, now) {
     r.datasets = [...new Set(datasetsOf(r).map(id => id === was ? now : id))];
     delete r.dataset;
-    if (was !== now) { if (r.task_sets) delete r.task_sets[was]; }
+    if (was !== now) { if (r.task_sets) delete r.task_sets[was]; if (r.start_with) delete r.start_with[was]; }
     else if (r.task_sets) delete r.task_sets[now];
-    return keepTaskSets(r);
+    keepTaskSets(r);
+    return keepStartWith(r);
   }
   // A chosen dataset's task set, NAME, run in place of all its tasks (recipe.py: task_sets, {dataset: NAME});
   // '' for all of them. A set of several datasets is chosen for each of them, those not chosen yet added: each runs
   // its part, a job of its own. A dataset no longer chosen keeps none.
   function setTaskSet(r, dataset, ref) {
     r.task_sets = {...(r.task_sets || {})};
-    if (!ref) { delete r.task_sets[dataset]; return keepTaskSets(r); }
+    // tasks ticked to start with were ticked in the plan's list: another plan asks for them again
+    const unticked = ids => ids.forEach(id => { if (Array.isArray((r.start_with || {})[id])) setStartWith(r, id, ''); });
+    if (!ref) { delete r.task_sets[dataset]; unticked([dataset]); return keepTaskSets(r); }
     const b = standardBench(r), name = ref.split('@')[0];
     const set = b && b.datasets.flatMap(d => d.sets || []).find(s => s.name === name);
     const all = set && (set.datasets || []).length > 1 ? set.datasets.filter(id => b.datasets.some(d => d.id === id)) : [dataset];
+    unticked(all);
     r.datasets = [...new Set([...datasetsOf(r), ...all])];
     delete r.dataset;
     for (const id of all) r.task_sets[id] = ref;
@@ -231,15 +255,35 @@
     if (kept.length) r.task_sets = Object.fromEntries(kept); else delete r.task_sets;
     return r;
   }
+  // A chosen dataset's plan started on some of it (recipe.py: start_with, {dataset: [ID, ...]}): '' for all of it, the ids
+  // of the tasks ticked (an empty list while none is), or from a recipe before, N or set:NAME; the rest run later in
+  // the job. A dataset no longer chosen keeps none.
+  function setStartWith(r, dataset, value) {
+    r.start_with = {...(r.start_with || {})};
+    if (Array.isArray(value)) r.start_with[dataset] = value.filter(v => typeof v === 'string' && v);
+    else if (value) r.start_with[dataset] = String(value); else delete r.start_with[dataset];
+    return keepStartWith(r);
+  }
+  function keepStartWith(r) {
+    const on = datasetsOf(r), kept = Object.entries(r.start_with || {}).filter(([k, v]) => on.includes(k)
+      && (typeof v === 'string' && v || Array.isArray(v) && v.every(i => typeof i === 'string')));
+    if (kept.length) r.start_with = Object.fromEntries(kept); else delete r.start_with;
+    return r;
+  }
   // A saved standard recipe read back: known fields only, each of its type.
-  function standardFromJSON(raw) {
+  function standardFromJSON(raw, notes) {
     const r = createStandard(typeof raw.benchmark === 'string' ? raw.benchmark : '');
     for (const key of ['name', 'title', 'model', 'where', 'model_choice']) if (typeof raw[key] === 'string') r[key] = raw[key];
     const sets = Array.isArray(raw.datasets) ? raw.datasets.filter(k => typeof k === 'string') : typeof raw.dataset === 'string' && raw.dataset ? [raw.dataset] : null;
-    // lists cut from one list overlap: a recipe naming two keeps the first (the builder draws one of each)
+    // The builder chooses one list per dataset family; report any saved choices it drops.
     const b = standardBench(r), seen = new Set();
     if (sets && sets.length) r.datasets = [...new Set(sets)].filter(id => { const w = wholeOf(b, id); return !seen.has(w) && seen.add(w); });
+    if (notes && sets) {
+      const dropped = [...new Set(sets)].filter(id => !r.datasets.includes(id));
+      if (dropped.length) notes.push('Removed ' + dropped.map(id => (b.datasets.find(d => d.id === id) || {}).label || id).join(', ') + ': choose one list per dataset.');
+    }
     if (raw.task_sets && typeof raw.task_sets === 'object' && !Array.isArray(raw.task_sets)) { r.task_sets = {...raw.task_sets}; keepTaskSets(r); }
+    if (raw.start_with && typeof raw.start_with === 'object' && !Array.isArray(raw.start_with)) { r.start_with = {...raw.start_with}; keepStartWith(r); }
     const picked = Array.isArray(raw.others) ? raw.others.filter(k => typeof k === 'string') : typeof raw.other === 'string' && raw.other ? [raw.other] : null;
     if (picked) r.others = [...new Set(picked)];
     if (Array.isArray(raw.where) && raw.where.length && raw.where.every(w => typeof w === 'string')) r.where = raw.where.length > 1 ? [...raw.where] : raw.where[0];
@@ -290,6 +334,9 @@
       for (const role of SERVED_ROLES) { const v = raw.served_by[role];
         // kept as saved, a slug the server refuses included: a pin is refused in sight, never dropped in silence
         if (Array.isArray(v) && v.length) setServed(r, role, v.map(s => typeof s === 'string' ? s.trim() : String(s))); }
+    // Reasoning: each field's level, kept as saved (the server checks it as --reasoning)
+    if (raw.reasoning && typeof raw.reasoning === 'object' && !Array.isArray(raw.reasoning))
+      for (const role of SERVED_ROLES) if (typeof raw.reasoning[role] === 'string' && raw.reasoning[role]) setReasoning(r, role, raw.reasoning[role]);
     r.unsandboxed = raw.unsandboxed === true;
     if(raw.modelFormat === 'provider-id')r.modelFormat='provider-id';
     else r.model = bareModel(r.model);
@@ -369,9 +416,9 @@
   // chat, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
-    const b = standardBench(r), all = standard().agents.concat(standard().capabilities);
+    const b = standardBench(r), all = standard().agents.concat(standard().modules);
     const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || {}).apis || ['chat']);
-    if (b && b.judged) out.push(['chat']);
+    if (judgesRun(r)) out.push(['chat']);
     return out.length ? out : [['chat']];
   }
   const serving = (p, apis) => !PROVIDER_INFO[p].protocols || apis.some(a => PROVIDER_INFO[p].protocols.includes(a));
@@ -438,8 +485,9 @@
     const d = dataset(r), options = [];
     if (d?.hub) options.push(['hub', d.hub.includes('(private)') ? 'Private hub' : 'Harbor hub']);
     else if (d?.registry) options.push(['registry', 'Versioned registry']);
-    else options.push(['registry', 'Registry or hub']);
+    else if (!d) options.push(['registry', 'Registry or hub']);
     options.push(['local', 'Local folder']);
+    if (d && !d.hub && !d.registry) options.push(['registry', 'Registry or hub']);
     if (d?.generate) options.push(['generate', 'Generate tasks']);
     return options;
   }
@@ -752,9 +800,9 @@
   }
   const machineLabel = w => w === 'local' ? 'This machine' : (schema.hosts || []).find(x => x.entry === w)?.label || w;
   const whereLabel = r => whereList(r).map(machineLabel).join(' + ');
-  function fromJSON(input) {
+  function fromJSON(input, notes) {
     const raw = typeof input === 'string' ? JSON.parse(input) : input;
-    if (raw && raw.version === 1 && isStandard(raw)) return standardFromJSON(raw);
+    if (raw && raw.version === 1 && isStandard(raw)) return standardFromJSON(raw, notes);
     if (raw && raw.version === 1 && typeof raw.harness === 'string' && raw.harness && raw.harness !== 'harbor') throw Error(RUNNER_GONE);
     if (!raw || raw.version !== 1 || raw.harness !== 'harbor') throw Error('Unsupported recipe format.');
     const r=create();
@@ -868,7 +916,7 @@
       ...(lost.length ? ['Not carried: ' + lost.join('; ') + '.'] : []), ...notes]};
   }
   function prefill(query) {
-    // ?standard=<benchmark>[&other=<agent or capability>]: the standard's recipe for that pair (the Agents and Capabilities pages link here).
+    // ?standard=<benchmark>[&other=<agent or Module>]: the standard's recipe for that pair (the Agents and Modules pages link here).
     if(query.standard) {
       const r = createStandard(query.standard, query.other || '');
       if ((standardBench(r)?.datasets || []).some(d => d.id === query.dataset)) {
@@ -913,7 +961,7 @@
   function packDraft(state) {
     return JSON.stringify({version: 1, at: new Date().toISOString(), recipe: state.recipe, step: state.step, steps: STEPS.length, first: 'benchmark', tab: state.tab, saved: state.saved || ''});
   }
-  function unpackDraft(text, query) {
+  function unpackDraft(text, query, notes) {
     if (!text || Object.keys(query || {}).some(k => OPENED_FOR.includes(k))) return null;
     try {
       const d = JSON.parse(text);
@@ -923,7 +971,7 @@
       let step = Number.isInteger(d.step) ? d.step + (had < STEPS.length - 1 ? 1 : 0) : 0;
       if (Number.isInteger(d.step) && had < STEPS.length && step >= STEP.setup) step += 1;
       if (d.first !== 'benchmark' && (step === 0 || step === 1)) step = 1 - step;   // a draft from when the runner came first
-      return {recipe: fromJSON(d.recipe), step: Math.min(step, STEP.review), tab: typeof d.tab === 'string' ? d.tab : 'select',
+      return {recipe: fromJSON(d.recipe, notes), step: Math.min(step, STEP.review), tab: typeof d.tab === 'string' ? d.tab : 'select',
         at: String(d.at || ''), saved: typeof d.saved === 'string' ? d.saved : ''};
     } catch (e) { return e && e.message === RUNNER_GONE ? {recipe: null, gone: RUNNER_GONE} : null; }
   }
@@ -932,5 +980,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,chosenOf,toggleParticipant,datasetsOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,chosenOf,toggleParticipant,datasetsOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

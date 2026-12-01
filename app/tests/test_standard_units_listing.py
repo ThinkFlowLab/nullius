@@ -108,6 +108,14 @@ class Scratch(unittest.TestCase):
 
 
 class Search(Scratch):
+    def test_the_plan_limit_follows_the_set_and_precedes_search_and_paging(self):
+        got = units.find(self.b, "all", {"mode": "short"}, within=["t007", "t019", "t024"], limit=1)
+        self.assertEqual((self.ids(got), got["of"]), (["t007"], 1))
+        self.assertEqual(units.find(self.b, "all", limit=1, search="t007")["tasks"], [])
+        got = units.find(self.b, "all", limit=101, page=2)
+        self.assertEqual((self.ids(got), got["of"]), (["t100"], 101))
+        self.assertEqual(units.find(self.b, "all", {"mode": "short"}, limit=100)["of"], 20)
+
     def test_a_word_of_an_id_a_title_or_a_text_finds_its_tasks_whatever_the_case(self):
         for search, want in (("t042", ["t042"]), ("SPREADSHEET", ["t007"]), ("quokka folder", ["t011"]),
                              ("number 24", ["t024", "t124", "t224"] + [f"t{i}" for i in range(240, 250)])):
@@ -322,14 +330,14 @@ class SetFromAFilter(Scratch):
             with self.subTest(args=args):
                 code, out, err = self.cli("set", "create", "described", "too-many", "--dataset", "all", *args)
                 self.assertEqual((code, out), (2, ""))
-                self.assertEqual(err, said or "refused: set create: --units FILE, --from-job JOB_DIR, or --search, "
+                self.assertEqual(err, said or "refused: set create: --units FILE, --questions FILE, --from-job JOB_DIR, or --search, "
                                               "--category and --sample\n")
         self.assertEqual(sorted(e["name"] for e in sets.entries("described")[0]), ["gammas", "one", "three", "two"])
 
     def test_a_filter_that_matches_nothing_or_beside_another_source_is_refused(self):
         for args, said in ((["--search", "wombat"], "no task of all matches --search \"wombat\""),
-                           (["--search", "t1", "--units", os.path.join(self.tmp, "x.txt")], "--units FILE, --from-job"),
-                           ([], "--units FILE, --from-job")):
+                           (["--search", "t1", "--units", os.path.join(self.tmp, "x.txt")], "--units FILE, --questions FILE, --from-job"),
+                           ([], "--units FILE, --questions FILE, --from-job")):
             with self.subTest(args=args):
                 code, out, err = self.cli("set", "create", "described", "none", "--dataset", "all", *args)
                 self.assertEqual((code, out), (2, ""))

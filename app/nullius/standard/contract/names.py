@@ -10,7 +10,13 @@ def backend(value):
 
 
 def kind(value: str) -> str:
-    return "capability" if value == "feature" else value
+    """``feature`` and ``capability``, a Module's earlier names, read as ``module``."""
+    return "module" if value in ("feature", "capability") else value
+
+
+def wire(value):
+    """``module`` as files, job records and drivers are given it: ``capability``, the word version 1 fixed."""
+    return "capability" if value == "module" else value
 
 
 def port(value: str) -> str:
@@ -24,8 +30,8 @@ def definition(value):
     result = dict(value)
     if result.get("schema") == "nullius.feature/v1":
         result["schema"] = "nullius.capability/v1"
-    if result.get("family") == "feature":
-        result["family"] = "capability"
+    if "family" in result:
+        result["family"] = kind(result["family"])
     for field in ("needs", "offers"):
         if isinstance(result.get(field), list):
             result[field] = [port(p) for p in result[field]]

@@ -27,7 +27,7 @@
   "controls": {
     "nop": {
       "source": "nullius",
-      "from": "Nullius: no capability runs and nothing is recalled; the answer is empty."
+      "from": "Nullius: no Module runs and nothing is recalled; the answer is empty."
     },
     "oracle": {
       "source": "nullius",

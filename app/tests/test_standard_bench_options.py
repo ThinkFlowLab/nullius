@@ -337,9 +337,24 @@ class UpstreamBounds(unittest.TestCase):
                 b = copy.deepcopy(definitions.get("benchmark", "osworld1"))
                 b["options"]["max_steps"]["yours"] = bad
                 self.assertTrue(any("max_steps.yours" in p for p in definitions.problems(b, "benchmark")))
+        # without by: an agent's or a Module's own default, so only where they take the option
         b = copy.deepcopy(definitions.get("benchmark", "osworld1"))
         del b["options"]["max_steps"]["by"]
+        self.assertFalse(any("max_steps.yours" in p for p in definitions.problems(b, "benchmark")))
+        b["options"]["max_steps"]["setups"] = ["original", "model"]
         self.assertTrue(any("max_steps.yours" in p for p in definitions.problems(b, "benchmark")))
+
+    def test_a_value_some_setups_alone_take_is_never_the_default_of_another(self):
+        self.assertEqual(definitions.problems(definitions.get("benchmark", "locomo"), "benchmark"), [])
+        for only, yours in (({"none": ["yours"]}, "dialog"), ({"none": ["nope"]}, "dialog"), ({"never": ["original"]}, "dialog"),
+                            ({"dialog": ["original"]}, "dialog"), ({"none": ["original"]}, None), ([], "dialog")):
+            with self.subTest(only=only, yours=yours):
+                b = copy.deepcopy(definitions.get("benchmark", "locomo"))
+                o = b["options"]["retrieval"]
+                o["only"] = only
+                if yours is None:
+                    del o["yours"]
+                self.assertTrue(any("retrieval.only" in p for p in definitions.problems(b, "benchmark")))
 
     def test_review_names_the_steps_an_agents_run_gets_and_each_own_agents_under_by(self):
         o = definitions.get("benchmark", "osworld1")["options"]["max_steps"]
@@ -523,9 +538,9 @@ class ReviewRows(unittest.TestCase):
 
     def test_an_agent_option_reads_by_its_label_not_its_key(self):
         self.assertNotIn("reasoning_effort", self.rows()["Options of Codex 2.2.2"])
-        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default)")   # as the Agent step words it
+        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default), Web tools default (its default)")   # as the Agent step words it
 
-    def test_a_capability_option_reads_by_its_label_not_its_key(self):
+    def test_a_module_option_reads_by_its_label_not_its_key(self):
         out = recipe.compile(dict(GSM8K, benchmark="locomo", datasets=["locomo10"], others=["mem0"], options={}))
         self.assertEqual(out["errors"], [])
         options = {r[1]: r[2] for r in out["review"]}["Options"]

@@ -75,7 +75,7 @@ class LicencesPanel(unittest.TestCase):
         def licences_of(key):
             if key != "gsm8k":
                 return []
-            with patch.object(standard_recipe, "_all", lambda: {"benchmark": [bench], "agent": [], "capability": []}):
+            with patch.object(standard_recipe, "_all", lambda: {"benchmark": [bench], "agent": [], "module": []}):
                 return LICENCES_OF(key)
         self.stack.enter_context(patch.object(standard_recipe, "licences_of", licences_of))
 
