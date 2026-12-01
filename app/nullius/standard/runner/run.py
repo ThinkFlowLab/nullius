@@ -2228,7 +2228,7 @@ class Run:
         if (self.bench.get("driver") or {}).get("preflight"):
             try:
                 captured = self.driver().request("preflight", participant="setup" if self.upstream else self.other["_kind"],
-                                                 setup=self.other["key"], model=self.asked, roles=list(models), timeout=60)
+                                                 setup=self.other["key"], model=self.asked, roles=list(models), timeout=300)
                 requests = captured.get("requests", [])
             except jsonl.Failed as e:
                 raise Refused(f"compatibility request capture failed: {e}") from e
