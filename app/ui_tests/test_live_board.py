@@ -210,7 +210,28 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('data-state="unknown"', body)                       # hidden until the first event
             self.assertNotIn("location.reload()", body)
             live = self.client.get("/job/launched-run/live"); self.addCleanup(live.close)
-            self.assertEqual(live.status_code, 404)                            # what the page polls until the feed lands
+            self.assertEqual(live.status_code, 200)
+            self.assertEqual(live.get_json(), {"state": "preparing", "running": False})
+            self.assertEqual(live.headers["Cache-Control"], "no-store")
+
+    def test_a_known_launch_can_be_polled_before_it_writes_any_job_files(self):
+        from nullius import execution
+        plan = execution.Plan(name="before-source", script="true", jobs=[{"name": "before-source"}])
+        ex = execution.Execution(plan, root=str(self.root / "before-source-record"), run=lambda *a, **k: (0, ""))
+        ex.jobs = str(self.root)
+        with patch.object(workspace, "load_jobs", return_value=[]), patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
+            for state in ("preparing", "running", "failed", "stopped", "done"):
+                with self.subTest(state=state):
+                    ex.state = state
+                    ex.finished = None if state in execution.ALIVE else 1789773420.0
+                    response = self.client.get("/job/before-source/live")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    snap = response.get_json()
+                    self.assertEqual(snap["state"], "preparing" if state in execution.ALIVE else "finished")
+                    self.assertFalse(snap["running"])
+                    self.assertNotIn("counts", snap)  # keep the live board waiting for its real feed
+            self.assertEqual(self.client.get("/job/not-launched/live").status_code, 404)
 
     def test_benchmark_ending_before_its_feed_stops_the_preparing_poll(self):
         from nullius import execution
