@@ -100,6 +100,12 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.wait_for_load_state("networkidle")
         self.page.evaluate("document.querySelector('[data-a=\"no\"]')?.click()")
 
+    def selection(self, tab):
+        """Scoring open on the Selection tab ``tab``: agents, versions, runs or axes."""
+        if not self.page.locator('#lb-scoring').is_visible():
+            self.page.locator('#lb-scoring-open').click()
+        self.page.locator(f'#lb-tab-{tab}').click()
+
     def choose(self, selector, index):
         button=self.page.locator(selector).first.locator('xpath=following-sibling::button[1]')
         button.scroll_into_view_if_needed()
@@ -109,7 +115,7 @@ class LeaderboardBrowser(unittest.TestCase):
 
     def test_a_search_or_a_filter_reads_nothing_and_keeps_the_ranks_and_n(self):
         self.open("/leaderboard")
-        goose = self.page.locator('tbody tr', has_text="Goose")
+        goose = self.page.locator('#leaderboard-table tbody tr', has_text="Goose")
         retrieval = self.page.locator('th[data-col="Retrieval"]')
         expect(retrieval).to_contain_text("2 shared")
         del self.asked[:]
@@ -128,27 +134,24 @@ class LeaderboardBrowser(unittest.TestCase):
     def test_the_agents_counted_are_scorings_and_in_the_address(self):
         self.jobs[:] = [self.run_of("codex", 2, 2), self.run_of("goose", 3, 3)]     # alone, Goose has 3 tasks
         self.open("/leaderboard")
-        goose = self.page.locator('tbody tr', has_text="Goose")
+        goose = self.page.locator('#leaderboard-table tbody tr', has_text="Goose")
         retrieval = self.page.locator('th[data-col="Retrieval"]')
         expect(retrieval).to_contain_text("2 shared")
         key = goose.get_attribute("data-key")
-        agents = self.page.locator('#lb-scoring').get_by_role("button", name="Agents", exact=True)
-        self.page.locator('#lb-scoring-open').click()
-        agents.click()
+        self.selection("agents")
         self.page.locator(f'[data-choose="row"]:not([value="{key}"])').uncheck()
         expect(self.page).to_have_url(re.compile(f"row={re.escape(key)}"))
         self.page.wait_for_load_state("networkidle")
         expect(retrieval).to_contain_text("3 shared")
         expect(goose.locator('[data-col="rank"]')).to_have_text("1")
         # none counted is an empty `row=`, never every row
-        agents.click()
+        expect(self.page.locator('#lb-tab-agents')).to_have_text("Agents 1 of 2")   # the tab it was asked on comes back
         self.page.locator(f'[data-choose="row"][value="{key}"]').uncheck()
         expect(self.page).to_have_url(re.compile(r"row=(&|$)"))
         self.page.wait_for_load_state("networkidle")
         expect(retrieval).to_contain_text("0 shared")
         # all of them again: no row named
         for box in (f'[data-choose="row"][value="{key}"]', f'[data-choose="row"]:not([value="{key}"])'):
-            agents.click()
             self.page.locator(box).click()
             self.page.wait_for_load_state("networkidle")
         self.assertNotIn("row=", self.page.url)
@@ -160,7 +163,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.add_init_script("""new MutationObserver((_, seen) => { const box = document.querySelector('#leaderboard-table-tools [data-search]');
             if (box) { box.value = 'Goose'; seen.disconnect(); } }).observe(document, {childList: true, subtree: true});""")
         self.open("/leaderboard")
-        goose = self.page.locator('tbody tr', has_text="Goose")
+        goose = self.page.locator('#leaderboard-table tbody tr', has_text="Goose")
         expect(goose.locator('[data-col="rank"]')).to_have_text("2")
         expect(self.page.locator('#lb-card')).to_contain_text("rank 2 of 2")
         self.assertEqual((self.asked.count("/api/leaderboard"), self.page.url.count("row=")), (0, 0))
@@ -181,8 +184,7 @@ class LeaderboardBrowser(unittest.TestCase):
     def test_the_family_shown_stays_through_a_change_of_the_selection(self):
         self.open("/leaderboard")
         self.page.locator('[data-family="domains"]').click()
-        self.page.locator('#lb-scoring-open').click()
-        self.page.locator('#lb-scoring').get_by_role("button", name="Axes").click()
+        self.selection("axes")
         self.page.locator('[data-choose="hide_axis"][value="Travel"]').uncheck()
         expect(self.page).to_have_url(re.compile("hide_axis=Travel"))
         self.page.wait_for_load_state("networkidle")
@@ -336,11 +338,12 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.locator('#lb-scoring-open').click()
         self.page.locator('#lb-scoring [data-measure="mean_score"]').click()
         self.assertIn("measure=mean_score", self.page.url)
-        axes = self.page.locator('#lb-scoring').get_by_role("button", name="Axes", exact=True)
-        axes.click()
+        self.selection("runs")
+        self.page.locator('#lb-runs-tools [data-dropdown]').first.click()
         self.page.keyboard.press("Escape")                                # closes the menu, not Scoring
+        expect(self.page.locator('#lb-runs-tools .menu').first).to_be_hidden()
         expect(self.page.locator('#lb-scoring')).to_be_visible()
-        axes.click()
+        self.selection("axes")
         self.page.locator('[data-choose="hide_axis"][value="Retrieval"]').uncheck()
         self.page.wait_for_load_state("networkidle")
         self.assertIn("hide_axis=Retrieval", self.page.url)
@@ -372,7 +375,7 @@ class LeaderboardBrowser(unittest.TestCase):
         # Scoring's Axes decides what counts: left out there, an axis leaves Overall
         self.page.locator('#lb-scoring-open').click()
         for axis in gaia:
-            self.page.locator('#lb-scoring').get_by_role("button", name="Axes", exact=True).click()
+            self.selection("axes")
             self.page.locator(f'[data-choose="hide_axis"][value="{axis}"]').uncheck()
             expect(self.page).to_have_url(re.compile(f"hide_axis={axis}"))
             self.page.wait_for_load_state("networkidle")
@@ -527,7 +530,7 @@ class LeaderboardBrowser(unittest.TestCase):
         del held[:]
         cell("Retrieval").fill("5")
         cell("Retrieval").press("Enter")
-        self.page.locator('#lb-scoring').get_by_role("button", name="Axes", exact=True).click()
+        self.selection("axes")
         box = self.page.locator('[data-choose="hide_axis"][value="Retrieval"]')
         box.uncheck()
         held[0].abort()
@@ -567,27 +570,57 @@ class LeaderboardBrowser(unittest.TestCase):
         self.open('/leaderboard')
         retrieval = self.page.locator('th[data-col="Retrieval"]')
         expect(retrieval).to_contain_text("0 shared")
-        scoring = self.page.locator('#lb-scoring')
-        def tick(menu, box, on):
-            if not scoring.is_visible():
-                self.page.locator('#lb-scoring-open').click()
-            scoring.get_by_role("button", name=menu, exact=True).click()
+        def tick(tab, box, on):
+            self.selection(tab)
             self.page.locator(box).set_checked(on)
             self.page.wait_for_load_state("networkidle")
-        tick("Axes", '[data-choose="hide_axis"][value="Shopping"]', False)
+        tick("axes", '[data-choose="hide_axis"][value="Shopping"]', False)
         expect(self.page).to_have_url(re.compile("hide_axis=Shopping"))
         expect(retrieval).to_contain_text("1 shared")                    # Goose has no task of a shown axis left
-        tick("Axes", '[data-choose="hide_axis"][value="Shopping"]', True)
+        tick("axes", '[data-choose="hide_axis"][value="Shopping"]', True)
         self.assertNotIn("row=", self.page.url)                           # nobody was named, nobody is
         expect(retrieval).to_contain_text("0 shared")
         # and one left out stays out when its only run is hidden, then shown again
-        goose = self.page.locator('tbody tr', has_text="Goose").get_attribute("data-key")
-        tick("Agents", f'[data-choose="row"][value="{goose}"]', False)
+        goose = self.page.locator('#leaderboard-table tbody tr', has_text="Goose").get_attribute("data-key")
+        tick("agents", f'[data-choose="row"][value="{goose}"]', False)
         self.assertEqual((self.page.url.count("row="), f"row={goose}" in self.page.url), (1, False))
-        tick("Runs", '[data-choose="hide_run"][value="bank"]', False)
-        tick("Runs", '[data-choose="hide_run"][value="bank"]', True)
+        tick("runs", '[data-choose="hide_run"][value="bank"]', False)
+        tick("runs", '[data-choose="hide_run"][value="bank"]', True)
         self.assertEqual((self.page.url.count("row="), f"row={goose}" in self.page.url, "hide_run" in self.page.url), (1, False, False))
         expect(retrieval).to_contain_text("1 shared")
+        self.assertFalse(self.errors)
+
+    def test_the_header_box_ticks_or_clears_every_run_shown_and_the_view_comes_back(self):
+        self.open('/leaderboard')
+        self.selection("runs")
+        runs, tab = self.page.locator('#lb-runs'), self.page.locator('#lb-tab-runs')
+        expect(tab).to_have_text("Runs 2 of 2")
+        self.page.locator('#lb-runs-tools [data-dropdown]').first.click()      # Agent
+        self.page.locator('#lb-runs-tools [data-filter-menu="agent"] [data-none]').click()
+        self.page.locator('#lb-runs-tools [data-filter-menu="agent"] label', has_text="Goose").click()
+        self.page.keyboard.press("Escape")
+        expect(runs.locator('tbody tr:visible')).to_have_count(1)
+        runs.locator('[data-check-all]').click()
+        expect(self.page).to_have_url(re.compile("hide_run=goose"))
+        self.page.wait_for_load_state("networkidle")
+        self.assertNotIn("hide_run=codex", self.page.url)
+        # the board it opened comes back on the same tab and filter, the box changed focused
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(tab).to_have_text("Runs 1 of 2")
+        expect(runs.locator('tbody tr:visible')).to_have_count(1)
+        expect(runs.locator('[data-check-all]')).to_be_focused()
+        expect(runs.locator('[data-check-all]')).not_to_be_checked()
+        # a search narrows the rows the header box changes
+        self.page.locator('#lb-runs-tools [data-dropdown]').first.click()
+        self.page.locator('#lb-runs-tools [data-filter-menu="agent"] [data-all]').click()
+        self.page.keyboard.press("Escape")
+        self.page.locator('#lb-runs-tools [data-search]').fill("codex")
+        expect(runs.locator('[data-check-all]')).to_be_checked()
+        runs.locator('[data-check-all]').click()
+        expect(self.page).to_have_url(re.compile("hide_run=codex"))
+        self.page.wait_for_load_state("networkidle")
+        self.assertIn("hide_run=goose", self.page.url)
+        expect(self.page.locator('#lb-runs-tools [data-search]')).to_have_value("codex")
         self.assertFalse(self.errors)
 
     def test_pickers_name_twins_apart_and_measures_round_as_they_read(self):
@@ -621,7 +654,7 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('[data-chart="strips-capabilities"] i.lb-me').first).to_have_attribute('aria-label', chosen)
         expect(self.page.locator('[data-chart="strips-capabilities"] i.lb-me').first).to_be_focused()   # and keeps the focus
         # choosing a row that has no score shows that row in the pickers too
-        self.page.locator('tbody tr', has_text='DigitalMate').locator('.lb-agent').click()
+        self.page.locator('#leaderboard-table tbody tr', has_text='DigitalMate').locator('.lb-agent').click()
         expect(self.page.locator('#lb-card h2')).to_have_text('DigitalMate')
         expect(self.page.locator('[data-agent-select]').first.locator('xpath=following-sibling::button[1]')).to_have_text('DigitalMate')
         # a filter that leaves no scored agent: the card follows the board, to an agent still on it
@@ -677,7 +710,7 @@ class LeaderboardBrowser(unittest.TestCase):
             self.assertLessEqual(self.page.locator('tbody td[data-col="overall"]').first.evaluate("o=>o.getBoundingClientRect().right-o.closest('.table-wrap').getBoundingClientRect().right"), .5, width)
             self.assertEqual(self.page.locator('.lb-who b').evaluate_all("n=>n.filter(b=>b.scrollWidth>b.clientWidth+1).length"), 0, width)
         # the Agent header's sort arrow sits in its header, unpinned as it is
-        head = self.page.locator('th[data-col="agent"]')
+        head = self.page.locator('#leaderboard-table th[data-col="agent"]')
         head.click()
         self.assertLess(head.evaluate("th=>parseFloat(getComputedStyle(th,'::after').top)"), head.evaluate("th=>th.offsetHeight"))
         # only # stays pinned: Agent scrolls away with the scores
