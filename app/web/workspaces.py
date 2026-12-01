@@ -246,7 +246,7 @@ def workspace_root_ask(name):
         g, runs, _ = row
         mine = {str(x.get("name")) for e in runs if e.plan.name == info["run"] for x in e.plan.jobs}
         own = replace(g, job_ids=[i for i in g.job_ids if i in mine], pending=[i for i in g.pending if i in mine])
-        tally = runs_web._tally(own, launched[2])
+        tally = runs_web._tally(own, *runs_web._by_folder(own, launched[2]))
     else:
         tally = {"n_runs": 0, "n_checks": 0}
     clash = [w.label for w in workspace.list_all(shared.WS_HOME)].count(ws.label) > 1
