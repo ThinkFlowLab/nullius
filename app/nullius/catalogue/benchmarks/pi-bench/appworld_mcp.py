@@ -10,14 +10,14 @@ stdin and stdout to the upstream's own MCP server inside that container
 The container is created on first use, named CONTAINER, with UPSTREAM_DATA_DIR
 (pinned upstream's ``data/``) mounted read-only at ``/opt/proactive/bench/data``
 so the persona's ``tools.yaml`` is the upstream's own. The image is
-``zzzhr97/pi-bench:latest`` unless ``NULLIUS_PI_BENCH_IMAGE`` names another.
+``zzzhr97/pi-bench@sha256:3bdb960745315514150e97e7e867110ed797a51e3ae1abec94634e473ee8e41a`` unless ``NULLIUS_PI_BENCH_IMAGE`` names another.
 """
 import os
 import subprocess
 import sys
 import time
 
-IMAGE = os.environ.get("NULLIUS_PI_BENCH_IMAGE", "zzzhr97/pi-bench:latest")
+IMAGE = os.environ.get("NULLIUS_PI_BENCH_IMAGE", "zzzhr97/pi-bench@sha256:3bdb960745315514150e97e7e867110ed797a51e3ae1abec94634e473ee8e41a")
 API_PORT = 9000
 API_WAIT_SECONDS = 180
 

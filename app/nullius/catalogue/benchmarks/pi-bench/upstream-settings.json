@@ -46,7 +46,7 @@
     "setting": "user_agent.max_concurrency",
     "values": "a whole number",
     "default": "32",
-    "nullius": "fixed:8 - the simulator's calls are serialized by the conversation"
+    "nullius": "fixed:32 - the upstream simulator's default"
   },
   {
     "entry": "config/models/example.full.yaml",
@@ -151,6 +151,6 @@
     "setting": "IMAGE_NAME",
     "values": "a Docker image",
     "default": "zzzhr97/pi-bench:latest",
-    "nullius": "fixed:zzzhr97/pi-bench:latest - the AppWorld service image, overridable by NULLIUS_PI_BENCH_IMAGE"
+    "nullius": "fixed:zzzhr97/pi-bench@sha256:3bdb960745315514150e97e7e867110ed797a51e3ae1abec94634e473ee8e41a, the digest :latest names at the pin - the AppWorld service image, overridable by NULLIUS_PI_BENCH_IMAGE"
   }
 ]

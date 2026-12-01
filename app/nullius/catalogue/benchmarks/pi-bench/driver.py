@@ -42,27 +42,6 @@ HISTORY = UPSTREAM / "config" / "bench" / "evaluation" / "trace_history.yaml"
 MODEL_ID = "nullius"                      # the trace/log folder: one driver, one run
 STATE = {}
 DATASET_ID = "pi-bench"
-# LOCAL PATCH (nullius): the agent under test may run on one provider while the
-# benchmark's simulated user and judge stay on another, so that scores keep
-# coming from the provider earlier runs were scored on. The file, when it
-# exists, holds {"base_url", "key"}; without it both use the run's own route.
-EVAL_ROUTE = Path("/root/.config/nullius/eval-route.json")
-
-
-def eval_route(route):
-    """The simulator's and judge's route, moved to the evaluation provider when one is set."""
-    if not isinstance(route, dict):
-        return route
-    try:
-        got = json.loads(EVAL_ROUTE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return route
-    base, key = got.get("base_url"), got.get("key")
-    if not (base and key):
-        return route
-    return dict(route, base_url=base, key=key)
-
-
 PERSONAS = ["researcher", "marketer", "pharmacist", "law_trainee", "Financier"]
 DATASETS = {
     "pi-bench": PERSONAS,
@@ -183,10 +162,10 @@ def start_runner(state, simulator):
     from src.runner.runner import BenchmarkRunner
     from src.user_agent.user_agent import UserAgent
 
-    simulator = eval_route(simulator)         # the simulated user is evaluation, not the agent
+    # The upstream's DEFAULT_MODEL_CONFIG["user_agent"], with the run's route.
     llm = LLMClient(model=simulator["model"], base_url=simulator["base_url"],
                     api_key=simulator["key"], temperature=0.0,
-                    request_timeout=360.0, max_concurrency=8, max_retries=4)
+                    request_timeout=360.0, max_concurrency=32, max_retries=4)
     agent = UserAgent(
         user_root=str(DATA / state["persona"]), llm_client=llm, repository=repository(), task_ids=None,
         output_root=state["out"], model_id=MODEL_ID, workspace_dir=state["dir"],
@@ -362,13 +341,14 @@ def score(unit, dir, transcript, answer, judge=None, **_):
             return {"reward": 0.0, "detail": {"reason": "no turn was completed", "dataset": DATASET_ID}}
         if not isinstance(judge, dict):
             raise ValueError("Pi-Bench's checklist evaluator needs the judge route")
-        judge = eval_route(judge)             # the checklist judge is evaluation, not the agent
         ensure_task_records(state)
         from src.evaluation import TraceEvaluationRunner
         from src.llm import LLMClient
 
+        # The upstream's DEFAULT_MODEL_CONFIG["judger"], with the run's route.
         llm = LLMClient(model=judge["model"], base_url=judge["base_url"], api_key=judge["key"],
-                        temperature=0.0, request_timeout=360.0, max_concurrency=8, max_retries=4)
+                        temperature=0.0, request_timeout=360.0, max_concurrency=128, max_retries=4,
+                        reasoning_effort="high")
         evaluator = TraceEvaluationRunner(
             model_id=MODEL_ID, user_id=state["persona"], logs_dir=Path(state["trace"]),
             workspace_dir=Path(state["dir"]), config_path=HISTORY, output_dir=Path(state["out"]),
