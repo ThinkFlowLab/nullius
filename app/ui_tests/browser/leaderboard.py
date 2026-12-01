@@ -638,8 +638,14 @@ class LeaderboardBrowser(unittest.TestCase):
         shown = [re.match(r'(.*) (\d+)%$', label).groups() for label in dots.evaluate_all('ds=>ds.map(d=>d.getAttribute("aria-label"))')]
         best = max(int(v) for _, v in shown)
         holders = ', '.join(name for name, v in shown if int(v) == best)
-        point = self.page.locator('[data-chart="radars-capabilities"] circle.lb-comparison[data-node="point:true:Retrieval"] title')
-        expect(point).to_have_text(f'Retrieval: Best {best}% ({holders})')
+        line = f'Best {best}%: {holders}'
+        evidence = self.page.locator('#lb-evidence')
+        radar = self.page.locator('[data-chart="radars-capabilities"]')
+        radar.locator('circle.lb-comparison[data-axis="Retrieval"]').dispatch_event('pointerover')
+        expect(evidence.locator('strong')).to_have_text('Retrieval · Best')
+        expect(evidence).to_contain_text(line)
+        radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Retrieval"]').dispatch_event('pointerover')
+        expect(evidence).to_contain_text(line)
         self.assertFalse(self.errors)
 
     def test_a_phone_scrolls_the_table_not_the_page(self):
