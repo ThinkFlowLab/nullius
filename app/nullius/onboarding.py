@@ -42,7 +42,8 @@ SECTIONS = [
         {"id": "builder", "text": "Open the run builder", "visit": r"^/new-run/?$",
          "target": [[".nb-steps", "Start at Benchmark, then each step in turn"]]},
         {"id": "control", "text": "Run oracle and nop on a few tasks", "fact": "control_run",
-         "target": [[".nb-steps", "At the Agent step, add oracle and nop: no model, no cost"]]},
+         "target": [[".nb-steps", "At the Agent step, select Null control (nop) and Reference control (oracle), then unselect "
+                                  "every other card; at Limits, set a few tasks"]]},
     ]},
     {"id": "read", "name": "Read the result", "page": "index", "where": "Runs", "subs": [
         {"id": "job", "text": "Open a job", "visit": r"^/job/[^/]+$",
