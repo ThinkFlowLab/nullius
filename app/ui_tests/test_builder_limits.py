@@ -17,7 +17,7 @@ class LimitsStep(CompilerCase):
         return ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
                 + "const S=C.STEP,REVIEW=S.review;let step=S.limits;\n"
                 + line("esc") + line("button") + cut("  const unitsOf = ", "  // the first clause") + line("words")
-                + line("field") + line("fixed") + line("note") + cut("  function standardForm(", "  function compileRunner(")
+                + line("field") + line("fixed") + line("note") + line("radioOf") + cut("  function standardForm(", "  function compileRunner(")
                 + "const r=C.createStandard(" + json.dumps(key) + ");" + edit)
 
     def draw(self, key, edit=""):
@@ -43,11 +43,12 @@ class LimitsStep(CompilerCase):
 
     def test_what_the_record_keeps_of_the_model_calls_is_a_choice_wired_to_the_command_line(self):
         agent = "r.others=[C.standardOthers(r).find(o=>!o.setup&&!o.control&&!o.why.length).key];"
-        pressed = lambda html: re.findall(r'data-std-exchanges="(\w+)" aria-pressed="true"', html)
+        # a radio each: the chosen one checked and the group's one tab stop (the arrows choose)
+        radios = lambda html: re.findall(r'data-std-exchanges="(\w+)" role="radio" aria-checked="(\w+)" tabindex="(-?\d)"', html)
         html = self.draw("osworld1", agent)
         self.assertEqual(re.findall(r'data-std-exchanges="(\w+)"', html), ["whole", "text", "off"])
-        self.assertEqual(pressed(html), ["whole"])                         # pictures and text, by default
-        self.assertEqual(pressed(self.draw("osworld1", agent + "r.exchanges='text';")), ["text"])
+        self.assertEqual(radios(html), [("whole", "true", "0"), ("text", "false", "-1"), ("off", "false", "-1")])   # pictures and text, by default
+        self.assertEqual(radios(self.draw("osworld1", agent + "r.exchanges='text';")), [("whole", "false", "-1"), ("text", "true", "0"), ("off", "false", "-1")])
         self.assertNotIn("data-std-exchanges", self.draw("gsm8k", "r.others=['nop'];"))      # a run that calls no model keeps none
         # the choice stays in the recipe, and the run is told it
         kept = self.js("const r=C.fromJSON(JSON.stringify({...C.createStandard('osworld1'),exchanges:'off'}));process.stdout.write(JSON.stringify(r.exchanges));")

@@ -186,6 +186,30 @@ class StandardWhere(CompilerCase):
         self.assertNotIn("thinking", html["rest"])
         self.assertNotIn('"agent"', html["rest"])                                  # no agent select: the agents are tiles
 
+    def test_an_options_values_are_radios_whose_one_tab_stop_is_the_first_checked(self):
+        """None given, each participant's own default is checked (LoCoMo's Retrieval: none for its own reader, dialog for
+        a memory) and the first is the group's one tab stop, where the arrows start; one no longer offered checks none,
+        and the first is the tab stop. Small cards and large alike."""
+        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
+        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
+        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
+        schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {"locomo": {"cuda_gpu": ["no GPU"]}}})
+        program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
+                   + line("esc") + line("button") + cut("  const tile = t =>", "  // The grids drawn by the server") + cut("  function benchOptions(", "  // Only credentials")
+                   + "const r=C.createStandard('locomo'),b=C.standardBench(r),memory=C.standardOthers(r).find(o=>!o.setup&&!o.control&&!o.why.length).key;"
+                   + "const drawn=(others,given,scope='shared')=>{r.others=others;r.bench_options=given;return benchOptions(r,b,scope);};"
+                   + "process.stdout.write(JSON.stringify([drawn(['original',memory],{}),drawn(['original',memory],{retrieval:'summary'}),"
+                   + "drawn([memory],{retrieval:'none'}),drawn(['original'],{retrieval:'dialog'},'setup')]));")
+        both, given, gone, large = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
+        radios = lambda html, option="retrieval": [(a["data-bench-val"], a["aria-checked"], a["tabindex"])
+                                                   for a in (dict(re.findall(r'([\w-]+)="([^"]*)"', t)) for t in re.findall(r"<button ([^>]*)>", html))
+                                                   if a.get("data-bench-opt") == option and a.get("role") == "radio"]
+        self.assertEqual(radios(both), [("none", "true", "0"), ("dialog", "true", "-1"), ("observation", "false", "-1"), ("summary", "false", "-1")])
+        self.assertEqual(radios(given), [("none", "false", "-1"), ("dialog", "false", "-1"), ("observation", "false", "-1"), ("summary", "true", "0")])
+        self.assertEqual(radios(gone), [("dialog", "false", "0"), ("observation", "false", "-1"), ("summary", "false", "-1")])   # none: its own reader's alone
+        self.assertIn('std-optgrid" role="radiogroup"', large)                              # a GPU this machine lacks: large cards
+        self.assertEqual(radios(large, "retriever"), [("dragon", "true", "0"), ("dpr", "false", "-1")])
+
 
 if __name__ == "__main__":
     unittest.main()

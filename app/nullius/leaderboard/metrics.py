@@ -37,11 +37,17 @@ class Cache:
             return dict(result)
 
     def complete(self, document, sources):
+        """Steps and tool calls of each row's views, by family, from the trajectories ``board.build`` named, each
+        read once however many views and families hold it."""
+        seen = {}
         for row in document["rows"]:
-            observations = [self.read(path) for path in sources.get(row["key"], ())]
-            for field in ("steps", "calls"):
-                values = [o[field] for o in observations if o[field] is not None]
-                row["metrics"][field] = {"value": sum(values) / len(values) if values else None, "count": len(values)}
+            for view, families in sources.get(row["key"], {}).items():
+                for family, paths in families.items():
+                    seen.update((path, self.read(path)) for path in paths if path not in seen)
+                    observations = [seen[path] for path in paths]
+                    for field in ("steps", "calls"):
+                        values = [o[field] for o in observations if o[field] is not None]
+                        row[view]["metrics"][family][field] = {"value": sum(values) / len(values) if values else None, "count": len(values)}
 
 
 CACHE = Cache()

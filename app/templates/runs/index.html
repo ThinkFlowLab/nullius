@@ -307,6 +307,9 @@
   const clearBtn = document.getElementById('clear-filter');
 
   const tools = document.getElementById('runs-tools'), query = tools.querySelector('[data-search]'), cmenu = tools.querySelector('[data-tools="columns"]');
+  // the search and the outcome are kept in the address, replaced as they change: a reload or Back finds them
+  const kept = new URLSearchParams(location.search);
+  query.value = kept.get('q') || '';
   const showCols = NulliusTable.columns(table, cmenu, 'runs.cols');
   NulliusTable.menu(tools.querySelector('[data-tools-btn="columns"]'), cmenu);
   const densityBtn = document.getElementById('density-btn');
@@ -324,7 +327,7 @@
 
   /* ---- filters: an outcome (from the bar/chips), and the controls row's search, Filter and Sort by ----
      A run matches an outcome if ANY of its trials had it. */
-  let active = null;
+  let active = [...document.querySelectorAll('[data-outcome]')].some(el => el.dataset.outcome === kept.get('outcome')) ? kept.get('outcome') : null;
   const t = NulliusTable.toolbar(table, tools, () => applyFilter());
 
   function applyFilter() {
@@ -348,6 +351,9 @@
     if (filtered) counts.textContent = `${agents} of ${counts.dataset.runs} run${counts.dataset.runs === '1' ? '' : 's'} shown`;
     else counts.innerHTML = head;
     syncPicks();   // the header checkbox tracks visible rows only
+    const u = new URL(location.href);
+    [['q', query.value.trim()], ['outcome', active]].forEach(([k, v]) => { if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); });
+    history.replaceState(null, '', u);
   }
   // on the document: the bar and the chips are replaced as the runs move
   document.addEventListener('click', e => {
@@ -399,6 +405,7 @@
     query.value = '';
     tools.querySelector('[data-clear]').click();   // clears the Filter menu, then filters again
   });
+  if (query.value || active) applyFilter();
 
   /* ---- the list keeps up by itself ----
      A run launched elsewhere shows up here on its own: every few seconds the page
