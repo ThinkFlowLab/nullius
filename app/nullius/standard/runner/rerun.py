@@ -51,8 +51,10 @@ later run is given (``max_usd``), which holds from then on. A later run's
 ledger opens with the cap less what the job has spent; a run is refused
 when nothing is left, or when the run before stopped at the cap and it has
 not changed since. A run whose ledger could not be read at its end records
-no spend, or a later run what its trials recorded; that ledger is read again
-for the next run, refused while it still cannot be and the run began a unit.
+no spend, or a later run what its trials recorded (``spent_from``); that
+ledger counts in its place once it reads, and the next run is refused while
+it cannot be read and the run began a unit or was stopped, as it is while a
+killed run's cannot.
 The job's ``budget`` keeps the cap, ``spent_total_usd``
 (every run) and ``changes``, each change of the cap. A job with no cap has
 none until one is given. The live feed gets the re-run's
@@ -108,17 +110,22 @@ def _cost(res: dict) -> Optional[float]:
     return c if _number(c) else None
 
 
+def _unknown(e: Exception, path: str) -> str:
+    """Why a later run is refused while the ledger at ``path`` cannot be read, and what would let it go on."""
+    return f"what an earlier run spent is unknown: {e} ({path}); run again once it can be read"
+
+
 def _ledger_spent(path: str, fallback: Optional[float], unknown: Optional[List[str]] = None) -> Optional[float]:
     """The unrounded cost and bookings of a run of the job, or its recorded total when its ledger is unavailable.
-    ``unknown``, given for a run that began a unit and whose record holds no figure, gets why when its ledger is
-    there and cannot be read."""
+    ``unknown``, given for a run that began a unit and whose record holds no figure of its ledger's, gets why when
+    its ledger is there and cannot be read."""
     if not os.path.isfile(path):
         return fallback                          # none to read again (a merged job's shards kept theirs)
     try:
         state = ledgers.Ledger(path).state()
     except ledgers.Unavailable as e:
         if unknown is not None:
-            unknown.append(f"what an earlier run spent is unknown: {e} ({path}); run again once it can be read")
+            unknown.append(_unknown(e, path))
         return fallback
     return state["spent_usd"] + state["unsettled_usd"] + state["held_usd"]
 
@@ -160,20 +167,28 @@ def _pending(job_dir: str, res: dict) -> list:
 def _spent(job_dir: str, res: dict, unknown: Optional[List[str]] = None) -> float:
     """What the job has spent, every run counted, with what stayed booked for calls whose cost was never known: the
     total its budget keeps; for a job recorded before it kept one, its first run's and each later run's added; for
-    a job no cap counted, the cost its trials recorded, every try. A run whose record holds no figure has its ledger
-    read again, as it may be readable now; ``unknown`` gets why for each that began a unit and still cannot be read."""
+    a job no cap counted, the cost its trials recorded, every try. A run whose record holds no figure of its ledger's
+    has it read again, as it may be readable now; ``unknown`` gets why for each that began a unit and still cannot
+    be read, and for a killed run's."""
     pending = _pending(job_dir, res)
     if pending and _number(pending[-1][1].get("spent_usd")):
         n, before = pending[-1]
-        return before["spent_usd"] + _ledger_spent(_ledger_path(job_dir, n), 0)
+        return before["spent_usd"] + _ledger_spent(_ledger_path(job_dir, n), 0, unknown)
     # A ledger from before checkpoints were written still counts, even without its result.
-    extra = sum(_ledger_spent(_ledger_path(job_dir, n), 0) for n, _ in pending)
+    extra = sum(_ledger_spent(_ledger_path(job_dir, n), 0, unknown) for n, _ in pending)
     b = res.get("budget") if isinstance(res.get("budget"), dict) else {}
     if _number(b.get("spent_total_usd")):
-        # a later run that recorded no figure added nothing to the total
-        unread = [_ledger_spent(_ledger_path(job_dir, k), 0, unknown if r.get("replaced") or r.get("begun") else None)
-                  for k, r in _history(res).items() if not _number(r.get("spent_usd"))]
-        return float(b["spent_total_usd"]) + sum(unread) + extra
+        # The total holds what each run spent, the last's as it recorded it: none, or its trials' costs, when its
+        # ledger could not be read at its end. That ledger counts in their place once it reads; a stopped run's
+        # tries were put back, so it may have spent with nothing replaced.
+        k, r = max(_history(res).items(), key=lambda x: x[0], default=(0, {}))
+        more = 0.0
+        if r and (not _number(r.get("spent_usd")) or r.get("spent_from") == "trials"):
+            had = r["spent_usd"] if _number(r.get("spent_usd")) else 0
+            began = r.get("replaced") or r.get("begun") or r.get("stopped")
+            read = _ledger_spent(_ledger_path(job_dir, k), None, unknown if began else None)
+            more = max(0.0, read - had) if read is not None else 0.0
+        return float(b["spent_total_usd"]) + more + extra
     first = None
     if _number(b.get("spent_usd")):
         first = b["spent_usd"] + (b.get("unsettled_usd") if _number(b.get("unsettled_usd")) else 0)
@@ -209,9 +224,13 @@ def budget(job_dir: str, res: Optional[dict] = None, cap: Optional[float] = None
     changed = use != was
     # a merged job's "stopped" says that some shard stopped at its share, not that the job's cap is spent
     stopped = b.get("closed") is True if "closed" in b else (b.get("stopped") is True and not res.get("reruns") and not b.get("shards"))
-    if pending:
+    if pending and not unknown:                  # unknown, it is refused whatever its ledger says
         path = _ledger_path(job_dir, pending[-1][0])
-        stopped = os.path.isfile(path) and ledgers.Ledger(path).closed()
+        try:
+            stopped = os.path.isfile(path) and ledgers.Ledger(path).state()["closed"]
+        except ledgers.Unavailable as e:         # no call is known to have not fit: what it spent is unknown
+            stopped = False
+            unknown.append(_unknown(e, path))
     left = use - spent
     left = left if left > NOTHING_LEFT_USD else 0.0
     return {"max_usd": use, "spent_usd": spent, "left_usd": left, "closed": left <= 0 or (stopped and not changed) or bool(unknown),
@@ -657,7 +676,8 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                                      for t in range(k + 1, last + 1)]
         known = [c for c in costs if c is not None]
         read = budget is not None and budget["spent_usd"] is not None     # its ledger, read at its end
-        # no ledger, or one that could not be read: what its trials recorded
+        # no ledger, or one that could not be read: what its trials recorded, which misses its judge's and its
+        # simulated user's calls; its ledger counts in its place once it reads (``_spent``)
         spent = budget["spent_usd"] if read else (round(sum(known), 6) if known else None)
         record.update({"at": job.iso(t0), "finished_at": job.iso(time.time()), "ledger_run": n, **({"reason": reason} if reason else {}),
                        "trials": list(picked), "replaced": replaced, **({"begun": begun} if fresh else {}),
@@ -665,6 +685,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                        **({"cumulative_replies": True} if r.ledger is not None else {}),
                        "max_usd": capped["max_usd"] if capped and r.max_usd is not None else r.max_usd,
                        **({"left_usd": r.max_usd} if capped and r.max_usd is not None else {}), "spent_usd": spent,
+                       **({"spent_from": "trials"} if budget is not None and not read and spent is not None else {}),
                        **({"stopped": True} if r._stopped.is_set() or (budget or {}).get("stopped") else {})})
         out["reruns"] = list(old.get("reruns") or []) + [dict(record)]
         if capped or r.ledger is not None:

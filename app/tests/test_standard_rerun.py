@@ -4,6 +4,7 @@ the earlier tries stay readable, the job's result is recomputed and each
 re-run recorded. No key, no network: the provider is a local fake endpoint."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -610,7 +611,9 @@ class BudgetAccounting(unittest.TestCase):
                                calls=[] if refused else [{"status": 200, "reply": {"usage": {"output": output}}, "cost_usd": cost}],
                                trajectory=None, retries=retry)
 
-    def later_run(self, path, cost, output, amount=None, **kw):
+    def later_run(self, path, cost, output, amount=None, judge=0.0, stop=False, **kw):
+        """``judge``: a call of its judge's after the unit's, which its ledger counts and its trial does not; ``stop``:
+        a Stop after the unit's call, which puts the try before back."""
         admitted = []
 
         def simulate(r, index, task, attempt, retry=0):
@@ -618,13 +621,35 @@ class BudgetAccounting(unittest.TestCase):
             admitted.append((bool(booking), state["amount"]))
             if booking:
                 r.ledger.settle(booking, cost, model="m-1", output=output)
+                if judge:
+                    r.ledger.settle(r.ledger.reserve(judge)[0], judge)
+            if stop:
+                raise SystemExit(143)
             return self.trial(Path(r.job_dir) / r.trial_name(index, task, attempt), cost, output,
                               retry, refused=booking is None)
 
         with mock.patch.object(run.Run, "unit", simulate):
-            record = rerun.rerun(str(path), ["model"], root=ROOT, say=lambda s: None,
+            record = rerun.rerun(str(path), ["model"], root=ROOT, say=kw.pop("say", lambda s: None),
                                  env={"MODEL_API_URL": "http://127.0.0.1:1/v1", "MODEL_API_KEY": "fake"}, **kw)
         return record, admitted
+
+    @contextlib.contextmanager
+    def ledger_lost(self, *lost):
+        """Ledgers that cannot be read while this lasts: ``lost``, and a run's own from when it reads it at its end
+        (``Run.budget``)."""
+        real, end, lost = ledger.Ledger.state, run.Run.budget, {str(p) for p in lost}
+
+        def state(led):
+            if led.path in lost:
+                raise ledger.Unavailable("the spending cap's ledger could not be read: OSError: [Errno 5] Input/output error")
+            return real(led)
+
+        def budget(r, not_run):
+            if r.ledger is not None:
+                lost.add(r.ledger.path)
+            return end(r, not_run)
+        with mock.patch.object(ledger.Ledger, "state", state), mock.patch.object(run.Run, "budget", budget):
+            yield
 
     def crash(self, path, cost, state="settled", **kw):
         child = subprocess.run([sys.executable, "-c",
@@ -792,6 +817,9 @@ class BudgetAccounting(unittest.TestCase):
             self.assertEqual(state["seen"]["m-1"], seen)
         self.assertEqual(older.read_bytes(), before)
 
+    UNREAD = ("what an earlier run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
+              "Input/output error ({}); run again once it can be read")
+
     def unread(self, path, later=None):
         """The job's record as a run leaves it whose ledger could not be read at its end, its spend None: the first
         run's, or with ``later`` (fields of its record) the last later run's, which the job's total counted as 0."""
@@ -814,25 +842,63 @@ class BudgetAccounting(unittest.TestCase):
         self.unread(path, {})
         self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.35)
 
-    def test_a_later_run_whose_ledger_cannot_be_read_at_its_end_counts_what_its_trials_recorded(self):
-        path = self.job(0.7, 0.1, 1)
-        real, end, broken = ledger.Ledger.state, run.Run.budget, []
-
-        def state(led):
-            if broken:
-                raise ledger.Unavailable("the spending cap's ledger could not be read: OSError: [Errno 5] Input/output error")
-            return real(led)
-        with mock.patch.object(ledger.Ledger, "state", state), \
-                mock.patch.object(run.Run, "budget", lambda r, not_run: broken.append(1) or end(r, not_run)):
-            record, _ = self.later_run(path, 0.2, 1)
+    def test_a_later_run_whose_ledger_cannot_be_read_at_its_end_counts_what_its_trials_recorded_until_it_reads(self):
+        path = self.job(0.4, 0.1, 1)
+        with self.ledger_lost():
+            record, _ = self.later_run(path, 0.2, 1, judge=0.05)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.35)      # its ledger, its judge's call with it
         b = json.loads((path / "result.json").read_text())["budget"]
-        self.assertEqual((record["spent_usd"], record.get("stopped"), b["closed"]), (0.2, None, False))
+        self.assertEqual((record["spent_usd"], record.get("spent_from"), record.get("stopped"), b["closed"]), (0.2, "trials", None, False))
         self.assertAlmostEqual(b["spent_total_usd"], 0.3)
+        lost = path / ".work/rerun-1/ledger/ledger.json"
+        with self.ledger_lost(lost):                                            # what its trials recorded misses it
+            got = rerun.budget(str(path))
+        self.assertEqual((got["closed"], got.get("unknown")), (True, self.UNREAD.format(lost)))
+        _, admitted = self.later_run(path, 0.1, 1)
+        self.assertEqual(admitted, [(False, 0.1)])                              # 0.05 left
+        self.assertLessEqual(rerun.budget(str(path))["spent_usd"], 0.4)
+
+    def test_a_stopped_later_run_whose_ledger_cannot_be_read_is_refused_until_it_reads(self):
+        """A Stop puts its tries back: the run spent with nothing replaced. Its ledger lost at its end and after it,
+        the next run is refused; once it reads, what it spent counts."""
+        path = self.job(0.4, 0.1, 1)
+        with self.ledger_lost():
+            with self.assertRaises(SystemExit):
+                self.later_run(path, 0.2, 1, stop=True)
+            record = json.loads((path / "result.json").read_text())["reruns"][-1]
+            self.assertEqual((record["replaced"], record["spent_usd"], record["stopped"]), ([], None, True))
+            got = rerun.budget(str(path))
+            self.assertEqual((got["closed"], got.get("unknown")), (True, self.UNREAD.format(path / ".work/rerun-1/ledger/ledger.json")))
+            whole = digest(path)
+            with self.assertRaises(run.Refused) as e:
+                self.later_run(path, 0.1, 1)
+            self.assertEqual((str(e.exception), digest(path)), (got["unknown"], whole))
         self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.3)
 
+    def test_a_later_run_that_recorded_no_spend_counts_once(self):
+        """Its ledger lost at its end alone: the next run counts it, and the runs after that count it once."""
+        path = self.job(0.5, 0.1, 1)
+        with self.ledger_lost(), self.assertRaises(SystemExit):
+            self.later_run(path, 0.2, 1, stop=True)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.3)
+        self.later_run(path, 0.05, 1)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.35)
+        _, admitted = self.later_run(path, 0.05, 1)
+        self.assertEqual(admitted, [(True, 0.05)])
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.4)
+
+    def test_a_killed_later_run_whose_ledger_cannot_be_read_is_refused_as_unknown_not_spent(self):
+        path = self.job(0.7, 0.1, 1)
+        self.crash(path, 0.4)
+        lost = path / ".work/rerun-1/ledger/ledger.json"
+        with self.ledger_lost(lost):
+            got = rerun.budget(str(path))
+            with self.assertRaises(run.Refused) as e:
+                self.later_run(path, 0.1, 1)
+        self.assertEqual((got["closed"], got.get("unknown"), str(e.exception)), (True, self.UNREAD.format(lost), self.UNREAD.format(lost)))
+
     def test_a_later_run_is_refused_while_what_an_earlier_run_spent_is_unknown(self):
-        said = ("what an earlier run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
-                "Input/output error ({}); run again once it can be read")
+        said = self.UNREAD
 
         def unreadable(path):
             """With every ledger unreadable: (whether the job's next run is refused, the line it is refused with)."""
@@ -852,8 +918,10 @@ class BudgetAccounting(unittest.TestCase):
         self.assertEqual(admitted, [(True, 0.1)])
         self.unread(path, {})                            # a later run's, which began its unit
         self.assertEqual(unreadable(path), (True, said.format(path / ".work/rerun-1/ledger/ledger.json")))
-        self.unread(path, {"replaced": []})              # a run that began nothing spent nothing
+        self.unread(path, {"replaced": []})              # a run that began nothing, and was not stopped, spent nothing
         self.assertEqual(unreadable(path), (False, None))
+        self.unread(path, {"replaced": [], "stopped": True})    # a Stop put its tries back: it may have spent
+        self.assertEqual(unreadable(path), (True, said.format(path / ".work/rerun-1/ledger/ledger.json")))
         nothing = self.job(0.7, 0.1, 1, name="nothing")
         shutil.rmtree(nothing / "model__u0000")
         self.unread(nothing)
