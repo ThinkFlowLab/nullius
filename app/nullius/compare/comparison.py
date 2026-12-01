@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
-from nullius.runs import attempts as task_attempts
+from nullius.runs import attempts as task_attempts, parse
 from nullius.runs.parse import Job, Trial
 
 
@@ -87,6 +87,24 @@ class TaskRow:
     trials: tuple[Trial | None, ...]
     attempts: tuple[int, ...]
     tried: tuple[task_attempts.Attempts | None, ...] = ()
+    key: tuple = ()     # ``task_key``: two rows can share a name, never this
+
+    @property
+    def selector(self) -> str:
+        """The row in a link: its key, URL-safe."""
+        return parse.task_selector(self.key)
+
+    @property
+    def names(self) -> tuple[str, str]:
+        """What a link without ``selector`` may name the row by: its task and its trials' ``task_base``."""
+        return self.task, next((t.task_base for t in self.trials if t), self.task)
+
+    @property
+    def base(self) -> str:
+        """The row's name as a URL path holds it: its trials' ``task_base``, or ``task`` where a browser would
+        rewrite that path (``.``, ``..``, an empty segment). Only a link with ``selector`` carries that stand-in."""
+        base = self.names[1]
+        return "task" if "\\" in base or {"", ".", ".."} & set(base.split("/")) else base
 
     def _compared(self) -> list:
         """The runs whose rates are set against each other, one kind of number
@@ -148,10 +166,13 @@ class Comparison:
         return sum(row.differs for row in self.tasks)
 
 
-def task_key(selection: SelectedRun, task_base: str) -> tuple[str, str]:
+def task_key(selection: SelectedRun, trial: Trial) -> tuple:
     """A task's identity across columns: its recorded dataset and its name. Missing dataset identities cannot
-    prove that identical short names refer to the same task; a per-column sentinel keeps their rows apart."""
-    return selection.job.dataset or f"[unidentified:{selection.value}]", task_base
+    prove that identical short names refer to the same task; a per-column sentinel keeps their rows apart.
+    A standard trial adds its own key (``parse.task_ref``): its exact identity, else one of its job alone."""
+    ref = parse.task_ref(selection.job, trial)
+    return (selection.job.dataset or f"[unidentified:{selection.value}]", ref.name,
+            None if ref.key == ref.name else (ref.key, ref.shared))
 
 
 def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: frozenset = frozenset()) -> Comparison:
@@ -165,7 +186,7 @@ def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: fro
     differ.
     Unknown outcomes remain in the adjusted-rate denominator because Job owns
     the arithmetic. A cohort cannot manufacture a new wall-clock run interval.
-    *set_aside*: ``(dataset, task_base)`` keys whose trials leave every column, after
+    *set_aside*: ``task_key`` keys whose trials leave every column, after
     the cohort: the flagged tasks of the page's filters, the same for all runs.
     """
     if cohort not in {"whole", "matched"}:
@@ -174,10 +195,10 @@ def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: fro
     known = all(selection.job.dataset for selection in selected)
     datasets_match = len({selection.job.dataset for selection in selected}) <= 1
 
-    def key(selection, trial):
-        return task_key(selection, trial.task_base)
-
-    sets = [{key(selection, trial) for trial in selection.job.trials} for selection in selected]
+    key = task_key
+    # an unresolved standard trial is in no common set, also of one run: its key is its own job's
+    sets = [{k for k in (key(selection, trial) for trial in selection.job.trials) if k[2] is None or k[2][1]}
+            for selection in selected]
     common = set.intersection(*sets) if sets else set()
     # each task's attempts, one list per run, the tasks in the order they appear
     jobs, excluded, repeated, aside, by_task = [], [], [], [], {}
@@ -200,9 +221,9 @@ def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: fro
     scored_only = [selection.job.scored_only for selection in selected]
 
     def task_row(task_key, columns):
-        return TaskRow(*task_key, tuple(ts[-1] if ts else None for ts in columns), tuple(len(ts) for ts in columns),
+        return TaskRow(*task_key[:2], tuple(ts[-1] if ts else None for ts in columns), tuple(len(ts) for ts in columns),
                        tuple(task_attempts.Attempts(tuple(task_attempts.ordered(ts)), scored_only[i]) if ts else None
-                             for i, ts in enumerate(columns)))
+                             for i, ts in enumerate(columns)), task_key)
 
     rows = [task_row(task_key, columns) for task_key, columns in by_task.items()]
     rows.sort(key=lambda row: (-round(row.movement, 3), not row.rate_moved, not row.differs, row.dataset, row.task))

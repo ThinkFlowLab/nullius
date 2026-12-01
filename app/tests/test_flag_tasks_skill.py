@@ -59,6 +59,15 @@ class FlagTasks(unittest.TestCase):
         self.assertEqual(groups, {"t1": "nobody", "t2": "split"})
         self.assertIn("different versions: t4", out)
 
+    def test_spot_keeps_two_units_of_one_name_apart_and_names_each_by_its_unit(self):
+        run = job(self.root / "units", "run-u", {"u1": (1, "c"), "u2": (0, "c")})
+        for trial, unit in (("u1__1", "group/1"), ("u2__1", "group-1")):       # two units, one display name
+            f = run / trial / "result.json"
+            f.write_text(json.dumps(dict(json.loads(f.read_text()), task_name="bench/group-1", standard={"unit": unit})))
+        self.run_script("spot", run, "--out", self.work, "--only", "nobody,always")
+        self.assertEqual({c["task"]: c["group"] for c in json.loads((self.work / "cases.json").read_text())},
+                         {"group/1": "always", "group-1": "nobody"})
+
     def test_spot_leaves_out_infrastructure_errors_and_refuses_a_control_run(self):
         f = self.runs[0] / "t2__1" / "result.json"
         f.write_text(json.dumps(dict(json.loads(f.read_text()), exception_info={

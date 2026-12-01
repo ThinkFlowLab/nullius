@@ -102,9 +102,9 @@ class JudgementFollowsTheJob(unittest.TestCase):
             fold = replace(jx, trials=jx.trials + jy.trials)                            # as launches.fold makes it: the first shard's
             t = next(t for t in jy.trials if t.trial_name == TRIAL)
             view = SimpleNamespace(jobs=[fold, jb], selected=[SimpleNamespace(workspace=""), SimpleNamespace(workspace=b.name)],
-                                   tasks=[SimpleNamespace(task="hello", trials=[t, next(t for t in jb.trials if t.trial_name == TRIAL)])])
+                                   tasks=[SimpleNamespace(task="hello", key="hello", trials=[t, next(t for t in jb.trials if t.trial_name == TRIAL)])])
             with web.app.test_request_context("/compare"), patch.object(web.judge, "_states_for", return_value={}):
-                for _, job, trial, column in web.judge._sides_todo(view)[:1]:
+                for _, job, trial, column, _ in web.judge._sides_todo(view)[:1]:
                     web.judge.judge_side(job, trial, column, None)
             self.assertTrue((self.tmp / "data" / "judgements" / jy.uid / f"{TRIAL}.json").is_file())
             self.assertFalse((self.tmp / "data" / "judgements" / jx.uid).exists())
@@ -252,7 +252,7 @@ class EachTryItsOwn(unittest.TestCase):
         side = lambda name, retries: SimpleNamespace(trial_name=name, key=name, n_retries=retries, started_at=None, has_trajectory=True)
         job = SimpleNamespace(uid="u", job_id="j", dir=str(tmp))
         view = lambda a: SimpleNamespace(selected=[SimpleNamespace(workspace=None)], jobs=[job, job],
-                                         tasks=[SimpleNamespace(task="k", trials=[a, side("b", 0)])])
+                                         tasks=[SimpleNamespace(task="k", key="k", trials=[a, side("b", 0)])])
         with patch.object(web.judge.store, "home", return_value=str(tmp / "data")), \
                 patch.object(web.judge, "old_of", return_value={}), patch.object(web.judge, "job_key", return_value="u"):
             web.judge.store.save(str(tmp / "data"), "u", web.judge.store.pair_key("a", "b"), {
