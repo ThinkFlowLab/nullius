@@ -981,12 +981,18 @@ def launch_ask(key):
 
 def _key_here(key) -> str:
     """The key the open workspace's Runs page gives the launch *key* of the
-    Launches page: its block keys a launch by the records launched there."""
+    Launches page: its own record's block, else the block holding its jobs in
+    their own folders (a job of that name in another folder is another run's),
+    else *key*."""
     g = next((g for g in _every()[1] if g.key == key), None)
     if g is None or shared.STATE["workspace"] is None:
         return key
-    ids = set(g.job_ids + g.pending)
-    return next((h.key for h in _grouped()[3] if ids & set(h.job_ids + h.pending)), key)
+    _, have, _, grouped, _, _ = _grouped()
+    if any(h.key == key for h in grouped):
+        return key
+    real = {os.path.realpath(d) for d in g.dirs.values()}
+    ids = {i for i in g.job_ids + g.pending if i in have and os.path.realpath(have[i]) in real}
+    return next((h.key for h in grouped if ids & set(h.job_ids + h.pending)), key)
 
 
 @app.route("/launch/<key>/open")

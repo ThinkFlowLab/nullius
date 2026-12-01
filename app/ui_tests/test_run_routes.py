@@ -1236,6 +1236,11 @@ class LaunchesPage(unittest.TestCase):
                     size = do_filesizeformat(execution.size_of(e.dir))
                     self.assertEqual([self.cells(rows[f"run:{e.id}"])[c] for c in ("size", "ws")], [size, held[x].label])
                     self.assertIn(f"1 folder · {size} · workspace {held[x].label}</p>", self.get(f"/launch/run:{e.id}/ask").get_data(as_text=True))
+                if not split:                    # both folders open in one workspace: each row's Open its own place on Runs
+                    with patch.dict(web.shared.STATE):
+                        web.shared.open_workspace(held["a"])
+                        to = {x: self.get(f"/launch/run:{e.id}/open").headers["Location"].rsplit("#", 1)[-1] for x, e in made.items()}
+                    self.assertEqual(len(set(to.values())), 2, to)
                 older, newest = made["b" if newer == "a" else "a"], made[newer]
                 for e, left in ((older, newest), (newest, None)):
                     self.assertEqual(self.post(f"/launch/run:{e.id}/delete", back="launches").status_code, 302)
