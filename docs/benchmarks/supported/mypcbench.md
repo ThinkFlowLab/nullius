@@ -58,15 +58,12 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 - Claude runs on OpenRouter; GPT needs an OpenAI key; Qwen runs on OpenRouter or your model server.
 - The judge is Gemini 3.1 Flash Lite Preview, one call per rubric with every screenshot: the run's provider must serve it, or choose another judge model.
 - Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB.
+- For the original published harness, rubrics and VM, select Paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image.
 
 ## Upstream limitations
 
 - A judge call that fails counts its rubric as not met.
 - The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider.
-
-## Nullius limitations
-
-- For the original published harness, rubrics and VM, select Paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image.
 
 ## Cite
 

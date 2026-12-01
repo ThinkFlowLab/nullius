@@ -12,15 +12,14 @@
     "A pass is every rubric met, the paper's Perfect rate; the mean reward is its rubric score.",
     "Claude runs on OpenRouter; GPT needs an OpenAI key; Qwen runs on OpenRouter or your model server.",
     "The judge is Gemini 3.1 Flash Lite Preview, one call per rubric with every screenshot: the run's provider must serve it, or choose another judge model.",
-    "Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB."
+    "Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB.",
+    "For the original published harness, rubrics and VM, select Paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image."
   ],
   "upstream_limitations": [
     "A judge call that fails counts its rubric as not met.",
     "The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider."
   ],
-  "limitations": [
-    "For the original published harness, rubrics and VM, select Paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image."
-  ],
+  "limitations": [],
   "datasets": [
     {
       "key": "mypcbench",
@@ -46,15 +45,18 @@
         "Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB.",
         "The June 14 release pins the original harness and 1,191 rubric items with the archived paper VM. GPT-5.6 models were added to the published results later; use GPT-5.5 or GPT-5.4 mini for the paper's GPT configuration."
       ],
-      "limitations": [
-        "The paper does not identify its exact run commit or release its evaluation trajectories; this version preserves the original public release, not verified reproduction of its scores."
-      ],
+      "limitations": [],
       "datasets": {
         "mypcbench": {
           "tasks": 184,
           "notes": "184 tasks, 1,191 rubrics. Original June 2026 release. MIT."
         }
-      }
+      },
+      "upstream_limitations": [
+        "A judge call that fails counts its rubric as not met.",
+        "The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider.",
+        "The paper does not identify its exact run commit or release its evaluation trajectories; this version preserves the original public release, not verified reproduction of its scores."
+      ]
     }
   }
 }
