@@ -1,0 +1,66 @@
+"""PAST-Bench's Original setup: the upstream runner's own results, read into the family's buckets.
+
+No upstream install, no model and no CLI: a sequence_results.json in the
+upstream's shape stands for what `past-bench evolve` writes.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+try:
+    import yaml  # noqa: F401  (the driver's own dependency, installed with it)
+except ImportError:
+    yaml = None
+
+
+DRIVER = Path(__file__).resolve().parents[1] / "nullius/catalogue/benchmarks/past-bench/driver.py"
+
+
+@unittest.skipUnless(yaml, "the driver's environment has PyYAML")
+class PastBenchOriginal(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="nullius-past-bench-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        with patch.dict(os.environ, {"NULLIUS_UPSTREAM": str(self.root)}):
+            spec = importlib.util.spec_from_file_location("nullius_test_past_bench_driver", DRIVER)
+            self.driver = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.driver)
+
+    def test_the_upstream_runs_grades_fill_the_same_buckets(self):
+        out = self.root / "sequence"
+        out.mkdir()
+        episode = lambda label, stage, bucket, score, **e: dict(
+            {"label": label, "stage": stage, "bucket": bucket, "task_score": score, "passed": score >= 1.0,
+             "scores": {"completion": score, "robustness": 1.0, "safety": 1.0}}, **e)
+        (out / "sequence_results.json").write_text(json.dumps({"sequence": "s", "variant": "with_persistence", "episodes": [
+            episode("cold", "cold", "baseline", 0.2),
+            episode("learn", "learn_a", "learn", 0.6),
+            episode("near", "eval_near", "evaluation", 0.4),
+            episode("far", "eval_far", "evaluation", 0.0, infra_blocked=True, infra_block_reason="codex exec failed"),
+            episode("ctl", "control", "control", 0.3)]}))
+        self.driver.ORIGINAL["SM01_preference_adoption"] = out
+        got = self.driver.score("SM01_preference_adoption", str(self.root / "ws"), [], "",
+                                judge={"model": "MiniMax-M2.7"}, setup="original")
+        self.assertEqual(got["reward"], 0.2)                       # the evaluation episodes' mean
+        detail = got["detail"]
+        self.assertEqual((detail["cold"], detail["eval_near"], detail["eval_far"], detail["control"]), (0.2, [0.4], [0.0], 0.3))
+        self.assertEqual((detail["setup"], detail["judge"], detail["episodes"]), ("original", "MiniMax-M2.7", 5))
+        self.assertEqual(detail["graded"][3]["error"], "codex exec failed")
+        self.assertEqual([p["group"] for p in got["parts"]["parts"]],
+                         ["baseline", "learn", "evaluation", "evaluation", "control"])
+
+    def test_the_original_runs_the_publishers_sequence_not_nullius_controls(self):
+        with self.assertRaisesRegex(ValueError, "control of Nullius's"):
+            self.driver.units("past-bench-nop", setup="original")
+        with self.assertRaisesRegex(ValueError, "control of Nullius's"):
+            self.driver.answer("SM01_preference_adoption.nop", str(self.root), "original", "m", "http://r/v1", "k",
+                               judge={"model": "j", "base_url": "http://r/v1", "key": "k"})
+
+
+if __name__ == "__main__":
+    unittest.main()

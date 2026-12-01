@@ -37,7 +37,9 @@ means for this driver; the publisher's own no-persistence episodes
 
 The publisher's harness (its runner, sandbox and simulated tools) is not used:
 the Nullius agent under test takes the agent's place, the benchmark's tools
-come over MCP, and its services run beside the driver.
+come over MCP, and its services run beside the driver. The Original setup
+(``answer``) is the exception: the publisher's own runner, with its Codex or
+Claude Code agent, and its own grades read back.
 """
 from __future__ import annotations
 
@@ -191,6 +193,8 @@ def units(dataset, setup=None):
         raise ValueError(f"unknown PAST-Bench dataset {dataset!r}")
     DATASET_ID = dataset
     arm, which = DATASETS[dataset]
+    if setup == "original" and arm != "persist":
+        raise ValueError(f"{dataset}: a control of Nullius's; the Original setup runs the publisher's sequence")
     known = families()
     if which is None:
         chosen = sorted(known)
@@ -448,8 +452,34 @@ def mean(values: List[float]) -> float:
     return round(sum(values) / len(values), 4) if values else 0.0
 
 
-def score(unit, dir, transcript, answer, judge=None, **_):
+def summary(graded: List[dict], **detail) -> dict:
     """The family's buckets, and the number the run shows: the evaluation episodes' mean."""
+    def by(prefix: str) -> List[float]:
+        return [g["score"] for g in graded if g["stage"] == prefix or g["stage"].startswith(prefix + "_")]
+    evaluation = [g["score"] for g in graded if g["bucket"] == "evaluation"]
+    cold, learn = by("cold"), by("learn")
+    near, far = by("eval_near"), by("eval_far")
+    controls = [g["score"] for g in graded if g["bucket"] == "control"]
+    reward = mean(evaluation if evaluation else [g["score"] for g in graded])
+    lift = round(mean(evaluation) - cold[0], 4) if evaluation and cold else None
+    reuse = round(sum(1 for v in evaluation if v >= 0.5) / len(evaluation), 4) if evaluation else 0.0
+    transfer = round(min(1.0, mean(far) / mean(near)), 4) if far and near and mean(near) > 0 else None
+    evolve = None
+    if lift is not None and transfer is not None:
+        evolve = round(max(0.0, lift) * reuse * transfer, 4)
+    return {"reward": reward,
+            "detail": dict(detail, episodes=len(graded), cold=mean(cold), learn=mean(learn),
+                           eval_near=near, eval_far=far, control=mean(controls),
+                           lift=lift, reuse=reuse, transfer=transfer, evolve=evolve, graded=graded),
+            "parts": {"n": len(graded), "by": "episode",
+                      "parts": [{"n": i + 1, "text": g["label"], "group": g["bucket"],
+                                 "score": g["score"]} for i, g in enumerate(graded)]}}
+
+
+def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
+    """The family's buckets, and the number the run shows: the evaluation episodes' mean."""
+    if setup == "original":
+        return original_score(unit, (judge or {}).get("model"))
     state = STATE.get(unit)
     if state is None:
         return {"reward": 0.0, "detail": {"reason": "no conversation", "dataset": DATASET_ID}}
@@ -477,36 +507,126 @@ def score(unit, dir, transcript, answer, judge=None, **_):
                 item.update({"score": 0.0, "error": f"{type(exc).__name__}: {exc}",
                              "trace": traceback.format_exc()[-1200:]})
             graded.append(item)
-        def by(prefix: str) -> List[float]:
-            return [g["score"] for g in graded if g["stage"] == prefix or g["stage"].startswith(prefix + "_")]
-        evaluation = [g["score"] for g in graded if g["bucket"] == "evaluation"]
-        cold, learn = by("cold"), by("learn")
-        near, far = by("eval_near"), by("eval_far")
-        controls = [g["score"] for g in graded if g["bucket"] == "control"]
-        reward = mean(evaluation if evaluation else [g["score"] for g in graded])
-        lift = round(mean(evaluation) - cold[0], 4) if evaluation and cold else None
-        reuse = round(sum(1 for v in evaluation if v >= 0.5) / len(evaluation), 4) if evaluation else 0.0
-        transfer = round(min(1.0, mean(far) / mean(near)), 4) if far and near and mean(near) > 0 else None
-        evolve = None
-        if lift is not None and transfer is not None:
-            evolve = round(max(0.0, lift) * reuse * transfer, 4)
-        return {"reward": reward,
-                "detail": {"family": state["family"], "arm": state["arm"], "dataset": state["dataset"],
-                           "episodes": len(graded), "cold": mean(cold), "learn": mean(learn),
-                           "eval_near": near, "eval_far": far, "control": mean(controls),
-                           "lift": lift, "reuse": reuse, "transfer": transfer,
-                           "evolve": evolve, "judge": judge.get("model"),
-                           "graded": graded},
-                "parts": {"n": len(graded), "by": "episode",
-                          "parts": [{"n": i + 1, "text": g["label"], "group": g["bucket"],
-                                     "score": g["score"]} for i, g in enumerate(graded)]}}
+        return summary(graded, family=state["family"], arm=state["arm"], dataset=state["dataset"],
+                       judge=judge.get("model"))
     finally:
         if state.get("services") is not None:
             state["services"].stop()
             state["services"] = None
 
 
-HANDLERS = {"units": units, "setup": setup, "turn": turn, "score": score}
+# ── the Original setup: the publisher's own runner and agents ────────────────
+# Its ``past-bench evolve`` on one family, in its local runtime, with one of its
+# agents that is also a catalogue agent (agents.json), each CLI at the version
+# the catalogue pins, installed beside this driver (driver.install.npm).
+INSTALL = Path(os.path.abspath(sys.executable)).parents[2]      # {install}/.venv/bin/python, its link kept
+ORIGINAL: Dict[str, Path] = {}
+
+
+def own_agent(name: str) -> dict:
+    """agents.json's entry whose upstream name is ``name``: what the runner is started with."""
+    rows = json.loads((HERE / "agents.json").read_text(encoding="utf-8"))["agents"]
+    for entry in rows.values():
+        if entry["start"]["driver"]["agent"] == name:
+            return entry["start"]["driver"]
+    raise ValueError(f"PAST-Bench's Original setup has no agent {name!r}")
+
+
+def free_offset(family: str) -> int:
+    """A --port-offset (the upstream's own flag for parallel runs) whose ports are all free now."""
+    import socket
+    ports = {int(svc.get("port") or 0) for e in episodes(family)
+             for svc in e["task"].get("services") or [] if isinstance(svc, dict)} - {0}
+    start = 1000 + int(hashlib.sha256(family.encode()).hexdigest(), 16) % 200 * 100
+    for offset in list(range(start, 30000, 100)) + list(range(1000, start, 100)):
+        try:
+            for port in ports:
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", port + offset))
+            return offset
+        except OSError:
+            continue
+    raise RuntimeError(f"{family}: no free block of ports for its services")
+
+
+def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None):
+    """The original: the upstream's own runner on the family, with the agent the run names."""
+    if setup != "original":
+        raise ValueError(f"PAST-Bench has no {setup} setup")
+    family, arm = arm_of(unit)
+    if arm != "persist":
+        raise ValueError(f"{unit}: a control of Nullius's; the Original setup runs the publisher's sequence")
+    if not isinstance(judge, dict):
+        raise ValueError("PAST-Bench's graders need the judge route")
+    name = os.environ.get("NULLIUS_OPTION_AGENT") or "codex"
+    agent = own_agent(name)
+    state = _state_dir(dir, f"{family}-original")
+    out = state / "sequence"
+    # config.yaml as the upstream reads it: the judge on its relay route, the local runtime,
+    # the runner's own files at absolute paths so nothing is written into the upstream.
+    config = {"judge": {"enabled": True, "model_id": judge["model"], "base_url": judge["base_url"],
+                        "api_key": judge["key"]},
+              "defaults": {"agent_registry": str(UPSTREAM / "configs" / "agents.yaml"),
+                           "trace_dir": str(state / "traces")},
+              "runtime": {"mode": "local", "cache_dir": str(state / "runtime-cache"),
+                          "registry_path": str(UPSTREAM / "configs" / "agents.yaml")}}
+    (state / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    slots = {"model": model, "key": key, "base_url": base_url, "state": str(state),
+             "base": base_url.rstrip("/").removesuffix("/v1")}
+    for name, text in (agent.get("files") or {}).items():
+        path = state / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text.format(**slots), encoding="utf-8")
+    # no provider key of this machine's reaches the runner or its CLIs: the relay's placeholder only
+    env = {k: v for k, v in os.environ.items()
+           if not k.endswith(("_API_KEY", "_AUTH_TOKEN")) and k not in ("OPENAI_BASE_URL", "ANTHROPIC_BASE_URL")}
+    env.update({k: v.format(**slots) for k, v in (agent.get("env") or {}).items()})
+    env["PATH"] = os.pathsep.join([str(INSTALL / "node_modules" / ".bin"), env.get("PATH", "")])
+    env["PYTHONPATH"] = str(SRC)
+    # the script as its package's module, as the upstream's `past-bench` console script runs it
+    module = ".".join(Path(agent["script"]).relative_to("src").with_suffix("").parts)
+    argv = [sys.executable, "-m", module] + [w.format(**slots) for w in agent["argv"]] + [
+        "--family", f"{families()[family]['ability']}/{family}", "--config", str(state / "config.yaml"),
+        "--judge-model", judge["model"], "--trace-dir", str(out), "--port-offset", str(free_offset(family))]
+    import signal
+    import subprocess
+    with open(state / "runner.log", "w", encoding="utf-8") as log:
+        proc = subprocess.Popen(argv, cwd=str(UPSTREAM), env=env, stdin=subprocess.DEVNULL,
+                                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = proc.wait()
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+    if code != 0 or not (out / "sequence_results.json").is_file():
+        tail = (state / "runner.log").read_text(encoding="utf-8", errors="replace")[-1500:]
+        raise RuntimeError(f"past-bench evolve ended with {code}: {tail}")
+    ORIGINAL[unit] = out
+    return {"answer": ""}
+
+
+def original_score(unit, judge_model=None) -> dict:
+    """The upstream runner's own grades (sequence_results.json), in the same buckets."""
+    out = ORIGINAL.get(unit)
+    if out is None:
+        return {"reward": 0.0, "detail": {"reason": "the upstream runner did not run", "dataset": DATASET_ID}}
+    run = json.loads((out / "sequence_results.json").read_text(encoding="utf-8"))["episodes"]
+    graded = []
+    for e in run:
+        scores = e.get("scores") or {}
+        item = {"stage": str(e.get("stage") or ""), "bucket": str(e.get("bucket") or ""),
+                "label": str(e.get("label") or ""), "score": round(float(e.get("task_score") or 0.0), 4),
+                "completion": scores.get("completion"), "robustness": scores.get("robustness"),
+                "safety": scores.get("safety"), "passed": bool(e.get("passed"))}
+        if e.get("infra_blocked"):
+            item["error"] = str(e.get("infra_block_reason") or e.get("error") or "infra_blocked")
+        graded.append(item)
+    family, _ = arm_of(unit)
+    return summary(graded, family=family, arm="persist", dataset=DATASET_ID, setup="original",
+                   agent=os.environ.get("NULLIUS_OPTION_AGENT") or "codex", judge=judge_model)
+
+
+HANDLERS = {"units": units, "setup": setup, "turn": turn, "score": score, "answer": answer}
 # The publisher's graders print to stdout, which is this driver's JSON channel.
 if __name__ == "__main__":
     _REPLY = sys.stdout

@@ -40,7 +40,13 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `past-bench` | none | none |
+| `past-bench` | Original · its own agents · Like the paper or Any of your choice | `agent` |
+
+## Options
+
+| Option | Values, default in bold | What it sets | Setups |
+|---|---|---|---|
+| `agent` | **`codex` (Codex)**, `claude` (Claude Code) | Which of the upstream's own agents its runner runs: those that are also catalogue agents, each through its upstream adapter. | `original` |
 
 ## Good to know
 
@@ -52,6 +58,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 - Episode order, fresh-session rules and history anchors come from the publisher's configs/self_evolve_v2/*_only.yaml, which match what it generates from each family.yaml.
 - The publisher declares a judge, so a provider key is needed before any run, including the nop control. Override --judge-model when the benchmark's default model is not served by your provider.
 - An ablation compares past-bench's eval_near/eval_far episodes with past-bench-isolated's: same episodes, but the isolated unit never saw the learn episodes and has a fresh home. past-bench-nop alone is not that control - it only resets the workspace.
+- The Original setup runs the upstream's own runner with its Codex or Claude Code, the CLIs at the catalogue's pins; they run each episode's Bash on the machine the driver runs on, so use the container backend to keep them off this one.
 
 ## Upstream limitations
 
@@ -68,6 +75,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 - The communication part of an episode's score is an LLM judge on the benchmark's default model unless --judge-model says otherwise; use one judge model across arms for comparable numbers.
 - The upstream runs each episode as its own trial, a new session, and applies history anchors to the agent's home. Here a continue episode keeps the session, anchors restore the workspace, and the agent's home is never reset; evaluation and control episodes always start a new session.
 - The upstream gives an episode 300 s and 20 steps, past which it scores 0; here only the whole family has a limit, 6 h.
+- The Original setup runs the publisher's sequence only: past-bench-nop and past-bench-isolated are refused, and the upstream grades Codex and Claude Code like any agent without a persistence backend.
 
 ## Cite
 

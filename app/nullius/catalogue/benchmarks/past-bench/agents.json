@@ -1,0 +1,65 @@
+{
+  "about": "The upstream's agents the Original setup runs: those of its configs/agents.yaml that are also catalogue agents, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (@openai/codex 0.160.1, @anthropic-ai/claude-code 2.1.331), not the runtime image's unpinned latest. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
+  "agents": {
+    "codex": {
+      "key": "codex",
+      "label": "Codex",
+      "summary": "The upstream's codex_cli adapter: one codex exec per episode, the task's tools called with curl from Bash.",
+      "models": [
+        "gpt-5-codex"
+      ],
+      "start": {
+        "driver": {
+          "agent": "codex",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "codex",
+            "--runtime",
+            "local",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base_url}"
+          ],
+          "env": {
+            "CODEX_HOME": "{state}/codex"
+          },
+          "files": {
+            "codex/config.toml": "model_provider = \"relay\"\n\n[model_providers.relay]\nname = \"Nullius relay\"\nbase_url = \"{base_url}\"\nenv_key = \"OPENAI_API_KEY\"\nwire_api = \"responses\"\n"
+          }
+        }
+      }
+    },
+    "claude": {
+      "key": "claude",
+      "label": "Claude Code",
+      "summary": "The upstream's claude_code_cli adapter: one claude -p per episode with Bash allowed, the task's tools called with curl.",
+      "models": [
+        "claude-sonnet-4-6"
+      ],
+      "start": {
+        "driver": {
+          "agent": "claude",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "claude",
+            "--runtime",
+            "local",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base}"
+          ]
+        }
+      }
+    }
+  }
+}

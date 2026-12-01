@@ -116,28 +116,28 @@
     "setting": "agents.*.default_model.model_id",
     "values": "any chat model",
     "default": "anthropic/claude-sonnet-4.6",
-    "nullius": "not offered - the agent under test brings its own model"
+    "nullius": "setup:original"
   },
   {
     "entry": "configs/agents.yaml",
     "setting": "agents.*.default_model.api_key_env",
     "values": "an environment variable name",
     "default": "OPENROUTER_API_KEY",
-    "nullius": "not offered - the agent under test reaches the Nullius relay itself"
+    "nullius": "fixed:the relay's placeholder - the Original setup passes it as --api-key; an agent through Nullius reaches the relay itself"
   },
   {
     "entry": "configs/agents.yaml",
     "setting": "agents.*.default_model.base_url",
     "values": "an OpenAI-compatible base URL",
     "default": "https://openrouter.ai/api/v1",
-    "nullius": "not offered - the agent under test reaches the Nullius relay itself"
+    "nullius": "fixed:the unit's relay - the Original setup passes it as --base-url (Codex also as OPENAI_BASE_URL); an agent through Nullius reaches the relay itself"
   },
   {
     "entry": "configs/agents.yaml",
     "setting": "agents.*.install_policy",
     "values": "prebaked, build",
     "default": "prebaked",
-    "nullius": "not offered - the upstream's runner and its agents are not used"
+    "nullius": "fixed:prebaked - the Original setup's Codex and Claude Code CLIs are installed with the driver"
   },
   {
     "entry": "src/past_bench/config.py",
@@ -172,21 +172,21 @@
     "setting": "runtime.mode",
     "values": "container, local",
     "default": "container",
-    "nullius": "not offered - the upstream's agent runtime is not used"
+    "nullius": "fixed:local - the Original setup runs the upstream's in-process runtime; an agent through Nullius uses none"
   },
   {
     "entry": "src/past_bench/config.py",
     "setting": "runtime.temperature",
     "values": "a decimal",
     "default": "0.0",
-    "nullius": "not offered - the agent under test sets its own model arguments"
+    "nullius": "fixed:0.0 - the upstream's default, for the Original setup's runtime"
   },
   {
     "entry": "src/past_bench/config.py",
     "setting": "runtime.server_port",
     "values": "a port",
     "default": "8090",
-    "nullius": "not offered - the upstream's agent runtime is not used"
+    "nullius": "not offered - the local runtime starts no server"
   },
   {
     "entry": "src/past_bench/graders/llm_judge.py",
@@ -194,5 +194,47 @@
     "values": "a decimal",
     "default": "0.0",
     "nullius": "fixed:0 - the publisher's own judge call, at its default temperature"
+  },
+  {
+    "entry": "src/past_bench/cli.py",
+    "setting": "evolve --agent",
+    "values": "a registered agent of configs/agents.yaml",
+    "default": "none - required",
+    "nullius": "option:agent"
+  },
+  {
+    "entry": "src/past_bench/cli.py",
+    "setting": "evolve --port-offset",
+    "values": "an integer",
+    "default": "0",
+    "nullius": "fixed:a block of free ports - the upstream's flag for parallel runs, so units can run at once"
+  },
+  {
+    "entry": "src/past_bench/cli.py",
+    "setting": "evolve --compare-no-persistence",
+    "values": "a flag",
+    "default": "off",
+    "nullius": "not offered - the upstream refuses it for Codex and Claude Code"
+  },
+  {
+    "entry": "src/past_bench/cli.py",
+    "setting": "evolve --reflection-off",
+    "values": "a flag",
+    "default": "off",
+    "nullius": "not offered - reflection reaches only the agents with a persistence backend"
+  },
+  {
+    "entry": "src/past_bench/cli.py",
+    "setting": "evolve --task-timeout-override",
+    "values": "seconds",
+    "default": "each task's timeout_seconds",
+    "nullius": "not offered - the upstream marks it debug only; each task's own timeout applies"
+  },
+  {
+    "entry": "Dockerfile.runtime",
+    "setting": "CODEX_VERSION, CLAUDE_CODE_VERSION",
+    "values": "npm versions",
+    "default": "latest",
+    "nullius": "fixed:0.160.1, 2.1.331 - the versions the catalogue's Codex and Claude Code pin, installed with the driver"
   }
 ]

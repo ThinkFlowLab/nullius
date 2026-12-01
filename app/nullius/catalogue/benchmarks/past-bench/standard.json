@@ -33,7 +33,33 @@
         "python-docx==1.2.0",
         "python-pptx==1.0.2",
         "pypdf==5.9.0"
+      ],
+      "npm": [
+        "@openai/codex@0.160.1",
+        "@anthropic-ai/claude-code@2.1.331"
       ]
+    }
+  },
+  "options": {
+    "agent": {
+      "label": "Agent",
+      "summary": "Which of the upstream's own agents its runner runs: those that are also catalogue agents, each through its upstream adapter.",
+      "setups": [
+        "original"
+      ]
+    }
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's own runner (past-bench evolve) runs the family's episodes with one of its agents, Codex or Claude Code, through its own adapter, in its local runtime, as the run's model.\n\nIts own services, graders, composite and judge score each episode. No Nullius code is in the episodes.",
+      "providers": {
+        "openai": "",
+        "openrouter": "",
+        "custom": ""
+      },
+      "turn_seconds": 10800,
+      "paper": "the PAST-Bench paper (arXiv 2608.04003), whose agents are Hermes, nanobot, ZeroClaw and Agent Zero",
+      "comparable": false
     }
   },
   "mcp_servers": {
