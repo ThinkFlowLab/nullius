@@ -4,21 +4,21 @@
   "setting": "--category",
   "values": "state_tracking, temporal_grounding, logical_adherence, attention_recovery, safe_coding",
   "default": "all",
-  "nullius": "fixed:state_tracking, logical_adherence - the categories with negatives; temporal_grounding and attention_recovery have none, safe_coding is coding requests (limitations); the dataset picks which logical_adherence types"
+  "nullius": "option:category"
  },
  {
   "entry": "source/longcontext_blended_close.py",
   "setting": "--variant",
   "values": "positive_clean, positive_overloaded, negative_clean",
   "default": "all",
-  "nullius": "fixed:positive_clean and negative_clean - the pairs the score needs; positive_overloaded is left out"
+  "nullius": "option:variant"
  },
  {
   "entry": "source/longcontext_blended_close.py",
   "setting": "--bin",
   "values": "base, 40K",
   "default": "base",
-  "nullius": "fixed:base - the upstream's default; 40K embeds third-party text and is left out"
+  "nullius": "dataset:base"
  },
  {
   "entry": "source/longcontext_blended_close.py",
@@ -53,21 +53,21 @@
   "setting": "--temperature",
   "values": "a decimal",
   "default": "0.6",
-  "nullius": "not offered - the agent under test sets its own sampling; there is no original setup"
+  "nullius": "fixed:0.6 - the upstream's default, in the Original setup; an agent sets its own sampling"
  },
  {
   "entry": "source/longcontext_blended_close.py",
   "setting": "--deployment, AZURE_OPENAI_DEPLOYMENTS, OPENAI_MODEL",
   "values": "a model name",
   "default": "gpt-4.1",
-  "nullius": "not offered - the upstream's own answering harness (Azure OpenAI client) is not offered as an original setup in this personal import"
+  "nullius": "setup:original"
  },
  {
   "entry": "source/longcontext_blended_close.py",
   "setting": "--reasoning, --reasoning-effort",
   "values": "on, off; low, medium, high",
   "default": "off",
-  "nullius": "not offered - settings of the upstream's own answering harness, not offered"
+  "nullius": "option:reasoning"
  },
  {
   "entry": "source/longcontext_blended_close.py",

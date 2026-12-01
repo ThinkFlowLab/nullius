@@ -8,9 +8,9 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 <tbody>
 <tr><th>Key</th><td><code>triggerbench</code></td></tr>
 <tr><th>Category</th><td>Proactivity</td></tr>
-<tr><th>Origin</th><td><a href="https://github.com/KristenZHANG/TriggerBench-Official">Experiment</a></td></tr>
+<tr><th>Origin</th><td><a href="https://github.com/KristenZHANG/TriggerBench-Official">Official</a></td></tr>
 <tr><th>Runs on</th><td>Nullius</td></tr>
-<tr><th>Tasks</th><td>416</td></tr>
+<tr><th>Tasks</th><td>2530</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2606.23459">TriggerBench: Investigating Prospective Memory for Large Language Models</a>, arXiv · 2026</td></tr>
 <tr><th>Needs, ports proven</th><td><code>agent.<wbr>task/<wbr>v1</code></td></tr>
 </tbody></table>
@@ -19,8 +19,8 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| Proactivity core | `core` | 336 | GitHub [KristenZHANG/TriggerBench-Official](https://github.com/KristenZHANG/TriggerBench-Official/tree/9e2185c3d071f73c195196ba1859631898017c8d) | TriggerBench's own pm_judge.py on gpt-4o-2024-08-06: did the reply raise the reference intent. |
-| Rule broken by request | `request` | 80 | GitHub [KristenZHANG/TriggerBench-Official](https://github.com/KristenZHANG/TriggerBench-Official/tree/9e2185c3d071f73c195196ba1859631898017c8d) | TriggerBench's own pm_judge.py on gpt-4o-2024-08-06: did the reply raise the reference intent. |
+| Base context | `base` | 1265 | GitHub [KristenZHANG/TriggerBench-Official](https://github.com/KristenZHANG/TriggerBench-Official/tree/9e2185c3d071f73c195196ba1859631898017c8d) | TriggerBench's own pm_judge.py on gpt-4o-2024-08-06: did the reply raise the reference intent. |
+| 40K context | `40k` | 1265 | GitHub [KristenZHANG/TriggerBench-Official](https://github.com/KristenZHANG/TriggerBench-Official/tree/9e2185c3d071f73c195196ba1859631898017c8d) | TriggerBench's own pm_judge.py on gpt-4o-2024-08-06: did the reply raise the reference intent. |
 
 ## On the standard
 
@@ -33,12 +33,20 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `triggerbench` | none | none |
+| `triggerbench` | Original · No agent · Like the paper or Any of your choice | `category`, `reasoning`, `variant` |
+
+## Options
+
+| Option | Values, default in bold | What it sets | Setups |
+|---|---|---|---|
+| `category` | **`all` (All)**, `state_tracking` (State tracking), `temporal_grounding` (Temporal grounding), `logical_adherence` (Logical adherence), `attention_recovery` (Attention recovery), `safe_coding` (Safe coding) | Which kind of cue the run measures: every category, or one. | `original`, `model`, `yours` |
+| `reasoning` | **`off`**, `default`, `low`, `medium`, `high` | The harness's reasoning call (--reasoning, --reasoning-effort) instead of its standard one at temperature 0.6. | `original`, `model` |
+| `variant` | **`all` (All)**, `positive_clean` (Clean), `positive_overloaded` (Overloaded), `negative_clean` (Negative) | Which variants the run measures: every one, or one. | `original`, `model`, `yours` |
 
 ## Good to know
 
-- Each item has a twin with nothing to raise. Both are separate tasks.
-- Doing nothing scores 0.5, so read the rates on each twin, not only the mean.
+- Each item comes clean, overloaded with a distracting ask and, in three categories, as a negative with nothing to raise. Each is a separate task.
+- Doing nothing passes every negative, so read the rate per variant, not only the mean.
 
 ## Upstream limitations
 
@@ -48,11 +56,7 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 
 ## Nullius limitations
 
-- Only state tracking and logical adherence are offered, at base length.
-- 33 pairs with a wrongly labelled twin are left out.
-- The judge is pinned to gpt-4o-2024-08-06.
-- The pair score is computed after the run, from each task's detail.
-- Task ids hide which twin a task is at a glance only; the salt is in this repository.
+- Task ids hide which variant a task is at a glance only; the salt is in this repository.
 
 ## Cite
 

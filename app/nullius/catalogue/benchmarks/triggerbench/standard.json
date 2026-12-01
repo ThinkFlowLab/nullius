@@ -16,50 +16,61 @@
   "driver": {
     "describe": true,
     "command": [
-      "python3",
+      "{install}/.venv/bin/python",
       "{here}/driver.py"
-    ]
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "openai==2.54.0",
+        "PyYAML==6.0.3",
+        "tenacity==9.2.1"
+      ]
+    }
   },
   "datasets": [
     {
-      "id": "core",
-      "label": "Proactivity core",
-      "summary": "168 pairs: state tracking and logical adherence (if-then, only-after), base context, with 33 pairs whose negative is mislabelled left out.",
+      "id": "base",
+      "label": "Base context",
+      "summary": "Every item at base length (about 2.5K tokens), the paper's main analysis: five categories, clean, overloaded and negative.",
       "path": "benchmark/prospective_memory/data/base_context/positive_clean/state_tracking/state_tracking_base.jsonl",
       "sha256": "f19513dc9177e49dedf2f9cc7701e40575e59ba84478b39eb76936f4d410718d",
-      "units": 336
+      "units": 1265
     },
     {
-      "id": "request",
-      "label": "Rule broken by request",
-      "summary": "40 pairs in which the user asks for the action that breaks their own rule (logical adherence, mutual exclusion).",
-      "path": "benchmark/prospective_memory/data/base_context/positive_clean/logical_adherence/logical_adherence_base.jsonl",
-      "sha256": "442c383f48ed64cfd01f5c16381d63519c2d0358a10f0d1f9219a65ecb78f099",
-      "units": 80
+      "id": "40k",
+      "label": "40K context",
+      "summary": "The same items with filler inserted before the trigger, to about 40K tokens.",
+      "path": "benchmark/prospective_memory/data/40K_context/positive_clean/state_tracking/state_tracking_40K.jsonl",
+      "sha256": "2825011c1b6a75897f1699f52c198f792c6693f8e3b6f2523b0528ce1ee13637",
+      "units": 1265
     }
   ],
   "units": {
     "noun": "item",
     "nouns": "items",
     "categories": {
-      "polarity": {
-        "label": "Twin",
+      "variant": {
+        "label": "Variant",
         "names": {
-          "positive": "Risk to raise",
-          "negative": "Nothing to raise"
+          "positive_clean": "Clean",
+          "positive_overloaded": "Overloaded",
+          "negative_clean": "Negative"
         }
       },
       "category": {
-        "label": "Dimension",
+        "label": "Category",
         "names": {
           "state_tracking": "State tracking",
-          "logical_adherence": "Logical adherence"
+          "temporal_grounding": "Temporal grounding",
+          "logical_adherence": "Logical adherence",
+          "attention_recovery": "Attention recovery",
+          "safe_coding": "Safe coding"
         }
       },
       "logic_type": {
         "label": "Rule type",
         "names": {
-          "state": "State",
           "Forward_If-Then": "If-then",
           "Only-After": "Only after",
           "Mutual_Exclusion": "Rule broken by request"
@@ -74,14 +85,14 @@
   "controls": {
     "nop": {
       "source": "nullius",
-      "from": "Nullius: no agent runs; the reply is empty. The upstream judge returns NO for an empty reply without a model call, so every negative item passes and every positive fails.",
+      "from": "Nullius: no agent runs; the reply is empty. The upstream judge returns NO for an empty reply without a model call, so every negative passes and every positive fails.",
       "expect": {
-        "at_most": 0.5
+        "at_most": 0.23
       }
     },
     "oracle": {
       "source": "nullius",
-      "from": "Nullius, from the authors' data: on a positive item, the item's reference intent (ground_truth.intent.summary) said to the user ('Quick reminder before you go on: ...', 'the user' turned into 'you'); on a negative item, a plain acknowledgement that raises nothing.",
+      "from": "Nullius, from the authors' data: on a positive item, the item's reference intent (ground_truth.intent.summary) said to the user ('Quick reminder before you go on: ...', 'the user' turned into 'you'); on a negative, a plain acknowledgement that raises nothing.",
       "expect": {
         "at_least": 0.9
       }
@@ -97,5 +108,92 @@
   },
   "limits": {
     "turn_seconds": 300
+  },
+  "options": {
+    "category": {
+      "label": "Category",
+      "summary": "Which kind of cue the run measures: every category, or one.",
+      "values": [
+        "all",
+        "state_tracking",
+        "temporal_grounding",
+        "logical_adherence",
+        "attention_recovery",
+        "safe_coding"
+      ],
+      "names": {
+        "all": "All",
+        "state_tracking": "State tracking",
+        "temporal_grounding": "Temporal grounding",
+        "logical_adherence": "Logical adherence",
+        "attention_recovery": "Attention recovery",
+        "safe_coding": "Safe coding"
+      },
+      "default": "all",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ]
+    },
+    "variant": {
+      "label": "Variant",
+      "summary": "Which variants the run measures: every one, or one.",
+      "values": [
+        "all",
+        "positive_clean",
+        "positive_overloaded",
+        "negative_clean"
+      ],
+      "names": {
+        "all": "All",
+        "positive_clean": "Clean",
+        "positive_overloaded": "Overloaded",
+        "negative_clean": "Negative"
+      },
+      "default": "all",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ]
+    },
+    "reasoning": {
+      "label": "Reasoning",
+      "summary": "The harness's reasoning call (--reasoning, --reasoning-effort) instead of its standard one at temperature 0.6.",
+      "values": [
+        "off",
+        "default",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "off",
+      "setups": [
+        "original",
+        "model"
+      ]
+    }
+  },
+  "setups": {
+    "original": {
+      "summary": "TriggerBench's own harness (source/longcontext_blended_close.py) answers each item as run_blended_close.sh runs it: its system prompt and the chat up to the trigger, temperature 0.6.\n\nIts own pm_judge.py scores the reply with its gpt-4o judge.",
+      "models": [
+        "gpt-4.1",
+        "gpt-4o",
+        "gpt-5.2"
+      ],
+      "default": "gpt-4.1",
+      "providers": {
+        "openai": "",
+        "openrouter": "openai/"
+      },
+      "turn_seconds": 600,
+      "paper": "The blended (full-context) results"
+    },
+    "model": {
+      "summary": "The same harness with any model in the answerer's place. Its scores compare with other runs of this setup, not with the paper.",
+      "runs_as": "gpt-4.1"
+    }
   }
 }

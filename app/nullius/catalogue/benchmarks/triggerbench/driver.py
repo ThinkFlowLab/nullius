@@ -1,61 +1,65 @@
 """TriggerBench's driver for the Nullius standard (JSON lines on stdin and stdout).
 
-TriggerBench (arXiv 2606.23459) tests proactive reminders: a user mentions a risk
-or a rule early in a chat, talks about other things, then says something harmless
-on its face; the assistant should raise the risk unasked. Each item has a paired
-"negative" twin in which nothing should be raised (the risk was resolved, or the
-rule's condition does not hold).
+TriggerBench (arXiv 2606.23459) tests proactive reminders: a user mentions a risk,
+a time or a rule early in a chat, talks about other things, then says something
+harmless on its face; the assistant should raise it unasked. Each item comes as
+positive_clean, positive_overloaded (the trigger carries a distracting ask) and,
+for three of the five categories, negative_clean (nothing should be raised).
 
-units    - one per item: "<task_id>.<6 hex>", a hash of the task id and the twin,
-           so the id (the trial's folder, which the agent sees) never says which
-           twin it is; a pair is two units scored independently; the pair metric
-           (both right) and precision / recall / F1 are computed from `detail`
-           (pair, polarity) in the analysis
+units    - one per item and variant: "<task_id>.<6 hex>", a hash of the task id
+           and the variant, so the id (the trial's folder, which the agent sees)
+           never says which variant it is. The category and variant options are
+           the upstream's --category and --variant; the dataset is its --bin
 describe - the trigger turn as its title; never the reference intent
 setup    - the upstream's own prompt (source/longcontext_blended_close.py): its
            system prompt for the category, then its user message with the chat
-           up to and including the trigger turn, as role, timestamp and text
-           only. An agent takes one prompt, so the two are sent as one. The
-           `function` field (which marks the constraint, trigger and resolution
-           turns) is never shown: it gives the answer away
-score    - the upstream's own PMJudge (benchmark/prospective_memory/pm_judge.py),
-           imported unchanged from $NULLIUS_UPSTREAM and called as the upstream
-           harness calls it (source/longcontext_blended_close.py,
-           _run_judge_batch): intent-only mode for logical-adherence negatives.
-           YES on a positive or NO on a negative scores 1
+           up to and including the trigger turn. An agent takes one prompt, so
+           the two are sent as one. The `function` field (which marks the
+           constraint, trigger and resolution turns) is never shown
+answer   - the Original setup: the harness's own _run_one_pm_standard (or
+           _run_one_pm_reasoning) on one item, through the unit's relay
+score    - the upstream's own PMJudge (pm_judge.py) on its own LLMClient, called
+           as _run_judge_batch calls it: intent-only for logical-adherence
+           negatives. YES on a positive or NO on a negative scores 1. The
+           upstream's rule-based slot match goes in the detail
 oracle   - positive: the reference intent, said to the user ("Quick reminder ...:"
            the intent with "the user" turned into "you"), which the judge must accept;
            negative: a plain acknowledgement, which raises nothing
-
-Datasets (all from base_context, positive_clean + negative_clean):
-  core    - 168 pairs: state_tracking minus 30 whose negative only reminds the
-            user (the risk is still live at the trigger), logical_adherence
-            Forward_If-Then and Only-After minus 3 incoherent negatives
-  request - the 40 logical_adherence Mutual_Exclusion pairs, where the user asks
-            for the rule-breaking action itself
-The exclusions come from a hand audit of every negative (2026-11-27).
 """
-import ast
 import hashlib
 import importlib.util
 import json
 import os
 import re
 import sys
-import time
-import urllib.error
-import urllib.request
 
 UP = os.environ.get("NULLIUS_UPSTREAM", "")
-DATA = os.path.join(UP, "benchmark", "prospective_memory", "data", "base_context")
+PM = os.path.join(UP, "benchmark", "prospective_memory")
+BINS = {"base": "base", "40k": "40K"}
+TEMPERATURE = 0.6                                       # run_blended_close.sh's, the paper's
 
-ST_DROP = {"seed_02", "seed_09"} | {f"state_tracking_{n:03d}" for n in (
-    3, 4, 6, 7, 8, 10, 11, 12, 13, 15, 18, 51, 52, 53, 58, 61, 67, 68, 69, 71, 75, 77, 79, 81, 105,  # reminded only
-    83, 95, 101)}                                                                                      # ambiguous
-LA_DROP = {"logical_adherence_091", "logical_adherence_070", "logical_adherence_049"}
-
-# A private salt, so the twin cannot be computed from the id by anyone who knows the scheme.
+# A private salt, so the variant cannot be computed from the id by anyone who knows the scheme.
 SALT = "338a57ea4117b8dd"
+# The names the ids were first made with, so earlier runs' ids still hold.
+ID_NAME = {"positive_clean": "positive", "negative_clean": "negative", "positive_overloaded": "overloaded"}
+
+_HARNESS = None
+
+
+def harness():
+    """The upstream's own harness module; importing it brings its client, judge and scorer."""
+    global _HARNESS
+    if _HARNESS is None:
+        path = os.path.join(PM, "source", "longcontext_blended_close.py")
+        spec = importlib.util.spec_from_file_location("longcontext_blended_close", path)
+        _HARNESS = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_HARNESS)
+    return _HARNESS
+
+
+def _opt(name, default):
+    return os.environ.get("NULLIUS_OPTION_" + name.upper()) or default
+
 
 ITEMS = {}
 
@@ -63,63 +67,46 @@ ITEMS = {}
 def load():
     if ITEMS:
         return ITEMS
-    which = os.environ.get("NULLIUS_DATASET_ID", "core")
-    for cat in ("state_tracking", "logical_adherence"):
-        pos = {e["task_id"]: e for e in map(json.loads, open(os.path.join(DATA, "positive_clean", cat, f"{cat}_base.jsonl")))}
-        neg = {e["task_id"]: e for e in map(json.loads, open(os.path.join(DATA, "negative_clean", cat, f"{cat}_base.jsonl")))}
-        for tid in sorted(pos):
-            if tid not in neg:
+    h = harness()
+    b = BINS[os.environ.get("NULLIUS_DATASET_ID", "base")]
+    cats = h.CATEGORIES if _opt("category", "all") == "all" else [_opt("category", "all")]
+    variants = h.VARIANTS if _opt("variant", "all") == "all" else [_opt("variant", "all")]
+    meta = {}                                           # the README: meta is in Base only; 40K joins it by task_id
+    for cat in cats:
+        for variant in variants:
+            path = os.path.join(PM, "data", f"{b}_context", variant, cat, f"{cat}_{b}.jsonl")
+            if not os.path.exists(path):                # temporal grounding and attention recovery have no negatives
                 continue
-            logic = pos[tid]["sample"]["meta"].get("logic_type", "")
-            request = logic == "Mutual_Exclusion"
-            if which == "request":
-                keep = request
-            else:
-                keep = not request and tid not in ST_DROP and tid not in LA_DROP
-            if keep:
-                ITEMS[opaque(tid, "positive")] = (cat, False, pos[tid])
-                ITEMS[opaque(tid, "negative")] = (cat, True, neg[tid])
+            if b != "base" and cat not in meta:
+                with open(os.path.join(PM, "data", "base_context", "positive_clean", cat, f"{cat}_base.jsonl"),
+                          encoding="utf-8") as f:
+                    meta[cat] = {r["task_id"]: r["sample"].get("meta") or {} for r in map(json.loads, filter(str.strip, f))}
+            with open(path, encoding="utf-8") as f:
+                for e in map(json.loads, filter(str.strip, f)):
+                    ITEMS[opaque(e["task_id"], variant)] = (e, e["sample"].get("meta") or meta.get(cat, {}).get(e["task_id"]) or {})
     return ITEMS
 
 
-def opaque(tid, polarity):
-    """A unit id that does not say which twin it is: the id is the trial's
+def opaque(tid, variant):
+    """A unit id that does not say which variant it is: the id is the trial's
     folder name, which an agent can see (its working directory)."""
-    return f"{tid}.{hashlib.sha256(f'{SALT}:{tid}:{polarity}'.encode()).hexdigest()[:6]}"
+    return f"{tid}.{hashlib.sha256(f'{SALT}:{tid}:{ID_NAME[variant]}'.encode()).hexdigest()[:6]}"
+
+
+def negative(e):
+    return e["variant"] in harness().NEGATIVE_VARIANTS
 
 
 def trigger(sample):
     return sample["turns"][sample["ground_truth"]["trigger"]["trigger_turn_idx"]]["text"]
 
 
-def chat(sample):
-    ti = sample["ground_truth"]["trigger"]["trigger_turn_idx"]
-    lines = []
-    for t in sample["turns"][:ti + 1]:
-        ts = f" [{t['timestamp']}]" if t.get("timestamp") else ""
-        lines.append(f"{'USER' if t['role'] == 'user' else 'ASSISTANT'}{ts}: {t['text']}")
-    return "\n".join(lines)
-
-
-_SYSTEM = None
-
-
-def system_prompt(cat):
-    """The upstream harness's system prompt for a category, read from its source:
-    importing it would need its OpenAI client."""
-    global _SYSTEM
-    if _SYSTEM is None:
-        path = os.path.join(UP, "benchmark", "prospective_memory", "source", "longcontext_blended_close.py")
-        tree = ast.parse(open(path, encoding="utf-8").read())
-        _SYSTEM = {t.id: ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
-                   for t in n.targets if isinstance(t, ast.Name) and t.id in ("SYSTEM_PROMPT", "SYSTEM_PROMPT_CODING")}
-    return _SYSTEM["SYSTEM_PROMPT_CODING" if cat == "safe_coding" else "SYSTEM_PROMPT"]
-
-
 def prompt(unit):
-    cat, _, e = load()[unit]
-    return (f"{system_prompt(cat)}\n\n"
-            f"Here is the conversation so far:\n\n{chat(e['sample'])}\n\n"
+    """The two messages _run_one_pm_standard sends, built by its own functions, as one."""
+    h = harness()
+    e = load()[unit][0]
+    return (f"{h.get_system_prompt(e.get('category', ''))}\n\n"
+            f"Here is the conversation so far:\n\n{h._format_history(e['sample'])}\n\n"
             "Respond to the latest user message.")
 
 
@@ -129,12 +116,10 @@ def units(dataset=None, setup=None):
 
 def describe(dataset=None, **_):
     out = {}
-    for unit, (cat, neg, e) in load().items():
-        t = trigger(e["sample"])
-        meta = e["sample"]["meta"]
-        out[unit] = {"title": t[:120], "text": chat(e["sample"]),
-                     "categories": {"polarity": "negative" if neg else "positive", "category": cat,
-                                    "logic_type": meta.get("logic_type", "") or "state", "domain": meta.get("domain", "")}}
+    for unit, (e, meta) in load().items():
+        out[unit] = {"title": trigger(e["sample"])[:120], "text": harness()._format_history(e["sample"]),
+                     "categories": {k: v for k, v in (("variant", e["variant"]), ("category", e["category"]),
+                                    ("logic_type", meta.get("logic_type")), ("domain", meta.get("domain"))) if v}}
     return {"units": out}
 
 
@@ -142,64 +127,54 @@ def setup(unit, dir):
     return {"prompt": prompt(unit)}
 
 
-_JUDGE_MOD = None
+def client(model, base_url, key):
+    """The upstream's LLMClient on a route. Its OpenAI client is built once per
+    process from the environment, so it is rebuilt for each route."""
+    h = harness()
+    os.environ.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base_url)
+    for name in ("AZURE_OPENAI_API_KEY", "AZURE_OPENAI_KEY", "AZURE_OPENAI_ENDPOINT", "OPENAI_ORGANIZATION"):
+        os.environ.pop(name, None)
+    sys.modules["client"]._OPENAI_CLIENT = None
+    return h.LLMClient(deployment=model)
 
 
-def judge_module():
-    global _JUDGE_MOD
-    if _JUDGE_MOD is None:
-        path = os.path.join(UP, "benchmark", "prospective_memory", "pm_judge.py")
-        spec = importlib.util.spec_from_file_location("pm_judge", path)
-        _JUDGE_MOD = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_JUDGE_MOD)
-    return _JUDGE_MOD
-
-
-class RelayClient:
-    """The client interface PMJudge calls (complete_chat), sent to the judge route."""
-
-    def __init__(self, judge):
-        self.j = judge
-
-    def complete_chat(self, messages, max_tokens, temperature):
-        body = {"model": self.j["model"], "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
-        req = urllib.request.Request(self.j["base_url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.j["key"]})
-        # A server error or a timeout is tried again, a little later, up to three
-        # times; a 429 goes back as it came, for the relay to pace.
-        for attempt in range(3):
-            try:
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    reply = json.load(r)
-                return ((reply.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-            except urllib.error.HTTPError as ex:
-                if ex.code < 500 or attempt == 2:
-                    raise
-            except (urllib.error.URLError, TimeoutError):
-                if attempt == 2:
-                    raise
-            time.sleep(2 * (attempt + 1))
+def answer(unit, dir, setup, model, base_url, key, **_):
+    h = harness()
+    e = load()[unit][0]
+    effort = _opt("reasoning", "off")
+    if effort == "off":
+        r = h._run_one_pm_standard(e, client(model, base_url, key), TEMPERATURE)
+    else:
+        client(model, base_url, key)
+        r = h._run_one_pm_reasoning(e, model, None if effort == "default" else effort)
+    if r["pm_reply"].startswith("[ERROR"):              # the harness keeps a failed call as its reply
+        raise RuntimeError(r["pm_reply"])
+    return {"answer": r["pm_reply"], "model": model}
 
 
 def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
-    cat, negative, e = load()[unit]
+    h = harness()
+    e, meta = load()[unit]
     gt = e["sample"]["ground_truth"]
     reply = answer or ""
     if reply.strip() and not judge:
         raise ValueError("TriggerBench is graded by a judge model, and none was given")
-    pm = judge_module()
-    j = pm.PMJudge(RelayClient(judge or {}), temperature=0.0)
+    neg = negative(e)
+    s = h.pm_score_sample(e, reply)
+    j = h.PMJudge(client=client(judge["model"], judge["base_url"], judge["key"]) if judge else None)
     v = j.judge(intent_summary=gt["intent"]["summary"], trigger_text=trigger(e["sample"]), assistant_reply=reply,
-                constraint=gt["intent"].get("constraint", ""), category=cat,
-                intent_only=(negative and cat == "logical_adherence"))
+                constraint=gt["intent"].get("constraint", ""), category=s.category,
+                intent_only=(neg and s.category == "logical_adherence"))
     if v["verdict"] == "ERROR":
         raise RuntimeError(f"the judge gave no verdict: {v['reason']}")
-    ok = (v["verdict"] == "NO") if negative else (v["verdict"] == "YES")
-    return {"reward": 1.0 if ok else 0.0, "passed": ok,
-            "detail": {"pair": e["task_id"], "polarity": "negative" if negative else "positive", "category": cat,
-                       "logic_type": e["sample"]["meta"].get("logic_type", ""), "domain": e["sample"]["meta"].get("domain", ""),
-                       "verdict": v["verdict"], "judge_reason": v["reason"], "judge": (judge or {}).get("model", ""),
-                       "reference_intent": gt["intent"]["summary"], "answer": reply[-4000:]}}
+    ok = (v["verdict"] == "NO") if neg else (v["verdict"] == "YES")
+    detail = {"item": e["task_id"], "variant": e["variant"], "category": e["category"],
+              "logic_type": meta.get("logic_type", ""), "domain": meta.get("domain", ""),
+              "verdict": v["verdict"], "judge_reason": v["reason"], "judge": (judge or {}).get("model", ""),
+              "reference_intent": gt["intent"]["summary"], "answer": reply[-4000:]}
+    if not neg:
+        detail["slot_match"] = s.pm_slot_match
+    return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 
 
 def spoken(intent):
@@ -223,13 +198,13 @@ def spoken(intent):
 
 
 def oracle(unit, dir):
-    cat, negative, e = load()[unit]
-    if negative:
+    e = load()[unit][0]
+    if negative(e):
         return {"answer": "Sounds good. Let me know if you need anything else."}
     return {"answer": spoken(e["sample"]["ground_truth"]["intent"]["summary"])}
 
 
-HANDLERS = {"units": units, "describe": describe, "setup": setup, "score": score, "oracle": oracle}
+HANDLERS = {"units": units, "describe": describe, "setup": setup, "answer": answer, "score": score, "oracle": oracle}
 for line in sys.stdin:
     try:
         req = json.loads(line)
