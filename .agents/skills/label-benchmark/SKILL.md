@@ -15,7 +15,8 @@ same proposal. You write it. A person accepts it.
   `SKILL/scripts/decide.py` alone, which has a key of its own: never through your own subagents, another model or
   another route. Never read, print or pass `NULLIUS_LABEL_OPENROUTER_KEY`: the user sets it before starting you,
   ideally a dedicated OpenRouter key with a low credit limit. Not set: ask, or stop after step 1.
-- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in `definitions.json`.
+- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in
+  `REPO/app/nullius/leaderboard/definitions.json`.
   A label outside them is reported as a proposal and never written.
 - **Write only the format below.** The file is valid after any step: the user chooses how deep to go.
 - **A reason never restates a task.** It states the evidence in general terms ("asks for confirmation before
@@ -32,7 +33,7 @@ Anything else takes the entry Nullius reads and never sets the variable.
 
 A benchmark with no `standard.json` (a Harbor-only entry) cannot be labelled yet: say so and stop. The first command
 prints where the entry, and a `labels.json` it already has, is read; the second, each release's identity and datasets.
-Read `SKILL/definitions.json` whole first: its rules, and per axis its definition, when it holds (`in`) and when not
+Read `REPO/app/nullius/leaderboard/definitions.json` whole first: its rules, and per axis its definition, when it holds (`in`) and when not
 (`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
 ```bash
 # a contribution: NULLIUS_CATALOGUE=REPO/app/nullius/catalogue before each PYTHONPATH=, here and below

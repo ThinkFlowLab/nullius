@@ -379,7 +379,7 @@ kept where it is; the page and the command say so once.
 ## Leaderboard axes {#leaderboard-axes}
 
 The `/label-benchmark` skill proposes labels from these definitions, kept in
-its `definitions.json`.
+`app/nullius/leaderboard/definitions.json`.
 
 | Axis | Family | Definition | On the board |
 | --- | --- | --- | --- |
