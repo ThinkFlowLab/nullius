@@ -33,8 +33,8 @@ Anything else takes the entry Nullius reads and never sets the variable.
 
 A benchmark with no `standard.json` (a Harbor-only entry) cannot be labelled yet: say so and stop. The first command
 prints where the entry, and a `labels.json` it already has, is read; the second, each release's identity and datasets.
-Read `REPO/app/nullius/leaderboard/definitions.json` whole first: its rules, and per axis its definition, when it holds (`in`) and when not
-(`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
+Read `REPO/app/nullius/leaderboard/definitions.json` whole first: its rules, and per axis its definition, when it holds
+(`in`) and when not (`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
 ```bash
 # a contribution: NULLIUS_CATALOGUE=REPO/app/nullius/catalogue before each PYTHONPATH=, here and below
 PYTHONPATH=REPO/app python3 -c 'from nullius.catalogue import catalog; print(catalog.entry_dir("KEY"))'
