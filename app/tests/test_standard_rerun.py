@@ -571,15 +571,21 @@ class OneBudget(unittest.TestCase):
             res["budget"].update(spent_usd=None, stopped=False)
             Path(s, "result.json").write_text(json.dumps(res))
         out = os.path.join(self.tmp, "merged")
-        merge.merge(shards, out)
-        said = ("what an earlier run spent is unknown: shard-1/.work/ledger/ledger.json could not be read when its run "
-                "ended; run the tasks again in that shard's job")
+        with mock.patch.object(ledger.Ledger, "state", side_effect=ledger.Unavailable("ledger unreadable")):
+            merge.merge(shards, out)
+        said = "what an earlier run spent is unknown: shard-1; run the tasks again in that shard's job"
         got = rerun.budget(out)
         self.assertEqual((got["closed"], got.get("unknown")), (True, said))
         whole = digest(out)
         with self.assertRaises(run.Refused) as e:
             self.again(out, ["good"])
         self.assertEqual((str(e.exception), digest(out)), (said, whole))
+        # A fresh merge after recovery keeps the shards' charges once, through its own later runs too.
+        recovered = merge.merge(shards, os.path.join(self.tmp, "recovered"))["out"]
+        self.assertAlmostEqual(rerun.budget(recovered)["spent_usd"], CALL)
+        for n in (2, 3):
+            self.again(recovered, ["model"])
+            self.assertAlmostEqual(rerun.budget(recovered)["spent_usd"], n * CALL)
 
     def test_a_job_recorded_before_one_budget_counts_each_run_s_spend(self):
         job_dir = self.job(concurrency=1, max_usd=0.0001)
