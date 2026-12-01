@@ -247,7 +247,8 @@ def fold(events: Iterable[dict]) -> dict:
             if units is not None and (part is not None or not ev.get("snapshot")):
                 parts[part] = units
             part = ev["job"]
-            units, started_units = parts.pop(part, None), 0
+            units = parts.pop(part, None)
+            started_units = units["done"] + units["running"] if units else 0
         if st == "plan":
             # a run of several parts (each agent, each dataset) says each part's plan: the one after an end goes on
             ended, detail = None, None
