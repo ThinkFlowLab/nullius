@@ -242,11 +242,15 @@ def for_tasks(tasks: Iterable[Sequence]) -> dict | None:
     leaves out an infrastructure error, and so is one with a scored attempt,
     which has no pass or fail. None when nothing left was passed or failed, or
     below two attempts."""
+    return estimate([t.outcome == classify.RESOLVED for t in ts] for ts in readable(tasks))
+
+
+def readable(tasks: Iterable[Sequence]) -> list:
+    """The tasks ``for_tasks`` reads, ordered: none with an infra or scored attempt. Empty when nothing left was
+    passed or failed, whatever the attempt count."""
     whole = [ordered(ts) for ts in tasks
              if not any(t.outcome in classify.INFRA_OUTCOMES or t.outcome == classify.SCORED for t in ts)]
-    if not any(t.outcome != classify.UNKNOWN for ts in whole for t in ts):
-        return None
-    return estimate([t.outcome == classify.RESOLVED for t in ts] for ts in whole)
+    return whole if any(t.outcome != classify.UNKNOWN for ts in whole for t in ts) else []
 
 
 def for_job(job) -> dict | None:
