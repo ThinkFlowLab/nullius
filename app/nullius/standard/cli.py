@@ -650,7 +650,8 @@ def cmd_run(a):
         if spill:
             shutil.rmtree(spill, ignore_errors=True)
     print(job)
-    # no unit reached a verdict (a refusing endpoint, every unit an error): the run failed, and says so
+    # no unit reached a verdict (a refusing endpoint, every unit an error) or the spending cap's ledger could not be
+    # read: the run failed, and says so
     # by its exit status, so a launch of several agents pauses rather than running the next into the same error.
     # A run its spending cap stopped did what was asked of it: no failure
     return 3 if failed else 0
@@ -1142,7 +1143,7 @@ def cmd_rerun(a):
         if spill:
             shutil.rmtree(spill, ignore_errors=True)
     print(got["job"])
-    return 0
+    return 3 if got.get("halted") else 0       # stopped on a refusing endpoint or an unreadable ledger, as a run's
 
 
 def cmd_fidelity(a):

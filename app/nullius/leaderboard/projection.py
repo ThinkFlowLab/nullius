@@ -1,0 +1,244 @@
+"""Each axis scored over the tasks labelled with it. No page shows this yet; it reads no file.
+
+A task is ``Job.task_id`` with its dataset replaced by the one its list is cut from (``subset_of``), so a cut's
+tasks are the whole dataset's. Two versions of a benchmark are two sets of tasks: nothing pools across them, and a
+cell they both reach keeps its rates per version only.
+
+Per row, the most recent run of each recorded benchmark version and dataset counts, ties by job id; each other
+run raises a warning, a merge's sources too. The winners are joined by task, an overlap keeping the most recent
+winner's attempts; a trial recording another version than its run is said and left out, of its run's verdict too.
+A grade off the 0 to 1 scale, on any trial of its run's version, leaves the run's tasks unmeasured, and in place.
+
+An attempt counts as the adjusted rate counts it (``runs/attempts.py``): infra attempts are left out, and an
+attempt nothing passed or failed is a miss once its run has a verdict. The agent's own error is a miss in any run,
+as today's board counts it on graded tasks. A task has two numbers, each the mean over
+its attempts: **resolved**, 1 only at a pass or a full score, and **mean score**, a pass or fail as 1 or 0 and a
+graded attempt at its score. A cell is their mean over its tasks, None with none.
+
+``shared`` reads the tasks every cohort row evaluated; ``every`` a row's own. pass^k is ``attempts.for_tasks``
+over the same tasks, those of runs ``attempts.for_job`` reads (``attempts.readable``), each benchmark version
+apart as a cell's rates are, a version with no task it reads there left out: beside the cells, per axis under
+``evidence``, in no rate. Coverage is a row's evaluated tasks of an axis over the tasks the labels give it at the
+versions its own runs record, counted from the listings given; ``labelled`` is None, shown "?", when one of them is
+missing, lacks a task any row recorded, or a run records a dataset its version does not declare.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import timezone
+from typing import Mapping, Sequence
+
+from nullius.runs import attempts, classify
+from nullius.standard.contract import definitions
+from . import labels as labelling, scoring
+
+
+@dataclass(frozen=True)
+class Task:
+    id: tuple                                    # (benchmark, version, dataset its list is cut from, unit)
+    job_id: str
+    trials: tuple                                # its attempts, in order
+    resolved: float | None                       # None: nothing measured it
+    score: float | None
+    axes: frozenset = frozenset()
+    repeats: bool = False                        # its run passes or fails tasks, so pass^k reads it
+
+
+def _recency(job):
+    at = job.finished_at
+    return -(at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp(), job.job_id
+
+
+def select(jobs) -> tuple[list, list]:
+    """One row's runs that count, most recent first, and a warning for each one that does not."""
+    pools = {}
+    for j in jobs:
+        if scoring.eligible(j) and j.identity.get("benchmark"):
+            pools.setdefault((j.identity["benchmark"], j.identity.get("benchmark_version", ""), j.dataset), []).append(j)
+    winners, warnings = [], []
+    for (benchmark, version, dataset), runs in pools.items():
+        if not version:
+            warnings += [f"{j.job_id}: benchmark version not recorded" for j in runs]
+            continue
+        runs.sort(key=_recency)
+        winners.append(runs[0])
+        warnings += [f"{j.job_id}: set aside, {runs[0].job_id} is the most recent run of {benchmark} {version} {dataset}"
+                     for j in runs[1:]]
+    return sorted(winners, key=_recency), warnings
+
+
+def _value(trial, verified):
+    """An attempt that ran, as (fully passed, score); None when nothing measured it."""
+    if trial.outcome == classify.RESOLVED:
+        return 1, 1
+    if trial.outcome == classify.AGENT_ERROR:
+        return 0, 0
+    if trial.outcome == classify.SCORED and trial.score is not None:
+        s = trial.score
+        if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 1:    # neither is NaN
+            raise ValueError("Unsupported score scale")
+        return int(s >= 1), s
+    return (0, 0) if verified else None
+
+
+def _tasks(jobs, whole, axes_of) -> tuple[dict, list, list]:
+    """One row's tasks by id, the runs they come from and its warnings."""
+    winners, warnings = select(jobs)
+    tasks = {}
+    for job in winners:
+        version = job.identity["benchmark_version"]
+        same = [t for t in job.trials if (t.benchmark_version or version) == version]
+        other = len(job.trials) - len(same)
+        verified = attempts.has_verdict(same)
+        groups = {}
+        for t in same:
+            tid = job.task_id(t)
+            if tid:
+                groups.setdefault(tid[:2] + (whole(*tid[:3]), tid[3]), []).append(t)
+        unresolved = sum(job.task_id(t) is None for t in same)
+        if unresolved:
+            warnings.append(f"{job.job_id}: {unresolved} trials match no task: the task's identity could not be established")
+        if other:
+            warnings.append(f"{job.job_id}: {other} trials record another benchmark version: not joined")
+        try:
+            for t in attempts.ran(same):         # one with no task too
+                _value(t, verified)
+            values = {tid: [v for t in attempts.ran(ts) if (v := _value(t, verified)) is not None] for tid, ts in groups.items()}
+        except ValueError as error:              # its tasks stay, unavailable: an older run's never stand in
+            warnings.append(f"{job.job_id}: {error}")
+            values = None
+        repeats = bool(values) and not replace(job, trials=same).scored_only and bool(attempts.readable(groups.values()))
+        mean = lambda vs, i: sum(v[i] for v in vs) / len(vs) if vs else None
+        own = {tid: Task(tid, job.job_id, tuple(attempts.ordered(ts)), mean((values or {}).get(tid), 0),
+                         mean((values or {}).get(tid), 1), axes_of(tid), repeats) for tid, ts in groups.items()}
+        if values is not None and (own or not job.trials) and not any(t.resolved is not None for t in own.values()):
+            warnings.append(f"{job.job_id}: no verdict")
+        for tid, task in own.items():
+            tasks.setdefault(tid, task)
+    return tasks, winners, warnings
+
+
+def _rates(tasks):
+    n = len(tasks)
+    return {"n": n, "resolved": sum(t.resolved for t in tasks) / n if n else None,
+            "mean_score": sum(t.score for t in tasks) / n if n else None}
+
+
+def _pass_k(tasks):
+    """pass^k over the tasks (``all``), and each benchmark version apart: ``all`` is None where two versions of one
+    benchmark contribute, as a cell's rates are. A version contributes the tasks ``attempts.readable`` reads here."""
+    by = {}
+    for t in tasks:
+        if t.repeats:
+            by.setdefault(t.id[:2], []).append(t.trials)
+    by = {at: ts for at, ts in by.items() if attempts.readable(ts)}
+    apart = len({b for b, _ in by}) < len(by)
+    return {"all": None if apart else attempts.for_tasks([ts for group in by.values() for ts in group]),
+            "benchmarks": [dict(benchmark=b, version=v, pass_k=attempts.for_tasks(ts)) for (b, v), ts in by.items()]}
+
+
+def _cell(tasks):
+    """One cell over evaluated tasks: both rates, and each benchmark version apart. Two versions of one benchmark
+    are two data points: the cell then has no rate of its own."""
+    by = {}
+    for t in tasks:
+        by.setdefault(t.id[:2], []).append(t)
+    apart = len({b for b, _ in by}) < len(by)
+    return dict(_rates(tasks), **({"resolved": None, "mean_score": None} if apart else {}),
+                benchmarks=[dict(benchmark=b, version=v, **_rates(ts)) for (b, v), ts in by.items()])
+
+
+def _view(tasks, shown):
+    evaluated = [t for t in tasks if t.resolved is not None]
+    return {"axes": {a: _cell([t for t in evaluated if a in t.axes]) for a in shown},
+            "overall": {family: _cell([t for t in evaluated if t.axes & (set(names) & set(shown))])
+                        for family, names in labelling.FAMILIES.items()},
+            "pass_k": _pass_k(tasks), "evidence": {"pass_k": {a: _pass_k([t for t in tasks if a in t.axes]) for a in shown}}}
+
+
+def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Mapping[str, labelling.Labels], *,
+            cohort: Sequence[str] | None = None, axes: Sequence[str] = labelling.AXES, unchecked: str = "omit",
+            listings: Mapping[tuple, Sequence[str]] | None = None) -> dict:
+    """``rows``: each row's runs by its key. ``benchmarks``: every version, resolved. ``labels``: ``labels.load``'s.
+    ``cohort``: the rows compared on shared tasks; None is every row with an evaluated task, and an unknown key is
+    refused. ``axes``: those shown; another leaves Overall. ``listings``: the unit ids of
+    (benchmark, version, dataset), for coverage."""
+    if unchecked not in labelling.UNCHECKED:
+        raise ValueError(f"unchecked labels: {' or '.join(labelling.UNCHECKED)}")
+    unknown = [k for k in cohort or () if k not in rows]
+    if unknown:
+        raise ValueError(f"unknown row {unknown[0]}")
+    defined = {(b["key"], definitions.version_identity(b)): b for b in benchmarks}
+    none = labelling.Labels()
+
+    def whole(benchmark, version, dataset):
+        cut = next((d for d in defined.get((benchmark, version), {}).get("datasets") or [] if d["id"] == dataset), {})
+        return cut.get("subset_of") or dataset
+
+    cache = {}
+
+    def axes_of(tid):
+        if tid not in cache:
+            cache[tid] = labels.get(tid[0], none).axes(*tid[1:], unchecked)
+        return cache[tid]
+
+    per_row = {key: _tasks(jobs, whole, axes_of) for key, jobs in rows.items()}
+    evaluated = {key: {tid for tid, t in tasks.items() if t.resolved is not None} for key, (tasks, _, _) in per_row.items()}
+    cohort = list(dict.fromkeys(cohort)) if cohort is not None else [k for k in rows if evaluated[k]]
+    shared = set.intersection(*(evaluated[k] for k in cohort)) if cohort else set()
+    seen = sorted({(j.identity["benchmark"], j.identity["benchmark_version"]) for _, runs, _ in per_row.values() for j in runs})
+    warnings = []
+    for benchmark, version in seen:
+        own = labels.get(benchmark, none)
+        warnings += [f"{benchmark} {labelling.FILE}: {p}" for p in own.problems]
+        n = sum(len(r.tasks) for r in own.unchecked(version))
+        if n:
+            warnings.append(f"{benchmark} {version}: {n} task labels not checked at this version")
+
+    recorded = {}
+    for tasks, runs, _ in per_row.values():
+        for j in runs:                           # a run with no task still records its dataset
+            at = (j.identity["benchmark"], j.identity["benchmark_version"])
+            if j.dataset:
+                recorded.setdefault(at, {}).setdefault(whole(*at, j.dataset), set())
+        for tid in tasks:
+            recorded.setdefault(tid[:2], {}).setdefault(tid[2], set()).add(tid[3])
+
+    def labelled(benchmark, version):
+        """How many tasks of one benchmark version the labels give each axis; None where a listing is missing or wrong."""
+        own, counts = labels.get(benchmark, none), {}
+        if (benchmark, version) not in defined:
+            return dict.fromkeys(own.may(version, None, unchecked))
+        declared = [d["id"] for d in defined[benchmark, version].get("datasets") or [] if not d.get("subset_of")]
+        for dataset in sorted(set(recorded.get((benchmark, version), {})) - set(declared)):
+            warnings.append(f"{benchmark} {version} {dataset}: recorded dataset is not in the definition at this version")
+            counts.update(dict.fromkeys(own.may(version, dataset, unchecked)))
+        for dataset in declared:
+            units = (listings or {}).get((benchmark, version, dataset))
+            stray = recorded.get((benchmark, version), {}).get(dataset, set()) - set(units or ())
+            if units is not None and stray:
+                warnings.append(f"{benchmark} {version} {dataset}: {len(stray)} recorded tasks are not in its listing")
+            if units is None or stray:
+                counts.update(dict.fromkeys(own.may(version, dataset, unchecked)))
+                continue
+            for unit in set(units):
+                for a in axes_of((benchmark, version, dataset, unit)):
+                    if counts.get(a, 0) is not None:
+                        counts[a] = counts.get(a, 0) + 1
+        return counts
+
+    counts = {at: labelled(*at) for at in seen}
+
+    def total(runs, axis):
+        """One row's denominator: over the versions its own runs record."""
+        own = [counts[at].get(axis, 0) for at in {(j.identity["benchmark"], j.identity["benchmark_version"]) for j in runs}]
+        return None if None in own else sum(own)
+
+    out = {}
+    for key, (tasks, runs, said) in per_row.items():
+        out[key] = {"runs": [j.job_id for j in runs], "warnings": said, "every": _view(list(tasks.values()), axes),
+                    "shared": _view([t for tid, t in tasks.items() if tid in shared], axes) if key in cohort else None,
+                    "coverage": {a: {"evaluated": sum(a in tasks[tid].axes for tid in evaluated[key]), "labelled": total(runs, a)}
+                                 for a in axes}}
+    return {"unchecked": unchecked, "axes": list(axes), "cohort": cohort, "warnings": warnings, "rows": out,
+            "n": {a: sum(a in axes_of(tid) for tid in shared) for a in axes}}

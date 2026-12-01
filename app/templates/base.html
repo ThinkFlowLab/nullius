@@ -403,7 +403,7 @@
 {% if not embedded %}
 <script src="{{ url_for('static', filename='onboarding.js') }}" data-state="{{ url_for('onboarding_state') }}" data-tour="{{ onb_tour|tojson|forceescape }}"></script>
 {% endif %}
-{#- Every notice a page is sent (Flask's flash) is a toast at the bottom left, as the builder's: it goes after a
+{#- Every notice a page is sent (Flask's flash) is a toast at the bottom right: it goes after a
     few seconds - an error after twice as many - its bar counting them, paused while pointed at, or on its close. #}
 {% set notices = get_flashed_messages(with_categories=true) %}
 {% if notices %}

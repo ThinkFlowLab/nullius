@@ -107,6 +107,8 @@ def _cost(res: dict) -> Optional[float]:
 
 def _ledger_spent(path: str, fallback: float) -> float:
     """The unrounded cost and bookings of a run of the job, or its recorded total when its ledger is unavailable."""
+    if not os.path.isfile(path):
+        return fallback                          # none to read again (a merged job's shards kept theirs)
     try:
         state = ledgers.Ledger(path).state()
     except ledgers.Unavailable:
@@ -416,8 +418,8 @@ def rerun(job_dir: str, ids: List[str], *, reason: str = "", concurrency: Option
     bundled ones by default). ``every_unfinished``: in place of ``ids``, each trial the job planned that has no
     result, or whose run its cap or a Stop interrupted (:func:`interrupted`). ``count`` or ``task_set``: in
     place of ``ids``, more of the planned tasks not yet run (:func:`more`). Returns the record added to the
-    job's ``reruns``, or {"job", "trials": []} with nothing written when there is no such trial; ``run.Refused``
-    before anything moves."""
+    job's ``reruns`` (``halted`` beside it when the run stopped as ``Run.halted`` says), or {"job", "trials": []}
+    with nothing written when there is no such trial; ``run.Refused`` before anything moves."""
     job_dir = os.path.abspath(job_dir.rstrip("/"))
     if not os.path.isdir(job_dir):
         raise run.Refused(f"{job_dir}: not a job of the Nullius standard (no config.json naming it)")
@@ -660,6 +662,8 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                            mode=stat.S_IMODE(kept.st_mode) if kept and stat.S_ISREG(kept.st_mode) else None)
 
     ended, budget, u0 = r.run_units(work, write, first)
+    if r.halted:
+        r.say(r.halt_said(len(work) - len(ended)))
     p.emit("units", "done", seconds=round(time.time() - u0, 1))
     p.emit("done", n=len(ended), seconds=round(time.time() - t0, 1))
     if budget and budget.get("max_usd") is not None and capped:
@@ -674,7 +678,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         r.say(f"ran again: {len(record['replaced'])} of {len(picked) - len(fresh)} replaced"
               + "".join(f"; {x['trial']}: {'no result' if x['trial'] in killed else _word(x['was'])} -> {_word(x['now'])}"
                         for x in record["replaced"]))
-    return dict(record, job=job_dir)
+    return dict(record, job=job_dir, **({"halted": True} if r.halted else {}))
 
 
 def _word(result: dict) -> str:

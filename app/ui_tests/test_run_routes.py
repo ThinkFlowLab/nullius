@@ -442,6 +442,25 @@ class ReopenAtStart(unittest.TestCase):
                 self.assertEqual(execution.EXECUTIONS, {})
                 self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
 
+    def test_a_run_record_failure_starts_no_worker_and_leaves_no_run_record(self):
+        started, write = [], execution.ondisk.write_whole
+
+        def fail_second(path, data, mode=None):            # the first run's record saved, the second's refused
+            if Path(path).parent.name == "second":
+                raise OSError(28, "No space left on device")
+            return write(path, data, mode)
+
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "_main", lambda ex: started.append(ex.plan.name)), \
+                patch.object(execution.ondisk, "write_whole", fail_second):
+            runs, problem, status = web.execute.begin([
+                execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertIn(str(self.tmp / "runs"), problem)
+            self.assertEqual((started, execution.EXECUTIONS), ([], {}))
+            self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+
     def test_a_failed_workspace_save_does_not_add_roots_in_memory(self):
         ws = workspace.create(self.home, [str(self.root)], "trials")
         web.shared.open_workspace(ws)
