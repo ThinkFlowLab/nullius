@@ -239,8 +239,9 @@ class RunRoutes(unittest.TestCase):
         r = self.post({"name": "std-x", "script": script, "where": "local", "jobs": [{"name": "std-x"}]})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         ex = execution.EXECUTIONS[r.json["id"]]
+        self.addCleanup(lambda: (ex.stop(), ex.thread.join(10)))
         for _ in range(250):
-            if ex.stages()["units"]: break
+            if (ex.stages()["units"] or {}).get("done") == 2: break    # both units logged, not only their stage
             time.sleep(0.02)
         s = self.client.get(f"/run/{r.json['id']}"); self.addCleanup(s.close)
         got = s.json["stages"]
@@ -253,7 +254,6 @@ class RunRoutes(unittest.TestCase):
         self.assertIn('<li class="xs running"', html)
         self.assertIn('aria-current="step"><i aria-hidden="true">', html)   # the running step, numbered
         self.assertRegex(html, r"<b>2 / 10</b> problems · 1 passed · 1 failed")
-        ex.stop(); ex.thread.join(10)
 
     def test_continue_answers_a_pause(self):
         r = self.post({"name": "x", "script": "true", "where": "local"}); self.wait()
