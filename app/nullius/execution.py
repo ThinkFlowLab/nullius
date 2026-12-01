@@ -1799,13 +1799,19 @@ def owners() -> Dict[str, Execution]:
     return {name: runs[0] for name, runs in writers().items()}
 
 
-def run_ends(owner: Optional[Dict[str, Execution]] = None) -> Dict[str, Optional[tuple]]:
-    """Each job a run writes -> its ``job_state`` once the whole run has ended,
-    None while the run is alive: the ``runs`` of ``workspace.load_jobs``. A
-    part's end is written down before the run's last copy from its host.
-    ``owner``: ``owners()``, when the caller holds it."""
-    return {name: None if e.state in ALIVE else e.job_state(name)
-            for name, e in (owners() if owner is None else owner).items()}
+def run_ends(writer: Optional[Dict[str, List[Execution]]] = None) -> Callable[[str], object]:
+    """The ``runs`` of ``workspace.load_jobs``: a job folder -> the end of the
+    run that writes that very folder (``writing``), its ``job_state`` once the
+    whole run has ended, None while the run is alive, "" when no run writes
+    it. A part's end is written down before the run's last copy from its
+    host. ``writer``: ``writers()``, when the caller holds it."""
+    writer = writers() if writer is None else writer
+
+    def end(job_dir: str):
+        name = os.path.basename(job_dir)
+        e = writing(writer[name], name, job_dir) if name in writer else None
+        return "" if e is None else None if e.state in ALIVE else e.job_state(name)
+    return end
 
 
 ENDED = ("stopped", "failed", "done")
@@ -1955,7 +1961,7 @@ def deletable(names: List[str], root: Optional[str] = None) -> None:
         _deletable(n, root)
 
 
-def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, ends: dict, final: bool = False) -> dict:
+def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, ends: Callable, final: bool = False) -> dict:
     """What deleting the run *name* removes. Its judgements are counted, the
     older records its workspaces kept included, nothing written; *final* (the
     delete itself) copies in first those older records one of its jobs alone

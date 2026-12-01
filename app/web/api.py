@@ -6,8 +6,8 @@ never a cookie or a query argument: a page in a browser cannot send one, so
 these routes take neither the form token nor the loopback rule, and the
 served-name rule (``shared._served_name``) leaves them to their token.
 ``read`` reads; ``run`` also checks, starts, continues and stops runs, saves
-recipes and asks a judge. Nothing here writes Settings or reads a key or a licence;
-the leaderboard says the Scoring weights it used. A request that needs ``run``
+recipes and asks a judge. Nothing here writes Settings or reads a key or a licence.
+A request that needs ``run``
 leaves a line in the server's log, with its token's name and id.
 
 A read answers the document its command prints with ``--json``
@@ -309,13 +309,17 @@ def api_compare():
 @app.route(PREFIX + "/leaderboard")
 @api("read")
 def api_leaderboard():
-    """The workspace's composite agent scores, by the server's Scoring settings: the document the Leaderboard page
-    reads first. Its trajectory counts (``steps``, ``calls``) stay uncounted: they are read from each trial's own
-    files, which are the agent's, and whole."""
+    """The workspace's Leaderboard under the page's own query (``leaderboard_service.selection``): the document the
+    page reads first, the cohort applied before anything is scored. Its trajectory counts (``steps``, ``calls``) stay
+    uncounted: they are read from each trial's own files, which are the agent's, and whole."""
     ws = shared.STATE["workspace"]
     name = request.args.get("workspace") or (ws.name if ws else "")
     jobs = leaderboard_service.qualified(shared._jobs_for_request())
-    return _json(leaderboard_service.document(jobs, workspace=name, workspace_open=bool(name or shared.STATE["roots"])))
+    try:
+        return _json(leaderboard_service.document(jobs, workspace=name, workspace_open=bool(name or shared.STATE["roots"]),
+                                                  **leaderboard_service.selection(request.args)))
+    except ValueError as e:
+        return _error(400, str(e))
 
 
 # Judgements: a judge model's answers about a trial, kept by the job they judge (web/judge.py). Reading one is

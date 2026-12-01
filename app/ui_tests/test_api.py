@@ -240,36 +240,47 @@ class Reads(Case):
 
     def test_the_leaderboard_is_the_one_its_page_reads_of_the_workspace_asked(self):
         recorded = str(FIXTURES / "native" / "parts-arm" / "t1")                # a trial that kept its trajectory
+        from nullius.leaderboard import labels
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {                       # every task is Retrieval
+            key: labels.check({"schema": 1, "labels": [{"axes": ["Retrieval"]}]}, [b for b in benchmarks if b["key"] == key]) for key in {b["key"] for b in benchmarks}}))
 
-        def scored(name, folder, second, benchmark="gaia", dataset="gaia/gaia-validation"):
-            """A run by Codex, half passed or all, in ``folder``."""
-            run = replace(scored_job([scored_trial("a", dir=recorded), scored_trial("b", second)], dataset=dataset, agent="codex", job_id=name),
-                          dir=f"{folder}/{name}")
-            run.identity = {"agent": "codex", "agent_version": "2.2.2", "benchmark": benchmark,
-                            "benchmark_version": definitions.version_identity(definitions.get("benchmark", benchmark))}
+        def scored(name, folder, second, benchmark="gaia", dataset="gaia-validation", agent="codex"):
+            """A run, half passed or all, in ``folder``."""
+            own = {"benchmark": benchmark, "benchmark_version": definitions.version_identity(definitions.get("benchmark", benchmark))}
+            run = replace(scored_job([scored_trial("a", dir=recorded, unit="a", **own), scored_trial("b", second, unit="b", **own)],
+                                     dataset=dataset, agent=agent, job_id=name), dir=f"{folder}/{name}")
+            run.identity = dict(own, agent=agent, agent_version=definitions.get("agent", agent)["_version"])
             return run
         other = workspace.create(web.shared.WS_HOME, [str(self.tmp / "jobs" / "oracle-b")], "only-b")
         workspace.save(other)
-        held = {web.shared.STATE["workspace"].name: [*self.jobs, scored("same", "/one", "agent_error"),
-                                                     scored("same", "/two", "agent_error", "tau3-bench", "tau3-bench/banking_knowledge")],
+        held = {web.shared.STATE["workspace"].name: [*self.jobs, scored("same", "/one", "agent_error"), scored("alone", "/one", "resolved", agent="goose"),
+                                                     scored("same", "/two", "agent_error", "tau3-bench", "banking_knowledge")],
                 other.name: [scored("solo", "/three", "resolved")]}
         self.stack.enter_context(patch.object(workspace, "load_jobs", lambda ws, roots, ends=None: held[ws.name]))
         read = self.stack.enter_context(patch("nullius.leaderboard.metrics.Cache.read"))
         got = self.get("/leaderboard").json
         page = self.client.get("/api/leaderboard"); self.addCleanup(page.close)
         self.assertEqual(got, page.json)                                         # the document its page reads, of the open workspace
-        row = next(r for r in got["rows"] if r["has_runs"])
-        self.assertEqual((row["name"], row["axes"]["Retrieval"]["score"], row["rank"], got["empty"]), ("Codex", .5, 1, ""))
-        runs = sorted({i for axis in row["axes"].values() for e in axis["entries"] for i in e["runs"]})
-        self.assertEqual(runs, ["/one/same", "/two/same"])                       # two runs of one name, told apart by folder
+        rows = {r["name"]: r for r in got["rows"] if r["has_runs"]}
+        row = rows["Codex"]
+        self.assertEqual((row["shared"]["axes"]["Retrieval"]["n"], row["shared"]["axes"]["Retrieval"]["resolved"], row["rank"]["capabilities"], got["empty"]),
+                         (2, .5, 2, ""))
+        self.assertEqual(row["runs"], ["/one/same", "/two/same"])                # two runs of one name, told apart by folder
+        # the cohort asked is applied before anything is scored, as on the page: alone, Codex shares its four tasks
+        alone = self.get(f"/leaderboard?row={row['key']}&tasks=every&hide_axis=Safety")
+        asked = self.client.get(f"/api/leaderboard?row={row['key']}&tasks=every&hide_axis=Safety"); self.addCleanup(asked.close)
+        self.assertEqual(alone.json, asked.json)
+        self.assertEqual((alone.json["n"]["Retrieval"], alone.json["cohort"], alone.json["tasks"], "Safety" in alone.json["axes"]), (4, [row["key"]], "every", False))
+        self.assertEqual({rank for r in alone.json["rows"] for rank in r["rank"].values()}, {None})      # the every-task view is never ranked
+        refused = self.get("/leaderboard?row=nobody")
+        self.assertEqual((refused.status_code, refused.json), (400, {"error": "unknown row nobody"}))
         # another workspace's runs, read for it without opening it, each linked there
         there = self.get(f"/leaderboard?workspace={other.name}").json
         row = next(r for r in there["rows"] if r["has_runs"])
-        links = sorted({x["url"] for axis in row["axes"].values() for e in axis["entries"] for x in e["links"]})
-        self.assertEqual((row["axes"]["Retrieval"]["score"], links), (1.0, [f"/job/solo?workspace={other.name}"]))
+        self.assertEqual((row["shared"]["axes"]["Retrieval"]["resolved"], [r["url"] for r in there["runs"]]), (1.0, [f"/job/solo?workspace={other.name}"]))
         # no file of a trial is opened: an agent wrote them, and the counts read from them stay uncounted
         read.assert_not_called()
-        self.assertEqual(row["metrics"]["steps"], {"value": None, "count": 0})
+        self.assertEqual(row["shared"]["metrics"]["capabilities"]["steps"], {"value": None, "count": 0})
         with patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "job_roots": []}):
             self.assertEqual(self.get("/leaderboard").json["empty"], "No workspace open")
         self.assertEqual(self.get("/leaderboard", token=None).status_code, 401)

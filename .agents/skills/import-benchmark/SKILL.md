@@ -188,6 +188,10 @@ ours: none | <file: what, why>
 then one row per thing that cannot run or differs from the paper (skip /
 local change / issue), and the questions, with the question tool.
 
+An entry with a `standard.json`: hand over to `/label-benchmark` for its
+Leaderboard labels, unless the user declines. A Harbor-only entry has no labels
+yet: say so.
+
 ## Catalogue presentation
 
 Keep the benchmark description and each option summary to a short sentence.

@@ -13,6 +13,8 @@
     node.addEventListener('click', action);
     return node;
   };
+  // a control of a pane drawn again on each answer, found again by its key
+  const keyed = (node, key) => { node.dataset.key = key; return node; };
   const number = value => Number(value).toLocaleString();
   // A picture of the conversation over the page: one dialog, made at the first, closed by Close, Esc or a click
   // outside the picture (on the backdrop, which is the dialog itself)
@@ -45,7 +47,7 @@
     const blocks = new Map();
     const callCount = new Set(data.sections.map(s => callOf(s.key)).filter(n => n !== null)).size;
     const tab = section => {
-      const item = button(section.label, () => change(section.key, 0), false, 'reader-section');
+      const item = keyed(button(section.label, () => change(section.key, 0), false, 'reader-section'), section.key);
       item.setAttribute('aria-pressed', String(data.content?.key === section.key));
       return item;
     };
@@ -89,9 +91,9 @@
       block.append(pre);
     } else block.append(el('p', 'muted', content.label === 'Result' ? 'No result recorded for this call.' : 'No content recorded.'));
     const nav = el('nav', 'reader-content-nav'); nav.setAttribute('aria-label', 'Content pages');
-    nav.append(button('← Previous', () => change(content.key, content.chunk - 1), content.chunk === 0),
+    nav.append(keyed(button('← Previous', () => change(content.key, content.chunk - 1), content.chunk === 0), 'part-previous'),
       el('span', '', `Part ${number(content.chunk + 1)} / ${number(content.chunks)} · ${number(content.start + (content.characters ? 1 : 0))}–${number(content.end)}`),
-      button('Next →', () => change(content.key, content.chunk + 1), content.chunk + 1 >= content.chunks));
+      keyed(button('Next →', () => change(content.key, content.chunk + 1), content.chunk + 1 >= content.chunks), 'part-next'));
     block.append(nav); host.append(block);
   }
 
@@ -129,7 +131,7 @@
       link.append(img); return link;
     };
     const item = (entry, selected) => {
-      const node = button('', () => change({section: entry.key, chunk: 0}), false, 'call-item');
+      const node = keyed(button('', () => change({section: entry.key, chunk: 0}), false, 'call-item'), entry.key);
       node.setAttribute('aria-pressed', String(selected === entry.key));
       node.append(el('span', 'call-item-kind', entry.label), el('span', 'call-item-preview', entry.preview));
       if (entry.characters) node.append(el('span', 'call-item-size mono', number(entry.characters)));
@@ -147,9 +149,9 @@
       if (content.text) { const pre = el('pre', '', content.text); pre.tabIndex = 0; pre.setAttribute('aria-label', content.label); block.append(pre); }
       else block.append(el('p', 'muted', 'No content recorded.'));
       const nav = el('nav', 'reader-content-nav'); nav.setAttribute('aria-label', 'Content pages');
-      nav.append(button('← Previous', () => change({section: content.key, chunk: content.chunk - 1}), content.chunk === 0),
+      nav.append(keyed(button('← Previous', () => change({section: content.key, chunk: content.chunk - 1}), content.chunk === 0), 'part-previous'),
         el('span', '', `Part ${number(content.chunk + 1)} / ${number(content.chunks)} · ${number(content.start + (content.characters ? 1 : 0))}–${number(content.end)}`),
-        button('Next →', () => change({section: content.key, chunk: content.chunk + 1}), content.chunk + 1 >= content.chunks));
+        keyed(button('Next →', () => change({section: content.key, chunk: content.chunk + 1}), content.chunk + 1 >= content.chunks), 'part-next'));
       block.append(nav); return block;
     };
     const renderCalls = data => {
@@ -183,7 +185,7 @@
       if (chosen.cost_usd !== null) facts.push(`$${chosen.cost_usd.toFixed(4)}${chosen.cost_from === 'estimate' ? ' estimated' : ''}`);
       info.append(el('p', '', facts.join(' · ')));
       const actions = el('div', 'reader-step-actions');
-      actions.append(button('← Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), button('Next →', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null));
+      actions.append(keyed(button('← Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next →', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
       header.append(info, actions); selectedHost.append(header);
       const selected = chosen.content?.key, sent = [], answer = [];
       if (!chosen.sent.recorded) sent.push(el('p', chosen.sent.unreadable ? 'small bad' : 'muted', chosen.sent.note));
@@ -212,7 +214,7 @@
       conversationStarted = true;
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
-      let row = null;
+      let row = null, key = null;
       const from = document.activeElement;
       reader.setAttribute('aria-busy', 'true'); status.textContent = 'Loading recorded evidence…';
       const url = new URL(reader.dataset.endpoint, location.href);
@@ -225,6 +227,9 @@
         // a row no longer listed, or from the filter or page button that asked for them, while it still has the focus
         const on = document.activeElement;
         if (reader.contains(on) && (on.matches('.reader-row') || on === from && on.matches('[data-kind], [data-page]'))) row = `[data-position="${on.dataset.position}"]`;
+        // so is the open step's pane: the keyboard stays on the control it is on, by its key, or on the other of Previous
+        // and Next once that one is disabled, and goes to the open row from a control the pane no longer has
+        if (selectedHost.contains(on)) key = on.dataset.key || '';
         state.q = data.query; state.kind = data.kind;
         state.page = data.page; state.position = data.selected?.position ?? null;
         state.section = data.selected?.content?.key ?? null; state.chunk = data.selected?.content?.chunk ?? 0;
@@ -264,7 +269,7 @@
         if (chosen.duration !== null) facts.push(`${chosen.duration.toFixed(2)}s until the next source step`);
         info.append(el('p', '', facts.join(' · ')));
         const actions = el('div', 'reader-step-actions');
-        actions.append(button('← Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), button('Next →', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null));
+        actions.append(keyed(button('← Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next →', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
         header.append(info, actions); selectedHost.append(header);
         renderContent(selectedHost, chosen, (section, chunk) => change({section, chunk}));
       } catch (error) {
@@ -273,9 +278,12 @@
         }
       } finally {
         if (!signal.aborted) reader.removeAttribute('aria-busy');
-        // the same row stays where it is on the page; the open row is brought into view
+        // the same row stays where it is on the page; the pane's control and the open row are brought into view
+        let again = key && selectedHost.querySelector(`[data-key="${key}"]`);
+        if (again?.disabled) again = again.parentElement.querySelector('button:enabled');
         const same = row && indexHost.querySelector(row);
-        if (row) (same || indexHost.querySelector('[aria-current=true]'))?.focus({preventScroll: !!same});
+        if (again) again.focus();
+        else if (row || key !== null) (same || indexHost.querySelector('[aria-current=true]'))?.focus({preventScroll: !!same});
       }
     };
     search.addEventListener('submit', event => { event.preventDefault(); change({q: searchInput.value.trim(), position: null, page: 1, section: null, chunk: 0}); });

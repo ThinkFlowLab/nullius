@@ -55,19 +55,19 @@ def spot(args):
         if job.agent_name in ("nop", "oracle"):
             sys.exit(f"{path} is a control run ({job.agent_name})")
         datasets.add(job.dataset)
-        checksums = failure_analysis.task_versions(job)
         for t in job.trials:
             ref = parse.task_ref(job, t)       # one task across the runs by its exact identity, named by its raw unit
             names.setdefault(ref.name, set()).add(ref.key)
-            if ref.local in checksums:
-                versions.setdefault(ref.key, set()).add(checksums[ref.local])
+            checksum = failure_analysis.version_of(t)
+            if checksum:
+                versions.setdefault(ref.key, set()).add(checksum)
             if t.reward is None or t.is_infra:
                 left_out += 1
                 continue
             run = seen.setdefault(ref.key, {}).setdefault(path, [0, 0])
             run[0] += float(t.reward) >= 1
             run[1] += 1
-            where.setdefault(ref.key, (ref.name, t.dir))
+            where.setdefault(ref.key, (ref.name, t.dir, ref.shared and ref.key != ref.name, not ref.shared))
     if not seen:
         sys.exit("no attempt with a reward: nothing to count")
     if len(datasets) > 1:
@@ -81,7 +81,10 @@ def spot(args):
         with open(os.path.join(where[task][1], "result.json"), encoding="utf-8") as fh:
             task_id = json.load(fh).get("task_id") or {}
         cases.append({"task": where[task][0], "group": groups[task], "runs": list(seen[task].values()),
-                      "task_folder": task_id.get("path")})
+                      "task_folder": task_id.get("path"),
+                      # the checksum its attempts recorded and a standard task's exact identity, for the import
+                      **({"task_version": min(versions[task])} if versions.get(task) and not where[task][3] else {}),
+                      **({"identity": task} if where[task][2] else {"unresolved": True} if where[task][3] else {})})
     write(args.out, "cases.json", cases)
     write(args.out, "for-readers.json", for_readers(cases))
     count = Counter(groups.values())
@@ -193,10 +196,13 @@ def merge(args):
             third.append(case)
         agree = [v for v in votes if v["verdict"] == result] if result in KINDS else []
         categories = [c for c, _ in Counter(flat(v["category"]) for v in agree).most_common()]
-        if agree:
+        if agree and case.get("unresolved"):    # a standard task with no exact identity: a name could import onto another unit
+            notes.append(f"{task}: {result} not proposed, its trials record no exact task (benchmark, version, dataset, unit)")
+        elif agree:
             lead = next(v for v in agree if flat(v["category"]) == categories[0])
             flags.append({"task": task, "kind": result, "category": categories[0],
-                          "evidence": f"{flat(lead['evidence'])} ({len(agree)} of {len(votes)})"})
+                          "evidence": f"{flat(lead['evidence'])} ({len(agree)} of {len(votes)})",
+                          **({k: case[k] for k in ("identity", "task_version") if case.get(k)})})
         said = "; ".join(f"{v['reader']}: {v['verdict']}" for v in votes)
         rows.append((task, case["group"], result, ", ".join(categories), said, votes))
     order = {k: i for i, k in enumerate(("third", "contested", "flawed", "ambiguous", "undecided", "unread", "fair"))}
@@ -215,11 +221,11 @@ def merge(args):
                     lines.append(f"  - category: {flat(v['category'])}; evidence: {flat(v['evidence'])}")
                     lines += [f"  - {flat(q['file'])}: \"{flat(q['text'])}\"" for q in v["quotes"]]
     if notes:
-        lines += ["", "## Votes not counted", ""] + [f"- {n}" for n in notes]
+        lines += ["", "## Not counted", ""] + [f"- {n}" for n in notes]
     write(args.out, "flag-tasks.json", {"flags": flags})
     write(args.out, "third.json", for_readers(third))
     write(args.out, "report.md", "\n".join(lines) + "\n")
-    print(summary + (f"; {len(notes)} votes not counted, see report.md" if notes else ""))
+    print(summary + (f"; {len(notes)} votes or flags not counted, see report.md" if notes else ""))
 
 
 def main(argv=None):
