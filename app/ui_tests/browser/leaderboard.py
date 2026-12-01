@@ -209,6 +209,24 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('#lb-evidence')).to_be_visible()
         self.assertFalse(self.errors)
 
+    def test_an_axis_name_says_what_the_axis_is_and_its_node_keeps_the_evidence(self):
+        self.open("/leaderboard")
+        evidence = self.page.locator('#lb-evidence')
+        radar = self.page.locator('[data-chart="radars-capabilities"]')
+        said = labels.DEFINITIONS["Retrieval"]
+        radar.locator('[data-node="pill:Retrieval"]').scroll_into_view_if_needed()
+        radar.locator('[data-node="pill:Retrieval"]').hover()
+        expect(evidence.locator('strong')).to_have_text('Retrieval')
+        expect(evidence.locator('p')).to_have_text(said)
+        radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Retrieval"]').dispatch_event('pointerover')
+        expect(evidence.locator('strong')).to_have_text('Retrieval · Codex')
+        # the strips' and the table's axis names open the same card; focus does as a hover does
+        self.page.locator('[data-chart="strips-capabilities"] [data-axis-name="Retrieval"]').focus()
+        expect(evidence.locator('p')).to_have_text(said)
+        self.page.locator('th[data-col="Retrieval"]').hover()
+        expect(evidence.locator('strong')).to_have_text('Retrieval')
+        self.assertFalse(self.errors)
+
     def test_the_card_closes_on_escape_or_a_focus_elsewhere_and_follows_its_score(self):
         self.open("/leaderboard")
         evidence = self.page.locator('#lb-evidence')

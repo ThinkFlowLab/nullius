@@ -148,6 +148,13 @@ class LeaderboardRoutes(unittest.TestCase):
         text = self.text()
         self.assertEqual((text.count("1 tasks · runs bank\n"), text.count("1 tasks · runs shop\n"), text.count("runs bank, shop")), (2, 1, 0))
 
+    def test_an_axis_says_what_it_is_on_the_page_as_in_the_command(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        page, text = self.client.get("/api/leaderboard").get_json()["about"], self.text()
+        self.assertEqual(json.loads(self.text("--json"))["about"], page)
+        self.assertEqual(page["Retrieval"], {"definition": labels.DEFINITIONS["Retrieval"]})
+        self.assertEqual(text.count(f"Retrieval: {labels.DEFINITIONS['Retrieval']}\n"), 1)
+
     def test_the_command_says_why_a_run_scores_nothing(self):
         self.run_of("codex", "one", {"a": "resolved"}).identity.pop("benchmark_version")
         self.assertIn("  Warning: one: benchmark version not recorded\n", self.text())
