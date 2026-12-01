@@ -94,6 +94,7 @@ class Calls(Case):
                 (lambda: self.nx.compare("a", "b"), "GET", "/compare", "job=a&job=b", None),
                 (lambda: self.nx.leaderboard(), "GET", "/leaderboard", "", None),
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
+                (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
                 (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], show_axes=["Coding"], hide_versions=["gaia@v1"],
                                              hide_runs=["old"], unchecked_labels="include"), "GET", "/leaderboard",
                  "row=k1&row=k2&tasks=every&hide_axis=Safety&show_axis=Coding&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
@@ -359,6 +360,8 @@ class McpTools(Case):
         # the same cohort and selection as the page and the command, applied by the server before it scores
         self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include"})
         self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include")
+        self.call("get_leaderboard", {"rows": []})
+        self.assertEqual(self.last()["query"], "row=")
 
     def test_an_argument_a_tool_does_not_take_is_refused_and_nothing_is_asked(self):
         self.answer("GET", "/leaderboard", {"rows": []})

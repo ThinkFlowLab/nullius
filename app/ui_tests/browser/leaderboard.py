@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from playwright.sync_api import sync_playwright, expect
 from ui_tests.test_routes import web
 from tests.test_comparison import job, trial
-from nullius.leaderboard import labels, service
+from nullius.leaderboard import labels, service, weighting
 from nullius.standard.contract import definitions
 
 
@@ -107,32 +107,52 @@ class LeaderboardBrowser(unittest.TestCase):
         button.click()
         self.page.locator(f'.ui-select-menu [data-index="{index}"]').click()
 
-    def test_a_cohort_a_filter_asked_stays_while_its_scores_are_drawn(self):
-        self.jobs[:] = [self.run_of("codex", 2, 2), self.run_of("goose", 1, 2, first=2)]     # no task shared: nobody is ranked
+    def test_a_search_or_a_filter_reads_nothing_and_keeps_the_ranks_and_n(self):
         self.open("/leaderboard")
-        self.page.locator('[data-tools-btn="filter"]').click()
-        self.page.locator('[data-filter-menu="status"] [data-value="ranked"]').uncheck()   # Not ranked, No run
+        goose = self.page.locator('tbody tr', has_text="Goose")
+        retrieval = self.page.locator('th[data-col="Retrieval"]')
+        expect(retrieval).to_contain_text("2 shared")
         del self.asked[:]
-        self.page.locator('#leaderboard-table-tools [data-search]').fill("Codex")
-        # alone, Codex is ranked, so the filter leaves it out: the cohort asked stays, and is asked once
-        expect(self.page.locator('[data-empty="leaderboard-table"]')).to_be_visible()
-        self.page.wait_for_timeout(1000)
-        self.assertEqual((self.asked.count("/api/leaderboard"), self.page.url.count("row=")), (1, 1))
+        self.page.locator('#leaderboard-table-tools [data-search]').fill("Goose")
+        expect(self.page.locator('tbody tr:visible')).to_have_count(1)
+        self.page.locator('[data-tools-btn="filter"]').click()
+        self.page.locator('[data-filter-menu="status"] [data-value="no-run"]').uncheck()
+        self.page.locator('#leaderboard-table-tools [data-clear]').click()
+        self.page.wait_for_load_state("networkidle")
+        expect(goose.locator('[data-col="rank"]')).to_have_text("2")
+        expect(goose.locator('[data-col="overall"]')).to_contain_text("50.0%")
+        expect(retrieval).to_contain_text("2 shared")
+        self.assertEqual((self.asked.count("/api/leaderboard"), self.page.url.count("row=")), (0, 0))
         self.assertFalse(self.errors)
 
-    def test_clear_filters_asks_for_every_row_again(self):
+    def test_the_agents_counted_are_scorings_and_in_the_address(self):
+        self.jobs[:] = [self.run_of("codex", 2, 2), self.run_of("goose", 3, 3)]     # alone, Goose has 3 tasks
         self.open("/leaderboard")
-        goose = self.page.locator('tbody tr', has_text="Goose").locator('[data-col="overall"]')
-        expect(goose).to_contain_text("50.0%")
-        self.page.locator('#leaderboard-table-tools [data-search]').fill("Codex")
-        expect(self.page).to_have_url(re.compile("row="))
-        self.page.locator('[data-set="unchecked"][value="include"]').click()
-        expect(self.page).to_have_url(re.compile("unchecked=include.*row=|row=.*unchecked=include"))
+        goose = self.page.locator('tbody tr', has_text="Goose")
+        retrieval = self.page.locator('th[data-col="Retrieval"]')
+        expect(retrieval).to_contain_text("2 shared")
+        key = goose.get_attribute("data-key")
+        agents = self.page.locator('#lb-scoring').get_by_role("button", name="Agents", exact=True)
+        self.page.locator('#lb-scoring-open').click()
+        agents.click()
+        self.page.locator(f'[data-choose="row"]:not([value="{key}"])').uncheck()
+        expect(self.page).to_have_url(re.compile(f"row={re.escape(key)}"))
         self.page.wait_for_load_state("networkidle")
-        self.page.locator('[data-tools-btn="filter"]').click()
-        self.page.locator('#leaderboard-table-tools [data-clear]').click()
-        expect(self.page).not_to_have_url(re.compile("row="))
-        expect(goose).to_contain_text("50.0%")
+        expect(retrieval).to_contain_text("3 shared")
+        expect(goose.locator('[data-col="rank"]')).to_have_text("1")
+        # none counted is an empty `row=`, never every row
+        agents.click()
+        self.page.locator(f'[data-choose="row"][value="{key}"]').uncheck()
+        expect(self.page).to_have_url(re.compile(r"row=(&|$)"))
+        self.page.wait_for_load_state("networkidle")
+        expect(retrieval).to_contain_text("0 shared")
+        # all of them again: no row named
+        for box in (f'[data-choose="row"][value="{key}"]', f'[data-choose="row"]:not([value="{key}"])'):
+            agents.click()
+            self.page.locator(box).click()
+            self.page.wait_for_load_state("networkidle")
+        self.assertNotIn("row=", self.page.url)
+        expect(retrieval).to_contain_text("2 shared")
         self.assertFalse(self.errors)
 
     def test_a_restored_search_keeps_the_rank_the_address_scored(self):
@@ -146,16 +166,8 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertEqual((self.asked.count("/api/leaderboard"), self.page.url.count("row=")), (0, 0))
         self.assertFalse(self.errors)
 
-    def test_no_run_alone_is_an_empty_cohort_and_no_match_hides_the_chosen_agent(self):
+    def test_no_match_hides_the_chosen_agent(self):
         self.open("/leaderboard")
-        self.page.locator('[data-tools-btn="filter"]').click()
-        for status in ("ranked", "not-ranked"):
-            self.page.locator(f'[data-filter-menu="status"] [data-value="{status}"]').uncheck()
-        expect(self.page).to_have_url(re.compile(r"row=(&|$)"))
-        expect(self.page.locator('th[data-col="Retrieval"]')).to_contain_text("0 shared")
-        # scored on no task, every row is Not ranked: ticking it again asks for every row
-        self.page.locator('[data-filter-menu="status"] [data-value="not-ranked"]').check()
-        expect(self.page).not_to_have_url(re.compile("row="))
         card = self.page.locator('#lb-card')
         expect(card).to_be_visible()
         self.page.locator('#leaderboard-table-tools [data-search]').fill("nobody")
@@ -169,10 +181,13 @@ class LeaderboardBrowser(unittest.TestCase):
     def test_the_family_shown_stays_through_a_change_of_the_selection(self):
         self.open("/leaderboard")
         self.page.locator('[data-family="domains"]').click()
-        self.page.get_by_role("button", name="Axes").click()
+        self.page.locator('#lb-scoring-open').click()
+        self.page.locator('#lb-scoring').get_by_role("button", name="Axes").click()
         self.page.locator('[data-choose="hide_axis"][value="Travel"]').uncheck()
         expect(self.page).to_have_url(re.compile("hide_axis=Travel"))
         self.page.wait_for_load_state("networkidle")
+        expect(self.page.locator('#lb-scoring')).to_be_visible()         # Scoring stays open on the board it asked for
+        self.page.keyboard.press("Escape")
         expect(self.page.locator('[data-family="domains"]')).to_have_attribute("aria-pressed", "true")
         expect(self.page.locator('th[data-col="Shopping"]')).to_be_visible()
         self.assertFalse(self.errors)
@@ -248,6 +263,21 @@ class LeaderboardBrowser(unittest.TestCase):
         # the columns the table shows, and columns only: a domain with no shared task keeps its column
         self.assertEqual(listed, ['Default', '#', 'Agent', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Money', 'Health', 'Home', 'Work',
                                   'Steps', 'Time', 'Tool calls', 'Cost'])
+        # Columns lists the shown family's axes and never the other's
+        columns = lambda: {t.strip() for t in self.page.locator('[data-tools="columns"] label:visible').all_inner_texts()}
+        capabilities, domains = ({a for a in labels.FAMILIES[family] if a not in labels.HIDDEN} for family in ("capabilities", "domains"))
+        self.page.keyboard.press("Escape")
+        self.page.locator('[data-tools-btn="columns"]').click()
+        self.assertEqual((columns() & capabilities, columns() & domains), (set(), domains))
+        self.page.keyboard.press("Escape")
+        self.page.locator('[data-family="capabilities"]').click()
+        expect(self.page.locator('th[data-col="Retrieval"]')).to_be_visible()
+        self.page.locator('[data-tools-btn="columns"]').click()
+        self.assertEqual((columns() & capabilities, columns() & domains), (capabilities, set()))
+        self.page.keyboard.press("Escape")
+        self.page.locator('[data-family="domains"]').click()
+        expect(self.page.locator('th[data-col="Travel"]')).to_be_visible()
+        self.page.locator('[data-tools-btn="sort"]').click()
         # Default is the shown family's ranking, whatever the page first came in
         self.page.locator('[data-tools="sort"] input[value="agent"]').check()
         self.page.locator('[data-tools="sort"] input[data-sort-dir][value="desc"]').check()
@@ -267,9 +297,13 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertEqual([t.strip() for t in self.page.locator('tbody tr:visible [data-col="rank"]').all_inner_texts()][:2], ["1", "2"])
         expect(self.page.locator('#lb-card')).to_contain_text('Best against the field')
         # every task: each row over its own tasks, so no N in a head, no rank, no medal and nothing against the field
+        self.page.locator('#lb-scoring-open').click()
         self.page.locator('[data-set="tasks"][value="every"]').click()
         self.page.wait_for_load_state("networkidle")
         self.assertIn("tasks=every", self.page.url)
+        expect(self.page.locator('#lb-scoring')).to_be_visible()         # Scoring stays open on the board it asked for
+        self.assertNotIn("#", self.page.url)
+        self.page.locator('#lb-scoring-close').click()
         expect(self.page.locator('th[data-col="Retrieval"]')).to_have_text('Retrieval')
         self.assertEqual({t.strip() for t in self.page.locator('tbody tr:visible [data-col="rank"]').all_inner_texts()}, {""})
         expect(self.page.locator('tbody tr:visible').first.locator('td[data-col="Retrieval"]')).to_contain_text('2 tasks')
@@ -280,9 +314,15 @@ class LeaderboardBrowser(unittest.TestCase):
     def test_the_selection_and_the_unchecked_mode_are_in_the_address(self):
         self.open('/leaderboard')
         self.assertIn("unchecked=omit", self.page.url)                    # the default, written without a second request
-        self.page.locator('[data-measure="mean_score"]').click()
+        expect(self.page.locator('#leaderboard-table-tools [data-dropdown]')).to_have_count(0)   # the selection is Scoring's
+        self.page.locator('#lb-scoring-open').click()
+        self.page.locator('#lb-scoring [data-measure="mean_score"]').click()
         self.assertIn("measure=mean_score", self.page.url)
-        self.page.locator('#leaderboard-table-tools').get_by_role("button", name="Axes", exact=True).click()
+        axes = self.page.locator('#lb-scoring').get_by_role("button", name="Axes", exact=True)
+        axes.click()
+        self.page.keyboard.press("Escape")                                # closes the menu, not Scoring
+        expect(self.page.locator('#lb-scoring')).to_be_visible()
+        axes.click()
         self.page.locator('[data-choose="hide_axis"][value="Retrieval"]').uncheck()
         self.page.wait_for_load_state("networkidle")
         self.assertIn("hide_axis=Retrieval", self.page.url)
@@ -296,6 +336,240 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('[data-measure="mean_score"]')).to_have_attribute("aria-pressed", "true")
         expect(self.page.locator('[data-measure-name]').first).to_have_text("Mean score")
         expect(self.page.locator('[data-set="unchecked"][value="include"]')).to_have_attribute("aria-pressed", "true")
+        self.assertFalse(self.errors)
+
+    def test_columns_hide_an_axis_from_view_and_scoring_leaves_it_out(self):
+        self.open('/leaderboard')
+        overall = lambda: self.page.locator('tbody tr td[data-col="overall"]').all_inner_texts()
+        shown, gaia = overall(), ("Retrieval", "Communication")          # GAIA's two axes
+        # Columns only hides from view: Overall, the ranks and the address stay
+        self.page.locator('[data-tools-btn="columns"]').click()
+        for axis in gaia:
+            self.page.locator(f'[data-tools="columns"] input[data-col="{axis}"]').uncheck()
+            expect(self.page.locator(f'th[data-col="{axis}"]')).to_be_hidden()
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_load_state("networkidle")
+        self.assertNotIn("_axis", self.page.url)
+        self.assertEqual(overall(), shown)
+        # Scoring's Axes decides what counts: left out there, an axis leaves Overall
+        self.page.locator('#lb-scoring-open').click()
+        for axis in gaia:
+            self.page.locator('#lb-scoring').get_by_role("button", name="Axes", exact=True).click()
+            self.page.locator(f'[data-choose="hide_axis"][value="{axis}"]').uncheck()
+            expect(self.page).to_have_url(re.compile(f"hide_axis={axis}"))
+            self.page.wait_for_load_state("networkidle")
+        self.assertNotEqual(overall(), shown)
+        self.assertFalse(self.errors)
+
+    def test_scoring_saves_weights_in_the_order_asked_and_keeps_what_did_not_save(self):
+        self.open('/leaderboard')
+        scoring = self.page.locator('#lb-scoring')
+        self.page.locator('#lb-scoring-open').click()
+        scoring.locator('h2').click()                                     # a click inside keeps it open
+        expect(scoring).to_be_visible()
+        self.page.mouse.click(5, 5)                                       # one on the backdrop closes it
+        expect(scoring).to_be_hidden()
+        self.page.locator('#lb-scoring-open').click()
+        matrix, counts, vector = (self.page.locator(f'[data-function="{name}"]') for name in ("matrix", "counts", "vector"))
+        posts, held = [], []
+        def hold(route):
+            # the first change is saved at once and answered late: its answer must not be the one drawn
+            posts.append(route.request.post_data)
+            held.append(route) if len(posts) == 1 else self.answer(route)
+        self.page.route("**/leaderboard/weights*", hold)
+        matrix.click()
+        counts.click()
+        self.page.wait_for_timeout(300)
+        self.answer(held[0])
+        expect(counts).to_have_attribute("aria-pressed", "true")
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual((posts, weighting.load()["function"]), (['{"function":"matrix"}', '{"function":"counts"}'], "counts"))
+        expect(matrix).to_have_attribute("aria-pressed", "false")
+        expect(self.page.locator('#lb-weights-on')).to_be_hidden()
+        expect(self.page.locator('#lb-weights')).to_be_hidden()           # no weight under Counts
+        self.page.unroute("**/leaderboard/weights*")
+        # the vector: one row, a cell an axis, each 1 at first; Overall says how it is read
+        vector.click()
+        expect(self.page.locator('#lb-weights-on')).to_have_text("Overall: the weighted average of the axes")
+        expect(self.page.locator('#lb-weights tbody tr')).to_have_count(1)
+        axis = self.page.locator('#lb-weights input[data-cell="Retrieval"]')
+        expect(axis).to_have_value("1")
+        axis.fill("2")
+        axis.press("Enter")
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual((weighting.load()["vector"], weighting.load()["weights"]), ({"Retrieval": 2}, {}))
+        matrix.click()
+        expect(self.page.locator('#lb-weights')).to_be_visible()
+        expect(self.page.locator('#lb-weights-on')).to_have_text("Overall: the average of the weighted axes")
+        self.page.wait_for_load_state("networkidle")
+        cell = self.page.get_by_label("GAIA Retrieval")
+        expect(cell).to_have_value("1")
+        cell.fill("1.2")
+        cell.press("Enter")
+        expect(self.page.locator('.toast')).to_have_count(0)
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual((weighting.load()["weights"], weighting.load()["vector"]), ({"gaia": {"Retrieval": 1.2}}, {"Retrieval": 2}))
+        # what is no number saves nothing, and the field says so
+        cell.press("Control+a")
+        cell.press_sequentially("1e")
+        cell.press("Tab")
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual(weighting.load()["weights"], {"gaia": {"Retrieval": 1.2}})
+        self.assertTrue(self.page.get_by_label("GAIA Retrieval").evaluate("e=>e.validity.badInput"))
+        # a save the connection drops is said, and the saved weight is back
+        self.page.route("**/leaderboard/weights*", lambda route: route.abort())
+        cell = self.page.get_by_label("GAIA Retrieval")
+        cell.focus()
+        cell.press("Control+a")
+        cell.press_sequentially("4")
+        cell.press("Enter")
+        expect(self.page.locator('.toast.bad')).to_have_text(re.compile("Weights not saved."))
+        expect(self.page.get_by_label("GAIA Retrieval")).to_have_value("1.2")
+        self.assertEqual(weighting.load()["weights"], {"gaia": {"Retrieval": 1.2}})
+        self.page.unroute("**/leaderboard/weights*")
+        # emptied, a cell is 1 again
+        cell = self.page.get_by_label("GAIA Retrieval")
+        cell.fill("")
+        cell.press("Enter")
+        expect(self.page.get_by_label("GAIA Retrieval")).to_have_value("1")
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual(weighting.load()["weights"], {})
+        self.assertFalse(self.errors)
+
+    def test_a_board_is_opened_only_once_every_weight_asked_is_saved(self):
+        weighting.change(function="matrix")
+        self.open('/leaderboard')
+        self.page.locator('#lb-scoring-open').click()
+        held = []
+        self.page.route("**/leaderboard/weights*", lambda route: held.append(route) if not held else self.answer(route))
+        first = self.page.get_by_label("GAIA Retrieval")
+        first.fill("2")
+        first.press("Enter")
+        self.page.get_by_label("GAIA Communication").fill("3")
+        self.page.locator('[data-set="tasks"][value="every"]').click()   # commits the cell, then asks for another board
+        self.page.wait_for_timeout(300)
+        self.assertNotIn("tasks=every", self.page.url)
+        self.answer(held[0])
+        expect(self.page).to_have_url(re.compile("tasks=every"))
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual(weighting.load()["weights"], {"gaia": {"Retrieval": 2, "Communication": 3}})
+        expect(self.page.get_by_label("GAIA Communication")).to_have_value("3")
+        # a save that failed opens no board: Scoring stays, to try again
+        self.page.unroute("**/leaderboard/weights*")
+        self.page.route("**/leaderboard/weights*", lambda route: route.abort())
+        self.page.get_by_label("GAIA Communication").fill("5")
+        self.page.locator('[data-set="tasks"][value="shared"]').click()
+        expect(self.page.locator('.toast.bad')).to_have_text(re.compile("Weights not saved."))
+        self.page.wait_for_timeout(300)
+        self.assertIn("tasks=every", self.page.url)
+        expect(self.page.locator('#lb-scoring')).to_be_visible()
+        expect(self.page.get_by_label("GAIA Communication")).to_have_value("3")
+        self.assertFalse(self.errors)
+
+    def test_a_save_that_fails_after_one_that_did_not_shows_what_is_saved(self):
+        weighting.change(function="matrix")
+        self.open('/leaderboard')
+        self.page.locator('#lb-scoring-open').click()
+        held = []
+        self.page.route("**/leaderboard/weights*", lambda route: held.append(route) if not held else route.abort())
+        first = self.page.get_by_label("GAIA Retrieval")
+        first.fill("0")
+        first.press("Enter")
+        second = self.page.get_by_label("GAIA Communication")
+        second.fill("3")
+        second.press("Enter")
+        self.answer(held[0])
+        expect(self.page.locator('.toast.bad')).to_have_text(re.compile("Weights not saved."))
+        expect(self.page.get_by_label("GAIA Retrieval")).to_have_value("0")
+        expect(self.page.get_by_label("GAIA Communication")).to_have_value("1")
+        self.assertEqual(weighting.load()["weights"], {"gaia": {"Retrieval": 0}})
+        self.assertFalse(self.errors)
+
+    def test_a_board_waits_for_the_weights_asked_while_it_waited_and_a_failed_save_gives_the_box_back(self):
+        weighting.change(function="vector")
+        self.open('/leaderboard')
+        self.page.locator('#lb-scoring-open').click()
+        held = []
+        self.page.route("**/leaderboard/weights*", lambda route: held.append(route))
+        cell = lambda axis: self.page.locator(f'#lb-weights input[data-cell="{axis}"]')
+        cell("Retrieval").fill("2")
+        cell("Retrieval").press("Enter")
+        self.page.locator('[data-set="tasks"][value="every"]').click()
+        cell("Communication").fill("3")
+        cell("Communication").press("Enter")                              # asked after the board was
+        self.answer(held[0])
+        expect(cell("Retrieval")).to_have_value("2")
+        self.page.wait_for_timeout(300)
+        self.assertEqual((len(held), "tasks=every" in self.page.url), (2, False))
+        self.answer(held[1])
+        expect(self.page).to_have_url(re.compile("tasks=every"))
+        self.page.wait_for_load_state("networkidle")
+        self.assertEqual(weighting.load()["vector"], {"Retrieval": 2, "Communication": 3})
+        # a save that fails opens no board, and the box unticked for it is ticked as the address has it
+        del held[:]
+        cell("Retrieval").fill("5")
+        cell("Retrieval").press("Enter")
+        self.page.locator('#lb-scoring').get_by_role("button", name="Axes", exact=True).click()
+        box = self.page.locator('[data-choose="hide_axis"][value="Retrieval"]')
+        box.uncheck()
+        held[0].abort()
+        expect(self.page.locator('.toast.bad')).to_have_text(re.compile("Weights not saved."))
+        expect(box).to_be_checked()
+        self.assertNotIn("hide_axis", self.page.url)
+        self.assertFalse(self.errors)
+
+    def test_a_save_that_fails_with_the_server_gone_shows_the_last_board_answered(self):
+        weighting.change(function="vector")
+        self.open('/leaderboard')
+        self.page.locator('#lb-scoring-open').click()
+        held = []
+        self.page.route("**/leaderboard/weights*", lambda route: held.append(route) if not held else route.abort())
+        cell = lambda axis: self.page.locator(f'#lb-weights input[data-cell="{axis}"]')
+        cell("Retrieval").fill("0")
+        cell("Retrieval").press("Enter")
+        cell("Communication").fill("3")
+        cell("Communication").press("Enter")
+        self.page.route("**/api/leaderboard*", lambda route: route.abort())
+        self.answer(held[0])
+        expect(self.page.locator('.toast.bad')).to_have_text(re.compile("Weights not saved."))
+        expect(cell("Retrieval")).to_have_value("0")
+        expect(cell("Communication")).to_have_value("1")
+        self.assertEqual(weighting.load()["vector"], {"Retrieval": 0})
+        self.assertFalse(self.errors)
+
+    def test_a_change_of_one_selection_leaves_the_agents_counted_as_the_address_has_them(self):
+        # Codex ran GAIA alone, Retrieval; Goose τ³-bench alone, Shopping: no task is shared
+        own = {"benchmark": "tau3-bench", "benchmark_version": definitions.version_identity(definitions.get("benchmark", "tau3-bench"))}
+        bank = job([trial("tau3-bench/x", "resolved", unit="x", trial_name="bank-x", **own)], dataset="banking_knowledge", agent="goose", job_id="bank")
+        bank.identity = dict(own, agent="goose", agent_version=definitions.get("agent", "goose")["_version"])
+        self.jobs[:] = [self.run_of("codex", 1, 1), bank]
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
+            key: labels.check({"schema": 1, "labels": [{"axes": [axis]}] if axis else []}, [b for b in benchmarks if b["key"] == key])
+            for key in {b["key"] for b in benchmarks} for axis in [{"gaia": "Retrieval", "tau3-bench": "Shopping"}.get(key)]}))
+        self.open('/leaderboard')
+        retrieval = self.page.locator('th[data-col="Retrieval"]')
+        expect(retrieval).to_contain_text("0 shared")
+        scoring = self.page.locator('#lb-scoring')
+        def tick(menu, box, on):
+            if not scoring.is_visible():
+                self.page.locator('#lb-scoring-open').click()
+            scoring.get_by_role("button", name=menu, exact=True).click()
+            self.page.locator(box).set_checked(on)
+            self.page.wait_for_load_state("networkidle")
+        tick("Axes", '[data-choose="hide_axis"][value="Shopping"]', False)
+        expect(self.page).to_have_url(re.compile("hide_axis=Shopping"))
+        expect(retrieval).to_contain_text("1 shared")                    # Goose has no task of a shown axis left
+        tick("Axes", '[data-choose="hide_axis"][value="Shopping"]', True)
+        self.assertNotIn("row=", self.page.url)                           # nobody was named, nobody is
+        expect(retrieval).to_contain_text("0 shared")
+        # and one left out stays out when its only run is hidden, then shown again
+        goose = self.page.locator('tbody tr', has_text="Goose").get_attribute("data-key")
+        tick("Agents", f'[data-choose="row"][value="{goose}"]', False)
+        self.assertEqual((self.page.url.count("row="), f"row={goose}" in self.page.url), (1, False))
+        tick("Runs", '[data-choose="hide_run"][value="bank"]', False)
+        tick("Runs", '[data-choose="hide_run"][value="bank"]', True)
+        self.assertEqual((self.page.url.count("row="), f"row={goose}" in self.page.url, "hide_run" in self.page.url), (1, False, False))
+        expect(retrieval).to_contain_text("1 shared")
         self.assertFalse(self.errors)
 
     def test_pickers_name_twins_apart_and_measures_round_as_they_read(self):
