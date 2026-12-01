@@ -63,8 +63,10 @@
     else evidence(target);
   }
   function evidence(target) {
-    const current = row(target.closest('tr')?.dataset.key || selected); if (!current) return;
     const axisName = target.dataset.axis; if (!axisName) return;
+    const compare = target.dataset.versus != null;
+    if (compare && !row(versus)) { versusCard(target, axisName); return; }
+    const current = row(compare ? versus : target.closest('tr')?.dataset.key || selected); if (!current) return;
     shownFor = {row: target.closest('tr')?.dataset.key || '', axis: axisName};
     /* a score's evidence: its tasks by benchmark version, each with both rates and its runs, then coverage and pass^3 */
     const c = cell(current, axisName);
@@ -88,6 +90,16 @@
     const covered=current.coverage[axisName];
     if(covered)pop.append(element('p',`Coverage ${covered.evaluated} of ${covered.labelled??'?'} labelled tasks`));
     pop.append(element('p',`pass^3 ${pass3(axisName==='Overall'?view(current).pass3:view(current).evidence.pass3[axisName])}`));
+    /* on a radar the agent's point can hide the compared one: its card names the comparison too */
+    if (!compare && shared && target.closest('[data-chart^="radars-"]') && compared(axisName)!=null) pop.append(element('p',versusLine(axisName)));
+    focusBefore = target; pop.hidden = false; place(target);
+  }
+  const versusLine = axis => `${comparedName()||'Average'} ${whole(compared(axis))}${versus==='best'?`: ${bestBy(axis)}`:''}`;
+  /* Best and Average have no runs of their own: their card is the value and who holds it */
+  function versusCard(target, axisName) {
+    if (compared(axisName)==null) { dismiss(); return; }
+    shownFor = {row: '', axis: axisName};
+    pop.replaceChildren(element('strong', `${axisName} · ${comparedName()||'Average'}`), element('p', versusLine(axisName)));
     focusBefore = target; pop.hidden = false; place(target);
   }
   /* the card never covers what it explains: a radar's whole chart, beside it, else the score itself: below it, else
@@ -442,7 +454,7 @@
       plot.append(svg('line',{x1:cx,y1:cy,x2:ex,y2:ey,class:'lb-ring','data-node':'spoke'+i}));
       const text=svg('text',{x:lx,y:ly-4,'text-anchor':anchor,tabindex:0,'data-axis':name,'data-node':'label:'+name,class:'lb-axis-label'});
       text.append(document.createTextNode(name),svg('tspan',{x:lx,dy:19,class:'lb-me'},whole(value(current,name))));
-      const v=compared(name);if(row(versus)&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
+      const v=compared(name);if((shared||row(versus))&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
       const label=svg('g',{class:'lb-label','data-node':'pill:'+name});label.append(svg('rect',{class:'lb-pill',rx:8,'data-axis':name}),text);plot.append(label);
     });
     const series=(value,comparison)=>names.forEach((name,i)=>{
@@ -450,11 +462,10 @@
       if(a!=null&&b!=null){const p=at(i,a),q=at(j,b);
         if(!comparison)plot.append(svg('polygon',{points:points([[cx,cy],p,q]),class:'lb-wedge','data-node':'wedge:'+name,'data-reveal':i}));
         plot.append(svg('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],class:'lb-radar-line'+(comparison?' lb-comparison':''),'data-node':`segment:${comparison}:${name}`,'data-reveal':i}));}
-      if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:comparison?2.5:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':comparison?null:name,class:'lb-point'+(comparison?' lb-comparison':'')});if(comparison)point.removeAttribute('data-axis');point.append(svg('title',{},`${name}: ${comparison?(comparedName()||'Average')+' ':''}${whole(a)}${comparison&&versus==='best'?` (${bestBy(name)})`:''}`));plot.append(point);}
+      if(a!=null){const [x,y]=at(i,a),point=svg('circle',{cx:x,cy:y,r:5,tabindex:comparison?-1:0,'data-node':`point:${comparison}:${name}`,'data-reveal':i,'data-axis':name,'data-versus':comparison?'':null,'aria-label':comparison?`${name}: ${versusLine(name)}`:`${name}: ${whole(a)}`,class:'lb-point'+(comparison?' lb-comparison':'')});if(!comparison)point.removeAttribute('data-versus');plot.append(point);}
     });
     if(shared)series(name=>compared(name),true);
     series(name=>value(current,name),false);
-    plot.classList.toggle('lb-versus-agent',!!row(versus));
     plot.querySelectorAll('text[data-axis]').forEach(label=>{
       const grow=on=>plot.querySelectorAll(`circle[data-axis="${label.dataset.axis}"]`).forEach(point=>point.classList.toggle('lb-hover',on));
       /* the whole box answers the pointer, not only the letters */
@@ -462,7 +473,7 @@
       label.addEventListener('focus',()=>grow(true));label.addEventListener('blur',()=>grow(false));
     });
     const live=container.querySelector('svg');
-    if(live){live.classList.toggle('lb-versus-agent',!!row(versus));motion.morph(live,plot);}
+    if(live)motion.morph(live,plot);
     else {container.append(plot);motion.reveal(plot,'radars');}
     pills(container.querySelector('svg'));
   }
@@ -476,7 +487,7 @@
   function swatches() {
     const agent=!!row(versus);
     document.querySelectorAll('.lb-swatch').forEach(s=>{
-      const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?(agent?'var(--series-2)':'var(--text-dim)'):'var(--accent)';
+      const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?(agent||line?'var(--series-2)':'var(--text-dim)'):'var(--accent)';
       s.replaceChildren();
       if(line){s.append(svg('line',{x1:1,x2:21,y1:7,y2:7,stroke:color,'stroke-width':2,'stroke-dasharray':second?'4 3':''}));if(!second)s.append(svg('circle',{cx:11,cy:7,r:4,fill:color}));}
       else if(!second)s.append(svg('circle',{cx:11,cy:7,r:6,fill:color}));
