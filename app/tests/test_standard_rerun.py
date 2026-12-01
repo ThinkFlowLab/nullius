@@ -563,6 +563,24 @@ class OneBudget(unittest.TestCase):
         # given one: what its uncapped runs' trials cost, every try, counts against it
         self.assertEqual(rerun.budget(job_dir, cap=0.001)["spent_usd"], 2 * CALL)
 
+    def test_a_merged_job_is_refused_while_what_a_shard_spent_is_unknown_naming_it(self):
+        shards = [self.job(f"shard-{i}", shard=(i, 2), launch="one", max_usd=0.001) for i in (1, 2)]
+        self.assertEqual([len(merge._trials(s)) for s in shards], [3, 0])      # the second began none of the three
+        for s in shards:                                                     # each ledger could not be read at its end
+            res = self.read(s, "result.json")
+            res["budget"].update(spent_usd=None, stopped=False)
+            Path(s, "result.json").write_text(json.dumps(res))
+        out = os.path.join(self.tmp, "merged")
+        merge.merge(shards, out)
+        said = ("what an earlier run spent is unknown: shard-1/.work/ledger/ledger.json could not be read when its run "
+                "ended; run the tasks again in that shard's job")
+        got = rerun.budget(out)
+        self.assertEqual((got["closed"], got.get("unknown")), (True, said))
+        whole = digest(out)
+        with self.assertRaises(run.Refused) as e:
+            self.again(out, ["good"])
+        self.assertEqual((str(e.exception), digest(out)), (said, whole))
+
     def test_a_job_recorded_before_one_budget_counts_each_run_s_spend(self):
         job_dir = self.job(concurrency=1, max_usd=0.0001)
         res = self.read(job_dir, "result.json")

@@ -54,7 +54,7 @@ not changed since. A run whose ledger could not be read at its end records
 no spend, or a later run what its trials recorded (``spent_from``); that
 ledger counts in its place once it reads, and the next run is refused while
 it cannot be read and the run began a unit or was stopped, as it is while a
-killed run's cannot.
+killed run's cannot, or while a shard of a merged job recorded no spend.
 The job's ``budget`` keeps the cap, ``spent_total_usd``
 (every run) and ``changes``, each change of the cap. A job with no cap has
 none until one is given. The live feed gets the re-run's
@@ -113,6 +113,12 @@ def _cost(res: dict) -> Optional[float]:
 def _unknown(e: Exception, path: str) -> str:
     """Why a later run is refused while the ledger at ``path`` cannot be read, and what would let it go on."""
     return f"what an earlier run spent is unknown: {e} ({path}); run again once it can be read"
+
+
+def _shards_unknown(b: dict) -> str:
+    """Why a later run of a merged job is refused while what a shard spent is unknown (``budget``, ``merge.merge``)."""
+    where = ", ".join(f"{n}/.work/ledger/ledger.json" for n in b.get("spent_unknown") or []) or "a shard's .work/ledger/ledger.json"
+    return f"what an earlier run spent is unknown: {where} could not be read when its run ended; run the tasks again in that shard's job"
 
 
 def _ledger_spent(path: str, fallback: Optional[float], unknown: Optional[List[str]] = None) -> Optional[float]:
@@ -193,7 +199,12 @@ def _spent(job_dir: str, res: dict, unknown: Optional[List[str]] = None) -> floa
     if _number(b.get("spent_usd")):
         first = b["spent_usd"] + (b.get("unsettled_usd") if _number(b.get("unsettled_usd")) else 0)
     elif "spent_usd" in b:                       # a capped first run that recorded no figure; one that began nothing spent nothing
-        first = _ledger_spent(_ledger_path(job_dir, 0), None, unknown if merge._trials(job_dir) else None)
+        began = merge._trials(job_dir)
+        # a merged job: its shards' ledgers stayed in their own jobs. ``spent_unknown`` names the shards that began a
+        # unit with no figure; a job merged before it was kept names none of them
+        if b.get("shards") and began and unknown is not None and b.get("spent_unknown", True):
+            unknown.append(_shards_unknown(b))
+        first = _ledger_spent(_ledger_path(job_dir, 0), None, unknown if began else None)
     if first is not None:
         later = [_ledger_spent(_ledger_path(job_dir, k),
                                r["spent_usd"] if _number(r.get("spent_usd")) else 0)
