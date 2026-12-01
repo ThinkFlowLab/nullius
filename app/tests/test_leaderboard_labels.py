@@ -72,6 +72,31 @@ class Reader(unittest.TestCase):
         one = [public[0], closed[1]]             # a version without it still names none
         self.assertEqual(len(labels.check({"schema": 1, "labels": RULES}, one).problems), 2)
 
+    def test_the_label_skill_names_only_ids_listed_and_published(self):
+        """``public_ids.py``'s verdict, the fetch aside: every named id listed and published, or a refusal that
+        names none of them."""
+        import importlib.util
+        path = os.path.join(os.path.dirname(__file__), "..", "..", ".agents", "skills", "label-benchmark", "scripts", "public_ids.py")
+        if not os.path.isfile(path):
+            self.skipTest("no label skill in this checkout")
+        spec = importlib.util.spec_from_file_location("public_ids", path)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        public = [dict(b, units=dict(b["units"], redistribute=False, public_ids="tasks")) for b in BENCH]
+        doc = {"schema": 1, "labels": RULES}
+        listed, seen = {("v1", "retail"): ["a", "b", "c"]}, {"v1": {"a", "b", "README.md"}}
+        self.assertEqual(script.refusals(doc, public, listed, seen), [])
+        self.assertEqual(script.refusals(doc, BENCH, {}, {}), [])            # ids that may ship need nothing
+        refused = [script.refusals(doc, public, listed, {"v1": {"a"}}),        # b unpublished
+                   script.refusals(doc, public, {("v1", "retail"): ["a"]}, seen),  # b unlisted
+                   script.refusals(doc, public, {("v1", "retail"): None}, seen),
+                   script.refusals(doc, [dict(b, units=dict(b["units"], redistribute=False)) for b in BENCH], listed, seen),
+                   script.refusals({"schema": 1, "labels": [dict(RULES[2], tasks="ab")]}, public, listed, seen),
+                   script.refusals(doc, [], listed, seen)]
+        for got in refused:
+            self.assertTrue(got)
+            self.assertFalse(any(f"'{t}'" in g or f" {t} " in g for g in got for t in "ab"), got)
+
     def test_a_file_that_does_not_read_labels_nothing(self):
         import tempfile
         with tempfile.TemporaryDirectory() as here:
