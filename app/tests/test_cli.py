@@ -332,5 +332,21 @@ class CompareScoredRuns(unittest.TestCase):
         self.assertIn("scored 0.50", text)
 
 
+class CompareCounts(unittest.TestCase):
+    """Broke tests counts, 0 included, only where the benchmark reads held tests; Infra errors always: the page's rows."""
+
+    def test_broke_tests_and_infra_errors_read_as_the_page_reads_them(self):
+        from nullius.compare import comparison
+        from tests.test_comparison import job, selected, trial
+        view = comparison.build(selected(job([trial("a", p2p_pass=3)], job_id="reads"), job([trial("a")], job_id="silent")))
+        self.assertEqual([(c["totals"]["n_infra"], c["totals"]["n_regressions"]) for c in compare_cli.document(view)["runs"]],
+                         [(0, 0), (0, None)])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            compare_cli._print(view)
+        self.assertRegex(out.getvalue(), r"(?m)^  Infra errors\s+0\s+0$")
+        self.assertRegex(out.getvalue(), r"(?m)^  Broke tests\s+0\s+—$")
+
+
 if __name__ == "__main__":
     unittest.main()

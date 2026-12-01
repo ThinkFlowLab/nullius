@@ -90,7 +90,8 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         "n_infra": job.n_infra,
-        "n_regressions": job.n_regressions,
+        # None, not 0, where the benchmark reads no held tests
+        "n_regressions": job.n_regressions if job.reports_regressions else None,
         "total_input_tokens": job.total_input_tokens,
         "fresh_input_tokens": job.total_input_tokens - job.total_cache_tokens,
         "total_cache_tokens": job.total_cache_tokens,
@@ -146,8 +147,6 @@ def _cell(key: str, value) -> str:
         return f"{value:.2f}"
     if key == "duration_min":
         return f"{value:.0f}m"
-    if key in ("n_infra", "n_regressions") and not value:
-        return "—"
     return str(value)
 
 
