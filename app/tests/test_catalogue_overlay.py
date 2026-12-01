@@ -361,6 +361,20 @@ class Overlay(unittest.TestCase):
         self.assertFalse((self.user / "agents" / "bot").exists())              # not a folder holding the definition alone
         self.assertEqual(definitions.get("agent", "bot")["_here"], str(folder))
 
+    def test_a_proof_started_on_a_copy_is_not_saved_onto_the_copy_that_replaced_it(self):
+        folder = self.definition(self.bundle, "agent", AGENT)
+        (folder / "agent.py").write_text("the agent")
+        copy = Path(definitions.writable_dir("agent", "bot"))
+        running = definitions.get("agent", "bot")                              # a proof starts, on the user's copy
+        definitions.use_bundled("agents", "bot")
+        self.assertEqual(Path(definitions.writable_dir("agent", "bot")), copy)  # a new copy: same path, key and schema
+        (copy / "agent.py").write_text("another agent")
+        with self.assertRaisesRegex(ValueError, "changed identity"):
+            definitions.save(running, lambda cur: cur.update(proven={"agent.task/v1": {"passed": "7/7", "on": "2026-10-27"}}))
+        self.assertFalse((copy / "proofs.json").exists())
+        definitions.save(definitions.get("agent", "bot"))                      # one started on the new copy saves
+        self.assertTrue((copy / "proofs.json").is_file())
+
     def test_flat_proof_save_leaves_authored_fields_and_explicit_fixtures_unchanged(self):
         self.definition(self.bundle, "module", MODULE)
         before = self.tree(self.bundle)

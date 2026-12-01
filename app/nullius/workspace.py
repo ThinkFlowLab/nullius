@@ -727,7 +727,8 @@ def _merge_index(ws: Workspace, now: dict, before: dict, after: dict) -> None:
     """What a reader changed from *before* to *after*, made to *now*, the index as the file
     holds it. An entry another writer changed or dropped meanwhile is left as theirs. A job
     new here enters only while the workspace still holds its root: a forget meanwhile took
-    it out, and its parse goes too."""
+    it out, and its parse goes too. Nor without its parse file as this reader left it: a
+    Refresh meanwhile took it, and the job is read again."""
     held = _holds(ws) if after.keys() - before.keys() else None
     for d in before.keys() | after.keys():
         was, new = before.get(d), after.get(d)
@@ -737,6 +738,9 @@ def _merge_index(ws: Workspace, now: dict, before: dict, after: dict) -> None:
             del now[d]
         elif was is None and held is not None and not held(d):
             _drop(ws, now, d, {_cache_file(ws, k) for k in now})
+        elif was is None and not _cached_as(_cache_file(ws, d), new.get("signature")):
+            with _DECODED_LOCK:
+                _DECODED.pop(_cache_file(ws, d), None)
         else:
             now[d] = new
 
@@ -835,6 +839,17 @@ def _read_cache(path: str, job_dir: str) -> tuple | None:
     except (OSError, json.JSONDecodeError, TypeError, KeyError, ValueError, AttributeError):
         pass
     return None
+
+
+def _cached_as(path: str, sig: str | None) -> bool:
+    """Whether the cache file *path* is there, and written with the signature *sig* when
+    one is given: by its first bytes, as ``_write_cache`` lays them."""
+    want = json.dumps({"signature": sig}, ensure_ascii=False)[:-1] if sig else "{"
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read(len(want)) == want
+    except (OSError, ValueError):
+        return False
 
 
 def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) -> None:
