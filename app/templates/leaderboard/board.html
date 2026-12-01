@@ -2,7 +2,7 @@
 {% from '_page.html' import page_head %}
 {% import '_tables.html' as tables %}
 {% block title %}Leaderboard · Nullius{% endblock %}
-{% block head %}<script src="{{ url_for('static', filename='tables.js') }}"></script><link rel="stylesheet" href="{{ url_for('static', filename='leaderboard/leaderboard.css') }}">{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='tables.js') }}"></script><link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the dialog's frame #}<link rel="stylesheet" href="{{ url_for('static', filename='leaderboard/leaderboard.css') }}">{% endblock %}
 {% macro picks() %}<span class="lb-picks"><span class="lb-pick"><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="0"></svg><select data-agent-select aria-label="Agent"></select></span><span class="muted" data-versus>vs</span><span class="lb-pick" data-versus><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="1"></svg><select data-vs-select aria-label="Compared with"><option value="average">Average</option></select></span></span>{% endmacro %}
 {#- One of the selection's menus: a box ticked counts. `name` is the query argument its unticked boxes are sent under;
     `shown`, for the axes hidden unless asked, the one its ticked boxes are. #}
@@ -13,24 +13,24 @@
 </div>{% endif %}{% endmacro %}
 {% macro selection() %}
 {%- set axes = [] %}{% for family, title in [('capabilities', 'Capabilities'), ('domains', 'Domains')] %}{% for a in families[family] %}{% set _ = axes.append(dict(id=a, name=a, group=title, hidden=a in board.hidden, asked=a in unless_asked)) %}{% endfor %}{% endfor %}
+{%- set agents = [] %}{% for r in board.rows if r.evaluated %}{% set _ = agents.append(dict(id=r.key, name=r.name, group='', hidden=r.key not in board.cohort)) %}{% endfor %}
 {%- set names = {} %}{% for r in board.rows %}{% set _ = names.update({r.key: r.name}) %}{% endfor %}
 {%- set versions = [] %}{% for v in board.versions %}{% set _ = versions.append(dict(v, group='')) %}{% endfor %}
 {%- set runs = [] %}{% for r in board.runs %}{% set _ = runs.append(dict(id=r.id, name=names[r.row] ~ ' · ' ~ r.id ~ (' · ' ~ r.dataset if r.dataset else ''), group=r.benchmark, hidden=r.hidden)) %}{% endfor %}
-{{ choose('Axes', 'hide_axis', axes, 'show_axis') }}{{ choose('Benchmark versions', 'hide_version', versions) }}{{ choose('Runs', 'hide_run', runs) }}
+{{ choose('Agents', 'row', agents) }}{{ choose('Axes', 'hide_axis', axes, 'show_axis') }}{{ choose('Benchmark versions', 'hide_version', versions) }}{{ choose('Runs', 'hide_run', runs) }}
 {%- endmacro %}
 {% block body %}
-{{ page_head('Leaderboard', id='lb-title') }}
+{% set actions %}<button type="button" class="btn ghost" id="lb-scoring-open" aria-haspopup="dialog">Scoring</button>{% endset %}
+{{ page_head('Leaderboard', id='lb-title', actions=actions) }}
 {% for warning in board.warnings %}<p class="alert warn">{{ warning }}</p>{% endfor %}
 {% if board.empty %}<p id="lb-empty">{{ board.empty }}</p>{% endif %}
 <section class="lb-panel" id="leaderboard-board">
 <div class="lb-head">
   <div class="seg-toggle" aria-label="Axes"><button type="button" data-family="capabilities" aria-pressed="true">Capabilities</button><button type="button" data-family="domains" aria-pressed="false">Domains</button></div>
-  <div class="seg-toggle" aria-label="Tasks">{% for value, text in [('shared', 'Shared tasks'), ('every', 'Every task (not comparable)')] %}<button type="button" data-set="tasks" value="{{ value }}" aria-pressed="{{ 'true' if board.tasks == value else 'false' }}">{{ text }}</button>{% endfor %}</div>
-  <div class="seg-toggle" id="lb-measure" aria-label="Measure"><button type="button" data-measure="resolved" aria-pressed="true">Resolved</button><button type="button" data-measure="mean_score" aria-pressed="false">Mean score</button></div>
-  <div class="seg-toggle" aria-label="Unchecked labels">{% for value, text in [('omit', 'Checked labels only'), ('include', 'With unchecked labels')] %}<button type="button" data-set="unchecked" value="{{ value }}" aria-pressed="{{ 'true' if board.unchecked == value else 'false' }}">{{ text }}</button>{% endfor %}</div>
+  <span class="small muted" id="lb-weights-on"{% if not board.weights.note %} hidden{% endif %}>{{ board.weights.note }}</span>
 </div>
 {% set cols = [dict(key='rank', label='#', type='num', fixed=true, sticky=true), dict(key='agent', label='Agent', fixed=true, sticky=true), dict(key='overall', label='Overall', type='num', fixed=true), dict(key='mean', label='Mean score', type='num'), dict(key='pass3', label='pass^3', type='num')] %}
-{% for name in board.axes %}{% set _ = cols.append(dict(key=name, label=name, type='num', menu=false)) %}{% endfor %}
+{% for name in board.axes %}{% set _ = cols.append(dict(key=name, label=name, type='num')) %}{% endfor %}
 {% for key, label in [('steps','Steps'),('time','Time'),('calls','Tool calls'),('cost','Cost')] %}{% set _ = cols.append(dict(key=key, label=label, type='num')) %}{% endfor %}
 {# Company and Status are filters, never columns: Columns and Sort by leave them out #}
 {% set sortable = cols|map(attribute='key')|list %}
@@ -38,7 +38,7 @@
 {% set _ = cols.append(dict(key='status', label='Status', table=false, menu=false)) %}
 {% set filters = dict(agent=[],company=[],status=[('ranked','Ranked'),('not-ranked','Not ranked'),('no-run','No run')]) %}
 {% for r in board.rows %}{% if (r.agent,r.name) not in filters.agent %}{% set _=filters.agent.append((r.agent,r.name)) %}{% endif %}{% if r.company and (r.company,r.company) not in filters.company %}{% set _=filters.company.append((r.company,r.company)) %}{% endif %}{% endfor %}
-{{ tables.controls('leaderboard-table', cols, search='Search by agent or company', columns=true, choices=filters, sort=sortable, views=selection) }}
+{{ tables.controls('leaderboard-table', cols, search='Search by agent or company', columns=true, choices=filters, sort=sortable) }}
 <div class="table-wrap"><table class="grid sortable tools lb-table" id="leaderboard-table" data-table>
 <thead><tr>{{ tables.heads(cols|rejectattr('table','sameas',false)|list) }}</tr></thead>
 <tbody>{% for r in board.rows %}
@@ -57,6 +57,22 @@
 <section id="leaderboard-strips" class="lb-panel"><div class="lb-head"><h2><span data-measure-name>Resolved</span> by domain and capability</h2>{{ picks() }}</div><div class="lb-chart-pair"><div><h3>By domain</h3><div data-chart="strips-domains"></div></div><div><h3>By capability</h3><div data-chart="strips-capabilities"></div></div></div></section>
 <section id="leaderboard-radars" class="lb-panel"><div class="lb-head"><h2><span data-measure-name>Resolved</span> profiles</h2>{{ picks() }}</div><div class="lb-chart-pair"><div><h3>By domain</h3><div data-chart="radars-domains"></div></div><div><h3>By capability</h3><div data-chart="radars-capabilities"></div></div></div></section>
 <div id="lb-evidence" class="lb-evidence" role="dialog" aria-label="Score evidence" hidden></div>
+<dialog class="std-how lb-scoring" id="lb-scoring" aria-labelledby="lb-scoring-h" data-csrf="{{ csrf_token() }}">
+  <div class="std-how-head"><h2 id="lb-scoring-h">Scoring</h2><button type="button" class="std-how-x" id="lb-scoring-close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  {%- set picks = selection() %}{% if picks|trim %}
+  <div class="lb-scoring-row"><h3>Selection</h3><div class="table-buttons">{{ picks }}</div></div>{% endif %}
+  <div class="lb-scoring-row"><h3>Tasks</h3>
+    <div class="seg-toggle" aria-label="Tasks">{% for value, text in [('shared', 'Shared'), ('every', 'Every task')] %}<button type="button" data-set="tasks" value="{{ value }}" aria-pressed="{{ 'true' if board.tasks == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
+  <div class="lb-scoring-row"><h3>Measure</h3>
+    <div class="seg-toggle" id="lb-measure" aria-label="Measure"><button type="button" data-measure="resolved" aria-pressed="true">Resolved</button><button type="button" data-measure="mean_score" aria-pressed="false">Mean score</button></div></div>
+  <div class="lb-scoring-row"><h3>Unchecked labels</h3>
+    <div class="seg-toggle" aria-label="Unchecked labels">{% for value, text in [('omit', 'Omit'), ('include', 'Include')] %}<button type="button" data-set="unchecked" value="{{ value }}" aria-pressed="{{ 'true' if board.unchecked == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
+  <div class="lb-scoring-row"><h3>Function</h3>
+    <div class="seg-toggle" aria-label="Function">{% for value, text in functions.items() %}<button type="button" data-function="{{ value }}" aria-pressed="{{ 'true' if board.function == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
+  <div class="panel" id="lb-weights"{% if board.function == 'counts' %} hidden{% endif %}><div class="table-wrap"><table class="grid"></table></div>
+    <p class="small muted" data-note="unused" hidden></p><p class="small muted" data-note="zero" hidden></p>
+    <div class="lb-weights-do"><button type="button" class="btn ghost sm" data-weights-do="normalize">Normalize</button><button type="button" class="btn ghost sm" data-weights-do="reset">Reset</button></div></div>
+</dialog>
 <script type="application/json" id="lb-data">{{ board|tojson }}</script>
 <script type="application/json" id="lb-marks">{% set marks={} %}{% for r in board.rows %}{% set _=marks.update({r.key: agent_mark_url(r.agent)}) %}{% endfor %}{{ marks|tojson }}</script>
 {% endblock %}

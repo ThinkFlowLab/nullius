@@ -305,16 +305,43 @@ benchmark versions it was checked at; at another version it counts only with
 unchecked labels included. A benchmark without labels scores nothing. Each
 axis is defined under [Leaderboard axes](#leaderboard-axes).
 
+**Function.** The scoring function, in the page's *Scoring* dialog and
+`--function` on the command. One is active; the other two keep their saved
+weights. Every weight is 1 until changed, and an emptied one is 1 again.
+
+- **Counts**, the default: every labelled task counts once. Overall is the share
+  resolved of the tasks of its family's shown axes.
+- **Weight vector**: one weight per axis. Axis values are as Counts gives them.
+  Overall is the average of its family's shown axes, each by its weight over
+  their total, so all at 1 is their plain average.
+- **Weight matrix**: one weight per benchmark and axis. A benchmark's share of an
+  axis is its weight over the total of the axis's weights, whatever its count of
+  tasks, so all at 1 gives each benchmark an equal share, which is not Counts.
+  Overall is the plain average of its family's shown axes. A weight exists only
+  where the view's tasks give the benchmark the axis; another is said and not
+  applied.
+
+Under either weighted function the ranks follow Overall, and an axis with no
+value is left out of it. *Normalize* rewrites the active function's weights to
+sum to 1, per axis of the matrix or per family of the vector, and changes no
+score; weights that sum to 0 are not scored, are named, and are left as they
+are. A benchmark first run after *Normalize* starts at 1. *Reset* puts the
+active function's weights back to 1; Counts has none to reset.
+The page, the command and the API read `leaderboard-weights.json` in the user
+config directory. A file that does not read is Counts and kept until a
+correction or `nullius leaderboard --reset-weights`. A v0.3.0 `scoring.json` is
+not read.
+
 **Runs.** Per row, the most recent finished run of each benchmark version and
 dataset counts. Every other run is set aside, with one warning per benchmark
 version: hide a run to count another. A run must record its benchmark version.
 Two versions of a benchmark are never pooled.
 
 **Rows compared.** With nothing asked, the rows are those with an evaluated task
-on a shown axis. Filters and the search on the page, `--row` on the command and
-`row` on the API choose them, before anything is scored; an empty `row=` chooses
-none. Clear filters resets the filters, not the search. An unknown row is
-refused.
+on a shown axis. *Agents* in the page's *Scoring* dialog, `--row` on the command
+and `row` on the API choose them, before anything is scored; an empty `row=`
+chooses none. An unknown row is refused. The table's search, filters and
+Columns only show and hide: they change no score, N or rank.
 
 | View | Reads | Ranked |
 | --- | --- | --- |
@@ -327,8 +354,8 @@ refused.
 - **Resolved** is the share of tasks fully resolved. **Mean score** is the mean
   task score; a graded task below full score is not resolved. Each chart says
   which it shows. Infrastructure failures are excluded.
-- **Overall** covers the tasks of the shown axes of one family, each task once.
-  Hiding an axis changes it. Every row with shared tasks is ranked by Overall
+- **Overall** covers the tasks of the shown axes of one family, each task once;
+  under a weighted function, it is an average of those axes. Hiding an axis changes it. Every row with shared tasks is ranked by Overall
   Resolved; ties share a rank.
 - **pass^3** needs three recorded attempts per task. It is given over all the
   tasks, or for each benchmark version that recorded them, with its count of
@@ -337,8 +364,8 @@ refused.
   the runs those tasks come from (a run whose name two folders hold is named by
   its folder, without a link), coverage (evaluated over labelled tasks, "?" when the dataset was
   never listed) and pass^3.
-- **Selection.** Axes, benchmark versions and runs can be hidden. The page's
-  address carries the selection, the rows, the view, the family and measure
+- **Selection.** Axes, benchmark versions and runs can be left out, in the
+  *Scoring* dialog. The page's address carries the selection, the rows, the view, the family and measure
   shown and the unchecked-labels mode.
 
 Time and cost are means per attempt over the observed trials of the tasks

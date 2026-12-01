@@ -205,3 +205,11 @@ tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
 @media (prefers-reduced-motion: reduce) {
   .lb-medal, .lb-medal *, .lb-point, .lb-bar i, .lb-table, .lb-table th, .lb-table td, .lb-track > *, .lb-dot .lb-logo { animation: none !important; transition: none !important; }
 }
+/* Scoring: wide enough for the weights' matrix; each toggle on its label's line; the weights' two actions under their
+   matrix, each cell a number as wide as five figures */
+dialog.std-how.lb-scoring { width: min(1440px, calc(100vw - 32px)); }
+.lb-scoring-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-top: 16px; }
+.lb-scoring-row > h3 { margin: 0; }
+#lb-weights { margin: 12px 0 0; }
+.lb-weights-do { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+#lb-weights input { width: 5.5rem; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }

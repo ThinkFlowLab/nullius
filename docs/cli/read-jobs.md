@@ -89,7 +89,12 @@ the document was read; an invalid root exits 3, invalid arguments or an unknown 
 | `--hide-axis AXIS`, `--show-axis AXIS` | Leave an axis out of the columns and Overall; show one hidden by default |
 | `--hide-version BENCHMARK@VERSION`, `--hide-run ID` | Leave a benchmark version or a run out |
 | `--unchecked-labels omit\|include` | Count labels not checked at a run's version; the `LEADERBOARD_UNCHECKED_LABELS` setting by default |
+| `--function counts\|vector\|matrix` | The scoring function, saved in the profile; `counts` at first. `vector`: Overall weighs each axis. `matrix`: an axis weighs each benchmark, and Overall is the average of the axes |
+| `--weight BENCHMARK:AXIS=NUMBER` | Save one weight of the matrix, repeatable; no number is 1 again |
+| `--axis-weight AXIS=NUMBER` | Save one weight of the vector, repeatable; no number is 1 again |
+| `--normalize-weights`, `--reset-weights` | Of the active function: rewrite its weights to sum to 1, per axis of the matrix or per family of the vector, those that sum to 0 left and named; put every weight back to 1 |
 
+The text names the function and lists its weights; JSON carries them under `function` and `weights`.
 The page takes the same options in its address and gives the same numbers: see
 the [Leaderboard](../field-guide.md#leaderboard). JSON carries, per row, its
 key, identity, runs, rank and both views (`shared`, `every`): each axis's count
