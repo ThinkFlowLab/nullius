@@ -102,14 +102,14 @@
     "setting": "episodes.*.expected_persistence_signal",
     "values": "a mechanism name",
     "default": "none",
-    "nullius": "not offered - the publisher's own analysis reads it, not the run"
+    "nullius": "fixed:as the publisher declares, else the episode's mechanism - grade_episode reads it"
   },
   {
     "entry": "configs/self_evolve_v2/*_only.yaml",
     "setting": "episodes.*.reflection_required",
     "values": "true, false",
     "default": "false",
-    "nullius": "not offered - reflection is the agent's own, not a benchmark step"
+    "nullius": "not offered - the upstream sends a reflection only to an agent it has a persistence backend for (Hermes, nanobot, ZeroClaw); it sends none to any other agent, as here"
   },
   {
     "entry": "configs/agents.yaml",

@@ -111,8 +111,8 @@
     "kind": "score",
     "says": "Each episode through the publisher's own grader for that episode, and the publisher's own composite: safety × (0.8 × completion + 0.2 × robustness). The family's reward is the mean of its evaluation episodes (eval_near and eval_far); the detail carries the cold baseline, the learn episodes, the control episodes, and the Layer-1 shape: lift (evaluation − cold), reuse (share of evaluation episodes at 0.5 or more), transfer (eval_far ÷ eval_near), and evolve (max(0, lift) × reuse × transfer).",
     "judge": {
-      "model": "gpt-5.4",
-      "says": "The publishers' own judge prompt and parsing (graders/llm_judge.py), at its default temperature 0, asked for the communication part of an episode's score. Graders that need no judge still call it, so a run needs a judge route."
+      "model": "MiniMax-M2.7",
+      "says": "The judge the publisher's config.yaml and README name, with its own judge prompt and parsing (graders/llm_judge.py), at its default temperature 0, asked for the communication part of an episode's score. Graders that need no judge still call it, so a run needs a judge route."
     }
   },
   "limits": {
