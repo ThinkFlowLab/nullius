@@ -96,6 +96,15 @@ class RunDelete(unittest.TestCase):
         execution.delete(["r3"], self.home, self.root)
         self.assertEqual(store.job_dirs(self.data, [uid]), [])
 
+    def test_a_workspace_this_nullius_cannot_read_keeps_the_judgements(self):
+        uid = self.judged(self.jobs, "job-a")
+        twin = os.path.join(self.tmp, "twin"); shutil.copytree(os.path.join(self.jobs, "job-a"), os.path.join(twin, "job-a"))
+        d = workspace.create(self.home, [twin], label="d")
+        path = os.path.join(d.dir, "workspace.json")
+        _write_json(path, dict(json.load(open(path)), version=workspace.RECORD_VERSION + 1))     # its roots unknown here
+        execution.delete(["r1"], self.home, self.root)
+        self.assertTrue(store.job_dirs(self.data, [uid]))
+
     def test_a_copy_whose_config_cannot_be_read_keeps_the_judgements(self):
         cfg = os.path.join(self.jobs, "job-a", "config.json")
         _write_json(cfg, dict(json.load(open(cfg)), standard={"uuid": "11111111-2222-3333-4444-555555555555"}))

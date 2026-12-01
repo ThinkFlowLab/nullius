@@ -498,9 +498,10 @@ def owners(ws, into: Optional[str] = None, names=None) -> Optional[dict]:
     of its roots, or a folder in one that may be a job, cannot be read: its jobs, and so the owners,
     are unknown."""
     from dataclasses import replace
+    from nullius import workspace
     from nullius.runs import parse, uid as job_uid
     into = into or home()
-    roots = ws.job_roots or ws.roots
+    roots = workspace.walked(ws)
     spelt = None if names is None else {s for n in names for s in _names(n)}
     mine = lambda name: spelt is None or not spelt.isdisjoint(_names(name))
     if not all(os.path.isdir(r) for r in roots):

@@ -200,6 +200,104 @@ class Lifecycle(unittest.TestCase):
         self.assertFalse(a.closed)
         self.assertEqual(workspace.last_open(self.home).name, a.name)
 
+    def test_the_record_holds_the_definition_and_an_open_leaves_it_alone(self):
+        a = workspace.create(self.home, ["/r/a"], label="a")
+        path = os.path.join(a.dir, "workspace.json")
+        with open(path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), {"version": workspace.RECORD_VERSION, "uid": a.uid, "name": "a", "label": "a",
+                                             "roots": ["/r/a"], "created": a.created, "job_roots": []})
+        before = os.stat(path)
+        with patch.object(workspace, "_now", return_value="2999-01-01T00:00:00+00:00"):
+            workspace.touch(a)
+        workspace.close(a)
+        after = os.stat(path)
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        again = workspace.load(self.home, "a")
+        self.assertEqual((again.opened, again.closed), ("2999-01-01T00:00:00+00:00", True))
+        with open(os.path.join(a.dir, "state.json"), "w", encoding="utf-8") as fh:
+            fh.write("{broken")
+        self.assertTrue(workspace.load(self.home, "a").closed)             # unknown is not open
+        self.assertRaisesRegex(ValueError, "invalid state.json", workspace.load, self.home, "a", strict=True)
+        os.remove(os.path.join(a.dir, "state.json"))
+        self.assertRaisesRegex(ValueError, "no state.json", workspace.load, self.home, "a", strict=True)
+
+    def test_a_handle_read_earlier_changes_only_what_it_was_asked_to(self):
+        a = workspace.create(self.home, [], label="a")
+        old, other = workspace.load(self.home, "a"), workspace.load(self.home, "a")
+        with patch.object(workspace, "_now", return_value="2999-01-01T00:00:00+00:00"):
+            workspace.touch(a)
+        workspace.close(old)
+        self.assertEqual(workspace.load(self.home, "a").opened, "2999-01-01T00:00:00+00:00")
+        workspace.rename(self.home, a, "b")
+        workspace.close(old); workspace.touch(other)                       # the folder it knew is gone: not made again
+        self.assertEqual(os.listdir(self.home), ["b"])
+        workspace.create(self.home, ["/r/new"], label="a")                 # another, under the name it knew
+        workspace.close(old); workspace.add_roots(other, ["/r/old"]); workspace.rename(self.home, old, "c")
+        new = workspace.load(self.home, "a")
+        self.assertEqual((new.closed, new.roots, sorted(os.listdir(self.home))), (False, ["/r/new"], ["a", "b"]))
+        workspace.delete(self.home, "a")
+        with patch.object(workspace, "_folder", return_value=new.folder), patch.object(workspace, "_now", return_value=new.created):
+            workspace.create(self.home, [], label="a")                     # made again in the same second, on the same inode
+            workspace.close(new)
+            new.uid = ""                                                   # one saved before it had a uid
+            workspace.close(new)
+            self.assertFalse(workspace.load(self.home, "a").closed)
+
+    def test_two_creates_at_once_of_one_label_make_two_workspaces(self):
+        list_all = workspace.list_all
+
+        def create_meanwhile(home_dir):                                    # the other request, once this one read the names
+            taken = list_all(home_dir)
+            if raced.is_set():
+                return taken
+            raced.set()
+            workspace.create(self.home, ["/r/b"], label="Experiment")
+            return taken
+        raced = threading.Event()
+        with patch.object(workspace, "list_all", side_effect=create_meanwhile):
+            a = workspace.create(self.home, ["/r/a"], label="Experiment")
+        self.assertEqual(sorted((w.name, w.roots) for w in workspace.list_all(self.home)),
+                         [("experiment", ["/r/b"]), ("experiment-2", ["/r/a"])])
+        self.assertEqual(a.name, "experiment-2")
+
+    def test_a_record_of_another_version_is_not_read_nor_written_over(self):
+        a = workspace.create(self.home, ["/r/a"], label="a")
+        path = os.path.join(a.dir, "workspace.json")
+        later = {"version": workspace.RECORD_VERSION + 1, "name": "a", "label": "a", "roots": ["/r/a"], "created": "", "more": 1}
+        _write_json(path, later)
+        self.assertIsNone(workspace.load(self.home, "a"))
+        with self.assertRaisesRegex(ValueError, "version 2"):
+            workspace.load(self.home, "a", strict=True)
+        workspace.add_roots(a, ["/r/b"]); workspace.rename(self.home, a, "b")
+        with open(path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), later)
+
+    def test_a_record_saved_before_its_version_opens_as_it_did(self):
+        converted = os.path.join(self.home, "old", "imported", "atif")
+        _write_json(os.path.join(self.home, "old", "workspace.json"), {
+            "name": "old", "label": "Old runs", "roots": ["/r/old"], "created": "2026-01-01T00:00:00+00:00",
+            "opened": "2026-02-01T00:00:00+00:00", "closed": False, "job_roots": ["/r/old", converted]})
+        ws = workspace.load(self.home, "old", strict=True)
+        self.assertEqual((ws.label, ws.roots, ws.opened, ws.closed), ("Old runs", ["/r/old"], "2026-02-01T00:00:00+00:00", False))
+        workspace.add_roots(ws, ["/r/more"])                               # the first versioned record: its state goes to state.json
+        with open(os.path.join(ws.dir, "workspace.json"), encoding="utf-8") as fh:
+            record = json.load(fh)
+        self.assertNotIn("opened", record)
+        self.assertEqual(record["job_roots"], ["/r/old", converted])       # what was converted before stays read
+        self.assertEqual(workspace.walked(workspace.load(self.home, "old")), ["/r/old", "/r/more", converted])
+        self.assertEqual(workspace.load(self.home, "old").opened, "2026-02-01T00:00:00+00:00")
+        self.assertEqual(workspace.last_open(self.home).name, "old")
+        workspace.touch(ws)
+        self.assertEqual(workspace.load(self.home, "old").opened, ws.opened)
+
+    def test_a_root_added_and_another_removed_at_once_keep_both(self):
+        a = workspace.create(self.home, ["/r/a", "/r/b"], label="a")
+        one, two = workspace.load(self.home, "a"), workspace.load(self.home, "a")      # two requests, each its own copy
+        workspace.add_roots(one, ["/r/c"])
+        workspace.forget(two, ["/r/a"], [])
+        self.assertEqual(workspace.load(self.home, a.name).roots, ["/r/b", "/r/c"])
+        self.assertEqual(two.roots, ["/r/b", "/r/c"])
+
 
 class Holding(unittest.TestCase):
     def test_each_folder_lists_the_workspaces_with_a_root_in_it(self):
@@ -313,8 +411,7 @@ class Cache(unittest.TestCase):
         for job in jobs:
             self.assertEqual(workspace.job_from_dict(workspace.job_to_dict(job)), job)
             path = workspace._cache_file(self.ws, job.dir)
-            with patch.object(workspace, "asdict", side_effect=AssertionError("asdict")):
-                workspace._write_cache(self.ws, path, "sig", "head", job)
+            workspace._write_cache(self.ws, path, "sig", "head", job)     # the module no longer has asdict to call
             self.assertEqual(workspace._read_cache(path, job.dir), ("sig", "head", job))
 
     def test_a_cache_written_whole_by_asdict_is_read_by_its_head(self):

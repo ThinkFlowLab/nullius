@@ -508,7 +508,7 @@ class ReopenAtStart(unittest.TestCase):
         with patch.dict(execution.EXECUTIONS, clear=True), \
                 patch.object(execution.Plan, "check", return_value=""), \
                 patch.object(execution.Execution, "start") as start, \
-                patch.object(workspace, "save", side_effect=OSError("disk failure")):
+                patch.object(workspace, "_write", side_effect=OSError("disk failure")):
             runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
             self.assertEqual((runs, status), ([], 503), problem)
             start.assert_not_called()

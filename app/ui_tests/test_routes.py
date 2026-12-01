@@ -398,7 +398,7 @@ class Routes(unittest.TestCase):
         self.assertIs(web.shared.STATE["workspace"], self.active)
         self.assertEqual(self.client.get("/trial/foreign-run/task-001/conversation").status_code, 404)
         self.assertEqual(self.client.get("/trial/active-run/task-001/conversation?workspace=missing").status_code, 404)
-        self.assertTrue(any(call.args[0] is self.foreign and call.args[1] == self.foreign.job_roots
+        self.assertTrue(any(call.args[0] is self.foreign and call.args[1] == workspace.walked(self.foreign)
                             for call in self.load_jobs.call_args_list))
 
     def test_job_score_mode_work_is_bounded_and_fresh_on_each_render(self):

@@ -65,7 +65,8 @@ workspace root. `nullius paths` shows the active location.
 
 | Path | Holds |
 | --- | --- |
-| `workspaces/<name>/workspace.json` | Roots, label, opened time |
+| `workspaces/<name>/workspace.json` | Label and roots |
+| `workspaces/<name>/state.json` | Opened time, closed |
 | `workspaces/<name>/jobs/<hash>.json` | Parse cache |
 | `workspaces/<name>/jobs/counts.json` | Runs and checks of a closed workspace whose jobs ended |
 

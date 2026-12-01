@@ -95,14 +95,14 @@ def _grouped(ws=None):
     in its launch, and the jobs whose run is not known: two of those records
     name it, or two folders here have its id (the first is the one read).
     ``ws``: another workspace's, read from its cache without opening it."""
-    jobs = shared._load_jobs() if ws is None else workspace.load_jobs(ws, ws.job_roots or ws.roots, shared.run_ends())
+    jobs = shared._load_jobs() if ws is None else workspace.load_jobs(ws, workspace.walked(ws), shared.run_ends())
     have, twice = {}, set()
     for j in jobs:
         if have.setdefault(j.job_id, j.dir) != j.dir and os.path.realpath(have[j.job_id]) != os.path.realpath(j.dir):
             twice.add(j.job_id)
     # The run records are the app's, not the workspace's: only those launched
     # into this workspace's roots, or with a job already written here, belong.
-    real = _real_roots(None if ws is None else list(ws.roots) + list(ws.job_roots))
+    real = _real_roots(None if ws is None else workspace.walked(ws))
     mine = [e for e in execution.EXECUTIONS.values() if _launched_here(e, have, real)]
     merged = launches.merged_sources(jobs)
     jobs = [j for j in jobs if j.job_id not in merged]

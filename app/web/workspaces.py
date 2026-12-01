@@ -68,7 +68,7 @@ def _counts(ws, recs, cat) -> dict:
     its roots, their heads (``workspace.heads``), ``recs``, the run records' ids
     and states, and ``cat``, the catalogue's signature, are unchanged."""
     is_open = shared.STATE["workspace"] is not None and shared.STATE["workspace"].name == ws.name
-    key = None if is_open else (tuple(ws.roots), tuple(ws.job_roots), workspace.heads(ws.job_roots or ws.roots), recs, cat)
+    key = None if is_open else (tuple(ws.roots), tuple(ws.job_roots), workspace.heads(workspace.walked(ws)), recs, cat)
     last = _COUNTS.get(ws.name)
     if key is not None and last and last[0] == key:
         return last[1]

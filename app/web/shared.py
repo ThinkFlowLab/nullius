@@ -4,7 +4,6 @@ from __future__ import annotations
 import glob
 import hashlib
 import ipaddress
-from dataclasses import replace
 import secrets
 import os
 from urllib.parse import urlsplit
@@ -104,9 +103,8 @@ COLUMNS = [
 # startup from CLI args / env; roots may be empty, in which case the UI asks.
 # `label` is what the header shows — roots can be an internal detail.
 # The open workspace, and what it resolved to. `roots` and `label` are what
-# the user pointed at; `job_roots` is after the foreign trees among them were
-# converted — the directories parse actually walks. Conversion happens when
-# the workspace is opened or refreshed, not on every request.
+# the user pointed at; `job_roots` the directories parse walks: those roots and
+# the conversions the workspace kept (`workspace.walked`), set when it is opened.
 STATE: dict = {"roots": [], "label": "", "workspace": None, "job_roots": []}
 WS_HOME = workspace.home()
 
@@ -165,18 +163,14 @@ def open_workspace(ws, refresh=False):
     set_source(ws.roots, ws.label)
     if refresh:
         workspace.clear_cache(ws)
-    # Previously converted jobs remain readable; no foreign roots are converted.
-    saved = [r for r in ws.job_roots if os.path.commonpath([os.path.abspath(r), ws.imports_dir]) == ws.imports_dir]
-    STATE["job_roots"] = list(dict.fromkeys([*ws.roots, *saved]))
-    ws.job_roots = list(STATE["job_roots"])
+    STATE["job_roots"] = workspace.walked(ws)
     workspace.touch(ws)
 
 
 def close_workspace(save=True):
     ws = STATE["workspace"]
     if ws is not None and save:
-        ws.closed = True
-        workspace.save(ws)
+        workspace.close(ws)
     STATE.update({"workspace": None, "roots": [], "label": "", "job_roots": []})
 
 
@@ -192,9 +186,7 @@ def adopt_roots(roots, label="", new=False, into=""):
     if into and not (ws and ws.name == into):
         ws = workspace.load(WS_HOME, into)
     if ws and not new:
-        added = list(ws.roots) + [r for r in roots if r not in ws.roots]
-        workspace.save(replace(ws, roots=added))
-        ws.roots = added
+        workspace.add_roots(ws, roots)
         if STATE["workspace"] is ws:
             open_workspace(ws)
         return ws
@@ -263,7 +255,7 @@ def run_on_page(job_id, job, here=False):
         return runs[0] if len(runs) == 1 else None
     if ws is None:
         return run_for(job_id)
-    return run_for(job_id, roots={os.path.realpath(r) for r in ws.job_roots or ws.roots})
+    return run_for(job_id, roots={os.path.realpath(r) for r in workspace.walked(ws)})
 
 
 def ended_for(job_id, job=None):
@@ -294,7 +286,7 @@ def _jobs_for_workspace(name=None):
         ws = workspace.load(WS_HOME, name)
         if ws is None:
             abort(404)
-        jobs = workspace.load_jobs(ws, ws.job_roots or ws.roots, run_ends())
+        jobs = workspace.load_jobs(ws, workspace.walked(ws), run_ends())
     memo[key] = jobs
     return jobs
 
