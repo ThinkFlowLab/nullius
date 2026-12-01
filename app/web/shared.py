@@ -411,12 +411,8 @@ def ended_for(job_id, job=None):
 
 
 def run_ends():
-    """``execution.run_ends`` over this request's ``_writers``, once per request:
-    the Workspaces page reads every workspace."""
-    memo = request_memo("run_ends")
-    if "run_ends" not in memo:
-        memo["run_ends"] = execution.run_ends({name: runs[0] for name, runs in _writers().items()})
-    return memo["run_ends"]
+    """``execution.run_ends`` over this request's ``_writers``."""
+    return execution.run_ends(_writers())
 
 
 def _jobs_for_workspace(name=None):

@@ -221,6 +221,29 @@ class RunDelete(unittest.TestCase):
         execution.delete(["r1"], self.home, self.root)
         self.assertNotIn(ex.id, execution.EXECUTIONS)
 
+    def test_a_run_of_the_same_job_name_in_another_folder_leaves_the_job_read_by_its_head(self):
+        """A run changes how a job is read only when its jobs folder holds it:
+        r2 writes a job-a of its own. r1's, ended, is read by its head alone, by
+        a page and by the deletion's read; r2's trial by trial at every load."""
+        r2 = execution.Execution(execution.Plan(name="r2", script="true", jobs=[{"name": "job-a"}]), root=self.root)
+        mine, its = os.path.join(self.jobs, "job-a"), _job_dir(r2.jobs, "job-a")
+        for job in (mine, its):
+            _write_json(os.path.join(job, "result.json"), {"id": "j1", "started_at": "2026-09-04T01:00:00Z", "finished_at": "2026-09-04T01:05:00Z",
+                                                           "stats": {"n_running_trials": 0, "n_pending_trials": 0}})
+        d = workspace.create(self.home, [r2.jobs], label="d")
+        for ws in (self.a, self.b, d):
+            workspace.load_jobs(ws, ws.roots)                                        # read once, as a page leaves them
+        execution.EXECUTIONS[r2.id] = r2
+        for state, finished, its_scans in (("running", None, 2), ("stopped", 1789773420.0, 1)):    # once ended, its end read once
+            r2.state, r2.finished = state, finished
+            with self.subTest(state), patch.object(workspace, "_signatures", wraps=workspace._signatures) as stated:
+                for ws in (self.a, d, self.a, d):
+                    workspace.load_jobs(ws, ws.roots, execution.run_ends())
+                execution.deletion(["r1"], self.home, self.root)
+                scans = [c.args[0] for c in stated.call_args_list]
+                self.assertEqual((scans.count(mine), scans.count(its)), (0, its_scans))
+        self.assertNotIn("run=", workspace.job_index(self.a)[mine]["head"])
+
     def test_only_a_run_folder_in_the_runs_root_is_deleted(self):
         outside = os.path.join(self.tmp, "outside"); _write_json(os.path.join(outside, execution.RECORD), {"plan": {}, "state": "done"})
         os.symlink(outside, os.path.join(self.root, "link"))
