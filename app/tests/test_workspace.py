@@ -505,14 +505,35 @@ class Cache(unittest.TestCase):
         workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
         self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "")
 
+    def test_a_trial_s_parts_and_rate_limits_follow_their_files_alone(self):
+        self._end(n_running_trials=1)
+        trial = os.path.join(self.job_dir, "tau3-bench__t1__abc")
+        parts, log = os.path.join(trial, "verifier", "parts.json"), os.path.join(trial, "agent", "gateway.log")
+
+        def seen():
+            t = workspace.load_job(self.ws, self.job_dir)[0].trials[1]
+            return t.part_groups, t.n_rate_limited_retries
+        self.assertEqual(seen(), ({}, None))
+        _write_json(parts, {"by": "category", "parts": [{"group": "a", "score": 1.0}]})
+        self.assertEqual(seen(), ({"a": [1.0, 1]}, None))
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write("2026-09-04T01:00:20+00:00 openai/m status 429\n")
+        self.assertEqual(seen(), ({"a": [1.0, 1]}, 1))
+        os.remove(parts)
+        self.assertEqual(seen(), ({}, 1))
+        os.remove(log)
+        workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
+        self.assertEqual(seen(), ({}, None))
+
     def test_a_host_run_s_trial_copied_after_its_job_is_read_once_the_run_ends(self):
         """A host run's copy can bring the job's final result.json with a trial's
         file still mid-write, and the next copy correct the trial alone."""
         self._end()
-        workspace.load_job(self.ws, self.job_dir, runs={"job-a": None})       # the stale trial parsed, its run going on
+        workspace.load_job(self.ws, self.job_dir, runs=lambda d: None)        # the stale trial parsed, its run going on
         time.sleep(0.01)
         self._rewrite_trial(1.0)
-        done = {"job-a": ("done", "2026-09-04T01:06:00Z")}                     # marked done after its last copy
+        done = lambda d: ("done", "2026-09-04T01:06:00Z")                      # marked done after its last copy
         job, from_cache = workspace.load_job(self.ws, self.job_dir, runs=done)
         self.assertFalse(from_cache); self.assertEqual(job.trials[1].reward, 1.0)
         with patch.object(workspace, "_signatures", side_effect=AssertionError("trials stated")):
