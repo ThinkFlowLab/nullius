@@ -5,6 +5,9 @@
       "key": "claude-cuabash",
       "label": "Claude",
       "summary": "Claude's computer, bash and editor tools, over Anthropic's Messages API",
+      "vendors": [
+        "anthropic"
+      ],
       "models": [
         "claude-opus-4-6",
         "claude-sonnet-4-6"
@@ -24,6 +27,9 @@
       "key": "openai-cuabash",
       "label": "GPT",
       "summary": "OpenAI's computer and shell tools, over the Responses API",
+      "vendors": [
+        "openai"
+      ],
       "models": [
         "gpt-5.6-sol",
         "gpt-5.6-luna",

@@ -1459,6 +1459,11 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
         if not model:
             return None, f"the model setup needs a model: the one to put in {orig['default']}'s place"
         asked, sent = (mine["models"][0] if mine else x["runs_as"]), model      # its own agent asks its own first model
+    # the vendor a name proves: a first-party provider's, or OpenRouter's prefix; a server of your own proves none
+    vendor = provider if provider in ("openai", "anthropic") else model.split("/", 1)[0] if provider == "openrouter" else ""
+    if mine and mine.get("vendors") and vendor and vendor not in mine["vendors"]:
+        return None, (f"{mine['label']} sends tools only {', '.join(mine['vendors'])} models know: "
+                      f"{model}{' on ' + provider if provider in ('openai', 'anthropic') else ''} is not one")
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
     return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
@@ -1497,6 +1502,9 @@ def _driver_agent(d: dict) -> List[str]:
     if not isinstance(ms, list) or not ms or len(set(map(str, ms))) != len(ms) \
             or not all(isinstance(m, str) and _MODEL_NAME.match(m) for m in ms):
         bad.append("models: the models it is published with, each once, as its code names them")
+    vs = d.get("vendors", [])
+    if not isinstance(vs, list) or not all(isinstance(v, str) and _OPTION_VALUE.match(v) for v in vs):
+        bad.append("vendors: the model vendors whose built-in tools it sends, as a provider names them (anthropic)")
     return bad
 
 
