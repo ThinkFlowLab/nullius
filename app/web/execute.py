@@ -341,7 +341,7 @@ def job_cap(job, ex, settle: bool = False) -> dict | None:
 def job_cap_change(job_id):
     """A new spending cap for the whole job, from its next run on: kept in its run's record (``Plan.caps``) and
     handed to that run as ``rerun --max-usd``. Refused where the page offers no next run (``again_offer``: a run
-    of the job under way), and for a cap at or under what the job has spent."""
+    of the job under way), and for a cap at or under what the job has spent, when that is known."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
@@ -359,14 +359,15 @@ def job_cap_change(job_id):
     if not 0 < cap < float("inf"):
         return jsonify(ok=False, error="The spending cap is an amount in USD above zero."), 400
     now = rerun.budget(j.dir, cap=cap)
-    # nothing left (float noise included), or a cap that reads as the spend the page shows
-    if now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"]):
+    # nothing left (float noise included), or a cap that reads as the spend the page shows; a spend that is unknown
+    # is not checked: the job's next run is refused until it is known
+    if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
         return jsonify(ok=False, error=f"The cap must be above what this run has spent, {ledger.usd(now['spent_usd'])} USD."), 400
     with ex._turn:
         caps = {k: v for k, v in (ex.plan.caps or {}).items() if k != job_id}
         ex.plan.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
         ex._save()
-    return jsonify(ok=True, max_usd=cap, left_usd=now["left_usd"])
+    return jsonify(ok=True, max_usd=cap, left_usd=None if now.get("unknown") else now["left_usd"])
 
 
 @app.route("/run/<run_id>")
