@@ -6,7 +6,9 @@ empty string for a definition without a version). A version block holds
 Versioned participants derive offers from their own proven ports as before.
 
 An existing document replaces all embedded evidence; an absent document keeps
-legacy definitions readable. Never combine evidence from different folders.
+legacy definitions readable. Never combine evidence from different folders,
+but for a bundled entry: the user's proofs of it are kept apart, in the same
+document, and each version block there replaces the bundle's.
 Writers hold the definition's lock while reading, changing and replacing it.
 """
 from __future__ import annotations
@@ -98,16 +100,81 @@ def _unique(pairs):
     return out
 
 
-def attach(d: dict, kind: str, folder: str) -> dict:
+def read(folder: str):
+    """A folder's evidence document as written, or None without one."""
+    try:
+        with open(os.path.join(folder, FILE)) as f:
+            return json.load(f, object_pairs_hook=_unique)
+    except FileNotFoundError:
+        return None
+
+
+def own(d: dict, kind: str, folder: str):
+    """The user's proofs of a bundled entry, kept in ``folder``, or None.
+    A version the bundle no longer declares is left out, never refused."""
+    value = read(folder)
+    if value is None:
+        return None
+    if isinstance(value, dict) and isinstance(value.get("versions"), dict):
+        declared = blocks(d)
+        value = dict(value, versions={v: b for v, b in value["versions"].items() if v in declared})
+    validate(value, d, kind)
+    return value
+
+
+def unfit(value, d: dict, kind: str) -> list:
+    """The versions of ``value`` that ``validate`` refuses for ``d``, each on
+    its own; all of them for another entry's document. A version ``d`` does
+    not declare is none of them."""
+    vs = value.get("versions") if isinstance(value, dict) else None
+    if not isinstance(vs, dict):
+        return [""]
+    try:
+        validate(dict(value, versions={}), d, kind)
+    except ValueError:
+        return list(vs) or [""]
+    bad = []
+    for v in set(vs) & set(blocks(d)):
+        try:
+            validate(dict(value, versions={v: vs[v]}), d, kind)
+        except ValueError:
+            bad.append(v)
+    return sorted(bad)
+
+
+def write_own(folder: str, value: dict, d: dict, kind: str) -> None:
+    """Replace the user's proofs of a bundled entry, kept in ``folder``. The
+    blocks there of versions ``d`` does not declare stay, unread, for a bundle
+    that declares them again."""
+    declared = blocks(d)
+    validate(dict(value, versions={v: b for v, b in value["versions"].items() if v in declared}), d, kind)
+    was = read(folder)
+    old = was.get("versions") if isinstance(was, dict) else None
+    extra = {v: b for v, b in old.items() if v not in declared} if isinstance(old, dict) else {}
+    os.makedirs(folder, exist_ok=True)
+    write(folder, dict(value, versions={**extra, **value["versions"]}))
+
+
+def combined(d: dict, kind: str, folder: str, user: str | None = None):
+    """The evidence read with ``d``: its folder's document, with the version
+    blocks of a bundled entry's ``user`` proofs over it. None without either."""
+    value = read(folder)
+    if value is not None:
+        validate(value, d, kind)
+    mine = own(d, kind, user) if user else None
+    if mine is None:
+        return value
+    value = value or document(d, kind)
+    return dict(value, versions={**value["versions"], **mine["versions"]})
+
+
+def attach(d: dict, kind: str, folder: str, user: str | None = None) -> dict:
     """Read sibling evidence, or keep embedded legacy evidence when absent."""
     if not isinstance(d, dict):
         return d
-    try:
-        with open(os.path.join(folder, FILE)) as f:
-            value = json.load(f, object_pairs_hook=_unique)
-    except FileNotFoundError:
+    value = combined(d, kind, folder, user)
+    if value is None:
         return d
-    validate(value, d, kind)
     out = strip(d)
     for v, b in blocks(out).items():
         evidence = names.definition(copy.deepcopy(value["versions"].get(v, {})))

@@ -265,7 +265,7 @@ class FailureTab(unittest.TestCase):
         for name in ("t3__1", "t3__2"):                                                 # the tab says what the flag covers
             tab = self.page(f"/trial/run-t/{name}")
             self.assertIn("<h3>Task flag · 1 of 2 attempts</h3>", tab)
-            self.assertIn('id="fa-flag-scope">One flag per task in this run: it shows on the attempts that ran this task version.</p>', tab)
+            self.assertIn('id="fa-flag-scope">One flag per task in this run, shared by attempts of the same version.</p>', tab)
         for action in ("accept", "remove_flag"):
             self.assertEqual(self.post("t3__1", action=action).status_code, 400, action)
         self.assertEqual(self.post("t3__2", action="remove_flag").status_code, 302)
@@ -326,7 +326,7 @@ class FailureTab(unittest.TestCase):
         twice = self.page("/trial/run-t/t3__2")
         self.assertIn("<h3>Why attempt 2 failed</h3>", twice)
         self.assertIn("<h3>Task flag · all 2 attempts</h3>", twice)
-        self.assertIn('id="fa-flag-scope">One flag per task in this run: it shows on every attempt.</p>', twice)
+        self.assertIn('id="fa-flag-scope">One flag per task in this run, shared by attempts of the same version.</p>', twice)
 
     def test_a_remote_browser_sees_the_tab_without_forms_and_cannot_write(self):
         self.post("t2__1", action="label", label="model")

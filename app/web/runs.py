@@ -493,7 +493,7 @@ def _readable(roots, shown=lambda root: root):
 def _refused_message(refused):
     """One line per refused root, the root in monospace like `_bad_paths_message`."""
     return Markup("<br>".join(
-        f'Not imported: <span class="mono">{escape(redact(root))}</span> — {escape(why)}'
+        f'Not imported: <span class="mono">{escape(redact(root))}</span>: {escape(why)}'
         for root, why in refused))
 
 
@@ -577,7 +577,7 @@ def upload():
         if typed:
             shared.set_source(typed)
         else:
-            flash("No files received — nothing to scan.", "error")
+            flash("No files received; nothing to scan.", "error")
         return redirect(url_for("index"))
 
     tmp = tempfile.mkdtemp(prefix="nullius_jobs_")
@@ -590,7 +590,7 @@ def upload():
         f.save(dest)
         saved += 1
     if not saved:
-        flash("Upload failed — no files could be saved.", "error")
+        flash("Upload failed; no files could be saved.", "error")
         return redirect(url_for("index"))
 
     # Scan uploaded folders without also scanning tmp, which would import them twice.

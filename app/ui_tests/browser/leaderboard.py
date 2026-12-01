@@ -209,6 +209,24 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('#lb-evidence')).to_be_visible()
         self.assertFalse(self.errors)
 
+    def test_an_axis_name_says_what_the_axis_is_and_its_node_keeps_the_evidence(self):
+        self.open("/leaderboard")
+        evidence = self.page.locator('#lb-evidence')
+        radar = self.page.locator('[data-chart="radars-capabilities"]')
+        said = labels.DEFINITIONS["Retrieval"]
+        radar.locator('[data-node="pill:Retrieval"]').scroll_into_view_if_needed()
+        radar.locator('[data-node="pill:Retrieval"]').hover()
+        expect(evidence.locator('strong')).to_have_text('Retrieval')
+        expect(evidence.locator('p')).to_have_text(said)
+        radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Retrieval"]').dispatch_event('pointerover')
+        expect(evidence.locator('strong')).to_have_text('Retrieval · Codex')
+        # the strips' and the table's axis names open the same card; focus does as a hover does
+        self.page.locator('[data-chart="strips-capabilities"] [data-axis-name="Retrieval"]').focus()
+        expect(evidence.locator('p')).to_have_text(said)
+        self.page.locator('th[data-col="Retrieval"]').hover()
+        expect(evidence.locator('strong')).to_have_text('Retrieval')
+        self.assertFalse(self.errors)
+
     def test_the_card_closes_on_escape_or_a_focus_elsewhere_and_follows_its_score(self):
         self.open("/leaderboard")
         evidence = self.page.locator('#lb-evidence')
@@ -626,6 +644,26 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('#lb-card h2')).to_have_text('Goose')
         self.assertTrue(self.page.evaluate("oldPoint.isConnected && document.activeElement===oldPoint && oldRadar===document.querySelector('[data-chart=\"radars-capabilities\"] svg')"))
         self.assertGreater(self.page.evaluate("document.querySelector('[data-chart=\"radars-capabilities\"]').getAnimations({subtree:true}).length"), 0)
+        self.assertFalse(self.errors)
+
+    def test_best_compares_each_axis_with_the_highest_agent_shown(self):
+        self.jobs.append(self.run_of("opencode", 0, 2))
+        self.open("/leaderboard")
+        self.choose('#leaderboard-radars [data-agent-select]', 1)
+        self.choose('#leaderboard-radars [data-vs-select]', 1)
+        expect(self.page.locator('#leaderboard-radars [data-vs-select]')).to_have_value('best')
+        dots = self.page.locator('[data-chart="strips-capabilities"] .lb-srow', has=self.page.locator('[data-axis="Retrieval"]')).locator('i[data-select]')
+        shown = [re.match(r'(.*) (\d+)%$', label).groups() for label in dots.evaluate_all('ds=>ds.map(d=>d.getAttribute("aria-label"))')]
+        best = max(int(v) for _, v in shown)
+        holders = ', '.join(name for name, v in shown if int(v) == best)
+        line = f'Best {best}%: {holders}'
+        evidence = self.page.locator('#lb-evidence')
+        radar = self.page.locator('[data-chart="radars-capabilities"]')
+        radar.locator('circle.lb-comparison[data-axis="Retrieval"]').dispatch_event('pointerover')
+        expect(evidence.locator('strong')).to_have_text('Retrieval · Best')
+        expect(evidence).to_contain_text(line)
+        radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Retrieval"]').dispatch_event('pointerover')
+        expect(evidence).to_contain_text(line)
         self.assertFalse(self.errors)
 
     def test_a_phone_scrolls_the_table_not_the_page(self):

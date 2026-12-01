@@ -94,7 +94,7 @@ def main(argv=None):
                         help="save one weight of the vector, relative within its family; no number is 1 again")
     parser.add_argument("--normalize-weights", action="store_true", help="rewrite the function's weights so each axis of the matrix, or each family of the vector, sums to 1; one that sums to 0 is left")
     parser.add_argument("--reset-weights", action="store_true", help="every weight of the function back to 1")
-    parser.add_argument("--json", action="store_true", help="full precision: rows and their keys, both views, N, ranks, coverage, pass^k, runs, weights, warnings and observed metric counts")
+    parser.add_argument("--json", action="store_true", help="full precision: rows and their keys, both views, N, ranks, each axis's definition, coverage, pass^k, runs, weights, warnings and observed metric counts")
     args = parser.parse_args(argv)
     if any(not os.path.isdir(root) for root in args.roots):
         print("A result root does not exist or is not a directory.", file=sys.stderr)
@@ -130,6 +130,8 @@ def main(argv=None):
             print(f"  Not applied: {unused}. No compared task of the benchmark has the label.")
     if matrix["zero"]:
         print(f"  Not scored: {', '.join(matrix['zero'])}. The weights sum to 0.")
+    for axis in result["axes"]:
+        print(f"{axis}: {result['about'][axis]['definition']}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
         print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(overall)}")
