@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "labels": [
+    {
+      "axes": [
+        "Health"
+      ]
+    },
+    {
+      "dataset": "ehr-to-meds",
+      "axes": [
+        "Coding"
+      ]
+    }
+  ]
+}
