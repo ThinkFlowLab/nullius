@@ -23,6 +23,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "definitions.
     _DEFINED = json.load(_fh)["axes"]
 CAPABILITIES = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "capabilities")
 DOMAINS = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "domains")
+DEFINITIONS = {a: _DEFINED[a]["definition"] for a in _DEFINED}
 HIDDEN = ("Reasoning", "Abstention", "Exactness", "Coding")
 FAMILIES = {"capabilities": CAPABILITIES, "domains": DOMAINS}
 AXES = CAPABILITIES + DOMAINS

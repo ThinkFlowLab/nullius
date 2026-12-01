@@ -303,7 +303,8 @@ their axes: capabilities and domains. A rule labels the whole benchmark, one
 dataset, or listed tasks of one dataset. A rule on listed tasks names the
 benchmark versions it was checked at; at another version it counts only with
 unchecked labels included. A benchmark without labels scores nothing. Each
-axis is defined under [Leaderboard axes](#leaderboard-axes).
+axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
+the page, and the command's text, give its definition.
 
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved

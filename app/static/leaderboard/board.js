@@ -63,6 +63,7 @@
     else evidence(target);
   }
   function evidence(target) {
+    if (target.dataset.axisName) { about(target); return; }
     const axisName = target.dataset.axis; if (!axisName) return;
     const compare = target.dataset.versus != null;
     if (compare && !row(versus)) { versusCard(target, axisName); return; }
@@ -92,6 +93,14 @@
     pop.append(element('p',`pass^3 ${pass3(axisName==='Overall'?view(current).pass3:view(current).evidence.pass3[axisName])}`));
     /* on a radar the agent's point can hide the compared one: its card names the comparison too */
     if (!compare && shared && target.closest('[data-chart^="radars-"]') && compared(axisName)!=null) pop.append(element('p',versusLine(axisName)));
+    focusBefore = target; pop.hidden = false; place(target);
+  }
+  /* an axis's name says what the axis is, whoever is chosen */
+  function about(target) {
+    const name=target.dataset.axisName, axis=data.about[name];
+    if (!axis) { dismiss(); return; }
+    shownFor = {row: '', axis: name};
+    pop.replaceChildren(element('strong', name), element('p', axis.definition));
     focusBefore = target; pop.hidden = false; place(target);
   }
   const versusLine = axis => `${comparedName()||'Average'} ${whole(compared(axis))}${versus==='best'?`: ${bestBy(axis)}`:''}`;
@@ -157,13 +166,16 @@
   document.addEventListener('scroll', track, true); addEventListener('resize', track);
   /* hovering shows a score's evidence while the pointer is on it or on the card; a click or keyboard focus keeps it open */
   let pinned=false;
-  document.addEventListener('pointerdown', e => { if (!pop.contains(e.target) && !e.target.closest('[data-axis]')) { pinned=false; dismiss(); } });
+  /* what opens a card: a score, or an axis's name, in a chart or heading the table */
+  const scores='[data-axis],[data-axis-name]';
+  data.axes.forEach(axis => table.tHead.querySelector(`th[data-col="${CSS.escape(axis)}"]`)?.setAttribute('data-axis-name', axis));
+  document.addEventListener('pointerdown', e => { if (!pop.contains(e.target) && !e.target.closest(scores)) { pinned=false; dismiss(); } });
   /* the card closes once focus is on something that is neither a score nor the card */
-  document.addEventListener('focusin', e => { const target=e.target.closest('[data-axis]'); if(target&&!returningFocus) { pinned=target.matches(':focus-visible'); evidence(target); } else if(!target&&!pop.hidden&&!pop.contains(e.target)) { pinned=false; dismiss(); } });
+  document.addEventListener('focusin', e => { const target=e.target.closest(scores); if(target&&!returningFocus) { pinned=target.matches(':focus-visible'); evidence(target); } else if(!target&&!pop.hidden&&!pop.contains(e.target)) { pinned=false; dismiss(); } });
   let leaving=0;
-  document.addEventListener('pointerover', e => { const target=e.target.closest('[data-axis]'); if(target||pop.contains(e.target))clearTimeout(leaving); if(target&&!pinned) evidence(target); });
-  document.addEventListener('pointerout', e => { if(pinned||pop.hidden)return; if(!e.target.closest('[data-axis]')&&!pop.contains(e.target))return; clearTimeout(leaving); leaving=setTimeout(()=>{if(!pinned)dismiss();},180); });
-  document.addEventListener('click', e => { const target=e.target.closest('[data-axis]'); if(target) { pinned=true; evidence(target); } });
+  document.addEventListener('pointerover', e => { const target=e.target.closest(scores); if(target||pop.contains(e.target))clearTimeout(leaving); if(target&&!pinned) evidence(target); });
+  document.addEventListener('pointerout', e => { if(pinned||pop.hidden)return; if(!e.target.closest(scores)&&!pop.contains(e.target))return; clearTimeout(leaving); leaving=setTimeout(()=>{if(!pinned)dismiss();},180); });
+  document.addEventListener('click', e => { const target=e.target.closest(scores); if(target) { pinned=true; evidence(target); } });
   function medal(rank) {
     if (!rank) return document.createTextNode('');
     if (rank > 4) return document.createTextNode(String(rank));
@@ -424,7 +436,7 @@
     const other=!!row(versus);
     data[group].forEach((name,i)=>{
       let line=container.children[i];
-      if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval'}));container.append(line);}
+      if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
       const track=line.children[1], keep=new Map([...track.children].map(n=>[n.dataset.node,n])), want=[];
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
       /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
@@ -452,10 +464,10 @@
       const [ex,ey]=at(i,1),ux=(ex-cx)/R,uy=(ey-cy)/R,lx=ex+ux*30,anchor=ux<-.2?'end':ux>.2?'start':'middle';
       const block=36, top=ey+uy*30-(uy<-.3?block:uy>.3?0:block/2), ly=top+14+4;
       plot.append(svg('line',{x1:cx,y1:cy,x2:ex,y2:ey,class:'lb-ring','data-node':'spoke'+i}));
-      const text=svg('text',{x:lx,y:ly-4,'text-anchor':anchor,tabindex:0,'data-axis':name,'data-node':'label:'+name,class:'lb-axis-label'});
+      const text=svg('text',{x:lx,y:ly-4,'text-anchor':anchor,tabindex:0,'data-axis-name':name,'data-node':'label:'+name,class:'lb-axis-label'});
       text.append(document.createTextNode(name),svg('tspan',{x:lx,dy:19,class:'lb-me'},whole(value(current,name))));
       const v=compared(name);if((shared||row(versus))&&v!=null)text.append(svg('tspan',{dx:5,class:'lb-versus'},whole(v)));
-      const label=svg('g',{class:'lb-label','data-node':'pill:'+name});label.append(svg('rect',{class:'lb-pill',rx:8,'data-axis':name}),text);plot.append(label);
+      const label=svg('g',{class:'lb-label','data-node':'pill:'+name});label.append(svg('rect',{class:'lb-pill',rx:8,'data-axis-name':name}),text);plot.append(label);
     });
     const series=(value,comparison)=>names.forEach((name,i)=>{
       const a=value(name),j=(i+1)%n,b=value(names[j]);
@@ -466,8 +478,8 @@
     });
     if(shared)series(name=>compared(name),true);
     series(name=>value(current,name),false);
-    plot.querySelectorAll('text[data-axis]').forEach(label=>{
-      const grow=on=>plot.querySelectorAll(`circle[data-axis="${label.dataset.axis}"]`).forEach(point=>point.classList.toggle('lb-hover',on));
+    plot.querySelectorAll('text[data-axis-name]').forEach(label=>{
+      const grow=on=>plot.querySelectorAll(`circle[data-axis="${label.dataset.axisName}"]`).forEach(point=>point.classList.toggle('lb-hover',on));
       /* the whole box answers the pointer, not only the letters */
       const box=label.parentNode;box.addEventListener('pointerenter',()=>grow(true));box.addEventListener('pointerleave',()=>grow(false));
       label.addEventListener('focus',()=>grow(true));label.addEventListener('blur',()=>grow(false));
