@@ -13,7 +13,7 @@ Each page's command, or why there is none.
 | `/import`, `/use-path` | `nullius import <run tree> -o <job root> [--json]`; `--list` |
 | `/leaderboard` | `nullius leaderboard <root>... [--json]`; `nullius remote leaderboard` against a served Nullius |
 | `/scoring` | Profile `scoring.json` beside `settings.json`; `nullius paths` locates its configuration directory |
-| `/compare` | `nullius compare <root> <id> <id>... [--matched] [--json]` |
+| `/compare` | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]... [--json]` |
 | `/workspaces/open/<name>` | `nullius serve <root>...`, `WORKSPACE=<name>` |
 | `/workspaces` | `nullius workspace list [--home DIR] [--json]` |
 | `/settings` | User `settings.json`, or the environment; `nullius paths` locates the file |
