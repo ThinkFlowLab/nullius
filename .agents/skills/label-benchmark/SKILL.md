@@ -104,10 +104,14 @@ Labels cover the tasks `units` lists for each dataset with every option at its d
 value lists (`--bench-option NAME=VALUE`, a split) go through the steps when the user asks; else the report names
 those values. Two datasets with one task file (the same `path` and `sha256`) and the same assembled `policy` text, compared exactly (step 2): take one
 through the steps and write its `tasks` rules for both. Either differs (a workflow variant's policy): both go through.
+Datasets with the same task ids, questions and expected answers, differing only in the context around them (a longer
+history), are the same tasks at another size: take the smallest through the steps and write its `tasks` rules for each.
+The same tasks in another language: take every language through the steps; a label stands where all agree, for each.
 
 This step decides only a yes, and only from a field of the task's data that anyone can check again. A field whose
 value, when present and not empty, is the axis's test gives a `tasks` rule over those tasks: a graded check that
-lists what the agent must tell the user (Communication), a category the benchmark defines as one domain. A count, a
+lists what the agent must tell the user (Communication), a test script run on the environment after the agent and
+grading its end state (Execution), a category the benchmark defines as one domain. A count, a
 keyword, a tool's name or what the dataset is about is no such field. Show each field and its rule to the user.
 
 ## 2. Decision models
