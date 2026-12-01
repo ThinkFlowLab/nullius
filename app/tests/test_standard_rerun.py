@@ -241,7 +241,6 @@ class ProgressRecords(unittest.TestCase):
                 path = self.plan(name=f"partial-{len(ids)}", start_with={"count": 1})
                 self.crash(path)
                 name = next(n for n, u in rerun.planned(str(path)) if u == "model")
-                self.assertIn(name, dict(rerun.planned(str(path))))
                 self.assertFalse((path / name).exists())
                 self.assertFalse(json.loads((path / "result.json").read_text()).get("reruns"))
                 self.again(path, ids)
