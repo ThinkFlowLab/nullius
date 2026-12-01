@@ -99,8 +99,8 @@ The page takes the same options in its address and gives the same numbers: see
 the [Leaderboard](../field-guide.md#leaderboard). JSON carries, per row, its
 key, identity, runs, rank and both views (`shared`, `every`): each axis's count
 of tasks, Resolved and Mean score per benchmark version, Overall per family,
-pass^3 with its count, and coverage. Rates are fractions; text percentages use
-one decimal when needed.
+pass^3 with its count, and coverage; under `about`, each shown axis's
+definition. Rates are fractions; text percentages use one decimal when needed.
 
 Text gives each axis its pass^3 and each family its means per attempt with
 their observed counts; a row outside the view keeps its warnings. The command also reads the counted

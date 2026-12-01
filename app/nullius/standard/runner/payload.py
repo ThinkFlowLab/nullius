@@ -257,6 +257,12 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
                 contents = _entry(entry)
             except json.JSONDecodeError:
                 continue  # Unfinished JSON drafts are not runnable catalogue entries.
+            try:                      # the user's proofs of a bundled entry travel in its one document
+                own = definitions.with_own(str(entry), kind[:-1])
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue              # refused here when read, so not sent as if it ran
+            if own:
+                contents["proofs.json"] = ((json.dumps(own, indent=2) + "\n").encode(), 0o644)
             files.update({f"catalogue/{kind}/{name}/{r}": value for r, value in contents.items()})
     for bench, name in sets or ():
         try:

@@ -96,7 +96,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def definitions():
-    with open(os.path.join(HERE, "..", "definitions.json"), encoding="utf-8") as fh:
+    with open(os.path.join(HERE, "..", "..", "..", "..", "app", "nullius", "leaderboard", "definitions.json"), encoding="utf-8") as fh:
         return json.load(fh)
 
 
