@@ -106,6 +106,7 @@ def setup(unit, dir):
         "persona": persona, "dir": absolute, "out": out, "trace": os.path.join(out, "trace_logs"),
         "dataset": DATASET_ID, "container": container, "tasks": order,
         "messages": {}, "session": {}, "turn_no": {}, "current": None,
+        "calls": os.path.join(out, "tool_calls.jsonl"), "calls_at": 0,
         "in_q": queue.Queue(), "out_q": queue.Queue(),
         "user_agent": None, "runner": None, "thread": None, "done": False,
     }
@@ -113,7 +114,7 @@ def setup(unit, dir):
         "prompt": INSTRUCTION,
         "agent_seconds": 21600,
         "mcp": [{"name": "appworld", "server": "appworld",
-                 "args": [container, str(DATA), persona]}],
+                 "args": [container, str(DATA), persona, os.path.join(out, "tool_calls.jsonl")]}],
     }
 
 
@@ -197,7 +198,24 @@ def last_agent(transcript):
     raise ValueError("the turn carries no agent message")
 
 
-def write_turn(state, task, force=False):
+def new_tool_steps(state):
+    """The AppWorld calls the agent made since the last turn, as nanobot's tool_steps."""
+    try:
+        with open(state["calls"], encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return []
+    steps = []
+    for line in lines[state["calls_at"]:]:
+        try:
+            steps.append(json.loads(line))
+        except ValueError:
+            continue
+    state["calls_at"] = len(lines)
+    return steps
+
+
+def write_turn(state, task, force=False, steps=()):
     messages = state["messages"].get(task) or []
     if not force and not any(message.get("role") == "assistant" for message in messages):
         return
@@ -214,8 +232,8 @@ def write_turn(state, task, force=False):
         "session_started_at": state["session"][task],
         "channel": "nullius", "chat_id": task, "sender_id": state["persona"],
         "model": MODEL_ID, "input": messages[0].get("content", ""),
-        "messages": messages, "llm_steps": [], "tool_steps": [],
-        "output": output, "iterations": 1, "tools_used": [],
+        "messages": messages, "llm_steps": [], "tool_steps": list(steps),
+        "output": output, "iterations": 1, "tools_used": sorted({step["name"] for step in steps}),
     }
     (folder / f"turn_{number:04d}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
@@ -280,7 +298,7 @@ def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
     if task is None:
         raise RuntimeError("the upstream runner has no active task")
     state["messages"].setdefault(task, []).append({"role": "assistant", "content": reply})
-    write_turn(state, task)
+    write_turn(state, task, steps=new_tool_steps(state))
     state["in_q"].put(reply)
     return wait_out(state)
 
@@ -369,15 +387,16 @@ def score(unit, dir, transcript, answer, judge=None, **_):
 
 
 HANDLERS = {"units": units, "setup": setup, "turn": turn, "score": score}
-# LOCAL PATCH (nullius): the upstream logs to stdout, which is this driver's JSON
-# channel. Send everything to stderr and keep the real stdout for replies only.
-_REPLY = sys.stdout
-sys.stdout = sys.stderr
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-        result = HANDLERS[request.pop("op")](**request)
-    except Exception as exc:
-        result = {"error": f"{type(exc).__name__}: {exc}"}
-    print(json.dumps(result, ensure_ascii=False), file=_REPLY, flush=True)
-    _REPLY.flush()
+# The upstream logs to stdout, which is this driver's JSON channel: everything
+# else goes to stderr, the real stdout carries replies only.
+if __name__ == "__main__":
+    _REPLY = sys.stdout
+    sys.stdout = sys.stderr
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            result = HANDLERS[request.pop("op")](**request)
+        except Exception as exc:
+            result = {"error": f"{type(exc).__name__}: {exc}"}
+        print(json.dumps(result, ensure_ascii=False), file=_REPLY, flush=True)
+        _REPLY.flush()

@@ -6,6 +6,8 @@ stubbed, and only the shapes the standard's driver has to honour are checked.
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -91,6 +93,43 @@ class PiBenchDriver(unittest.TestCase):
         self.assertEqual(payload["chat_id"], task)
         self.assertEqual(payload["model"], "nullius")
         self.assertEqual(payload["messages"][1], {"role": "assistant", "content": "reply"})
+
+    def test_the_agent_tool_calls_reach_the_turn_file_as_nanobot_records_them(self):
+        # The upstream's tool-scored checklist items read only tool_steps: a call
+        # relayed to AppWorld's MCP server must land there, named as nanobot names it.
+        server = ("import json,sys\n"
+                  "for line in sys.stdin:\n"
+                  "    m=json.loads(line)\n"
+                  "    if m.get('method')=='tools/call':\n"
+                  "        r={'content':[{'type':'text','text':json.dumps({'response':{'cart_items':[{'product_id':1578}]}})}]}\n"
+                  "    else:\n"
+                  "        r={}\n"
+                  "    print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\n")
+        calls = self.root / "tool_calls.jsonl"
+        relay = ("import sys; sys.path.insert(0, sys.argv[1]); import appworld_mcp; "
+                 "raise SystemExit(appworld_mcp.relay([sys.executable, '-c', sys.argv[2]], sys.argv[3]))")
+        requests = [{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "amazon__show_cart", "arguments": {"page": 0}}}]
+        done = subprocess.run([sys.executable, "-c", relay, str(DRIVER.parent), server, str(calls)],
+                              input="".join(json.dumps(r) + "\n" for r in requests),
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([json.loads(line)["id"] for line in done.stdout.splitlines()], [1, 2])
+
+        self.driver.setup("researcher", str(self.root / "workspace"))
+        state = self.driver.STATE["researcher"]
+        state["calls"] = str(calls)
+        task = state["tasks"][0]
+        state["session"][task] = "20260101_000000"
+        state["messages"][task] = [{"role": "user", "content": "opening"},
+                                   {"role": "assistant", "content": "reply"}]
+        self.driver.write_turn(state, task, steps=self.driver.new_tool_steps(state))
+        path = Path(state["trace"]) / "nullius" / "researcher" / task / "20260101_000000" / "turn_0001.json"
+        steps = json.loads(path.read_text(encoding="utf-8"))["tool_steps"]
+        self.assertEqual(steps, [{"name": "mcp_appworld_amazon__show_cart", "arguments": {"page": 0},
+                                  "result": json.dumps({"response": {"cart_items": [{"product_id": 1578}]}})}])
+        self.assertEqual(self.driver.new_tool_steps(state), [])   # the next turn starts after them
 
 
 if __name__ == "__main__":
