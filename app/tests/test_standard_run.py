@@ -567,6 +567,9 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.outcomes(job_dir)[0], {})                      # nothing begun
         path = os.path.join(job_dir, ".work", "ledger", "ledger.json")
         self.assertTrue(any(s.startswith("stopped: the spending cap's ledger could not be read") and path in s for s in said), said)
+        # no call was refused: the record does not say the cap stopped the run, nor does a line
+        self.assertEqual((result["budget"]["spent_usd"], result["budget"]["stopped"], result["budget"]["not_run"]), (None, False, []))
+        self.assertEqual([s for s in said if "spending cap" in s and "ledger" not in s], [])
 
     def test_a_spending_cap_is_refused_without_a_price_for_each_model_or_an_amount(self):
         with self.assertRaises(run.Refused) as e:

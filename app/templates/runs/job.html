@@ -105,7 +105,7 @@
 {% endif %}
 
 {%- set shard_stop = job.budget and job.budget.stopped and job.budget.shards and not job.reruns %}
-{% if (job_cap and (job_cap.closed or (shard_stop and not job_cap.changed))) or (not job_cap and job.budget and job.budget.stopped and job.budget.max_usd) %}
+{% if (job_cap and ((job_cap.closed and not job_cap.unknown) or (shard_stop and not job_cap.changed))) or (not job_cap and job.budget and job.budget.stopped and job.budget.max_usd) %}
 {# The run's own spending cap ended it (a Nullius standard run's --max-usd), or some of its shards at their share:
    nothing failed, so the notice is neutral. It names the job's one cap and all it spent, as the cap's line does; the
    units cut off are the first run's alone #}
@@ -584,7 +584,7 @@
     <ul class="rerun-names mono small" data-names></ul>
     <label class="small" data-reason>Reason <span class="faint">(optional)</span><input type="text" name="reason" maxlength="200" autocomplete="off"></label>
     {%- if job_cap %}
-    <p class="small" id="rerun-budget">{% if job_cap.closed %}Budget for the whole run: {{ job_cap.max_usd|cap }}, {% if job_cap.left_usd > 0 %}{{ job_cap.spent_usd|cap }} spent; its last run stopped at it{% else %}all spent{% endif %}. Change it to run more.{% else %}Budget for the whole run: {{ job_cap.max_usd|cap }}, {{ job_cap.left_usd|cap }} left.{% endif %}</p>
+    <p class="small" id="rerun-budget">{% if job_cap.unknown %}Budget for the whole run: {{ job_cap.max_usd|cap }}. {{ job_cap.unknown[0]|upper }}{{ job_cap.unknown[1:] }}.{% elif job_cap.closed %}Budget for the whole run: {{ job_cap.max_usd|cap }}, {% if job_cap.left_usd > 0 %}{{ job_cap.spent_usd|cap }} spent; its last run stopped at it{% else %}all spent{% endif %}. Change it to run more.{% else %}Budget for the whole run: {{ job_cap.max_usd|cap }}, {{ job_cap.left_usd|cap }} left.{% endif %}</p>
     {%- endif %}
     <p class="small bad" data-error hidden></p>
     <div class="rerun-acts"><button type="submit" value="cancel" class="btn ghost" formnovalidate>Cancel</button><button type="submit" value="run" class="btn" data-go{% if job_cap and job_cap.closed %} data-spent{% endif %}>Run 0 tasks again</button></div>

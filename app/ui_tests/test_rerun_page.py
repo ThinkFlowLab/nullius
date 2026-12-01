@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 from nullius import execution, hosts, workspace
 from nullius.harbor import feed
+from nullius.standard.calls import ledger
 from nullius.standard.runner import job
 from ui_tests.test_capped_job import AGENT, BENCH
 from .test_routes import web
@@ -408,6 +409,25 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         r = self.post("r1", {"trials": [trial_name(0)]})
         self.assertEqual((r.status_code, r.json["error"]), (409, "The job's spending cap of 0.80 USD is spent (0.726 spent, and a "
                                                                  "call did not fit what was left): change it to run more."))
+        self.assertEqual(self.asked, [])
+
+    def test_a_job_whose_first_run_s_spend_is_unknown_is_refused_with_the_command_s_line(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 1.0, "spent_usd": None, "stopped": False, "cut_off": [], "not_run": []})
+        path = d / ".work" / "ledger" / "ledger.json"                           # there, and its reads fail
+        path.parent.mkdir(parents=True)
+        path.write_text("{}")
+        self.stack.enter_context(patch.object(ledger.Ledger, "_read", side_effect=OSError(5, "Input/output error")))
+        self.stack.enter_context(patch.object(ledger.time, "sleep"))
+        self.open(d.parent)
+        said = ("What an earlier run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
+                f"Input/output error ({path}); run again once it can be read")
+        html = self.page("/job/r1?view=results")
+        self.assertEqual(text(html, r'<p class="small" id="rerun-budget">.*?</p>'), f"Budget for the whole run: $1.00. {said}.")
+        self.assertIn("data-go data-spent>", html)
+        self.assertNotIn('id="cap-stopped"', html)                              # no call did not fit it
+        r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual((r.status_code, r.json["error"]), (409, said))
         self.assertEqual(self.asked, [])
 
     def test_an_older_job_with_caps_of_its_own_runs_shows_what_every_run_spent(self):

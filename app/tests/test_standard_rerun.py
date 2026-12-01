@@ -792,6 +792,73 @@ class BudgetAccounting(unittest.TestCase):
             self.assertEqual(state["seen"]["m-1"], seen)
         self.assertEqual(older.read_bytes(), before)
 
+    def unread(self, path, later=None):
+        """The job's record as a run leaves it whose ledger could not be read at its end, its spend None: the first
+        run's, or with ``later`` (fields of its record) the last later run's, which the job's total counted as 0."""
+        result = json.loads((path / "result.json").read_text())
+        if later is None:
+            result["budget"].update(spent_usd=None, stopped=False)
+        else:
+            result["budget"]["spent_total_usd"] -= result["reruns"][-1]["spent_usd"] or 0
+            result["reruns"][-1].update(later, spent_usd=None)
+        (path / "result.json").write_text(json.dumps(result))
+
+    def test_a_run_that_recorded_no_spend_has_its_ledger_read_again(self):
+        path = self.job(0.7, 0.1, 1)
+        first = ledger.Ledger(str(path / ".work/ledger/ledger.json"))
+        booking, _ = first.reserve(0.05)                 # its judge's call: its ledger counts it, its trial does not
+        first.settle(booking, 0.05)
+        self.unread(path)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.15)
+        self.later_run(path, 0.2, 1)
+        self.unread(path, {})
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.35)
+
+    def test_a_later_run_whose_ledger_cannot_be_read_at_its_end_counts_what_its_trials_recorded(self):
+        path = self.job(0.7, 0.1, 1)
+        real, end, broken = ledger.Ledger.state, run.Run.budget, []
+
+        def state(led):
+            if broken:
+                raise ledger.Unavailable("the spending cap's ledger could not be read: OSError: [Errno 5] Input/output error")
+            return real(led)
+        with mock.patch.object(ledger.Ledger, "state", state), \
+                mock.patch.object(run.Run, "budget", lambda r, not_run: broken.append(1) or end(r, not_run)):
+            record, _ = self.later_run(path, 0.2, 1)
+        b = json.loads((path / "result.json").read_text())["budget"]
+        self.assertEqual((record["spent_usd"], record.get("stopped"), b["closed"]), (0.2, None, False))
+        self.assertAlmostEqual(b["spent_total_usd"], 0.3)
+        self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 0.3)
+
+    def test_a_later_run_is_refused_while_what_an_earlier_run_spent_is_unknown(self):
+        said = ("what an earlier run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
+                "Input/output error ({}); run again once it can be read")
+
+        def unreadable(path):
+            """With every ledger unreadable: (whether the job's next run is refused, the line it is refused with)."""
+            whole = digest(path)
+            with mock.patch.object(ledger.Ledger, "_read", side_effect=OSError(5, "Input/output error")), \
+                    mock.patch.object(ledger.time, "sleep"):
+                got = rerun.budget(str(path))
+                if got["closed"]:
+                    with self.assertRaises(run.Refused) as e:
+                        self.later_run(path, 0.1, 1)
+                    self.assertEqual((str(e.exception), digest(path)), (got["unknown"], whole))
+            return got["closed"], got.get("unknown")
+        path = self.job(0.7, 0.1, 1)
+        self.unread(path)
+        self.assertEqual(unreadable(path), (True, said.format(path / ".work/ledger/ledger.json")))
+        _, admitted = self.later_run(path, 0.1, 1)       # readable again: the job goes on
+        self.assertEqual(admitted, [(True, 0.1)])
+        self.unread(path, {})                            # a later run's, which began its unit
+        self.assertEqual(unreadable(path), (True, said.format(path / ".work/rerun-1/ledger/ledger.json")))
+        self.unread(path, {"replaced": []})              # a run that began nothing spent nothing
+        self.assertEqual(unreadable(path), (False, None))
+        nothing = self.job(0.7, 0.1, 1, name="nothing")
+        shutil.rmtree(nothing / "model__u0000")
+        self.unread(nothing)
+        self.assertEqual(unreadable(nothing), (False, None))
+
 
 class NoVersion(unittest.TestCase):
     """A job that records no version of a benchmark that has versions now is older than them: it ran the pin the
