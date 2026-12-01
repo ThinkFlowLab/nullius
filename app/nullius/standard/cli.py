@@ -714,12 +714,12 @@ def boat_credentials(a, bench, other, vals) -> dict:
     import base64
     needs = definitions.option_needs(bench, vals)
     out = {}
-    judged = (bench.get("score") or {}).get("judge") or (a.judge_model and (bench.get("score") or {}).get("experiment_judge"))
+    judged = (bench.get("score") or {}).get("judge") or (getattr(a, "judge_model", None) and (bench.get("score") or {}).get("experiment_judge"))
     if other["_kind"] != "control" or judged or needs["embeddings"] or needs["reranker"]:
         base, key = run.provider_endpoint(a.provider, run_env(a.provider) if a.from_run else os.environ)
         out.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base)
-    for role, p in (("judge", a.judge_provider if judged else None),
-                    ("simulator", a.simulator_provider if bench.get("simulator") and other["_kind"] != "control" else None)):
+    for role, p in (("judge", getattr(a, "judge_provider", None) if judged else None),
+                    ("simulator", getattr(a, "simulator_provider", None) if bench.get("simulator") and other["_kind"] != "control" else None)):
         if p:
             base, key = run.provider_endpoint(p, run_env(p, os.environ, role) if a.from_run else os.environ)
             out.update(zip(providers.role_vars(role), (key, base)))

@@ -966,6 +966,7 @@ class Relay:
                 number = self.numbered[tag] = self.numbered.get(tag, 0) + 1
         asked = req.get("model") if isinstance(req, dict) else None
         up = self._up(tag)
+        pool = self.pool if up is self.upstream else up.pool
         side = False
         routing_asked, pinned = None, None
         dumped = False                           # raw is json.dumps(req): what the store splits into parts
@@ -1024,7 +1025,7 @@ class Relay:
             # a Responses reply names its provider in the routing facts alone; a Messages reply names it of itself
             facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts)
-            conn, r = up.pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
+            conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
         except Exception as e:
             status, kind = 502, "application/json"
@@ -1144,7 +1145,7 @@ class Relay:
             record(body)                         # before the caller has the reply, so a reader after it finds the call
             if conn is not None:                 # read whole: back to the pool before the caller can make its next call
                 if whole:
-                    up.pool.give(conn, r)
+                    pool.give(conn, r)
                 else:
                     conn.close()
                 conn = None
@@ -1156,7 +1157,7 @@ class Relay:
                 pass
         if conn is not None:
             if whole:
-                up.pool.give(conn, r)
+                pool.give(conn, r)
             else:
                 conn.close()
 
@@ -1252,8 +1253,8 @@ class Relay:
         if self.server:
             self.server.shutdown()
             self.server.server_close()
-        for u in (self.upstream, *self.upstreams.values()):
-            u.pool.close()
+        for p in (self.pool, *(u.pool for u in self.upstreams.values())):
+            p.close()
 
 
 def agent_route(tag: str) -> bool:
