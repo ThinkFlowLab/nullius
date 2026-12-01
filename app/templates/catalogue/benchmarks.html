@@ -39,4 +39,16 @@
   {% endcall %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='catalogue/catalogue.js') }}"></script><script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='catalogue/catalogue.js') }}"></script><script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>
+<script>
+// the search is kept in the address and the view toggle's links, replaced as it changes: a reload or Back finds it
+(() => {
+  const q = document.querySelector('#benchmarks-tools [data-search]');
+  const keep = url => { const u = new URL(url, location.href), v = q.value.trim(); if (v) u.searchParams.set('q', v); else u.searchParams.delete('q'); return u; };
+  q.value = new URLSearchParams(location.search).get('q') || '';
+  q.addEventListener('input', () => {
+    history.replaceState(null, '', keep(location.href));
+    document.querySelectorAll('#benchmarks-tools .seg-toggle a').forEach(a => { a.href = keep(a.href); });
+  });
+})();
+</script>{% endblock %}
