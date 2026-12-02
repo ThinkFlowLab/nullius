@@ -11,6 +11,7 @@ from __future__ import annotations
 import unittest
 
 from nullius.catalogue import catalog
+from nullius.standard.contract import definitions
 from tests import catalogue_docs
 
 
@@ -41,12 +42,14 @@ class SupportedPages(unittest.TestCase):
             # a key is a code chip: markdown's in a table, HTML's on a card
             self.assertTrue(f"`{key}`" in text or f"<code>{key}</code>" in text, key)
         agents = catalogue_docs.render_agents_index()
-        for key in ("digitalmate@0.1.13", "digitalmate@0.1.13-fixes", "codex@2.2.2", "codex@0.16.0", "claude-code", "goose", "jiuwenswarm@0.2.7", "jiuwenswarm@0.2.8", "mini-swe-agent", "opencode", "swe-agent", "terminus-2"):
-            named(key, agents)
+        entries, problems = definitions.load("agent", root=definitions.CATALOGUE, every=True)
+        self.assertEqual(problems, [])
+        for entry in entries:
+            named(entry.get("_ref") or entry["key"], agents)
         for port in ("agent.task/v1", "agent.workspace/v1", "agent.tools/v1", "agent.conversation/v1"):
             self.assertIn(f"`{port}`", agents)
         pages = catalogue_docs.render_pages("agents")
-        self.assertEqual(sorted(pages), ["claude-code.md", "codex.md", "digitalmate.md", "goose.md", "jiuwenswarm.md", "mini-swe-agent.md", "opencode.md", "swe-agent.md", "terminus-2.md"])
+        self.assertEqual(set(pages), {f"{entry['key']}.md" for entry in entries if not entry.get("example")})
         named("codex@0.16.0", pages["codex.md"])
         for text in (agents, *pages.values()):
             self.assertNotIn("2026-", text, "no proof dates on a page")
