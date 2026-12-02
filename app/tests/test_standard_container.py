@@ -249,6 +249,14 @@ class ArgvTest(unittest.TestCase):
         self.assertEqual(a[a.index("--public") + 1], "http://relay:8080")
         self.assertEqual(a[a.index("--label") + 1], "nullius.job=j")
         self.assertNotIn("--ledger", a)
+        self.assertNotIn("--upstream", a)
+        # a role's own provider: its key a file of its own, mounted beside the agent's
+        a = container.relay_argv("img", name="r", job="j", app="/app", record="/rec", key_file="/k/key", base="b", model="m",
+                                 routes={}, upstreams={"judge": ("https://judge.example/v1", "/k/key-judge")})
+        self.assertIn("type=bind,source=/k/key-judge,target=/opt/nullius/relay-key-judge,readonly", a)
+        self.assertEqual(a[a.index("--upstream") + 1:a.index("--upstream") + 4],
+                         ["judge=https://judge.example/v1", "--upstream-key-file", "judge=/opt/nullius/relay-key-judge"])
+        self.assertNotIn("judge.example", " ".join(a[:a.index("img")]))
 
     def test_the_relays_container_is_given_the_runs_ledger_and_its_folder_alone(self):
         a = container.relay_argv("img", name="r", job="j", app="/app", record="/rec", key_file="/key", base="b", model="m", routes={},
@@ -270,6 +278,11 @@ class ArgvTest(unittest.TestCase):
         door.stop()
         self.assertEqual((door.base, door.hosts), ("http://user@host.docker.internal:11434/v1?x=1", {"host.docker.internal": "host-gateway"}))
         self.assertIsNone(door.door)
+        with mock.patch.object(container, "bridge_gateway", return_value=""), \
+                mock.patch.object(container, "rootless", return_value=False):           # a role's own server: a name of its own
+            door = container.Loopback("http://localhost:8001/v1", role="judge").start()
+        door.stop()
+        self.assertEqual((door.base, door.hosts), ("http://judge.host.docker.internal:8001/v1", {"judge.host.docker.internal": "host-gateway"}))
 
     def _rootless_loopback(self, fail=None, ip="10.88.0.7 \n"):
         said = []

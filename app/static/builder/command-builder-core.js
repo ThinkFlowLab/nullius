@@ -120,9 +120,7 @@
   // tried; a field per model the run calls - the model, the user simulator's and the judge's when the benchmark has them.
   const SERVED_ROLES = ['model', 'simulator', 'judge'];
   function servedRoles(r) {
-    const b = standardBench(r);
-    if (!b || r.provider !== 'openrouter' || standardKeyless(r)) return [];
-    return SERVED_ROLES.filter(k => k === 'model' || (k === 'simulator' && b.simulator) || (k === 'judge' && (b.judge || judgesRun(r))));
+    return reasoningRoles(r).filter(k => kindOf(roleChoiceOf(r, k)) === 'openrouter');
   }
   // A field's text, "deepinfra, together", as the pin's list, every part kept for the server to check ("a,,b" is
   // refused in sight, as the option refuses it); a field with nothing in it pins nothing.
@@ -308,6 +306,7 @@
     }
     if (PROVIDERS.includes(raw.provider)) r.provider = raw.provider;
     keepEndpoint(r, raw);
+    for (const role of ['judge', 'simulator']) if (isChoice(raw[role + '_provider'])) setRoleChoice(r, role, raw[role + '_provider']);
     if ((Number.isInteger(raw.limit) && raw.limit >= 1) || raw.limit === '') r.limit = raw.limit;
     if ((Number.isInteger(raw.concurrency) && raw.concurrency >= 1) || raw.concurrency === '') r.concurrency = raw.concurrency;
     // attempts per unit, retries after an error, and the judge's and user simulator's models: a reopened recipe runs as it was saved
@@ -412,13 +411,13 @@
   const needsOf = c => endpointOf(c) ? 'MODEL_' + endpointOf(c) + '_API_URL' : PROVIDER_NEEDS[c] || PROVIDER_NEEDS.custom;
   const available = () => ((schema.credentials || {}).available || []).filter(p => PROVIDERS.includes(kindOf(p)));
   const firstAvailable = (offered, otherwise) => available().find(p => offered.includes(p)) || otherwise;
-  // What each part of a run that calls the model speaks: a Harbor run and a benchmark's judge chat, its own
-  // scripts their setup's apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
+  // What each part of a run that calls the model speaks: a Harbor run chats, a benchmark's own scripts their setup's
+  // apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part. A judge
+  // speaks chat too, on its own provider or, Same as agent, on the agent's (blockedRole).
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
     const b = standardBench(r), all = standard().agents.concat(standard().modules);
     const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}).apis || ['chat']);
-    if (judgesRun(r)) out.push(['chat']);
     return out.length ? out : [['chat']];
   }
   const serving = (p, apis) => !PROVIDER_INFO[p].protocols || apis.some(a => PROVIDER_INFO[p].protocols.includes(a));
@@ -427,13 +426,50 @@
   const choiceOf = r => recipeProvider(r) === 'custom' && r.endpoint ? 'custom:' + r.endpoint : recipeProvider(r);
   // The Model step's choice into the recipe: its provider, and for a named endpoint its id.
   // a provider that routes no model to several takes no Served by: a pin made for OpenRouter is dropped with it
-  function setChoice(r, c) { r.provider = kindOf(c); keepEndpoint(r, {endpoint: endpointOf(c)}); if (r.provider !== 'openrouter') delete r.served_by; }
-  // Why Run cannot start this recipe here, or '': its provider is not one of those. A recipe naming one keeps it,
-  // said, until another is chosen - never switched behind the person's back. The server refuses the same
-  // (web/execute.py, provider_problem).
+  function setChoice(r, c) {
+    r.provider = kindOf(c); keepEndpoint(r, {endpoint: endpointOf(c)});
+    for (const role of SERVED_ROLES) if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
+  }
+  // A judge's or user simulator's own provider (recipe.py: judge_provider, simulator_provider), a choice as the Model
+  // step offers it; none, or the agent's, is the agent's. Both speak chat. Its pin goes when it leaves OpenRouter.
+  const isChoice = c => typeof c === 'string' && PROVIDERS.includes(kindOf(c)) && (c === kindOf(c) || (kindOf(c) === 'custom' && ENDPOINT_ID.test(endpointOf(c))));
+  const ownRole = (r, role) => role !== 'model' && !!r[role + '_provider'];
+  const roleChoiceOf = (r, role) => ownRole(r, role) ? r[role + '_provider'] : choiceOf(r);
+  const roleProvidersOf = () => PROVIDERS.filter(p => serving(p, ['chat']));
+  function setRoleChoice(r, role, c) {
+    if (!c || c === choiceOf(r) || !isChoice(c)) delete r[role + '_provider']; else r[role + '_provider'] = c;
+    if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
+    return r;
+  }
+  // The judge and user simulator a run calls: a control never asks the simulator (recipe.py, roles).
+  const rolesRun = r => {
+    const b = standardBench(r);
+    return [...(judgesRun(r) ? ['judge'] : []), ...(b && b.simulator && chosenOf(r).some(k => !(b.controls || []).some(c => c.key === k)) ? ['simulator'] : [])];
+  };
+  // Controls alone whose judge runs on its own provider: nothing calls the agent's, and the run is the judge's alone.
+  const agentIdle = r => { const b = standardBench(r), c = chosenOf(r); return !!b && judgesRun(r) && ownRole(r, 'judge') && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
+  // The role Run waits for, or '': one on the agent's provider that serves no chat, or one on its own provider not
+  // set here (recipe.py says the same).
+  const unserved = r => PROVIDERS.includes(r.provider) && !serving(r.provider, ['chat']) && rolesRun(r).find(x => !ownRole(r, x)) || '';
+  const blockedRole = r => !isStandard(r) || standardKeyless(r) ? '' : unserved(r)
+    || schema.credentials && rolesRun(r).find(x => ownRole(r, x) && !available().includes(roleChoiceOf(r, x))) || '';
+  // The provider whose key Run waits for: the agent's, else that role's; none when a provider serves no chat.
+  const blockedProvider = r => agentBlocker(r) || !blockedRole(r) ? choiceOf(r) : unserved(r) ? '' : roleChoiceOf(r, blockedRole(r));
+  // Why Run cannot start this recipe here, or '': one of its providers is not one of those. A recipe naming one keeps
+  // it, said, until another is chosen - never switched behind the person's back. The server refuses the same
+  // (web/execute.py, providers_problem).
   function providerBlocker(r) {
+    const role = agentBlocker(r) ? '' : blockedRole(r), c = role && roleChoiceOf(r, role);
+    if (!role) return agentBlocker(r);
+    const name = role === 'judge' ? 'judge' : 'user simulator';
+    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + ' on the Model step.';
+    return 'The ' + name + ' runs on ' + labelOf(c) + ', and ' + needsOf(c)
+      + ' is not set in Settings. Choose another provider for it on the Model step, or set it in Settings.';
+  }
+  function agentBlocker(r) {
     if (!schema.credentials || (!isStandard(r) && !needsCredentials(r))) return '';
     if (isStandard(r) && standardKeyless(r)) return '';      // a control of an unjudged benchmark is handed no key (execution.Plan.keyless)
+    if (isStandard(r) && agentIdle(r)) return '';            // controls whose judge has its own provider: the run's one (recipe.py)
     const offered = providersOf(r), have = available().filter(p => offered.includes(kindOf(p))), p = choiceOf(r);
     const or = xs => xs.slice(0, -1).join(', ') + (xs.length > 1 ? ' or ' : '') + xs[xs.length - 1];
     if (have.includes(p)) return '';
@@ -980,5 +1016,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,chosenOf,toggleParticipant,datasetsOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,chosenOf,toggleParticipant,datasetsOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

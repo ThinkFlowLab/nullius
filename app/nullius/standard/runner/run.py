@@ -168,14 +168,16 @@ def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tupl
 
 def provider_endpoint(provider: str, env=os.environ) -> tuple:
     """(base, key) of a run provider (``providers.PROVIDERS``), from its record: ``custom`` is the one at
-    MODEL_API_URL, which a run's launcher fills from the run's own provider (``cli.run_env``)."""
-    if provider not in providers.PROVIDERS:
+    MODEL_API_URL, which a run's launcher fills from the run's own provider (``cli.run_env``); ``custom:ID``
+    a named one, a role's (MODEL_<ID>_API_URL)."""
+    kind, endpoint = providers.split(provider)
+    if kind not in providers.PROVIDERS:
         raise Refused(f"provider {provider!r} is not one of {list(providers.PROVIDERS)}")
     rec = providers.record(provider, env)
     base = rec["base"]
-    key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if provider == "custom" else "")
+    key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")
     if not base:
-        raise Refused("MODEL_API_URL is not set in Settings")
+        raise Refused(f"{providers.endpoint_vars(endpoint)[0]} is not set in Settings")
     if not key:
         raise Refused(f"{rec['key']} is not set in Settings")
     if not key.isprintable() or any(ord(c) > 255 for c in key) or key != key.strip():
@@ -234,7 +236,7 @@ def key_header(provider: str, other: dict, env=os.environ) -> str:
     """How the agent's relay sends the key: by the protocol the agent (or Module) speaks on this
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
-    if provider not in providers.offered(apis, env):
+    if providers.split(provider)[0] not in providers.offered(apis, env):
         raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
     return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
@@ -800,7 +802,9 @@ class Run:
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None, boat_size: str = boat.SIZE,
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
-                 exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None):
+                 exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
+                 judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
+                 role_env: Optional[Dict[str, dict]] = None):
         """``proving``: the run is a conformance kit's, the one run that may
         start before the port it checks is proven - the family must still match.
         ``unsandboxed``: consent to execute code as the user: required for
@@ -890,7 +894,11 @@ class Run:
         (``exchanges``): ``whole``, the request as sent and the reply as it
         arrived; ``text``, without the pictures' bytes; ``off``, the call
         record alone. ``exchanges_max_mb``: a unit's bound on it, in MB. The
-        job's config records both."""
+        job's config records both.
+        ``judge_provider``, ``simulator_provider``: the provider the judge's and the
+        user simulator's routes call, by default ``provider``; its key and endpoint
+        read from ``role_env`` by role, else ``env``. The job's config records each
+        that is not ``provider``."""
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
@@ -966,12 +974,19 @@ class Run:
             if other.get("_kind") != "control":
                 raise Refused(f"{bench.get('label') or bench['key']}'s official judge, {j['model']}, is retired: name another with --judge-model")
             j = None
-        self.judge_model = ((judge_model or providers.official_as(j, provider)) if j
+        # each role's own provider, when the run names one that is not the agent's (or reads it from elsewhere)
+        role_env = dict(role_env or {})
+        asked = {r: p for r, p in (("judge", judge_provider), ("simulator", simulator_provider))
+                 if p and (p != provider or r in role_env)}
+        self.judge_model = ((judge_model or providers.official_as(j, asked.get("judge", provider))) if j
                             else judge_model or None if (bench.get("score") or {}).get("experiment_judge") else None)
         # A benchmark whose user a model plays: its driver's turns ask that model the same way, on <tag>-simulator.
         # A control holds no conversation, so it never asks it.
         sim = bench.get("simulator")
-        self.simulator_model = (simulator_model or providers.official_as(sim, provider)) if sim else None
+        self.simulator_model = (simulator_model or providers.official_as(sim, asked.get("simulator", provider))) if sim else None
+        for role, p in asked.items():
+            if not getattr(self, role + "_model"):
+                raise Refused(f"--{role}-provider: {bench['label']} has no {'judge' if role == 'judge' else 'user simulator'}")
         # A control (definitions.control) calls no model: its run needs a key only for the benchmark's judge.
         ds = [d for d in bench["datasets"] if dataset in (None, d["id"])]
         if not ds:
@@ -1056,8 +1071,18 @@ class Run:
             if bad:
                 raise Refused("--served-by: " + "; ".join(bad))
             self.serving = {m: list(s) for m, s in self.serving.items()}
-            if provider != "openrouter":
-                raise Refused(f"--served-by: {provider} serves each model itself, with no serving providers to choose "
+            # the pin goes with the name: a model called on the agent's provider and on a role's own would take it on both
+            theirs = lambda r: None if r in asked else getattr(self, r + "_model")
+            control = other.get("_kind") == "control"
+            mine = {None if control else self.model, theirs("judge"), None if control else theirs("simulator"), self.embed_model, self.rerank_model}
+            twice = sorted(m for m in self.serving if m in mine and m in {getattr(self, r + "_model") for r in asked})
+            if twice:
+                raise Refused(f"--served-by {', '.join(twice)}: called on the agent's provider and on a role's own, so a pin "
+                              "would reach both: pin none, or give both one provider")
+            own = {getattr(self, r + "_model"): p for r, p in asked.items()}
+            serving = sorted({own.get(m, provider) for m in self.serving} - {"openrouter"})
+            if serving:
+                raise Refused(f"--served-by: {', '.join(serving)} serves each model itself, with no serving providers to choose "
                               "among; the option needs a provider that routes a model to several (openrouter)")
             # a control calls no model of its own and plays no user: only its judge and an option's models
             called = ([m for m in (self.judge_model, self.embed_model, self.rerank_model) if m] if other.get("_kind") == "control"
@@ -1081,6 +1106,15 @@ class Run:
         self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
         self.key_header = "authorization" if keyless else key_header(provider, other, env)
+        # by role, its own provider: (base, key) its relay routes call (``relay.Relay``'s upstreams), and where it is read
+        self.role_providers, self.role_env, self.upstreams = {}, {}, {}
+        for role, p in asked.items():
+            if role == "simulator" and other.get("_kind") == "control":
+                continue                         # a control plays no user: its provider is never called
+            e = role_env.get(role, env)
+            self.upstreams[role] = provider_endpoint(p, e)
+            key_header(p, {"key": "the judge" if role == "judge" else "the user simulator", "model": {"apis": ["chat"]}}, e)
+            self.role_providers[role], self.role_env[role] = p, e
         self.limit, self.concurrency = limit, limits.concurrency(max(1, int(concurrency)), self.constraints)
         if units_file and task_set:
             raise Refused("a run takes its units from a file or from a task set, not both")
@@ -1391,7 +1425,8 @@ class Run:
                          repeat=self.repeat, retries=self.retries, prices=self.prices_record(), constraints=self.constraints, served_by=self.serving, reasoning=self.reasoning,
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
-                         simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "")
+                         simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
+                         role_providers=self.role_providers)
         # every unit once, then every unit again: a repeat cut short still has each unit's first run
         work = [(i, u, r) for r in range(1, self.repeat + 1) for i, u in mine]
         # started on some of the plan: the plan's every trial queued, the start's begun; the rest stand planned for a re-run
@@ -1496,6 +1531,7 @@ class Run:
         self._cut: List[str] = []                # units the spending cap cut off
         self._over: List[str] = []               # units that reached their own cap: cut off there, the run going on
         self.loopback = None
+        self.loopbacks: Dict[str, container.Loopback] = {}     # by role, a door to its own provider on this machine's loopback
         self.pace = pacing.Pace(self._stopped, self._halt)
         self._running = 0
         self.ticker = Ticker(self.feed, on_failure=self.fail_provider,
@@ -1527,6 +1563,9 @@ class Run:
             # a model server on this machine's loopback, which the relays' containers cannot reach as written
             if (self.backend == "container" or self.relay_container) and self.base and container.on_loopback(self.base):
                 self.loopback = container.Loopback(self.base, image=self.image, job=self.name).start()
+            for role, (base, _) in self.upstreams.items():
+                if (self.backend == "container" or self.relay_container) and container.on_loopback(base):
+                    self.loopbacks[role] = container.Loopback(base, image=self.image, job=self.name, role=role).start()
             for iur in work:
                 futures.append(pool.submit(work_unit, iur) if first is None else pool.submit(first, iur, work_unit))
             pending = set(futures)
@@ -1561,6 +1600,8 @@ class Run:
                 self.boat.close()
             if self.loopback is not None:
                 self.loopback.stop()
+            for door in self.loopbacks.values():
+                door.stop()
             budget = self.budget([self.attempt_name(u, r) for n, (_, u, r) in enumerate(work) if n >= len(begun) or not begun[n]])
             self.capped = bool(budget and budget["stopped"])
             write(results, budget)
@@ -2394,7 +2435,8 @@ class Run:
                                       folder=os.path.join(self.job_dir, ".work", "relay-preflight"),
                                       identity=[self.bench, self.other, self.bench_options, self.options],
                                       serving=self.serving, reasoning=self.reasoning, prices=self.prices,
-                                      ledger=self.ledger_file(), timeout=min(self.call_seconds, 60))
+                                      ledger=self.ledger_file(), timeout=min(self.call_seconds, 60),
+                                      upstreams=getattr(self, "upstreams", {}))
         except preflight.Rejected as e:
             raise Refused(str(e)) from e
         for role, model in models.items():
@@ -2412,19 +2454,30 @@ class Run:
         would be refused the same way. A list that cannot be read checks
         nothing; the first refusals then stop the run (``note_refusal``).
         A name's ``:suffix`` (OpenRouter's ``:nitro``, ``:floor``) routes the
-        model it follows."""
+        model it follows. A role's own provider (``role_providers``) is asked
+        for that role's model alone."""
         if not self.base:
             return
-        try:
-            listed = {m["id"] for m in providers.list_models(
-                self.provider, getattr(self, "provider_env", os.environ),
-                include_embeddings=bool(getattr(self, "embed_model", None)))}
-        except ValueError:
-            return
-        unknown = [m for m in self.models_called() if m not in listed and m.rpartition(":")[0] not in listed]
-        if listed and unknown:
-            raise Refused(f"{providers.label(self.provider, getattr(self, 'provider_env', os.environ))} lists no model "
-                          f"{', '.join(unknown)}: check the name")
+        roles = getattr(self, "role_providers", {})
+        own = {getattr(self, r + "_model", None) for r in roles}
+        # the agent's provider: every model but one only a role on its own calls; a name both call is asked of both
+        control = (getattr(self, "other", None) or {}).get("_kind") == "control"
+        agents = {None if control else getattr(self, "model", None), getattr(self, "embed_model", None), getattr(self, "rerank_model", None),
+                  *(getattr(self, r + "_model", None) for r in ("judge", "simulator") if r not in roles)}
+        asked: Dict[tuple, List[str]] = {(self.provider, ""): [m for m in self.models_called() if m not in own or m in agents]}
+        for role, p in roles.items():
+            if getattr(self, role + "_model", None):
+                asked.setdefault((p, role), []).append(getattr(self, role + "_model"))
+        for (provider, role), models in asked.items():
+            env = self.role_env[role] if role else getattr(self, "provider_env", os.environ)
+            try:
+                listed = {m["id"] for m in providers.list_models(
+                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)))}
+            except ValueError:
+                continue
+            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed]
+            if listed and unknown:
+                raise Refused(f"{providers.label(provider, env)} lists no model {', '.join(unknown)}: check the name")
 
     def models_called(self) -> List[str]:
         """Every model this run's relays may send a call to, as sent: the
@@ -2452,23 +2505,29 @@ class Run:
                 "reasoning": getattr(self, "reasoning", None)}
         side = tuple((self.other.get("model") or {}).get("side_models") or ())
         key_header = self.key_header
+        upstreams = getattr(self, "upstreams", {})
         if self.backend in ("local", "boat") and not getattr(self, "relay_container", False):     # boat: the agent reaches it through its VM's tunnel
             rl = relay.Relay(self.base, self.key, record, prices=getattr(self, "prices", None), model=self.model, side_models=side,
                              key_header=key_header, ledger=self.ledger_file(), serving=getattr(self, "serving", None),
-                             timeout=self.call_seconds, max_calls=self.max_calls, **keep).start()
+                             timeout=self.call_seconds, max_calls=self.max_calls, upstreams=upstreams, **keep).start()
             rl.unit_url = rl.url(tag)
             return rl
         routes = {tag + "-judge": self.judge_model} if self.judge_model else {}
         if self.simulator_model:
             routes[tag + "-simulator"] = self.simulator_model
+        # each role's own provider as the relay's container reaches it: through its door when on this machine's loopback
+        doors_of = getattr(self, "loopbacks", {})
+        upstreams = {r: (doors_of[r].base if r in doors_of else b, k) for r, (b, k) in upstreams.items()}
+        role_hosts = {n: ip for d in doors_of.values() for n, ip in d.hosts.items()}
         if getattr(self, "relay_container", False):
             door = getattr(self, "loopback", None)
             rl = container.Unit(self.name, tag, record, image=self.image, app=APP,
                                 base=door.base if door else self.base, key=self.key, model=self.model,
                                 routes=routes, side_models=side, key_header=key_header,
                                 prices=price_list.given(self.models_called(), getattr(self, "prices", None)),
-                                hosts=door.hosts if door else None, ledger=self.ledger_file(),
-                                serving=self.serving, max_calls=self.max_calls, timeout=self.call_seconds, **keep).start()
+                                hosts={**(door.hosts if door else {}), **role_hosts} or None, ledger=self.ledger_file(),
+                                serving=self.serving, max_calls=self.max_calls, timeout=self.call_seconds,
+                                upstreams=upstreams, **keep).start()
             rl.unit_url = rl.url(tag)  # driver and agent run on this host, outside the relay container
             return rl
         doors, listeners = [], []
@@ -2493,8 +2552,8 @@ class Run:
         rl = container.Unit(self.name, tag, record, image=self.image, app=APP, base=door.base if door else self.base, key=self.key,
                             model=self.model, routes=routes, side_models=side, key_header=key_header,
                             prices=price_list.given(self.models_called(), getattr(self, "prices", None)),   # a sidecar's argv: its models' rows
-                            servers=self.agent_servers(env_def), doors=doors, hosts=door.hosts if door else None,
-                            ledger=self.ledger_file(), serving=getattr(self, "serving", None), max_calls=self.max_calls,
+                            servers=self.agent_servers(env_def), doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
+                            ledger=self.ledger_file(), serving=getattr(self, "serving", None), max_calls=self.max_calls, upstreams=upstreams,
                             **keep, timeout=self.call_seconds if self.call_seconds != relay.TIMEOUT else None,
                             network_probe=probe, probe_now=bool(probe) and self.first_probe())
         rl.mcp_listeners = listeners
