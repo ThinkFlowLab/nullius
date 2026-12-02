@@ -729,7 +729,9 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                            mode=stat.S_IMODE(kept.st_mode) if kept and stat.S_ISREG(kept.st_mode) else None)
 
     ended, budget, u0 = r.run_units(work, write, first)
-    if r.halted:
+    if r.permanent_failure:
+        r.say("stopped: " + r.permanent_failure[1])
+    elif r.halted:
         r.say(r.halt_said(len(work) - len(ended)))
     p.emit("units", "done", seconds=round(time.time() - u0, 1))
     p.emit("done", n=len(ended), seconds=round(time.time() - t0, 1))
@@ -747,7 +749,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         r.say(f"ran again: {len(record['replaced'])} of {len(picked) - len(fresh)} replaced"
               + "".join(f"; {x['trial']}: {'no result' if x['trial'] in killed else _word(x['was'])} -> {_word(x['now'])}"
                         for x in record["replaced"]))
-    return dict(record, job=job_dir, **({"halted": True} if r.halted else {}))
+    return dict(record, job=job_dir, **({"halted": True} if r.halted or r.permanent_failure else {}))
 
 
 def _word(result: dict) -> str:

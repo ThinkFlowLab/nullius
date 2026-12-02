@@ -131,6 +131,16 @@ class Choosing(unittest.TestCase):
         self.assertIsNone(o)
         self.assertIn("not served by openai", why)
 
+        orig = dict(SETUPS["original"], providers={"openai": "", "openrouter": "", "custom": ""},
+                    served_as={"paper-1-16k": "openai/gpt-4o"})
+        b = dict(self.b, setups=dict(SETUPS, original=orig))
+        for provider, sent in (("openai", "gpt-4o"), ("openrouter", "openai/gpt-4o"), ("custom", "openai/gpt-4o")):
+            with self.subTest(provider=provider):
+                o, why = definitions.setup(b, "original", "paper-1-16k", provider)
+                self.assertEqual((o["asked"], o["sent"], why), ("paper-1-16k", sent, ""))
+                self.assertEqual(definitions.upstream_name(orig, sent, provider), "paper-1-16k")
+                self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["paper-1-16k"], sent)
+
     def test_the_originals_side_models_go_as_the_provider_serves_them_and_never_as_the_reader(self):
         b = dict(self.b, setups=dict(SETUPS, original=dict(SETUPS["original"], side_models=["extractor"])))
         o, _ = definitions.setup(b, "original", "paper-1", "openrouter")

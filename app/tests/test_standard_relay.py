@@ -67,6 +67,9 @@ class Upstream(BaseHTTPRequestHandler):
         mode = body.get("mode")
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
+        elif mode == "unsupported-native-tools":
+            self.reply(400, json.dumps({"error": {"message": "Invalid Anthropic Messages API request",
+                       "metadata": {"raw": [{"path": ["tools", 0, "type"], "message": "Unknown server-tool shorthand"}]}}}).encode(), "application/json")
         elif mode == "401":
             self.reply(401, b'{"error":{"message":"Incorrect API key"}}', "application/json")
         elif mode == "no-usage":
@@ -285,6 +288,22 @@ class RelayTest(unittest.TestCase):
         exc, said = relay.failure(self.relay.calls("u4"))
         self.assertEqual(classify.from_verdict(exc, None), classify.RATE_LIMITED)
         self.assertIn("Rate limit", said)
+
+    def test_nested_tool_validation_failure_marks_a_permanent_refusal(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        r = relay.Relay(self.relay.base, "k", folder).start()
+        self.addCleanup(r.stop)
+        req = urllib.request.Request(r.url("u0-simulator") + "/messages", data=json.dumps(
+            {"model": "m", "mode": "unsupported-native-tools"}).encode(), headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(req)
+        self.assertEqual(caught.exception.code, 400)
+        self.assertTrue(r.calls("u0-simulator")[0]["permanent"])
+        kind, reason = relay.fatal(folder)
+        self.assertEqual(kind, "ApiError")
+        self.assertIn("u0-simulator", reason)
+        self.assertNotIn("metadata", reason)
 
     def test_a_refused_key_is_infrastructure(self):
         self.post("u5", "/chat/completions", {"model": "m", "mode": "401"})

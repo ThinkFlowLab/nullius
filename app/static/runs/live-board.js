@@ -66,8 +66,7 @@
     return bar ? `<td class="num lb-stepcell"><span class="lb-limit lb-steps"><span class="lb-bar"><i style="width:${(100 * Math.min(1, t.step / t.step_limit)).toFixed(1)}%"></i></span><span>${text}</span></span></td>`
       : `<td class="num lb-stepcell">${text}</td>`;
   }
-  const callsCell = t => t.calls == null ? '<td class="num na">—</td>'
-    : `<td class="num">${esc(t.calls)}${t.calls_limit ? ' of ' + esc(t.calls_limit) : ''}</td>`;
+  const callsCell = t => `<td class="num">${t.calls == null ? '—' : esc(t.calls)}${t.calls_limit ? ' of ' + esc(t.calls_limit) : ''}${t.failed_requests ? `<br><span class="muted" title="${esc(t.request_error || '')}">${esc(t.failed_requests)} failed requests</span>` : ''}</td>`;
   const ofLimit = t => `<b>${clock(t.elapsed_sec)}</b>${t.timeout_sec ? ' of ' + clock(t.timeout_sec) : ''}`;
   function stateOf(s) {
     const C = s.counts || {};
@@ -217,7 +216,7 @@
     const doneRows = opts.showAll ? done : done.slice(-FLIGHT_SHOWN);
     const queuedRows = opts.showAll ? queued : queued.slice(0, FLIGHT_SHOWN);
     // a column appears once some trial reported it; a single missing cell is "—"
-    const has = {steps: trials.some(t => t.step != null), calls: trials.some(t => t.calls != null), tokens: trials.some(t => tokensOf(t) != null), line: trials.some(t => t.activity || t.last_line)};
+    const has = {steps: trials.some(t => t.step != null), calls: trials.some(t => t.calls != null || t.failed_requests != null), tokens: trials.some(t => tokensOf(t) != null), line: trials.some(t => t.activity || t.last_line)};
     const body = rows.map(t => {
       const k = PHASES.indexOf(t.phase), p = pressure(t), tok = tokensOf(t), line = t.activity || t.last_line;
       const dim = opts.filter && t.outcome !== opts.filter ? ' dim' : '';
@@ -281,6 +280,7 @@
     };
     const phases = PHASES.map(p => { const d = dur(p); return `<span class="lbp-${p}${d == null ? ' later' : ''}"><i></i>${PHASE_LABEL[p]}<b>${d == null ? '—' : clock(d)}${p === cur ? ' so far' : ''}</b></span>`; }).join('');
     const facts = [['Steps', t.step, v => esc(v) + (t.step_limit > 0 ? ' of ' + esc(t.step_limit) : '')],
+      ['Failed requests', t.failed_requests, count], ['Last request error', t.request_error, esc],
       ['Model calls', t.calls, v => esc(v) + (t.calls_limit ? ' of ' + esc(t.calls_limit) : '')], ['Input', t.n_input_tokens, count], ['Cached', t.n_cache_tokens, count], ['Output', t.n_output_tokens, count],
       ['Cost', t.cost_usd, v => '$' + Number(v).toFixed(2)], ['Reward', t.reward, v => Number(v).toFixed(2)], ['Score', t.score, v => Number(v).toFixed(2)]].filter(f => f[1] != null);
     const events = (s.tail || []).filter(e => e.trial === t.trial).slice(-6);

@@ -71,7 +71,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional
 
-from nullius import prices as price_list
+from nullius import ondisk, prices as price_list
 from nullius.redact import redact
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 
@@ -97,6 +97,7 @@ _STALE = (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError,
 ANTHROPIC_VERSION = "2023-06-01"
 CONTEXT_ERROR = "ContextWindowExceededError"
 STOP = "stop"
+FATAL = "fatal.json"
 OVERFLOW = "context window"
 COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses)$")
 _WHOLE = ((b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82", "image/png"), (b"\xff\xd8\xff", b"\xff\xd9", "image/jpeg"),
@@ -1046,6 +1047,8 @@ class Relay:
                     rec["error_code"] = code
                 if wait is not None:
                     rec["retry_after"] = wait    # the provider's word on when to call again (pace)
+            if rec.get("model") and permanent(dict(rec, error=body[:100000].decode("utf-8", "replace"))):
+                rec["permanent"] = True          # validation details can be nested in provider metadata
             sent = _images(req) if status in (400, 413, 422) else []
             if sent:
                 rec["images"] = sent
@@ -1071,6 +1074,12 @@ class Relay:
                 if not side and not self.models.get(tag) and overflowed(rec):
                     with open(os.path.join(self.dir, STOP), "a") as f:
                         f.write(OVERFLOW + "\n")
+                if rec.get("model") and permanent(rec) and not os.path.exists(os.path.join(self.dir, FATAL)):
+                    # The runner reads this also when the relay lives in a container.
+                    # Keep provider text in the call record, never in the public stop reason.
+                    kind = failure([rec], words=False)[0]
+                    why = f"{tag}: the model endpoint rejected a required request (HTTP {status}, {kind}); check the model, credentials and API/tool support"
+                    ondisk.write_whole(os.path.join(self.dir, FATAL), json.dumps([kind, why]))
             if number is not None:               # the exchange whole, after its record: it never raises
                 self.exchanges.write(tag, number, t0, rest, req if dumped else None, raw,
                                      {k: v for k, v in sent_headers.items() if not _CREDENTIAL.search(k)}, status, streamed, body)
@@ -1251,6 +1260,34 @@ def asked(record_dir: str) -> Optional[str]:
 # what a unit whose agent reached the run's cap on model calls carries (``max_calls``): an agent error, counted
 # against the agent (runs.classify)
 CALLS_ERROR = "UnitCallCapError"
+
+
+def permanent(call: dict) -> bool:
+    """Failures retrying cannot repair. Ordinary 400s can be corrected by an agent;
+    only explicit model/tool compatibility refusals stop the run. Rate limits,
+    context overflow, malformed conversations and server failures remain retryable."""
+    if call.get("refused") or _free(str(call.get("path") or "")):
+        return False
+    if call.get("permanent") is True:
+        return True
+    status, said = call.get("status"), str(call.get("error") or "")
+    if status in (401, 403, 402) or (status == 429 and call.get("error_code") == "insufficient_quota"):
+        return True
+    if status == 404 and "model" in said.lower():
+        return True
+    return status in (400, 422) and bool(_NO_MODEL.search(said) or re.search(
+        r"unknown server-tool shorthand|(?:unsupported|not supported|does not support)[^\n]{0,100}(?:computer.use|tool.type|tool_choice)|"
+        r"(?:computer.use|tool.type|tool_choice)[^\n]{0,100}(?:unsupported|not supported|does not support)", said, re.I))
+
+
+def fatal(record_dir: str) -> Optional[tuple]:
+    """The relay's permanent refusal, if fully written."""
+    try:
+        with open(os.path.join(record_dir, FATAL)) as f:
+            value = json.load(f)
+        return tuple(value) if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value) else None
+    except (OSError, ValueError):
+        return None
 
 
 def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optional[tuple]:

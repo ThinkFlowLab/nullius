@@ -265,6 +265,24 @@ class UpstreamBranch(unittest.TestCase):
         self.assertEqual(definitions.version_label({"upstream": dict(ok, tag="v1.0"), "_version": "v1.0"}), "v1.0")
         self.assertEqual(definitions.version_label({"upstream": ok, "_version": "x"}), "x")
 
+    def test_display_labels_distinguish_pins_without_changing_their_refs(self):
+        up = {"repository": "https://github.com/o/r", "branch": "main", "license": "MIT"}
+        d = {"key": "bench", "schema": "nullius.benchmark/v1", "upstream": up,
+             "default": "current", "versions": {
+                 "current": {"upstream": {"label": "Current", "tested": "a" * 40}},
+                 "paper": {"upstream": {"label": "Paper release", "tested": "b" * 40}}}}
+        current, paper = definitions.resolve(d), definitions.resolve(d, "paper")
+        self.assertEqual(current["_labels"], {"current": "Current (aaaaaaa)", "paper": "Paper release (bbbbbbb)"})
+        self.assertEqual(paper["_ref"], "bench@paper")
+        self.assertEqual(paper["upstream"]["branch"], "main")
+        self.assertEqual(recipe.procedure_label(dict(current, label="Bench")), "Bench · Current")
+        self.assertEqual(recipe.procedure_label(dict(paper, label="Bench")), "Bench · Paper release")
+        self.assertEqual(definitions._upstream(paper["upstream"]), [])
+        for label in ("", "  ", 3):
+            self.assertIn("upstream.label: a non-empty display label",
+                          definitions._upstream(dict(paper["upstream"], label=label)))
+            self.assertEqual(definitions.version_label(dict(paper, upstream=dict(paper["upstream"], label=label))), "main (bbbbbbb)")
+
 
 class MachineDocker(unittest.TestCase):
     """OSWorld1's VMs run in Docker on the machine its driver runs on: whoever runs its tasks, a setup or the
