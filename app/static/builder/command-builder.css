@@ -150,7 +150,7 @@
 #nullius-builder .nb-tile-head .nb-mark { flex: none; width: 26px; height: 26px; display: grid; place-items: center; color: var(--nb-blue); font-size: 15px; font-weight: 500; }
 #nullius-builder .nb-tile-head .nb-mark svg { width: var(--ic-lg); height: var(--ic-lg); }   /* the marks; an icon here is .ic-lg */
 #nullius-builder .nb-nullius-mark { width: 26px; height: 26px; color: var(--nb-text); }
-#nullius-builder .nb-tile-head strong { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nullius-builder .nb-tile-head strong { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 #nullius-builder .nb-tile-check { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: var(--nb-bg); }
 #nullius-builder .nb-tile:is([aria-pressed=true], [aria-checked=true]) .nb-tile-check { background: var(--nb-blue); }
 #nullius-builder .nb-tile-line { font-size: 12.5px; line-height: 1.5; color: var(--nb-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -195,7 +195,6 @@
 #nullius-builder .nb-prereq-fix { display: block; margin-top: 4px; font: 12px/1.6 var(--mono); background: var(--nb-soft); border: 1px solid var(--nb-line); border-radius: 5px; padding: 4px 8px; overflow-wrap: anywhere; }
 #nullius-builder .nb-tile-foot:has(> .nb-hoststate:empty:only-child) { display: none; }
 #nullius-builder .nb-pick-grid + .nb-field { margin-top: 18px; }
-#nullius-builder .nb-tile-head strong { white-space: normal; overflow-wrap: anywhere; }
 
 /* Dataset counts and proof badges occupy separate, consistent rows. */
 #nullius-builder .std-optgrid:has(> [data-std-dataset]) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
@@ -216,13 +215,22 @@
 
 #nullius-builder .nb-model-control input { padding: 6px 36px 6px 11px; min-height: 34px; font-size: 13px; }
 @media (max-width: 650px) { #nullius-builder .nb-model-control input { font-size: 16px; } }
-/* A model and its reasoning on one line; the provider, model and Served by rows widen alike so a name is not cut. */
-#nullius-builder .nb-model-line { display: flex; gap: 8px; min-width: 0; }
-#nullius-builder .nb-model-line > .nb-model-control { flex: 1 1 auto; }
-#nullius-builder .nb-reasoning { flex: 0 0 12rem; }
-#nullius-builder .nb-reasoning:empty { display: none; }
-@media (max-width: 650px) { #nullius-builder .nb-model-line { flex-wrap: wrap; } #nullius-builder .nb-model-line > .nb-model-control { flex-basis: 100%; } }
-@media (min-width: 651px) { #nullius-builder label.nb-field.ui-field-row:has(.nb-model-line), #nullius-builder label.nb-field.ui-field-row.std-served, #nullius-builder #nb-form:has(.nb-model-line) label.nb-field.ui-field-row:has([data-field="provider"]) { grid-template-columns: minmax(0, 1fr) minmax(180px, 56%); } }
+/* The Model step: a line per role, under one head - its name, provider, model, reasoning and Served by. On a phone the
+   lines stack, each cell under its own word. */
+#nullius-builder .std-roles { display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, .9fr) minmax(0, 1.5fr) minmax(0, .75fr) minmax(0, 1fr); gap: 10px; align-items: start; margin: 22px 0 8px; }
+#nullius-builder .std-roles-head, #nullius-builder .std-role { display: contents; }
+#nullius-builder .std-role-name { display: flex; align-items: center; min-height: 34px; overflow-wrap: anywhere; }
+#nullius-builder .std-role-cell.nb-field { margin: 0; gap: 6px; min-width: 0; }
+#nullius-builder .std-role-cell > .nb-fixed { display: flex; align-items: center; min-height: 34px; overflow-wrap: anywhere; }
+#nullius-builder .std-role-word { display: none; }
+@media (max-width: 650px) {
+  #nullius-builder .std-roles { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #nullius-builder .std-roles-head { display: none; }
+  #nullius-builder .std-role-name { margin-top: 12px; min-height: 0; }
+  #nullius-builder .std-role-word { display: block; }
+  #nullius-builder .std-role-word:empty { display: none; }
+  #nullius-builder .std-role-cell:has(> .std-served[hidden]) > .std-role-word { display: none; }
+}
 
 /* Compact settings rows use one shared control column, including paired fields. */
 #nullius-builder .nb-two:has(> .ui-field-row) { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -238,16 +246,14 @@
 #nullius-builder .std-boat-sizes .nb-tile:not([disabled]) .nb-tile-note { color: var(--nb-muted); }
 @media (max-width: 760px) { #nullius-builder .std-boat-sizes { grid-template-columns: repeat(2, minmax(0, 180px)); } }
 @media (max-width: 560px) { #nullius-builder .std-backends { grid-template-columns: minmax(0, 320px); } #nullius-builder .std-boat-sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* Served by: a row after its model's row, as that row is: the label left, the picker right, the providers chosen
-   under the picker in their order */
-#nullius-builder .std-served-list { grid-column: 2; min-width: 0; }
+/* Served by: the picker, the providers chosen under it in their order */
+#nullius-builder .std-served { display: grid; gap: 6px; min-width: 0; }
+#nullius-builder .std-served-list { min-width: 0; }
 #nullius-builder .std-served-list:empty { display: none; }
-#nullius-builder label.std-served:has(.std-served-list:not(:empty)) > .ui-field-copy { grid-row: span 2; align-self: start; margin-top: 6px; }
 #nullius-builder .std-served-pick { cursor: default; gap: 2px; padding: 3px 3px 3px 11px; font: 12.5px/1.4 var(--mono); border-color: var(--nb-blue); background: var(--nb-tint); max-width: 100%; }
 /* a slug is never cut: a long one wraps inside its chip, which stays inside its row */
 #nullius-builder .std-served-slug { min-width: 0; overflow-wrap: anywhere; }
 #nullius-builder .std-served-pick .nb-remove { flex: none; padding: 0 6px; font-size: 14px; line-height: 1; }
-@media (max-width: 650px) { #nullius-builder .std-served-list { grid-column: 1; } #nullius-builder label.std-served:has(.std-served-list:not(:empty)) > .ui-field-copy { grid-row: auto; margin-top: 0; } }
 /* a limit the benchmark or the agent declares: its placeholder reads as a value; Nullius's default stays grey */
 #nullius-builder .nb-field input.nb-declared::placeholder { color: var(--nb-text); opacity: 1; }
 

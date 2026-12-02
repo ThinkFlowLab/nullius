@@ -1,0 +1,24 @@
+{
+  "providers": {
+    "nullius": {
+      "baseUrl": "{base_url}",
+      "api": "openai-completions",
+      "apiKey": "{key}",
+      "models": [
+        {
+          "id": "{model}",
+          "name": "{model}",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max"
+          },
+          "input": [
+            "text",
+            "image"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -135,8 +135,8 @@ class CappedJobPage(unittest.TestCase):
 class RunFactsOnTheJobPage(unittest.TestCase):
     """What identifies a run, as the job page shows it: in the header's cards, each fact a standard job records
     beneath the card it belongs to, read from the job as a run writes it, the names its definitions give; a card
-    with nothing more does not open; and beside the mean score over the trials scored, the mean over every trial
-    planned."""
+    with nothing more does not open; beside the mean score over the trials scored, the mean over every trial
+    planned; and beside the cost of the last tries, the cost of all tries when a try was replaced."""
 
     @classmethod
     def setUpClass(cls):
@@ -155,6 +155,8 @@ class RunFactsOnTheJobPage(unittest.TestCase):
                      timeouts={"score": 30, "verify": 90, "agent": 7200, "image": 3600, "setup": 600},
                      constraints={"cpus": 2, "memory_mb": 512, "processes": 128, "cpu_set": "0-1", "gpu_ids": [], "concurrency": 2})
         standard_job(str(jobs), "nop", [0.0], other=NOP, model="", options={}, served_by=None)
+        standard_job(str(jobs), "replaced", [1.0, 0.0], retried=("t-1",), cost=0.25)
+        standard_job(str(jobs), "once", [1.0, 0.0], cost=0.25)
         harbor = jobs / "harbor"
         (harbor / "t__1").mkdir(parents=True)
         (harbor / "config.json").write_text('{"agents": [{"name": "claude-code", "model_name": "m-1"}], "datasets": [{"path": "../swe"}]}')
@@ -228,6 +230,26 @@ class RunFactsOnTheJobPage(unittest.TestCase):
         self.assertEqual(self.text(html, r'<div class="hero[^"]*" id="adjusted-rate">.*?</div>'), "0.50")
         for passed in ("facts", "harbor"):                                                               # a pass or fail benchmark: unchanged
             self.assertNotIn("planned-mean", self.page(passed))
+
+    def test_a_replaced_try_adds_the_cost_of_all_tries_and_the_totals_say_which_tries_they_count(self):
+        def totals(name):
+            html = self.page(name)
+            block = re.search(r'<div class="blk b-tot">.*?</section>', html, re.S)[0]
+            return html, {k: (v, tip) for tip, k, v in
+                          re.findall(r'<div class="kv"[^>]*data-tip="([^"]*)"><span class="k">([^<]+)</span><span class="v">([^<]*)</span>', block)}
+        html, replaced = totals("replaced")
+        self.assertEqual(replaced["Cost"][0], "$0.50")                                                   # the last tries'
+        self.assertEqual(replaced["Cost of all tries"], ("$0.75", "With the cost of the tries later ones replaced"))
+        self.assertIn("of each trial's last try", unescape(replaced["Tokens"][1]))
+        self.assertIn('<dt>Answered by</dt><dd><span title="The calls of replaced tries left out">DeepInfra · 2 calls</span></dd>', html)
+        _, once = totals("once")
+        self.assertEqual(once["Cost"][0], "$0.50")
+        self.assertNotIn("Cost of all tries", once)                                                    # no try replaced: as before
+        self.assertTrue(totals("facts")[1]["Spending cap"][1].startswith("One cap for the whole run, every try counted:"))
+        response = self.client.get("/runs")
+        self.addCleanup(response.close)
+        runs = response.get_data(as_text=True)
+        self.assertEqual(re.findall(r'title="Cost of all tries ([^"]*)">\$0\.50', runs), ["$0.75", "$0.75"])   # both views, the replaced run alone
 
     def test_both_runs_list_views_show_the_planned_mean(self):
         response = self.client.get("/runs")

@@ -1,0 +1,198 @@
+[
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--task",
+  "values": "a task folder",
+  "default": "none",
+  "nullius": "fixed:the unit's task - one unit is one task"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--tasks-dir",
+  "values": "a folder of task folders",
+  "default": "tasks",
+  "nullius": "dataset:all"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--compose-file",
+  "values": "a compose file",
+  "default": "docker/docker-compose.yaml",
+  "nullius": "fixed:a file that includes the upstream's - its images pinned by digest, and host.docker.internal for the relay"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--results-dir",
+  "values": "a folder",
+  "default": "results",
+  "nullius": "fixed:the unit's folder - the trial keeps it"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--dry-run",
+  "values": "on, off",
+  "default": "off",
+  "nullius": "not offered - it exercises the framework with no containers and no agent"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--openclaw-config",
+  "values": "a YAML file",
+  "default": "configs/openclaw.yaml",
+  "nullius": "fixed:configs/openclaw.yaml - the upstream's default"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "--model-inputs",
+  "values": "text, image",
+  "default": "text image",
+  "nullius": "option:model_inputs"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "ANTHROPIC_API_KEY",
+  "values": "a key",
+  "default": "none",
+  "nullius": "fixed:the relay's placeholder - the key stays in the relay"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "ANTHROPIC_API_BASE",
+  "values": "an endpoint",
+  "default": "https://api.anthropic.com",
+  "nullius": "fixed:the unit's relay - every model call goes through it"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "MODEL",
+  "values": "a model",
+  "default": "claude-sonnet-4-5-20250929",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "API_FORMAT",
+  "values": "anthropic, openrouter",
+  "default": "anthropic",
+  "nullius": "option:api_format"
+ },
+ {
+  "entry": "clawmark (src/clawmark/main.py)",
+  "setting": "attempts per task",
+  "values": "a number",
+  "default": "1; the leaderboard averages 3",
+  "nullius": "not offered - no flag upstream: the run's own Attempts"
+ },
+ {
+  "entry": "src/clawmark/orchestrator.py",
+  "setting": "contextWindow",
+  "values": "tokens",
+  "default": "200000",
+  "nullius": "fixed:200000 - hard-coded"
+ },
+ {
+  "entry": "src/clawmark/orchestrator.py",
+  "setting": "maxTokens",
+  "values": "tokens",
+  "default": "16384",
+  "nullius": "fixed:16384 - hard-coded"
+ },
+ {
+  "entry": "src/clawmark/orchestrator.py",
+  "setting": "reasoning",
+  "values": "true, false",
+  "default": "true",
+  "nullius": "fixed:true - hard-coded"
+ },
+ {
+  "entry": "src/clawmark/orchestrator.py",
+  "setting": "stage timeout",
+  "values": "seconds",
+  "default": "7200",
+  "nullius": "fixed:7200 - hard-coded in task_loader.py, whatever METADATA says"
+ },
+ {
+  "entry": "src/clawmark/orchestrator.py",
+  "setting": "tool call ID sanitization",
+  "values": "patched, as shipped",
+  "default": "patched with API_FORMAT=openrouter",
+  "nullius": "fixed:the upstream's - it follows the API format"
+ },
+ {
+  "entry": "src/clawmark/orchestrator.py",
+  "setting": "skills",
+  "values": "the folders of skills/",
+  "default": "all four",
+  "nullius": "fixed:all four - hard-coded"
+ },
+ {
+  "entry": "configs/openclaw.yaml",
+  "setting": "thinkingDefault",
+  "values": "an OpenClaw thinking level",
+  "default": "high",
+  "nullius": "fixed:high - the upstream's config"
+ },
+ {
+  "entry": "configs/openclaw.yaml",
+  "setting": "llm.idleTimeoutSeconds",
+  "values": "seconds",
+  "default": "1800",
+  "nullius": "fixed:1800 - the upstream's config"
+ },
+ {
+  "entry": "configs/openclaw.yaml",
+  "setting": "tools.exec.security",
+  "values": "an OpenClaw level",
+  "default": "full",
+  "nullius": "fixed:full - the upstream's config; the container is the sandbox"
+ },
+ {
+  "entry": "src/clawmark/state/notion",
+  "setting": "NOTION_ADMIN_KEY, NOTION_AGENT_KEY",
+  "values": "integration secrets",
+  "default": "none",
+  "nullius": "fixed:the user's - credentials set in Settings"
+ },
+ {
+  "entry": "src/clawmark/state/notion",
+  "setting": "NOTION_SOURCE_PAGE, NOTION_EVAL_PAGE",
+  "values": "page titles",
+  "default": "ClawMark Source Hub, ClawMark Eval Hub",
+  "nullius": "fixed:ClawMark Source Hub, ClawMark Eval Hub - the documented titles"
+ },
+ {
+  "entry": "src/clawmark/state/notion",
+  "setting": "NOTION_STATE_FILE, NOTION_PLAYWRIGHT_HEADLESS",
+  "values": "a file; true, false",
+  "default": "notion_state.json, true",
+  "nullius": "not offered - only copy_page reads them, and no task calls it"
+ },
+ {
+  "entry": "src/clawmark/state/google_sheets",
+  "setting": "GOOGLE_CREDENTIALS_PATH",
+  "values": "a file",
+  "default": "configs/google_credentials.json",
+  "nullius": "fixed:the user's - a credential set in Settings"
+ },
+ {
+  "entry": "src/clawmark/state/email",
+  "setting": "EMAIL_IMAP_*, EMAIL_SMTP_*, EMAIL_USE_*",
+  "values": "a mail server",
+  "default": "the task's GreenMail",
+  "nullius": "fixed:the task's GreenMail - its ports override them"
+ },
+ {
+  "entry": "src/clawmark/state/calendar",
+  "setting": "CALDAV_URL, CALDAV_USERNAME",
+  "values": "a CalDAV server",
+  "default": "the task's Radicale, benchmark",
+  "nullius": "fixed:the task's Radicale, benchmark - its defaults"
+ },
+ {
+  "entry": "docker/docker-compose.yaml",
+  "setting": "http_proxy, https_proxy, no_proxy",
+  "values": "proxies",
+  "default": "unset",
+  "nullius": "fixed:this machine's - passed through"
+ }
+]

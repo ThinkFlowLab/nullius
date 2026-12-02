@@ -15,7 +15,8 @@ same proposal. You write it. A person accepts it.
   `SKILL/scripts/decide.py` alone, which has a key of its own: never through your own subagents, another model or
   another route. Never read, print or pass `NULLIUS_LABEL_OPENROUTER_KEY`: the user sets it before starting you,
   ideally a dedicated OpenRouter key with a low credit limit. Not set: ask, or stop after step 1.
-- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in `definitions.json`.
+- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in
+  `REPO/app/nullius/leaderboard/definitions.json`.
   A label outside them is reported as a proposal and never written.
 - **Write only the format below.** The file is valid after any step: the user chooses how deep to go.
 - **A reason never restates a task.** It states the evidence in general terms ("asks for confirmation before
@@ -32,8 +33,8 @@ Anything else takes the entry Nullius reads and never sets the variable.
 
 A benchmark with no `standard.json` (a Harbor-only entry) cannot be labelled yet: say so and stop. The first command
 prints where the entry, and a `labels.json` it already has, is read; the second, each release's identity and datasets.
-Read `SKILL/definitions.json` whole first: its rules, and per axis its definition, when it holds (`in`) and when not
-(`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
+Read `REPO/app/nullius/leaderboard/definitions.json` whole first: its rules, and per axis its definition, when it holds
+(`in`) and when not (`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
 ```bash
 # a contribution: NULLIUS_CATALOGUE=REPO/app/nullius/catalogue before each PYTHONPATH=, here and below
 PYTHONPATH=REPO/app python3 -c 'from nullius.catalogue import catalog; print(catalog.entry_dir("KEY"))'
@@ -57,11 +58,22 @@ Read the terms before the first `units` listing: it writes task text. A canary o
 reported and changes nothing below: task ids and labels are not the data.
 
 Gated data, data its authors ask not to reshare, or records about real people (patients, clients): propose
-`units.redistribute: false` in the benchmark's definition, as a ```diff block for the user. With it, proposed or already set, no task id goes anywhere:
-not into `labels.json`, the report or a model. Skip both steps. Write dataset rules alone (no `tasks`), each from the
-benchmark's own statement in its README, paper or dataset description: the one domain it defines the dataset as, or a
-capability it says every task of the dataset is graded on. Never your reading of what a dataset is about. Such a rule
-labels the dataset in every release the second command lists it in: the statement must hold for each. Then hand over.
+`units.redistribute: false` in the benchmark's definition, as a ```diff block for the user. Where the upstream
+repository itself publishes every task id (task files or folders, an id list, tracked at the pinned commit, not a
+gated download), propose `units.public_ids` in the same diff: the path where it does.
+
+- With `public_ids`: both steps run and `labels.json` may name tasks, but a state holds only what the upstream
+  publishes openly: what its repository tracks at the pinned commit, or a file its README links that downloads with
+  no login and that the definition pins by `sha256`. Never a record fetched behind a gate or a credential. Apply the
+  diff in the checkout, then, before the proposal is shown, this must exit 0; it prints counts, never an id:
+  ```bash
+  PYTHONPATH=REPO/app python3 SKILL/scripts/public_ids.py ENTRY
+  ```
+- Without it, proposed or already set: no task id goes anywhere, not into `labels.json`, the report or a model. Skip
+  both steps. Write dataset rules alone (no `tasks`), each from the benchmark's own statement in its README, paper or
+  dataset description: the one domain it defines the dataset as, or a capability it says every task of the dataset is
+  graded on. Never your reading of what a dataset is about. Such a rule labels the dataset in every release the
+  second command lists it in: the statement must hold for each. Then hand over.
 
 ## The format
 
@@ -73,7 +85,8 @@ labels the dataset in every release the second command lists it in: the statemen
 ]}
 ```
 
-- Under `units.redistribute: false`, dataset rules instead, never both: `{"dataset": "retail", "axes": ["Shopping"]}`.
+- Under `units.redistribute: false` with no `units.public_ids`, dataset rules instead, never both:
+  `{"dataset": "retail", "axes": ["Shopping"]}`.
 - A rule selects the whole benchmark (no `dataset`), one dataset, or the listed `tasks` of one dataset. A task's axes
   are the union of its rules' `axes`, minus their `not`. No other key, no prefix, no pattern.
 - `dataset` is a dataset of the definition, never a cut of another (`subset_of`): name the dataset it is cut from.
@@ -192,6 +205,16 @@ task at `REF`'s identity, all rules counted. Change only that task there; a rule
 - A rule without `tasks` still in the way (its `not` over a yes, its axis over a disagreement) is never lifted:
   report each such conflict to the user before presenting the proposal as complete.
 
+### A new or changed axis
+
+An axis added to `definitions.json`, or one whose meaning changed: label that axis alone.
+
+- The models read only the axis's `questions`. A change of meaning changes them too, or no answer changes.
+- Step 1 for that axis alone: its field rules checked again, `skip` holding it where one gives it.
+- Step 2 with `--axis AXIS` on the dry run, the send and `--results`; `--list-models` takes none.
+- The updates above for that axis alone, from settled pairs only. A pair still pending keeps the file's label and
+  is reported for the next run. Every other axis stays as the file gives it.
+
 ## Hand over
 
 This checks `ENTRY/labels.json` itself against `ENTRY`'s versions, fails without it, and prints `()` or what to fix:
@@ -201,7 +224,8 @@ PYTHONPATH=REPO/app python3 -c 'import json; from nullius.standard.contract impo
 
 Then report in a few lines, in `WORK/report.md` and to the user:
 
-- the terms read, and `units.redistribute` as proposed; calls and cost, every run counted;
+- the terms read, `units.redistribute` and `units.public_ids` as proposed, and `public_ids.py`'s counts; calls and
+  cost, every run counted;
 - per rule: the step or statement that gave it, and for step 2 the models and how many pairs agreed;
 - per axis: tasks labelled, disagreements left unlabelled, conflicts with a rule kept; the option values left out;
   labels proposed outside `labels.AXES`, written nowhere.

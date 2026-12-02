@@ -224,6 +224,23 @@ class Records(unittest.TestCase):
         other, _ = definitions.setup(bench("gsm8k"), "original", "gpt-4o-mini", "openrouter")
         self.assertNotIn("agent", other)                    # a benchmark without agents of its own: nothing changes
 
+    def test_an_agent_with_vendor_tools_refuses_a_model_its_name_proves_is_anothers(self):
+        def why(model, provider, agent="claude_cuabash"):
+            return definitions.setup(bench("mypcbench"), "model", model, provider, agent)[1]
+        self.assertIn("only Anthropic models know", why("meta/muse-spark-1.3-contributor", "openrouter"))
+        self.assertIn("on OpenAI is not one", why("gpt-5.5", "openai"))
+        self.assertIn("only OpenAI models know", why("claude-sonnet-4-6", "anthropic", "openai_cuabash"))
+        self.assertEqual([why("anthropic/claude-sonnet-4.6", "openrouter"), why("claude-sonnet-4-6", "anthropic"),
+                          why("my-model", "custom"), why("meta/muse-spark-1.3-contributor", "openrouter", "qwen_cuabash")],
+                         ["", "", "", ""])                  # a name of your own server, or an agent with no vendor, proves nothing
+
+    def test_an_agent_refuses_a_model_family_its_code_does_not_fit(self):
+        def why(model, agent="mem0"):
+            return definitions.setup(bench("triggerbench"), "model", model, "openai", agent)[1]
+        self.assertEqual(why("gpt-5.6-luna"), "Mem0's code sends what gpt-5 models refuse: gpt-5.6-luna is one")
+        self.assertIn("o3 models refuse", why("openai/o3-mini"))     # OpenRouter's vendor prefix aside
+        self.assertEqual([why("gpt-4.1-mini"), why("gpt-5.6-luna", "blended_close")], ["", ""])
+
 
 if __name__ == "__main__":
     unittest.main()

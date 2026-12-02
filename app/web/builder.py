@@ -30,7 +30,7 @@ AGENT_NEEDS = {"cursor-cli": ["CURSOR_API_KEY"], "copilot-cli": ["COPILOT_GITHUB
 from . import shared
 from . import execute
 from . import catalogue
-from .agents import ORIGINS, origin_tag
+from .agents import ORIGINS, origin_tag, benchmark_agent_label
 
 
 @app.route("/new-run")
@@ -141,7 +141,7 @@ def _pick_card(b: dict, e: dict) -> dict:
         + [{"text": f"{s['id']} ✗", "class": "no", "title": s["says"]} for r in needed for s in r["skills"] if not s["shown"]] \
         + ([{"text": "older kit", "class": "no", "title": "proven on an older kit: worth running again"}] if any(r["older_kit"] for r in needed) else [])
     lacks = [p.split(".", 1)[-1].rsplit("/v", 1)[0].replace("-", " ").replace("_", " ") for p in b.get("needs") or [] if p not in rows]
-    note = ("Belongs to " + d["benchmark_label"]) if d.get("benchmark") else "Lacks " + (", ".join(lacks) or "a port it needs")
+    note = ("Belongs to " + d["benchmark_label"]) if d.get("benchmark") else "Lacks " + (", ".join(lacks) or "a port it needs") if b.get("needs") else "Original only"
     origin = d.get("from") or "bundled"
     there = {"text": d["benchmark_label"], "value": "benchmark" if d["benchmark"] == b["key"] else "elsewhere"} \
         if d.get("benchmark") else {"text": definitions.FROM[origin], "value": origin}
@@ -151,6 +151,7 @@ def _pick_card(b: dict, e: dict) -> dict:
             "protocol": {"text": e["protocol"], "value": e["protocol"]},
             "origin": origin_tag("benchmark" if d.get("benchmark") else definitions.origin_of(d)),
             "fit": {"text": "Cannot" if why else "Can run it", "value": "unfit" if why else "fit"}, "from": there,
+            "benchmark": benchmark_agent_label(d),
             "proves": [{"text": r["label"], "value": r["port"]} for r in rows.values()],
             "ticks": ticks,
             "alert": {"text": note, "title": "; ".join(why)} if why else None}
@@ -285,10 +286,12 @@ def prerequisites_of(body: dict):
     # one ssh probe per host, all at once: an unreachable host can hold a probe for 8–12 s
     with ThreadPoolExecutor(max(1, min(8, len(wheres)))) as pool:
         machines = list(pool.map(machine, wheres))
-    # a notice, not a refusal: the provider's last test in Settings failed (providers.test)
-    choice = str(body.get("provider") or "")
-    last = providers.tests().get(choice)
-    notes = [f"{providers.label(choice)} failed its last test in Settings: {providers.said(last)}"] if isinstance(last, dict) and not last.get("ok") else []
+    # a notice, not a refusal: a provider's last test in Settings failed (providers.test), the agent's and each role's own
+    tests, notes = providers.tests(), []
+    for choice in dict.fromkeys([str(body.get("provider") or ""), *(out["roles"].values() if runner == "standard" else ())]):
+        last = tests.get(choice) if choice else None
+        if isinstance(last, dict) and not last.get("ok"):
+            notes.append(f"{providers.label(choice)} failed its last test in Settings: {providers.said(last)}")
     return jsonify(machines=machines, ready=prerequisites.ready(machines), errors=[], notes=notes)
 
 

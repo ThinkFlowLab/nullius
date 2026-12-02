@@ -141,9 +141,9 @@ class Client:
     def leaderboard(self, workspace: Optional[str] = None, *, rows=None, every_task: bool = False, hide_axes=(), show_axes=(),
                     hide_versions=(), hide_runs=(), unchecked_labels: Optional[str] = None) -> dict:
         """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``rows``: the keys of the rows
-        compared on shared tasks, every row by default; ``every_task``: the view asked, never ranked; the rest
+        compared on shared tasks, every row by default, none when empty; ``every_task``: the view asked, never ranked; the rest
         leaves an axis, a ``benchmark@version`` or a run out. ``steps`` and ``calls`` stay uncounted."""
-        return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()), tasks="every" if every_task else None,
+        return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
                             hide_axis=list(hide_axes), show_axis=list(show_axes), hide_version=list(hide_versions),
                             hide_run=list(hide_runs), unchecked=unchecked_labels)
 

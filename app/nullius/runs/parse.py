@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "29"
+SCHEMA = "31"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -352,8 +352,8 @@ class Trial:
     rerun: dict = field(default_factory=dict)
     # What the tries before this one cost, summed: kept in the job's
     # `retried/` (`tries`), never a trial of their own, but paid for all the
-    # same, so the job's cost counts them (`Job.total_cost_usd`). None when
-    # none recorded a cost.
+    # same, so the job's cost of all tries counts them
+    # (`Job.total_cost_all_tries_usd`). None when none recorded a cost.
     retried_cost_usd: float | None = None
     # A graded verdict (an F1, partial credit), beside the pass or fail the
     # reward says: the runner records it when its benchmark scores that way.
@@ -664,8 +664,16 @@ class Job:
 
     @property
     def total_cost_usd(self):
-        """The trials' costs and their earlier tries' (``Trial.retried_cost_usd``);
-        None when none reported a cost."""
+        """The trials' costs, each its last try's, as the tokens and the
+        results are; None when none reported a cost."""
+        costs = [t.cost_usd for t in self.trials if t.cost_usd is not None]
+        return sum(costs) if costs else None
+
+    @property
+    def total_cost_all_tries_usd(self):
+        """``total_cost_usd`` and the costs of the tries the trials replaced
+        (``Trial.retried_cost_usd``), paid for all the same; None when none
+        reported a cost."""
         costs = [c for t in self.trials for c in (t.cost_usd, t.retried_cost_usd) if c is not None]
         return sum(costs) if costs else None
 
@@ -1253,7 +1261,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     (``cfg``) and its ``result.json`` (``res``): the benchmark, its version and
     options; the agent as the run named it, the version its trials report
     (``agent_version``) and its options, defaults included; the backend its units ran on; the model; the
-    provider; the serving providers pinned by model (``served_by``) and who
+    provider, and a judge's or user simulator's own (``role_providers``); the serving providers pinned by model (``served_by``) and who
     served (``served``); and the limits in force: time limits by phase, turns,
     model calls, attempts of each unit, retries, units at a time, and the
     spending caps and resource constraints. A fact the job does not record is not a key, never an
@@ -1273,6 +1281,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     # a control asks no model unless it has a judge or a simulated user; the provider it records is then a default
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
+    out["role_providers"] = {r: word(std[r + "_provider"]) for r in ("judge", "simulator") if isinstance(std.get(r + "_provider"), str)}
     pins = std.get("served_by") if isinstance(std.get("served_by"), dict) else {}
     out["served_by"] = {redact(str(m)): [word(s) for s in slugs if isinstance(s, str)]
                         for m, slugs in pins.items() if isinstance(slugs, list) and slugs}

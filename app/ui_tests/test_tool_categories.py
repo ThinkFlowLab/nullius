@@ -116,6 +116,20 @@ class ToolSummaryByCategory(unittest.TestCase):
         for _, _, sentence, _ in SAME_WORK:
             self.assertNotIn(f'data-category="{sentence}"', verbose)
 
+    def test_long_tool_names_are_complete_in_the_table_and_category_help(self):
+        name = 'Read_' + 'conversation_history_' * 6 + '<final>'
+        steps = two_agent_steps()['short'][:1]
+        steps[0]['tool_calls'][0]['function_name'] = name
+        with tempfile.TemporaryDirectory(prefix="nullius-long-tool-") as tmp:
+            record = _job(Path(tmp), "long-tool", "fixture", steps)
+            with patch.object(workspace, "load_jobs", return_value=[record]):
+                html = self.trial_page(record)
+        from html import escape, unescape
+        table = re.search(r'<table class="grid compact tool-names".*?</table>', html, re.S).group(0)
+        cells = re.findall(r'<td[^>]*>(.*?)</td>', table, re.S)
+        self.assertIn(name, [unescape(re.sub(r'<[^>]+>', '', cell)) for cell in cells])
+        self.assertIn(escape(name) + ' ×1', html)
+
     def test_a_trial_without_a_trajectory_shows_no_summary(self):
         with tempfile.TemporaryDirectory(prefix="nullius-no-traj-") as tmp:
             bare = _job(Path(tmp), "bare", "none", [])

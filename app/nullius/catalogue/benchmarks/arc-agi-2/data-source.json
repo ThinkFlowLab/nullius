@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/arcprize/ARC-AGI-2",
+  "revision": "f3283f727488ad98fe575ea6a5ac981e4a188e49",
+  "license": "Apache-2.0",
+  "datasets": {
+    "evaluation": {
+      "folder": "data/evaluation",
+      "tasks": 120,
+      "units": 167,
+      "sha256": "ddb0a9f8794407f47ff9dc692ef7d3e578ddd503c92f555a4f38b509b0ba05aa"
+    }
+  }
+}

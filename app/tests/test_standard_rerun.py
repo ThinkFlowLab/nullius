@@ -19,6 +19,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from nullius import progress
 from nullius.harbor import feed
 from nullius.runs import classify, live, parse
 from nullius.standard.calls import ledger
@@ -184,6 +185,116 @@ class RerunRecords(unittest.TestCase):
         self.assertEqual((card.get("attempt", 1), board["totals"]["cost_usd"]), (1, 0.25))
 
 
+class ProgressRecords(unittest.TestCase):
+    setUp = RerunRecords.setUp
+    job = RerunRecords.job
+
+    def plan(self, name="partial", **kw):
+        return Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp),
+                            name=name, concurrency=1, units_file=UNITS, env={}, say=lambda s: None, **kw))
+
+    def again(self, path, ids):
+        return rerun.rerun(str(path), ids, root=str(self.root), env={}, say=lambda s: None, concurrency=1)
+
+    def test_checkpoint_links_and_fifos_are_absent(self):
+        path = self.plan()
+        outside = self.tmp / "outside.json"
+        outside.write_text(json.dumps({"trials": ["external-marker"]}))
+        checkpoint = path / ".work/progress.json"
+
+        def fifo(content=None):
+            os.mkfifo(checkpoint)
+            if content:
+                self.enterContext(os.fdopen(os.open(checkpoint, os.O_RDWR | os.O_NONBLOCK), "wb", buffering=0)).write(content)
+
+        def directory(content=None):
+            checkpoint.mkdir()
+            if content:
+                (checkpoint / "keep.txt").write_text(content)
+        for make in (lambda: checkpoint.symlink_to(outside), fifo, lambda: fifo(outside.read_bytes()),
+                     directory, lambda: directory("existing evidence")):
+            make()
+            self.again(path, ["wrong"])
+            self.assertNotIn("external-marker", json.loads(checkpoint.read_text())["trials"])
+            self.assertEqual(progress.fold(progress.read(str(path)))["units"]["n"], 3)
+            self.assertEqual(json.loads(outside.read_text()), {"trials": ["external-marker"]})
+            checkpoint.unlink()
+        self.assertEqual(len(list(checkpoint.parent.glob("progress.json.*"))), 2)
+        self.assertEqual([p.read_text() for p in checkpoint.parent.glob("progress.json.*/keep.txt")], ["existing evidence"])
+
+    @staticmethod
+    def kill(path, root):
+        install.HOME = str(Path(root).parent / "installs")
+        def die(r, *args):
+            os.kill(os.getpid(), signal.SIGKILL)
+        with mock.patch.object(run.Run, "control_answer", die):
+            rerun.rerun(path, ["wrong", "model"], root=root, env={}, say=lambda s: None, concurrency=1)
+
+    def crash(self, path):
+        child = subprocess.run([sys.executable, "-c",
+                                "import sys; from tests.test_standard_rerun import ProgressRecords; "
+                                "ProgressRecords.kill(*sys.argv[1:])", str(path), str(self.root)],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        self.assertEqual(child.returncode, -signal.SIGKILL, child.stderr)
+
+    def test_killed_replacement_does_not_count_the_archived_end_on_resume(self):
+        path = self.plan()
+        self.crash(path)
+        self.assertFalse((path / "wrong__u0001/result.json").exists())
+        self.assertTrue((path / "retried/wrong__u0001.try-1/result.json").is_file())
+        self.again(path, ["wrong"])
+        events = progress.read(str(path))
+        got = progress.fold(events)
+        u, row = got["units"], next(s for s in got["stages"] if s["key"] == "units")
+        took = round(sum(e["seconds"] for e in events if e["stage"] == "units" and e.get("state") == "done"), 3)
+        self.assertEqual((u["n"], u["done"], u["failed"], row["seconds"]), (3, 3, 3, took))   # the seconds before the kill kept
+
+    def test_killed_continuation_counts_unstarted_selections_once(self):
+        for ids in (["wrong", "model"], ["wrong"]):
+            with self.subTest(ids=ids):
+                path = self.plan(name=f"partial-{len(ids)}", start_with={"count": 1})
+                self.crash(path)
+                name = next(n for n, u in rerun.planned(str(path)) if u == "model")
+                self.assertFalse((path / name).exists())
+                self.assertFalse(json.loads((path / "result.json").read_text()).get("reruns"))
+                self.again(path, ids)
+                u = progress.fold(progress.read(str(path)))["units"]
+                self.assertEqual((u["n"], u["done"], u["failed"]), (3, 1 + len(ids), 1 + len(ids)))
+
+    def test_merged_job_rerun_starts_from_its_results(self):
+        shards = [str(self.plan(name=f"shard-{i}", shard=(i, 2), launch="one")) for i in (1, 2)]
+        path = self.tmp / "merged"
+        merge.merge(shards, str(path))
+        self.assertEqual(progress.read(str(path)), [])
+        self.again(path, ["wrong"])
+        u = progress.fold(progress.read(str(path)))["units"]
+        self.assertEqual((u["n"], u["done"], u["failed"]), (3, 3, 3))
+
+    def test_stopped_try_counts_only_the_results_kept(self):
+        for fresh in (False, True):
+            with self.subTest(fresh=fresh):
+                path = self.plan(name=f"stop-{fresh}", start_with={"count": 1}) if fresh else self.job()
+                original = (path / "good__u0000/result.json").read_bytes()
+                def stop(r, *args):
+                    r._stopped.set()
+                    raise OSError("stopped")
+                with mock.patch.object(run.Run, "control_answer", stop):
+                    self.again(path, ["wrong" if fresh else "good"])
+                self.assertEqual((path / "good__u0000/result.json").read_bytes(), original)
+                if fresh:
+                    self.assertFalse((path / "wrong__u0001").exists())
+                u = progress.fold(progress.read(str(path)))["units"]
+                self.assertEqual((u["n"], u["done"], u["errors"], u["running"]), (2, 1 if fresh else 2, 0, 0))
+
+    def test_partial_continuations_and_duplicate_selection(self):
+        path = self.plan(start_with={"count": 1})
+        self.again(path, ["wrong", "wrong"])
+        self.again(path, ["good", "model", "model"])
+        self.again(path, ["good", "wrong"])
+        u = progress.fold(progress.read(str(path)))["units"]
+        self.assertEqual((u["n"], u["done"], u["failed"], u["errors"], u["running"]), (3, 3, 3, 0, 0))
+
+
 class RerunTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -237,7 +348,8 @@ class RerunTest(unittest.TestCase):
         self.assertEqual([(n, t.trial_name, t.outcome) for n, t in parse.tries(after["model"])],
                          [(1, f"{name}.try-1", classify.FAILED_VERIFICATION), (2, name, classify.RESOLVED)])
         self.assertAlmostEqual(j0.total_cost_usd, CALL)
-        self.assertAlmostEqual(j1.total_cost_usd, 2 * CALL)                 # the job's cost: every try's
+        self.assertAlmostEqual(j1.total_cost_usd, CALL)                     # the job's cost: the new try's
+        self.assertAlmostEqual(j1.total_cost_all_tries_usd, 2 * CALL)       # and the one it replaced
         res = self.read(job_dir, "result.json")
         self.assertEqual((res["started_at"], res["finished_at"], res["n_total_trials"]),
                          (first["started_at"], first["finished_at"], first["n_total_trials"]))
@@ -354,6 +466,11 @@ class RerunTest(unittest.TestCase):
                 self.assertAlmostEqual(rerun.budget(str(path))["spent_usd"], 2 * CALL)
                 saved = list(path.glob(".work/earlier-reruns.*/rerun-1/ledger/ledger.json"))
                 self.assertEqual([p.read_bytes() for p in saved], [old_ledger])
+                # and its Units seconds are its own runs', none of the earlier run's of the name
+                events = progress.read(str(path))
+                fresh = max(i for i, e in enumerate(events) if e["stage"] == "units" and e.get("state") == "start" and not e.get("snapshot"))
+                took = round(sum(e["seconds"] for e in events[fresh:] if e["stage"] == "units" and e.get("state") == "done"), 3)
+                self.assertEqual(next(s for s in progress.fold(events)["stages"] if s["key"] == "units")["seconds"], took)
 
     def test_a_stop_during_a_rerun_puts_the_try_before_back(self):
         """Stop is a SystemExit in the CLI, landing on the re-run's own thread: whether the try was waiting or
@@ -1151,6 +1268,12 @@ class FinishTest(unittest.TestCase):
         board = live.load(live.feed_path(job_dir)).snapshot()
         self.assertEqual(board["state"], "finished")
         self.assertEqual(sorted((t["trial"], t["outcome"]) for t in board["trials"]), [(n, "resolved") for n in names])
+        # and its progress counts each task once: the try cut off leaves the count, the two runs' seconds add up
+        events = progress.read(job_dir)
+        took = round(sum(e["seconds"] for e in events if e["stage"] == "units" and e.get("state") == "done"), 3)
+        folded = progress.fold(events)
+        self.assertEqual((folded["units"]["n"], folded["units"]["done"], folded["units"]["errors"],
+                          next(s["seconds"] for s in folded["stages"] if s["key"] == "units")), (5, 5, 0, took))
         # finished whole: nothing more to take, said, and nothing written
         whole, said_lines = digest(job_dir), []
         got = rerun.rerun(job_dir, [], every_unfinished=True, env=self.env, say=said_lines.append, root=root)
@@ -1242,7 +1365,7 @@ class FinishTest(unittest.TestCase):
         entry = self.read(job_dir, "result.json")["reruns"][-1]
         self.assertEqual((entry["begun"], entry["stopped"]), ([], True))
         self.assertEqual({k for k, v in digest(job_dir).items() if whole.get(k) != v}, {"result.json", "events.jsonl", "progress.jsonl",
-                                                ".work/rerun-1/budget.json", ".work/rerun-1/ledger/ledger.json"})
+                                                ".work/progress.json", ".work/rerun-1/budget.json", ".work/rerun-1/ledger/ledger.json"})
 
     def test_each_refusal_moves_nothing(self):
         job_dir, root = self.capped()

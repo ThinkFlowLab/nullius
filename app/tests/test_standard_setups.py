@@ -131,6 +131,16 @@ class Choosing(unittest.TestCase):
         self.assertIsNone(o)
         self.assertIn("not served by openai", why)
 
+        orig = dict(SETUPS["original"], providers={"openai": "", "openrouter": "", "custom": ""},
+                    served_as={"paper-1-16k": "openai/gpt-4o"})
+        b = dict(self.b, setups=dict(SETUPS, original=orig))
+        for provider, sent in (("openai", "gpt-4o"), ("openrouter", "openai/gpt-4o"), ("custom", "openai/gpt-4o")):
+            with self.subTest(provider=provider):
+                o, why = definitions.setup(b, "original", "paper-1-16k", provider)
+                self.assertEqual((o["asked"], o["sent"], why), ("paper-1-16k", sent, ""))
+                self.assertEqual(definitions.upstream_name(orig, sent, provider), "paper-1-16k")
+                self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["paper-1-16k"], sent)
+
     def test_the_originals_side_models_go_as_the_provider_serves_them_and_never_as_the_reader(self):
         b = dict(self.b, setups=dict(SETUPS, original=dict(SETUPS["original"], side_models=["extractor"])))
         o, _ = definitions.setup(b, "original", "paper-1", "openrouter")
@@ -322,9 +332,12 @@ class Recipe(unittest.TestCase):
         r.update(**kw)
         return recipe.compile(r)
 
-    def test_a_setup_and_a_judge_need_a_provider_that_serves_chat(self):
+    def test_a_setup_and_a_judge_need_a_provider_that_serves_what_they_speak(self):
         said = [e["message"] for e in self.compiled(others=["original"], provider="anthropic", model="claude-x")["errors"]]
         self.assertIn("Anthropic does not serve what LoCoMo 3eb6f2c original speaks: choose another provider.", said)
+        said = [e["message"] for e in self.compiled(others=["original"], benchmark="clawmark", datasets=["no_accounts"],
+                                                    provider="anthropic", model="claude-x")["errors"]]    # its setup speaks messages
+        self.assertFalse([m for m in said if "does not serve" in m], said)
         said = [e["message"] for e in self.compiled(others=["nop"], benchmark="longmemeval", datasets=["longmemeval_s"], provider="anthropic")["errors"]]
         self.assertIn("Anthropic does not serve what LongMemEval's judge speaks: choose another provider.", said)
 

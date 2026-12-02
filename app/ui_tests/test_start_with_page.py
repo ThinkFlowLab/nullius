@@ -543,6 +543,6 @@ const back=(from,name,to)=>{step.els=draw(from);globalThis.document={activeEleme
                    "rec.start_with={all:'1',more:'2'};rec.model='gpt-5-mini';rec.concurrency=1;rec.unsandboxed=true;"
                    f"new Function('C','r','d',{json.dumps(handler)})(C,()=>rec,{{stdDataset:'all'}});"
                    "process.stdout.write(JSON.stringify(rec));")
-        recipe = json.loads(subprocess.run([node, "-e", program], capture_output=True, text=True, check=True, timeout=10).stdout)
+        recipe = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True, timeout=10).stdout)
         self.assertEqual(recipe["start_with"], {"more": "2"})
         self.assertEqual(self.post("/new-run/runner", {"recipe": recipe})["errors"], [])

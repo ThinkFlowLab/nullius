@@ -9,7 +9,7 @@ setup.
 - **Harbor** runs through `uvx` with a pinned PyPI release or locally built repository commit. A Harbor run needs `docker ps` to answer.
 - **The standard** runs from the current checkout or installed package; a host gets the running backend and effective catalogue, source edits and user entries included, never configuration or credentials. Several
   machines run one shard each.
-- **Keys**: a run gets only its provider's key and endpoint; logs are
+- **Keys**: a run gets only its providers' keys and endpoints (the agent's, a judge's or simulator's own); logs are
   redacted. The standard's agents and upstream scripts get only the relay's
   word, never a key.
 - What a recipe needs of each machine is asked before Run and again as it
@@ -35,7 +35,7 @@ automatically: `nullius migrate --from CHECKOUT` previews, `--apply` copies.
 A set `WORKSPACES_DIR` and raw runs stay where they are; default workspaces are copied.
 
 Migrated catalogue entries keep their versions across upgrades as user overrides; **Use bundled entry** on an entry's page removes
-its user override, including local proof records, to resume bundled updates.
+its user override, keeping its local proof records, to resume bundled updates.
 Existing destination entries must match exactly.
 Conflicts stop migration before copying.
 

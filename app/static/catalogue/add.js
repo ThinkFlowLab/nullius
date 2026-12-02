@@ -25,14 +25,14 @@
   // Fill the prompt as it is typed: trim values and omit an empty Remark line.
 
   const field = id => document.getElementById(id);
-  const out = field('std-add-prompt'), copy = field('std-add-copy'), hint = field('std-add-hint');
+  const out = field('std-add-prompt'), copy = field('std-add-copy');
   const build = () => {
     const tpl = d.querySelector(`template[data-add-kind="${field('std-add-kind').value}"]`).content.textContent;
     const v = { name: field('std-add-name').value.trim(), source: field('std-add-source').value.trim(), remark: field('std-add-remark').value.trim() };
     const lines = tpl.split('\n').filter(l => v.remark || l !== 'Remark: {remark}');
     out.textContent = lines.join('\n').replace(/\{(name|source|remark)\}/g, (_, k) => v[k]);
     const ready = !!(v.name && v.source);
-    copy.disabled = !ready; hint.hidden = ready;
+    copy.disabled = !ready;
   };
   ['std-add-name', 'std-add-source', 'std-add-remark'].forEach(id => field(id).addEventListener('input', build));
   field('std-add-kind').addEventListener('change', build);

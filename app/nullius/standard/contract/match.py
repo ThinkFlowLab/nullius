@@ -40,6 +40,8 @@ def fit(bench: dict, other: dict) -> List[str]:
         return [f"{name} is the reference agent of {', '.join(only)}, and runs no other benchmark"]
     if "driver" in (other.get("start") or {}):     # its benchmark's driver runs it: no port to prove
         return []
+    if not bench.get("needs"):
+        return [f"{bench['label']} runs only as its Original setup"]
     why = []
     for p in bench.get("needs") or []:
         on = str((proven.get(p) or {}).get("version") or "")

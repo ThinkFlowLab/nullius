@@ -78,14 +78,14 @@ DATASETS = {
     "swe-bench-verified": {
         "title": "SWE-bench Verified",
         "what": (
-            "500 real GitHub issues drawn from 12 widely used Python projects — Django, "
+            "500 real GitHub issues drawn from 12 widely used Python projects: Django, "
             "SymPy, scikit-learn, matplotlib, requests and others. Each task hands the agent "
             "a repository at the commit before the fix, plus the issue text."
         ),
         "scored": (
             "The agent must produce a patch. It is applied to a clean checkout and the test "
             "suite is run: FAIL_TO_PASS tests must flip from failing to passing, and "
-            "PASS_TO_PASS tests must stay green — so a patch cannot pass by breaking "
+            "PASS_TO_PASS tests must stay green; so a patch cannot pass by breaking "
             "unrelated behaviour."
         ),
         "note": (
@@ -113,7 +113,7 @@ DATASETS = {
     "terminal-bench": {
         "title": "Terminal-Bench",
         "what": (
-            "Tasks that exercise a real terminal inside an isolated container — building and "
+            "Tasks that exercise a real terminal inside an isolated container: building and "
             "configuring software, debugging a broken environment, driving command-line tools "
             "end to end. From the same team as Harbor."
         ),
@@ -153,7 +153,7 @@ COLUMNS = [
     dict(key="raw", label="Raw", type="num", title="Solved ÷ all trials", off=True),
     dict(key="adjusted", label="Adjusted", type="num", title="Solved ÷ trials that actually ran (excludes infra failures)"),
     dict(key="infra", label="Infra errors", type="num",
-         title="Trials that never got a fair attempt — rate limits and setup failures. Excluded from Adjusted."),
+         title="Trials that never got a fair attempt: rate limits and setup failures. Excluded from Adjusted."),
     dict(key="broke", label="Broke tests", type="num", title="Trials whose patch broke previously-passing tests"),
     dict(key="tokens", label="Tokens", type="num", title="Input + output tokens across the run"),
     dict(key="cost", label="Cost", type="num", title="Only recorded by agents that report it"),
@@ -295,8 +295,8 @@ def _import_roots(roots, import_root):
                 why = redact(str(e) or f"{module.NAME} could not read it")
                 app.logger.warning("Not imported: %s — %s", redact(tree), why)
                 if has_request_context():
-                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span> '
-                                 f'— {escape(why)}'), "error")
+                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span>'
+                                 f': {escape(why)}'), "error")
     return resolved
 
 

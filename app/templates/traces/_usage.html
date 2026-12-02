@@ -57,8 +57,8 @@
         <span class="chip" title="Summed from per-step metrics, or the trajectory's final metrics">reasoning <b>{{ traj.total_reasoning_tokens|tokens('control') }}</b></span>
       {% endif %}
     </div>
-    <p class="muted small">One column per LLM step, height ∝ input tokens; the gray band is what came from cache.
-      {%- if traj.cache and traj.cache.convention == 'anthropic' %} Anthropic-style usage: cache writes are added back onto the step that paid for them.{%- endif %}</p>
+    <p class="muted small">One column per model step; height shows input tokens, gray shows cached input.
+      {%- if traj.cache and traj.cache.convention == 'anthropic' %} Cache writes count on the step that paid for them.{%- endif %}</p>
     {% endif %}
 
 </div>

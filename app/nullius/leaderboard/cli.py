@@ -7,7 +7,7 @@ import os
 import sys
 
 from nullius.runs import parse
-from . import labels as labelling, service, weights
+from . import labels as labelling, service, weighting, weights
 
 
 def options(parser):
@@ -19,6 +19,25 @@ def options(parser):
     parser.add_argument("--hide-version", dest="hide_versions", action="append", default=[], metavar="BENCHMARK@VERSION", help="leave a benchmark version's runs out")
     parser.add_argument("--hide-run", dest="hide_runs", action="append", default=[], metavar="ID", help="leave a run out, so another may count")
     parser.add_argument("--unchecked-labels", dest="unchecked", choices=labelling.UNCHECKED, help=f"task labels not checked at a run's benchmark version; default: LEADERBOARD_UNCHECKED_LABELS, else omit")
+
+
+def weight(text):
+    """``BENCHMARK:AXIS=NUMBER`` as (benchmark, axis, weight); no number is 1 again."""
+    cell, _, value = text.rpartition("=")
+    benchmark, _, axis = cell.rpartition(":")
+    try:
+        return benchmark, axis, float(value) if value else None
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text}: BENCHMARK:AXIS=NUMBER") from None
+
+
+def axis_weight(text):
+    """``AXIS=NUMBER`` as (axis, weight); no number is 1 again."""
+    axis, _, value = text.rpartition("=")
+    try:
+        return axis, float(value) if value else None
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text}: AXIS=NUMBER") from None
 
 
 def chosen(args) -> dict:
@@ -67,13 +86,24 @@ def main(argv=None):
         epilog="Exit 0: read; 2: usage, an unknown row or axis; 3: missing root. Rows are compared on the tasks they all evaluated; --json holds both views.")
     parser.add_argument("roots", nargs="*", help="result roots in one workspace; omit for catalogue rows without recorded-run measurements")
     options(parser)
-    parser.add_argument("--json", action="store_true", help="full precision: rows and their keys, both views, N, ranks, coverage, pass^k, runs, warnings and observed metric counts")
+    parser.add_argument("--function", choices=tuple(weighting.FUNCTIONS), help="the scoring function, saved in the profile, counts at first. counts: each task once; "
+                        "vector: Overall weighs each axis; matrix: an axis weighs each benchmark, and Overall is the average of the axes")
+    parser.add_argument("--weight", dest="cells", action="append", default=[], type=weight, metavar="BENCHMARK:AXIS=NUMBER",
+                        help="save one weight of the matrix, relative within its axis; no number is 1 again")
+    parser.add_argument("--axis-weight", dest="axis_weights", action="append", default=[], type=axis_weight, metavar="AXIS=NUMBER",
+                        help="save one weight of the vector, relative within its family; no number is 1 again")
+    parser.add_argument("--normalize-weights", action="store_true", help="rewrite the function's weights so each axis of the matrix, or each family of the vector, sums to 1; one that sums to 0 is left")
+    parser.add_argument("--reset-weights", action="store_true", help="every weight of the function back to 1")
+    parser.add_argument("--json", action="store_true", help="full precision: rows and their keys, both views, N, ranks, each axis's definition, coverage, pass^k, runs, weights, warnings and observed metric counts")
     args = parser.parse_args(argv)
     if any(not os.path.isdir(root) for root in args.roots):
         print("A result root does not exist or is not a directory.", file=sys.stderr)
         return 3
     try:
-        result = service.document(service.qualified(parse.load_all(args.roots)), workspace_open=bool(args.roots), deferred=True, **chosen(args))
+        jobs = service.qualified(parse.load_all(args.roots))
+        read = lambda deferred=False: service.document(jobs, workspace_open=bool(args.roots), deferred=deferred, **chosen(args))
+        service.weigh(read, function=args.function, cells=args.cells, axes=args.axis_weights, normalize=args.normalize_weights, reset=args.reset_weights)
+        result = read(deferred=True)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -84,6 +114,24 @@ def main(argv=None):
         print(line)
     shared = result["tasks"] == "shared"
     print(("Shared tasks" if shared else "Every task (not comparable)") + f" · unchecked labels: {result['unchecked']}")
+    matrix = result["weights"]
+    print(" · ".join(filter(None, (f"Function: {matrix['name']}", matrix["note"]))))
+    if result["function"] == "vector":
+        for family in labelling.FAMILIES:
+            if result[family]:
+                print(f"  {family.capitalize()}: " + " · ".join(f"{axis} {matrix['vector'][axis]:g}" for axis in result[family]))
+    if result["function"] == "matrix":
+        for axis in result["axes"]:
+            column = [f"{b['name']} {b['cells'][axis]['weight']:g}" for b in matrix["benchmarks"] if axis in b["cells"]]
+            if column:
+                print(f"  {axis}: {' · '.join(column)}")
+        unused = " · ".join(f"{u['name']} {u['axis']} {u['weight']:g}" for u in matrix["unused"])
+        if unused:
+            print(f"  Not applied: {unused}. No compared task of the benchmark has the label.")
+    if matrix["zero"]:
+        print(f"  Not scored: {', '.join(matrix['zero'])}. The weights sum to 0.")
+    for axis in result["axes"]:
+        print(f"{axis}: {result['about'][axis]['definition']}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
         print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(overall)}")

@@ -3,11 +3,14 @@
 {% from '_page.html' import page_head %}
 {% from 'runs/_launch_ask.html' import delete_ask, dialogs %}
 {% extends "base.html" %}
-{% block title %}Runs — Nullius{% endblock %}
+{% block title %}Runs · Nullius{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/launches.css') }}">
 <script src="{{ url_for('static', filename='tables.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 
+
+{#- A cost cell's hint: the cost of all tries, where it differs from the cost shown. #}
+{% macro all_tries(j) %}{% set every = j.total_cost_all_tries_usd|usd(j.kind) %}{% if every != j.total_cost_usd|usd(j.kind) %} title="Cost of all tries {{ every }}"{% endif %}{% endmacro %}
 
 {#- A row's name as the launch's table shows it: the control, the agent, else its job id past the launch's prefix. #}
 {% macro row_name(r, L) %}{% set j = r.job %}{{ r.control or (j.agent_label if j and j.agent_label else r.job_id[L.prefix|length - 1:] if L.prefix.endswith('*') and r.job_id.startswith(L.prefix[:-1]) else r.job_id) }}{% endmacro %}
@@ -56,7 +59,7 @@
           {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run</span>{% endif %}</td>
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
-        <td class="num lh-more">{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num lh-more"{{ all_tries(j) if j }}>{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open →' }}</a>{% endif %}</td>
       </tr>
@@ -91,7 +94,7 @@
 <div class="bar">
   {% for k in ORDER %}{% if totals[k] %}
     <button class="seg oc-{{ k }}" style="flex:{{ totals[k] }}" data-outcome="{{ k }}"
-            title="{{ LABELS[k] }}: {{ totals[k] }} — click to filter"></button>
+            title="{{ LABELS[k] }}: {{ totals[k] }}: click to filter"></button>
   {% endif %}{% endfor %}
 </div>
 <div class="runs-filters">
@@ -149,8 +152,8 @@
       <span>{{ g.summary or 'checks only' }}</span>
       {% if g.paused %}<span class="launch-paused">Paused after a failure: <a href="{{ url_for('job', job_id=g.paused, workspace=workspace.name) }}">continue or stop</a></span>{% endif %}
       <span class="header-spacer"></span>
-      {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Open this launch's recipe</a>{% endif %}
-      {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare these {{ g.compare|length }}</a>
+      {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Recipe</a>{% endif %}
+      {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare {{ g.compare|length }}</a>
       {% elif g.agents %}<span class="faint" title="Two finished agents with a verdict are needed">Compare needs two finished agents</span>{% endif %}
       {#- every row is of runs Nullius made: the launch goes as one, its shards with it, asked first in the dialog below #}
       {% if g.gone %}{% call delete_ask(L, g.gone) %}{% for r in g.controls + g.agents %}<li>{{ row_name(r, L) }}{% if r.shards %} ({{ r.shards|length }} shards){% endif %}</li>{% endfor %}{% endcall %}{% endif %}
@@ -191,7 +194,7 @@
         {%- elif j.is_running and e %} <span class="badge"
           title="This run was {{ e[0] }} at {{ e[1].strftime('%H:%M:%S') }}Z; Harbor never closed it, so its record still names {{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending. Those trials will not run.">{{ e[0] }}</span>
         {%- elif j.is_running %} <span class="badge warn"
-          title="{{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending — this run is not finished; its numbers are partial">running</span>{% endif %}</td>
+          title="{{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending; this run is not finished; its numbers are partial">running</span>{% endif %}</td>
       <td data-col="agent"><span>{{ j.agent_label or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
           title="Harbor control: applies the gold patch or does nothing. Never calls a model.">control</span>{% endif %}</td>
@@ -231,7 +234,7 @@
          and the two rates show absence with the verdict in their tooltip.
          All three sort at -2 — below the agents and below a run nothing
          scored (-1) — so the columns keep the controls apart. #}
-      {% set ctl_title = v.control ~ " is a Harbor control: it must be " ~ v.expected ~ " on every task — " ~ v.label ~ ". Not a score." %}
+      {% set ctl_title = v.control ~ " is a Harbor control: it must be " ~ v.expected ~ " on every task: " ~ v.label ~ ". Not a score." %}
       <td data-col="solved" data-sort="-2" class="align-right control-verdict {{ v.state }}" title="{{ ctl_title }}">{{ v.label }}</td>
       <td data-col="raw" data-sort="-2" class="align-right faint" title="{{ ctl_title }}">—</td>
       <td data-col="adjusted" data-sort="-2" class="align-right faint" title="{{ ctl_title }}">—</td>
@@ -266,7 +269,7 @@
         {{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}</td>
       {# A control's real $0.00 sorts as zero; an unmeasured agent sorts last. #}
       <td data-col="cost" data-sort="{{ j.total_cost_usd if j.total_cost_usd is not none else (0 if j.is_control else -1) }}"
-          class="align-right {{ '' if (j.total_cost_usd or j.is_control) else 'faint' }}">{{ j.total_cost_usd|usd(j.kind) }}</td>
+          class="align-right {{ '' if (j.total_cost_usd or j.is_control) else 'faint' }}"{{ all_tries(j) }}>{{ j.total_cost_usd|usd(j.kind) }}</td>
     </tr>
     {% endfor %}
   </tbody>
