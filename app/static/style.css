@@ -8,7 +8,7 @@
   --ic-lg: 24px;                                 /* an interface icon standing as a tile; a logo in a card, a row or a tile */
   --ic-xl: 32px;                                 /* an interface icon at its largest drawn size */
   --tool-h: 2.1rem;                               /* a page's buttons and a table's controls: as tall as a small button with its icon */
-  --h1-size: clamp(1.75rem, 2.5vw, 2.15rem);
+  --h1-size: clamp(1.35rem, 2vw, 1.65rem);
   --head-gap: 1.5rem;                             /* under a page's head, on every page */
   --nav-hover: #32363d;
   --nav-text: #d6d9df;
@@ -272,7 +272,7 @@ h1 { font-size: var(--h1-size); font-weight: 500; line-height: 1.22; letter-spac
 
 /* the page head (templates/_page.html): the title flush left, one line under it, the page's buttons right of the
    title's first line and centred on it; on a narrow screen the buttons go under, flush left. One gap under it. */
-.page-head { --h1-line: calc(var(--h1-size) * 1.22); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem 1.5rem; margin: 0 0 var(--head-gap); }
+.page-head { --h1-line: calc(var(--h1-size) * 1.22); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem 1.5rem; margin: 0 0 var(--head-gap); }
 .page-head > h1 { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
 .page-head-mark { display: inline-flex; align-items: center; height: var(--h1-line); margin-right: .45em; vertical-align: top; }
 .page-head .page-head-mark > * { width: calc(var(--h1-size) * .9); height: calc(var(--h1-size) * .9); }
@@ -325,7 +325,7 @@ h3 .total { margin-left: .15rem; color: var(--text); font-weight: 600; text-tran
 /* the behaviour flags as a table */
 .jflags-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: .4rem 0 .5rem; }
 .jflags-head h3 { margin: 0; }
-.jflags { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border-soft); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.jflags { width: 100%; min-width: 36rem; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border-soft); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 .jflags th { text-align: left; font-weight: 500; color: var(--text-dim); font-size: .8rem; padding: .7rem 1rem; border-bottom: 1px solid var(--border-soft); }
 .jflags td { padding: .9rem 1rem; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
 .jflags tr:last-child td, .jflags tr.jflag-detail td { border-bottom: none; }
@@ -1028,20 +1028,6 @@ tr.control-row td { color: var(--text-dim); }
   .glossary dl > div { grid-template-columns: 1fr; gap: .2rem; }
 }
 
-.datasets { display: flex; flex-direction: column; gap: .85rem; }
-.dataset {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 1.1rem 1.25rem;
-}
-.dataset-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; margin-bottom: .55rem; }
-.dataset-name {
-  font-size: 1rem; margin: 0; color: var(--text);
-  text-transform: none; letter-spacing: -0.01em;
-}
-.dataset-count { color: var(--text-faint); font-size: .8rem; white-space: nowrap; }
-.dataset p { margin: .5rem 0 0; color: var(--text-dim); font-size: .9rem; max-width: 78ch; }
-.dataset .lede { color: var(--text); font-weight: 500; }
-
 .legend { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1.5rem; }
 .chip {
   font: inherit; font-size: .77rem; line-height: 1;
@@ -1182,42 +1168,6 @@ pre.msg { color: var(--text); max-height: 220px; }
 .cat-plan .cat-dot, .chip.cat-plan::before { background: var(--cat-plan); }
 .cat-other .cat-dot, .chip.cat-other::before { background: var(--text-faint); }
 
-.setup-wrap { max-width: 720px; margin: 7vh auto 0; text-align: center; }
-.setup-wrap .subtitle { justify-content: center; font-size: .95rem; }
-.setup-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 2.25rem 2.5rem; margin-top: 1.75rem; text-align: left; }
-.field-label { font-size: .74rem; text-transform: uppercase; letter-spacing: .09em; color: var(--text-dim); font-weight: 500; margin-bottom: .55rem; }
-/* + sits at the end of the row so it lines up with the input, not the label */
-.add-btn {
-  font: inherit; font-size: 1.15rem; line-height: 1; cursor: pointer; flex: none;
-  width: 2.6rem; height: 2.6rem; display: inline-flex;
-  align-items: center; justify-content: center;
-  background: var(--surface-2); color: var(--text-dim);
-  border: 1px solid var(--border); border-radius: 8px;
-}
-.add-btn:hover { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
-.add-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
-
-.path-row { display: flex; gap: .6rem; margin-bottom: .5rem; align-items: center; }
-.row-x {
-  font: inherit; font-size: .9rem; cursor: pointer; flex: none;
-  display: inline-grid; place-items: center; padding: 0;
-  width: 2.6rem; height: 2.6rem; border-radius: 8px;
-  background: none; color: var(--text-faint);
-  border: 1px solid transparent;
-}
-.row-x:hover { color: var(--bad); border-color: var(--border); }
-.path-actions { display: flex; align-items: center; gap: .6rem; margin-top: .9rem; }
-.submit-row { margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border-soft); }
-.submit-row .footnote { margin: 0; }
-
-.staged { list-style: none; margin: .9rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
-.staged li {
-  display: flex; align-items: center; gap: .6rem;
-  background: var(--surface-2); border: 1px solid var(--border-soft);
-  border-radius: 8px; padding: .45rem .5rem .45rem .7rem; font-size: .86rem;
-}
-.staged-name { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
-.staged-count { font-size: .78rem; white-space: nowrap; }
 input[type=text] {
   flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
   color: var(--text); font: .95rem var(--mono); padding: .8rem .95rem; outline: none;
@@ -1263,22 +1213,6 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
 @media (prefers-reduced-motion: reduce) {
   .btn, .btn:hover, .btn:active { transition: none; transform: none; }
 }
-.divider { display: flex; align-items: center; gap: .9rem; color: var(--text-faint); font-size: .74rem; text-transform: uppercase; letter-spacing: .1em; margin: 1.5rem 0; }
-.divider::before, .divider::after { content: ""; height: 1px; background: var(--border-soft); flex: 1; }
-.drop {
-  display: block;
-  border: 1.5px dashed var(--border); border-radius: 10px; padding: 2.5rem 1.25rem;
-  text-align: center; color: var(--text-dim); font-size: .95rem;
-  transition: border-color .12s, background .12s, color .12s;
-  cursor: pointer;
-}
-/* Children must not receive pointer/drag events: dragleave bubbling up from them
-   is what made the highlight flicker while dragging across the zone. */
-.drop > * { pointer-events: none; }
-.drop:hover { border-color: var(--text-faint); background: var(--surface-2); color: var(--text); }
-.drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-.drop strong { color: var(--text); font-weight: 500; }
-.drop .hint { font-size: .82rem; color: var(--text-faint); margin-top: .4rem; }
 /* Neutral by default — only .error earns the red treatment, so a hint never
    reads as a failure. */
 .alert {
@@ -1391,13 +1325,10 @@ a.chip { text-decoration: none; }
 .ch-x-title { margin: .15rem 0 0; font-size: .7rem; line-height: 1.3; text-align: center; color: var(--text-faint); }
 
 .chart-legend { margin: 0; gap: .3rem; }
-.chart-legend .chip { font-size: .68rem; }
+.chart-legend .chip { border-color: var(--text-faint); background: var(--surface); color: var(--text); }
 .chart-legend a.chip:hover { border-color: var(--accent); }
 .chart-note { margin: 0; font-size: .72rem; }
 .chart-foot { margin: .8rem 0 0; }
-.chart-values { margin-top: .6rem; }
-.chart-values table { margin-top: .6rem; }
-.chart-values caption { caption-side: top; text-align: left; font-size: .78rem; color: var(--text-dim); padding-bottom: .25rem; }
 
 /* Same hue-by-kind mapping as the waterfall, so a colour means one thing on the
    page. The default keeps a single-series chart — and an unknown enum value —
@@ -1780,8 +1711,6 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 .std-fidelity.ok { color: var(--ok) !important; }
 .std-fidelity.no { color: var(--bad) !important; }
 /* A port's skills under it, shown or not (an agent's page, the builder's agent step): the skill's id in small type. */
-.std-skills { display: block; }
-.std-skills code { font-size: 11px; color: var(--text-faint); }
 .std-options { margin-top: 18px; }
 .std-options h3 { font-size: 13px; margin: 0 0 2px; }
 .std-options > small { display: block; color: var(--text-dim); font-size: 12px; margin-bottom: 10px; }
@@ -1815,7 +1744,6 @@ select.ui-select-native { display: none !important; }
 .ui-select-trigger[data-placeholder] { color: var(--text-faint); }
 .ui-select-trigger[hidden] { display: none; }
 .ui-select-menu { position: fixed; inset: auto; margin: 0; padding: 5px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); box-shadow: 0 12px 30px #0005; overflow-y: auto; overscroll-behavior: contain; font: 13px/1.5 var(--sans); z-index: 100; }
-.path-suggestions { font-family: var(--mono); }
 .ui-option-label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ui-select-option { padding: 6px 9px; border-radius: 5px; cursor: pointer; overflow-wrap: anywhere; }
 .ui-select-option:hover, .ui-select-option.is-active { background: var(--nav-hover); }

@@ -1,7 +1,7 @@
 {
   "schema": "nullius.agent/v1",
   "key": "pi",
-  "label": "pi",
+  "label": "Pi",
   "company": "Earendil",
   "summary": "An extensible terminal coding agent; its ACP adapter does not forward session MCP servers.",
   "upstream": {

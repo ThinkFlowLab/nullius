@@ -1,4 +1,4 @@
-"""New workspace with no path makes an empty workspace; adding runs still needs a path."""
+"""Creating a workspace opens it with no runs."""
 import json
 from pathlib import Path
 import tempfile
@@ -29,38 +29,34 @@ class EmptyWorkspace(unittest.TestCase):
         return response
 
     def test_a_name_alone_creates_and_opens_an_empty_workspace(self):
-        response = self.post("/use-path", name="Scratch", path="", new="1")
+        response = self.post("/workspaces/create", name="Scratch")
         self.assertEqual(response.status_code, 302)
         ws = web.shared.STATE["workspace"]
         self.assertEqual((ws.name, ws.label, ws.roots), ("scratch", "Scratch", []))
         self.assertEqual(json.loads((self.home / "scratch/workspace.json").read_text())["roots"], [])
         html = self.client.get("/runs").get_data(as_text=True)
-        self.assertIn("Add runs to Scratch", html)
+        self.assertIn("Open run builder", html)
         self.assertNotIn("Nothing job-shaped", html)
 
+    def test_previously_converted_jobs_stay_readable_when_reopened(self):
+        ws = workspace.create(str(self.home), [str(self.root / "source")], "Saved")
+        converted = str(Path(ws.imports_dir) / "job")
+        ws.job_roots = [converted]
+        workspace.save(ws)
+        web.shared.open_workspace(workspace.load(str(self.home), ws.name))
+        self.assertIn(converted, web.shared.STATE["job_roots"])
+
     def test_a_blank_name_gives_two_random_words(self):
-        self.post("/use-path", new="1")
+        self.post("/workspaces/create")
         ws = web.shared.STATE["workspace"]
         adjective, noun = ws.name.split("-")
         self.assertIn(adjective, workspace.ADJECTIVES)
         self.assertIn(noun, workspace.NOUNS)
 
-    def test_adding_nothing_to_the_open_workspace_creates_nothing(self):
-        for route in ("/use-path", "/upload"):
-            with self.subTest(route=route):
-                self.post(route, new="0")
-                self.assertIsNone(web.shared.STATE["workspace"])
-                self.assertFalse(self.home.exists())
-        with self.client.session_transaction() as session:
-            self.assertIn("nothing to scan", str(session.get("_flashes")))
 
-    def test_a_missing_path_creates_nothing(self):
-        self.post("/use-path", name="Scratch", path=str(self.root / "missing"), new="1")
-        self.assertIsNone(web.shared.STATE["workspace"])
-        self.assertFalse(self.home.exists())
 
     def test_the_form_needs_its_token(self):
-        response = self.client.post("/use-path", data={"name": "Scratch", "new": "1"})
+        response = self.client.post("/workspaces/create", data={"name": "Scratch"})
         self.addCleanup(response.close)
         self.assertEqual(response.status_code, 403)
         self.assertFalse(self.home.exists())

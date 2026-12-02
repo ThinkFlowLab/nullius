@@ -97,7 +97,7 @@ class PriceTiersBrowser(unittest.TestCase):
             page.add_init_script("localStorage.setItem('theme', '" + theme + "')")
             page.add_init_script("localStorage.setItem('nullius-onboarding', JSON.stringify({asked:true,dismissed:true}))")
             page.set_default_timeout(5000)
-            page.goto('http://localhost/settings#prices')
+            page.goto('http://localhost/settings?embedded=1#prices')
             page.locator('#price-model').fill('browser-model')
             page.locator('#price-input').fill('1')
             page.locator('#price-output').fill('2')

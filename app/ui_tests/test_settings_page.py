@@ -36,9 +36,15 @@ class SettingsPage(unittest.TestCase):
         self.client = web.app.test_client()
 
     def page(self, **kw):
-        r = self.client.get("/settings", **kw); self.addCleanup(r.close)
+        r = self.client.get("/settings?embedded=1", **kw); self.addCleanup(r.close)
         self.assertEqual(r.status_code, 200)
         return r.get_data(as_text=True)
+
+    def test_direct_settings_opens_the_popup(self):
+        response = self.client.get('/settings')
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, '/runs?settings=1')
 
     def token(self):
         self.page()
@@ -272,11 +278,11 @@ class SettingsPage(unittest.TestCase):
         """DNS rebinding: a page on attacker.example resolved to 127.0.0.1 is
         same-origin with itself, so the Host decides, on every route."""
         rebound = {"base_url": "http://rebind.attacker.example:5057"}
-        self.assertEqual(self.client.get("/settings", **rebound).status_code, 421)
+        self.assertEqual(self.client.get("/settings?embedded=1", **rebound).status_code, 421)
         r = self.post({"HOSTS": "bench"}, headers={"Origin": "http://rebind.attacker.example:5057"}, **rebound)
         self.assertEqual(r.status_code, 421); self.assertIsNone(self.file())
         for served in ("http://127.0.0.1:5057", "http://[::1]:5057", "http://localhost:5057"):
-            self.assertEqual(self.client.get("/settings", base_url=served).status_code, 200, served)
+            self.assertEqual(self.client.get("/settings?embedded=1", base_url=served).status_code, 200, served)
 
     def test_an_origin_that_only_starts_like_this_one_is_refused(self):
         self.assertEqual(self.post({"HOSTS": "bench"}, headers={"Origin": "http://localhost.evil.example"}).status_code, 403)
@@ -323,6 +329,11 @@ class SettingsPage(unittest.TestCase):
         status, body = save({"endpoint_name": "No URL"})
         self.assertEqual((status, body["ok"], body["message"]), (400, False, "A provider needs its name and its base URL."))
         self.assertEqual(save({"endpoint_name": "Bad", "endpoint_url": "has space"})[0], 400)
+        before = self.file()
+        self.assertEqual(save({"endpoint_name": "Bad endpoint", "endpoint_url": "https://example.test/v1",
+                               "endpoint_protocol:chat": "not a URL"})[0], 400)
+        self.assertEqual(self.file(), before)
+
         self.assertEqual(settings.endpoint_ids(), ["GPU_BOX_2"])
         before = self.file()
         r = self.client.post("/settings/save", data={"endpoint_name": "X", "endpoint_url": "http://x/v1"}, headers={"Origin": "http://localhost"})   # no form token
@@ -1216,7 +1227,7 @@ class SettingsPage(unittest.TestCase):
         html = self.page()
         self.assertEqual(asked, [])                                         # never on save or on a page load
         self.assertIn('data-provider-test="openai"', self.card(html, "openai"))
-        self.assertNotIn("data-provider-test=", self.card(html, "typesafe"))
+        self.assertIn('data-provider-test="typesafe"', self.card(html, "typesafe"))
         self.assertIn("data-provider-test-all", html)
         with self.assertNoLogs(level="DEBUG"):
             r = self.ask("openai")
@@ -1229,11 +1240,9 @@ class SettingsPage(unittest.TestCase):
         self.assertNotIn("Key refused", self.card(self.page(), "openai"))
         self.assertEqual(asked, ["openai"])
 
-    def test_typesafe_has_no_test_and_a_test_keeps_the_write_guards(self):
+    def test_a_provider_test_keeps_the_write_guards(self):
         self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_HOME": str(self.tmp)}))
         self.stack.enter_context(patch.object(providers, "_get", lambda *a, **kw: self.fail("must not fetch")))
-        os.environ["TYPESAFE_API_KEY"] = "ts-synthetic-0123456789"
-        self.assertEqual(self.ask("typesafe").status_code, 400)
         self.assertEqual(self.ask("openai", csrf="invalid").status_code, 403)
         self.assertEqual(self.ask("openai", environ_base={"REMOTE_ADDR": "10.0.0.7"}).status_code, 403)
         self.assertEqual(providers.tests(), {})

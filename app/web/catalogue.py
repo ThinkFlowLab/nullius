@@ -74,8 +74,8 @@ def _card(row, sheet) -> dict:
             "runs": [{"text": label, "class": "rt-" + way, "title": "Runs with " + name, "value": way}
                      for way, (label, name) in RUNS_WITH.items() if way in b.harness],
             "needs": [{"text": label, "value": n} for n, label in needs.items()] if needs else [dict(zip(("value", "text"), NEEDS_NOTHING))],
-            "tasks": {"text": tasks, "label": unit.capitalize(), "value": tasks.replace(",", "").split("–")[-1]},
-            "versions": {v: {"text": n, "label": u.capitalize()} for v, (n, u) in row["versions"].items()},
+            "tasks": {"text": tasks, "label": "Tasks", "title": "Tasks per dataset" if unit == "tasks each" else "Tasks", "value": tasks.replace(",", "").split("–")[-1]},
+            "versions": {v: {"text": n, "label": "Tasks", "title": "Tasks per dataset" if u == "tasks each" else "Tasks"} for v, (n, u) in row["versions"].items()},
             "datasets": {"text": len(ds), "label": "Datasets" if len(ds) != 1 else "Dataset"},
             "evaluates": {"text": FAMILIES[row["family"]], "value": standard_definitions.names.wire(row["family"]), "title": f"{row['kind'].capitalize()} Modules" if row["kind"] else ""},
             "scoring": b.scoring, "blocker": b.blocker[:1].upper() + b.blocker[1:]}

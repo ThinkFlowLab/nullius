@@ -39,7 +39,7 @@
     groups.forEach(g => { g.head.hidden = !g.rows.some(r => r.matched); g.btn.setAttribute('aria-expanded', String(g.open)); });
   }
   groups.forEach(g => g.head.addEventListener('click', e => {
-    if (e.target.closest('a')) return;
+    if (e.target.closest('a, input')) return;
     g.open = g.chosen = !g.open; reveal();
     if (g.open && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       g.rows.forEach(r => { if (!r.hidden) r.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, 0, 0, 1)' }); });
@@ -181,7 +181,20 @@
     const tasks = n => n + (n === 1 ? ' task' : ' tasks');
     const where = $('p.muted', ask), again = where.textContent;
     const recount = () => { const c = chosen(), n = c.length; pickN.textContent = n + ' chosen'; go.disabled = !n;
-      go.textContent = n && c.every(first) ? 'Run selected' : 'Run selected again'; };
+      go.textContent = n && c.every(first) ? 'Run selected' : 'Run selected again';
+      groups.forEach(g => {
+        const box = $('.pick-group', g.head), children = g.rows.map(r => $('.pick-row', r)).filter(Boolean);
+        if (!box) return;
+        const selected = children.filter(x => x.checked).length;
+        box.checked = children.length > 0 && selected === children.length;
+        box.indeterminate = selected > 0 && selected < children.length;
+      });
+    };
+    groups.forEach(g => $('.pick-group', g.head)?.addEventListener('change', event => {
+      g.rows.forEach(r => { const box = $('.pick-row', r); if (box) box.checked = event.target.checked; });
+      recount();
+    }));
+    recount();
     ticks.forEach(x => x.addEventListener('change', recount));
     $('#pick-shown').addEventListener('click', () => { rows.forEach(r => { const x = $('.pick-row', r); if (x && r.matched) x.checked = true; }); recount(); });
     // the rest, or a set's tasks not yet run: those rows ticked alone, then the same question

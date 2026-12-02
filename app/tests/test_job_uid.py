@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from nullius import workspace
-from nullius.runs import parse
+from nullius.runs import parse, uid
 from nullius.standard.runner import job
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +50,13 @@ class JobUid(unittest.TestCase):
         write(os.path.join(d, "result.json"), {"id": "run", "started_at": started})
         write(os.path.join(d, "a__u0000", "result.json"), {"task_name": "a", "trial_name": "a__u0000"})
         return d
+
+    def test_previously_converted_jobs_keep_their_identity_facts(self):
+        for cfg in ({"harness": "atif", "command": "python -m nullius.importers.cli '/old/source path'"},
+                    {"harness": "otel", "datasets": [{"path": "/old/source path"}]}):
+            with self.subTest(format=cfg["harness"]):
+                self.assertEqual(uid.facts("/jobs/run", cfg, {}),
+                                 {"v": 1, "format": cfg["harness"], "folder": "run", "source": "/old/source path"})
 
     def test_a_new_standard_job_declares_a_uuid_a_resume_into_its_folder_keeps(self):
         d = os.path.join(self.tmp, "run")

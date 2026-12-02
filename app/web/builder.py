@@ -21,7 +21,7 @@ from nullius.standard.requirements import hostreq
 from nullius.standard.pages import recipe as standard_recipe
 
 from .core import app
-from .filters import agent_mark_url
+from .filters import agent_mark_url, module_mark_url
 
 # Harbor agents that call their vendor with a key of their own, beside the model's (read from Harbor's agents): each
 # entry's names are alternatives, any one of them will do.
@@ -146,7 +146,7 @@ def _pick_card(b: dict, e: dict) -> dict:
     there = {"text": d["benchmark_label"], "value": "benchmark" if d["benchmark"] == b["key"] else "elsewhere"} \
         if d.get("benchmark") else {"text": definitions.FROM[origin], "value": origin}
     return {"pick": {"value": d["_ref"], "disabled": bool(why)}, "id": "pick-" + d["_ref"].replace(":", "-").replace("@", "-"),
-            "icon": agent_mark_url(d["key"]) if b["family"] == "agent" else "", "title": {"text": title, "title": d.get("summary", "")},
+            "icon": agent_mark_url(d["key"]) if b["family"] == "agent" else module_mark_url(d["key"]), "title": {"text": title, "title": d.get("summary", "")},
             "search": " ".join([title, d["key"], version, e["protocol"], d.get("summary", "")]),
             "protocol": {"text": e["protocol"], "value": e["protocol"]},
             "origin": origin_tag("benchmark" if d.get("benchmark") else definitions.origin_of(d)),

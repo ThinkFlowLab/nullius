@@ -454,6 +454,20 @@ process.stdout.write(JSON.stringify(out));
 ''')
         self.assertEqual(got, {"filter": [True, True, True], "sort": [True, True, True], "columns": [True, True, True]})
 
+    def test_a_flipped_filter_stays_inside_a_narrow_viewport(self):
+        got = node(r'''
+window.innerWidth = 320;
+const button = el('button', {}), menu = el('div', {hidden: true}, el('input', {}));
+Object.defineProperty(menu, 'offsetLeft', {get: () => menu.style.left ? parseFloat(menu.style.left) : -136});
+menu.getBoundingClientRect = () => ({left: 100 + menu.offsetLeft, right: 336 + menu.offsetLeft});
+T.menu(button, menu);
+button.click();
+const first = menu.getBoundingClientRect();
+button.click(); button.click();
+process.stdout.write(JSON.stringify([first, menu.getBoundingClientRect(), button.getAttribute('aria-expanded')]));
+''')
+        self.assertEqual(got, [{"left": 76, "right": 312}, {"left": 76, "right": 312}, "true"])
+
     def test_two_toolbars_on_one_page_sort_their_own_table(self):
         got = node(r'''
 const make = id => build({id, cols: [['n', 'num']], rows: [1, 3, 2].map(n => ({search: '', cells: [n]})), filter: null});

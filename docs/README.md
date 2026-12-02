@@ -5,7 +5,7 @@ Nullius runs AI evaluations on your machines and opens every score into the evid
 | Do | How |
 | --- | --- |
 | Run | A benchmark against agents, Modules or its own setup, on the Nullius standard or Harbor |
-| Open | Nullius and Harbor jobs; ATIF and OpenTelemetry exports, converted on open |
+| Open | Nullius and Harbor jobs |
 | Inspect | Trials, conversations, traces, verifier reports, judgements; no model key |
 | Compare | Runs on their shared tasks |
 | Bring in | A benchmark, agent or Module, by one prompt or by hand |

@@ -4,7 +4,7 @@ Nullius runs AI evaluations and opens every score into its evidence, to tell an
 agent's failure from a benchmark's.
 
 - Runs through the Nullius standard (`docs/standard.md`) or Harbor, only when
-  asked. Reads Harbor, ATIF and OpenTelemetry results.
+  asked. Reads Nullius and Harbor results.
 - `app/nullius/` is the backend: standard library only, except code that runs in
   an upstream's own environment. `app/web/` is Flask, the web framework and the
   only runtime dependency.
@@ -62,13 +62,14 @@ is: `grep -m1 '"""' app/nullius/*.py app/nullius/runs/*.py`.
 | `app/nullius/leaderboard/` | Reading `labels.json`, scoring each axis over its labelled tasks, the board's selection |
 | `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `modules/`: its definition and code |
 | `app/nullius/recipes/`, `harbor/` | What the builder offers and saves; the Harbor a recipe pins |
-| `app/nullius/importers/`, `judge/` | Foreign results in; questions to a judge model |
+| `app/nullius/judge/` | Questions to a judge model |
 | `app/nullius/standard/` | The standard: `contract/`, `requirements/`, `protocols/`, `calls/`, `backends/`, `runner/`, `proofs/`, `pages/`, whose imports never loop, and the conformance `kits/` |
 | `app/web/` | One module per area; `core` is the application, `shared` what pages share. Write `shared.STATE`, so one patch reaches all |
 | `app/templates/`, `app/static/` | The interface, under the same names |
 | `app/tests/`, `app/ui_tests/` | Backend and route suites; fixtures are small and hand-made |
 | `app/site/`, `docs/` | The website; the documentation it publishes |
-| `.agents/skills/` | Skills, `/name` here; `.claude/skills` links to it |
+| `.agents/skill-library/` | Skill sources grouped into integrations, evaluation and maintenance |
+| `.agents/skills/` | Flat skill symlinks for `/name` discovery; `.claude/skills` links to it |
 
 ## Commands
 

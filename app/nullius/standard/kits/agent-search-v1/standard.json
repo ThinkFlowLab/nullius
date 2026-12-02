@@ -1,7 +1,7 @@
 {
   "schema": "nullius.benchmark/v1",
   "key": "agent-search-v1",
-  "kit_version": 2,
+  "kit_version": 1,
   "label": "Kit: agent.search/v1",
   "summary": "Search a generated HTTP collection from the task environment, distinguish the current source and follow a reference; retrieve the supporting document and cite its exact evidence. Uses the agent\u2019s available tools, including a terminal, with no injected MCP tools.",
   "family": "agent",

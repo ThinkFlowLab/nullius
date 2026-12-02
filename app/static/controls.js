@@ -1,8 +1,8 @@
 // Keep real selects as form/state owners; render a consistent, keyboard-accessible menu.
 (() => {
   const controls = new Map(); let active = null, serial = 0, scheduled = false;
-  function optionLabel(target, option) {
-    target.textContent = option?.dataset.label || option?.textContent || 'Select…';
+  function optionLabel(target, option, compact = false) {
+    target.textContent = (compact && option?.dataset.shortLabel) || option?.dataset.label || option?.textContent || 'Select…';
     const origin = option?.dataset.origin;
     if (!['official', 'experiment'].includes(origin)) return;
     const label = document.createElement('span');
@@ -106,9 +106,9 @@
         select.addEventListener('change', () => { button.removeAttribute('aria-invalid'); scan(); });
       }
       const option = select.selectedOptions[0];
-      const signature = JSON.stringify([option?.textContent, option?.dataset.label, option?.dataset.origin]);
+      const signature = JSON.stringify([option?.textContent, option?.dataset.label, option?.dataset.origin, option?.dataset.shortLabel]);
       if (button.dataset.optionLabel !== signature) {
-        optionLabel(button, option);
+        optionLabel(button, option, true);
         button.dataset.optionLabel = signature;
       }
       if ('placeholder' in (option?.dataset || {})) button.setAttribute('data-placeholder', ''); else button.removeAttribute('data-placeholder');   // nothing chosen: a default, shown as a placeholder is

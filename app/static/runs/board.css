@@ -236,6 +236,12 @@
   .rp .board:not(.no-judge) .b-tot .kv > .k { grid-column: 1; }
 }
 @container board (max-width: 760px) {
+  .rp .board:not(.no-judge) .b-tot { grid-template-columns: max-content minmax(0, 1fr); }
+  .rp .board:not(.no-judge) .b-tot .token-split { grid-column: 1 / -1; height: auto; }
+  .rp .b-tot .token-split { min-width: 0; max-width: 100%; margin-left: 0; }
+  .rp .token-split .pop > summary { white-space: normal; }
+  .rp .token-split .popm { max-width: calc(100vw - 64px); box-sizing: border-box; white-space: normal; }
+
   .rp .board, .rp .board.no-judge, .rp .board:not(.no-judge) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rate" "out" "judge" "tot"; grid-template-rows: none; }
   .rp .lab .aside { gap: 10px; }
   .rp .b-judge .lab { flex-wrap: wrap; height: auto; min-height: 44px; padding-block: 8px; }
@@ -352,7 +358,7 @@
 .rp .pick, .rp .pick-why { margin-left: auto; }
 .rp .pick { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rp .pick-n { white-space: nowrap; }
-.rp .pick-row { float: left; margin: 4px 8px 0 0; accent-color: var(--accent); }
+.rp :is(.pick-row, .pick-group) { float: left; margin: 4px 8px 0 0; accent-color: var(--accent); }
 .rp .pick-row + .task { display: block; overflow: hidden; }     /* a name that wraps stays beside its tick */
 .rp .tt:has(.pick-row) td:first-child { min-width: 172px; }      /* the tick's room, beside the name's */
 /* a task with no result: a hollow mark, no outcome's colour */
@@ -383,10 +389,10 @@ dialog.std-how.rerun-ask { width: min(520px, calc(100vw - 32px)); }
 .rp .more > details > summary:hover { color: var(--text); }
 .rp .more summary .end { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font-size: 12px; color: var(--text-faint); }
 .rp .more summary .end .off { font: 11.5px var(--mono); color: var(--text); }
-.rp .more > details[open] { grid-column: 1 / -1; }
+.rp .more > details { grid-column: 1 / -1; }
 .rp .rcmd { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 6px; }
 .rp .rcmd code { flex: 1; min-width: 0; white-space: pre-wrap; padding: 7px 10px; border-radius: 6px; background: var(--rail); border: 1px solid var(--hair); font: 11.5px/1.5 var(--mono); color: var(--text-dim); overflow-wrap: anywhere; }
-.rp dl.gl { margin: 12px 0 4px; display: grid; grid-template-columns: 13rem minmax(0, 54rem); gap: 10px 20px; font-size: 12.5px; }
+.rp dl.gl { margin: 12px 0 4px; display: grid; grid-template-columns: 13rem minmax(0, 54rem); gap: 12px 20px; }
 .rp dl.gl dt { color: var(--text); display: flex; gap: 8px; align-items: baseline; align-self: start; }
 .rp dl.gl dt .sw { align-self: center; flex: none; }
 .rp dl.gl dd { margin: 0; color: var(--text-dim); }

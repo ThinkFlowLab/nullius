@@ -1,5 +1,5 @@
 {% macro agent_mark(kind, key, label, css='agent-logo') -%}
-  {% set source = agent_mark_url(key) if kind == 'agent' else none %}
+  {% set source = agent_mark_url(key) if kind == 'agent' else module_mark_url(key) %}
   {% if source and '#' in source %}<svg class="{{ css }}" aria-hidden="true"><use href="{{ source }}"/></svg>
   {% elif source %}<img class="{{ css }}" src="{{ source }}" alt="" aria-hidden="true">
   {% else %}{{ label[:1] }}{% endif %}
@@ -32,6 +32,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='onboarding.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='settings/modal.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='workspaces/create.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body{% if embedded %} class="settings-embedded"{% endif %}>
@@ -89,7 +91,7 @@
         <div class="pop-empty">{% if workspace %}No other workspace yet.{% else %}No workspace yet.{% endif %}</div>
         {% endfor %}
         <div class="pop-sep"></div>
-        <a class="pop-item" role="menuitem" href="{{ url_for('import_page', new=1) }}"><svg class="ic"><use href="#i-plus"/></svg>New workspace</a>
+        <button class="pop-item" role="menuitem" type="button" data-workspace-new aria-haspopup="dialog"><svg class="ic"><use href="#i-plus"/></svg>New workspace</button>
         <a class="pop-item" role="menuitem" href="{{ url_for('workspaces_page') }}"><svg class="ic"><use href="#i-ws"/></svg>All workspaces</a>
       </div>
     </div>
@@ -122,7 +124,7 @@
           <div class="tree-kids"{% if not tree_open %} hidden{% endif %}>
             {% for b in (nav_catalog.listed_benchmarks if nav_catalog else []) %}
             <a class="tree-item leaf st-{{ b.origin }}{{ ' on' if ep == 'benchmark_page' and request.view_args.get('key') == b.key }}" href="{{ url_for('benchmark_page', key=b.key) }}">
-              <span class="leaf-dot"></span><span class="lbl">{{ b.title }}</span>
+              <svg class="agent-logo nav-agent-logo" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ b.key }}"/></svg><span class="lbl">{{ b.title }}</span>
             </a>
             {% endfor %}
           </div>
@@ -137,7 +139,7 @@
           <div class="tree-kids"{% if not tree_open %} hidden{% endif %}>
             {% for item in nav_definitions[kind] %}
             <a class="tree-item leaf{{ ' on' if ep == entry_ep and request.view_args.get('key') == item.key }}" href="{{ url_for(entry_ep, key=item.key) }}">
-              {% if kind == 'agent' and agent_marks.get(item.key) %}{{ agent_mark(kind, item.key, item.label, 'agent-logo nav-agent-logo') }}{% else %}<span class="leaf-dot"></span>{% endif %}<span class="lbl">{{ item.label }}</span>
+              {% if (kind == 'agent' and agent_marks.get(item.key)) or (kind == 'module' and module_mark_url(item.key)) %}{{ agent_mark(kind, item.key, item.label, 'agent-logo nav-agent-logo') }}{% else %}<span class="leaf-dot"></span>{% endif %}<span class="lbl">{{ item.label }}</span>
             </a>
             {% endfor %}
           </div>
@@ -150,7 +152,7 @@
             <button class="tree-caret" type="button" aria-expanded="{{ 'true' if tree_open else 'false' }}" aria-label="{{ 'Fold' if tree_open else 'Unfold' }} the kits list"><svg class="ic"><use href="#i-chev"/></svg></button>
           </div>
           <div class="tree-kids"{% if not tree_open %} hidden{% endif %}>
-            {% for item in nav_kits %}<a class="tree-item leaf{{ ' on' if ep == 'kit_page' and request.view_args.get('key') == item.key }}" href="{{ url_for('kit_page', key=item.key) }}"><span class="leaf-dot"></span><span class="lbl">{{ item.label }}</span></a>{% endfor %}
+            {% for item in nav_kits %}<a class="tree-item leaf{{ ' on' if ep == 'kit_page' and request.view_args.get('key') == item.key }}" href="{{ url_for('kit_page', key=item.key) }}"><svg class="ic" aria-hidden="true"><use href="{{ kit_icon(item.key) }}"/></svg><span class="lbl">{{ item.label }}</span></a>{% endfor %}
           </div>
         </div>
       </div>
@@ -421,6 +423,8 @@ document.querySelectorAll('.toast').forEach(t => {
 <script src="{{ url_for('static', filename='controls.js') }}"></script>
 {% if judgements_unmoved() %}<script src="{{ url_for('static', filename='judgements-move.js') }}" data-url="{{ url_for('judgements_move') }}" data-csrf="{{ csrf_token() }}"></script>{% endif %}
 {% if not embedded %}
+{% include "workspaces/_create.html" %}
+<script src="{{ url_for('static', filename='workspaces/create.js') }}"></script>
 <dialog id="settings-modal" class="settings-modal" aria-labelledby="settings-modal-title">
   <header class="settings-modal-head">
     <h2 id="settings-modal-title" tabindex="-1" autofocus>Settings</h2>

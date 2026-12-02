@@ -439,7 +439,7 @@ its local proof records, saved runs and credentials remain. Proofs the bundled e
 | `setup` | `unit`, `dir`; `attempt` with `limits.attempts`; `participant` (`agent`, `capability` or `control`) with `driver.participant` | `{prompt}`, any `mcp` servers, `environment`, an own image's `image`, `prepare`, `mount`, `internet` and `verify`, and `agent_seconds`, the unit's own agent timeout (up to 6 hours, instead of `limits.turn_seconds`); `progress`, a file in the trial the driver rewrites: `{steps, steps_limit, ended}` |
 | `turn` | The transcript so far; `simulator: {model, base_url, key}` when there is one; `judge` for an upstream that grades as the conversation ends; `attempt` with `limits.attempts` | The next message, `{done: true}`, or `restart` |
 | `produce` | A Module benchmark's recall, `base_url` and `key` | The reading, through the relay |
-| `answer` | `unit, dir, setup, model, base_url, key` | `{answer}`: the upstream's own answerer, for a [setup](#setups-as-published-your-model-your-agent-or-capability) |
+| `answer` | `unit, dir, setup, model, base_url, key` | `{answer}`: the upstream's own answerer, for a [setup](#setups-as-published-your-model-your-agent-or-module) |
 | `score` | `unit, dir, transcript, answer`, `setup`, `verified` for an own image, `judge: {model, base_url, key}` when judged | `{reward, detail}`, optional `group` (a nonempty string identifying the task containing this unit, for the additional [grouped score means](field-guide.md#best-of-k-scores)), and `passed` when the benchmark passes or fails; `parts: {n, by, parts}` when the reward is a mean over several parts (a conversation's questions); the job's mean weighs it by `n` and breaks it down by `by`; `complement: {label, score, n, why}`, an experiment judge's score beside the reward, weighed by `n`, `why` the sentence its tooltip opens with; `stopped`, the reason of a stop asked while the unit ran, kept as `verifier_result.stopped`; `detail` holds benchmark-specific evidence, redacted for display; `detail.steps`, `detail.steps_limit` and `detail.ended`, the benchmark's own count of steps, its limit and its end |
 | `oracle` | `{unit, dir}` | `{answer}`, the reference; a workspace benchmark also writes it into `dir` |
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
@@ -545,7 +545,9 @@ running as root, with Python and git. The proof records its image and root user;
 not prove a benchmark instance or broaden benchmark restrictions. Capped
 conformance requires current prices for every model called.
 
-### A capability
+<a id="a-capability"></a>
+
+### A Module
 
 Follow [Add a Module manually](modules/add-manually.md).
 
@@ -625,7 +627,9 @@ Use pinned upstream code. Review any proposed custom implementation before it
 is written; accept conformance and trial results with inspectable evidence
 and stated gaps. Model-backed checks incur provider charges.
 
-## Setups: as published, your model, your agent or capability
+<a id="setups-as-published-your-model-your-agent-or-capability"></a>
+
+## Setups: as published, your model, your agent or Module
 
 One **Original** procedure, with participant and model chosen independently in
 the builder.
@@ -804,7 +808,9 @@ Each `proven` record holds its model, score, kit version, skills shown and, for 
 
 </div>
 
-## Capability naming compatibility
+<a id="capability-naming-compatibility"></a>
+
+## Module naming compatibility
 
 Earlier user catalogues using `features/` or `capabilities/`, `feature.json`,
 `nullius.feature/v1`, the `feature` or `capability` family, or
@@ -821,8 +827,7 @@ benchmark's `family`, a proof's `kind`, a job's `standard.kind` and
 
 The older `new feature` and `new capability` commands, `--family feature`,
 `--family capability` and `--port feature.memory/v1` remain accepted aliases.
-`/capabilities` pages redirect to `/modules`; `/import-capability` and
-`/import-feature` remain aliases of `/import-module`.
+`/capabilities` pages redirect to `/modules`. Use `/import-module` to import a Module.
 
 Normal upstream scoring rules and expected use of a chosen model belong in
 `benchmark.json`'s `good_to_know` list, rendered as **Good to know**. Reserve

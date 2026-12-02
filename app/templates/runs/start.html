@@ -4,8 +4,7 @@
 {% block crumb %}/ runs{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/start.css') }}">{% endblock %}
 {% block body %}
-{# No workspace open: the two ways to have runs - start one, or bring the ones
-   made elsewhere - then the workspaces already here, and the mark last. #}
+{# Build a run or open an existing workspace. #}
 <div class="start">
   {{ page_head('Runs', sub='0 runs') }}
 
@@ -15,12 +14,6 @@
       <h2 class="start-t" id="start-build">Build a run</h2>
       <p class="start-d">Choose a benchmark, an agent and a model. Follow the results here.</p>
       <a class="start-action start-primary" href="{{ url_for('new_run') }}">Open run builder <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
-    </section>
-    <section class="start-card" aria-labelledby="start-bring">
-      <span class="start-ic" aria-hidden="true"><svg class="ic ic-lg"><use href="#i-import"/></svg></span>
-      <h2 class="start-t" id="start-bring">Import results</h2>
-      <p class="start-d">Bring in ATIF trajectories or OpenTelemetry exports.</p>
-      <a class="start-action" href="{{ url_for('import_page', new=1) }}">Choose files or folder <span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-external"/></svg></span></a>
     </section>
   </div>
 

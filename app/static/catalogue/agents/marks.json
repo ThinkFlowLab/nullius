@@ -7,5 +7,9 @@
   "claude-code": "brand/marks.svg#anthropic",
   "terminus-2": "brand/marks.svg#harbor",
   "digitalmate": "catalogue/agents/digitalmate.svg",
-  "swe-agent": "catalogue/agents/swe-agent.ico"
+  "swe-agent": "catalogue/agents/swe-agent.ico",
+  "hermes": "catalogue/agents/hermes.svg",
+  "kilo-code": "catalogue/agents/kilo-code.svg",
+  "openclaw": "catalogue/agents/openclaw.svg",
+  "pi": "catalogue/agents/pi.svg"
 }

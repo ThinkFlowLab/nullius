@@ -88,6 +88,15 @@
     return true;
   }
   window.nulliusOpenSettings = open;
+  const entry = new URL(location.href);
+  if (entry.searchParams.get('settings') === '1') {
+    const target = '/settings' + entry.hash;
+    entry.searchParams.delete('settings');
+    entry.hash = '';
+    history.replaceState(null, '', entry);
+    open(target, document.querySelector('a[href="/settings"]'));
+  }
+
   document.addEventListener('click', event => {
     const link = event.target.closest('a[href]');
     if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target || link.download) return;

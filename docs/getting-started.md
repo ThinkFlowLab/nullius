@@ -121,9 +121,6 @@ source. Keep raw run directories available. See [migration rules](settings/READM
 
     The same command, on a Harbor job directory.
 
-=== "ATIF or OpenTelemetry"
-
-    In the workspace menu, choose **New workspace**. The root is converted into the workspace's `imported/`; the source files are left as they are.
 
 Then [read the results](results.md).
 

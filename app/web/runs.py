@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 from itertools import combinations
 from dataclasses import replace
 from flask import (
@@ -20,7 +19,6 @@ from flask import (
 )
 from markupsafe import Markup, escape
 from nullius import execution
-from nullius import importers as harnesses
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
 from nullius import workspace
@@ -29,7 +27,6 @@ from nullius.standard.runner import sets as task_sets
 
 from .core import app
 from . import shared
-
 
 
 @app.route("/")
@@ -47,15 +44,14 @@ def index():
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return render_template("runs/setup.html", scanned=bool(shared.STATE["roots"]), mode="add",
-                               workspaces=workspace.list_all(shared.WS_HOME))
+        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME))
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
     # Each folder by itself: of two folders of one id, the first is its launch's (``_first``), the other its own run's.
     by_id, key = _first(jobs, have), lambda j: (j.job_id, j.dir)
     ended = {key(j): shared.ended_for(j.job_id, j) if by_id[j.job_id] is not j else
              runs[j.job_id].job_state(j.job_id) if j.job_id in runs else None for j in jobs}
-    # The header, the chips and the mix bar describe the agents' trials. A
+    # The header and the chips describe the agents' trials. A
     # control (nop, oracle) is a check on the tasks, not a competitor: it is
     # listed on its own line as behaved or not (`feasibility.summary_of`),
     # and its trials never enter the totals.
@@ -70,18 +66,6 @@ def index():
             totals[k] += v
         n_trials += len(j.trials)
 
-    # Only describe datasets these runs actually used, most-used first.
-    used = {}
-    for j in jobs:
-        entry = used.setdefault(j.dataset, {"runs": 0, "trials": 0})
-        if verdicts[key(j)] is None:          # agents only, as the header counts them
-            entry["runs"] += 1
-            entry["trials"] += len(j.trials)
-    datasets = [
-        {"name": name, "info": shared.dataset_info(name), **counts}
-        for name, counts in sorted(used.items(), key=lambda kv: -kv[1]["trials"])
-    ]
-
     # Distinct values behind the Filter menu's lists, as (value, label).
     choices = {
         "dataset": sorted(
@@ -93,16 +77,11 @@ def index():
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
     view = request.args.get("view") if request.args.get("view") in ("launch", "all") else "launch"
-    states = {}
-    for g in groups:
-        for row in g["agents"]:
-            states[row["state"]] = states.get(row["state"], 0) + 1
     return render_template(
         "runs/index.html", jobs=jobs, totals=totals, n_trials=n_trials,
         n_agent_runs=len(agents), controls=controls, verdicts=verdicts, ended=ended,
-        datasets=datasets, choices=choices, pulse=_roots_pulse(), preparing=preparing,
-        launches=groups, view=view, states=states,
-        n_checked=sum(1 for g in groups if g["checked"]),
+        choices=choices, pulse=_roots_pulse(), preparing=preparing,
+        launches=groups, view=view,
         n_checks=sum(g["n_checks"] for g in groups),
     )
 
@@ -467,78 +446,13 @@ def runs_pulse():
     return response
 
 
-def _readable(roots, shown=lambda root: root):
-    """Split *roots* into the ones a workspace can adopt and the ones it must
-    not, each of those with why.
-
-    A root is refused when the importer that claims it cannot read it — a
-    ``run.json`` that is not JSON, a log of the wrong shape — or when nothing
-    claims it and nothing in it is job-shaped either. The message is redacted before it is shown: a
-    file's path or content is arbitrary text, and a credential in a bad one
-    must not reach the page because the file was bad.
-    """
-    kept, refused = [], []
-    for root in roots:
-        why = harnesses.problem(root)
-        if why is None and not parse.find_job_dirs([root]) and harnesses.detect(root) is None:
-            why = (f"nothing job-shaped here, and no importer recognises it "
-                   f"(known: {harnesses.labels()})")
-        if why is None:
-            kept.append(root)
-        else:
-            refused.append((shown(root), why))
-    return kept, refused
-
-
-def _refused_message(refused):
-    """One line per refused root, the root in monospace like `_bad_paths_message`."""
-    return Markup("<br>".join(
-        f'Not imported: <span class="mono">{escape(redact(root))}</span>: {escape(why)}'
-        for root, why in refused))
-
-
-def _gone_into(name):
-    """``into`` names a workspace that is gone: nothing is added, not even to the open one."""
-    flash(Markup('No workspace called <span class="mono">{}</span>: nothing added.').format(name), "error")
-    return redirect(url_for("workspaces_page"))
-
-
-def _after_import(good, refused, new, into=""):
-    """Where a submission lands: the runs list, or the Workspaces page for
-    roots added ``into`` a named workspace — or, when something was refused,
-    the picker, which is the page that shows the message. The runs list does
-    not, and a refusal nobody sees is a silent success."""
-    if refused:
-        flash(_refused_message(refused), "error")
-        return redirect(url_for("import_page", new="1" if new and not good else None, into=into or None))
-    return redirect(url_for("workspaces_page" if into else "index"))
-
-
-@app.route("/use-path", methods=["POST"])
-def use_path():
+@app.route("/workspaces/create", methods=["POST"])
+def workspace_create():
+    """Create and open an empty workspace."""
     shared._require_csrf()
-    new, into = request.form.get("new") == "1", request.form.get("into", "")
-    if into and workspace.load(shared.WS_HOME, into) is None:
-        return _gone_into(into)
     label = (request.form.get("name") or "").strip()
-    if new and not any(p.strip() for p in request.form.getlist("path")):
-        shared.open_workspace(workspace.create(shared.WS_HOME, [], label))   # no path: an empty workspace
-        return redirect(url_for("index"))
-    good, bad = shared.resolve_submitted_paths(request.form.getlist("path"))
-    if bad:
-        flash(shared._bad_paths_message(bad), "error")
-    good, refused = _readable(good)
-    if good:
-        shared.adopt_roots(good, label=label, new=new, into=into)
-    return _after_import(good, refused, new, into)
-
-
-@app.route("/api/folders", methods=["POST"])
-def folder_suggestions():
-    shared._require_csrf()
-    response = jsonify(paths=shared.suggest_directories(request.form.get("path", "")))
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    shared.open_workspace(workspace.create(shared.WS_HOME, [], label))
+    return redirect(url_for("index"))
 
 
 @app.route("/change-source", methods=["POST"])
@@ -547,74 +461,6 @@ def change_source():
     shared._require_csrf()
     shared.close_workspace()
     return redirect(url_for("index"))
-
-
-@app.route("/import")
-def import_page():
-    """The picker: add runs to the open workspace or the one ``?into=`` names, or start a new one."""
-    into = workspace.load(shared.WS_HOME, request.args.get("into", ""))
-    if request.args.get("into") and into is None:
-        return _gone_into(request.args["into"])
-    target = into or shared.STATE["workspace"]
-    mode = "new" if request.args.get("new") == "1" or target is None else "add"
-    return render_template("runs/setup.html", scanned=False, mode=mode, target=target, into=into,
-                           workspaces=workspace.list_all(shared.WS_HOME))
-
-
-@app.route("/upload", methods=["POST"])
-def upload():
-    shared._require_csrf()
-    if request.form.get("into") and workspace.load(shared.WS_HOME, request.form["into"]) is None:
-        return _gone_into(request.form["into"])
-    files = request.files.getlist("files")
-    files = [f for f in files if f.filename]
-    # One Parse button serves both halves of the form, so typed paths can
-    # arrive alongside uploaded folders.
-    typed, bad = shared.resolve_submitted_paths(request.form.getlist("path"))
-    if bad:
-        flash(shared._bad_paths_message(bad), "error")
-    if not files:
-        if typed:
-            shared.set_source(typed)
-        else:
-            flash("No files received; nothing to scan.", "error")
-        return redirect(url_for("index"))
-
-    tmp = tempfile.mkdtemp(prefix="nullius_jobs_")
-    saved = 0
-    for f in files:
-        dest = shared._safe_dest(tmp, f.filename)
-        if dest is None:
-            continue
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        f.save(dest)
-        saved += 1
-    if not saved:
-        flash("Upload failed; no files could be saved.", "error")
-        return redirect(url_for("index"))
-
-    # Scan uploaded folders without also scanning tmp, which would import them twice.
-    # Use tmp only for loose files; name sources and errors after the uploaded paths.
-    top = sorted(n for n in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, n)))
-    dropped, refused = _readable([os.path.join(tmp, n) for n in top] or [tmp],
-                                 shown=lambda root: os.path.relpath(root, tmp))
-    typed, refused_typed = _readable(typed)
-    refused += refused_typed
-    kept_top = [os.path.basename(d) for d in dropped if d != tmp]
-    roots = dropped + typed
-    if len(kept_top) == 1:
-        label = f"{kept_top[0]} (uploaded)"
-    elif kept_top:
-        label = f"{len(kept_top)} folders (uploaded)"
-    else:
-        label = f"{saved} files (uploaded)"
-    if typed:
-        label += f" +{len(typed)} local"
-    new, into = request.form.get("new") == "1", request.form.get("into", "")
-    if roots:
-        shared.adopt_roots(roots, label=(request.form.get("name") or "").strip() or label,
-                    new=new, into=into)
-    return _after_import(roots, refused, new, into)
 
 
 @app.route("/job/<job_id>", methods=["GET", "HEAD"])

@@ -8,6 +8,11 @@
   const snapshot = () => new Map(new FormData(form));
   let saved = snapshot(), pending = null;
   const changes = current => [...current].filter(([key, value]) => !['csrf', 'embedded'].includes(key) && value !== (saved.get(key) ?? ''));
+  // Editors with Done/Add controls keep their drafts out of unrelated saves.
+  const savable = (current, editor) => changes(current).filter(([key]) => {
+    const card = form.elements.namedItem(key)?.closest?.('[data-provider-card], [data-key-new], [data-key-card][data-key-kind=agent]');
+    return !card || card === editor;
+  });
   function say(message, error = false, retryable = false) {
     status.textContent = message;
     retry.hidden = !retryable;
@@ -17,9 +22,9 @@
   function notify(message) {
     window.nulliusNotify(message, {key: 'settings'});
   }
-  async function write() {
+  async function write(editor) {
     const current = snapshot();
-    const changed = changes(current);
+    const changed = savable(current, editor);
     if (!changed.length) return true;
     const body = new FormData();
     body.set('csrf', current.get('csrf'));
@@ -130,16 +135,16 @@
       form.removeAttribute('aria-busy');
     }
   }
-  async function flush() {
-    if (pending) { const ok = await pending; return ok ? flush() : false; }
-    if (!changes(snapshot()).length) { say(''); return true; }
-    pending = write();
+  async function flush(editor = null) {
+    if (pending) { const ok = await pending; return ok ? flush(editor) : false; }
+    if (!savable(snapshot(), editor).length) { say(''); return true; }
+    pending = write(editor);
     let ok;
     try { ok = await pending; } finally { pending = null; }
-    return ok && changes(snapshot()).length ? flush() : ok;
+    return ok && savable(snapshot(), editor).length ? flush(editor) : ok;
   }
-  // rebase: the form as it is now is what the file holds (a part of the page replaced from a save of its own)
-  window.nulliusSettings = {flush, dirty: () => changes(snapshot()).length > 0, rebase: () => { saved = snapshot(); }};
+  // Rebase fields saved separately, preserving drafts in explicit-save editors.
+  window.nulliusSettings = {flush, dirty: () => changes(snapshot()).length > 0, rebase: () => { for (const [key, value] of savable(snapshot(), null)) saved.set(key, value); }};
   // Replace, type, then Keep: moving to Keep blurs the input, whose change
   // would save the text Keep is about to throw away. A change whose focus
   // stays in the field (Keep, or Remove on the way to it) waits until focus
@@ -147,7 +152,7 @@
   const replacing = input => input.name?.startsWith('value:') && !input.hidden
     && input.closest('.st-field')?.querySelector('[data-replace]') ? input.closest('.st-field') : null;
   form.addEventListener('change', event => {
-    if (event.target.closest('[data-key-new]')) return; // Add/Cancel or leaving the key editor owns this draft.
+    if (event.target.closest('[data-key-new]')) return; // Add/Cancel owns this draft.
     const field = replacing(event.target);
     if (!field) { void flush(); return; }
     setTimeout(() => {

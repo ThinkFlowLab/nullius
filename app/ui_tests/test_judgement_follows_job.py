@@ -182,7 +182,7 @@ class JudgementsKeptBefore(unittest.TestCase):
         return r
 
     def token(self):
-        self.get("/settings")
+        self.get("/settings?embedded=1")
         with self.client.session_transaction() as s:
             return s["csrf"]
 
@@ -202,7 +202,7 @@ class JudgementsKeptBefore(unittest.TestCase):
 
     def test_the_move_copies_them_once_and_says_so_where_it_is_offered(self):
         self.assertEqual(self.get("/judgements/move").get_json(), {"workspaces": [{"label": "A", "n": 1}]})
-        self.assertIn("data-move-judgements", self.get("/settings").get_data(as_text=True))
+        self.assertIn("data-move-judgements", self.get("/settings?embedded=1").get_data(as_text=True))
         self.assertEqual(self.client.post("/judgements/move", data={"csrf": "stale"}).status_code, 403)
         self.assertFalse((self.tmp / "data").exists())
         old = tree(Path(self.ws.dir) / "judgements")
@@ -215,7 +215,7 @@ class JudgementsKeptBefore(unittest.TestCase):
         self.assertEqual(tree(Path(self.ws.dir) / "judgements"), old)    # the old files stay as they were
         self.assertTrue(self.shown())
         self.assertEqual(self.get("/judgements/move").get_json(), {"workspaces": []})
-        self.assertNotIn("data-move-judgements", self.get("/settings").get_data(as_text=True))
+        self.assertNotIn("data-move-judgements", self.get("/settings?embedded=1").get_data(as_text=True))
         self.assertNotIn("judgements-move.js", self.get("/").get_data(as_text=True))
 
     def test_judging_a_job_checks_the_form_token_first(self):

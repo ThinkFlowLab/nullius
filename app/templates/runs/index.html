@@ -83,21 +83,8 @@
 {% set counts %}<span id="counts" data-runs="{{ n_agent_runs }}" data-trials="{{ n_trials }}">
   {{- launches|length }} launch{{ '' if launches|length == 1 else 'es' }}<span class="dot">·</span>{{ n_agent_runs }} run{{ '' if n_agent_runs == 1 else 's' }}<span class="dot">·</span>{{ n_trials }} trial{{ '' if n_trials == 1 else 's' }}
   {%- if n_checks %}<span class="dot">·</span>{{ n_checks }} check{{ '' if n_checks == 1 else 's' }}{% endif %}</span>{% endset %}
-{% set actions %}<a class="btn sm ghost" href="{{ url_for('import_page') }}">Import</a>
-  <a class="btn sm" href="{{ url_for('new_run') }}">New run</a>{% endset %}
+{% set actions %}<a class="btn sm" href="{{ url_for('new_run') }}">New run</a>{% endset %}
 {{ page_head('Runs', sub=counts, actions=actions) }}
-<p class="runs-glance" id="glance">
-  {%- if workspace %}<span>in <b>{{ workspace.label }}</b></span>{% endif -%}
-  {%- for s, n in states|dictsort %}<span class="st-{{ s }}"><b>{{ n }}</b> {{ s }}</span>{% endfor -%}
-  <span title="Launches whose nop and oracle controls behaved on every task">task checks <b>{{ n_checked }}</b> of {{ launches|length }}</span>
-</p>
-
-<div class="bar">
-  {% for k in ORDER %}{% if totals[k] %}
-    <button class="seg oc-{{ k }}" style="flex:{{ totals[k] }}" data-outcome="{{ k }}"
-            title="{{ LABELS[k] }}: {{ totals[k] }}: click to filter"></button>
-  {% endif %}{% endfor %}
-</div>
 <div class="runs-filters">
 <div class="runs-views" role="group" aria-label="View">
   <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-pressed="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>
@@ -278,25 +265,6 @@
 </div>
 <p class="empty-note" id="empty-note" hidden>No runs match.</p>
 </div>
-
-{% if datasets %}
-<h2>Datasets in these runs</h2>
-<div class="datasets">
-  {% for d in datasets %}
-  <section class="dataset">
-    <div class="dataset-head">
-      <h3 class="dataset-name">{{ d.info.title }}</h3>
-      <span class="mono faint">{{ d.name }}</span>
-      <span class="header-spacer"></span>
-      <span class="dataset-count">{{ d.runs }} run{{ '' if d.runs == 1 else 's' }}<span class="dot">·</span>{{ d.trials }} trial{{ '' if d.trials == 1 else 's' }}</span>
-    </div>
-    <p>{{ d.info.what }}</p>
-    {% if d.info.scored %}<p><span class="lede">How it's scored</span> {{ d.info.scored }}</p>{% endif %}
-    {% if d.info.note %}<p class="muted">{{ d.info.note }}</p>{% endif %}
-  </section>
-  {% endfor %}
-</div>
-{% endif %}
 
 <script>
 (() => {
@@ -487,8 +455,6 @@
     t.resort();
   }
   function refreshHead(fresh) {
-    document.getElementById('glance').replaceWith(fresh.getElementById('glance'));
-    document.querySelector('.bar').replaceWith(fresh.querySelector('.bar'));
     const legend = document.querySelector('.legend');
     legend.querySelectorAll('.chip:not(.clear)').forEach(c => c.remove());
     clearBtn.before(...fresh.querySelectorAll('.legend .chip:not(.clear)'));

@@ -16,8 +16,6 @@ rendered page, one package per purpose:
 - `recipes/` — `launch`, the vocabulary the run builder composes.
 - `providers` — where a run's model calls go, and the builder's steps.
 - `harbor/` — `source`: the Harbor a recipe pins, built here, kept, scanned.
-- `importers/` — run trees other harnesses write: `atif`, `otel`, and the
-  `cli`.
 - `judge/` — judgement: `questions`, `state`, `client`, `store`, `batch`,
   `reconcile`, `lanes`.
 - `execution`, `hosts`, `gitrefs` — running a recipe here or on a host, the

@@ -29,7 +29,7 @@
       </li>
     {% endfor %}
     </ol>
-    <p class="std-how-more">The whole contract: <code>docs/standard.md</code> in the source checkout.{% if example_dir %} A bundled example to read: <code style="overflow-wrap: anywhere">{{ example_dir }}</code>.{% endif %}</p>
+    <p class="std-how-more">The whole contract: <code>docs/standard.md</code> in the source checkout.</p>
   {% endcall %}
 
   {% if problems %}<div class="std-problems"><strong>Not offered: a definition with problems</strong><ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
@@ -42,9 +42,9 @@
                  dict(key='uses', label='Uses', card='badge', class='std-tag', off=true), dict(key='from', label='From'), dict(key='benchmark', label='Benchmark', card='meta', table=false), dict(key='runs_on', label='Runs on', class='cat-tag', off=true), dict(key='models', label='Models', card='note', width='expand', off=true),
                  dict(key='proves', label='Proves', class='std-tag', off=true), dict(key='example', label='Example', card='badge', class='std-tag', off=true),
                  dict(key='summary', label='Summary', card='text', class='std-clamp', width='expand', off=true), dict(key='ports', label='Ports proven', card='stat', type='num'),
-                 dict(key='runs', label='Benchmarks it runs', card='stat', type='num'), dict(key='installs', label='Installs', card='stat', class='word'),
-                 dict(key='version', label='Version')] %}
+                 dict(key='runs', label='Benchmarks', card='stat', type='num'),
+                 dict(key='version_control', label='Version', card='stat')] %}
   {% if items %}{{ cards('agents' if kind == 'agent' else 'capabilities', cols, items, search='Name, protocol, summary', choices=choices, only=only, sort=['title', 'ports', 'runs'], empty='No ' ~ one ~ ' matches.', noun=many, layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}{% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='catalogue/agent-versions.js') }}"></script><script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>{% endblock %}

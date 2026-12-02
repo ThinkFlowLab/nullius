@@ -83,7 +83,7 @@ class OriginTags(PageCase):
         row = re.search(r'<tr data-search="[^"]*"[^>]*data-f-origin="official&#10;"[^>]*>(?:(?!</tr>).)*href="/benchmarks/swe-bench-verified".*?</tr>', html, re.S).group(0)
         self.assertIn('data-f-runs="standard&#10;harbor&#10;"', row)
         self.assertIn('<td data-col="tasks" data-sort="500" class="align-right">', row)
-        self.assertIn('data-pills="category"', html); self.assertIn('data-filter-menu="origin"', html)
+        self.assertNotIn('data-pills="category"', html); self.assertIn('data-filter-menu="category"', html); self.assertIn('data-filter-menu="origin"', html)
         self.assertEqual(re.findall(r'data-sort-col value="(\w*)"', html[html.index('data-tools="sort"'):]), ["", "title", "tasks", "datasets"])
         self.assertIn('<input type="checkbox" data-col="needs" data-off> Needs', html)       # secondary: off until chosen
         origins = re.findall(r'data-f-origin="(\w+)&#10;"', html)
@@ -141,7 +141,7 @@ class BenchmarksList(PageCase):
         self.assertNotIn("Harbor", swe)                                             # what runs it is a filter, not a tag
         self.assertIn('harbor&#10;"', self.card("swe-bench-verified"))
         memory = visible(self.card("longmemeval"))
-        for fact in ("Memory", "Tasks each 500", "Datasets 3", "Scored by GPT-4o judge"):
+        for fact in ("Memory", "Tasks 500", "Datasets 3", "Scored by GPT-4o judge"):
             self.assertIn(fact, memory)
         self.assertNotIn("benchmark.json", memory)                                  # the folder is on the benchmark's page, not its card
         self.assertIn('data-keys="longmemeval longmemeval-s longmemeval-m longmemeval-oracle"', self.card("longmemeval"))

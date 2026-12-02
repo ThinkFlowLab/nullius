@@ -115,7 +115,7 @@ class LiveBoard(unittest.TestCase):
         self.stack.enter_context(patch.object(workspace, "load", side_effect=lambda home, name: self.ws))
         self.stack.enter_context(patch.object(workspace, "load_jobs",
                                               side_effect=lambda ws, roots, runs=None: [self.running, self.ended, self.no_feed]))
-        for obj, name in [(web.shared, "open_workspace"), (web.shared, "_import_roots"), (workspace, "save"), (workspace, "touch")]:
+        for obj, name in [(web.shared, "open_workspace"), (workspace, "save"), (workspace, "touch")]:
             self.stack.enter_context(patch.object(obj, name, side_effect=AssertionError(f"read-only route called {name}")))
         self.client = web.app.test_client()
 
@@ -863,7 +863,8 @@ class ARunAndItsJob(unittest.TestCase):
             # A's own Delete takes A's run, not the newer one of that name
             with patch.object(web.shared, "_require_csrf"), patch.object(web.shared, "_local_client", return_value=True):
                 self.assertEqual(self.listed(self.a)[:2], ([f"run:{self.ex.id}"], [f"/launch/run:{self.ex.id}/delete"]))
-                asked = visible(self.client.get("/runs?view=launch").get_data(as_text=True))
+                page = self.client.get("/runs?view=launch").get_data(as_text=True)
+                asked = visible(" ".join(re.findall(r'<template class="launch-ask">(.*?)</template>', page, re.S)))
                 self.assertIn("workspace A", asked); self.assertNotIn("workspace N", asked)
                 self.assertEqual(self.client.post(f"/launch/run:{self.ex.id}/delete").status_code, 302)
                 self.assertEqual((os.path.isdir(self.ex.dir), os.path.isdir(newer.dir)), (False, True))
@@ -964,7 +965,7 @@ class ARunAndItsJob(unittest.TestCase):
         b.id, b.started, b.state = "run-b", 2.0, "paused"
         job_with_feed(Path(b.jobs), "job-b")
         with patch.dict(execution.EXECUTIONS, {b.id: b, self.ex.id: self.ex}, clear=True), patch.object(web.shared, "_require_csrf"):
-            self.assertEqual(self.client.post("/use-path", data={"path": str(Path(b.jobs) / "job-b"), "into": ws.name}).status_code, 302)
+            web.shared.adopt_roots([str(Path(b.jobs) / "job-b")], into=ws.name)
             self.assertNotIn('href="/job/job-y', self.client.get("/runs?view=launch").get_data(as_text=True))
             for u in links:
                 r = self.client.get(u)

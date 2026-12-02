@@ -126,7 +126,6 @@ class Problems(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(AGENT, example=True), "agent"), [])
         self.bad(AGENT, "agent", lambda d: d.update(example="yes"), "example: true or false")
         self.bad(BENCH, "benchmark", lambda d: d.update(example=True), "example: true or false")
-        self.assertIs(definitions.get("module", "keyword-memory", definitions.CATALOGUE).get("example"), True)
 
     def test_agent_company_is_optional_nonempty_text(self):
         self.assertEqual(definitions.problems(dict(AGENT, company="Maker"), "agent"), [])

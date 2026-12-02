@@ -5,14 +5,11 @@ import glob
 import hashlib
 import ipaddress
 from dataclasses import replace
-from itertools import islice
 import secrets
 import os
 from urllib.parse import urlsplit
-from flask import abort, flash, g, has_request_context, request, session
-from markupsafe import Markup, escape
+from flask import abort, g, has_request_context, request, session
 from werkzeug.exceptions import Forbidden
-from nullius import importers as harnesses
 from nullius.runs import parse
 from nullius import execution
 from nullius.catalogue import catalog
@@ -71,59 +68,11 @@ def _sync_env_file():
         app.logger.warning("%s not read: %s", os.path.basename(ENV_FILE), getattr(e, "strerror", None) or e)
 
 
-# What each benchmark actually measures. Keyed by the dataset name Harbor
-# records in the job config; unknown datasets fall back to a stub so a new
-# benchmark shows up in the UI rather than vanishing.
+# Display names for dataset slugs recorded by Harbor.
 DATASETS = {
-    "swe-bench-verified": {
-        "title": "SWE-bench Verified",
-        "what": (
-            "500 real GitHub issues drawn from 12 widely used Python projects: Django, "
-            "SymPy, scikit-learn, matplotlib, requests and others. Each task hands the agent "
-            "a repository at the commit before the fix, plus the issue text."
-        ),
-        "scored": (
-            "The agent must produce a patch. It is applied to a clean checkout and the test "
-            "suite is run: FAIL_TO_PASS tests must flip from failing to passing, and "
-            "PASS_TO_PASS tests must stay green; so a patch cannot pass by breaking "
-            "unrelated behaviour."
-        ),
-        "note": (
-            "The “Verified” subset was human-annotated to remove tasks that were unsolvable "
-            "or had broken tests, so a failure here reflects the agent, not the benchmark."
-        ),
-    },
-    "swe-bench": {
-        "title": "SWE-bench",
-        "what": (
-            "Real GitHub issues from open-source Python projects, each paired with the "
-            "repository at the commit before the fix. The agent reads the issue and must "
-            "produce a working patch."
-        ),
-        "scored": (
-            "The patch is applied to a clean checkout and the project's tests are run: "
-            "FAIL_TO_PASS tests must flip from failing to passing, and PASS_TO_PASS tests "
-            "must stay green."
-        ),
-        "note": (
-            "Recorded simply as “swe-bench” by the harness, so the exact split "
-            "(full, Lite or Verified) isn't distinguished here."
-        ),
-    },
-    "terminal-bench": {
-        "title": "Terminal-Bench",
-        "what": (
-            "Tasks that exercise a real terminal inside an isolated container: building and "
-            "configuring software, debugging a broken environment, driving command-line tools "
-            "end to end. From the same team as Harbor."
-        ),
-        "scored": (
-            "Each task ships a test script that runs after the agent finishes. The task counts "
-            "as solved only if that script exits clean, so the agent is judged on the final "
-            "state of the machine rather than on what it said it did."
-        ),
-        "note": "",
-    },
+    "swe-bench-verified": {"title": "SWE-bench Verified"},
+    "swe-bench": {"title": "SWE-bench"},
+    "terminal-bench": {"title": "Terminal-Bench"},
 }
 
 
@@ -131,15 +80,6 @@ def dataset_title(name):
     """Human name for a dataset slug, falling back to the slug itself."""
     entry = DATASETS.get(name)
     return entry["title"] if entry else name
-
-
-def dataset_info(name):
-    return DATASETS.get(name) or {
-        "title": name,
-        "what": "No description recorded for this dataset yet.",
-        "scored": "",
-        "note": "",
-    }
 
 
 # The runs table's columns, in render order, as _tables.html defines a column: its headers and Columns menu.
@@ -208,49 +148,6 @@ def resolve_submitted_paths(values):
     return good, bad
 
 
-def suggest_directories(value):
-    """Complete one path component, including linked and mounted directories."""
-    value = (value or "").lstrip()
-    if not value or len(value) > 4096 or "\0" in value or is_pattern(value):
-        return []
-    expanded = os.path.expanduser(value)
-    if value == "~":
-        expanded += os.sep
-    parent, prefix = os.path.split(expanded)
-    parent = os.path.abspath(parent or ".")
-    matches = []
-    try:
-        with os.scandir(parent) as entries:
-            # Suggestions never recurse or enumerate an unbounded directory.
-            for entry in islice(entries, 5000):
-                if not os.path.normcase(entry.name).startswith(os.path.normcase(prefix)):
-                    continue
-                if entry.name.startswith(".") and not prefix.startswith("."):
-                    continue
-                try:
-                    if entry.is_dir():
-                        matches.append(os.path.join(parent, entry.name) + os.sep)
-                except OSError:
-                    continue
-    except OSError:
-        return []
-    return sorted(matches, key=os.path.normcase)[:20]
-
-
-def _bad_paths_message(bad):
-    """Patterns that matched nothing read differently from a missing path."""
-    patterns = [p for p in bad if is_pattern(p)]
-    plain = [p for p in bad if not is_pattern(p)]
-    parts = []
-    if plain:
-        listed = ", ".join(f'<span class="mono">{escape(p)}</span>' for p in plain)
-        parts.append(f"No {'directory' if len(plain) == 1 else 'directories'} at {listed}")
-    if patterns:
-        listed = ", ".join(f'<span class="mono">{escape(p)}</span>' for p in patterns)
-        parts.append(f"Nothing matches {listed}")
-    return Markup(" · ".join(parts))
-
-
 def set_source(roots, label=None) -> None:
     """Point the app at *roots*, with *label* as the human-facing name."""
     STATE["roots"] = roots
@@ -262,52 +159,15 @@ def set_source(roots, label=None) -> None:
         STATE["label"] = f"{roots[0]} +{len(roots) - 1}" if roots else ""
 
 
-def _import_roots(roots, import_root):
-    """Convert any root a foreign harness recognises, returning job roots.
-
-    What one job is under a claimed root is the importer's answer
-    (`harnesses.trees`), matching the CLI's job boundaries. A root nothing
-    claims goes through as it is: a Harbor job directory or a parent of
-    them, which `find_job_dirs` walks.
-
-    A tree the importer claims but refuses is left out, so one bad tree
-    never costs the others or the process — but not silently: the reason,
-    redacted where it was raised, is flashed to the page being served, and logged when
-    there is no page (a workspace reopened at start-up).
-    """
-    resolved, seen = [], set()
-
-    def take(path):
-        if path not in seen:
-            seen.add(path)
-            resolved.append(path)
-
-    for root in roots:
-        module = harnesses.detect(root) if os.path.isdir(root) else None
-        if module is None:
-            take(root)
-            continue
-        for tree in harnesses.trees(module, root):
-            try:
-                for job_dir in module.convert(tree, import_root):
-                    take(job_dir)
-            except (OSError, SystemExit) as e:
-                why = redact(str(e) or f"{module.NAME} could not read it")
-                app.logger.warning("Not imported: %s — %s", redact(tree), why)
-                if has_request_context():
-                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span>'
-                                 f': {escape(why)}'), "error")
-    return resolved
-
-
 def open_workspace(ws, refresh=False):
-    """Make *ws* the one the app reads: convert its foreign roots once, then
-    every request walks the result and reads parsed jobs from its cache."""
+    """Make *ws* the one the app reads; requests read its jobs from the parse cache."""
     STATE["workspace"] = ws
     set_source(ws.roots, ws.label)
     if refresh:
         workspace.clear_cache(ws)
-    STATE["job_roots"] = _import_roots(ws.roots, ws.imports_dir)
+    # Previously converted jobs remain readable; no foreign roots are converted.
+    saved = [r for r in ws.job_roots if os.path.commonpath([os.path.abspath(r), ws.imports_dir]) == ws.imports_dir]
+    STATE["job_roots"] = list(dict.fromkeys([*ws.roots, *saved]))
     ws.job_roots = list(STATE["job_roots"])
     workspace.touch(ws)
 

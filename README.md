@@ -99,8 +99,6 @@ The same benchmark before and after a change: the tasks both runs share, the one
 |---|---|---|
 | **Nullius standard** | Any agent (over ACP) or Module that proved the ports a benchmark needs; or the benchmark's own scripts as published, its *Original* setup. | Harbor-shaped job directories. |
 | **[Harbor](https://github.com/harbor-framework/harbor)** | Harbor's task folders in containers, with Harbor's agents. | Job directories from any Harbor agent. |
-| **ATIF** trajectories | — | ATIF documents, converted into one job. |
-| **OpenTelemetry** spans | — | OTLP/JSON span exports, converted into one job. |
 
 ## Reading a result
 

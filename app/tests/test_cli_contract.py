@@ -1,4 +1,4 @@
-"""The command lines and the importers, asserted the way their contract
+"""The command lines, asserted the way their contract
 states them — one test per statement.
 
 Each test asserts one sentence of the shell side's contract (the command
@@ -25,8 +25,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nullius import importers
-from nullius.importers import cli as import_cli
 from nullius.runs import cli as runs_cli
 
 APP = Path(__file__).resolve().parents[1]
@@ -34,7 +32,7 @@ APP = Path(__file__).resolve().parents[1]
 # Credential-shaped and obviously fake; matched by the redactor's first pattern.
 KEY = "sk-test-0123456789abcdefghij"
 MARK = "[REDACTED]"
-CLIS = ("importers.cli", "runs.cli")
+CLIS = ("runs.cli",)
 
 # What a subprocess gets on its path so that any socket it opened would raise:
 # `socket.socket` stays a class (ssl subclasses it at import) whose
@@ -58,7 +56,6 @@ class _Refuse(socket.socket):
 
 def _refuse(*a, **k):
     raise AssertionError("socket opened")
-
 
 
 def sha256(path) -> str:
@@ -108,31 +105,6 @@ def harbor_job(root, job_id="job-a", *, exception=None, command="", trajectory=N
     if trajectory is not None:
         write_json(trial / "agent" / "trajectory.json", trajectory)
     return str(job)
-
-
-def atif_doc(version="ATIF-v1.7", **overrides) -> dict:
-    """The smallest standalone ATIF document the importer accepts."""
-    doc = {
-        "schema_version": version, "session_id": "s-1",
-        "agent": {"name": "someagent", "version": "0.1", "model_name": "m"},
-        "steps": [
-            {"step_id": 1, "source": "user", "message": "do it", "timestamp": "2026-08-12T13:55:06Z"},
-            {"step_id": 2, "source": "agent", "message": "done", "timestamp": "2026-08-12T13:55:16Z",
-             "model_name": "m", "metrics": {"prompt_tokens": 10, "completion_tokens": 2, "cached_tokens": 0}}],
-        "final_metrics": {"total_prompt_tokens": 10, "total_completion_tokens": 2,
-                          "total_cached_tokens": 0, "total_cost_usd": None}}
-    doc.update(overrides)
-    return doc
-
-
-def otlp_doc() -> dict:
-    """The smallest OTLP/JSON trace export: one resource, one scope, one span."""
-    return {"resourceSpans": [{
-        "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "agent"}}]},
-        "scopeSpans": [{"scope": {"name": "t"}, "spans": [{
-            "traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7", "parentSpanId": "",
-            "name": "run", "kind": 1, "startTimeUnixNano": "1789034400000000000",
-            "endTimeUnixNano": "1789034400500000000", "attributes": [], "status": {"code": 0}}]}]}]}
 
 
 def without_dirs(value):
@@ -197,16 +169,13 @@ class CommandLine(Scratch):
         cases = {
             "empty input": [
                 ("runs.cli", ["list", empty, "--json"], 3, "no job directory found"),
-                ("importers.cli", [empty, "-o", os.path.join(self.tmp, "out"), "--json"], 3, "no importer recognised"),
             ],
             "invalid arguments": [
                 ("runs.cli", ["list", "--bogus", self.tmp, "--json"], 2, "usage:"),
-                ("importers.cli", [self.tmp, "--harness", "nope", "--json"], 2, "usage:"),
             ],
             "unavailable resource": [
                 ("runs.cli", ["show", missing, "failed-job", "--json"], 3, "no such directory"),
                 ("runs.cli", ["show", self.tmp, "no-such-job", "--json"], 3, "no job named"),
-                ("importers.cli", [missing, "-o", os.path.join(self.tmp, "out"), "--json"], 3, "no such directory"),
             ],
             "failed job": [
                 ("runs.cli", ["show", self.tmp, "failed-job", "--json"], 0, ""),
@@ -314,7 +283,6 @@ class CommandLine(Scratch):
             0: ("runs.cli", ["list", root]),
             2: ("runs.cli", ["list"]),
             3: ("runs.cli", ["list", os.path.join(self.tmp, "nowhere")]),
-            4: ("importers.cli", [empty, "--harness", "atif", "-o", os.path.join(self.tmp, "out")]),
         }
         for code, (module, args) in produced.items():
             with self.subTest(code=code):
@@ -416,60 +384,6 @@ class TaskSetCommands(Scratch):
                    if line.startswith("| [Task sets]"))
         listed = row[row.index("`set create`"):].split(";")[0]
         self.assertEqual({name.removeprefix("set ") for name in re.findall(r"`([^`]+)`", listed)}, taken)
-
-
-# ── import.md ───────────────────────────────────────────────────────────────
-
-class ImportContract(Scratch):
-    def shapes(self) -> dict:
-        """The smallest tree of each recognised shape, plus the two kinds of
-        tree no importer may claim: a Harbor job (the reader's) and an
-        unrelated directory."""
-        atif = os.path.join(self.tmp, "atif")
-        write_json(os.path.join(atif, "trajectory.json"), atif_doc())
-        otel = os.path.join(self.tmp, "otel")
-        write_json(os.path.join(otel, "export.json"), otlp_doc())
-        harbor = harbor_job(self.tmp, "harbor")
-        unrelated = os.path.join(self.tmp, "unrelated")
-        os.makedirs(unrelated)
-        Path(unrelated, "notes.txt").write_text("nothing a harness wrote\n")
-        return {"atif": atif, "otel": otel, "harbor": harbor, "unrelated": unrelated}
-
-    def test_a_recognised_input_goes_to_its_unique_importer_and_unclaimed_input_is_refused(self):
-        """A recognized input goes to its unique importer; unclaimed input is refused."""
-        shapes = self.shapes()
-        registry = importers.available()
-        self.assertGreaterEqual(set(registry), {"atif", "otel"})
-        for name in ("atif", "otel"):
-            with self.subTest(shape=name):
-                claimants = [n for n, m in registry.items() if m.detect(shapes[name])]
-                self.assertEqual(claimants, [name])
-                self.assertEqual(importers.detect(shapes[name]).NAME, name)
-        for name in ("harbor", "unrelated"):
-            with self.subTest(shape=name):
-                self.assertEqual([n for n, m in registry.items() if m.detect(shapes[name])], [])
-                self.assertIsNone(importers.detect(shapes[name]))
-                out = self.sh("importers.cli", shapes[name], "-o", os.path.join(self.tmp, "out"))
-                self.assertEqual(out.returncode, 3, out.stderr)
-                self.assertIn("no importer recognised", out.stderr)
-                self.assertEqual(out.stdout, "")
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "out")))
-
-    def test_conversion_preserves_the_source_tree_byte_for_byte(self):
-        """Conversion preserves the source tree byte-for-byte."""
-        shapes = self.shapes()
-        for name in ("atif", "otel"):
-            src = shapes[name]
-            before = tree_digest(src)
-            with self.subTest(shape=name, how="in-process"):
-                jobs = importers.get(name).convert(src, os.path.join(self.tmp, "out-py"))
-                self.assertEqual(len(jobs), 1)
-                self.assertEqual(tree_digest(src), before)
-            with self.subTest(shape=name, how="cli"):
-                out = self.sh("importers.cli", src, "-o", os.path.join(self.tmp, "out-cli"))
-                self.assertEqual(out.returncode, 0, out.stderr)
-                self.assertEqual(tree_digest(src), before)
-        self.assertTmpHolds("atif", "otel", "harbor", "unrelated", "out-py", "out-cli")
 
 
 if __name__ == "__main__":

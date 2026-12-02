@@ -18,7 +18,7 @@ Every agent in the catalogue, the ports each version has proven, and the benchma
 | [mini-swe-agent](mini-swe-agent.md) | `mini-swe-agent` | Princeton's 100-line agent, bash only. | a command | PyPI | MIT |
 | [OpenClaw](openclaw.md) | `openclaw` | OpenClaw’s personal assistant, with its native tools and configured MCP servers. | ACP | npm | MIT |
 | [OpenCode](opencode.md) | `opencode` | The open-source terminal coding agent. | ACP | npm | MIT |
-| [pi](pi.md) | `pi` | An extensible terminal coding agent; its ACP adapter does not forward session MCP servers. | ACP via `pi-acp` | npm | MIT |
+| [Pi](pi.md) | `pi` | An extensible terminal coding agent; its ACP adapter does not forward session MCP servers. | ACP via `pi-acp` | npm | MIT |
 | [SWE-agent](swe-agent.md) | `swe-agent` | Princeton’s software engineering agent with its upstream tool bundles. | a command | repository | MIT |
 | [Terminus 2](terminus-2.md) | `terminus-2` | Harbor's terminal agent, used by Terminal-Bench. | a command | PyPI | Apache-2.0 |
 

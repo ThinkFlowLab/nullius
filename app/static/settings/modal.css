@@ -23,6 +23,7 @@ body:has(.settings-modal[open]) { overflow: hidden; }
   .settings-embedded main { padding: 16px; }
   .settings-embedded .st-layout { flex-direction: column; }
   .settings-embedded .st-index { flex: 0 1 auto; max-height: 38%; width: 100%; box-sizing: border-box; }
+  .settings-embedded .st-index-ready { flex: none; max-height: none; overflow: visible; }
   .settings-embedded .st-main { width: 100%; flex: 1 1 0; }
 }
 

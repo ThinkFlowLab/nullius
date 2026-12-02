@@ -1,7 +1,7 @@
 """Open a workspace and render its jobs without installing Harbor.
 
 The interpreter cannot import the runtime before or after each test. The
-workspace is opened through `/use-path` under a temporary home, fixture
+workspace is opened from its recorded roots under a temporary home, fixture
 files remain unchanged, and network access is blocked.
 """
 from __future__ import annotations
@@ -74,14 +74,7 @@ class ViewerWithoutRuntime(unittest.TestCase):
         cls.stack.enter_context(patch.object(urllib.request, "urlopen", no_network))
         cls.sources = listing(ROOTS)
         cls.client = web.app.test_client()
-        # The workflow a person starts with: paths typed into the picker, whose
-        # page hands out the form token.
-        cls.client.get("/import?new=1")
-        with cls.client.session_transaction() as s:
-            token = s["csrf"]
-        response = cls.client.post("/use-path", data={"path": [str(r) for r in ROOTS], "csrf": token,
-                                                      "name": "recorded fixtures"})
-        assert response.status_code == 302 and response.headers["Location"].endswith("/runs"), response.status
+        web.shared.adopt_roots([str(r) for r in ROOTS], label="recorded fixtures")
         cls.ws = web.shared.STATE["workspace"]
         cls.jobs = {j.job_id: j for j in web.shared._load_jobs()}
 

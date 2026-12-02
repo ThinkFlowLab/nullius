@@ -1,4 +1,4 @@
-"""The Settings page and its one Save."""
+"""The Settings popup and its save endpoints."""
 from __future__ import annotations
 
 import json
@@ -17,6 +17,12 @@ from . import shared
 
 @app.route("/settings")
 def settings_page():
+    if request.args.get("embedded") != "1":
+        return redirect(url_for("index", settings="1"))
+    return _settings_content()
+
+
+def _settings_content():
     """Every variable the application reads, its state and where it comes
     from; a secret by presence only."""
     rows = settings.states(shared.ENV_FILE)
@@ -36,7 +42,7 @@ def settings_page():
         if needs:
             access.append({"key": benchmark.key, "title": benchmark.title, "needs": list(needs.values())})
     # A written value that goes unseen is said rather than left silent: a key no setting reads.
-    return render_template("settings/settings.html", embedded=request.args.get("embedded") == "1", groups=groups, benchmark_access=access, csrf=shared._csrf_token(), writable=shared._local_client(),
+    return render_template("settings/settings.html", embedded=True, groups=groups, benchmark_access=access, csrf=shared._csrf_token(), writable=shared._local_client(),
                            env_file=shared.ENV_FILE,
                            storage_paths=[("Settings", shared.ENV_FILE), ("User catalogue", paths.catalogue_dir()),
                                           ("Workspaces", paths.workspaces_dir()), ("Runs", paths.runs_dir()),
@@ -472,7 +478,7 @@ def provider_cards(by: dict, env=None) -> list:
                     "configured": configured, "ready": ready, "held_by_process": any(by.get(n, {}).get("source") == "environment" for n in names),
                     "state": ("Endpoint saved" if not rec["preset"] else "Key saved") if ready else "Fix the endpoint URL" if refused
                              else ("Endpoint required" if configured else "Not configured"),
-                    "testable": rec["id"] != "typesafe"})
+                    "testable": True})
     return out
 
 
@@ -552,7 +558,7 @@ def _settings_return():
 def _saved_response(message, ok=True, anchor="", retryable=False, reload=False):
     if request.accept_mimetypes.best == "application/json":
         # Re-render only masked state, never echo a submitted credential. reload: the page's cards changed.
-        return jsonify(ok=ok, message=message, retryable=retryable, reload=reload, html=settings_page() if ok else ""), (200 if ok else 500 if retryable else 400)
+        return jsonify(ok=ok, message=message, retryable=retryable, reload=reload, html=_settings_content() if ok else ""), (200 if ok else 500 if retryable else 400)
     flash(message, "ok" if ok else "error")
     return redirect(_settings_return() + anchor)
 
@@ -611,11 +617,13 @@ def settings_save():
     changes.update(_record_changes(request.form, settings.in_file(shared.ENV_FILE)))
     # A custom provider added by name and base, its key optional
     new = {part: (request.form.get("endpoint_" + part) or "").strip() for part in ("name", "url", "key")}
-    if any(new.values()):
+    endpoints = {protocol: request.form.get("endpoint_protocol:" + protocol, "").strip()
+                 for protocol in providers.PROTOCOLS if request.form.get("endpoint_protocol:" + protocol, "").strip()}
+    if any(new.values()) or endpoints:
         if not (new["name"] and new["url"]):
             return _saved_response("A provider needs its name and its base URL.", False, "#providers")
         i = settings.new_endpoint_id(new["name"], set(ids) | set(settings.endpoint_ids(settings.in_file(shared.ENV_FILE))))
-        changes.update({f"MODEL_{i}": json.dumps({"name": new["name"], "base": new["url"]}, ensure_ascii=False),
+        changes.update({f"MODEL_{i}": json.dumps({"name": new["name"], "base": new["url"], **({"endpoints": endpoints} if endpoints else {})}, ensure_ascii=False),
                         **({f"MODEL_{i}_API_KEY": new["key"]} if new["key"] else {})})
     cards = bool(gone) or any(settings.endpoint_variable(n) and (settings.is_record(n) or n not in current or changes[n] is None) for n in changes)
     if not changes:

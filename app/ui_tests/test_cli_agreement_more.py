@@ -74,7 +74,7 @@ class Agreement(unittest.TestCase):
         }, clear=True))
         self.stack.enter_context(patch.object(web.shared, "WS_HOME", self.home))
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
-        for obj, name in [(web.shared, "open_workspace"), (web.shared, "_import_roots"),
+        for obj, name in [(web.shared, "open_workspace"),
                           (workspace, "save"), (workspace, "touch")]:
             self.stack.enter_context(patch.object(obj, name, side_effect=AssertionError(
                 f"read-only route unexpectedly called {name}")))

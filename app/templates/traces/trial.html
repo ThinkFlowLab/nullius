@@ -153,7 +153,7 @@
 
 </div>
 {% from 'traces/_usage.html' import usage_panel %}
-{{ usage_panel(trial, traj) }}
+{{ usage_panel(trial, traj, prompt_series) }}
 </div>
 
 {% if traj and traj.error %}

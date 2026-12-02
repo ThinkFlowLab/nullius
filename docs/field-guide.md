@@ -91,7 +91,7 @@ Each field is marked by how Nullius obtains it. Missing evidence is not a zero.
 
 ## Reading the portability column
 
-Any Harbor run reads as is; a run from another harness once an importer has converted it. A run of the standard is written in Harbor's shape by Nullius itself: its tokens, cost and gateway log from the relay's record of each model call, its verdict from the benchmark's own scorer. A metric that needs one dataset's fields is marked.
+Any Harbor run reads as is. A run of the standard is written in Harbor's shape by Nullius itself: its tokens, cost and gateway log from the relay's record of each model call, its verdict from the benchmark's own scorer. A metric that needs one dataset's fields is marked.
 
 | Marker | Means | Reads from |
 | --- | --- | --- |
@@ -102,14 +102,6 @@ Any Harbor run reads as is; a run from another harness once an importer has conv
 **The two solve rates travel.** Both count `outcome == resolved`: SWE-bench from its report, every other dataset from `verifier_result.rewards.reward`, and only once something in `verifier/` proves the verifier ran.
 
 ## Where the numbers come from {#sources}
-
-*Layer 0 · import*
-
-### Harness
-
-`nullius/importers/`
-
-A run Harbor never wrote (ATIF trajectories, an OpenTelemetry export), converted into a job directory first. On such rows the importer decides what a number is.
 
 *Layer 1 · run*
 
@@ -238,7 +230,7 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | `name_freq` | The tool names behind each category, in the agent's own words. Evidence of what a category folded, never a comparison key. | measured | any |
 | `files_touched` | Files the agent edited, made workspace-relative so two agents' sets compare. | inferred | any |
 | `n_failed_calls` | Tool calls that returned an error. | inferred | any |
-| `token_series` | Input tokens per recorded LLM call. Usage sums these calls; Prompt growth additionally shows their input when two or more are recorded. | measured | any |
+| `token_series` | Input tokens per recorded LLM call. Usage sums these calls; Prompt growth shows each recorded input, using native model-call records when the trajectory has no usage; it states when neither source is available. | measured | any |
 | `cache` | Cache reads ÷ every input token. Anthropic-style usage has its writes rebuilt from prompt growth; the file's own ratio shows when it differs. | inferred | any |
 | `steps[].dur` | Seconds until the next step opened. | derived | any |
 | `has_step_clock` | False when the step timestamps span under a second. Step durations and time to first edit are then left out, not shown as zeros. | derived | any |

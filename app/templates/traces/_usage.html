@@ -1,8 +1,9 @@
 {# One summary shape for every task. Trajectory accounting preserves cache conventions;
    recorded trial totals remain available when no per-call trajectory was saved. #}
-{% macro usage_panel(trial, trajectory) %}
+{% macro usage_panel(trial, trajectory, growth=none) %}
 {% set traj = trajectory if trajectory and not trajectory.error else none %}
 {% set series = traj.token_series if traj else [] %}
+{% set growth = growth if growth is not none else series %}
 {% set cache = traj.cache if traj else none %}
 {% set sent = cache.total if cache else trial.n_input_tokens or 0 %}
 {% set cached = cache.reads if cache else [trial.n_cache_tokens or 0, sent]|min %}
@@ -28,11 +29,11 @@
     {% if reasoning is not none %}<span class="chip">reasoning <b>{{ reasoning|tokens('control') }}</b></span>{% endif %}
   </div>
   {% else %}<p class="muted small">Token usage not recorded.</p>{% endif %}
-    {% if series|length > 1 %}
     <h4 class="usage-section-title usage-growth-title">Prompt growth</h4>
-    {% set max_sent = traj.token_series|map(attribute='sent')|max %}
+    {% if growth %}
+    {% set max_sent = growth|map(attribute='sent')|max %}
     <div class="spark">
-      {% for p in traj.token_series %}
+      {% for p in growth %}
         {% set h = (56 * p.sent / max_sent)|round(1) if max_sent else 0 %}
         {% set ch = (56 * p.cached / max_sent)|round(1) if max_sent else 0 %}
         <span class="spark-col"
@@ -45,7 +46,7 @@
     <div class="legend" style="margin:.6rem 0 0">
       <span class="chip sp-fresh-chip" title="Input tokens not served from cache">input</span>
       <span class="chip sp-cached-chip">cache</span>
-      {% if traj.cache and traj.cache.hit is not none %}
+      {% if traj and traj.cache and traj.cache.hit is not none %}
         <span class="usage-stat" title="Reads ÷ every input token, both usage conventions on the same ruler: {{ traj.cache.reads|tokens('control') }} read from cache, {{ traj.cache.new|tokens('control') }} new (cache writes + fresh)">
           cache hit <b>{{ traj.cache.hit|hitrate }}</b></span>
         {% if traj.cache.reported_diverges %}
@@ -53,13 +54,13 @@
             reported {{ traj.cache.reported_hit|hitrate }}</span>
         {% endif %}
       {% endif %}
-      {% if traj.total_reasoning_tokens is not none %}
+      {% if traj and traj.total_reasoning_tokens is not none %}
         <span class="chip" title="Summed from per-step metrics, or the trajectory's final metrics">reasoning <b>{{ traj.total_reasoning_tokens|tokens('control') }}</b></span>
       {% endif %}
     </div>
-    <p class="muted small">One column per model step; height shows input tokens, gray shows cached input.
-      {%- if traj.cache and traj.cache.convention == 'anthropic' %} Cache writes count on the step that paid for them.{%- endif %}</p>
-    {% endif %}
+    <p class="muted small">One column per recorded model call; height shows input tokens, gray shows cached input.
+      {%- if traj and traj.cache and traj.cache.convention == 'anthropic' %} Cache writes count on the step that paid for them.{%- endif %}</p>
+    {% else %}<p class="muted small">Per-call token usage was not recorded; prompt growth is unavailable.</p>{% endif %}
 
 </div>
 {% endmacro %}

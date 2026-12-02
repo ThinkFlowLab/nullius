@@ -1,0 +1,7 @@
+{% if versions|length > 1 %}
+<span class="agent-card-version">
+  <select aria-label="Version of {{ d.label }}" data-agent-version="{{ d.key }}">
+    {% for e in versions %}{% set v = e.d %}<option value="{{ v._version }}" data-short-label="{{ 'v' if v._version[:1].isdigit() else '' }}{{ v._version }}"{% if v._version == d._version %} selected{% endif %}>{{ v._version }} · {{ (v.upstream or {}).get('origin', 'official')|capitalize }}{{ ' · Default' if v._version == v._default }}</option>{% endfor %}
+  </select>
+</span>
+{% elif d._version %}<span class="mono small">{{ 'v' if d._version[:1].isdigit() else '' }}{{ d._version }}</span>{% endif %}

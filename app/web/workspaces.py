@@ -116,9 +116,7 @@ def workspace_open(name):
 
 @app.route("/workspaces/refresh", methods=["POST"])
 def workspace_refresh():
-    """Throw the parse cache away and re-convert imported trees. The only way
-    a changed *foreign* run tree is noticed; a changed Harbor job is noticed
-    by its signature without this."""
+    """Throw the parse cache away and read the workspace jobs again."""
     shared._require_csrf()
     ws = shared.STATE["workspace"]
     if ws is None:

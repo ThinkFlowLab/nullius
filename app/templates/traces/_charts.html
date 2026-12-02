@@ -132,21 +132,6 @@
     {% if chart_filter.active %}
     <a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
     {% endif %}</p>
-  <details class="tc chart-values">
-    <summary><span class="name">Values</span></summary>
-    {% for c in charts.items %}
-    <table class="grid compact">
-      <caption>{{ c.title }}</caption>
-      {% if c.form == 'histogram' %}
-      <thead><tr><th>Duration</th><th class="num">Spans</th><th class="num">Span time</th>{% if c.columns and c.columns[0].share %}<th class="num">Share</th>{% endif %}</tr></thead>
-      <tbody>{% for col in c.columns %}<tr><td>{{ col.lo_ns|nsround }}–{{ col.hi_ns|nsround }}</td><td class="num">{{ col.count }}</td><td class="num">{{ col.ns|nsdur }}</td>{% if col.share %}<td class="num">{{ col.share }}</td>{% endif %}</tr>{% endfor %}</tbody>
-      {% else %}
-      <thead><tr><th>No longer than</th>{% for s in c.series %}<th class="num">{{ s.label }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for r in c.readouts %}<tr><td>{{ r.ns|nsround }}</td>{% for row in r.rows %}<td class="num">{{ row.share }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-      {% endif %}
-    </table>
-    {% endfor %}
-  </details>
   {% else %}
   <p class="muted" style="margin:0">
     {% if empty_note %}{{ empty_note }}

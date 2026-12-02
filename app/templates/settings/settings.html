@@ -54,6 +54,7 @@
 <div class="st-layout">
   <nav class="st-index" aria-label="Settings sections">
     <label class="st-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="settings-search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></label>
+    <div class="st-section-picker" hidden><select id="settings-section" aria-label="Settings section"></select></div>
     {% macro section_link(id, title, icon, keywords) %}
     <a href="#{{ id }}" data-section="{{ id }}" data-search="{{ keywords }}"><svg class="ic" aria-hidden="true"><use href="#i-{{ icon }}"/></svg><span>{{ title }}</span></a>
     {% endmacro %}
@@ -95,7 +96,7 @@
       <p>Manage the providers available for runs and judges.</p>
     </div>
 
-    {% macro provider_logo(key, title='Custom') %}{% if key == 'typesafe' %}<img class="st-logo" src="{{ url_for('static', filename='brand/typesafe.png') }}" alt="" width="28" height="28">{% elif key.startswith('custom') %}<span class="ws-avatar st-logo" aria-hidden="true">{{ title[:2]|upper }}</span>{% else %}<svg class="st-logo" aria-hidden="true"><use href="{{ marks }}#{{ key }}"/></svg>{% endif %}{% endmacro %}
+    {% macro provider_logo(key, title='Custom') %}{% if key == 'typesafe' %}<img class="st-logo" src="{{ url_for('static', filename='brand/typesafe.png') }}" alt="" width="28" height="28">{% elif key.startswith('custom') %}<svg class="ic st-logo" aria-hidden="true"><use href="#i-plug"/></svg>{% else %}<svg class="st-logo" aria-hidden="true"><use href="{{ marks }}#{{ key }}"/></svg>{% endif %}{% endmacro %}
     <button type="button" class="btn ghost st-provider-back" data-provider-back hidden><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg> Model providers</button>
     <p class="st-about" data-provider-empty hidden>No providers added yet.</p>
     <div class="st-provider-catalogue" hidden>
@@ -115,7 +116,7 @@
       <div class="st-provider-summary">
         {{ provider_logo(c.key, c.title) }}
         {% set removable = writable and c.configured %}
-        {#- Test asks the saved settings at no cost (providers.test); TypeSafe has no such request -#}
+        {#- Test asks the saved settings at no cost (providers.test) -#}
         {% set last = tested.get(c.key) %}
         {% set testable = writable and c.testable %}
         <div><h3>{{ c.title }}</h3><p class="st-about" data-provider-state>{{ c.state }}</p>
@@ -163,6 +164,15 @@
         <div class="st-row"><label class="st-row-label" for="endpoint-{{ part }}">{{ label }}</label>
           <div class="st-row-value"><input class="st-input" id="endpoint-{{ part }}" name="endpoint_{{ part }}" type="{{ kind }}" spellcheck="false" autocomplete="off"{% if part == 'key' %} placeholder="(optional)" data-1p-ignore data-lpignore="true"{% endif %}></div></div>
         {% endfor %}
+        <details class="st-endpoints">
+          <summary>Endpoints</summary>
+          <div class="st-endpoint-rows">
+          {% for protocol, spec in protocols.items() %}
+          <div class="st-row"><label class="st-row-label" for="endpoint-protocol-{{ protocol }}" title="{{ protocol }}">{{ spec.label }}</label>
+            <div class="st-row-value"><input class="st-input" id="endpoint-protocol-{{ protocol }}" name="endpoint_protocol:{{ protocol }}" type="text" placeholder="{{ spec.path }}" spellcheck="false" autocomplete="off"></div></div>
+          {% endfor %}
+          </div>
+        </details>
       </div>
       <button type="button" class="btn ghost st-provider-done" data-provider-done hidden>Done</button>
     </div>

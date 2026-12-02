@@ -93,7 +93,7 @@ class AttemptRoutes(unittest.TestCase):
         self.stack.enter_context(patch.object(workspace, "job_index", return_value={}))
         self.stack.enter_context(patch.object(workspace, "load", return_value=self.ws))
         self.stack.enter_context(patch.object(workspace, "load_jobs", return_value=[self.job]))
-        for obj, name in [(web.shared, "open_workspace"), (web.shared, "_import_roots"),
+        for obj, name in [(web.shared, "open_workspace"),
                           (workspace, "save"), (workspace, "touch")]:
             self.stack.enter_context(patch.object(obj, name, side_effect=AssertionError(name)))
         self.client = web.app.test_client()

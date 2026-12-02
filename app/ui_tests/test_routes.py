@@ -134,7 +134,7 @@ class Routes(unittest.TestCase):
             {"active": self.active, "foreign": self.foreign}.get(name)))
         self.load_jobs = self.stack.enter_context(patch.object(workspace, "load_jobs",
             side_effect=lambda ws, roots, runs=None: [self.foreign_job if ws.name == "foreign" else self.active_job]))
-        for obj, name in [(web.shared, "open_workspace"), (web.shared, "_import_roots"),
+        for obj, name in [(web.shared, "open_workspace"),
                           (workspace, "save"), (workspace, "touch")]:
             self.stack.enter_context(patch.object(obj, name, side_effect=AssertionError(
                 f"Read-only UI route unexpectedly called {name}")))
@@ -210,14 +210,12 @@ class Routes(unittest.TestCase):
         self.assertNotIn('id="landing-title"', html)
         web.shared.STATE["workspace"] = None
         html = self.get_ok("/runs").get_data(as_text=True)
-        # no workspace: build a run, or bring runs from elsewhere into a new one, or open one already here
+        # no workspace: build a run or open a workspace already here
         self.assertIn("Build a run", html)
         self.assertIn('href="/new-run"', html)
-        self.assertIn("Import results", html)
         self.assertIn("Open run builder", html)
         self.assertNotIn("Harbor jobs", html)
         self.assertIn('class="start-ascii"', html)
-        self.assertIn('href="/import?new=1"', html)                       # dropped folders, a name: the picker
         self.assertIn("Or open a workspace", html)
         self.assertLess(html.index("Or open a workspace"), html.index('class="start-signature"'))   # the mark closes the page
         self.assertNotIn('data-label="Import"', html)                     # the rail has no Import tab
@@ -375,7 +373,7 @@ class Routes(unittest.TestCase):
         token these would plant runs, add roots, write into a run tree or
         switch the open workspace from any page the user visits."""
         cross = {"Origin": "http://evil.example"}
-        for path, data in [("/upload", {"path": "/tmp"}), ("/use-path", {"path": "/tmp"}),
+        for path, data in [("/workspaces/create", {"name": "Scratch"}),
                            ("/change-source", {}), ("/workspaces/open/foreign", {}),
                            ("/workspaces/refresh", {}),
                            ("/trial/active-run/task-001/save-trace", {"name": "view.json", "hide": "llm"})]:
