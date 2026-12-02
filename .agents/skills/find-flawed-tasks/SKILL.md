@@ -1,5 +1,5 @@
 ---
-name: flag-tasks
+name: find-flawed-tasks
 description: Find the flawed and ambiguous tasks of a benchmark from finished Nullius runs and propose them as pending task flags for a person to accept. Use it when the user asks which tasks of a benchmark are broken, unfair, flawed or ambiguous, why no agent passes some tasks, whether the expected answers can be trusted, or wants task flags proposed for the filtered score.
 ---
 
@@ -23,7 +23,7 @@ Two rules hold throughout:
 - **A flag never carries the expected outcome.** Its evidence is one short sentence that points to the problem.
 
 Below, `REPO` is the absolute path of the checkout this skill is in, `S` is
-`REPO/.agents/skills/flag-tasks/scripts/flags.py` and `WORK` is a new folder outside the checkout and the runs, agreed
+`REPO/.agents/skills/find-flawed-tasks/scripts/flags.py` and `WORK` is a new folder outside the checkout and the runs, agreed
 with the user. Run `S` with the Python that runs Nullius.
 
 ## 1. Agree on the runs
@@ -105,7 +105,7 @@ readers gave it. The others are:
 - `unread`: fewer than two readers voted on it.
 
 Read `WORK/report.md`. Open each flagged case and its quotes yourself, and check that no line of evidence in
-`WORK/flag-tasks.json` gives an expected outcome away.
+`WORK/find-flawed-tasks.json` gives an expected outcome away.
 
 ## 6. Hand over
 
@@ -115,7 +115,7 @@ write to a run. Then, for each job, look at what it holds and import:
 
 ```bash
 PYTHONPATH=REPO/app python3 -m nullius flags list <root> <job id>
-PYTHONPATH=REPO/app python3 -m nullius flags import <root> <job id> --from WORK/flag-tasks.json --by flag-tasks
+PYTHONPATH=REPO/app python3 -m nullius flags import <root> <job id> --from WORK/find-flawed-tasks.json --by find-flawed-tasks
 ```
 
 The flags arrive **pending**, filled in on the trial page's User judge tab, and change no score until a person accepts
