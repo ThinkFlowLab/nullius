@@ -1482,6 +1482,10 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
         name = lambda v: (PRESETS.get(v) or {}).get("name", v)
         return None, (f"{mine['label']} sends tools only {' or '.join(map(name, mine['vendors']))} models know: "
                       f"{model}{' on ' + name(provider) if provider in ('openai', 'anthropic') else ''} is not one")
+    # a family its code's requests do not fit, by the name's start; OpenRouter's vendor prefix aside
+    family = next((p for p in (mine or {}).get("refuses", []) if model.rsplit("/", 1)[-1].lower().startswith(p)), "")
+    if family:
+        return None, f"{mine['label']}'s code sends what {family} models refuse: {model} is one"
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
     return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
@@ -1523,6 +1527,9 @@ def _driver_agent(d: dict) -> List[str]:
     vs = d.get("vendors", [])
     if not isinstance(vs, list) or not all(isinstance(v, str) and _OPTION_VALUE.match(v) for v in vs):
         bad.append("vendors: the model vendors whose built-in tools it sends, as a provider names them (anthropic)")
+    rs = d.get("refuses", [])
+    if not isinstance(rs, list) or not all(isinstance(r, str) and r == r.lower() and _OPTION_VALUE.match(r) for r in rs):
+        bad.append("refuses: the starts of model names its code's requests do not fit, in lower case (gpt-5)")
     return bad
 
 
