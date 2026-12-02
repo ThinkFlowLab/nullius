@@ -52,14 +52,13 @@ If one of the recipe's providers failed its last [test in Settings](settings/mod
 
 ### Which providers
 
-A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe.
+A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
-| One | That provider, nothing to choose | Open |
-| Several | A choice among them | Open |
+| One or more | A list of those alone; a new recipe starts on the first that fits | Open |
 | None | Every provider that fits | Disabled until a provider is configured |
-| A recipe naming one that is not set | Kept, marked *not set in Settings* | Disabled until another is chosen |
+| A recipe naming one that is not set | Kept, the list showing none chosen | Disabled until another is chosen |
 
 A recipe of controls alone needs no key unless the benchmark uses a judge or embedding model.
 
