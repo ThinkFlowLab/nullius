@@ -67,6 +67,9 @@ class SourcesTest(unittest.TestCase):
         (row,) = sources.of(d, ["standard"], std)
         self.assertEqual((row["from"], row["name"], row["href"], row["pin"]), ("Download", "files.example.org", url, ""))
         self.assertEqual(row["files"], [{"name": "test_set.csv", "size": "2 MB", "checked": True}])
+        # files on two hosts have no one address to name: the upstream's row, as before
+        std["datasets"].append({"id": "main", "url": "https://other.example.net/more.csv", "sha256": "d" * 64})
+        self.assertEqual(sources.of(d, ["standard"], std)[0]["from"], "GitHub")
 
     def test_a_driver_that_downloads_from_two_repositories_names_each_datasets_own(self):
         lite, full = catalog.Dataset(key="qa-lite", title="Lite"), catalog.Dataset(key="qa-full", title="Full")

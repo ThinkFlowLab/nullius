@@ -76,7 +76,7 @@ def _own(upstream: dict, defined: List[dict], who: str, source: Optional[tuple] 
     """A row for a harness that reads the upstream itself: from the GitHub
     repository its driver fetches the data from (``source``); from Hugging Face
     when its driver names a dataset there or every file it names is there; from
-    the address of the files it names by a URL elsewhere; else from the
+    the one host of the files it names by a URL elsewhere; else from the
     repository it clones."""
     hf = [_HF.match(d.get("url") or "") for d in defined]
     urls = [_URL.match(d.get("url") or "") for d in defined]
@@ -87,7 +87,7 @@ def _own(upstream: dict, defined: List[dict], who: str, source: Optional[tuple] 
         name, rev = source or (hf[0].group(1), hf[0].group(2))
         row = {"from": "Hugging Face", "name": name, "href": f"https://huggingface.co/datasets/{name}/tree/{rev}",
                "pin": rev[:7], "by": f"{who} downloads it on the first run and keeps it"}
-    elif defined and all(urls):
+    elif defined and all(urls) and len({u.group(1) for u in urls}) == 1:
         row = {"from": "Download", "name": urls[0].group(1), "href": urls[0].group(0), "pin": "",
                "by": f"{who} downloads it on the first run and keeps it"}
     else:
