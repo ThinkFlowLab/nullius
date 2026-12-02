@@ -208,6 +208,9 @@ class ProgressRecords(unittest.TestCase):
         for make in (lambda: checkpoint.symlink_to(outside), lambda: os.mkfifo(checkpoint),
                      directory, lambda: directory("existing evidence")):
             make()
+            if checkpoint.is_fifo():
+                pipe = self.enterContext(os.fdopen(os.open(checkpoint, os.O_RDWR | os.O_NONBLOCK), "wb", buffering=0))
+                pipe.write(outside.read_bytes())
             self.again(path, ["wrong"])
             self.assertNotIn("external-marker", json.loads(checkpoint.read_text())["trials"])
             self.assertEqual(progress.fold(progress.read(str(path)))["units"]["n"], 3)
