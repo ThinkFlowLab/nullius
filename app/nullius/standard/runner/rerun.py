@@ -54,7 +54,7 @@ not changed since. A run whose ledger could not be read at its end records
 no spend, or a later run what its trials recorded (``spent_from``); that
 ledger counts in its place once it reads, and the next run is refused while
 it cannot be read and the run began a unit or was stopped, as it is while a
-killed run's cannot, or while a shard of a merged job recorded no spend.
+killed run's cannot, or while a shard's spend was still unknown when merged.
 The job's ``budget`` keeps the cap, ``spent_total_usd``
 (every run) and ``changes``, each change of the cap. A job with no cap has
 none until one is given. The live feed gets the re-run's
@@ -117,8 +117,8 @@ def _unknown(e: Exception, path: str) -> str:
 
 def _shards_unknown(b: dict) -> str:
     """Why a later run of a merged job is refused while what a shard spent is unknown (``budget``, ``merge.merge``)."""
-    where = ", ".join(f"{n}/.work/ledger/ledger.json" for n in b.get("spent_unknown") or []) or "a shard's .work/ledger/ledger.json"
-    return f"what an earlier run spent is unknown: {where} could not be read when its run ended; run the tasks again in that shard's job"
+    where = ", ".join(b.get("spent_unknown") or []) or "a shard"
+    return f"what an earlier run spent is unknown: {where}; run the tasks again in that shard's job"
 
 
 def _ledger_spent(path: str, fallback: Optional[float], unknown: Optional[List[str]] = None,
@@ -194,6 +194,8 @@ def _spent(job_dir: str, res: dict, unknown: Optional[List[str]] = None) -> floa
     extra = sum(_ledger_spent(_ledger_path(job_dir, n), 0, unknown) for n, _ in pending)
     b = res.get("budget") if isinstance(res.get("budget"), dict) else {}
     if _number(b.get("spent_total_usd")):
+        if b.get("spent_unknown") and unknown is not None:
+            unknown.append(_shards_unknown(b))
         # The total holds what each run spent, the last's as it recorded it: none, or its trials' costs, when its
         # ledger could not be read at its end. That ledger counts in their place once it reads; a stopped run's
         # tries were put back, so it may have spent with nothing replaced.
