@@ -51,9 +51,9 @@ def run(name: str):
     return name, p.returncode, p.stderr, time.time() - t
 
 
-def _suite(argv) -> int:
+def _suite(argv, selected=None) -> int:
     start = os.path.abspath(argv[0] if argv else os.path.join(APP, "tests"))
-    names = modules(start)
+    names = modules(start) if selected is None else selected
     t = time.time()
     with ThreadPoolExecutor(max_workers=max(2, os.cpu_count() or 2) * 2) as pool:
         results = list(pool.map(run, names))
@@ -66,7 +66,7 @@ def _suite(argv) -> int:
     return 1 if failed else 0
 
 
-def main(argv) -> int:
+def main(argv, *, selected=None) -> int:
     argv = list(argv)
     docker = "--docker" in argv
     if docker:
@@ -80,7 +80,7 @@ def main(argv) -> int:
             for name in ("NULLIUS_CATALOGUE", "WORKSPACES_DIR", "RUNS_DIR", "SECRETS_DIR",
                          "STANDARD_DIR", "STANDARD_DATA_DIR", "HARBOR_PINS", "NULLIUS_PRICES"):
                 os.environ.pop(name, None)
-            return _suite(argv)
+            return _suite(argv, selected)
 
 
 if __name__ == "__main__":
