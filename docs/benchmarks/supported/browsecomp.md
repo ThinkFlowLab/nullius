@@ -19,7 +19,7 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| Test set | `browsecomp` | 1266 | GitHub [openai/simple-evals](https://github.com/openai/simple-evals/tree/652c89d0ca9df547706735883097e9537d40dc47) | The upstream's own loop and grader, GPT-4.1 (gpt-4.1-2025-04-14). As published, it counts every answer incorrect. |
+| Test set | `browsecomp` | 1266 | Download [openaipublic.blob.core.windows.net](https://openaipublic.blob.core.windows.net/simple-evals/browse_comp_test_set.csv) | The upstream's own loop and grader, GPT-4.1 (gpt-4.1-2025-04-14). As published, it counts no answer correct. |
 
 ## On the standard
 
@@ -41,7 +41,7 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
-| `asked_as` | **`default`**, `o3`, `o3-temp-1`, `o3_high`, `o3_low`, `o4-mini`, `o4-mini_high`, `o4-mini_low`, `o1-pro`, `o1`, `o1_high`, `o1_low`, `o1-preview`, `o1-mini`, `o3-mini`, `o3-mini_high`, `o3-mini_low`, `gpt-4.1`, `gpt-4.1-temp-1`, `gpt-4.1-mini`, `gpt-4.1-nano`, `gpt-4o`, `gpt-4o-2024-11-20`, `gpt-4o-2024-08-06`, `gpt-4o-2024-08-06-temp-1`, `gpt-4o-2024-05-13`, `gpt-4o-mini`, `gpt-4.5-preview`, `gpt-4-turbo-2024-04-09`, `gpt-4-0613`, `gpt-3.5-turbo-0125`, `gpt-3.5-turbo-0125-temp-1`, `chatgpt-4o-latest`, `gpt-4-turbo-2024-04-09_chatgpt` | For a model of your choice: the listed model whose sampler and settings ask it, gpt-4.1's by default. A model that refuses a temperature or an output limit needs a reasoning model's, such as o3's. A listed model is always asked as itself. | `original`, `model` |
+| `asked_as` | **`default`**, `o3`, `o3-temp-1`, `o3_high`, `o3_low`, `o4-mini`, `o4-mini_high`, `o4-mini_low`, `o1-pro`, `o1`, `o1_high`, `o1_low`, `o1-preview`, `o1-mini`, `o3-mini`, `o3-mini_high`, `o3-mini_low`, `gpt-4.1`, `gpt-4.1-temp-1`, `gpt-4.1-mini`, `gpt-4.1-nano`, `gpt-4o`, `gpt-4o-2024-11-20`, `gpt-4o-2024-08-06`, `gpt-4o-2024-08-06-temp-1`, `gpt-4o-2024-05-13`, `gpt-4o-mini`, `gpt-4.5-preview`, `gpt-4-turbo-2024-04-09`, `gpt-4-0613`, `gpt-3.5-turbo-0125`, `gpt-3.5-turbo-0125-temp-1`, `chatgpt-4o-latest`, `gpt-4-turbo-2024-04-09_chatgpt` | With Any of your choice: the listed model whose sampler and settings ask your model, gpt-4.1's by default. | `original`, `model` |
 
 ## Changes from official
 
@@ -51,12 +51,12 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 
 - Agents search the public web. Original asks a model alone, with no tools.
 - The upstream publishes questions and answers encrypted, to keep them out of training data. A task list shows topics only; a run's folder holds them decrypted, so do not publish a run, a trace or a page made from one.
-- The upstream sets no time limit and its questions take long searches: the run's agent time limit decides when one is cut.
+- The upstream sets no time limit and its questions take long searches: an agent gets an hour for each, unless the run sets another limit.
 - Like the paper offers the upstream's OpenAI models that the provider lists under their own ID. Another model, or one the provider names differently, runs as Any of your choice, asked as the listed model you choose.
 
 ## Upstream limitations
 
-- As published, every answer counts as incorrect: the upstream compares the grader's whole verdict line with "yes". Its pull requests 67 and 93, both open, fix it. The Grading fix version runs the second.
+- As published, no answer counts as correct: the upstream compares the grader's whole verdict line with "yes". Its pull requests 67 and 93, both open, fix it. The Grading fix version runs the second.
 - Trainers who solved a question matched its reference answer 86.4% of the time, by the paper: some references may be wrong or not unique.
 - The published code scores accuracy only. The paper's calibration error and its voting over several attempts are not in it.
 
@@ -64,6 +64,8 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 
 - A limit takes the first questions of the file. The upstream's --examples draws a seeded random sample.
 - The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider.
+- A model call the provider refuses ends the question as an API error, with no score. The upstream grades its placeholder reply as a miss.
+- Runs and Compare show an Original run under its model ID: listed models that share one, such as o3 and o3_low, read alike there. A run's Reasoning setting replaces a listed model's own effort.
 
 ## Cite
 
