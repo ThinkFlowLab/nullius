@@ -156,10 +156,13 @@ class Writes(unittest.TestCase):
                 self.assertEqual(json.loads(text)["deny"] if deny is not None else text, deny if deny is not None else '{"deny": [low]}')
 
     def test_each_bundled_web_switch_keeps_its_file_valid_and_turns_the_tools_off(self):
-        """Claude Code, Codex and OpenCode: what `web_tools` writes into each one's settings, as the vendor reads it."""
+        """What `web_tools` writes into each one's settings, as the vendor reads it."""
         files = {"claude-code": (".claude/settings.json", json.loads, lambda d: d["permissions"]["deny"], [], ["WebSearch", "WebFetch"]),
                  "codex": (".codex/config.toml", tomllib.loads, lambda d: d.get("web_search"), None, "disabled"),
-                 "opencode": (".config/opencode/opencode.json", json.loads, lambda d: d["permission"]["webfetch"], "allow", "deny")}
+                 "opencode": (".config/opencode/opencode.json", json.loads, lambda d: d["permission"]["webfetch"], "allow", "deny"),
+                 "kilo-code": (".config/kilo/kilo.json", json.loads,
+                               lambda d: [d["permission"].get(k) for k in ("webfetch", "websearch")],
+                               [None, None], ["deny", "deny"])}
         for key, (path, parse, switch, on, off) in files.items():
             for value, expected in (("default", on), ("off", off)):
                 with self.subTest(agent=key, value=value):
@@ -168,6 +171,22 @@ class Writes(unittest.TestCase):
                     run.agent_env(definitions.get("agent", key, definitions.CATALOGUE), "/inst", home, "http://relay/u/v1", "m-1", {"web_tools": value})
                     with open(os.path.join(home, path)) as f:
                         self.assertEqual(switch(parse(f.read())), expected)
+
+    def test_kilo_options_keep_main_and_small_models_on_the_relay(self):
+        d = definitions.get("agent", "kilo-code", definitions.CATALOGUE)
+        for effort in d["options"]["reasoning_effort"]["values"]:
+            for web in ("default", "off"):
+                with self.subTest(effort=effort, web=web), tempfile.TemporaryDirectory() as home:
+                    env = run.agent_env(d, "/inst", home, "http://relay/u/v1", "m-1",
+                                        {"reasoning_effort": effort, "web_tools": web})
+                    with open(env["KILO_CONFIG"]) as f:
+                        cfg = json.load(f)
+                    self.assertEqual(cfg["enabled_providers"], ["nullius"])
+                    self.assertEqual((cfg["model"], cfg["small_model"]), ("nullius/m-1", "nullius/m-1"))
+                    provider = cfg["provider"]["nullius"]
+                    self.assertEqual(provider["options"], {"baseURL": "http://relay/u/v1", "apiKey": run.relay.PLACEHOLDER_KEY})
+                    self.assertEqual(provider["models"]["m-1"]["options"],
+                                     {} if effort == "default" else {"reasoningEffort": effort})
 
 
 class ABenchmarksOwn(unittest.TestCase):
