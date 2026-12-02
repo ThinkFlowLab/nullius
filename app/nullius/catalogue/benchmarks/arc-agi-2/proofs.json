@@ -1,0 +1,39 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "arc-agi-2",
+  "versions": {
+    "": {
+      "proven": {
+        "evaluation": {
+          "units": {
+            "units": 167,
+            "passed": "167 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 167,
+            "looked_for": 167,
+            "short": 0,
+            "passed": "167/167"
+          },
+          "nop": {
+            "passed": "0/167",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 167
+          },
+          "oracle": {
+            "passed": "167/167",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 167
+          }
+        }
+      }
+    }
+  }
+}

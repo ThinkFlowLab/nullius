@@ -1,0 +1,408 @@
+[
+ {
+  "entry": "arcprize/ARC-AGI-2",
+  "setting": "data/evaluation",
+  "values": "120 public evaluation tasks, 167 test inputs",
+  "default": "",
+  "nullius": "dataset:evaluation"
+ },
+ {
+  "entry": "arcprize/ARC-AGI-2",
+  "setting": "data/training",
+  "values": "1,000 public training tasks",
+  "default": "",
+  "nullius": "not offered - the data's README gives this set to train models and the evaluation set to test them; the harness's README runs evaluation sets, and ARC Prize publishes no score on it"
+ },
+ {
+  "entry": "arcprize/ARC-AGI-2",
+  "setting": "semi-private and private evaluation sets",
+  "values": "120 tasks each",
+  "default": "",
+  "nullius": "not offered - not published: ARC Prize keeps both"
+ },
+ {
+  "entry": "README",
+  "setting": "data/arc-agi from the 2019 repository",
+  "values": "git clone https://github.com/fchollet/ARC-AGI.git data/arc-agi",
+  "default": "",
+  "nullius": "not offered - another benchmark's tasks"
+ },
+ {
+  "entry": "README",
+  "setting": "data/sample/tasks",
+  "values": "two sample tasks and a sample submission",
+  "default": "data/sample/tasks",
+  "nullius": "not offered - the harness's own fixture for its quickstart and tests"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--data_dir",
+  "values": "a folder of task files",
+  "default": "",
+  "nullius": "fixed:data/evaluation of ARC-AGI-2 at its pinned commit - the dataset"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--task_id",
+  "values": "one task",
+  "default": "",
+  "nullius": "fixed:the unit's task - an Original unit is one task, as one main.py run is"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--config",
+  "values": "a configuration of models.yml or models_private.yml, by its name",
+  "default": "none; cli/run_all.py's is gpt-4o-2024-11-20",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--save_submission_dir",
+  "values": "a folder",
+  "default": "",
+  "nullius": "fixed:the unit's own folder - its submission file is what the scorer reads"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--num_attempts",
+  "values": "a whole number",
+  "default": "2",
+  "nullius": "option:num_attempts"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--retry_attempts",
+  "values": "a whole number",
+  "default": "2",
+  "nullius": "fixed:2 - the upstream's default, not passed: each answer is asked once more when the call fails or no grid is read"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--overwrite_submission",
+  "values": "flag",
+  "default": "off",
+  "nullius": "fixed:off - the upstream's default: a unit's folder holds no earlier submission"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--task_set",
+  "values": "public_eval, public_training",
+  "default": "public_eval",
+  "nullius": "fixed:public_eval - the upstream's default; main.py reads it nowhere"
+ },
+ {
+  "entry": "main.py",
+  "setting": "--print_submission, --verbose, --enable-metrics",
+  "values": "flags",
+  "default": "off",
+  "nullius": "fixed:off - the upstream's defaults: logging and timing files only, no effect on answers or score"
+ },
+ {
+  "entry": "main.py",
+  "setting": ".env (load_dotenv)",
+  "values": "variables from a .env file found above main.py",
+  "default": "on",
+  "nullius": "fixed:off - PYTHON_DOTENV_DISABLED in main.py's environment: the address and the key are the relay's, and a .env above the harness could select Anthropic's workload identity, past the relay"
+ },
+ {
+  "entry": "main.py",
+  "setting": "raw API log (logs/<config>/<task>/openai.jsonl)",
+  "values": "every request and reply, unredacted",
+  "default": "on",
+  "nullius": "fixed:on - the upstream's default; written in the unit's folder"
+ },
+ {
+  "entry": "prompts/system_prompt.txt",
+  "setting": "prompt",
+  "values": "the training pairs and one test input as JSON grids, 'Respond in the format of the training output examples'",
+  "default": "",
+  "nullius": "fixed:as published - prompt_manager.convert_task_pairs_to_prompt, imported: an agent's prompt and the Original's"
+ },
+ {
+  "entry": "schemas.py, utils/parsing.py",
+  "setting": "reading a reply (Attempt, parse_and_validate_json)",
+  "values": "a grid in \\boxed{}, else the last bracketed JSON list of lists",
+  "default": "",
+  "nullius": "fixed:as published - the harness's Attempt schema reads an agent's last message and the Original's replies"
+ },
+ {
+  "entry": "adapters/openai_base.py",
+  "setting": "extract_json_from_response (a second model call that extracts the grid)",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:as published - main.py calls it only for a reply its parser returned unread, and the parser raises instead: it is never reached"
+ },
+ {
+  "entry": "scoring/scoring.py",
+  "setting": "score",
+  "values": "a test pair is solved when any attempt equals its output; a task scores solved pairs / pairs; the final score is the mean over tasks",
+  "default": "",
+  "nullius": "fixed:as published - ARCScorer.score_task, imported; the job's mean over tasks is its final score"
+ },
+ {
+  "entry": "scoring/scoring.py",
+  "setting": "--task_dir, --submission_dir, --results_dir, --print_logs",
+  "values": "folders, a flag",
+  "default": "",
+  "nullius": "fixed:the dataset's tasks and the unit's submission - the driver calls the scorer on one task; its results.json is Nullius's job"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of provider openai on OPENAI_API_KEY, not in background mode (33)",
+  "values": "16 on chat completions, 17 on the Responses API, 7 of those streamed",
+  "default": "gpt-4o-2024-11-20 (cli/run_all.py)",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of provider openai in background mode (24)",
+  "values": "GPT-5.1, GPT-5.2, the pro models, o3 and o4-mini high on the Responses API",
+  "default": "",
+  "nullius": "not offered - the relay passes a background call's start and polls, but answers its delete itself (501) and records no cost for the reply a poll brings, so a spending cap would not hold"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "baseten-glm-5-2 (provider openai, its own base_url and key)",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - its address is Baseten's, written in the configuration: the relay is not its endpoint"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of provider openrouter (13)",
+  "values": "chat completions",
+  "default": "",
+  "nullius": "not offered - the adapter's address is fixed in its code (adapters/openrouter.py): its calls cannot be sent through the relay"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of provider anthropic (23)",
+  "values": "Anthropic's Messages API: 4 plain, 3 with thinking, 3 streamed, 13 streamed with thinking",
+  "default": "",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of provider gemini (17)",
+  "values": "Google's SDK",
+  "default": "",
+  "nullius": "not offered - Google's own API, which no run provider serves"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of providers grok, xai, deepseek, fireworks, huggingfacefireworks, together, dashscope, mulerouter (22)",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - each adapter calls its vendor's own API, which no run provider serves"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "configurations of providers claudeagentsdk and codexcli (5)",
+  "values": "a vendor's agent SDK or CLI",
+  "default": "",
+  "nullius": "not offered - an agent, not a model call: the catalogue's agents run through the agent port"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "random-baseline (provider random)",
+  "values": "a random solver, the README's dry run",
+  "default": "",
+  "nullius": "not offered - it calls no model"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "provider",
+  "values": "openai, anthropic, gemini, openrouter, deepseek, fireworks, grok, xai, dashscope, mulerouter, huggingfacefireworks, together, claudeagentsdk, codexcli, random",
+  "default": "",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "api_type",
+  "values": "chat_completions, responses",
+  "default": "chat_completions",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "base_url, api_key_env",
+  "values": "an address, a variable's name",
+  "default": "the provider's own; OPENAI_API_KEY, ANTHROPIC_API_KEY",
+  "nullius": "fixed:the unit's relay - an offered configuration names no base_url, so its SDK reads the address from the environment (OPENAI_BASE_URL, ANTHROPIC_BASE_URL); the key variable it names holds the relay's word, never a key"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "temperature",
+  "values": "a number, optional; three offered configurations set 0.0, and the option is the model setup's",
+  "default": "unset",
+  "nullius": "option:temperature"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "max_tokens, max_completion_tokens, max_output_tokens",
+  "values": "a number, optional, set per published configuration",
+  "default": "unset",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "reasoning, reasoning_effort, thinking, thinking_config",
+  "values": "per published configuration",
+  "default": "unset",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "stream",
+  "values": "true, false",
+  "default": "false",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "background",
+  "values": "true, false",
+  "default": "false",
+  "nullius": "fixed:false - the 24 configurations that set it are not offered: the relay answers a background call's delete itself and records no cost for a polled reply"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "batch, betas",
+  "values": "Anthropic's Message Batches API; beta features passed to its SDK",
+  "default": "unset",
+  "nullius": "fixed:unset - no configuration at the pin sets either"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "top_p, extra_body, other SDK arguments",
+  "values": "passed to the SDK as written",
+  "default": "unset",
+  "nullius": "not offered - set only by configurations of providers that are not offered"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "pricing",
+  "values": "USD per million tokens, a date",
+  "default": "",
+  "nullius": "fixed:as each configuration has it - the harness's own cost metadata only, 0 in the model setup's entry; the relay records the run's cost"
+ },
+ {
+  "entry": "models.yml",
+  "setting": "rate_limit",
+  "values": "requests per period, per configuration",
+  "default": "unset",
+  "nullius": "not offered - read by the batch runner alone"
+ },
+ {
+  "entry": "README",
+  "setting": "Testing a new model (an entry added for it, then --config)",
+  "values": "name, model_name, provider, api_key_env, pricing; optional SDK arguments",
+  "default": "",
+  "nullius": "setup:model"
+ },
+ {
+  "entry": "adapters/open_ai.py",
+  "setting": "client timeout and retries",
+  "values": "timeout 1800 seconds, max_retries 0",
+  "default": "",
+  "nullius": "fixed:as published - a task's limit here is 12 such calls (3 test inputs, 2 answers, 2 tries), an agent's the one call's"
+ },
+ {
+  "entry": "adapters/anthropic.py",
+  "setting": "client timeout and retries",
+  "values": "the SDK's own timeout, max_retries 0",
+  "default": "",
+  "nullius": "fixed:as published - the relay waits longer for a call than either SDK"
+ },
+ {
+  "entry": "adapters/anthropic.py",
+  "setting": "workload identity (ANTHROPIC_FEDERATION_RULE_ID and three more variables)",
+  "values": "AWS workload identity in place of a key, when any of the four is set",
+  "default": "unset",
+  "nullius": "not offered - a run's key is its provider's, at the relay: the driver's environment holds none of the four and no .env is read"
+ },
+ {
+  "entry": "cli/run_all.py",
+  "setting": "batch runner",
+  "values": "every task of a folder, concurrently, with pacing, a circuit breaker and resume",
+  "default": "",
+  "nullius": "not offered - Nullius runs main.py once per task and paces units itself"
+ },
+ {
+  "entry": "cli/run_all.py",
+  "setting": "--task_list_file",
+  "values": "a file of task ids",
+  "default": "every task file of --data_dir, in name order",
+  "nullius": "fixed:every task, in name order - the upstream's default; a run's limit, list or task set selects among them"
+ },
+ {
+  "entry": "cli/run_all.py",
+  "setting": "--no-resume, --max-tasks-per-run",
+  "values": "flag, a number",
+  "default": "resume on, no cap",
+  "nullius": "not offered - a later run of the batch asks again the answers an earlier one left empty; a unit here runs once and its empty answers score 0, as the scorer counts them"
+ },
+ {
+  "entry": "cli/run_all.py",
+  "setting": "--skip-preflight, --cost-limit",
+  "values": "flag, USD",
+  "default": "preflight on, no limit",
+  "nullius": "not offered - the batch runner's own checks and cost estimate; a run's spending cap is Nullius's"
+ },
+ {
+  "entry": "cli/run_all.py",
+  "setting": "--max-task-timeout, --circuit-breaker-threshold, --max-concurrency, --rate-limit-divisor",
+  "values": "numbers",
+  "default": "none",
+  "nullius": "not offered - the batch runner's pacing"
+ },
+ {
+  "entry": "cli/run_all.py",
+  "setting": "--logs-base-dir",
+  "values": "a folder",
+  "default": "logs",
+  "nullius": "not offered - the batch runner's; main.py writes its log in the unit's folder"
+ },
+ {
+  "entry": "provider_config.yml",
+  "setting": "rate and period per provider",
+  "values": "requests per period",
+  "default": "openai 20 a minute",
+  "nullius": "not offered - read by the batch runner alone"
+ },
+ {
+  "entry": "cli/run_configs.py",
+  "setting": "--configs, --datasets, --run_name, --save_submission_root",
+  "values": "several configurations over several data folders",
+  "default": "",
+  "nullius": "not offered - a launcher of batch runs; a launch here is Nullius's"
+ },
+ {
+  "entry": "cli/submission_cli.py",
+  "setting": "validate, upload, bulk-upload",
+  "values": "a submission folder sent to a Hugging Face dataset",
+  "default": "",
+  "nullius": "not offered - publishing results, not evaluation"
+ },
+ {
+  "entry": "utils/viewer.py",
+  "setting": "terminal task viewer",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - a viewer, not evaluation"
+ },
+ {
+  "entry": "arcprize.org/policy",
+  "setting": "tools behind the model",
+  "values": "none enabled: no code execution, and web search specifically not",
+  "default": "none",
+  "nullius": "fixed:web tools off - agent_options, for every agent that has the switch; an agent keeps its other tools, which a model asked alone has not"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "an agent's unit",
+  "values": "one test input, one answer",
+  "default": "",
+  "nullius": "fixed:one test input - the harness builds one prompt per test input and the port gives one answer; said in the limitations"
+ }
+]

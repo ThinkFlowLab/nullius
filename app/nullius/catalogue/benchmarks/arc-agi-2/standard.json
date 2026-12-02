@@ -1,0 +1,213 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "arc-agi-2",
+  "label": "ARC-AGI-2",
+  "summary": "Each unit is one test input of a task, in the prompt ARC Prize's harness builds from the task's example grids; the grid its parser reads in the agent's last message must be the expected output grid, cell for cell.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/arcprize/arc-agi-benchmarking",
+    "tested": "78f2d3eacb86587d1438ab14f08fb56811eb1f1c",
+    "tested_date": "2026-11-19",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "project": ".",
+      "locked": true
+    },
+    "preflight": true
+  },
+  "datasets": [
+    {
+      "id": "evaluation",
+      "label": "Public evaluation",
+      "units": 167
+    }
+  ],
+  "units": {
+    "noun": "test input",
+    "nouns": "test inputs"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the answer is empty and the workspace is left as setup made it."
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The task file's own output grid for the test input, written as the prompt writes a training output."
+    }
+  },
+  "score": {
+    "kind": "score",
+    "says": "1 when the grid ARC Prize's harness reads in the answer (its Attempt schema and parser) is the test input's expected output, by its ARCScorer.score_task, else 0; an Original task scores the share of its test inputs solved by one of its answers, as that scorer gives it"
+  },
+  "limits": {
+    "turn_seconds": 1800,
+    "call_seconds": 1860
+  },
+  "agent_options": {
+    "web_tools": "off"
+  },
+  "setups": {
+    "original": {
+      "summary": "ARC Prize's testing harness runs its own main.py on one task with one of its own model configurations, chosen by name: the configuration holds the model, the API, the token limit, reasoning and streaming.\n\nIts prompt, one call per answer, two answers for each test input, each asked once more when the call fails or no grid can be read.\n\nIts own scorer gives the task the share of its test inputs solved by either answer. The mean over the 120 tasks is ARC Prize's score.",
+      "models": [
+        "gpt-5-2025-08-07-high",
+        "gpt-5-2025-08-07-medium",
+        "gpt-5-2025-08-07-low",
+        "gpt-5-2025-08-07-minimal",
+        "gpt-5-mini-2025-08-07-high",
+        "gpt-5-mini-2025-08-07-medium",
+        "gpt-5-mini-2025-08-07-low",
+        "gpt-5-mini-2025-08-07-minimal",
+        "gpt-5-nano-2025-08-07-high",
+        "gpt-5-nano-2025-08-07-medium",
+        "gpt-5-nano-2025-08-07-low",
+        "gpt-5-nano-2025-08-07-minimal",
+        "codex-mini-latest",
+        "o3-2025-04-16-low",
+        "o4-mini-2025-04-16-medium",
+        "o4-mini-2025-04-16-low",
+        "gpt-4-1-nano-2025-04-14",
+        "gpt-4-1-mini-2025-04-14",
+        "gpt-4-1-2025-04-14",
+        "gpt-4o-2024-11-20",
+        "gpt-4o-2024-05-13",
+        "gpt-4o-mini-2024-07-18",
+        "gpt-4-5-preview-2025-02-27",
+        "o3-mini-2025-01-31-high",
+        "o3-mini-2025-01-31-medium",
+        "o3-mini-2025-01-31-low",
+        "o1-2024-12-17-low",
+        "o1-2024-12-17-medium",
+        "o1-2024-12-17-high",
+        "gpt4o_mini",
+        "gpt-4.5-2025-02-21-alpha",
+        "o1-preview-2024-09-12",
+        "o1-mini-2024-09-12",
+        "claude-opus-4-5-20251101-thinking-64k",
+        "claude-opus-4-5-20251101-thinking-32k",
+        "claude-opus-4-5-20251101-thinking-16k",
+        "claude-opus-4-5-20251101-thinking-8k",
+        "claude-opus-4-5-20251101-thinking-1k",
+        "claude-opus-4-5-20251101-thinking-none",
+        "claude-haiku-4-5-20251001-thinking-32k",
+        "claude-haiku-4-5-20251001-thinking-16k",
+        "claude-haiku-4-5-20251001-thinking-8k",
+        "claude-haiku-4-5-20251001-thinking-1k",
+        "claude-haiku-4-5-20251001",
+        "claude-sonnet-4-5-20250929-thinking-32k",
+        "claude-sonnet-4-5-20250929-thinking-16k",
+        "claude-sonnet-4-5-20250929-thinking-8k",
+        "claude-sonnet-4-5-20250929-thinking-1k",
+        "claude-sonnet-4-5-20250929",
+        "claude-3-7-sonnet-20250219",
+        "claude-3-7-sonnet-20250219-thinking-1k",
+        "claude-3-7-sonnet-20250219-thinking-8k",
+        "claude-3-7-sonnet-20250219-thinking-16k",
+        "claude-3-5-sonnet-20241022",
+        "claude_haiku",
+        "claude_opus"
+      ],
+      "default": "gpt-4o-2024-11-20",
+      "served_as": {
+        "gpt-5-2025-08-07-high": "gpt-5-2025-08-07",
+        "gpt-5-2025-08-07-medium": "gpt-5-2025-08-07",
+        "gpt-5-2025-08-07-low": "gpt-5-2025-08-07",
+        "gpt-5-2025-08-07-minimal": "gpt-5-2025-08-07",
+        "gpt-5-mini-2025-08-07-high": "gpt-5-mini-2025-08-07",
+        "gpt-5-mini-2025-08-07-medium": "gpt-5-mini-2025-08-07",
+        "gpt-5-mini-2025-08-07-low": "gpt-5-mini-2025-08-07",
+        "gpt-5-mini-2025-08-07-minimal": "gpt-5-mini-2025-08-07",
+        "gpt-5-nano-2025-08-07-high": "gpt-5-nano-2025-08-07",
+        "gpt-5-nano-2025-08-07-medium": "gpt-5-nano-2025-08-07",
+        "gpt-5-nano-2025-08-07-low": "gpt-5-nano-2025-08-07",
+        "gpt-5-nano-2025-08-07-minimal": "gpt-5-nano-2025-08-07",
+        "o3-2025-04-16-low": "o3-2025-04-16",
+        "o4-mini-2025-04-16-medium": "o4-mini-2025-04-16",
+        "o4-mini-2025-04-16-low": "o4-mini-2025-04-16",
+        "gpt-4-1-nano-2025-04-14": "gpt-4.1-nano-2025-04-14",
+        "gpt-4-1-mini-2025-04-14": "gpt-4.1-mini-2025-04-14",
+        "gpt-4-1-2025-04-14": "gpt-4.1-2025-04-14",
+        "gpt-4-5-preview-2025-02-27": "gpt-4.5-preview-2025-02-27",
+        "o3-mini-2025-01-31-high": "o3-mini-2025-01-31",
+        "o3-mini-2025-01-31-medium": "o3-mini-2025-01-31",
+        "o3-mini-2025-01-31-low": "o3-mini-2025-01-31",
+        "o1-2024-12-17-low": "o1-2024-12-17",
+        "o1-2024-12-17-medium": "o1-2024-12-17",
+        "o1-2024-12-17-high": "o1-2024-12-17",
+        "gpt4o_mini": "gpt-4o-mini",
+        "claude-opus-4-5-20251101-thinking-64k": "claude-opus-4-5-20251101",
+        "claude-opus-4-5-20251101-thinking-32k": "claude-opus-4-5-20251101",
+        "claude-opus-4-5-20251101-thinking-16k": "claude-opus-4-5-20251101",
+        "claude-opus-4-5-20251101-thinking-8k": "claude-opus-4-5-20251101",
+        "claude-opus-4-5-20251101-thinking-1k": "claude-opus-4-5-20251101",
+        "claude-opus-4-5-20251101-thinking-none": "claude-opus-4-5-20251101",
+        "claude-haiku-4-5-20251001-thinking-32k": "claude-haiku-4-5-20251001",
+        "claude-haiku-4-5-20251001-thinking-16k": "claude-haiku-4-5-20251001",
+        "claude-haiku-4-5-20251001-thinking-8k": "claude-haiku-4-5-20251001",
+        "claude-haiku-4-5-20251001-thinking-1k": "claude-haiku-4-5-20251001",
+        "claude-sonnet-4-5-20250929-thinking-32k": "claude-sonnet-4-5-20250929",
+        "claude-sonnet-4-5-20250929-thinking-16k": "claude-sonnet-4-5-20250929",
+        "claude-sonnet-4-5-20250929-thinking-8k": "claude-sonnet-4-5-20250929",
+        "claude-sonnet-4-5-20250929-thinking-1k": "claude-sonnet-4-5-20250929",
+        "claude-3-7-sonnet-20250219-thinking-1k": "claude-3-7-sonnet-20250219",
+        "claude-3-7-sonnet-20250219-thinking-8k": "claude-3-7-sonnet-20250219",
+        "claude-3-7-sonnet-20250219-thinking-16k": "claude-3-7-sonnet-20250219",
+        "claude_haiku": "claude-3-5-haiku-latest",
+        "claude_opus": "claude-3-opus-latest"
+      },
+      "providers": {
+        "openai": "",
+        "anthropic": "",
+        "custom": ""
+      },
+      "apis": [
+        "chat",
+        "responses",
+        "messages"
+      ],
+      "units": {
+        "noun": "task",
+        "nouns": "tasks"
+      },
+      "turn_seconds": 21600,
+      "paper": "ARC Prize's published public evaluation attempts and results (Hugging Face arcprize/arc_agi_v2_public_eval), one folder per model configuration",
+      "comparable": false
+    },
+    "model": {
+      "summary": "The same harness with any model: a configuration of its own, added as the harness's README adds a model, asked through its OpenAI adapter with chat completions and no other setting. The relay sends the model chosen. Its scores compare with other runs of this setup, not with ARC Prize's.",
+      "runs_as": "gpt-4o-2024-11-20"
+    }
+  },
+  "options": {
+    "num_attempts": {
+      "label": "Answers per test input",
+      "summary": "How many answers the harness asks for each test input; one right answer solves it. 2 is ARC Prize's rule.",
+      "pattern": "[1-9]",
+      "default": "2",
+      "setups": [
+        "original",
+        "model"
+      ]
+    },
+    "temperature": {
+      "summary": "Sampling randomness. Provider default sends no temperature; enter a non-negative decimal to override it. Accepted values depend on the model.",
+      "default": "default",
+      "setups": [
+        "model"
+      ],
+      "pattern": "default|(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?",
+      "example": "0.5"
+    }
+  }
+}
