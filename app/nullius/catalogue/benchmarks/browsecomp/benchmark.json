@@ -11,17 +11,19 @@
   "good_to_know": [
     "Agents search the public web. Original asks a model alone, with no tools.",
     "The upstream publishes questions and answers encrypted, to keep them out of training data. A task list shows topics only; a run's folder holds them decrypted, so do not publish a run, a trace or a page made from one.",
-    "The upstream sets no time limit and its questions take long searches: the run's agent time limit decides when one is cut.",
+    "The upstream sets no time limit and its questions take long searches: an agent gets an hour for each, unless the run sets another limit.",
     "Like the paper offers the upstream's OpenAI models that the provider lists under their own ID. Another model, or one the provider names differently, runs as Any of your choice, asked as the listed model you choose."
   ],
   "upstream_limitations": [
-    "As published, every answer counts as incorrect: the upstream compares the grader's whole verdict line with \"yes\". Its pull requests 67 and 93, both open, fix it. The Grading fix version runs the second.",
+    "As published, no answer counts as correct: the upstream compares the grader's whole verdict line with \"yes\". Its pull requests 67 and 93, both open, fix it. The Grading fix version runs the second.",
     "Trainers who solved a question matched its reference answer 86.4% of the time, by the paper: some references may be wrong or not unique.",
     "The published code scores accuracy only. The paper's calibration error and its voting over several attempts are not in it."
   ],
   "limitations": [
     "A limit takes the first questions of the file. The upstream's --examples draws a seeded random sample.",
-    "The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider."
+    "The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider.",
+    "A model call the provider refuses ends the question as an API error, with no score. The upstream grades its placeholder reply as a miss.",
+    "Runs and Compare show an Original run under its model ID: listed models that share one, such as o3 and o3_low, read alike there. A run's Reasoning setting replaces a listed model's own effort."
   ],
   "datasets": [
     {
@@ -32,7 +34,7 @@
       "source": "OpenAI's public storage",
       "registry": "",
       "hub": "",
-      "verifier": "The upstream's own loop and grader, GPT-4.1 (gpt-4.1-2025-04-14). As published, it counts every answer incorrect.",
+      "verifier": "The upstream's own loop and grader, GPT-4.1 (gpt-4.1-2025-04-14). As published, it counts no answer correct.",
       "notes": "1,266 questions in 10 topics, published encrypted. MIT License."
     }
   ],
@@ -61,7 +63,7 @@
   "versions": {
     "grading-fix": {
       "upstream_limitations": [
-        "The grader's yes counts only as the exact words \"correct: yes\": in bold or with a capital, it counts as incorrect.",
+        "The verdict is the first \"correct: yes\" or \"correct: no\" anywhere in the grader's reply, inside \"incorrect: no\" too. A yes spelt any other way, in bold or with a capital, counts as incorrect.",
         "A judge call the provider refuses as a bad request raises no error: the answer counts as incorrect.",
         "Trainers who solved a question matched its reference answer 86.4% of the time, by the paper: some references may be wrong or not unique.",
         "The published code scores accuracy only. The paper's calibration error and its voting over several attempts are not in it."
