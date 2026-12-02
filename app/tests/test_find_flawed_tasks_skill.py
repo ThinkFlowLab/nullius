@@ -1,4 +1,4 @@
-"""The /flag-tasks skill's script: which tasks it lists, which votes it counts, and flags that import as pending."""
+"""The /find-flawed-tasks skill's script: which tasks it lists, which votes it counts, and flags that import as pending."""
 
 import contextlib
 import importlib.util
@@ -11,8 +11,8 @@ from pathlib import Path
 from nullius.runs import failure_analysis as fa, flags_cli
 from tests.test_flags_cli import job
 
-SCRIPT = Path(__file__).resolve().parents[2] / ".agents/skills/flag-tasks/scripts/flags.py"
-spec = importlib.util.spec_from_file_location("flag_tasks_script", SCRIPT)
+SCRIPT = Path(__file__).resolve().parents[2] / ".agents/skills/find-flawed-tasks/scripts/flags.py"
+spec = importlib.util.spec_from_file_location("find_flawed_tasks_script", SCRIPT)
 script = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(script)
 
@@ -26,7 +26,7 @@ def vote(task, verdict, text=SENTENCE, file="fees.md", **more):
 
 class FlagTasks(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(prefix="nullius-flag-tasks-")
+        tmp = tempfile.TemporaryDirectory(prefix="nullius-find-flawed-tasks-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.work, self.votes, self.material = (self.root / n for n in ("work", "votes", "material"))
@@ -48,7 +48,7 @@ class FlagTasks(unittest.TestCase):
             (self.votes / f"{name}.json").write_text(json.dumps(votes))
         self.run_script("merge", self.work / "cases.json", "--votes", self.votes, "--material", self.material,
                         "--out", self.work)
-        return {f["task"]: f for f in json.loads((self.work / "flag-tasks.json").read_text())["flags"]}
+        return {f["task"]: f for f in json.loads((self.work / "find-flawed-tasks.json").read_text())["flags"]}
 
     def spot(self):
         return self.run_script("spot", *self.runs, "--out", self.work)
@@ -77,11 +77,11 @@ class FlagTasks(unittest.TestCase):
         (self.votes / "a.json").write_text(json.dumps([vote("group-1", "flawed")]))
         (self.votes / "b.json").write_text(json.dumps([vote("group-1", "flawed")]))
         self.run_script("merge", self.work / "cases.json", "--votes", self.votes, "--material", self.material, "--out", self.work)
-        proposed = json.loads((self.work / "flag-tasks.json").read_text())["flags"]
+        proposed = json.loads((self.work / "find-flawed-tasks.json").read_text())["flags"]
         self.assertEqual([(f["task"], f["identity"]) for f in proposed], [("group-1", ["b", "1", "set", "group-1"])])
         for name in ("alias", "both"):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                flags_cli.main(["import", str(self.root / "std"), name, "--from", str(self.work / "flag-tasks.json")])
+                flags_cli.main(["import", str(self.root / "std"), name, "--from", str(self.work / "find-flawed-tasks.json")])
         self.assertEqual(fa.load(str(alias)).flags, {})                         # group/1 is shown as group-1: not it
         self.assertEqual({k: f.unit for k, f in fa.load(str(both)).flags.items()}, {"group-1": True})
 
@@ -99,12 +99,12 @@ class FlagTasks(unittest.TestCase):
         for reader in "ab":
             (self.votes / f"{reader}.json").write_text(json.dumps([vote("x", "flawed"), vote("group-1", "flawed")]))
         out = self.run_script("merge", self.work / "cases.json", "--votes", self.votes, "--material", self.material, "--out", self.work)
-        proposed = json.loads((self.work / "flag-tasks.json").read_text())["flags"]
+        proposed = json.loads((self.work / "find-flawed-tasks.json").read_text())["flags"]
         self.assertEqual([(f["task"], f["task_version"]) for f in proposed], [("x", "A")])
         self.assertIn("1 votes or flags not counted", out)
         self.assertIn("group-1: flawed not proposed", (self.work / "report.md").read_text())
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
-            flags_cli.main(["import", std.tmp, "later", "--from", str(self.work / "flag-tasks.json")])
+            flags_cli.main(["import", std.tmp, "later", "--from", str(self.work / "find-flawed-tasks.json")])
         self.assertEqual((fa.load(later).flags, err.getvalue()), ({}, "not in the job: x\n"))   # later ran x at B
 
     def test_spot_leaves_out_infrastructure_errors_and_refuses_a_control_run(self):
@@ -158,16 +158,16 @@ class FlagTasks(unittest.TestCase):
         self.merge(a=[vote("t1", "flawed")], b=[vote("t1", "flawed")])
         with contextlib.redirect_stdout(io.StringIO()):
             code = flags_cli.main(["import", str(self.root / "jobs"), "run-a",
-                                   "--from", str(self.work / "flag-tasks.json"), "--by", "flag-tasks"])
+                                   "--from", str(self.work / "find-flawed-tasks.json"), "--by", "find-flawed-tasks"])
         flag = fa.load(str(self.runs[0])).flags["t1"]
         self.assertEqual((code, flag.kind, flag.status, flag.task_version, flag.by),
-                         (0, "flawed", "pending", "c1", "flag-tasks"))
+                         (0, "flawed", "pending", "c1", "find-flawed-tasks"))
         # the proposal keeps the checksum its attempts recorded: not one for a run where the task changed
-        proposed = json.loads((self.work / "flag-tasks.json").read_text())["flags"]
+        proposed = json.loads((self.work / "find-flawed-tasks.json").read_text())["flags"]
         self.assertEqual([(f["task"], f["task_version"], "identity" in f) for f in proposed], [("t1", "c1", False)])
         later = job(self.root / "jobs", "run-later", {"t1": (1, "new")})
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
-            flags_cli.main(["import", str(self.root / "jobs"), "run-later", "--from", str(self.work / "flag-tasks.json")])
+            flags_cli.main(["import", str(self.root / "jobs"), "run-later", "--from", str(self.work / "find-flawed-tasks.json")])
         self.assertEqual((fa.load(str(later)).flags, err.getvalue()), ({}, "not in the job: t1\n"))
 
 

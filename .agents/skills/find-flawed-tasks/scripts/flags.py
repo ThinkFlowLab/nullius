@@ -222,7 +222,7 @@ def merge(args):
                     lines += [f"  - {flat(q['file'])}: \"{flat(q['text'])}\"" for q in v["quotes"]]
     if notes:
         lines += ["", "## Not counted", ""] + [f"- {n}" for n in notes]
-    write(args.out, "flag-tasks.json", {"flags": flags})
+    write(args.out, "find-flawed-tasks.json", {"flags": flags})
     write(args.out, "third.json", for_readers(third))
     write(args.out, "report.md", "\n".join(lines) + "\n")
     print(summary + (f"; {len(notes)} votes or flags not counted, see report.md" if notes else ""))

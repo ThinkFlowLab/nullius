@@ -173,7 +173,8 @@ Short and plain: issues, pull requests, their comments, docs.
 | Settings and storage | `docs/settings/README.md`; `app/nullius/settings.py` |
 | Judgement; the PR judge | `docs/judgement.md`; docstring of `.github/scripts/judge_pr.py` |
 | A run that looks wrong, comparing runs | `/run-analysis` |
-| Tasks that may be flawed or ambiguous | `/flag-tasks` |
+| Tasks that may be flawed or ambiguous | `/find-flawed-tasks` |
+| Fixing flagged tasks into a new dataset version | `/fix-flawed-tasks` |
 | A benchmark's Leaderboard labels | `/label-benchmark` |
 | Stale docs | `/docs-drift` |
 | The website; a release | `app/site/README.md`; `app/packaging/README.md` |
