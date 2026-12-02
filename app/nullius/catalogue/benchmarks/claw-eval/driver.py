@@ -198,6 +198,15 @@ def option(name, default):
     return os.environ.get("NULLIUS_OPTION_" + name.upper()) or default
 
 
+def reasoning_field():
+    """The field that carries earlier reasoning back: the option's, or what the upstream infers from its base URL
+    (OpenRouter ``reasoning``, else ``reasoning_content``), read from the run's provider since that URL is the relay's."""
+    chosen = option("reasoning_field", "provider")
+    if chosen != "provider":
+        return chosen
+    return "reasoning" if os.environ.get("NULLIUS_PROVIDER") == "openrouter" else "reasoning_content"
+
+
 def config(where, judge, simulator=None, model=None):
     """The split's published configuration with the run's routes in it, written where ``load_config`` reads it."""
     raw = yaml.safe_load((UP / CONFIGS[dataset()]).read_text())
@@ -209,7 +218,7 @@ def config(where, judge, simulator=None, model=None):
     if model:
         temperature, effort = option("temperature", "0.0"), option("reasoning_effort", "high")
         m.update(api_key=model["key"], base_url=model["base_url"], model_id=model["model"],
-                 reasoning_field=option("reasoning_field", "reasoning"),
+                 reasoning_field=reasoning_field(),
                  input_modalities=option("input_modalities", "text").split("_"),
                  temperature=None if temperature == "default" else float(temperature))
         if effort == "default":

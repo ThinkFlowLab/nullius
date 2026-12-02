@@ -41,7 +41,7 @@ Personal-assistant tasks over mock services, the web, media and a sandbox.
 |---|---|---|---|
 | `input_modalities` | **`text` (Text only)**, `text_image` (Text and images) | Whether a task's attached images are put in its first message; the upstream's default sends text only. | `original` |
 | `reasoning_effort` | **`high`**, `medium`, `low`, `default` | Reasoning effort sent to the model; the published configurations send high. | `original` |
-| `reasoning_field` | **`reasoning`**, `reasoning_content` | The message field that carries earlier reasoning back to the model. | `original` |
+| `reasoning_field` | **`provider` (From the provider)**, `reasoning`, `reasoning_content` | The message field that carries earlier reasoning back to the model. | `original` |
 | `sandbox` | **`docker`** | --sandbox: each task's shell, files and browser in a container of the upstream's image. | `original`, `yours` |
 | `temperature` | default `0.0` | Temperature sent to the model; default sends none. | `original` |
 

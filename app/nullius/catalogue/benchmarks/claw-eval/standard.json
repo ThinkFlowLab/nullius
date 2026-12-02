@@ -211,14 +211,19 @@
     "reasoning_field": {
       "summary": "The message field that carries earlier reasoning back to the model.",
       "values": [
+        "provider",
         "reasoning",
         "reasoning_content"
       ],
-      "default": "reasoning",
+      "default": "provider",
       "setups": [
         "original"
       ],
+      "names": {
+        "provider": "From the provider"
+      },
       "about": {
+        "provider": "reasoning on OpenRouter, reasoning_content elsewhere, as the upstream infers it.",
         "reasoning": "OpenRouter.",
         "reasoning_content": "SGLang, vLLM and others."
       }
