@@ -82,10 +82,17 @@ class Tokens(unittest.TestCase):
         self.assertFalse(access.allows(None, "read"))
 
     def test_a_token_with_days_is_refused_once_they_have_passed(self):
-        token, record = access.create("ci", "run", days=30)
+        started = 1700000000.9
+        gmtime = time.gmtime
+        # Both explicit and implicit clock reads cross the next second.
+        with mock.patch.object(access.time, "time", side_effect=[started, started + 0.2]) as clock, \
+             mock.patch.object(access.time, "gmtime", side_effect=lambda seconds=None: gmtime(clock() if seconds is None else seconds)):
+            token, record = access.create("ci", "run", days=30)
         made = calendar.timegm(time.strptime(record["created"], "%Y-%m-%dT%H:%M:%SZ"))
+        self.assertEqual(made, int(started))
         self.assertEqual(calendar.timegm(time.strptime(record["expires"], "%Y-%m-%dT%H:%M:%SZ")) - made, 30 * 86400)
-        self.assertEqual(access.verify(token), record)
+        with mock.patch.object(access.time, "time", return_value=started):
+            self.assertEqual(access.verify(token), record)
         with mock.patch.object(access.time, "time", lambda: made + 30 * 86400 - 1):
             self.assertEqual(access.verify(token), record)
         with mock.patch.object(access.time, "time", lambda: made + 30 * 86400):
