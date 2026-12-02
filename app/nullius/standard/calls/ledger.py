@@ -50,6 +50,7 @@ import contextlib
 import json
 import math
 import os
+import time
 import uuid
 from typing import Optional, Tuple
 
@@ -60,6 +61,9 @@ ERROR = "SpendingCapError"          # what a unit the cap ended carries: its own
 # what a unit that reached its own cap carries: an agent error, counted against the agent (runs.classify)
 UNIT_ERROR = "UnitSpendingCapError"
 WAIT = 120.0                        # seconds a call waits for the calls in flight to settle before it is refused
+# seconds before a read of ``state`` that failed is tried again: where a rename is not whole to a reader (a WSL
+# mount of a Windows drive), a read without the lock can meet the file being replaced
+AGAIN = (0.05, 0.1, 0.2, 0.4)
 _LIMITS = ("max_completion_tokens", "max_output_tokens", "max_tokens")
 
 
@@ -120,14 +124,24 @@ class Ledger:
         self.path = path
 
     @classmethod
-    def create(cls, path: str, max_usd: Optional[float] = None, unit_max_usd: Optional[float] = None) -> "Ledger":
-        """``max_usd``: the run's cap, or None for a run with a cap per unit alone. ``unit_max_usd``: each unit's."""
+    def create(cls, path: str, max_usd: Optional[float] = None, unit_max_usd: Optional[float] = None,
+               seen: Optional[dict] = None) -> "Ledger":
+        """``max_usd``: the run's cap, or None for a run with a cap per unit alone. ``unit_max_usd``: each unit's.
+        ``seen``: the replies earlier runs of the job had from each model ([count, output tokens]), so that a later
+        run's first calls are booked at their average, not guessed."""
         os.makedirs(os.path.dirname(path), exist_ok=True)
         led = cls(path)
         led._write({"max_usd": None if max_usd is None else float(max_usd),
                     "unit_max_usd": None if unit_max_usd is None else float(unit_max_usd),
-                    "spent_usd": 0.0, "unsettled_usd": 0.0, "held": {}, "closed": False, "seen": {}, "units": {}, "of": {}})
+                    "spent_usd": 0.0, "unsettled_usd": 0.0, "held": {}, "closed": False, "seen": dict(seen or {}), "units": {}, "of": {}})
         return led
+
+    def replies(self) -> dict:
+        """The replies this ledger has had from each model, {model: [count, output tokens]}; {} when it cannot be read."""
+        try:
+            return {m: list(v) for m, v in self._read()["seen"].items()}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
 
     @contextlib.contextmanager
     def _locked(self):
@@ -266,11 +280,15 @@ class Ledger:
 
     def state(self) -> dict:
         """``max_usd``, ``spent_usd``, ``unsettled_usd``, ``held_usd`` (the
-        calls in flight), ``left_usd`` and ``closed``, read without the lock."""
-        try:
-            return _state(self._read())
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise Unavailable(f"the spending cap's ledger could not be read: {type(e).__name__}: {e}")
+        calls in flight), ``left_usd`` and ``closed``, read without the lock,
+        and read again after each of ``AGAIN``'s pauses while it fails."""
+        for pause in (*AGAIN, None):
+            try:
+                return _state(self._read())
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                if pause is None:
+                    raise Unavailable(f"the spending cap's ledger could not be read: {type(e).__name__}: {e}")
+                time.sleep(pause)
 
     def closed(self) -> bool:
         """Whether a call was refused: nothing more of the run is begun. A
@@ -279,6 +297,12 @@ class Ledger:
             return bool(self.state()["closed"])
         except Unavailable:
             return True
+
+
+def unread(e: Exception, path: str) -> str:
+    """Why the ledger at ``path`` could not be read, naming the file once: an error that names it says it already."""
+    said = str(e)
+    return said if path in said else f"{said} ({path})"
 
 
 def _usual(doc: dict, model) -> Optional[int]:

@@ -65,11 +65,12 @@ def ensure_writable(target: str, bundled: str) -> None:
         raise ValueError("the bundled catalogue is read-only; use the user catalogue")
 
 
-def writable_dir(group: str, key: str, bundled: str, root: str | None = None) -> str:
+def writable_dir(group: str, key: str, bundled: str, root: str | None = None, prepare=None) -> str:
     """Copy a selected bundled folder in full before returning its user copy.
 
     An existing user folder is left intact. Staging keeps an interrupted copy
-    from shadowing a bundled entry with half of its files.
+    from shadowing a bundled entry with half of its files; ``prepare`` is given
+    the staged copy before it takes its place.
     """
     if not key or key in (".", "..") or os.path.basename(key) != key:
         raise ValueError("an entry key is a folder name")
@@ -94,6 +95,8 @@ def writable_dir(group: str, key: str, bundled: str, root: str | None = None) ->
             for name in files:
                 path = os.path.join(folder, name)
                 os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
+        if prepare:
+            prepare(copied)
         os.rename(copied, target)
     return target
 

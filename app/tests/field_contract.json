@@ -331,6 +331,7 @@
    "references",
    "repeated_trials",
    "selected",
+   "set_aside_tasks",
    "set_aside_trials",
    "shared_tasks",
    "tasks"
@@ -349,10 +350,14 @@
   ],
   "TaskRow": [
    "attempts",
+   "base",
    "dataset",
    "differs",
+   "key",
    "movement",
+   "names",
    "rate_moved",
+   "selector",
    "shared",
    "task",
    "trials",
@@ -377,6 +382,7 @@
    "dir",
    "duration_min",
    "finished_at",
+   "forced_merge",
    "harbor_command",
    "harbor_editable",
    "harbor_label",
@@ -404,6 +410,7 @@
    "n_running_trials",
    "n_scored_parts",
    "n_tasks",
+   "n_tasks_run",
    "n_total_trials",
    "parts_by",
    "preparing",
@@ -411,6 +418,7 @@
    "raw_solve_rate",
    "reasoning_effort",
    "reports_regressions",
+   "reruns",
    "retries",
    "runner",
    "runner_commit",
@@ -419,6 +427,7 @@
    "score_by_group",
    "scored_only",
    "standard",
+   "start_with",
    "started_at",
    "state",
    "task_set",
@@ -431,9 +440,17 @@
    "uid_source",
    "vocab"
   ],
+  "TaskRef": [
+   "key",
+   "local",
+   "name",
+   "shared"
+  ],
   "Trial": [
    "agent_info_name",
    "agent_version",
+   "benchmark",
+   "benchmark_version",
    "complement",
    "cost_usd",
    "dir",
@@ -478,6 +495,7 @@
    "patch_exists",
    "phases",
    "reasoning_effort",
+   "rerun",
    "retried_cost_usd",
    "reward",
    "score",
@@ -489,6 +507,7 @@
    "trace_path",
    "trajectory_path",
    "trial_name",
+   "unit",
    "vocab"
   ]
  },

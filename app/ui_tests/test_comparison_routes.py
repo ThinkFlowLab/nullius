@@ -122,6 +122,41 @@ class ComparisonRoutes(unittest.TestCase):
             self.assertEqual(query["view"], ["tasks"])
             self.assertEqual(query["dataset"], [self.left.dataset])
 
+    def test_two_rows_of_one_name_open_two_pages_and_a_name_alone_still_opens_its_row(self):
+        for run, version in ((self.left, "1"), (self.right, "2")):         # one unit at two versions: two tasks
+            run.standard, run.identity = True, {"benchmark": "b"}
+            run.trials = [trial("s-ame", unit="/same", benchmark="b", benchmark_version=version, trial_name=f"v{version}"),
+                          trial("alone", unit="alone", benchmark="b", benchmark_version="1")]
+        links = dict.fromkeys(unescape(h) for h in re.findall(r'href="(/compare/task/s-ame[^"]+)"', self.get(view="tasks")))
+        self.assertEqual(len(links), 2)
+        pages = [self.client.get(link) for link in links]
+        self.assertEqual([r.status_code for r in pages], [200, 200])
+        self.assertEqual(sorted(("/trial/run/v1?" in r.get_data(as_text=True), "/trial/run/v2?" in r.get_data(as_text=True)) for r in pages),
+                         [(False, True), (True, False)])
+        self.assertIn("<h1", self.get("/compare/task/alone", dataset=self.left.dataset))    # an older link
+        gone = next(link for link, r in zip(links, pages) if "/trial/run/v1?" in r.get_data(as_text=True))
+        self.left.trials = self.left.trials[1:]                             # version 1 leaves the comparison
+        self.assertEqual(self.client.get(gone).status_code, 404)           # its link never opens version 2's row
+
+    def test_a_unit_a_browser_would_rewrite_in_a_path_links_by_its_selector(self):
+        for run in (self.left, self.right):
+            run.standard, run.identity = True, {"benchmark": "b"}
+            run.trials = [trial(u, unit=u, benchmark="b", benchmark_version="1", trial_name=f"dots{len(u)}") for u in (".", "..")]
+        hrefs = [unescape(h) for h in re.findall(r'href="(/compare/task/[^"]+)"', self.get(view="tasks"))]
+        self.assertEqual([urlsplit(h).path for h in hrefs], ["/compare/task/task"] * 2)
+        self.assertEqual(["/trial/run/dots1?" in self.client.get(h).get_data(as_text=True) for h in hrefs], [True, False])
+
+    def test_a_link_without_a_selector_never_takes_the_stand_in_for_a_name(self):
+        for run in (self.left, self.right):
+            run.standard, run.identity = True, {"benchmark": "b"}
+            run.trials = [trial(u, unit=u, benchmark="b", benchmark_version="1", trial_name=n)
+                          for u, n in (("task", "literal"), ("docs\\readme", "backslash"))]
+        self.assertIn("/trial/run/literal?", self.get("/compare/task/task", dataset=self.left.dataset))
+        for run in (self.left, self.right):
+            run.trials = run.trials[1:]                                     # only `docs\readme` is left
+        self.assertEqual(self.client.get("/compare/task/task", query_string={
+            "pick": ["active:run", "foreign:run"], "cohort": "whole", "dataset": self.left.dataset}).status_code, 404)
+
     def test_last_indexed_attempt_is_the_same_in_the_table_and_detail(self):
         first = trial("shared", "agent_error", trial_name="attempt-first")
         last = trial("shared", trial_name="attempt-last")
@@ -532,6 +567,16 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertEqual(re.findall(r'<rect class="(bar[^"]*)"', infra)[1], "bar s2 check")   # its 0 infra errors, a real count
         self.assertNotIn("best", self.chart_of(self.get(view="chart")))
 
+    def test_broke_tests_is_a_count_only_where_held_tests_are_read_and_infra_errors_always(self):
+        self.left.trials = [trial("shared", p2p_pass=3), trial("left-only", p2p_pass=2)]    # read, none broke
+        body = self.get()
+        self.assertEqual(self.cells(body, "Broke tests"), ["0", "—"])
+        self.assertEqual(self.cells(body, "Infra errors"), ["0", "0"])
+        broke, infra = self.cards(self.get(view="chart", chart=["dots:broke_tests", "dots:infra_errors"]))
+        self.assertEqual(broke["rows"], [("A · model (baseline)", "0"), ("B · model", "—")])
+        self.assertEqual(re.findall(r'<circle class="(dot[^"]*)"', broke["html"]), ["dot s1"])   # no dot where nothing was read
+        self.assertEqual(infra["rows"], [("A · model (baseline)", "0"), ("B · model", "0 ±0")])
+
     def test_one_run_and_an_empty_column_chart_the_one_run(self):
         body = self.get(pick=["active:run", "foreign:"], view="chart")
         cards = self.cards(body)
@@ -581,7 +626,7 @@ class ComparisonRoutes(unittest.TestCase):
         judge = web.judge
         with patch.dict(os.environ, TYPESAFE_API_KEY="ts-fake"), \
              patch.object(judge, "judge_side", lambda *a, **k: {}), \
-             patch.object(judge, "pairs_of", lambda view: [(row.task, *row.trials) for row in view.tasks]), \
+             patch.object(judge, "pairs_of", lambda view: [(row, *row.trials) for row in view.tasks]), \
              patch.object(judge, "_sides_todo", lambda view: []):
             tasks = self.get(cohort="matched", view="tasks")
             action = unescape(re.search(r'<form method="post" action="([^"]+)" class="header-form" id="judge-all">', tasks).group(1))
@@ -593,6 +638,32 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(parse_qs(urlsplit(response.location).query)["view"], ["tasks"])
         self.assertTrue(response.location.endswith("#judgement"))
+
+
+    def test_a_judgement_shows_on_its_own_row_never_on_a_row_of_another_task(self):
+        import os, tempfile
+        from types import SimpleNamespace
+        from nullius.runs import parse
+        from nullius.standard.runner import job as runner
+        from tests.test_attempts import TaskIdentity
+        tmp = tempfile.TemporaryDirectory(prefix="nullius-judged-rows-")
+        self.addCleanup(tmp.cleanup)
+        bench = {"key": "b", "family": "agent", "needs": [], "score": {"kind": "pass", "says": "passed"}, "_version": "2", "_ref": "b@2"}
+
+        def run(name, agent):        # group/1 and group-1 of version 1, and group/1 again of version 2
+            where = TaskIdentity.written(SimpleNamespace(tmp=tmp.name), name, [("group/1", 1.0), ("group-1", 0.0)])
+            runner.write_trial(os.path.join(where, f"{name}-v2"), job=name, bench=bench, other={"key": "original", "_kind": "upstream"},
+                               model="m", unit="group/1", t0=0, t1=1, produce=(0, 1), score={"reward": 1.0, "detail": {}},
+                               exception=None, calls=[], trajectory=None)
+            got = parse.parse_job(where)
+            return replace(got, job_id="run", agent_name=agent, trials=[replace(t, has_trajectory=True) for t in got.trials])
+        self.jobs = {"active": [run("left", "agent:A")], "foreign": [run("right", "agent:B")]}
+        judge = web.judge
+        scored = {"score": 2.0, "top": 3, "label": "good", "confidence": None, "asked_at": "", "model": "m"}
+        with patch.object(judge, "side_of", lambda job, t, column: scored if (t.unit, t.benchmark_version) == ("group/1", "1") else None):
+            body = self.get(cohort="matched", view="tasks")
+        self.assertEqual(len(re.findall(r'<td class="judgement-cell">', body)), 3)
+        self.assertEqual(body.count('<div class="judgement-sides">'), 1)       # group/1 of version 1 alone
 
 
 class ScoredRunsCompared(unittest.TestCase):

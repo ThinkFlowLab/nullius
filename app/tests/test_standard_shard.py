@@ -18,7 +18,7 @@ from unittest.mock import patch
 from nullius import workspace
 from nullius.runs import launches, parse
 from nullius.standard.proofs import prove
-from nullius.standard.runner import job, merge, shard
+from nullius.standard.runner import job, merge, rerun, shard
 
 BENCH = {"key": "fakebench", "_ref": "fakebench", "family": "agent", "needs": ["agent.workspace/v1"],
          "units": {"noun": "task", "nouns": "tasks"}, "score": {"kind": "pass", "says": "the tests pass"}}
@@ -91,7 +91,7 @@ def write_shard(root, name, units, index, of, *, total=10, launch="L1", model="g
 
 
 class JobFiles(unittest.TestCase):
-    """A job's config.json and result.json are read while a run goes on: a write that fails leaves the last whole one."""
+    """A job's files, its trials' too, are read while a run goes on: a write that fails leaves the last whole one, or none."""
 
     def test_a_write_that_fails_leaves_the_file_as_it_was(self):
         tmp = tempfile.mkdtemp(prefix="nullius-jobfiles-"); self.addCleanup(shutil.rmtree, tmp, True)
@@ -105,6 +105,29 @@ class JobFiles(unittest.TestCase):
                              concurrency=1, granted=True, options={"bad": object()})
         self.assertEqual([open(p).read() for p in files], before)
         self.assertEqual(sorted(n for n in os.listdir(d) if not os.path.isdir(os.path.join(d, n))), ["config.json", "result.json"])
+
+    def test_a_trial_file_whose_write_fails_halfway_is_left_as_it_was(self):
+        tmp = tempfile.mkdtemp(prefix="nullius-jobfiles-"); self.addCleanup(shutil.rmtree, tmp, True)
+        fdopen = os.fdopen
+
+        def full(fd, *args, **kwargs):                  # the disk fills halfway through the write
+            f = fdopen(fd, *args, **kwargs)
+            write = f.write
+
+            def half(text):
+                write(text[:len(text) // 2]); f.flush()
+                raise OSError(28, "No space left on device")
+            f.write = half
+            return f
+
+        kept, new = os.path.join(tmp, "result.json"), os.path.join(tmp, "score.json")
+        with open(kept, "w") as f:
+            json.dump({"reward": 1.0}, f)
+        for path in (kept, new):
+            with patch("os.fdopen", full), self.assertRaises(OSError):
+                job._write(path, json.dumps({"reward": 0.0, "detail": {"ended": "done"}}, indent=1))
+        self.assertEqual(os.listdir(tmp), ["result.json"])
+        self.assertEqual(read(kept), {"reward": 1.0})
 
 
 class Merge(unittest.TestCase):
@@ -211,6 +234,36 @@ class Merge(unittest.TestCase):
         part = merge.merge(dirs, os.path.join(self.tmp, "partly", "run"))
         self.assertNotIn("budget", read(os.path.join(part["out"], "result.json")))
         self.assertEqual(parse.parse_job(part["out"]).budget, {})
+
+    def test_the_merged_budget_keeps_later_runs_and_accepts_older_shards(self):
+        # Each shard spent 1 initially and 7 in a later run.
+        for totals, spent in (((8, 8), 16), ((8, None), 9.25), ((None, None), 2.5)):
+            with self.subTest(totals=totals), tempfile.TemporaryDirectory(dir=self.tmp) as root:
+                dirs = []
+                for i, total in enumerate(totals):
+                    budget = {"max_usd": 10, "spent_usd": 1}
+                    if total is None:
+                        budget["unsettled_usd"] = 0.25
+                    else:
+                        budget["spent_total_usd"] = total
+                    dirs.append(write_shard(root, f"shard-{i}", [f"t-{i}"], i + 1, 2, total=2, budget=budget))
+                before = [read(os.path.join(d, "result.json")) for d in dirs]
+                out = merge.merge(dirs, os.path.join(root, "merged"))["out"]
+                got = rerun.budget(out)
+                self.assertEqual((got["max_usd"], got["spent_usd"], got["left_usd"]), (20, spent, 20 - spent))
+                self.assertEqual([read(os.path.join(d, "result.json")) for d in dirs], before)
+
+    def test_a_merged_job_one_shard_of_which_stopped_at_its_share_keeps_what_the_others_left(self):
+        # two shards capped at 10 each: one stopped at 9.90, the other spent 1; the merged job has 9.10 left
+        with tempfile.TemporaryDirectory(dir=self.tmp) as root:
+            dirs = [write_shard(root, f"shard-{i}", [f"t-{i}"], i + 1, 2, total=2,
+                                budget={"max_usd": 10, "spent_usd": spent, "stopped": stopped, "cut_off": [], "not_run": []})
+                    for i, (spent, stopped) in enumerate(((9.9, True), (1, False)))]
+            out = merge.merge(dirs, os.path.join(root, "merged"))["out"]
+            self.assertEqual(read(os.path.join(out, "result.json"))["budget"]["shards_stopped"], 1)
+            got = rerun.budget(out)
+            self.assertEqual((got["max_usd"], got["closed"]), (20, False))
+            self.assertAlmostEqual(got["left_usd"], 9.1)
 
     def test_a_recorded_cap_is_read_leniently_and_an_amount_missing_is_not_zero(self):
         self.assertEqual(parse._budget(None), {})

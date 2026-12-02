@@ -435,6 +435,8 @@ def study(out: str, targets: Sequence[Target], arms: Sequence[Arm] = (), times: 
                     keys[p.provider] = runs.provider_endpoint(p.provider, env)[1]
                 except runs.Refused as e:
                     raise Refused(str(e))
+    replies = ([(t.get("path") or "", t.get("reply")) for t in rp._jsonl(os.path.join(out, "targets.jsonl"))]
+               if kept is not None else [(row[0].source.path, row[0].source.reply) for row in preps])
     if kept is None:
         os.makedirs(out, exist_ok=True)
         with open(os.path.join(out, "targets.jsonl"), "w", encoding="utf-8") as f:
@@ -452,7 +454,7 @@ def study(out: str, targets: Sequence[Target], arms: Sequence[Arm] = (), times: 
             raise Refused(f"the study's ledger cannot be written, so nothing is sent: {e}")
         kept["max_usd"] = cap
     doc = kept
-    recorded = [rp._read_rule(rule, rp.answer_of(row[0].source.path, row[0].source.reply), keys.values()) for row in preps]
+    recorded = [rp._read_rule(rule, rp.answer_of(path, reply), keys.values()) for path, reply in replies]
     for a in answered.values():
         if "label" not in a:
             a["label"] = rp._read_rule(rule, a, keys.values())
@@ -615,8 +617,10 @@ def recount(folder: str, rule: Optional[rp.Rule] = None, yes: Optional[str] = No
         if compare:
             raise Refused("compare: a replay has one arm; a study compares two")
         s = kept.get("source") or {}
+        reply = _read_json(os.path.join(folder, "recorded.json"))     # kept with the replay; an older one reads its job
         try:
-            line = rp.recorded(s.get("job_dir") or "", s.get("trial") or "").get(s.get("call"))
+            line = (rp.answer_of(s.get("path") or "", reply) if reply is not None
+                    else rp.recorded(s.get("job_dir") or "", s.get("trial") or "").get(s.get("call")))
         except (NotFound, NotWhole):
             line = None
         recorded = rule(line) if line else None

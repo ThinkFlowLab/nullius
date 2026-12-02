@@ -78,14 +78,14 @@ DATASETS = {
     "swe-bench-verified": {
         "title": "SWE-bench Verified",
         "what": (
-            "500 real GitHub issues drawn from 12 widely used Python projects — Django, "
+            "500 real GitHub issues drawn from 12 widely used Python projects: Django, "
             "SymPy, scikit-learn, matplotlib, requests and others. Each task hands the agent "
             "a repository at the commit before the fix, plus the issue text."
         ),
         "scored": (
             "The agent must produce a patch. It is applied to a clean checkout and the test "
             "suite is run: FAIL_TO_PASS tests must flip from failing to passing, and "
-            "PASS_TO_PASS tests must stay green — so a patch cannot pass by breaking "
+            "PASS_TO_PASS tests must stay green; so a patch cannot pass by breaking "
             "unrelated behaviour."
         ),
         "note": (
@@ -113,7 +113,7 @@ DATASETS = {
     "terminal-bench": {
         "title": "Terminal-Bench",
         "what": (
-            "Tasks that exercise a real terminal inside an isolated container — building and "
+            "Tasks that exercise a real terminal inside an isolated container: building and "
             "configuring software, debugging a broken environment, driving command-line tools "
             "end to end. From the same team as Harbor."
         ),
@@ -153,7 +153,7 @@ COLUMNS = [
     dict(key="raw", label="Raw", type="num", title="Solved ÷ all trials", off=True),
     dict(key="adjusted", label="Adjusted", type="num", title="Solved ÷ trials that actually ran (excludes infra failures)"),
     dict(key="infra", label="Infra errors", type="num",
-         title="Trials that never got a fair attempt — rate limits and setup failures. Excluded from Adjusted."),
+         title="Trials that never got a fair attempt: rate limits and setup failures. Excluded from Adjusted."),
     dict(key="broke", label="Broke tests", type="num", title="Trials whose patch broke previously-passing tests"),
     dict(key="tokens", label="Tokens", type="num", title="Input + output tokens across the run"),
     dict(key="cost", label="Cost", type="num", title="Only recorded by agents that report it"),
@@ -295,8 +295,8 @@ def _import_roots(roots, import_root):
                 why = redact(str(e) or f"{module.NAME} could not read it")
                 app.logger.warning("Not imported: %s — %s", redact(tree), why)
                 if has_request_context():
-                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span> '
-                                 f'— {escape(why)}'), "error")
+                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span>'
+                                 f': {escape(why)}'), "error")
     return resolved
 
 
@@ -392,12 +392,17 @@ def run_for(job_id, job=None, roots=None):
 
 
 def run_on_page(job_id, job, here=False):
-    """``run_for`` for a page of one job. Of a job not on disk, with a
-    workspace asked for by name, or the open one when ``here``: a run that
-    writes it under that workspace's roots. No workspace open: by name."""
+    """``run_for`` for a page of one job. Of a job on disk: the run that
+    writes its folder; none when two do, which one it is cannot be told. Of a
+    job not on disk, with a workspace asked for by name, or the open one when
+    ``here``: a run that writes it under that workspace's roots. No workspace
+    open: by name."""
     ws = _record_workspace() if here or request.args.get("workspace") else None
-    if job is not None or ws is None:
-        return run_for(job_id, job)
+    if job is not None:
+        runs = [e for e in _writers().get(job_id, ()) if execution.writing([e], job_id, job.dir)]
+        return runs[0] if len(runs) == 1 else None
+    if ws is None:
+        return run_for(job_id)
     return run_for(job_id, roots={os.path.realpath(r) for r in ws.job_roots or ws.roots})
 
 
@@ -411,12 +416,8 @@ def ended_for(job_id, job=None):
 
 
 def run_ends():
-    """``execution.run_ends`` over this request's ``_writers``, once per request:
-    the Workspaces page reads every workspace."""
-    memo = request_memo("run_ends")
-    if "run_ends" not in memo:
-        memo["run_ends"] = execution.run_ends({name: runs[0] for name, runs in _writers().items()})
-    return memo["run_ends"]
+    """``execution.run_ends`` over this request's ``_writers``."""
+    return execution.run_ends(_writers())
 
 
 def _jobs_for_workspace(name=None):
@@ -475,7 +476,7 @@ def _job_for_request(job_id):
     of a job's agents is ``<folder>~<agent>``). The whole workspace on any
     doubt: another workspace asked for, no such folder, or several."""
     ws = STATE["workspace"]
-    if ws is not None and not request.args.get("workspace") and "" not in request_memo("jobs"):
+    if ws is not None and request.args.get("workspace", "") in ("", ws.name) and "" not in request_memo("jobs"):
         names = {job_id, job_id.rsplit("~", 1)[0]}
         dirs = [d for d in parse.find_job_dirs(STATE["job_roots"]) if os.path.basename(d) in names]
         if len(dirs) == 1:

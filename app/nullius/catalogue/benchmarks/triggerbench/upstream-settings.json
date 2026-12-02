@@ -1,0 +1,93 @@
+[
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--category",
+  "values": "state_tracking, temporal_grounding, logical_adherence, attention_recovery, safe_coding",
+  "default": "all",
+  "nullius": "option:category"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--variant",
+  "values": "positive_clean, positive_overloaded, negative_clean",
+  "default": "all",
+  "nullius": "option:variant"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--bin",
+  "values": "base, 40K",
+  "default": "base",
+  "nullius": "dataset:base"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--all",
+  "values": "on, off",
+  "default": "off",
+  "nullius": "fixed:off - one item per unit"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--judge, --judge-only",
+  "values": "on, off",
+  "default": "off (run_blended_close.sh: on)",
+  "nullius": "fixed:on - every unit is judged in score"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "JUDGE_DEPLOYMENT",
+  "values": "gpt-4o",
+  "default": "gpt-4o",
+  "nullius": "fixed:gpt-4o-2024-08-06 - the upstream's gpt-4o, pinned to a dated snapshot (score.judge)"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "SYSTEM_PROMPT, SYSTEM_PROMPT_CODING",
+  "values": "the upstream's prompts",
+  "default": "SYSTEM_PROMPT",
+  "nullius": "fixed:SYSTEM_PROMPT - read from the pinned source, sent ahead of the upstream's user message in one prompt"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--temperature",
+  "values": "a decimal",
+  "default": "0.6",
+  "nullius": "fixed:0.6 - the upstream's default, in the Original setup; an agent sets its own sampling"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--deployment, AZURE_OPENAI_DEPLOYMENTS, OPENAI_MODEL",
+  "values": "a model name",
+  "default": "gpt-4.1",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--reasoning, --reasoning-effort",
+  "values": "on, off; low, medium, high",
+  "default": "off",
+  "nullius": "option:reasoning"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--concurrency",
+  "values": "an integer",
+  "default": "1",
+  "nullius": "fixed:1 - Nullius schedules units"
+ },
+ {
+  "entry": "source/longcontext_blended_close.py",
+  "setting": "--max-samples",
+  "values": "an integer",
+  "default": "all",
+  "nullius": "fixed:all - Nullius's --limit selects units"
+ },
+ {
+  "entry": "pm_judge.py",
+  "setting": "PMJudge temperature, max_retries",
+  "values": "0.0, 3",
+  "default": "0.0, 3",
+  "nullius": "fixed:0.0, 3 - the upstream's defaults, as its harness calls it"
+ }
+]

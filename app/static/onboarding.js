@@ -44,7 +44,6 @@
           ${open ? `<ul class="onb-subs">${subs.map(x => `<li class="${isDone(x) ? 'done' : ''}${x === next ? ' next' : ''}"><button type="button" data-onb-sub="${s.id}:${x.id}"><span class="onb-tick" aria-hidden="true">${isDone(x) ? '✓' : ''}</span><span>${esc(x.text)}${x.optional ? ' <span class="onb-opt">optional</span>' : ''}</span></button></li>`).join('')}</ul>` : ''}
         </div>`;
       }).join('')}
-      <div class="onb-hint">Click a step: Nullius opens its page and points at what to do.</div>
       <button class="onb-restart" type="button" data-onb="tour">Replay the tour</button>`;
   }
 
@@ -80,6 +79,12 @@
   addEventListener('resize', place);
   const firstToDo = s => required(s).find(x => !isDone(x)) || s.subs.find(x => !isDone(x)) || s.subs[0];
 
+  // Tab and Shift+Tab go round a box's buttons instead of leaving for the page or the browser's own controls
+  const wrap = (box, e) => {
+    const b = [...box.querySelectorAll('button')], j = b.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1);
+    e.preventDefault(); b[(j + b.length) % b.length].focus();
+  };
+
   // ---- the first-open question
   function welcome() {
     // a native modal: it keeps the focus, makes the page behind it inert and closes on Escape
@@ -96,12 +101,7 @@
     d.showModal();
     d.querySelector('[data-a=yes]').focus();
     d.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) d.close(a); });
-    // Tab wraps between its two buttons instead of leaving for the browser's own controls
-    d.addEventListener('keydown', e => {
-      if (e.key !== 'Tab') return;
-      const b = [...d.querySelectorAll('button')], j = b.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1);
-      e.preventDefault(); b[(j + b.length) % b.length].focus();
-    });
+    d.addEventListener('keydown', e => { if (e.key === 'Tab') wrap(d, e); });
     // Escape leaves returnValue empty: the same answer as No
     d.addEventListener('close', () => {
       const yes = d.returnValue === 'yes';
@@ -120,12 +120,21 @@
     if (s.url && new URL(s.url, location).pathname !== location.pathname) { location.href = s.url; return; }
     if (s.sel === '#onb-panel') { S.open = true; save(); renderPanel(); }
     let el = document.querySelector(s.sel);
-    if (!el || !el.getClientRects().length) el = document.getElementById('main-content') || document.body;
+    el?.scrollIntoView({block: 'nearest'});   // a rail taller than the window scrolls to its link
+    // the page stands in for a link with no box or a box off the window, as in the drawer a narrow window keeps closed;
+    // where the panel covers the page, it steps aside until its own stop
+    const b = el?.getBoundingClientRect();
+    if (!b || b.right <= 0 || b.left >= innerWidth || b.bottom <= 0 || b.top >= innerHeight) {
+      el = document.getElementById('main-content') || document.body;
+      if (S.open && matchMedia('(max-width: 1100px)').matches) { S.open = false; save(); renderPanel(); }
+    }
     const r = el.getBoundingClientRect(), pad = 6;
+    // inside the window, the page's own spot included
+    const x0 = Math.max(0, r.left - pad), x1 = Math.min(innerWidth, r.right + pad), y0 = Math.max(0, r.top - pad);
     const spot = document.createElement('div'); spot.className = 'onb-spot';
-    Object.assign(spot.style, {top: r.top - pad + 'px', left: r.left - pad + 'px', width: r.width + 2 * pad + 'px', height: Math.min(r.height, innerHeight - r.top - 16) + 2 * pad + 'px'});
+    Object.assign(spot.style, {top: y0 + 'px', left: x0 + 'px', width: x1 - x0 + 'px', height: r.top + Math.min(r.height, innerHeight - r.top - 16) + pad - y0 + 'px'});
     const pop = document.createElement('div'); pop.className = 'onb-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', s.k);
-    pop.innerHTML = `<span class="onb-k">${i + 1} of ${TOUR.length} · ${esc(s.k)}</span><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p>
+    pop.innerHTML = `<span class="onb-k">${i + 1} of ${TOUR.length} · ${esc(s.k)}</span><h3>${esc(s.h)}</h3>${s.p ? `<p>${esc(s.p)}</p>` : ''}
       <div class="onb-actions"><span class="onb-dots">${TOUR.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</span>
       <span class="onb-actions"><button class="btn ghost sm" type="button" data-t="skip">Skip tour</button><button class="btn sm" type="button" data-t="next">${i === TOUR.length - 1 ? 'Start the checklist' : 'Next'}</button></span></div>`;
     document.body.append(spot, pop);
@@ -156,6 +165,14 @@
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !S.open || !(railItem?.contains(document.activeElement) || panel?.contains(document.activeElement))) return;
     S.open = false; save(); unpoint(); renderPanel(); railItem?.focus();
+  });
+  // During a stop the keyboard is the stop's while the focus is in it, or nowhere: Tab stays on its two buttons, Escape
+  // skips the tour. What the page opened since (a dialog, a menu) keeps its keys.
+  document.addEventListener('keydown', e => {
+    const pop = document.querySelector('.onb-pop');
+    if (!pop || e.defaultPrevented || !(pop.contains(e.target) || e.target === document.body)) return;
+    if (e.key === 'Tab') wrap(pop, e);
+    else if (e.key === 'Escape') { e.preventDefault(); stop(TOUR.length); }
   });
 
   // ---- on load: the checklist read, this page's visit kept, then whatever was under way carried on

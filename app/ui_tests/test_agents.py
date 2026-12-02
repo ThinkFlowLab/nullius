@@ -155,7 +155,7 @@ class Tabs(unittest.TestCase):
         self.assertIn('href="/benchmarks/osworld1"', card)
         self.assertIn('<div class="bench-card-setup">computer-use-preview</div>', card)
         self.assertIn('<div class="bench-card-runs run-tags" role="group" aria-label="Kind, Uses, Example"><span class="std-tag">Computer use</span></div>', card)
-        self.assertIn('<div class="bench-card-foot"><span class="bench-harness">OSWorld1</span></div>', card)   # its benchmark; origin and protocol are filters
+        self.assertIn('<div class="bench-card-foot"><span class="bench-harness">Benchmark agent · OSWorld1</span></div>', card)
         self.assertIn('data-f-protocol="Its own script&#10;"', card)
         self.assertNotIn("Ports proven", card)
         self.assertIn('id="osworld2-muse-spark"', table)

@@ -63,7 +63,6 @@ Clinical imaging, pathology and health records: read the data, submit the findin
 ## Nullius limitations
 
 - Tasks need Docker, or Podman with Docker's Compose plugin and its socket on (systemctl --user enable --now podman.socket). Boat cannot run them.
-- The X-ray verifier shares this machine's network, to reach its judge through the relay.
 - X-ray, CT, MRI and event modelling have not been run through Nullius.
 
 ## Cite

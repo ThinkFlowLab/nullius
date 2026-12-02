@@ -17,7 +17,7 @@ from nullius import ondisk
 from nullius.standard.contract import definitions, match
 from nullius.standard.pages import recipe
 from nullius.standard.requirements import hostreq, install
-from nullius.standard.runner import run
+from nullius.standard.runner import rerun, run
 
 # A paper's benchmark in miniature: two conversations, each answered by the upstream's own code (``answer``) in one
 # call to the model it is asked as, and scored by whether the reply came back.
@@ -131,6 +131,16 @@ class Choosing(unittest.TestCase):
         self.assertIsNone(o)
         self.assertIn("not served by openai", why)
 
+        orig = dict(SETUPS["original"], providers={"openai": "", "openrouter": "", "custom": ""},
+                    served_as={"paper-1-16k": "openai/gpt-4o"})
+        b = dict(self.b, setups=dict(SETUPS, original=orig))
+        for provider, sent in (("openai", "gpt-4o"), ("openrouter", "openai/gpt-4o"), ("custom", "openai/gpt-4o")):
+            with self.subTest(provider=provider):
+                o, why = definitions.setup(b, "original", "paper-1-16k", provider)
+                self.assertEqual((o["asked"], o["sent"], why), ("paper-1-16k", sent, ""))
+                self.assertEqual(definitions.upstream_name(orig, sent, provider), "paper-1-16k")
+                self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["paper-1-16k"], sent)
+
     def test_the_originals_side_models_go_as_the_provider_serves_them_and_never_as_the_reader(self):
         b = dict(self.b, setups=dict(SETUPS, original=dict(SETUPS["original"], side_models=["extractor"])))
         o, _ = definitions.setup(b, "original", "paper-1", "openrouter")
@@ -229,6 +239,28 @@ class SetupRun(unittest.TestCase):
         r = self.trials(job_dir)["c1"]
         self.assertFalse(r["standard"]["setup"]["comparable_with_paper"])
 
+    def test_continuing_and_rerunning_keep_the_selected_model_and_the_upstreams_alias(self):
+        root = os.path.join(self.tmp, "catalogue")
+        self.b = bench(os.path.join(root, "benchmarks"))
+        task_set = {"task_set": {"name": "last", "units": ["c2"]}, "dataset": "all"}
+        for which, selected, asked, sent in (("original", "paper-1-16k", "paper-1-16k", "paper-1"),
+                                            ("model", "vendor/their-model", "paper-1", "vendor/their-model")):
+            for how, ids, options in (("next", [], {"count": 1}), ("unfinished", [], {"every_unfinished": True}),
+                                      ("set", [], {"task_set": task_set}), ("unit", ["c1"], {})):
+                with self.subTest(setup=which, selector=how):
+                    job_dir = self.go(which, selected, name=f"{which}-{how}", start_with={"count": 1})
+                    with open(os.path.join(job_dir, "config.json")) as f:
+                        config = f.read()
+                    rerun.rerun(job_dir, ids, root=root, env=self.env, say=lambda s: None, **options)
+                    trials = self.trials(job_dir)
+                    self.assertEqual(set(trials), {"c1"} if how == "unit" else {"c1", "c2"})
+                    self.assertTrue(all(r["verifier_result"]["rewards"]["score"] == 1.0 for r in trials.values()))
+                    self.assertEqual({(c["model_asked"], c["model"]) for c in self.calls(job_dir)}, {(asked, sent)})
+                    self.assertTrue(all((r["standard"]["setup"]["asked"], r["standard"]["setup"]["sent"]) == (asked, sent)
+                                        for r in trials.values()))
+                    with open(os.path.join(job_dir, "config.json")) as f:
+                        self.assertEqual(f.read(), config)
+
     def test_a_reply_with_no_text_is_said_as_the_models(self):
         Echo.silent = True
         r = self.trials(self.go("model", "thinker"))["c1"]
@@ -312,11 +344,27 @@ class Recipe(unittest.TestCase):
         for out in (paper, custom):
             self.assertEqual(out["errors"], [])
         self.assertIn("--bench-option retrieval=none", custom["script"])
-        self.assertNotIn("--bench-option rag_mode", custom["script"])
         self.assertIn("run longmemeval original --model gpt-4o --provider openrouter", paper["script"])
         self.assertTrue(self.compiled(others=["original"], model_choice="paper", model="gpt-4-turbo")["errors"])   # none is the paper's now
         self.assertIn("run locomo model --model vendor/their-model", custom["script"])
         self.assertTrue(self.compiled(others=["original"], model="")["errors"])
+
+    def test_a_recipe_with_an_error_lists_each_step_chosen_and_runs_nothing(self):
+        out = self.compiled(others=["original", "nop"], model="")
+        self.assertEqual([e["message"] for e in out["errors"]], ["Choose a model."])
+        self.assertEqual({step for step, _, _ in out["review"]}, {recipe.STEP[s] for s in ("benchmark", "runner", "dataset", "agent", "model", "limits", "where")})
+        rows = {title: value for _, title, value in out["review"]}
+        self.assertTrue(rows["Participant"].endswith(" · its own procedure"))      # waiting for its model
+        self.assertIn("Check", rows)
+        self.assertEqual(rows["Model"], "OpenRouter · not chosen")
+        self.assertEqual((out["script"], out["jobs"], out["parts"], "shards" in out), ("", [], [], False))
+        # a procedure the benchmark lacks is no row; a Where in error shows no fallback; a container error runs nothing
+        rows = {title: value for _, title, value in self.compiled(benchmark="terminal-bench", datasets=["small"], others=["original"])["review"]}
+        self.assertFalse(any(v.endswith(" · its own procedure") for v in rows.values()), rows)
+        self.assertNotIn("Where", {title for _, title, _ in self.compiled(others=["nop"], where="bad host")["review"]})
+        out = self.compiled(benchmark="medagentbench", datasets=["v2"], others=["original"], model="openai/gpt-4o", backend="container")
+        self.assertIn("cannot be provided in a container", " ".join(e["message"] for e in out["errors"]))
+        self.assertEqual((out["script"], out["jobs"], "shards" in out), ("", [], False))
 
     def test_locomo_dataset_counts_conversations_when_only_its_original_runs(self):
         out = recipe.compile({"version": 1, "harness": "standard", "name": "locomo-experiment", "title": "LoCoMo",
@@ -427,6 +475,19 @@ class Recipe(unittest.TestCase):
         self.assertEqual(boxed["host"]["needs"], [])
         here = self.compiled(others=["original"], model="vendor/model", bench_options={"retrieval": "dialog"})
         self.assertEqual([n["name"] for n in here["host"]["needs"]], ["cuda_gpu"])
+
+    def test_one_retrieval_for_the_original_and_a_memory_each_at_its_own_default(self):
+        both = self.compiled(others=["original", "mem0"], model="vendor/model")
+        self.assertEqual((both["errors"], both["host"]["needs"]), ([], []))     # the memory's dialog loads no retriever
+        self.assertIn("--bench-option retrieval=none", both["script"])
+        self.assertIn("--bench-option retrieval=dialog", both["script"])
+        rows = [r[2] for r in both["review"] if r[1] == "Retrieval"]
+        self.assertEqual(rows, ["none (its default) · its own procedure", "dialog (its default) · Mem0 2.2.1"])
+        said = [e["message"] for e in self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "none"})["errors"]]
+        self.assertIn("Option retrieval: none is for original and model alone, never an agent or a Module.", said)
+        summary = self.compiled(others=["original", "mem0"], model="vendor/model", bench_options={"retrieval": "summary"})
+        self.assertEqual([n["name"] for n in summary["host"]["needs"]], ["cuda_gpu"])
+        self.assertEqual([w for w in ("retrieval=none", "retrieval=dialog", "retrieval=summary") if w in summary["script"]], ["retrieval=summary"])
 
     def test_a_container_setups_image_installs_what_has_an_install(self):
         tau = definitions.get("benchmark", "tau3-bench")

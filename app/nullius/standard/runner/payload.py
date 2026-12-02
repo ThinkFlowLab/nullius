@@ -27,7 +27,7 @@ PACKAGE = Path(__file__).resolve().parents[2]
 FORMAT = 1
 _KINDS = {"benchmarks": ("benchmark.json", "standard.json"),
           "agents": ("agent.json",), "modules": ("capability.json",)}
-_DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "capability.json",
+_DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "agents.json", "capability.json",
               "proofs.json", "upstream-settings.json", "images.json", "data-source.json"}
 _PRIVATE = {"credentials", "credentials.json", "secret", "secret.json", "secrets", "secrets.json", "settings.json",
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "node_modules", "__pycache__"}
@@ -202,12 +202,15 @@ def _cached(destination: Path, marker: str, files: dict) -> bool:
 
 
 def recipe_sets(recipe: dict) -> list[tuple[str, str]]:
-    """The task sets a standard recipe runs (``task_sets``), as (benchmark, name): what its snapshot carries."""
+    """The task sets a standard recipe runs (``task_sets``) and those it begins with (``start_with``, set:NAME),
+    as (benchmark, name): what its snapshot carries."""
     asked = (recipe or {}).get("task_sets")
+    begun = (recipe or {}).get("start_with")
     bench = str((recipe or {}).get("benchmark") or "").partition("@")[0]
     if not bench:
         return []
     refs = [ref for ref in (asked.values() if isinstance(asked, dict) else []) if isinstance(ref, str) and ref]
+    refs += [ref[4:] for ref in (begun.values() if isinstance(begun, dict) else []) if isinstance(ref, str) and ref.startswith("set:")]
     return sorted({(bench, ref.partition("@")[0]) for ref in refs if ref})
 
 
@@ -254,6 +257,12 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
                 contents = _entry(entry)
             except json.JSONDecodeError:
                 continue  # Unfinished JSON drafts are not runnable catalogue entries.
+            try:                      # the user's proofs of a bundled entry travel in its one document
+                own = definitions.with_own(str(entry), kind[:-1])
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue              # refused here when read, so not sent as if it ran
+            if own:
+                contents["proofs.json"] = ((json.dumps(own, indent=2) + "\n").encode(), 0o644)
             files.update({f"catalogue/{kind}/{name}/{r}": value for r, value in contents.items()})
     for bench, name in sets or ():
         try:
