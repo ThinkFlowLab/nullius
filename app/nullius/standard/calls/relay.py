@@ -15,6 +15,10 @@ estimate from ``prices`` when one is given for exactly that model (the
 user's price list, ``nullius.prices``), marked as an estimate. A Responses object answered 200 that failed (its ``end``) with no usage
 costs 0, marked as failed: the provider keeps no generation for it, and a
 key's usage compared with the relay's sum would show one billed after all.
+A background Responses call keeps its booking until a terminal reply. Its
+first terminal retrieval records the usage and cost under the original
+model; repeated polls carry neither again. Polling, deletion and a known
+response's cancellation remain available after admission closes.
 
 What the relay changes on the way is kept small, so a call through it costs
 what the same call made directly would: the connection to the provider is
@@ -862,6 +866,8 @@ class Relay:
         self.models: Dict[str, str] = {}
         self.embedding_models: Dict[str, str] = {}
         self.lock = threading.Lock()
+        self.response_lock = threading.Lock()
+        self.responses: Dict[tuple, dict] = {}  # (route, response id): original call and its settlement
         self.pool = self.upstream.pool
         self.server: Optional[ThreadingHTTPServer] = None
         os.makedirs(record_dir, exist_ok=True)
@@ -957,6 +963,10 @@ class Relay:
             return
         tag, rest = bits[1], "/" + bits[2]
         rest = rest[3:] if rest.startswith("/v1/") else rest
+        response_path = re.fullmatch(r"/responses/([^/]+)(/cancel)?", rest.split("?")[0])
+        retrieval = response_path is not None and (h.command in ("GET", "DELETE")
+                                                    or (h.command == "POST" and response_path[2]
+                                                        and (tag, response_path[1]) in self.responses))
         raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
         try:
             req = json.loads(raw) if raw else {}
@@ -991,10 +1001,10 @@ class Relay:
             if isinstance(req.get("model"), str) and self.reasoning.get(req["model"]):
                 think(req, rest, self.reasoning[req["model"]], up.routed)
             raw, dumped = json.dumps(req).encode(), True
-        if not side and not self.models.get(tag) and self._asked():
+        if not retrieval and not side and not self.models.get(tag) and self._asked():
             h.send_error(400, "the unit was asked to stop")
             return
-        if self.max_calls and agent_route(tag) and h.command == "POST" and isinstance(req, dict) and req.get("model") and not _free(rest):
+        if self.max_calls and not retrieval and agent_route(tag) and h.command == "POST" and isinstance(req, dict) and req.get("model") and not _free(rest):
             with self.lock:
                 made = self.answered.get(tag, 0)
             if made >= self.max_calls:
@@ -1004,7 +1014,7 @@ class Relay:
         booking = booked = None
         # a call that names its model is booked, whatever its route, but a token count, which costs nothing and
         # reports no usage; one that names none (a cancellation, a body that is no request) has no price to book
-        if self.ledger is not None and h.command == "POST":
+        if self.ledger is not None and h.command == "POST" and not retrieval:
             if isinstance(req, dict) and req.get("model") and not _free(rest):
                 booking, booked, why, by = self._book(req, raw, rest, tag, h)
             else:                                # nothing to price: sent as it is, but not once the run's cap is reached
@@ -1051,12 +1061,41 @@ class Relay:
             back = [(n, v) for n, v in back if n.lower() in ("retry-after", "retry-after-ms")]
             body = json.dumps({"error": {"message": f"the endpoint answered 200 with {inside}"}}).encode()
 
-        def record(body):
+        def record_locked(body):
+            nonlocal booking, booked
+            response = None
+            if status == 200 and (response_path or rest.split("?")[0] == "/responses"):
+                chunks = [line[5:] for line in body.decode("utf-8", "replace").splitlines()
+                          if line.startswith("data:")] if streamed else [body]
+                for chunk in chunks:
+                    try:
+                        candidate = json.loads(chunk)
+                    except ValueError:
+                        continue
+                    if streamed and isinstance(candidate, dict):
+                        candidate = candidate.get("response")
+                    if isinstance(candidate, dict) and (candidate.get("object") == "response" or "output" in candidate):
+                        response = candidate
+            state = None
+            if response_path and retrieval:
+                state = self.responses.get((tag, response_path[1]))
+                booking = booked = None
+            elif (rest.split("?")[0] == "/responses" and h.command == "POST" and response
+                  and response.get("id") and (req.get("background") or response.get("status"))):
+                state = self.responses.setdefault((tag, response["id"]),
+                    {"model": req.get("model"), "model_asked": asked, "side": side,
+                     "booking": booking, "booked": booked, "done": False})
+            terminal = response is not None and response.get("status") in ("completed", "failed", "incomplete", "cancelled")
+            charge = state is not None and terminal and not state["done"]
+            if state is not None:
+                booking, booked = (state["booking"], state["booked"]) if charge else (None, None)
             rec = {"t0": t0, "t1": time.time(), "path": rest, "model": req.get("model") if isinstance(req, dict) else None,
                    "model_asked": asked, "status": status,
                    "request": dict(_request_tail(req), sha256=_digest(req)) if isinstance(req, dict) else {},
                    "headers": sorted(k.lower() for k in forwarded(h.headers))}        # the names sent on, never a value
-            if side:
+            if state is not None:
+                rec.update({k: state[k] for k in ("model", "model_asked")})
+            if side or (state is not None and state["side"]):
                 rec["side"] = True
             if isinstance(req, dict) and req.get("provider") is not None:
                 # the routing as sent, and the caller's own the pin replaced: recorded copies, cleaned
@@ -1067,7 +1106,7 @@ class Relay:
                 rec["fields"] = request_fields(req)
             cost = None
             if status == 200 or cut_off:
-                if status == 200 and self.max_calls and agent_route(tag) and isinstance(req, dict) and req.get("model") and not _free(rest):
+                if status == 200 and not retrieval and self.max_calls and agent_route(tag) and isinstance(req, dict) and req.get("model") and not _free(rest):
                     with self.lock:
                         self.answered[tag] = self.answered.get(tag, 0) + 1
                 rec["reply"] = read_reply(rest, body, streamed)
@@ -1078,6 +1117,9 @@ class Relay:
                     pass
                 cost, how = (0.0, "failed") if rec["reply"].get("end") == "failed" and not rec["reply"].get("usage") \
                     else self._cost(rec["model"], rec["reply"].get("usage"))
+                if (state is not None and not charge) or (retrieval and state is None):
+                    cost = None
+                    rec["reply"].pop("usage", None)
                 if cost is not None:
                     rec["cost_usd"], rec["cost_from"] = cost, how
             if status != 200:
@@ -1094,7 +1136,19 @@ class Relay:
                 rec["images"] = sent
             if empty:
                 rec["answered"] = 200
-            if booking is not None:
+            if charge and booking is not None:
+                whole = not (cut_off or rec.get("cost_from") == "failed")
+                state["settlement"] = (cost if whole or (cost is not None and cost > booked) else None,
+                                       ((rec.get("reply") or {}).get("usage") or {}).get("output") if whole else None)
+                rec["booked_usd"] = booked
+            if state is not None and "settlement" in state:
+                try:
+                    known, output = state["settlement"]
+                    self.ledger.settle(state["booking"], known, state["model"], output)
+                    del state["settlement"]
+                except ledgers.Unavailable:
+                    pass  # a later poll retries settlement, without recording the cost twice
+            if booking is not None and state is None:
                 rec["booked_usd"] = booked
                 try:
                     if status == 200 or cut or empty:  # what it cost; unknown (no token count, cut off), the booking is kept whole
@@ -1106,6 +1160,8 @@ class Relay:
                         self.ledger.release(booking)
                 except ledgers.Unavailable:
                     pass                         # the booking stays held, against the cap
+            if charge:
+                state["done"] = True
             if number is not None:
                 rec = {"n": number, **rec}
             with self.lock:
@@ -1123,6 +1179,12 @@ class Relay:
             if number is not None:               # the exchange whole, after its record: it never raises
                 self.exchanges.write(tag, number, t0, rest, req if dumped else None, raw,
                                      {k: v for k, v in sent_headers.items() if not _CREDENTIAL.search(k)}, status, streamed, body)
+
+        def record(body):
+            # Polls can finish together. Claim the terminal usage and settle its
+            # original booking under one lock, including the calls.jsonl write.
+            with self.response_lock:
+                record_locked(body)
 
         h.send_response(status)
         if not any(n.lower() == "content-type" for n, _ in back):
@@ -1246,6 +1308,9 @@ class Relay:
                 self.forward()
 
             def do_POST(self):
+                self.forward()
+
+            def do_DELETE(self):
                 self.forward()
 
             def forward(self):
