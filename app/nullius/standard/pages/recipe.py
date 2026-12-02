@@ -238,6 +238,7 @@ def _bench_page(b: dict) -> dict:
                           "subset_of": d.get("subset_of") or "",
                           "controls": [dict(c, **{k: status[d["id"]][c["key"]][k] for k in ("proven", "short", "failed")})
                                        for c in controls],
+                          "selections": prove.selections_of(b, d["id"]),
                           "proofs": {k: status[d["id"]][k]["proven"] for k in ("units", "leak")},
                           "failed": {k: status[d["id"]][k]["failed"] for k in ("units", "leak") if status[d["id"]][k]["failed"]},
                           # the user's task sets cut from it (standard/runner/sets.py), each with the version it was made at;
@@ -1380,7 +1381,7 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
 
 
 def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "openai", judge_model: str = "",
-            stamp: str, concurrency: int = 4) -> dict:
+            stamp: str, concurrency: int = 4, units_file: str = "") -> dict:
     """The proof a benchmark's page starts: ``cli prove`` over one dataset or each - its
     units, the leak check and every control it declares - as one command,
     the control jobs it will write named ahead (``prove.job_name``).
@@ -1396,6 +1397,8 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
     sets = [d for d in b["datasets"] if dataset in ("", d["id"])]
     if not sets:
         errors.append(f"Choose one of {b['label']}'s datasets, or each of them.")
+    if units_file and len(sets) > 1:
+        errors.append("--units selects one dataset: name it (--dataset)")
     if limit not in ("", None) and _int(limit, 1) is None:
         errors.append(f"Number of {(b.get('units') or {}).get('nouns', 'units')}: a whole number of at least 1, or empty for all.")
     if _int(concurrency, 1, MAX_CONCURRENT) is None:
@@ -1409,7 +1412,8 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
     if errors:
         return {"errors": errors, "script": "", "jobs": [], "label": b["label"], "keyless": False}
     words = ["nullius", "standard", "prove", definitions.ref_of(b), *(["--dataset", dataset] if dataset else []),
-             *(["--limit", str(limit)] if isinstance(limit, int) else []), *(["--provider", provider] if judged else []),
+             *(["--limit", str(limit)] if isinstance(limit, int) else []),
+             *(["--units", units_file] if units_file else []), *(["--provider", provider] if judged else []),
              *(["--judge-model", judge_model] if judged and judge_model else []), "-j", str(concurrency), "--stamp", stamp, "--from-run"]
     command = " ".join(shlex.quote(w) for w in words) + ' --jobs "${NULLIUS_JOBS:-jobs_standard}"'
     script = ("#!/usr/bin/env bash\n"

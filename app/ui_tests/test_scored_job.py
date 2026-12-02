@@ -92,6 +92,30 @@ class ScoredAttempts(unittest.TestCase):
             self.addCleanup(page.close)
             return re.search(r'<span class="group-pass">.*?</td>', page.get_data(as_text=True), re.S)[0]
 
+    def test_grouped_best_score_agrees_with_command_json(self):
+        from nullius.runs import cli
+        with tempfile.TemporaryDirectory() as d:
+            scored_job(Path(d), "grouped", {"a1": [("1", 0)], "a2": [("1", 1)],
+                                           "b1": [("1", 0)], "b2": [("1", 0)],
+                                           "c1": [("1", 1)], "c2": [("1", 1)]})
+            for name in ("a1", "a2", "b1", "b2", "c1", "c2"):
+                path = Path(d, "grouped", name, "result.json")
+                result = json.loads(path.read_text())
+                result["standard"] = {"unit": name[0]}
+                result["verifier_result"]["group"] = "A" if name[0] in "ab" else "B"
+                path.write_text(json.dumps(result))
+            job = parse.parse_job(str(Path(d, "grouped")))
+            self.assertEqual(cli.job_detail(job)["score_summary"]["grouped_best"], .75)
+            with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
+                response = web.app.test_client().get("/job/grouped")
+            self.addCleanup(response.close)
+            self.assertEqual(response.status_code, 200)
+            html = response.get_data(as_text=True)
+            self.assertIn("Grouped best of 2", html)
+            self.assertIn('Grouped mean</span><span class="v">0.6250', html)
+            self.assertIn('Grouped best of 2</span><span class="v">0.7500', html)
+            self.assertIn('Best of 2</span><span class="v">0.6667', html)
+
     def test_squares_are_filled_by_scores_out_of_one_only(self):
         row = self.row([1.0, 0.5, 0.0])
         self.assertIn('title="Mean score of 3 attempts"><b>0.50</b>', row)

@@ -34,7 +34,23 @@ Benchmarks measure performance. Kits check that an agent or Module implements a 
 
 An attempt is one run of a task, counted whatever its result. A retry reruns an attempt after an infrastructure or agent failure; its last try is the trial. A task run again by hand ([`standard rerun`](cli/rerun.md)) is a further try of its attempt, or its first if never begun. A job [started on some of its plan](cli/run.md#plan-the-whole-start-with-some-of-it) has its rates over the tasks run.
 
-Standard runs with repeated, scored attempts record both measures in `pass_hat_k`. They answer different questions.
+Standard pass/fail runs with repeated attempts record both measures in `pass_hat_k`. They answer different questions.
+
+### Best of K scores
+
+For graded benchmarks, `score_summary` reports the mean and best of each unit's
+K attempts, averaged with equal weight per unit. It keeps continuous scores;
+a binary score's best of two is 1 when either answer is right.
+Only units with exactly K finite scores and no errors count; excluded units are
+counted. K is the configured attempts, or the largest observed count in older
+records. Retries contribute only their final trial.
+
+When the driver supplies a `group`, the grouped mean and best first average
+units within each group, then give every group equal weight. A group whose
+observed units have incomplete scores or inconsistent group keys is excluded.
+These are means over observed units, not evidence that a partial run covered
+every input of a group or the whole dataset. The job page and `runs show` expose
+them beside the existing headline mean, which is unchanged.
 
 ### pass@k
 
@@ -144,6 +160,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `filtered_score` | The adjusted solve rate without the trials of tasks with an accepted flag of the kinds switched on; shown only with a switch on. See [User judge](#user-judge). | derived | any |
 | `n_infra` | Trials removed from the adjusted denominator as infrastructure failures or run-imposed interruptions. | derived | any |
 | `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read —. | derived | mixed |
+| `score_summary` | Mean and best of K scores per unit, and equal-weight means over driver groups; counts included and excluded units and groups. See [Best of K scores](#best-of-k-scores). | derived | standard |
 | `mean_score_planned` | Each trial's score, averaged over every planned trial; unscored: 0. Whole runs only. | derived | mixed |
 | `complement` | An experiment judge's share of answers right (LoCoMo's judge), weighted by how many it judged; beside `mean_score`, never in its place. Only when the run named a judge model. | derived | mixed |
 | `score_by_group · parts_by` | The mean score per value of the field the benchmark breaks it down by (a question's category), from `verifier/parts.json`. | derived | mixed |

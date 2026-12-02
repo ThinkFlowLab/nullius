@@ -41,6 +41,7 @@ recorded without what names them: no ``in_prompt.first``, no problems.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -235,7 +236,7 @@ def control_check(bench: dict, ds: dict, which: str, *, limit: Optional[int], jo
                   provider: str, model: str, judge_model: Optional[str], env, concurrency: int,
                   say: Callable[[str], None], shard: Optional[tuple] = None, launch: Optional[str] = None,
                   licences=None, options: Optional[dict] = None, job_dir: Optional[str] = None,
-                  ids: Optional[List[str]] = None, remove_images: bool = False) -> dict:
+                  ids: Optional[List[str]] = None, remove_images: bool = False, units_file: Optional[dict] = None) -> dict:
     """Run one control over the dataset (or its first ``limit`` units, of
     ``shard`` when given) and hold it to its bound: the pass rate, or the mean score.
     ``job_dir``: a control run already, held to the bound instead; it must cover ``ids``."""
@@ -249,7 +250,7 @@ def control_check(bench: dict, ds: dict, which: str, *, limit: Optional[int], jo
         job_dir = run.run(bench, other, model=model, provider=provider, dataset=ds["id"], limit=limit, concurrency=concurrency,
                           jobs_root=jobs_root, name=job_name(stamp, definitions.job_word(bench), ds["id"], which, shard),
                           say=lambda s: say("    " + s), env=env, judge_model=judge_model, shard=shard, launch=launch,
-                          licences=licences, bench_options=options,
+                          licences=licences, bench_options=options, units_file=units_file,
                           remove_images=remove_images, retries=1, retry_if=retries.rate_limited)
         cfg = {}
     field = FIELD[bench["score"]["kind"]]
@@ -393,7 +394,7 @@ def prove(bench: dict, *, dataset: Optional[str] = None, limit: Optional[int] = 
           env=None, concurrency: int = 4, write: bool = True, say: Callable[[str], None] = print,
           shard: Optional[tuple] = None, launch: Optional[str] = None, licences=None,
           bench_options: Optional[dict] = None, jobs: Optional[Dict[str, str]] = None,
-          remove_images: bool = False) -> Dict[str, dict]:
+          remove_images: bool = False, units_file: Optional[dict] = None) -> Dict[str, dict]:
     """Every check on every dataset (or ``dataset``); with ``write``, what
     passed is recorded in the benchmark version's ``proofs.json`` evidence.
     ``shard`` (I, N): the leak check and the controls cover that shard's units only,
@@ -401,6 +402,8 @@ def prove(bench: dict, *, dataset: Optional[str] = None, limit: Optional[int] = 
     ``remove_images``: each unit's own image is removed after it, so the
     oracle pulls it again (by default they stay). Returns
     {dataset: {check: record}}, each record with ``ok`` and its ``problems``.
+    ``units_file``: run.units_file output; controls and leak cover those ids.
+    Their records live under selections, never replacing dataset evidence.
     ``jobs``: {control: job directory}, held to its bound instead of run."""
     env = env if env is not None else os.environ
     stamp = stamp or time.strftime(STAMP)
@@ -408,6 +411,8 @@ def prove(bench: dict, *, dataset: Optional[str] = None, limit: Optional[int] = 
     sets = [d for d in bench["datasets"] if dataset in (None, d["id"])]
     if not sets:
         raise run.Refused(f"{bench['label']} has no dataset {dataset!r}: {[d['id'] for d in bench['datasets']]}")
+    if units_file and len(sets) > 1:
+        raise run.Refused("--units selects one dataset: name it (--dataset)")
     declared = [c for c in definitions.CONTROLS if c in (bench.get("controls") or {})]
     if jobs:
         if dataset is None and len(sets) > 1:
@@ -434,9 +439,18 @@ def prove(bench: dict, *, dataset: Optional[str] = None, limit: Optional[int] = 
                 raise run.Refused(f"could not install what the proof needs: {e}")
             checks["units"] = units_check(driver, ds)
             every = ids = checks["units"].pop("ids")
+            if units_file:
+                unknown = set(units_file["units"]) - set(every)
+                if unknown:
+                    raise run.Refused("--units lists ids outside the dataset: " + ", ".join(sorted(unknown)))
+                chosen = set(units_file["units"])
             if shard and shard[1] > 1:
                 ids = [u for _, u in shards.select(ids, *shard)]
+            if units_file:
+                ids = [u for u in ids if u in chosen]
             ids = ids[:limit] if limit else ids
+            if units_file:
+                say(f"  selected {len(ids)} units from {units_file['name']} (sha256 {units_file['sha256']})")
             _say(say, "units", checks["units"])
             if "oracle" in declared and ids:
                 checks["leak"] = leak_check(driver, ids, bench["family"], bench["controls"]["oracle"].get("in_prompt") or "")
@@ -451,7 +465,8 @@ def prove(bench: dict, *, dataset: Optional[str] = None, limit: Optional[int] = 
                 checks[c] = control_check(bench, ds, c, limit=limit, jobs_root=jobs_root, stamp=stamp, provider=provider,
                                           model=model, judge_model=judge_model, env=env, concurrency=concurrency, say=say,
                                           shard=shard if shard and shard[1] > 1 else None, launch=launch, licences=licences,
-                                          options=opts[ds["id"]], job_dir=jobs.get(c), ids=every,
+                                          options=opts[ds["id"]], job_dir=jobs.get(c), ids=ids if units_file else every,
+                                          units_file=units_file,
                                           remove_images=remove_images)
                 if not checks["units"]["ok"]:
                     checks[c]["problems"].append(UNITS_FAILED + ", so this job cannot be checked against the dataset")
@@ -459,6 +474,8 @@ def prove(bench: dict, *, dataset: Optional[str] = None, limit: Optional[int] = 
             _say(say, c, checks[c])
         total = ds.get("units") if isinstance(ds.get("units"), int) else checks["units"]["units"]
         for name, r in checks.items():
+            if units_file and name != "units":
+                r["selection"] = dict(units_file, selected=ids)
             if limit and name != "units" and limit < total:
                 r["limit"] = limit
             if shard and shard[1] > 1 and name != "units":
@@ -489,20 +506,32 @@ def _unnamed(r: dict) -> dict:
     """A check's record without the units it names: the leak check's first
     prompts that name their answer, and a failed check's problems."""
     r = dict(r, problems=[])
+    if "selection" in r:
+        selection = r["selection"]
+        r["selection"] = {k: v for k, v in selection.items() if k not in ("units", "selected", "name")}
+        r["selection"]["count"] = len(selection["selected"])
     if "in_prompt" in r:
         r["in_prompt"] = {k: v for k, v in r["in_prompt"].items() if k != "first"}
     return r
 
 
-def _merged(proven: dict, got: Dict[str, dict]) -> dict:
+def _merged(proven: dict, got: Dict[str, dict], selection_scope: bool = False) -> dict:
     proven = dict(proven)
     for ds, checks in got.items():
         cur = dict(proven.get(ds) or {})
+        selections = dict(cur.pop("selections", None) or {})
+        selected = {name: r for name, r in checks.items() if r.get("selection") and not selection_scope}
+        if selected:
+            first = next(iter(selected.values()))
+            identity = {k: first.get(k) for k in ("selection", "limit", "shard")}
+            key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+            selections[key] = _merged({ds: selections.get(key, {})}, {ds: selected}, selection_scope=True)[ds]
+            checks = {name: r for name, r in checks.items() if name not in selected}
         failed = dict(cur.pop("failed", None) or {})
         for name, r in checks.items():
             if not r["ok"]:
                 cur.pop(name, None)
-                failed[name] = {k: r[k] for k in ("passed", "value", "expect", "units", "limit", "shard") if k in r}
+                failed[name] = {k: r[k] for k in ("passed", "value", "expect", "units", "limit", "shard", "selection") if k in r}
                 failed[name]["problems"] = list(r.get("problems") or [])[:3]
                 continue
             failed.pop(name, None)
@@ -510,8 +539,9 @@ def _merged(proven: dict, got: Dict[str, dict]) -> dict:
             if old and old.get("units", 0) > r.get("units", 0):
                 continue
             cur[name] = {k: v for k, v in r.items() if k not in ("ok", "problems", "job")}
-        if cur or failed:
-            proven[ds] = {**{k: cur[k] for k in CHECKS if k in cur}, **({"failed": failed} if failed else {})}
+        if cur or failed or selections:
+            proven[ds] = {**{k: cur[k] for k in CHECKS if k in cur}, **({"failed": failed} if failed else {}),
+                          **({"selections": selections} if selections else {})}
         else:
             proven.pop(ds, None)
     return proven
@@ -540,6 +570,19 @@ def short_of(rec: Optional[dict], expect: dict) -> str:
     if (rec["value"] <= 0) if bound == "at_most" else (rec["value"] >= 1):
         return ""
     return f"{_pct(rec['value'])}, " + (f"at most {_pct(v)} allowed" if bound == "at_most" else f"at least {_pct(v)} needed")
+
+
+def selections_of(bench: dict, dataset: str) -> list:
+    """Selected evidence with its common provenance, for the benchmark page."""
+    records = ((bench.get("proven") or {}).get(dataset, {}).get("selections") or {}).values()
+    out = []
+    for checks in records:
+        evidence = [r for name, r in checks.items() if name in CHECKS] + list((checks.get("failed") or {}).values())
+        if evidence:
+            out.append({"selection": evidence[0].get("selection") or {}, "checks": checks,
+                        "short": {name: short_of(rec, rec.get("expect") or {"at_least": 1})
+                                  for name, rec in checks.items() if name in definitions.CONTROLS}})
+    return out
 
 
 def status(bench: dict) -> Dict[str, Dict[str, dict]]:

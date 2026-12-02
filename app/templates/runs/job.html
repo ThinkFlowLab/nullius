@@ -389,6 +389,15 @@
     {% if job.budget and job.budget.unit_max_usd %}<div class="kv" id="unit-cap" data-tip="For each {{ job.runner_items[0] if job.runner_items else 'trial' }}, its judge's calls apart: one that reaches it is cut off there and counts against the agent, and the run goes on"><span class="k">Cap per {{ job.runner_items[0] if job.runner_items else 'trial' }}</span><span class="v">{{ job.budget.unit_max_usd|cap }}</span></div>
     {% if job.budget.over_unit %}<div class="sp"><details class="pop"><summary aria-label="The units that reached it"><span class="tw"></span>{{ job.budget.over_unit|length }} reached it</summary>
       <div class="popm cap-units" role="group" aria-label="The units that reached it">{% for u in job.budget.over_unit %}<span>{{ u }}</span>{% endfor %}</div></details></div>{% endif %}{% endif %}
+    {% set scores = job.score_summary %}
+    {% if scores %}
+    <div class="kv" data-tip="{{ scores.units }} complete units; {{ scores.excluded_units }} units excluded"><span class="k">Mean over units</span><span class="v">{{ '%.4f'|format(scores.mean) }}</span></div>
+    <div class="kv" data-tip="Best score per unit, averaged over {{ scores.units }} complete units"><span class="k">Best of {{ scores.attempts }}</span><span class="v">{{ '%.4f'|format(scores.best) }}</span></div>
+    {% if scores.groups %}
+    <div class="kv" data-tip="Equal weight over {{ scores.groups }} driver groups; {{ scores.excluded_groups }} groups excluded"><span class="k">Grouped mean</span><span class="v">{{ '%.4f'|format(scores.grouped_mean) }}</span></div>
+    <div class="kv" data-tip="Best score per unit, averaged within each group, then over {{ scores.groups }} groups"><span class="k">Grouped best of {{ scores.attempts }}</span><span class="v">{{ '%.4f'|format(scores.grouped_best) }}</span></div>
+    {% endif %}
+    {% endif %}
     {% if job.mean_score is not none %}<div class="kv" data-tip="{% if job.n_scored_parts %}The mean score over every one of the {{ job.n_scored_parts }} scored, whichever trial it is under{% else %}The mean of each item's graded score (an F1, partial credit){% endif %}{% if not job.scored_only %}; the rates count an item resolved at its benchmark's pass mark{% endif %}"><span class="k">Mean score</span><span class="v">{{ '%.2f'|format(job.mean_score) }}</span></div>{% endif %}
     {% if job.mean_score_planned is not none %}<div class="kv" id="planned-mean-total" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0"><span class="k">Mean over planned</span><span class="v">{{ '%.2f'|format(job.mean_score_planned) }}</span></div>{% endif %}
     {% for g in job.score_by_group %}<div class="kv by-group" data-tip="The mean score of the {{ g.n }} scored with {{ job.parts_by }} {{ g.group }}"><span class="k">{{ job.parts_by|capitalize }} {{ g.group }}</span><span class="v">{{ '%.2f'|format(g.mean) }} <small class="faint">{{ g.n }}</small></span></div>{% endfor %}

@@ -1441,7 +1441,7 @@ class Run:
         for pos, (i, u, r) in enumerate(work):
             self.feed.emit("trial.queued", self.trial_name(i, u, r), agent=job.agent_name(self.other), position=pos)
         results, budget, u0 = self.run_units(first, lambda results, budget: job.write_result(
-            self.job_dir, self.name, t0, time.time(), results, len(work), budget=budget,
+            self.job_dir, self.name, t0, time.time(), results, len(work), budget=budget, repeat=self.repeat,
             served=job.served(self.benchmark_calls(), getattr(self, "serving", None))))
         # the units' stage says why it ended early: a line of its own would be a stage that never starts
         p.emit("units", "done", seconds=round(time.time() - u0, 1),

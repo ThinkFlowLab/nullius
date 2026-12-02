@@ -39,7 +39,7 @@ nullius standard traces <dir> [--dry-run]
 | Command | Gives |
 | --- | --- |
 | `nullius runs list <root>...` | The runs, as `/runs` lists them |
-| `nullius runs show <root> <id>` | A job: trials, outcomes, counts, solve rates, mean scores |
+| `nullius runs show <root> <id>` | A job: trials, outcomes, counts, solve rates, mean scores and [best of K scores](../field-guide.md#best-of-k-scores) |
 | `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, exception, steps. Tool arguments and observations stay on the page |
 | `nullius runs show <root> <job> <trial> --call N --request` | Call N's request as sent, rebuilt from the [exchange record](run.md#the-exchange-record); exit 4 when its hash differs |
 | `nullius runs show <root> <job> <trial> --calls` | The trial's Conversation by model call, as JSON, redacted |

@@ -483,7 +483,8 @@ def benchmark_prove(key):
     provider, endpoint = providers.split(request.form.get("provider", "openai"))
     stamp = time.strftime(prove.STAMP)
     got = standard_recipe.proving(f"{key}@{version}" if version else key, dataset=request.form.get("dataset", ""), limit=int(limit) if limit.isdigit() else (limit or None),
-                                  provider=provider, judge_model=request.form.get("judge_model", "").strip(), stamp=stamp)
+                                  provider=provider, judge_model=request.form.get("judge_model", "").strip(), stamp=stamp,
+                                  units_file=request.form.get("units_file", "").strip())
     problem = " ".join(got["errors"]) or ("" if got["keyless"] else execute.provider_problem(provider, endpoint))
     if problem:
         flash(problem, "error")

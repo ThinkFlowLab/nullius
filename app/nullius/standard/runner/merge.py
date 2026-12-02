@@ -314,6 +314,9 @@ def result_of(shards: list, results: List[dict]) -> dict:
         budget["spent_total_usd"] = sum(spent)
         if unknown:
             budget.update(spent_usd=None, spent_unknown=unknown)
+    repeat = max(((s.get("config") or {}).get("standard") or {}).get("repeat") or
+                 (s["result"].get("score_summary") or {}).get("attempts") or 1 for s in shards)
+    summary = job.score_summary(results, repeat)
     # ISO stamps in UTC sort as their instants
     return {"started_at": min(starts) if starts else None, "finished_at": max(ends) if ends else None,
             "n_total_trials": planned,
@@ -322,6 +325,7 @@ def result_of(shards: list, results: List[dict]) -> dict:
                       "n_retries": job.n_retries(results)},
             "standard": {"passed": sum(1 for w in rewards if w.get("reward") == 1.0),
                          "scored": len(scores), "mean_score": job.mean_score(results)},
+            **({"score_summary": summary} if summary else {}),
             **({"budget": budget} if budget else {})}
 
 

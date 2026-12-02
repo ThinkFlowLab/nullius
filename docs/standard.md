@@ -437,7 +437,7 @@ its local proof records, saved runs and credentials remain. Proofs the bundled e
 | `turn` | The transcript so far; `simulator: {model, base_url, key}` when there is one; `judge` for an upstream that grades as the conversation ends; `attempt` with `limits.attempts` | The next message, `{done: true}`, or `restart` |
 | `produce` | A Module benchmark's recall, `base_url` and `key` | The reading, through the relay |
 | `answer` | `unit, dir, setup, model, base_url, key` | `{answer}`: the upstream's own answerer, for a [setup](#setups-as-published-your-model-your-agent-or-capability) |
-| `score` | `unit, dir, transcript, answer`, `setup`, `verified` for an own image, `judge: {model, base_url, key}` when judged | `{reward, detail}`, and `passed` when the benchmark passes or fails; `parts: {n, by, parts}` when the reward is a mean over several parts (a conversation's questions); the job's mean weighs it by `n` and breaks it down by `by`; `complement: {label, score, n, why}`, an experiment judge's score beside the reward, weighed by `n`, `why` the sentence its tooltip opens with; `stopped`, the reason of a stop asked while the unit ran, kept as `verifier_result.stopped`; `detail` holds benchmark-specific evidence, redacted for display; `detail.steps`, `detail.steps_limit` and `detail.ended`, the benchmark's own count of steps, its limit and its end |
+| `score` | `unit, dir, transcript, answer`, `setup`, `verified` for an own image, `judge: {model, base_url, key}` when judged | `{reward, detail}`, optional `group` (a nonempty string identifying the task containing this unit, for the additional [grouped score means](field-guide.md#best-of-k-scores)), and `passed` when the benchmark passes or fails; `parts: {n, by, parts}` when the reward is a mean over several parts (a conversation's questions); the job's mean weighs it by `n` and breaks it down by `by`; `complement: {label, score, n, why}`, an experiment judge's score beside the reward, weighed by `n`, `why` the sentence its tooltip opens with; `stopped`, the reason of a stop asked while the unit ran, kept as `verifier_result.stopped`; `detail` holds benchmark-specific evidence, redacted for display; `detail.steps`, `detail.steps_limit` and `detail.ended`, the benchmark's own count of steps, its limit and its end |
 | `oracle` | `{unit, dir}` | `{answer}`, the reference; a workspace benchmark also writes it into `dir` |
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
 | `task_given` | `{unit, dir}`, plus `simulator: {model, base_url, key}` when declared, with `driver.task_given`, just before an agent is sent its task: its first prompt, or its command | `{}` once the benchmark's side has taken it; a failure ends the unit before the task is sent |
@@ -652,7 +652,7 @@ already accepts arbitrary models needs only the `original` method.
 | `answer` | Runs the upstream's answerer through the unit's relay; `score` is sent `setup` too. Local processes or the Original setup driver container |
 | `comparable` | `false` when no model of `models` is the paper's, so its runs compare with each other only; or the list of those models whose runs compare with the paper's (`paper`), when the setup runs several agents and only some are the paper's: the builder offers those alone as Like the paper, the others as Any of your choice; or `[]` when none can be run any more: Like the paper is greyed out, and `run BENCHMARK original` refused. Without `models`, `[]` says the paper's judge or user simulator is retired: Original still takes any model |
 | Recorded | `standard.setup` in the config and each trial: its name, the model `asked` and `sent`, `comparable_with_paper`, and the benchmark's own agent that ran (`agent`), whose key is also the job's agent (`agent_info.name`) |
-| Attempts | `cli run --attempts K` runs each unit K times; `result.json` carries [`pass_hat_k`](field-guide.md#attempts) |
+| Attempts | `cli run --attempts K` runs each unit K times; `result.json` carries [`pass_hat_k` for pass/fail, `score_summary` for graded scores](field-guide.md#attempts) |
 | Retries | `cli run --retries N` runs a failed attempt again: [which failures](cli/run.md#retries) |
 | Run again by hand | `cli rerun JOB_DIR` runs chosen or unfinished tasks of an ended job again in it ([Run tasks again](cli/rerun.md)) |
 
@@ -724,7 +724,7 @@ A benchmark proves itself by its two **controls**, `nop` and `oracle`, and two c
 
 `cli run KEY nop` and `cli run KEY oracle` need no `--model` and no `--unsandboxed`: no model is called but a judged benchmark's judge. The config and every trial record `standard.control`.
 
-`cli prove KEY [--dataset D] [--limit N] [--bench-option NAME=VALUE ...] [--job nop=JOB_DIR]` runs, for each dataset:
+`cli prove KEY [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop=JOB_DIR]` runs, for each dataset:
 
 | Check | Passes when |
 | --- | --- |
@@ -734,6 +734,8 @@ A benchmark proves itself by its two **controls**, `nop` and `oracle`, and two c
 | `leak` | After `setup`, the oracle's answer and the lines it writes are not already in the prompt or the workspace. A reference under 12 characters is not looked for; the record says how many were skipped |
 
 `--bench-option NAME=VALUE` sets the benchmark's own options for the units check's driver and each control's run, resolved and refused as `cli run` does them; the control job's config records the values.
+
+`--units FILE` selects controls and leak checks from one dataset; the units stability check still covers it all. Selected evidence records the file digest and chosen ids separately and never replaces dataset evidence. See [Prove](cli/prove.md).
 
 What passed is recorded per dataset in the version's [proofs](#what-is-proven); a failing check is taken back, and a run on fewer units does not replace one on more.
 

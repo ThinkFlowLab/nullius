@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "32"
+SCHEMA = "33"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -391,6 +391,8 @@ class Trial:
     # The unit a standard trial ran, as its benchmark names it (`standard.unit`): its task
     # name turns a `/` into `-`, so two units can share one name. None when the trial records none or an empty one.
     unit: str | None = None
+    # The driver's task key for means over groups of scored units; absent in older records.
+    score_group: str | None = None
     # The benchmark and its version as the trial's own record says them (`standard.benchmark`,
     # `standard.benchmark_version`): a merged job's own may be another's. "" when it records none, or one
     # redaction would change: two redacted names read alike.
@@ -686,6 +688,16 @@ class Job:
         is the number a paper that scores questions reports."""
         scored = [(t.score, t.n_parts or 1) for t in self.trials if t.score is not None]
         return sum(s * n for s, n in scored) / sum(n for _, n in scored) if scored else None
+
+    @property
+    def score_summary(self):
+        """Additional score means and best-of-K, shared by the page and command."""
+        from . import attempts
+        if not self.scored_only:
+            return None
+        repeat = (self.identity.get("limits") or {}).get("repeat")
+        return attempts.score_summary([(t.unit if t.unit is not None else t.task_name, t.score_group,
+                                        None if t.exception_type else t.score) for t in self.trials], repeat)
 
     @property
     def complement(self) -> dict:
@@ -1001,6 +1013,7 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         outcome=outcome,
         reward=reward,
         score=score,
+        score_group=ver_res.get("group") if isinstance(ver_res.get("group"), str) else None,
         part_groups=part_groups,
         parts_by=parts_by,
         complement=_complement(ver_res),

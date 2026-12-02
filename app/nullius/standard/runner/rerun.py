@@ -716,6 +716,10 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         now = {name: merge._read(os.path.join(job_dir, name, "result.json")) for name in merge._trials(job_dir)}
         every = list(now.values())
         out = dict(old, **{k: v for k, v in merge.result_of([{"result": old, "trials": list(now)}], every).items() if k != "budget"})
+        out.pop("score_summary", None)
+        summary = job.score_summary(every, r.repeat)
+        if summary:
+            out["score_summary"] = summary
         if r.repeat > 1:
             hat = job.pass_hat(every)
             out.pop("pass_hat_k", None)

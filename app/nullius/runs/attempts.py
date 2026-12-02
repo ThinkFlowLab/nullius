@@ -256,3 +256,44 @@ def readable(tasks: Iterable[Sequence]) -> list:
 def for_job(job) -> dict | None:
     """``for_tasks`` over a parsed job, its tasks by ``_task``; None for a job with scores and no pass or fail."""
     return None if job.scored_only else for_tasks(_by_task_name(job).values())
+
+
+def score_summary(rows, repeat: int | None = None) -> dict | None:
+    """Mean and best score per unit, then equal-weight means over driver groups.
+
+    Rows are (unit, group, score); None scores include failed/unscored attempts.
+    Only units with exactly K finite scores count. K is the configured repeat,
+    or the largest observed count for older records. A group counts only when
+    all its observed units qualify and agree on their group across attempts.
+    This is descriptive best-of-K, not a pass@k estimator or a headline mean.
+    """
+    from math import isfinite
+    per = {}
+    for unit, group, score in rows:
+        group = group if isinstance(group, str) else None
+        per.setdefault(unit, []).append((group, score))
+    if not per:
+        return None
+    k = repeat or max(map(len, per.values()))
+    good = {u: vs for u, vs in per.items() if len(vs) == k and
+            all(type(s) in (int, float) and isfinite(s) for _, s in vs)}
+    if not good:
+        return None
+    mean = lambda vs: sum(vs) / len(vs)
+    values = {u: (mean([s for _, s in vs]), max(s for _, s in vs)) for u, vs in good.items()}
+    out = {"attempts": k, "units": len(good), "excluded_units": len(per) - len(good),
+           "mean": mean([v[0] for v in values.values()]), "best": mean([v[1] for v in values.values()])}
+    groups, invalid = {}, set()
+    for u, vs in per.items():
+        names = {g for g, _ in vs}
+        if len(names) != 1 or None in names or "" in names or u not in good:
+            invalid.update(names)
+        for g in names:
+            if g:
+                groups.setdefault(g, []).append(u)
+    eligible = {g: us for g, us in groups.items() if g not in invalid}
+    if eligible:
+        out.update(groups=len(eligible), excluded_groups=len(groups) - len(eligible),
+                   grouped_mean=mean([mean([values[u][0] for u in us]) for us in eligible.values()]),
+                   grouped_best=mean([mean([values[u][1] for u in us]) for us in eligible.values()]))
+    return out if k > 1 or eligible else None
