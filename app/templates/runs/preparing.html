@@ -13,7 +13,7 @@
   <button type="button" role="tab" id="tab-logs" data-view-tab="logs" aria-controls="view-logs" aria-selected="true">Logs</button>
 </div>
 <div role="tabpanel" id="view-logs" aria-labelledby="tab-logs">
-{{ execution_strip(ex, csrf, waiting=true, own=own, deletable=deletable) }}
+{{ execution_strip(ex, csrf, job_id=job_id, waiting=true, own=own, deletable=deletable) }}
 </div>
 <div role="tabpanel" id="view-live" aria-labelledby="tab-live" hidden>{{ live_panel(job_id, trial_base=url_for('job', job_id=job_id)) }}</div>
 <div role="tabpanel" id="view-results" aria-labelledby="tab-results" hidden></div>

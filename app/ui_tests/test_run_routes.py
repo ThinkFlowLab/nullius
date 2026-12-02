@@ -255,6 +255,46 @@ class RunRoutes(unittest.TestCase):
         self.assertIn('aria-current="step"><i aria-hidden="true">', html)   # the running step, numbered
         self.assertRegex(html, r"<b>2 / 10</b> problems · 1 passed · 1 failed")
 
+    def test_job_strip_and_poll_are_scoped_to_the_job(self):
+        from nullius import progress
+        from tests.test_comparison import job
+        plan = execution.Plan(name="multi", script="", runner="standard",
+                              parts=[{"id": n, "label": n, "script": "true"} for n in ("nop", "goose")],
+                              jobs=[{"name": "multi-" + n, "agent": n} for n in ("nop", "goose")])
+        ex = execution.Execution(plan, root=str(self.tmp))
+        execution.EXECUTIONS[ex.id] = ex
+        for name in ("nop", "goose"):
+            reporter = progress.Reporter(os.path.join(ex.jobs, "multi-" + name))
+            reporter.emit("plan", stages="install,units")
+            if name == "goose":
+                reporter.emit("install", "cached", agent="goose")
+            reporter.emit("units", "start", n=8, noun="tasks")
+            reporter.emit("environment", "start", name="task-image")
+            for i in range(8):
+                reporter.emit("unit", "done", outcome="passed")
+            ex.events += progress.read(reporter.job_dir)
+        ex.state, ex.launched = "running", "goose"
+        ex.ends["nop"] = {"rc": 0, "at": time.time(), "label": "nop"}
+        self.assertEqual(self.client.get(f"/run/{ex.id}").json["stages"]["units"]["n"], 16)
+        for name in ("nop", "goose"):
+            jid = "multi-" + name
+            got = self.client.get(f"/run/{ex.id}?job={jid}").json["stages"]
+            self.assertEqual((got["units"]["n"], got["units"]["done"]), (8, 8))
+            self.assertNotIn("environment", [r["stage"] for r in got["stages"]])
+            for written in (False, True):
+                parsed = job([], job_id=jid, agent=name) if written else None
+                with patch.object(web.shared, "_jobs_for_request", return_value=[parsed] if parsed else []), \
+                     patch.object(web.shared, "run_on_page", return_value=ex):
+                    page = self.client.get("/job/" + jid)
+                self.assertEqual(page.status_code, 200)
+                html = page.get_data(as_text=True)
+                self.assertIn(f'data-job="{jid}"', html)
+                self.assertIn('<b>8 / 8</b> tasks', html)
+                self.assertEqual('Install goose' in html, name == "goose")
+                self.assertIn('Environments within Units', html)
+                self.assertNotIn('<span class="xs-label">Environment', html)
+        self.assertEqual(self.client.get(f"/run/{ex.id}?job=unknown").status_code, 404)
+
     def test_continue_answers_a_pause(self):
         r = self.post({"name": "x", "script": "true", "where": "local"}); self.wait()
         with patch.object(execution.Execution, "continue_") as go:

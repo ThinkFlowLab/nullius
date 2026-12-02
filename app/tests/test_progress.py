@@ -167,6 +167,26 @@ class Fold(unittest.TestCase):
         u, row = got["units"], next(s for s in got["stages"] if s["key"] == "units")
         self.assertEqual((u["n"], u["done"], u["passed"], u["failed"], u["errors"], u["running"], row["seconds"]), (3, 3, 2, 1, 0, 0, 2.0))
 
+    def test_environments_built_during_units_belong_to_units(self):
+        events = [ev("plan", stages="image,units"), ev("image", "cached"),
+                  ev("environment", "cached", name="prepared"), ev("units", "start", n=8),
+                  ev("unit", "start", unit="a"), ev("environment", "start", name="task-a"),
+                  ev("environment", "progress", name="task-a", bytes=10, total=20)]
+        got = progress.fold(events)
+        self.assertEqual([s["key"] for s in got["stages"]], ["image", "units", "environment:prepared"])
+        self.assertEqual(got["current"], "units")
+        reused = progress.fold(events + [ev("environment", "cached", name="prepared")])
+        self.assertIn("environment:prepared", [s["key"] for s in reused["stages"]])
+        self.assertNotIn("environment:prepared", [s["key"] for s in reused["units"]["environments"]])
+        build = got["units"]["environments"][0]
+        self.assertEqual((build["key"], build["state"], build["bytes"]), ("environment:task-a", "running", 10))
+        got = progress.fold(events + [ev("environment", "failed", name="task-a", seconds=2, detail="build failed"),
+                                     ev("environment", "cached", name="task-b"), ev("units", "done"), ev("done")])
+        self.assertEqual([(s["key"], s["state"]) for s in got["units"]["environments"]],
+                         [("environment:task-a", "failed"), ("environment:task-b", "cached")])
+        self.assertEqual(got["units"]["environments"][0]["detail"], "build failed")
+        self.assertEqual(got["units"]["n"], 8)
+
     def test_a_download_shows_its_bytes(self):
         got = progress.fold([ev("dataset", "start", 1.0), ev("dataset", "progress", bytes=5_000_000, total=9_000_000)])
         self.assertEqual((got["stages"][0]["bytes"], got["stages"][0]["total"]), (5_000_000, 9_000_000))

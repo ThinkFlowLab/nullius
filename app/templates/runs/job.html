@@ -128,7 +128,7 @@
 </div>
 {% if execution %}
 <div role="tabpanel" id="view-logs" aria-labelledby="tab-logs"{% if view != 'logs' %} hidden{% endif %}>
-{{ execution_strip(execution, csrf, own=own if execution.plan.steps()|length > 1 else none, deletable=deletable) }}
+{{ execution_strip(execution, csrf, job_id=job.job_id, own=own if execution.plan.steps()|length > 1 else none, deletable=deletable) }}
 </div>
 {% endif %}
 <div role="tabpanel" id="view-live" aria-labelledby="tab-live"{% if view != 'live' %} hidden{% endif %}>

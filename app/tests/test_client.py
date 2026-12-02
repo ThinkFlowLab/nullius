@@ -115,6 +115,7 @@ class Calls(Case):
                 (lambda: self.nx.runs(), "GET", "/runs", "", None),
                 (lambda: self.nx.run("r1"), "GET", "/runs/r1", "", None),
                 (lambda: self.nx.run("r1", since=40), "GET", "/runs/r1", "since=40", None),
+                (lambda: self.nx.run("r1", job="r1-nop"), "GET", "/runs/r1", "job=r1-nop", None),
                 (lambda: self.nx.stop("r1"), "POST", "/runs/r1/stop", "", None),
                 (lambda: self.nx.continue_("r1"), "POST", "/runs/r1/continue", "", None)):
             self.answer(method, path, {"ok": path})
@@ -261,6 +262,10 @@ class Remote(Case):
         self.assertEqual(json.loads(self.remote("job", "a", "t")[1]), {"trial": {"trial_name": "t"}})
         self.assertEqual(self.remote("compare", "a", "b", "--matched")[0], 0)
         self.assertEqual(self.last()["query"], "job=a&job=b&matched=1")
+        self.answer("GET", "/runs/r1", {"stages": {"units": {"n": 8}}})
+        code, out, err = self.remote("status", "r1", "--job", "r1-nop")
+        self.assertEqual((code, json.loads(out)["stages"]["units"]["n"], err), (0, 8, ""))
+        self.assertEqual(self.last()["query"], "job=r1-nop")
         self.answer("GET", "/leaderboard", {"rows": []})
         self.assertEqual((json.loads(self.remote("leaderboard")[1]), self.last()["query"]), ({"rows": []}, ""))
         self.remote("leaderboard", "--workspace", "nightly")
