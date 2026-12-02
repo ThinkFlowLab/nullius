@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "nullius",
+  "defaultModel": "{model}",
+  {opt_reasoning_effort}
+  "quietStartup": true
+}

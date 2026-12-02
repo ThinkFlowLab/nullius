@@ -123,7 +123,9 @@ def setup(unit, dir):
     return {'prompt': f'Search the research archive at {f.base}/ for the current catalogue number of {f.target}. '
             'Find and open the supporting source. Return only a JSON object with answer (the catalogue number), '
             'source (the full supporting document URL), and evidence (an exact sentence from that document). '
-            'Use your available web tools; the website has a search form.',
+            'This archive is reachable from the task environment, not the public web. '
+            'Use an available tool that makes HTTP requests from this environment; a terminal is allowed. '
+            'The website has a search form.',
             'web_services': [{'name': 'web-search', 'port': 9001, 'socket': f.socket}]}
 
 

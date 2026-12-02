@@ -183,14 +183,14 @@ class ProviderFromSettings(CompilerCase):
         self.assertEqual(self.on(['custom'], state % "'custom'", model_key=False)[1:3], ['', []])
         # Claude Code speaks Anthropic Messages, a judge chat: Anthropic serves the agent, and Run waits for a judge's
         # provider that serves chat, then for its key
-        judged = ("const b=C.standard().benchmarks.find(x=>x.judge&&!x.simulator);const r=C.createStandard(b.key,'claude-code');r.model='x';"
+        judged = ("const b=C.standard().benchmarks.find(x=>x.judge&&!x.simulator);const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard(b.key,k);r.model='x';"
                   "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
                   "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
                          [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
         # a user simulator left on the agent's provider speaks chat there too; a control never asks it
-        sim = ("const r=C.createStandard('tau3-bench','claude-code');r.model='x';C.setChoice(r,'anthropic');%s"
+        sim = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('tau3-bench',k);r.model='x';C.setChoice(r,'anthropic');%s"
                "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');"),
                          ['Anthropic does not serve what the user simulator speaks. Choose a provider for the user simulator on the Model step.', ''])
@@ -219,10 +219,13 @@ class ProviderFromSettings(CompilerCase):
     def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
         """A provider that cannot serve the agent: the Model step greys it and names the agent.
         The judge has a provider of its own, so it refuses none."""
-        code = ("const r=C.createStandard('healthagentbench',%s);"
-                "process.stdout.write(JSON.stringify(['anthropic','openrouter'].map(p=>[C.providersOf(r).includes(p),C.refusedPart(r,p)])))")
-        self.assertEqual(self.on(['anthropic'], code % "'goose'"), [[False, 'Goose'], [True, '']])
-        self.assertEqual(self.on(['anthropic'], code % "'claude-code'"), [[True, ''], [False, 'Claude Code']])
+        code = ("const id=%s;const a=C.standard().agents.find(a=>a.key===id||a.key.startsWith(id+'@'));"
+                "const r=C.createStandard('healthagentbench',a.key);"
+                "process.stdout.write(JSON.stringify([a.label,['anthropic','openrouter'].map(p=>[C.providersOf(r).includes(p),C.refusedPart(r,p)])]))")
+        label, result = self.on(['anthropic'], code % "'goose'")
+        self.assertEqual(result, [[False, label], [True, '']])
+        label, result = self.on(['anthropic'], code % "'claude-code'")
+        self.assertEqual(result, [[True, ''], [False, label]])
 
 
 class CredentialReferences(CompilerCase):

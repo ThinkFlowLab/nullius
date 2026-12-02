@@ -246,7 +246,7 @@ class Draw(unittest.TestCase):
         self.assertFalse(any(29 <= x < 36 for x, y in cells))
         self.assertTrue(any(x == 36 for x, y in cells))
         longest = sorted(checks.WORDS, key=len, reverse=True)
-        for count, scale, width in ((3, fixture.SEE_SCALE, 1920), (2, fixture.SCROLL_SCALE, 760 - 2 * 40)):
+        for count, scale, width in ((3, fixture.SEE_SCALE, desktop.SCREEN[0]), (2, fixture.SCROLL_SCALE, 760 - 2 * 40)):
             cols, rows, _ = fixture.pixels(" ".join(longest[:count]))
             self.assertLessEqual(cols * scale, width)
         self.assertGreater(fixture.SCROLL_SCALE, fixture.LIST_SCALE)
@@ -431,6 +431,7 @@ class ActionTimes(unittest.TestCase):
 class Session(unittest.TestCase):
     def test_the_x_server_runs_with_access_control_on_and_as_its_own_account(self):
         argv = session.server_argv()
+        self.assertEqual(argv[argv.index("-screen") + 2], "{}x{}x24".format(*desktop.SCREEN))
         self.assertNotIn("-ac", argv)
         self.assertEqual(argv[argv.index("-auth") + 1], session.SERVER_AUTH)
         self.assertEqual(argv[argv.index("-ardelay") + 1], "65535")             # the longest XKB allows
@@ -619,6 +620,40 @@ def why_no_desktop() -> str:
 
 
 @unittest.skipIf(why_no_desktop(), why_no_desktop() or "")
+class DockerSession(unittest.TestCase):
+    def test_key_repeat_stays_off_between_the_last_client_and_the_window_manager(self):
+        code = """
+import json, os, socket, subprocess, sys, time
+sys.path.insert(0, '/opt/desktop')
+import session
+from Xlib import display
+os.makedirs('/tmp/.X11-unix', exist_ok=True)
+os.chmod('/tmp/.X11-unix', 0o1777)
+cookie = session.xauthority(os.urandom(16), socket.gethostname())
+session.write_owned(session.SERVER_AUTH, cookie, session.SERVER_UID)
+session.write_owned('/root/.Xauthority', cookie, 0)
+p = subprocess.Popen(session.server_argv(), user=session.SERVER_UID, group=session.SERVER_UID,
+                     extra_groups=[], cwd='/var/lib/display', env={'PATH': session.user_env()['PATH'],
+                     'HOME': '/var/lib/display'}, stdout=subprocess.DEVNULL)
+try:
+    session.wait_for('the repeat switch', lambda: session._with_display(session.repeat_off))
+    time.sleep(0.1)  # the last client left; a default X server resets before the window manager joins
+    d = display.Display(session.DISPLAY)
+    print(json.dumps({'repeat': d.get_keyboard_control().global_auto_repeat}))
+    d.close()
+finally:
+    p.terminate()
+    p.wait(timeout=10)
+"""
+        name = f"{_PREFIX}-session-{secrets.token_hex(4)}"
+        self.addCleanup(desktop._engine, ["rm", "-f", name], timeout=30)
+        result = desktop._engine(["run", "--rm", "--init", "--name", name, "--network", "none", "--security-opt",
+                                  "no-new-privileges", "--entrypoint", "python3", desktop.image(), "-c", code], timeout=45)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(json.loads(result.stdout)["repeat"], 0)
+
+
+@unittest.skipIf(why_no_desktop(), why_no_desktop() or "")
 class DockerDesktop(unittest.TestCase):
     """Real desktops of the kit's image, one at a time; the image is built first when it is missing."""
 
@@ -632,12 +667,11 @@ class DockerDesktop(unittest.TestCase):
 
     def test_the_five_operations(self):
         png = self.d.capture()
-        self.assertEqual(_png_size(png), desktop.SCREEN)
-        said = self.d.python("import os, pyautogui; print(os.getuid(), os.environ['HOME'], pyautogui.size())")
+        self.assertEqual(_png_size(png), (1280, 720))
+        said = self.d.python("import json, os, pyautogui; print(json.dumps([os.getuid(), os.environ['HOME'], list(pyautogui.size())]))")
         self.assertEqual(said["status"], "success")
         self.assertEqual(said["returncode"], 0, said["error"])
-        self.assertEqual(said["output"].split()[:2], ["1000", "/home/user"])
-        self.assertIn("1920", said["output"])
+        self.assertEqual(json.loads(said["output"]), [1000, "/home/user", list(_png_size(png))])
         self.assertEqual(self.d.python("import sys; sys.exit(4)")["returncode"], 4)
         self.assertIsNone(self.d.python("import time; time.sleep(30)", seconds=2))
         self.assertEqual(self.d.upload("dir/file.bin", b"\x00\x01" * 1000), 2000)
@@ -688,9 +722,11 @@ class DockerDesktop(unittest.TestCase):
         self.d.start_fixture(values)
         ready = self.d.events()[0]
         self.assertEqual(ready["kind"], "ready")
+        self.assertEqual(tuple(ready["size"]), _png_size(self.d.capture()))
         x0, y0, x1, y1 = ready["boxes"][exp["target"]]
         x, y = (x0 + x1) // 2, (y0 + y1) // 2
         self.assertEqual(self.d.act(f"pyautogui.click({x}, {y})")["reply"]["returncode"], 0)
+        self.assertEqual([(e["x"], e["y"]) for e in self.d.events() if e["kind"] == "press"], [(x, y)])
         self.assertEqual(checks.verdict("click", exp, self.d.events(), self.d.actions, ""), {"passed": True, "why": ""})
         self.d.python(f"import pyautogui; pyautogui.click({x}, {y})")
         v = checks.verdict("click", exp, self.d.events(), self.d.actions, "")
