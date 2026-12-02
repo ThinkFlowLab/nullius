@@ -1,0 +1,103 @@
+{
+  "key": "pi-bench",
+  "title": "Pi-Bench",
+  "category": "General assistance",
+  "domain": "Long-horizon personal-assistant work for five role personas: research, marketing, pharmacy, legal training and finance, with hidden intents and a persistent workspace.",
+  "scoring": "COMP + PROC",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "A unit is one persona; its 20 tasks run in the upstream's episode order, share a workspace and use earlier tasks' artifacts. Run all five personas for the 100-task benchmark.",
+    "The user is the upstream's hidden-intent simulator: it probes for requirements the opening request does not state, so several turns per task are normal.",
+    "The reward is COMP, the upstream checklist score; PROC, the hidden-intent coverage score, is reported beside it in the job.",
+    "The persona's AppWorld tools come from the official image, one container per unit. The image's own nanobot harness is not used.",
+    "Pull zzzhr97/pi-bench@sha256:3bdb960745315514150e97e7e867110ed797a51e3ae1abec94634e473ee8e41a before a run: it supplies AppWorld for the tools. A machine without Docker can answer text-only turns but cannot use the persona's apps.",
+    "Pi-Bench declares a simulated user and a judge, so a provider key is needed before any run, including the nop control.",
+    "Scoring runs an LLM judge over every task's trace; give the score phase time with --timeout score=3600 when a full persona is evaluated.",
+    "The Original setup needs a Brave Search API key for nanobot's web search: Settings, Custom keys."
+  ],
+  "upstream_limitations": [
+    "The official harness ships its own nanobot agent and a Docker image, and exposes no interface for an arbitrary agent. Its leaderboard ranks models inside nanobot: the Original setup runs that, any other agent here uses the image only for AppWorld, and its scores do not compare with the leaderboard.",
+    "Twenty-four tasks declare AppWorld tool use and 27 score some checklist items on the agent's AppWorld calls; the rest still run in an AppWorld-backed persona and may use the persona's apps.",
+    "The benchmark has no published reference solution, so no oracle control is declared."
+  ],
+  "limitations": [
+    "A unit is a whole persona, not one task: a run reports five units for 100 tasks, and a single persona is a dataset of its own.",
+    "The agent under test must prove AppWorld tools, conversation and a workspace; an agent without the tools port cannot run the tool tasks.",
+    "The official image's harness entrypoint is not used; the driver starts only its AppWorld API and serves the upstream's MCP server, so image-level harness changes are not picked up.",
+    "The judge reads each turn's final message: nanobot's messages between tool calls, which the upstream trace also shows, are not in the Nullius transcript. The AppWorld calls are recorded, for the checklist items scored on them."
+  ],
+  "datasets": [
+    {
+      "key": "pi-bench",
+      "title": "All five personas · 100 tasks",
+      "tasks": 100,
+      "official": "https://github.com/Simplified-Reasoning/Pi-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's TraceEvaluationRunner: ChecklistEvaluator (COMP) and ProactivenessEvaluator (PROC) over each task's trace and the user simulator's logs.",
+      "notes": "The full benchmark: researcher, marketer, pharmacist, law_trainee and Financier, 20 tasks each."
+    },
+    {
+      "key": "pi-bench-researcher",
+      "title": "Researcher · 20 tasks",
+      "tasks": 20,
+      "official": "https://github.com/Simplified-Reasoning/Pi-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's TraceEvaluationRunner over the researcher persona.",
+      "notes": "One persona's 20-task episode."
+    },
+    {
+      "key": "pi-bench-marketer",
+      "title": "Marketer · 20 tasks",
+      "tasks": 20,
+      "official": "https://github.com/Simplified-Reasoning/Pi-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's TraceEvaluationRunner over the marketer persona.",
+      "notes": "One persona's 20-task episode."
+    },
+    {
+      "key": "pi-bench-pharmacist",
+      "title": "Pharmacist · 20 tasks",
+      "tasks": 20,
+      "official": "https://github.com/Simplified-Reasoning/Pi-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's TraceEvaluationRunner over the pharmacist persona.",
+      "notes": "One persona's 20-task episode."
+    },
+    {
+      "key": "pi-bench-law-trainee",
+      "title": "Law trainee · 20 tasks",
+      "tasks": 20,
+      "official": "https://github.com/Simplified-Reasoning/Pi-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's TraceEvaluationRunner over the law_trainee persona.",
+      "notes": "One persona's 20-task episode."
+    },
+    {
+      "key": "pi-bench-financier",
+      "title": "Financier · 20 tasks",
+      "tasks": 20,
+      "official": "https://github.com/Simplified-Reasoning/Pi-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's TraceEvaluationRunner over the Financier persona.",
+      "notes": "One persona's 20-task episode."
+    }
+  ],
+  "task_count": 100,
+  "citation": "@misc{zhang2026pibenchevaluatingproactivepersonal,\n  title={$\\pi$-Bench: Evaluating Proactive Personal Assistant Agents in Long-Horizon Workflows},\n  author={Haoran Zhang and Luxin Xu and Zhilin Wang and Runquan Gui and Shunkai Zhang and Haodi Lei and Zihao He and Bingsu He and Chicheng Qin and Tong Zhu and Xiaoye Qu and Yang Yang and Yu Cheng and Yafu Li},\n  year={2026},\n  eprint={2605.14678},\n  archivePrefix={arXiv},\n  primaryClass={cs.AI},\n  url={https://arxiv.org/abs/2605.14678}\n}",
+  "citation_source": "https://github.com/Simplified-Reasoning/Pi-Bench"
+}
