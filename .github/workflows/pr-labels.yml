@@ -1,8 +1,9 @@
 name: pr-labels
 
 # Keeps four labels true on every open pull request: "merge conflict", "ci
-# failing", "stacked" and "needs review". Each run checks them all: a push to main can make any
+# failing", "stacked" and "needs review". Open-PR scans check them all: a push to main can make any
 # of them conflict, and a push to one changes those stacked on it.
+# Closing removes these labels; a manual run also cleans older closed PRs.
 #
 # pull_request_target, so the token can label a fork's pull request. Safe
 # because nothing is checked out: never add a checkout here.
@@ -11,7 +12,7 @@ on:
   push:
     branches: [main]
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft, closed]
   pull_request_review:
     types: [submitted, dismissed]
   workflow_run:
@@ -39,7 +40,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: clean closed PR labels
+        if: github.event.action == 'closed' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          managed='["merge conflict", "ci failing", "stacked", "needs review"]'
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # Paginate closed issues filtered by each label, then retain only PRs.
+            numbers=$(
+              for label in "merge conflict" "ci failing" "stacked" "needs review"; do
+                gh api --paginate --method GET "repos/$GH_REPO/issues" \
+                  -f state=closed -f labels="$label" -f per_page=100 \
+                  | jq -r '.[] | select(.pull_request) | .number' || exit 1
+              done
+            )
+          else
+            numbers="$PR_NUMBER"
+          fi
+          sort -nu <<< "$numbers" | while read -r number; do
+            [ -n "$number" ] || continue
+            # Re-read state: a queued closure may already have been reopened.
+            issue=$(gh api "repos/$GH_REPO/issues/$number")
+            jq -r --argjson managed "$managed" '
+              select(.state == "closed" and .pull_request)
+              | .labels[].name | select(. as $name | $managed | index($name))
+              | @uri' <<< "$issue" |
+            while read -r label; do
+              gh api -X DELETE "repos/$GH_REPO/issues/$number/labels/$label" --silent
+            done
+          done
       - name: label
+        if: github.event.action != 'closed'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -56,10 +91,10 @@ jobs:
           # GitHub computes mergeability after being asked: UNKNOWN until then,
           # and a pull request still UNKNOWN keeps the label it has.
           for attempt in 1 2 3 4 5 6; do
-            sleep 10
             prs=$(gh pr list --state open --limit 100 \
               --json number,isDraft,mergeable,baseRefName,headRefOid,labels,statusCheckRollup)
             jq -e 'any(.[]; .mergeable == "UNKNOWN")' <<< "$prs" > /dev/null || break
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
           done
           # The verdicts of those who can push: a comment is not one, and a
           # dismissed one no longer is.
