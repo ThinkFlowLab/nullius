@@ -19,7 +19,7 @@ Short fact-seeking questions, each with a single answer, collected to be hard fo
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| SimpleQA | `simpleqa` | 4326 | GitHub [openai/simple-evals](https://github.com/openai/simple-evals/tree/652c89d0ca9df547706735883097e9537d40dc47)<br>Harbor hub `openai/simpleqa` | SimpleQA's grader prompt, answered by a judge model: correct, incorrect or not attempted. Nullius runs the upstream's own grader; Harbor's tasks run a script of their own. |
+| SimpleQA | `simpleqa` | 4326 | Download [openaipublic.blob.core.windows.net](https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv)<br>Harbor hub `openai/simpleqa` | SimpleQA's grader prompt, answered by a judge model: correct, incorrect or not attempted. Nullius runs the upstream's own grader; Harbor's tasks run a script of their own. |
 
 ## On the standard
 
@@ -38,15 +38,15 @@ Short fact-seeking questions, each with a single answer, collected to be hard fo
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
-| `asked_as` | **`default`**, `o3`, `o3-temp-1`, `o3_high`, `o3_low`, `o4-mini`, `o4-mini_high`, `o4-mini_low`, `o1-pro`, `o1`, `o1_high`, `o1_low`, `o1-preview`, `o1-mini`, `o3-mini`, `o3-mini_high`, `o3-mini_low`, `gpt-4.1`, `gpt-4.1-temp-1`, `gpt-4.1-mini`, `gpt-4.1-nano`, `gpt-4o`, `gpt-4o-2024-11-20`, `gpt-4o-2024-08-06`, `gpt-4o-2024-08-06-temp-1`, `gpt-4o-2024-05-13`, `gpt-4o-mini`, `gpt-4.5-preview`, `gpt-4-turbo-2024-04-09`, `gpt-4-0613`, `gpt-3.5-turbo-0125`, `gpt-3.5-turbo-0125-temp-1`, `chatgpt-4o-latest`, `gpt-4-turbo-2024-04-09_chatgpt` | For a model of your choice: the listed model whose sampler and settings ask it, gpt-4.1's by default. A model that refuses a temperature or an output limit needs a reasoning model's, such as o3's. A listed model is always asked as itself. | `original`, `model` |
+| `asked_as` | **`default`**, `o3`, `o3-temp-1`, `o3_high`, `o3_low`, `o4-mini`, `o4-mini_high`, `o4-mini_low`, `o1-pro`, `o1`, `o1_high`, `o1_low`, `o1-preview`, `o1-mini`, `o3-mini`, `o3-mini_high`, `o3-mini_low`, `gpt-4.1`, `gpt-4.1-temp-1`, `gpt-4.1-mini`, `gpt-4.1-nano`, `gpt-4o`, `gpt-4o-2024-11-20`, `gpt-4o-2024-08-06`, `gpt-4o-2024-08-06-temp-1`, `gpt-4o-2024-05-13`, `gpt-4o-mini`, `gpt-4.5-preview`, `gpt-4-turbo-2024-04-09`, `gpt-4-0613`, `gpt-3.5-turbo-0125`, `gpt-3.5-turbo-0125-temp-1`, `chatgpt-4o-latest`, `gpt-4-turbo-2024-04-09_chatgpt` | With Any of your choice: the listed model whose sampler and settings ask your model, gpt-4.1's by default. | `original`, `model` |
 
 ## Good to know
 
 - The rate is the share of questions graded correct. Incorrect and not attempted both count as a miss; each trial keeps its grade.
 - The grader runs at temperature 0.5, the upstream's setting: the same answer can get another grade on another run.
-- Agents run with their web tools off: the upstream asks a model with no tools.
+- Agents run with their web tools off, as the upstream asks a model with no tools. In a container an agent reaches only its model; unsandboxed on this machine, it has the machine's network.
 - Like the paper offers the upstream's OpenAI models that the provider lists under their own ID. Another model, or one the provider names differently, runs as Any of your choice, asked as the listed model you choose.
-- On Harbor the tasks have internet access and their own script grades with gpt-5-mini by default. Compare Harbor scores with Harbor scores only.
+- On Harbor the tasks have internet access, and their own script grades with gpt-5-mini on OpenAI's API: that route needs an OpenAI key. Compare Harbor scores with Harbor scores only.
 
 ## Upstream limitations
 
@@ -54,12 +54,15 @@ Short fact-seeking questions, each with a single answer, collected to be hard fo
 - A judge call the provider refuses as a bad request raises no error: the answer is graded not attempted.
 - The authors estimate that about 3% of the reference answers are wrong or ambiguous.
 - The README's SimpleQA numbers were graded by GPT-4o. The code has graded with GPT-4.1 since May 2025, so a run does not compare with them.
+- The network does not block a web search the model's provider runs: each agent needs its own switch to turn web search off, for a fair comparison.
 
 ## Nullius limitations
 
 - A job reports the correct rate alone: the upstream's incorrect and not attempted rates, its accuracy given attempted and its F1 are not computed.
 - A limit takes the first questions of the file. The upstream's --examples draws a seeded random sample.
 - The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider.
+- A model call the provider refuses ends the question as an API error, with no score. The upstream grades its placeholder reply as a miss.
+- Runs and Compare show an Original run under its model ID: listed models that share one, such as o3 and o3_low, read alike there. A run's Reasoning setting replaces a listed model's own effort.
 
 ## Cite
 
