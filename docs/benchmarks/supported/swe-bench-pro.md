@@ -8,8 +8,8 @@ Software engineering: change a real repository as a pull request describes, so i
 <tbody>
 <tr><th>Key</th><td><code>swe-bench-pro</code></td></tr>
 <tr><th>Category</th><td>Coding</td></tr>
-<tr><th>Origin</th><td><a href="https://github.com/scaleapi/SWE-bench_Pro-os">Official</a></td></tr>
-<tr><th>Runs on</th><td>Nullius, Harbor</td></tr>
+<tr><th>Origin</th><td><a href="https://github.com/scaleapi/SWE-bench_Pro-os/blob/v2.0.0/v2/README.md">Official</a></td></tr>
+<tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>642</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2509.16941">SWE-Bench Pro: Can AI Agents Solve Long-Horizon Software Engineering Tasks?</a>, arXiv · 2025</td></tr>
 <tr><th>Needs, ports proven</th><td><code>agent.<wbr>workspace/<wbr>v1</code></td></tr>
@@ -35,19 +35,13 @@ Software engineering: change a real repository as a pull request describes, so i
 |---|---|---|
 | `swe-bench-pro` | none | none |
 
-## As published
-
-| Harbor agent, among the builder's | Model | What it is |
-|---|---|---|
-| `claude-code` | any | Claude Code, the agent the authors' V2 command runs. Their locked protocol also runs mini-swe-agent and Codex. |
-
 ## Good to know
 
 - Agents work with no internet and their web tools off, as the authors' locked protocol requires. Its commands use high reasoning effort: set the same to compare.
-- Each task gives the agent 50 minutes. A task cut there is still scored on what the agent changed.
+- Each task gives the agent 50 minutes. A task cut there is still scored on what the agent changed, except with mini-swe-agent.
 - V2 scores do not compare with v1 numbers: 89 tasks were dropped, 529 statements rewritten and the tests revised.
-- Harbor's hub (scale-ai/swe-bench-pro) and registry (swebenchpro@1.0) hold the 731 v1 tasks. Harbor runs V2 from the repository's v2/tasks folder.
-- Each task's container gets 1 CPU and 4 GB of memory. The images are 0.5 to 6.5 GB each to download, 544 GB for all 642.
+- Harbor's hub (scale-ai/swe-bench-pro) and registry (swebenchpro@1.0) hold the 731 v1 tasks; V2 on Harbor needs flags the builder cannot pass.
+- Each task's container gets 1 CPU and 4 GB of memory. The images are 0.5 to 6.5 GB each to download, 544 GB for all 642, and more once unpacked.
 
 ## Upstream limitations
 
@@ -58,7 +52,9 @@ Software engineering: change a real repository as a pull request describes, so i
 ## Nullius limitations
 
 - The tests run in the container the agent worked in. The authors' authoritative score re-grades the agent's diff on a fresh image; Nullius keeps the diff as verifier/model.patch and does not re-grade.
-- A mini-swe-agent task cut at 50 minutes counts as a timeout and is not scored.
+- mini-swe-agent runs mini's own config with no cost limit, where the protocol's file adds high effort, a named model class and its own error template; a task cut at 50 minutes is its timeout and not scored, where the protocol grades its diff.
+- The tests reach the internet through an HTTP and HTTPS proxy to public addresses, where the protocol gives them open access.
+- Tasks of element-web, navidrome, openlibrary, teleport, tutanota, vuls and webclients have not been run through Nullius.
 
 ## Cite
 

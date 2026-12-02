@@ -14,12 +14,13 @@ setup    - the instruction as the prompt, verbatim; the task's own image (``imag
            authors' prebuilt image, pulled by the digest its tag had when pinned here,
            ``images.json``, with the memory and CPUs its task.toml asks for); its own agent
            timeout (``agent_seconds``, task.toml's agent.timeout_sec); and its check
-           (``verify``): once the agent has ended and what it left running is stopped, the
+           (``verify``): once the agent has ended and what it left running is stopped,
+           ``tests/`` is copied to ``/tests`` and the check runs in the task's container: the
            locked protocol's own capture of the agent's diff (``v2/tooling``: the repository
-           against HEAD, kept as ``model.patch``), then ``tests/`` copied to ``/tests`` and
-           ``test.sh`` run in the task's container, with the way out task.toml gives the
-           verifier, its results collected from ``/logs/verifier``. The tests reach the
-           container only then; nothing is written into the workspace.
+           against HEAD, kept as ``model.patch``), a reward file left before the tests
+           removed, as Harbor's verifier does, then ``test.sh``, with the way out task.toml
+           gives the verifier, its results collected from ``/logs/verifier``. The tests reach
+           the container only then; nothing is written into the workspace.
 score    - the reward test.sh wrote, read from what the check collected
 oracle   - the reference control: ``solution/`` copied to ``/solution`` and ``solve.sh`` run in
            the task's container, as the agent would have worked
@@ -40,11 +41,20 @@ LOGS = "/logs/verifier"                  # where test.sh writes its reward and i
 CAPTURED = "/logs/agent/model.patch"     # where the protocol's capture writes the agent's diff
 
 # The authors' prebuilt image of each task (task.toml's environment.docker_image,
-# ghcr.io/scaleapi/swe-bench_pro-v2:<instance>), by the digest its tag had when pinned here.
+# ghcr.io/scaleapi/swe-bench_pro-v2:<instance>) with the digest its tag had when pinned here, as
+# <name>:<tag>@sha256:<digest>: `cli pins` asks the registry what each tag names now.
 with open(os.path.join(HERE, "images.json")) as f:
     IMAGES = json.load(f)
 
 _capture = None
+
+
+def pull(reference):
+    """A pin as ``image.pull`` takes it: by its digest alone. Its tag, the instance id, may hold capitals, which
+    the standard's reference does not allow, and the digest names the image without it."""
+    name, _, digest = reference.rpartition("@")
+    repo, colon, tag = name.rpartition(":")
+    return (repo if colon and "/" not in tag else name) + "@" + digest
 
 
 def capture() -> str:
@@ -89,9 +99,10 @@ def units(dataset, **_):
 
 def title(text):
     """A task's title for a listing: the first line of its pull request description that says something,
-    without its Markdown marks and a leading "Title:", up to a heading written on the same line."""
+    without its Markdown marks and a leading "Title:" or "Problem statement" (a line that is only that label is
+    passed over), up to a heading written on the same line."""
     for line in text.split("<pr_description>", 1)[-1].splitlines():
-        line = re.sub(r"^(?:issue\s+)?tit+le\b[\s:*]*", "", line.strip().strip("#*\"' "), flags=re.I)
+        line = re.sub(r"^(?:(?:issue\s+)?tit+le|problem\s+statement)\b[\s:*]*", "", line.strip().strip("#*\"' "), flags=re.I)
         line = re.split(r"\s(?:#{2,}|\*\*)\s", line, maxsplit=1)[0].strip("#*\"' ")
         if line:
             return line
@@ -115,13 +126,16 @@ def setup(unit, dir):
     with open(os.path.join(here, "instruction.md")) as f:
         prompt = f.read()
     env, verifier = t.get("environment") or {}, t.get("verifier") or {}
-    image = {"pull": IMAGES[unit]}
+    image = {"pull": pull(IMAGES[unit])}
     if env.get("memory_mb"):
         image["memory_mb"] = env["memory_mb"]
     if env.get("cpus"):
         image["cpus"] = env["cpus"]
     agent = (t.get("agent") or {}).get("timeout_sec")
-    check = f"{capture()}; cp {CAPTURED} {LOGS}/model.patch; exec bash /tests/test.sh"
+    # the capture first, then test.sh whatever the capture did; a reward left before the tests is removed, as
+    # Harbor's verifier removes both files before it runs a task's tests: only what test.sh writes is read
+    check = (f"{capture()}; cp {CAPTURED} {LOGS}/model.patch; rm -f -- {LOGS}/reward.txt {LOGS}/reward.json; "
+             "exec bash /tests/test.sh")
     return {"prompt": prompt, "environment": "task", "image": image,
             **({"agent_seconds": int(agent)} if agent else {}),              # the task's own budget, not the run's
             "verify": {"copy": {f"{TASKS}/{unit}/tests": "/tests"}, "run": ["bash", "-c", check], "collect": LOGS,
