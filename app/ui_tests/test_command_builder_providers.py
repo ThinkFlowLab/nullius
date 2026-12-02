@@ -216,6 +216,14 @@ class ProviderFromSettings(CompilerCase):
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
 
 
+    def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
+        """A provider that cannot serve the agent: the Model step greys it and names the agent.
+        The judge has a provider of its own, so it refuses none."""
+        code = ("const r=C.createStandard('healthagentbench',%s);"
+                "process.stdout.write(JSON.stringify(['anthropic','openrouter'].map(p=>[C.providersOf(r).includes(p),C.refusedPart(r,p)])))")
+        self.assertEqual(self.on(['anthropic'], code % "'goose'"), [[False, 'Goose'], [True, '']])
+        self.assertEqual(self.on(['anthropic'], code % "'claude-code'"), [[True, ''], [False, 'Claude Code']])
+
 
 class CredentialReferences(CompilerCase):
     def test_custom_source_names_match_run(self):

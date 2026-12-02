@@ -481,21 +481,29 @@
   };
   // The provider is one whose key (an OpenAI-compatible endpoint: its URL) is set in Settings, each endpoint by its
   // name: a select of those alone, at any size; none set, every provider. A recipe naming one whose key is not set
-  // keeps it, shown as nothing chosen, until another is chosen.
+  // keeps it, shown as nothing chosen, until another is chosen. One set (or, with none set, any) that cannot serve
+  // this recipe is shown greyed, with the part it cannot serve.
   const providerField = (rec, offered) => {
-    const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = C.choiceOf(rec);
-    return select('Provider', 'provider', current, (have.length ? have : offered).map(p => [p, C.labelOf(p)]), 'Choose a provider');
+    const kind = p => p.split(':')[0], set = C.available();
+    const have = set.filter(p => offered.includes(kind(p))), current = C.choiceOf(rec);
+    const refused = (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
+    return select('Provider', 'provider', current, [...(have.length ? have : offered).map(p => [p, C.labelOf(p)]),
+      ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])], 'Choose a provider');
   };
   // The standard's, a role's on its line, the same choices; the judge's and the user simulator's are Same as the
   // agent, or another that serves chat.
   const roleProvider = (rec, role, who) => {
     const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
-    const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
+    const kind = p => p.split(':')[0], set = C.available();
+    const have = set.filter(p => offered.includes(kind(p))), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
+    // the agent's line: one set (or, with none set, any) that cannot serve it, greyed, with what it cannot serve
+    const refused = own ? [] : (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
     // only those set; none set, every one that fits. A recipe's own choice not among them shows as none chosen.
     const shown = (have.length ? have : offered).filter(p => !own || p !== agent);
-    const options = (own ? ['', ...shown] : shown).map(p => [p, p ? C.labelOf(p) : 'Same as ' + who.toLowerCase().replace('module', 'Module')]);
-    const none = !options.some(([v]) => v === current) ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : '';
-    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}">${none}${options.map(([v, t]) => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    const options = [...(own ? ['', ...shown] : shown).map(p => [p, p ? C.labelOf(p) : 'Same as ' + who.toLowerCase().replace('module', 'Module')]),
+      ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])];
+    const none = !options.some(([v, , off]) => v === current && !off) ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : '';
+    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}">${none}${options.map(([v, t, off]) => `<option value="${esc(v)}" ${v === current && !off ? 'selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
   };
   // A role's model field, listing its own provider's models (model-picker.js), or its fixed model like the paper.
   const modelInput = (rec, role, key, value, placeholder, name) => `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
@@ -1116,7 +1124,7 @@
   // after: what sits on the input's line, after it (a model's reasoning)
   const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${input}${hint?`<small>${hint}</small>`:''}</label>`; };
   // placeholder: shown while value is none of the options
-  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}">${placeholder&&!options.some(([v])=>v===value)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}">${placeholder&&!options.some(([v,,off])=>v===value&&!off)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value&&!off?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
   function customRows(agent = '') {
