@@ -781,7 +781,7 @@ def _boat_units(a, b, other) -> int:
             words += ["--" + field.replace("_", "-"), value]
     # Saved price overrides belong to the launching profile, not the fresh VM.
     needs = definitions.option_needs(b, vals)
-    models = [a.model, other.get("sent"), a.judge_model or providers.official_as((b.get("score", {}).get("judge") or {"model": ""}), a.judge_provider or a.provider),
+    models = [a.model, other.get("sent"), a.judge_model or providers.official_as((definitions.judge_of(b, next((x for x in b["datasets"] if x["id"] == ds), None)) or {"model": ""}), a.judge_provider or a.provider),
               a.simulator_model or providers.official_as((b.get("simulator") or {"model": ""}), a.simulator_provider or a.provider),
               *[providers.served_as(m, a.provider) for m in needs["embeddings"] + needs["reranker"]]]
     explicit = prices(a.price)
