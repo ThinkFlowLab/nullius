@@ -105,7 +105,7 @@ A proof from before skills were recorded reads as every skill shown on the curre
 
 ### The Search kit
 
-Three checks on a local website, with the agent's own tools: find a source, choose the current one, follow a reference. The answer is JSON `{answer, source, evidence}`, alone or in one code fence; the site's log must show the search before the source was opened.
+Three checks on a website reachable from the task environment: find a source, choose the current one, follow a reference. Agents use their own tools to make HTTP requests from that environment; terminals are allowed. The site is not on the public web. The answer is JSON `{answer, source, evidence}`, alone or in one code fence; the site's log must show the search before the source was opened.
 
 A driver serves such a site with `setup.web_services: [{name, port, socket}]`: a `web-` name, a port from 1024 to 65535 and an existing Unix socket; the prompt carries its URL.
 
