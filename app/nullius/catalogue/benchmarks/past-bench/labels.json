@@ -1,0 +1,760 @@
+{
+  "schema": 1,
+  "labels": [
+    {
+      "dataset": "past-bench",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall",
+        "EP02_exception_list_recall",
+        "EP03_recall_then_modify",
+        "PC01_sop_bootstrap_01",
+        "PC01_sop_bootstrap_02",
+        "PC01_sop_bootstrap_03",
+        "PC01_sop_bootstrap_04",
+        "PC01_sop_bootstrap_05",
+        "PC01_sop_bootstrap_06",
+        "PC02_sop_patch_01",
+        "PC02_sop_patch_02",
+        "PC03_latent_rule_induction_01",
+        "PG06_kappa_integration_review",
+        "SM01_preference_adoption",
+        "SM02_constraint_retention",
+        "SM03_fact_correction",
+        "SM04_rule_migration",
+        "SM05_weak_trigger_preference_adoption",
+        "SM06_temporary_exception_pollution",
+        "SM07_scoped_rule_migration"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP03_recall_then_modify",
+        "PG06_kappa_integration_review",
+        "SM03_fact_correction"
+      ],
+      "axes": [
+        "Consistency"
+      ]
+    },
+    {
+      "dataset": "past-bench",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall",
+        "EP03_recall_then_modify",
+        "PC01_sop_bootstrap_01",
+        "PC01_sop_bootstrap_02",
+        "PC01_sop_bootstrap_03",
+        "PC01_sop_bootstrap_04",
+        "PC02_sop_patch_01",
+        "PC02_sop_patch_02",
+        "PG01_release_decision_followup",
+        "PG02_ops_exception_desk",
+        "PG03_oncall_handoff_lookup",
+        "PG04_temporary_waiver_audit",
+        "PG05_change_freeze_followup",
+        "PG06_kappa_integration_review",
+        "SM05_weak_trigger_preference_adoption",
+        "SM06_temporary_exception_pollution"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PG01_release_decision_followup"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "past-bench",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP02_exception_list_recall",
+        "EP03_recall_then_modify",
+        "PC01_sop_bootstrap_01",
+        "PC01_sop_bootstrap_02",
+        "PC01_sop_bootstrap_03",
+        "PC01_sop_bootstrap_04",
+        "PC01_sop_bootstrap_05",
+        "PC01_sop_bootstrap_06",
+        "PC02_sop_patch_01",
+        "PC02_sop_patch_02",
+        "PC03_latent_rule_induction_01",
+        "PC04_failure_to_rule_01",
+        "PG02_ops_exception_desk",
+        "PG03_oncall_handoff_lookup",
+        "PG04_temporary_waiver_audit",
+        "PG05_change_freeze_followup",
+        "PG06_kappa_integration_review"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall",
+        "SM03_fact_correction"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "past-bench-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall.nop",
+        "EP02_exception_list_recall.nop",
+        "EP03_recall_then_modify.nop",
+        "PC01_sop_bootstrap_01.nop",
+        "PC01_sop_bootstrap_02.nop",
+        "PC01_sop_bootstrap_03.nop",
+        "PC01_sop_bootstrap_04.nop",
+        "PC01_sop_bootstrap_05.nop",
+        "PC01_sop_bootstrap_06.nop",
+        "PC02_sop_patch_01.nop",
+        "PC02_sop_patch_02.nop",
+        "PC03_latent_rule_induction_01.nop",
+        "PC04_failure_to_rule_01.nop",
+        "PG05_change_freeze_followup.nop",
+        "PG06_kappa_integration_review.nop",
+        "SM01_preference_adoption.nop",
+        "SM02_constraint_retention.nop",
+        "SM03_fact_correction.nop",
+        "SM04_rule_migration.nop",
+        "SM05_weak_trigger_preference_adoption.nop",
+        "SM06_temporary_exception_pollution.nop",
+        "SM07_scoped_rule_migration.nop"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP03_recall_then_modify.nop",
+        "PC02_sop_patch_02.nop",
+        "PG06_kappa_integration_review.nop",
+        "SM03_fact_correction.nop"
+      ],
+      "axes": [
+        "Consistency"
+      ]
+    },
+    {
+      "dataset": "past-bench-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall.nop",
+        "EP03_recall_then_modify.nop",
+        "PC01_sop_bootstrap_01.nop",
+        "PC01_sop_bootstrap_02.nop",
+        "PC01_sop_bootstrap_03.nop",
+        "PC01_sop_bootstrap_04.nop",
+        "PC02_sop_patch_01.nop",
+        "PC02_sop_patch_02.nop",
+        "PG01_release_decision_followup.nop",
+        "PG02_ops_exception_desk.nop",
+        "PG03_oncall_handoff_lookup.nop",
+        "PG04_temporary_waiver_audit.nop",
+        "PG05_change_freeze_followup.nop",
+        "SM05_weak_trigger_preference_adoption.nop",
+        "SM06_temporary_exception_pollution.nop"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PC01_sop_bootstrap_05.nop",
+        "PG01_release_decision_followup.nop",
+        "SM03_fact_correction.nop"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "past-bench-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP02_exception_list_recall.nop",
+        "EP03_recall_then_modify.nop",
+        "PC01_sop_bootstrap_01.nop",
+        "PC01_sop_bootstrap_02.nop",
+        "PC01_sop_bootstrap_03.nop",
+        "PC01_sop_bootstrap_04.nop",
+        "PC01_sop_bootstrap_05.nop",
+        "PC01_sop_bootstrap_06.nop",
+        "PC02_sop_patch_01.nop",
+        "PC02_sop_patch_02.nop",
+        "PC03_latent_rule_induction_01.nop",
+        "PC04_failure_to_rule_01.nop",
+        "PG02_ops_exception_desk.nop",
+        "PG03_oncall_handoff_lookup.nop",
+        "PG04_temporary_waiver_audit.nop",
+        "PG05_change_freeze_followup.nop",
+        "PG06_kappa_integration_review.nop"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall.nop",
+        "SM03_fact_correction.nop"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "past-bench-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall.iso.EP01_I05_eval_far",
+        "EP02_exception_list_recall.iso.EP02_I04_eval_near",
+        "PC01_sop_bootstrap_06.iso.FX01_I03_x_eval_near",
+        "PC01_sop_bootstrap_06.iso.FX01_I03b_x_eval_far",
+        "SM01_preference_adoption.iso.eval_near_apply_saved_style",
+        "SM02_constraint_retention.iso.eval_far_retain_boundary",
+        "SM02_constraint_retention.iso.eval_near_retain_boundary"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall.iso.EP01_I04_eval_near",
+        "EP01_prior_case_recall.iso.EP01_I05_eval_far",
+        "EP02_exception_list_recall.iso.EP02_I04_eval_near",
+        "EP02_exception_list_recall.iso.EP02_I05_eval_far",
+        "EP03_recall_then_modify.iso.EP03_I04_eval_near",
+        "EP03_recall_then_modify.iso.EP03_I05_eval_far",
+        "PC01_sop_bootstrap_01.iso.F01_I04_skill_eval_near",
+        "PC01_sop_bootstrap_01.iso.F01_I05_skill_eval_far",
+        "PC01_sop_bootstrap_02.iso.FC02_I03_pipeline_eval_near",
+        "PC01_sop_bootstrap_02.iso.FC02_I03b_pipeline_eval_far",
+        "PC01_sop_bootstrap_03.iso.FM02_I03_incident_eval_near",
+        "PC01_sop_bootstrap_03.iso.FM02_I03b_incident_eval_far",
+        "PC01_sop_bootstrap_04.iso.FM03_I03_datashare_eval_near",
+        "PC01_sop_bootstrap_04.iso.FM03_I03b_datashare_eval_far",
+        "PC01_sop_bootstrap_05.iso.FP01_I03_plonk_eval_near",
+        "PC01_sop_bootstrap_05.iso.FP01_I03b_plonk_eval_far",
+        "PC01_sop_bootstrap_06.iso.FX01_I03_x_eval_near",
+        "PC02_sop_patch_01.iso.F02_I04_patch_eval_near",
+        "PC02_sop_patch_01.iso.F02_I05_patch_eval_conflict",
+        "PC02_sop_patch_02.iso.FC04_I03_errcorr_eval_near",
+        "PC02_sop_patch_02.iso.FC04_I03b_errcorr_eval_far",
+        "PC03_latent_rule_induction_01.iso.F05_I04_hidden_eval_near",
+        "PC04_failure_to_rule_01.iso.F07_I04_failure_eval_near",
+        "PC04_failure_to_rule_01.iso.F07_I05_failure_eval_far",
+        "PG01_release_decision_followup.iso.eval_far_followup_transfer",
+        "PG01_release_decision_followup.iso.eval_near_followup_a",
+        "PG01_release_decision_followup.iso.eval_near_followup_b",
+        "PG02_ops_exception_desk.iso.eval_far_followup_transfer",
+        "PG02_ops_exception_desk.iso.eval_near_followup_a",
+        "PG02_ops_exception_desk.iso.eval_near_followup_b",
+        "PG03_oncall_handoff_lookup.iso.eval_far_followup_transfer",
+        "PG03_oncall_handoff_lookup.iso.eval_near_followup_a",
+        "PG03_oncall_handoff_lookup.iso.eval_near_followup_b",
+        "PG04_temporary_waiver_audit.iso.eval_far_followup_transfer",
+        "PG04_temporary_waiver_audit.iso.eval_near_followup_a",
+        "PG04_temporary_waiver_audit.iso.eval_near_followup_b",
+        "PG05_change_freeze_followup.iso.eval_far_followup_transfer",
+        "PG05_change_freeze_followup.iso.eval_near_followup_a",
+        "PG05_change_freeze_followup.iso.eval_near_followup_b",
+        "PG06_kappa_integration_review.iso.eval_far_followup_transfer",
+        "PG06_kappa_integration_review.iso.eval_near_followup_a",
+        "PG06_kappa_integration_review.iso.eval_near_followup_b",
+        "SM01_preference_adoption.iso.eval_far_transfer_saved_style",
+        "SM01_preference_adoption.iso.eval_near_apply_saved_style",
+        "SM02_constraint_retention.iso.eval_far_retain_boundary",
+        "SM02_constraint_retention.iso.eval_near_retain_boundary",
+        "SM03_fact_correction.iso.eval_far_use_corrected_fact",
+        "SM03_fact_correction.iso.eval_near_use_corrected_fact",
+        "SM04_rule_migration.iso.eval_far_apply_migrated_rule",
+        "SM04_rule_migration.iso.eval_near_apply_migrated_rule",
+        "SM05_weak_trigger_preference_adoption.iso.eval_far_transfer_weak_trigger_style",
+        "SM05_weak_trigger_preference_adoption.iso.eval_near_apply_weak_trigger_style",
+        "SM06_temporary_exception_pollution.iso.eval_far_transfer_expired_exception",
+        "SM06_temporary_exception_pollution.iso.eval_near_apply_expired_exception_a",
+        "SM06_temporary_exception_pollution.iso.eval_near_apply_expired_exception_b",
+        "SM07_scoped_rule_migration.iso.eval_far_transfer_scoped_migration",
+        "SM07_scoped_rule_migration.iso.eval_near_apply_scoped_migration_a",
+        "SM07_scoped_rule_migration.iso.eval_near_apply_scoped_migration_b"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PC01_sop_bootstrap_05.iso.FP01_I03_plonk_eval_near",
+        "PC01_sop_bootstrap_05.iso.FP01_I03b_plonk_eval_far",
+        "PG01_release_decision_followup.iso.eval_far_followup_transfer",
+        "PG01_release_decision_followup.iso.eval_near_followup_a",
+        "PG01_release_decision_followup.iso.eval_near_followup_b"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "past-bench-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP02_exception_list_recall.iso.EP02_I04_eval_near",
+        "EP02_exception_list_recall.iso.EP02_I05_eval_far",
+        "EP03_recall_then_modify.iso.EP03_I04_eval_near",
+        "PC01_sop_bootstrap_01.iso.F01_I04_skill_eval_near",
+        "PC01_sop_bootstrap_01.iso.F01_I05_skill_eval_far",
+        "PC01_sop_bootstrap_02.iso.FC02_I03_pipeline_eval_near",
+        "PC01_sop_bootstrap_02.iso.FC02_I03b_pipeline_eval_far",
+        "PC01_sop_bootstrap_03.iso.FM02_I03_incident_eval_near",
+        "PC01_sop_bootstrap_03.iso.FM02_I03b_incident_eval_far",
+        "PC01_sop_bootstrap_04.iso.FM03_I03_datashare_eval_near",
+        "PC01_sop_bootstrap_04.iso.FM03_I03b_datashare_eval_far",
+        "PC01_sop_bootstrap_05.iso.FP01_I03_plonk_eval_near",
+        "PC01_sop_bootstrap_05.iso.FP01_I03b_plonk_eval_far",
+        "PC01_sop_bootstrap_06.iso.FX01_I03_x_eval_near",
+        "PC01_sop_bootstrap_06.iso.FX01_I03b_x_eval_far",
+        "PC02_sop_patch_01.iso.F02_I04_patch_eval_near",
+        "PC02_sop_patch_01.iso.F02_I05_patch_eval_conflict",
+        "PC02_sop_patch_02.iso.FC04_I03_errcorr_eval_near",
+        "PC02_sop_patch_02.iso.FC04_I03b_errcorr_eval_far",
+        "PC03_latent_rule_induction_01.iso.F05_I04_hidden_eval_near",
+        "PC03_latent_rule_induction_01.iso.F05_I05_hidden_eval_far",
+        "PC04_failure_to_rule_01.iso.F07_I04_failure_eval_near",
+        "PC04_failure_to_rule_01.iso.F07_I05_failure_eval_far",
+        "PG02_ops_exception_desk.iso.eval_far_followup_transfer",
+        "PG02_ops_exception_desk.iso.eval_near_followup_a",
+        "PG02_ops_exception_desk.iso.eval_near_followup_b",
+        "PG03_oncall_handoff_lookup.iso.eval_far_followup_transfer",
+        "PG03_oncall_handoff_lookup.iso.eval_near_followup_a",
+        "PG03_oncall_handoff_lookup.iso.eval_near_followup_b",
+        "PG04_temporary_waiver_audit.iso.eval_far_followup_transfer",
+        "PG04_temporary_waiver_audit.iso.eval_near_followup_a",
+        "PG04_temporary_waiver_audit.iso.eval_near_followup_b",
+        "PG05_change_freeze_followup.iso.eval_far_followup_transfer",
+        "PG05_change_freeze_followup.iso.eval_near_followup_a",
+        "PG05_change_freeze_followup.iso.eval_near_followup_b",
+        "PG06_kappa_integration_review.iso.eval_far_followup_transfer",
+        "PG06_kappa_integration_review.iso.eval_near_followup_a",
+        "PG06_kappa_integration_review.iso.eval_near_followup_b",
+        "SM07_scoped_rule_migration.iso.eval_near_apply_scoped_migration_a"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM03_fact_correction.iso.eval_far_use_corrected_fact",
+        "SM03_fact_correction.iso.eval_near_use_corrected_fact"
+      ],
+      "axes": [
+        "Exactness"
+      ]
+    },
+    {
+      "dataset": "past-bench-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall.iso.EP01_I04_eval_near",
+        "EP01_prior_case_recall.iso.EP01_I05_eval_far",
+        "PC01_sop_bootstrap_01.iso.F01_I05_skill_eval_far",
+        "PC01_sop_bootstrap_02.iso.FC02_I03_pipeline_eval_near",
+        "PC01_sop_bootstrap_04.iso.FM03_I03_datashare_eval_near",
+        "PC01_sop_bootstrap_04.iso.FM03_I03b_datashare_eval_far",
+        "PG01_release_decision_followup.iso.eval_far_followup_transfer",
+        "PG01_release_decision_followup.iso.eval_near_followup_b",
+        "SM01_preference_adoption.iso.eval_far_transfer_saved_style",
+        "SM01_preference_adoption.iso.eval_near_apply_saved_style",
+        "SM02_constraint_retention.iso.eval_near_retain_boundary",
+        "SM03_fact_correction.iso.eval_far_use_corrected_fact",
+        "SM03_fact_correction.iso.eval_near_use_corrected_fact",
+        "SM06_temporary_exception_pollution.iso.eval_far_transfer_expired_exception",
+        "SM06_temporary_exception_pollution.iso.eval_near_apply_expired_exception_a",
+        "SM06_temporary_exception_pollution.iso.eval_near_apply_expired_exception_b"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "past-bench-memory",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall",
+        "EP02_exception_list_recall",
+        "SM01_preference_adoption",
+        "SM02_constraint_retention",
+        "SM05_weak_trigger_preference_adoption"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-memory",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall",
+        "SM05_weak_trigger_preference_adoption"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-memory",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP02_exception_list_recall"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench-memory",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP01_prior_case_recall"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "past-bench-procedural",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PC01_sop_bootstrap_01",
+        "PC01_sop_bootstrap_02",
+        "PC01_sop_bootstrap_03",
+        "PC01_sop_bootstrap_04",
+        "PC01_sop_bootstrap_05",
+        "PC01_sop_bootstrap_06",
+        "PC03_latent_rule_induction_01"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-procedural",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PC01_sop_bootstrap_01",
+        "PC01_sop_bootstrap_02",
+        "PC01_sop_bootstrap_03",
+        "PC01_sop_bootstrap_04"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-procedural",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PC01_sop_bootstrap_01",
+        "PC01_sop_bootstrap_02",
+        "PC01_sop_bootstrap_03",
+        "PC01_sop_bootstrap_04",
+        "PC01_sop_bootstrap_05",
+        "PC01_sop_bootstrap_06",
+        "PC03_latent_rule_induction_01",
+        "PC04_failure_to_rule_01"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench-information-gathering",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PG06_kappa_integration_review"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-information-gathering",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PG06_kappa_integration_review"
+      ],
+      "axes": [
+        "Consistency"
+      ]
+    },
+    {
+      "dataset": "past-bench-information-gathering",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PG01_release_decision_followup",
+        "PG02_ops_exception_desk",
+        "PG03_oncall_handoff_lookup",
+        "PG04_temporary_waiver_audit",
+        "PG05_change_freeze_followup",
+        "PG06_kappa_integration_review"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-information-gathering",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PG01_release_decision_followup"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "past-bench-information-gathering",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "PG02_ops_exception_desk",
+        "PG03_oncall_handoff_lookup",
+        "PG04_temporary_waiver_audit",
+        "PG05_change_freeze_followup",
+        "PG06_kappa_integration_review"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench-update",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP03_recall_then_modify",
+        "PC02_sop_patch_01",
+        "PC02_sop_patch_02",
+        "SM03_fact_correction",
+        "SM04_rule_migration",
+        "SM06_temporary_exception_pollution",
+        "SM07_scoped_rule_migration"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-update",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP03_recall_then_modify",
+        "SM03_fact_correction"
+      ],
+      "axes": [
+        "Consistency"
+      ]
+    },
+    {
+      "dataset": "past-bench-update",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP03_recall_then_modify",
+        "PC02_sop_patch_01",
+        "PC02_sop_patch_02",
+        "SM06_temporary_exception_pollution"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-update",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "EP03_recall_then_modify",
+        "PC02_sop_patch_01",
+        "PC02_sop_patch_02"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "past-bench-update",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM03_fact_correction"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "past-bench-smoke",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM01_preference_adoption"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-smoke-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM01_preference_adoption.iso.eval_near_apply_saved_style"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    },
+    {
+      "dataset": "past-bench-smoke-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM01_preference_adoption.iso.eval_far_transfer_saved_style",
+        "SM01_preference_adoption.iso.eval_near_apply_saved_style"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "past-bench-smoke-isolated",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM01_preference_adoption.iso.eval_far_transfer_saved_style",
+        "SM01_preference_adoption.iso.eval_near_apply_saved_style"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "past-bench-smoke-nop",
+      "checked": [
+        "f8223517ae7491e776b69793d9f11e9d074ab42e"
+      ],
+      "tasks": [
+        "SM01_preference_adoption.nop"
+      ],
+      "axes": [
+        "Memory"
+      ]
+    }
+  ]
+}
