@@ -11,6 +11,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch, MagicMock
 from urllib import error
 
 from nullius.catalogue import catalog, harbor_entry as h
@@ -29,10 +30,18 @@ def fetcher(answers):
     return fetch
 
 
+# Shape of Harbor's package manifest (harbor-framework-client 0.3.0).
+MANIFEST_URL = h.HUB_API + "/packages/acme/code-bench/versions/latest/manifest"
+TASK_HASH = "a" * 64
+MANIFEST = {"type": "dataset", "revision": 2, "version": "2.0.0",
+            "description": "Real repository issues.", "missing_task_count": 0,
+            "tasks": [{"available": True, "organization_name": "acme", "task_name": "task-one",
+                       "content_hash": TASK_HASH, "revision": 1, "version": "1.0.0"},
+                      {"available": True, "organization_name": "acme", "task_name": "task-two",
+                       "content_hash": "b" * 64, "revision": 3, "version": "3.0.0"}]}
 HUB = fetcher({
-    h.HUB + "/api/datasets/acme/code-bench/latest/tasks": {"total": 731, "items": [{"org_name": "acme", "task_name": "task-one"}]},
-    h.HUB + "/api/tasks/acme/task-one/latest/files/task.toml": TOML.encode(),
-    h.HUB + "/datasets/acme/code-bench": b'<meta name="description" content="Tasks: 731 \xc2\xb7 Version: 2.0.0 \xc2\xb7 Real repository issues."/>',
+    MANIFEST_URL: MANIFEST,
+    h.HUB + "/api/tasks/acme/task-one/sha256%3A" + TASK_HASH + "/files/task.toml": TOML.encode(),
 })
 REGISTRY = fetcher({
     h.REGISTRY: [{"name": "tiny", "version": "1.0", "description": "Two small tasks",
@@ -55,9 +64,21 @@ def form(**over):
 class Read(unittest.TestCase):
     def test_a_hub_dataset_gives_its_count_version_and_its_tasks_limits(self):
         got = h.read("hub", "acme/code-bench", fetch=HUB)
-        self.assertEqual((got["tasks"], got["version"], got["description"], got["task"]), (731, "2.0.0", "Real repository issues.", "task-one"))
+        self.assertEqual((got["tasks"], got["version"], got["description"], got["task"]), (2, "2.0.0", "Real repository issues.", "task-one"))
         self.assertEqual(got["timeouts"], {"env_setup": 1800, "agent_setup": 360, "agent_run": 3000, "verify": 2400})
         self.assertEqual((got["key"], got["title"]), ("code-bench", "Code Bench"))
+
+    def test_empty_and_unavailable_datasets_are_refused(self):
+        for tasks, message in (([], "has no tasks"), ([{"available": False}], "unavailable tasks")):
+            with self.subTest(message), self.assertRaisesRegex(h.ReadError, message):
+                h.read("hub", "acme/code-bench", fetch=fetcher({MANIFEST_URL: {**MANIFEST, "tasks": tasks}}))
+
+    def test_api_requests_send_the_required_version_header_only_to_the_api(self):
+        with patch.object(h.request, "urlopen", return_value=MagicMock()) as opened:
+            for url in (MANIFEST_URL, h.REGISTRY):
+                h._fetch(url)
+                headers = dict((k.lower(), v) for k, v in opened.call_args.args[0].header_items())
+                self.assertEqual(headers.get("harbor-api-version"), h.HUB_API_VERSION if url == MANIFEST_URL else None)
 
     def test_a_registry_dataset_reads_its_first_task_from_its_repository(self):
         got = h.read("registry", "tiny@1.0", fetch=REGISTRY)
@@ -70,7 +91,7 @@ class Read(unittest.TestCase):
         with self.assertRaisesRegex(h.ReadError, "answered 404"):
             h.read("hub", "acme/nothing", fetch=HUB)
         with self.assertRaisesRegex(h.ReadError, "could not be reached"):
-            h.read("hub", "acme/code-bench", fetch=fetcher({h.HUB: error.URLError("offline")}))
+            h.read("hub", "acme/code-bench", fetch=fetcher({h.HUB_API: error.URLError("offline")}))
         with self.assertRaisesRegex(h.ReadError, "org/name"):
             h.read("hub", "not a ref", fetch=HUB)
 
