@@ -431,12 +431,7 @@ button.seg:hover { filter: brightness(1.25); }
 
 .grid.sortable thead th { cursor: pointer; user-select: none; white-space: nowrap; }
 .grid.sortable thead th:hover { color: var(--text); }
-/* an arrow on the sorted column only, in a size independent of the small uppercase header text */
-.grid.sortable thead th[data-sorted]::after {
-  margin-left: .4rem; font-size: 1.05rem; line-height: 0; vertical-align: -.1em; color: var(--accent); font-weight: 500;
-}
-.grid.sortable thead th[data-sorted="asc"]::after { content: "↑"; }
-.grid.sortable thead th[data-sorted="desc"]::after { content: "↓"; }
+.grid.sortable .sort-mark { margin-left: .4rem; color: var(--accent); }
 .grid.sortable thead th:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-soft); }
 /* a header without data-type (a checkbox, a state, the actions) does not sort */
 .grid.sortable thead th:not([data-type]) { cursor: default; }
@@ -796,8 +791,7 @@ button.seg:hover { filter: brightness(1.25); }
   border: none; background: none; cursor: pointer; padding: 0;
   color: var(--text-faint); font-size: .7rem; line-height: 1;
 }
-.wf-chev::before { content: "▼"; display: inline-block; transition: transform .12s ease; }
-.wf-row.collapsed .wf-chev::before { transform: rotate(-90deg); }
+:root .wf-chev.disclosure-chevron::before { margin: 0; }
 .wf-dot { width: 8px; height: 8px; border-radius: 2px; background: var(--c); flex: none; }
 .wf-label {
   border: none; background: none; padding: 0; cursor: pointer;
@@ -1508,7 +1502,7 @@ a.chip { text-decoration: none; }
 @media (prefers-reduced-motion: no-preference) {
   .shell { transition: grid-template-columns .16s ease; }
 }
-.ic { width: var(--ic-sm); height: var(--ic-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ic { vertical-align: middle; width: var(--ic-sm); height: var(--ic-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* A symbol drawn per size shows its 16-grid drawing unless the icon is sized --ic-lg or --ic-xl: each such rule picks its drawing. */
 .ic-lg { width: var(--ic-lg); height: var(--ic-lg); --ic-d16: none; --ic-d24: inline; --ic-d32: none; }
 .ic-xl { width: var(--ic-xl); height: var(--ic-xl); --ic-d16: none; --ic-d24: none; --ic-d32: inline; }
@@ -1777,6 +1771,7 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 .std-ctl b { font-weight: 500; }
 .std-ctl em { font-style: normal; }
 .std-checkchip { border-color: var(--border-soft); color: var(--text-dim); }
+.std-proof { display: inline-flex; align-items: center; gap: 4px; }
 .std-proof { font: 11px/1.6 var(--sans); overflow: hidden; text-overflow: ellipsis; }
 .std-proof-ok { color: var(--ok); }
 .std-proof-part { color: var(--patch_failed_tests); }

@@ -78,9 +78,9 @@ class TrialDetail(unittest.TestCase):
                       text_of(self.panel(self.page({"result": "timed out", "steps": 15, "score": 0.25}))))
         self.assertEqual(text_of(self.panel(self.page({"steps": 15, "steps_limit": 60, "ended": "steps", "rank": 7}, standard={}))),
                          "Rank 7")                           # the head's steps of their limit and what ended the work
-        self.assertIn("checks ✓ saved × closed notes · cursor: not taken", said)
-        self.assertRegex(html, r'<span class="ok">✓</span> saved')
-        self.assertRegex(html, r'<span class="bad">×</span> closed')
+        self.assertIn("checks saved closed notes · cursor: not taken", said)
+        self.assertRegex(html, r'<span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> saved')
+        self.assertRegex(html, r'<span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span> closed')
         lists = re.findall(r"<ul[^>]*>", html)
         self.assertEqual(len(lists), 2)
         for ul in lists:                                     # each flag's mark is its only one: no bullet before it
@@ -97,7 +97,7 @@ class TrialDetail(unittest.TestCase):
         for name in ("evaluation", "max steps", "max errors", "seed", "trial", "split", "attempts"):
             self.assertNotIn(name, said)
         self.assertIn("Domain airline Termination user_stop Tool errors 0", said)
-        self.assertIn("reward info / db check ✓ db match", said)
+        self.assertIn("reward info / db check db match", said)
         self.assertIn("COMMUNICATE: 0.0", said)
         self.assertNotIn("0.5", said)
         self.assertNotIn("{", said)
@@ -122,7 +122,7 @@ class TrialDetail(unittest.TestCase):
         self.assertIn("&lt;i&gt;flag&lt;/i&gt;", html)
         self.assertNotIn(hidden, html)
         self.assertIn("[REDACTED]", self.panel(html))
-        self.assertIn("✓</span> held", self.panel(html))
+        self.assertIn('<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> held', self.panel(html))
 
     def test_a_score_without_a_detail_has_no_tab(self):
         for detail in ({}, None, ["a"], {"result": 0.5, "by": "run.py, evaluate", "tool_calls": 3, "steps": 2}):

@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "32"
+SCHEMA = "33"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -104,6 +104,7 @@ def _reruns(res: dict) -> list:
                     **({"no_result": empty} if empty else {}),
                     # its trials' costs, kept when its ledger could not be read at its end, are not what it spent
                     "max_usd": num(r.get("max_usd")), "spent_usd": None if r.get("spent_from") == "trials" else num(r.get("spent_usd")),
+                    "unsettled_usd": num(r.get("unsettled_usd")),
                     "stopped": r.get("stopped") is True})
     return out
 
@@ -540,7 +541,7 @@ class Job:
     start_with: dict = field(default_factory=dict)
     # Each time chosen trials of a Nullius standard job were run again in it (``result.json`` ``reruns``,
     # ``standard/runner/rerun.py``): {at, reason, trials, replaced [{trial, unit, try, was, now}], begun [{trial, unit,
-    # now}] and no_result [trial] when it had any, max_usd, spent_usd, stopped}, oldest first. [] for a job never
+    # now}] and no_result [trial] when it had any, max_usd, spent_usd, unsettled_usd, stopped}, oldest first. [] for a job never
     # run again.
     reruns: list = field(default_factory=list)
     # How the job was launched, as its config.json recorded it with Harbor's

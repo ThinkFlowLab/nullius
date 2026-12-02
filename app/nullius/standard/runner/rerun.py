@@ -748,6 +748,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
                        **({"cumulative_replies": True} if r.ledger is not None else {}),
                        "max_usd": capped["max_usd"] if capped and r.max_usd is not None else r.max_usd,
                        **({"left_usd": r.max_usd} if capped and r.max_usd is not None else {}), "spent_usd": spent,
+                       "unsettled_usd": budget.get("unsettled_usd", 0.0) if read else None,
                        **({"spent_from": "trials"} if budget is not None and not read and spent is not None else {}),
                        **({"stopped": True} if r._stopped.is_set() or (budget or {}).get("stopped") else {})})
         out["reruns"] = list(old.get("reruns") or []) + [dict(record)]
@@ -778,7 +779,8 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     if budget and budget.get("max_usd") is not None and capped and budget["spent_usd"] is not None:
         r.say(f"spent {ledgers.usd(record['spent_usd'])} USD"
               + (", stopped at the job's cap" if budget.get("stopped") else "")
-              + f"; the job has spent {ledgers.usd(capped['spent_usd'] + record['spent_usd'])} of its "
+              + (f"; {ledgers.usd(record['unsettled_usd'])} USD stays booked" if record.get("unsettled_usd") else "")
+              + f"; the job has spent {ledgers.usd(_spent(job_dir, merge._read(os.path.join(job_dir, 'result.json'))))} of its "
               f"{ledgers.usd(capped['max_usd'])} USD cap")
     if unread := r.unread_said(budget):
         r.say(unread)

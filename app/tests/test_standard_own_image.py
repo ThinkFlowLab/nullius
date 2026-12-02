@@ -67,6 +67,11 @@ class Setup(unittest.TestCase):
         self.assertTrue(any("one of build" in p for p in container.spec_problems({"build": "a", "pull": "b"})))
         self.assertTrue(any("memory_mb" in p for p in container.spec_problems({"build": "a", "memory_mb": "lots"})))
 
+    def test_entrypoint_preservation_is_opt_in_and_boolean(self):
+        for value in (True, False):
+            self.assertEqual(container.spec_problems({"build": "task/environment", "keep_entrypoint": value}), [])
+        self.assertTrue(container.spec_problems({"build": "task/environment", "keep_entrypoint": "yes"}))
+
     def test_a_step_names_its_files_command_and_results(self):
         step = {"copy": {"t": "/tests"}, "run": ["sh", "/tests/x.sh"], "collect": "/logs", "seconds": 5, "network": True}
         self.assertEqual(container.step_problems(step, collect=True), [])
@@ -147,6 +152,31 @@ class Setup(unittest.TestCase):
 
 class Runtime(unittest.TestCase):
     RT = {"node": ("/host/node", "/opt/nullius/node"), "python": ("/host/py", "/opt/nullius/python")}
+
+    def test_entrypoint_gets_the_keep_alive_as_command_and_startup_is_bounded(self):
+        box = container.Box("job", "unit", "img", workdir="/", network="net", keep_entrypoint=True)
+        with mock.patch.object(container, "_docker") as docker, \
+                mock.patch.object(box, "keeper", return_value="7"), \
+                mock.patch.object(box, "run", return_value={"exit": 0, "output": "1 7 9"}):
+            box.start()
+        argv = docker.call_args.args[0]
+        self.assertNotIn("--entrypoint", argv)
+        self.assertEqual(argv[argv.index("img") + 1:][:2], ["sh", "-c"])
+        self.assertEqual(box.initial_pids, "1 7 9")
+        with mock.patch.object(box, "run", return_value={"exit": 0, "output": ""}), \
+                mock.patch.object(container.time, "sleep"):
+            with self.assertRaisesRegex(container.Unavailable, "keep-alive was not found"):
+                box.keeper(timeout=0)
+
+    def test_a_fresh_box_has_the_image_limits_and_no_agent_or_writable_mounts(self):
+        box = container.Box("job", "unit", "img", workdir="/app", task={"cpus": 2}, keep_entrypoint=True,
+                            mounted=[("/agent-home", False)], volumes={"/staged": "/data"}, network="agent-net")
+        with mock.patch.object(container.Box, "start", autospec=True, side_effect=lambda b: b):
+            fresh = box.fresh()
+        self.assertEqual((fresh.image, fresh.workdir, fresh.task), ("img", "/app", {"cpus": 2}))
+        self.assertTrue(fresh.keep_entrypoint)
+        self.assertNotEqual(fresh.net, box.net)
+        self.assertEqual((fresh.mounted, fresh.volumes, fresh.runtimes), ([], {}, {}))
 
     def test_the_agent_runs_on_its_runtime_and_the_task_keeps_its_own(self):
         self.assertEqual(container.in_runtime(["python3", "/x/agent.py"], self.RT), ["/opt/nullius/python/bin/python3", "/x/agent.py"])
@@ -363,3 +393,53 @@ class ImagesKept(unittest.TestCase):
             with mock.patch.object(container, "fetched", lambda image: True), \
                     mock.patch.object(container, "drop_image", lambda image: self.fail("dropped")):
                 r.release_image("img:1")
+
+
+@unittest.skipIf(docker_tier.why_not(), docker_tier.why_not() or "")
+class FidelityInDocker(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        self.r = run.Run.__new__(run.Run)
+        self.r.up, self.r.bench, self.r.turn_seconds = self.root, {"_here": self.root}, 30
+
+    def test_only_captured_files_reach_fresh_grading_for_agents_and_controls(self):
+        for control in ("agent", "nop", "oracle"):
+            with self.subTest(control=control):
+                box = container.Box("nullius-test-fidelity", control, container.base_tag(), workdir="/").start()
+                try:
+                    box.run(["sh", "-c", "echo dirty > /tmp/agent-only; mkdir -p /capture; echo patch > /capture/model.patch"], 10)
+                    check = {"run": ["sh", "-c", "test ! -e /tmp/agent-only && test -f /capture/model.patch"], "seconds": 10}
+                    result = self.r.verify({**check, "capture": {"run": ["true"], "collect": "/capture"},
+                                            "in_place": check}, box, os.path.join(self.root, control))
+                    self.assertEqual(result["exit"], 0)
+                    self.assertEqual(result["in_place"]["exit"], 1)
+                    self.assertTrue(os.path.isfile(os.path.join(result["capture"]["dir"], "model.patch")))
+                finally:
+                    box.stop()
+
+    def test_entrypoint_service_survives_preparation_and_check_and_bad_entrypoint_fails(self):
+        image = "nullius/test-entrypoint:" + os.path.basename(self.root).lower()
+        with open(os.path.join(self.root, "Dockerfile"), "w") as f:
+            f.write(f'FROM {container.base_tag()}\nCOPY entry.sh /entry.sh\nENTRYPOINT ["sh", "/entry.sh"]\n')
+        with open(os.path.join(self.root, "entry.sh"), "w") as f:
+            f.write('sleep 3600 &\necho $! > /service.pid\nexec "$@"\n')
+        container._docker(["build", "-t", image, self.root], timeout=120)
+        self.addCleanup(container._docker, ["rmi", image], check=False)
+        box = container.Box("nullius-test-fidelity", "entry", image, workdir="/", keep_entrypoint=True).start()
+        try:
+            self.r.prepare({"run": ["true"]}, box, self.root)
+            result = self.r.verify({"run": ["sh", "-c", 'kill -0 "$(cat /service.pid)"']}, box, self.root)
+            self.assertEqual(result["exit"], 0)
+        finally:
+            box.stop()
+        with open(os.path.join(self.root, "entry.sh"), "w") as f:
+            f.write('exec sleep 3600\n')
+        container._docker(["build", "-t", image, self.root], timeout=120)
+        box = container.Box("nullius-test-fidelity", "bad-entry", image, workdir="/", keep_entrypoint=True)
+        keeper = box.keeper
+        with mock.patch.object(box, "keeper", side_effect=lambda: keeper(timeout=0.5)):
+            with self.assertRaisesRegex(container.Unavailable, "keep-alive was not found"):
+                box.start()
+        self.assertFalse(box.up)

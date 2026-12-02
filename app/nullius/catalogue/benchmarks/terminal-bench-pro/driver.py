@@ -8,8 +8,7 @@ authors' reference solution).
 
 units  - the dataset's tasks: one that builds fast from a public base image
          and downloads nothing (``small``), or every task folder of the
-         upstream but the two whose image this runner cannot start as
-         published (``full``)
+         upstream (``full``)
 describe - the task's id as its title, its instruction as its text, and its
          task.toml's metadata difficulty and category as categories
 setup  - the task's instruction as the prompt; its own image (``image``: its
@@ -41,10 +40,8 @@ import tomllib
 # the checks of the other two (bash-ddos-traffic-analyzer, train-fraud-detection-model) download their test runner.
 SMALL = ["python-prime-http-server"]
 
-# Tasks whose image starts the task's service from its ENTRYPOINT (a database, a secrets server). The
-# unit's container is kept alive by a command of the run's in place of the image's entrypoint, so the
-# service would never start: they are left out.
-LEFT_OUT = {"optimize-product-search-query", "retrieve-vault-root-token"}
+# These images start the task's service before exec'ing their command.
+ENTRYPOINT = {"optimize-product-search-query", "retrieve-vault-root-token"}
 
 # Tasks whose reference solution fetches something (a package manager, a download, a model or a dataset
 # from a hub), from reading each solve.sh at the pinned commit. The benchmark grants them the internet,
@@ -86,7 +83,7 @@ def tasks():
     """Every task folder of the upstream this benchmark runs, by name."""
     root = os.environ["NULLIUS_UPSTREAM"]
     return sorted(d for d in os.listdir(root)
-                  if d not in LEFT_OUT and os.path.isfile(os.path.join(root, d, "task.toml")))
+                  if os.path.isfile(os.path.join(root, d, "task.toml")))
 
 
 def listed(dataset):
@@ -126,7 +123,7 @@ def setup(unit, dir):
     with open(os.path.join(here, "instruction.md")) as f:
         prompt = f.read().strip()
     env = t.get("environment") or {}
-    image = {"build": f"{unit}/environment"}
+    image = {"build": f"{unit}/environment", **({"keep_entrypoint": True} if unit in ENTRYPOINT else {})}
     if env.get("memory_mb"):
         image["memory_mb"] = env["memory_mb"]
     if env.get("cpus"):
@@ -137,7 +134,7 @@ def setup(unit, dir):
             **({"agent_seconds": agent} if agent else {}),                # the task's own agent timeout, not the run's
             "verify": {"copy": {f"{unit}/tests": "/tests"}, "run": CHECK, "collect": LOGS,
                        "seconds": (t.get("verifier") or {}).get("timeout_sec") or 600, "network": True,
-                       **({"keep_processes": True} if unit in KEEP_PROCESSES else {})}}
+                       **({"keep_processes": True} if unit in KEEP_PROCESSES | ENTRYPOINT else {})}}
 
 
 def score(unit, dir, transcript, answer, verified=None):

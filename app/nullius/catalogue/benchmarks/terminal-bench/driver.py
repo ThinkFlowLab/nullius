@@ -240,7 +240,9 @@ def setup(unit, dir):
             **({"internet": True} if unit in INTERNET else {}),
             **({"agent_seconds": agent} if agent else {}),                # the task's own agent timeout, not the run's
             "prepare": PREPARE,
-            "verify": {"copy": {f"{unit}/tests": "/tests"}, "run": ["bash", "/tests/test.sh"], "collect": LOGS,
+            "verify": {"copy": {f"{unit}/tests": "/tests"},
+                       "run": ["bash", "-c", f"rm -f {LOGS}/reward.txt {LOGS}/reward.json && exec bash /tests/test.sh"],
+                       "collect": LOGS,
                        "seconds": (t.get("verifier") or {}).get("timeout_sec") or 900, "network": True,
                        **({"keep_processes": True} if unit in KEEP_PROCESSES else {})}}
 

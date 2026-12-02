@@ -20,10 +20,6 @@ setup  - the problem statement as the prompt, verbatim; the instance's own
          pnpm and yarn that corepack fetched, under root's home, where the
          tests find them; the agent's home is the run's, so it is told where
          they are.
-         ``JVM_PROXY``: the check's way out is a proxy named in
-         ``HTTPS_PROXY``, which the JVM does not read; the check tells it,
-         since an instance's tests may download what runs them (Maven's
-         test runner).
 score  - the harness's own grading (``swebench.harness.grading.get_eval_report``)
          of the patch and eval script's output: resolved when a patch exists,
          every FAIL_TO_PASS test passes and every PASS_TO_PASS test still passes. Its report is kept
@@ -52,11 +48,6 @@ RESULTS = "/tmp/nullius-swebench-verifier"
 # What the images keep under root's home, where the tests find it: an agent's home is the run's, not root's.
 AGENT_ENV = {"MSWEA_MINI_CONFIG_PATH": "swebench.yaml",
              "SWE_AGENT_CONFIG_PATH": "config/benchmarks/anthropic_filemap_multilingual.yaml", "GOPATH": "/root/go", "GOCACHE": "/root/.cache/go-build", "COREPACK_HOME": "/root/.cache/node/corepack"}
-# The check's proxy as the JVM takes one: its proxy properties, and Maven's resolver told to read them.
-JVM_PROXY = ('if [ -n "${HTTPS_PROXY:-}" ]; then p="${HTTPS_PROXY#*://}"; p="${p%/}"; '
-             'export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }'
-             '-Dhttp.proxyHost=${p%:*} -Dhttp.proxyPort=${p##*:} -Dhttps.proxyHost=${p%:*} -Dhttps.proxyPort=${p##*:} '
-             '-Daether.connector.http.useSystemProperties=true"; fi')
 
 with open(os.path.join(HERE, "images.json")) as f:
     IMAGES = json.load(f)
@@ -95,7 +86,7 @@ def setup(unit, dir):
     r = row(unit)
     capture = (f"cd {WORKDIR} && git add -A && "
                f"git diff --cached --binary --no-ext-diff --no-textconv {shlex.quote(r['base_commit'])} -- "
-               f"> {RESULTS}/model.patch && {JVM_PROXY} && exec /bin/bash /eval.sh")
+               f"> {RESULTS}/model.patch && exec /bin/bash /eval.sh")
     return {"prompt": r["problem_statement"], "environment": "task", "image": {"pull": IMAGES[unit]}, "workdir": WORKDIR,
             "env": AGENT_ENV,
             "verify": {"write": {"/eval.sh": make_test_spec(r).eval_script}, "run": ["/bin/bash", "-c", capture],

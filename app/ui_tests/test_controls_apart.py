@@ -148,8 +148,8 @@ class ControlsApart(unittest.TestCase):
         self.assertIn('href="/job/tau-x-nop?', line)
         self.assertIn('href="/job/tau-x-nop/feasibility?workspace=active">Feasibility', line)     # this workspace's, whichever is open
         self.assertIn('data-control="nop" data-state="ok">', line); self.assertIn('data-control="oracle" data-state="ok">', line)
-        self.assertIn("nop task check tau-x-nop finished ✓ 5/5 rejected ✓", text_of(line))
-        self.assertIn("oracle task check tau-x-oracle finished ✓ 3/3 passed ✓", text_of(line))
+        self.assertIn("nop task check tau-x-nop finished 5/5 rejected", text_of(line))
+        self.assertIn("oracle task check tau-x-oracle finished 3/3 passed", text_of(line))
         # each control says what it checked alone
         self.assertIn("An empty answer fails every task", text_of(line)); self.assertIn("The reference passes every task", text_of(line))
         self.assertNotIn("Failed verification", text_of(line))
@@ -158,12 +158,12 @@ class ControlsApart(unittest.TestCase):
         self.jobs = [self.agent, self.leaky_nop, self.broken_oracle]
         html = self.get("/runs")
         line = text_of(checks_of(html))
-        self.assertIn("⚠ 1 unexpected reward ⚠", line)
-        self.assertIn("⚠ 1 reference rejected ⚠", line)
+        self.assertIn("1 unexpected reward", line)
+        self.assertIn("1 reference rejected", line)
         self.assertIn("A control did not behave", line)
         self.assertIn('data-state="warn"', self.row(html, "tau-y-nop"))
-        self.assertIn("1 unexpected reward ⚠", text_of(cell(self.row(html, "tau-y-nop"), "solved")))
-        self.assertIn("1 reference rejected ⚠", text_of(cell(self.row(html, "tau-y-oracle"), "solved")))
+        self.assertIn("1 unexpected reward", text_of(cell(self.row(html, "tau-y-nop"), "solved")))
+        self.assertIn("1 reference rejected", text_of(cell(self.row(html, "tau-y-oracle"), "solved")))
         # The agent's one failed verification is still the only one counted.
         chips = dict(re.findall(r'data-outcome="([a-z_]+)"[^>]*>[^<]*<b>(\d+)</b>',
                                 re.search(r'<div class="legend">.*?</div>', html, re.S).group(0)))
@@ -173,8 +173,8 @@ class ControlsApart(unittest.TestCase):
     def test_a_control_row_shows_its_verdict_and_sorts_apart(self):
         html = self.get("/runs")
         agent, nop, oracle = (self.row(html, j) for j in ("tau-x-agent", "tau-x-nop", "tau-x-oracle"))
-        self.assertEqual(text_of(cell(nop, "solved")), "5/5 rejected ✓")
-        self.assertEqual(text_of(cell(oracle, "solved")), "3/3 passed ✓")
+        self.assertEqual(text_of(cell(nop, "solved")), "5/5 rejected")
+        self.assertEqual(text_of(cell(oracle, "solved")), "3/3 passed")
         for row in (nop, oracle):
             self.assertIn('class="control-row"', row)
             for col in ("raw", "adjusted"):
@@ -201,7 +201,7 @@ class ControlsApart(unittest.TestCase):
         html = self.get("/job/tau-x-nop")
         header = re.search(r'<header class="page-head">.*?</header>', html, re.S).group(0)
         self.assertIn('id="control-verdict" data-state="ok"', header)
-        self.assertIn("5/5 rejected ✓", text_of(header))
+        self.assertIn("5/5 rejected", text_of(header))
         self.assertIn("Feasibility · nop + oracle", text_of(header))
         cards = text_of(re.search(r'id="run-hero".*?</dl>', html, re.S).group(0))
         self.assertIn("nop · rejected 5 /5", cards)
@@ -210,7 +210,7 @@ class ControlsApart(unittest.TestCase):
         self.jobs = [self.agent, self.leaky_nop, self.broken_oracle]
         html = self.get("/job/tau-y-oracle")
         self.assertIn('id="control-verdict" data-state="warn"', html)
-        self.assertIn("1 reference rejected ⚠", text_of(html))
+        self.assertIn("1 reference rejected", text_of(html))
 
     def test_an_agent_job_page_is_unchanged(self):
         html = self.get("/job/tau-x-agent")
