@@ -201,16 +201,18 @@ class ProgressRecords(unittest.TestCase):
         outside.write_text(json.dumps({"trials": ["external-marker"]}))
         checkpoint = path / ".work/progress.json"
 
+        def fifo(content=None):
+            os.mkfifo(checkpoint)
+            if content:
+                self.enterContext(os.fdopen(os.open(checkpoint, os.O_RDWR | os.O_NONBLOCK), "wb", buffering=0)).write(content)
+
         def directory(content=None):
             checkpoint.mkdir()
             if content:
                 (checkpoint / "keep.txt").write_text(content)
-        for make in (lambda: checkpoint.symlink_to(outside), lambda: os.mkfifo(checkpoint),
+        for make in (lambda: checkpoint.symlink_to(outside), fifo, lambda: fifo(outside.read_bytes()),
                      directory, lambda: directory("existing evidence")):
             make()
-            if checkpoint.is_fifo():
-                pipe = self.enterContext(os.fdopen(os.open(checkpoint, os.O_RDWR | os.O_NONBLOCK), "wb", buffering=0))
-                pipe.write(outside.read_bytes())
             self.again(path, ["wrong"])
             self.assertNotIn("external-marker", json.loads(checkpoint.read_text())["trials"])
             self.assertEqual(progress.fold(progress.read(str(path)))["units"]["n"], 3)
