@@ -187,8 +187,8 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `exception_type` | What ended the trial, if anything. It decides the infra / agent split. | measured | any |
 | `ended_by` | What ended the agent's work: `agent`, the benchmark's own end, or a limit (`time`, `calls`, `end`). | measured | standard |
 | `n_retries` | Retries a standard run's attempt took, runs again by hand included. | measured | any |
-| `failed_requests` | Live count of rejected model requests across the unit's agent, judge and simulator routes, including local cap refusals. Separate from successful model calls; token-count requests are excluded. | measured | standard live feed |
-| `request_error` | The latest observed failed request's role and HTTP status. Provider text stays in the evidence. | measured | standard live feed |
+| `failed_requests` | Refused model requests, every route of the unit. | measured | standard live feed |
+| `request_error` | The last refusal's role and HTTP status. | measured | standard live feed |
 | `n_rate_limited_retries` | 429s counted in `agent/gateway.log`: on Harbor, the ones the agent's SDK retried and survived; on a standard run, every model call the relay saw refused with 429. No log: no count, never 0. | inferred | any |
 
 ## Standard run records

@@ -141,7 +141,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | Rate limit | After the [pause](../standard.md#a-run) |
 | Provider, network or setup error; agent crash; setup timeout | Yes |
 | Run or check out of time | Only if the provider was refusing the calls |
-| Wrong key, spent credit, unavailable model or explicit native-tool incompatibility | No; the first permanent refusal stops the run |
+| Wrong key, spent credit, unavailable model, unsupported tools | No; the first stops the run |
 | An agent's first call over the model's context window | No; three in a row stop the run |
 | A setup this machine lacks, a missing secret, a cap reached, Stop, a unit a guard asked to stop, a full context window, failed task | No |
 
