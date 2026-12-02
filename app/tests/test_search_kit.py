@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from urllib.request import urlopen
@@ -107,7 +108,12 @@ class DockerSearchKit(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, {'NULLIUS_HOME': os.path.join(self.tmp.name, 'profile')}))
 
     def test_agent_container_retrieves_fixture_through_its_door(self):
-        setup = kit.setup('find-source', self.ws)
+        with mock.patch.dict(os.environ, {container.CHECK_IMAGE: '1'}):
+            setup = kit.setup('find-source', self.ws)
+        f = kit.fixture('find-source', self.ws)
+        base = re.search(r'https?://\S+', setup['prompt']).group().rstrip('/')
+        answer = json.dumps({'answer': f.answer, 'source': base + f.page, 'evidence': f.evidence})
+        self.assertFalse(kit.verdict(f, answer)['passed'])
         unit = container.Unit('search-door-' + os.path.basename(self.tmp.name), 'u0',
                               os.path.join(self.tmp.name, 'record'), image=container.base_image(),
                               app=str(Path(__file__).resolve().parents[1]),
@@ -124,11 +130,19 @@ class DockerSearchKit(unittest.TestCase):
                 self.assertIn(container.FORWARD_NONCE_IN, said)                 # the nonce is named by its file,
                 self.assertNotRegex(said, '[0-9a-f]{64}')                       # never given
             argv, env = unit.wrap(['python3', '-c',
-                                   "import urllib.request; print(urllib.request.urlopen('http://web-search:9001/', timeout=10).read().decode())"],
+                                   "import json, sys, urllib.request; print(json.dumps(["
+                                   "urllib.request.urlopen(sys.argv[1] + path, timeout=10).read().decode() "
+                                   "for path in sys.argv[2:]]))",
+                                   base, '/', '/search?q=' + f.target, f.page],
                                   {}, self.ws, [(self.ws, False)], interactive=False)
             result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('Research archive', result.stdout)
+            homepage, search, source = json.loads(result.stdout)
+            self.assertIn('Research archive', homepage)
+            self.assertIn(f.page, search)
+            self.assertNotIn(f.answer, search)
+            self.assertIn(f.evidence, source)
+            self.assertTrue(kit.score('find-source', self.ws, [], answer)['passed'])
         finally:
             unit.stop()
         self.assertEqual(unit.socket_bridges, [])
