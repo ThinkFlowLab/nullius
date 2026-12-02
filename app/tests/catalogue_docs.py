@@ -317,11 +317,12 @@ def render_agent_page(versions: list) -> str:
     options = {}
     for v in versions:
         for name, spec in sorted((v.get("options") or {}).items()):
-            options.setdefault(name, (spec, []))[1].append(_ref(v))
+            key = (name, _values(spec), _cell(spec.get("summary", "")))
+            options.setdefault(key, []).append(_ref(v))
     out += ["## Options", ""]
     if options:
-        rows = [[f"`{name}`", _values(spec), _cell(spec.get("summary", "")), "every version" if len(vs) == len(versions) else _chips(vs)]
-                for name, (spec, vs) in options.items()]
+        rows = [[f"`{name}`", values, summary, "every version" if len(vs) == len(versions) else _chips(vs)]
+                for (name, values, summary), vs in options.items()]
         out += [_table(["Option", VALUES, "What it sets", "Versions"], rows), ""]
     else:
         out += ["None declared.", ""]
