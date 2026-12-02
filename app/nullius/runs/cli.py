@@ -78,7 +78,8 @@ def job_row(job: parse.Job) -> dict:
         "job_id": job.job_id,
         "dir": job.dir,
         "dataset": job.dataset,
-        "model": job.model_name,
+        "model": job.model_name, "model_label": job.model_label,
+        "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort,
         "agent": job.agent_label,
         "kind": job.kind,
         "state": job.state,
@@ -321,7 +322,7 @@ def _show(args) -> int:
     row = job_row(job)
     rate = lambda v: "—" if v is None else f"{100 * v:.0f}%"
     print(f"{job.job_id}")
-    print(f"  dataset {row['dataset'] or '—'} · model {row['model'] or '—'} · "
+    print(f"  dataset {row['dataset'] or '—'} · model {row['model_label'] or '—'} · "
           f"agent {row['agent'] or '—'} · {row['state']}")
     print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
           f"resolved {row['n_resolved']} · infra {row['n_infra']} · "

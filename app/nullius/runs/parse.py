@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "32"
+SCHEMA = "33"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -563,6 +563,18 @@ class Job:
     # A merge forced over jobs that differed or held foreign trials (`standard.merged_despite`): the job's
     # dataset is not surely each trial's.
     forced_merge: bool = False
+
+    @property
+    def configuration_name(self) -> str:
+        """The upstream configuration recorded with this run, empty for other runs."""
+        return self.identity.get("configuration", "")
+
+    @property
+    def model_label(self) -> str:
+        """Configuration, served model and effective effort, shared by pages and commands."""
+        name = self.configuration_name
+        label = f"{name} ({self.model_name})" if name and name != self.model_name else self.model_name
+        return label + (f" · effort {self.reasoning_effort}" if self.reasoning_effort else "")
 
     @property
     def agent_label(self) -> str:
@@ -1279,6 +1291,9 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
            "benchmark_options": _options(std.get("benchmark_options")),
            "agent": word(std.get("plugged")), "agent_version": word(agent_version),
            "agent_options": _options(std.get("options")), "backend": word(std.get("backend")), "model": word(first.get("model_name"))}
+    setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
+    out["configuration"] = word(setup.get("asked")) if setup.get("name") == "original" else ""
+    out["reasoning"] = _options(std.get("reasoning"))
     # a control asks no model unless it has a judge or a simulated user; the provider it records is then a default
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
@@ -1394,6 +1409,9 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
                                    else str(src.get("name") or ""))}
     job.budget = _budget(res.get("budget"))
     job.identity = identity_of(cfg, res, job.agent_version)
+    effort = job.identity.get("reasoning", {}).get(job.model_name)
+    if isinstance(effort, str):
+        job.reasoning_effort = effort
     job.forced_merge = bool(std.get("merged_despite"))
     job.reruns = _reruns(res)
     job.standard = bool(std)

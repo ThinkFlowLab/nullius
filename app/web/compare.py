@@ -379,7 +379,7 @@ def chart(rows, columns, jobs, style, keys):
     its colour its column's place; None while a key names no row of this comparison."""
     if not all(k in rows for k in keys):
         return None
-    names = [" · ".join(filter(None, (j.agent_label or j.job_id, j.model_name))) for j in jobs]
+    names = [" · ".join(filter(None, (j.agent_label or j.job_id, j.model_label))) for j in jobs]
 
     def value(row, n, i):
         v, check = row["values"][i], jobs[i].is_control
@@ -558,7 +558,7 @@ def _options(name, dataset=""):
     (``same`` of them), a run sharded over several machines once."""
     from nullius.compare import comparison
     runs = [{"value": comparison.RunRef(name, job.job_id).value, "id": job.job_id, "launch": launch.key,
-             "agent": job.agent_label or "—", "model": job.model_name or "", "where": _where(job.dataset),
+             "agent": job.agent_label or "—", "model": job.model_label or "", "where": _where(job.dataset),
              "dataset": job.dataset, "date": filters._dt(job.started_at), "check": job.is_control,
              "shards": len(job.merged_from) or len(ids)}
             for launch, job, ids, _ in _runs(name)]

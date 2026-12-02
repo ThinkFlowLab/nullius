@@ -66,6 +66,23 @@ class ComparisonRoutes(unittest.TestCase):
         return [(d.group(2), d.group(1)) if d else None for d in
                 (re.search(r'<span class="delta ?([^"]*)">(.*?)</span>', c) for c in re.findall(r'<td[^>]*>(.*?)</td>', cls.row(body, label), re.S))]
 
+    def test_original_configuration_and_effort_agree_with_commands(self):
+        from nullius.runs.cli import job_row
+        from nullius.compare.cli import column
+        self.left.model_name = "o3-2025-04-16"
+        self.left.identity = {"configuration": "o3_low"}
+        self.left.reasoning_effort = "high"
+        label = "o3_low (o3-2025-04-16) · effort high"
+        self.assertIn(label, unescape(self.get()))
+        runs = unescape(self.client.get("/runs").get_data(as_text=True))
+        self.assertIn('<small class="mono">' + label + '</small>', runs)
+        self.assertIn(label, unescape(self.client.get("/runs?view=all").get_data(as_text=True)))
+        for row in (job_row(self.left), column(self.left, "whole")):
+            self.assertEqual(row["model_label"], label)
+            self.assertEqual(row["model"], "o3-2025-04-16")
+        import json
+        self.assertEqual(json.loads(self.get("/compare/runs", workspace="active"))["runs"][0]["model"], label)
+
     def test_no_selection_is_two_empty_columns_of_the_open_workspace(self):
         response = self.client.get("/compare")
         self.assertEqual(response.status_code, 200)
@@ -729,7 +746,7 @@ class ChartAxes(unittest.TestCase):
         for unit, style, values in cases:
             with self.subTest(unit=unit, style=style, values=values):
                 n = len(values)
-                jobs = [SimpleNamespace(agent_label=f"agent {i}", job_id=str(i), model_name="", is_control=False) for i in range(n)]
+                jobs = [SimpleNamespace(agent_label=f"agent {i}", job_id=str(i), model_name="", model_label="", is_control=False) for i in range(n)]
                 rows = {"m": {"label": "M", "values": list(values), "cells": [str(v) for v in values],
                               "deltas": [("", "")] * n, "unit": units[unit]}}
                 panel = web_compare.chart(rows, [{"i": i} for i in range(n)], jobs, style, ("m",) * len(web_compare.figures.STYLES[style].axes))

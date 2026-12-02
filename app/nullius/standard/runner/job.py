@@ -669,7 +669,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"exchanges": exchanges, "exchanges_max_mb": exchanges_max_mb} if exchanges else {})},
                    "runner_items": [bench["units"]["noun"], bench["units"]["nouns"]],
                    "n_concurrent_trials": concurrency,
-                   "agents": [{"name": agent_name(other), "model_name": model}],
+                   "agents": [{"name": agent_name(other), "model_name": model,
+                               **({"kwargs": {"reasoning_effort": reasoning[model]}} if reasoning and model in reasoning else {})}],
                    "datasets": [{"name": f"{bench['key']}/{dataset}", "n_tasks": len(units)}]}, indent=2))
 
 

@@ -49,7 +49,7 @@
     {% call identity_card(agent_rows) %}
       {% if job.agent_label %}<span class="run-identity-mark" aria-hidden="true">{{ agent_mark('agent', job.agent_name, job.agent_label) }}</span>{% endif %}
       <div>{% if job.agent_label %}<span class="v">{{ job.agent_label }}{% if job.agent_version %} <span class="mono faint" title="Recorded agent version">v{{ job.agent_version }}</span>{% endif %}</span>{% endif %}
-      {% if job.model_name %}<span class="run-identity-model mono">{{ job.model_name }}</span>{% endif %}</div>
+      {% if job.model_name %}<span class="run-identity-model mono">{{ job.model_label }}</span>{% endif %}</div>
     {% endcall %}
     {% endif %}
     {% if control %}<span class="chip-control" title="Harbor control: never calls a model">control</span>

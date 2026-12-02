@@ -186,11 +186,10 @@
       {% call(i) each() %}{% set j = jobs[i] %}
       <td><span class="strong">{{ j.agent_label or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
-          title="Harbor control: excluded from every ranking below">control</span>{% endif %}
-        {%- if j.reasoning_effort %} <span class="faint">· effort {{ j.reasoning_effort }}</span>{% endif %}</td>
+          title="Harbor control: excluded from every ranking below">control</span>{% endif %}</td>
       {% endcall %}
     </tr>
-    {{ row('Model', jobs|map(attribute='model_name')|list, sticky='wide') }}
+    {{ row('Model', jobs|map(attribute='model_label')|list, sticky='wide') }}
     {{ row('Benchmark', benchmarks, sticky='wide') }}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }}>Dataset</th>
@@ -263,7 +262,7 @@
       {% set j = jobs[c.i] if c.i is not none else none %}
       <th class="draggable-col{{ ' compare-empty' if j is none }}" draggable="true" data-job="{{ c.ref.value }}" title="{{ j.job_id ~ ': ' if j is not none }}drag to reorder">
         {%- if j is not none %}
-        {{ j.agent_label or j.job_id }}{% if j.model_name %} · {{ j.model_name }}{% endif %}
+        {{ j.agent_label or j.job_id }}{% if j.model_name %} · {{ j.model_label }}{% endif %}
         {%- if j.is_control %} <span class="chip-control">control</span>{% endif %}
         {%- endif %}
       </th>
