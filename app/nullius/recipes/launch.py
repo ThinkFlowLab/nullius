@@ -47,6 +47,8 @@ LAUNCH = {
     "terminal-bench": {"local": "../harbor-datasets/terminal-bench"},
     # Its tasks read ../../../assets and ../../../.env, so the folder stays in its clone.
     "healthagentbench": {"local": "../HealthAgentBench/tasks"},
+    # Harbor's hub and registry hold its v1 tasks: V2 runs from the folder of its clone, as its README does.
+    "swe-bench-pro-v2": {"local": "../SWE-bench_Pro-os/v2/tasks"},
     # A generator: the program `uv run` starts in a checkout of the repository that holds it, writing to --output-dir.
     "tau3-bench": {"local": "../harbor-datasets/tau3-bench",
                    "generate": {"program": "tau3-bench", "checkout": "tau2-bench checkout · dev/tau3 branch", "example": "../tau2-bench"}},
