@@ -1,0 +1,70 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "pi",
+  "label": "pi",
+  "company": "Earendil",
+  "summary": "An extensible terminal coding agent; its ACP adapter does not forward session MCP servers.",
+  "upstream": {
+    "package": "pi-acp",
+    "version": "0.0.35",
+    "license": "MIT",
+    "core": "@earendil-works/pi-coding-agent 1.7.0, installed beside the adapter, which starts pi from PATH"
+  },
+  "install": {
+    "npm": [
+      "pi-acp@0.0.35",
+      "@earendil-works/pi-coding-agent@1.7.0"
+    ]
+  },
+  "start": {
+    "acp": [
+      "{install}/node_modules/.bin/pi-acp"
+    ]
+  },
+  "model": {
+    "apis": [
+      "chat"
+    ],
+    "env": {
+      "PI_CODING_AGENT_DIR": "{home}/.pi/agent"
+    },
+    "files": {
+      "{home}/.pi/agent/models.json": "models.json",
+      "{home}/.pi/agent/settings.json": "pi-settings.json"
+    }
+  },
+  "options": {
+    "reasoning_effort": {
+      "summary": "Pi settings.defaultThinkingLevel; default leaves its documented medium level.",
+      "values": [
+        "default",
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "",
+        "off": "\"defaultThinkingLevel\": \"off\",",
+        "minimal": "\"defaultThinkingLevel\": \"minimal\",",
+        "low": "\"defaultThinkingLevel\": \"low\",",
+        "medium": "\"defaultThinkingLevel\": \"medium\",",
+        "high": "\"defaultThinkingLevel\": \"high\",",
+        "xhigh": "\"defaultThinkingLevel\": \"xhigh\",",
+        "max": "\"defaultThinkingLevel\": \"max\","
+      }
+    }
+  },
+  "fidelity": {
+    "command": [
+      "{install}/node_modules/.bin/pi",
+      "--print",
+      "--",
+      "{prompt}"
+    ]
+  }
+}
