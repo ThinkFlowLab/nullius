@@ -35,7 +35,49 @@
         "python-pptx==1.0.2",
         "pypdf==5.9.0",
         "docker==7.2.0",
-        "trafilatura==2.4.0"
+        "trafilatura==2.4.0",
+        "anthropic==0.125.0",
+        "python-dotenv==1.2.4",
+        "fire==0.7.1",
+        "rich==14.3.4",
+        "tenacity==9.2.1",
+        "requests==2.34.2",
+        "jinja2==3.1.6",
+        "prompt-toolkit==3.0.53",
+        "firecrawl-py==4.59.0",
+        "parallel-web==0.6.0",
+        "fal-client==0.14.1",
+        "edge-tts==7.4.2",
+        "faster-whisper==1.2.1",
+        "pyjwt==2.15.1",
+        "typer==0.29.3",
+        "pydantic-settings==2.16.3",
+        "websockets==16.1.1",
+        "websocket-client==1.9.2",
+        "ddgs==9.16.1",
+        "oauth-cli-kit==0.1.6",
+        "loguru==0.8.0",
+        "readability-lxml==0.9",
+        "croniter==6.2.4",
+        "dingtalk-stream==0.24.3",
+        "python-telegram-bot==22.8",
+        "lark-oapi==1.5.5",
+        "socksio==1.0.0",
+        "python-socketio==5.18.1",
+        "msgpack==1.2.4",
+        "slack-sdk==3.48.0",
+        "slackify-markdown==0.2.4",
+        "qq-botpy==1.2.1",
+        "python-socks==2.8.2",
+        "questionary==2.1.1",
+        "mcp==1.30.0",
+        "json-repair==0.64.10",
+        "chardet==5.2.0",
+        "tiktoken==0.14.0",
+        "langgraph==1.0.1",
+        "langchain-core==0.3.86",
+        "langchain-openai==0.3.35",
+        "cryptography==50.0.2"
       ],
       "npm": [
         "@openai/codex@0.160.1",
@@ -46,7 +88,7 @@
   "options": {
     "agent": {
       "label": "Agent",
-      "summary": "Which of the upstream's own agents its runner runs: Hermes+, the paper's, or Codex or Claude Code, each through its upstream adapter.",
+      "summary": "Which of the upstream's own agents its runner runs: Hermes+, the paper's, Hermes, nanobot, ZeroClaw or Agent Zero, as the paper's agent comparison runs them, or Codex or Claude Code, each through its upstream adapter.",
       "setups": [
         "original",
         "model"
@@ -55,7 +97,7 @@
   },
   "setups": {
     "original": {
-      "summary": "The upstream's own runner (past-bench evolve) runs the family with one of its agents, using a model it is published with: Hermes+, the paper's, by default, with all its mechanisms, its sandbox and both persistence arms, as the paper's runs do; or Codex or Claude Code through its own adapters. Its local runtime.\n\nIts own services, graders, composite and judge score each episode. No Nullius code is in the episodes.",
+      "summary": "The upstream's own runner (past-bench evolve) runs the family with one of its agents, using a model it is published with: Hermes+, the paper's, by default, with all its mechanisms, its sandbox and both persistence arms, as the paper's runs do; Hermes, nanobot or ZeroClaw the same way; Agent Zero without sandbox or persistence backend, as its README runs it; or Codex or Claude Code through its own adapters. Its local runtime.\n\nIts own services, graders, composite and judge score each episode. No Nullius code is in the episodes.",
       "models": [
         "MiniMax-M2.7",
         "gpt-5-codex",

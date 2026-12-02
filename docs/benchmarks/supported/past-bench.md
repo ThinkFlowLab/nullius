@@ -46,7 +46,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
-| `agent` | **`hermes-plus` (Hermes+)**, `codex` (Codex), `claude` (Claude Code) | Which of the upstream's own agents its runner runs: Hermes+, the paper's, or Codex or Claude Code, each through its upstream adapter. | `original`, `model` |
+| `agent` | **`hermes-plus` (Hermes+)**, `hermes` (Hermes), `nanobot` (nanobot), `zeroclaw` (ZeroClaw), `agent_zero` (Agent Zero), `codex` (Codex), `claude` (Claude Code) | Which of the upstream's own agents its runner runs: Hermes+, the paper's, Hermes, nanobot, ZeroClaw or Agent Zero, as the paper's agent comparison runs them, or Codex or Claude Code, each through its upstream adapter. | `original`, `model` |
 
 ## Good to know
 
@@ -58,7 +58,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 - Episode order, fresh-session rules and history anchors come from the publisher's configs/self_evolve_v2/*_only.yaml, which match what it generates from each family.yaml.
 - The publisher declares a judge, so a provider key is needed before any run, including the nop control. Override --judge-model when the benchmark's default model is not served by your provider.
 - An ablation compares past-bench's eval_near/eval_far episodes with past-bench-isolated's: same episodes, but the isolated unit never saw the learn episodes and has a fresh home. past-bench-nop alone is not that control - it only resets the workspace.
-- The Original setup runs the upstream's own runner with Hermes+, the paper's agent, by default, or with its Codex or Claude Code. Hermes+ works in the upstream's sandbox container, built once on first use; Codex and Claude Code run each episode's Bash on the machine the driver runs on, so use the container backend to keep them off this one.
+- The Original setup runs the upstream's own runner with Hermes+, the paper's agent, by default, or with its Hermes, nanobot, ZeroClaw, Agent Zero, Codex or Claude Code. Hermes+, Hermes, nanobot and ZeroClaw work in the upstream's sandbox container, built once on first use; Agent Zero, Codex and Claude Code run each episode's commands on the machine the driver runs on, so use the container backend to keep them off this one. Agent Zero's first run installs its own environment, about 2 GB.
 
 ## Upstream limitations
 
@@ -75,7 +75,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 - The communication part of an episode's score is an LLM judge on the benchmark's default model unless --judge-model says otherwise; use one judge model across arms for comparable numbers.
 - The upstream runs each episode as its own trial, a new session, and applies history anchors to the agent's home. Here a continue episode keeps the session, anchors restore the workspace, and the agent's home is never reset; evaluation and control episodes always start a new session.
 - The upstream gives an episode 300 s and 20 steps, past which it scores 0; here only the whole family has a limit, 6 h.
-- The Original setup runs the publisher's sequence only: past-bench-nop and past-bench-isolated are refused. Hermes+ runs both persistence arms itself, as in the paper; the upstream grades Codex and Claude Code like any agent without a persistence backend.
+- The Original setup runs the publisher's sequence only: past-bench-nop and past-bench-isolated are refused. Hermes+, Hermes, nanobot and ZeroClaw run both persistence arms themselves, as in the paper; the upstream grades Agent Zero, Codex and Claude Code like any agent without a persistence backend.
 
 ## Cite
 

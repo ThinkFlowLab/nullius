@@ -38,8 +38,8 @@ means for this driver; the publisher's own no-persistence episodes
 The publisher's harness (its runner, sandbox and simulated tools) is not used:
 the Nullius agent under test takes the agent's place, the benchmark's tools
 come over MCP, and its services run beside the driver. The Original setup
-(``answer``) is the exception: the publisher's own runner, with its Codex or
-Claude Code agent, and its own grades read back.
+(``answer``) is the exception: the publisher's own runner, with one of its own
+agents (Hermes+ by default), and its own grades read back.
 """
 from __future__ import annotations
 
@@ -517,10 +517,13 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
 
 # ── the Original setup: the publisher's own runner and agents ────────────────
 # Its ``past-bench evolve`` on one family, in its local runtime, with one of its
-# agents that is also a catalogue agent (agents.json), each CLI at the version
-# the catalogue pins, installed beside this driver (driver.install.npm).
+# agents (agents.json): Hermes+, Hermes, nanobot and ZeroClaw on this driver's
+# install (their dependencies, their code loaded from agents/ by the upstream's
+# adapters), Codex and Claude Code at the versions the catalogue pins
+# (driver.install.npm), Agent Zero on an install of its own (agent-zero.txt).
 INSTALL = Path(os.path.abspath(sys.executable)).parents[2]      # {install}/.venv/bin/python, its link kept
 ORIGINAL: Dict[str, Path] = {}
+PIP_AGENTS = ("hermes", "hermes-plus", "nanobot", "zeroclaw", "agent_zero")     # install_policy: pip in configs/agents.yaml
 
 
 def own_agent(name: str) -> dict:
@@ -585,7 +588,6 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
     if "--sandbox" in agent["argv"]:
         config["sandbox"] = {"image": sandbox_image(state)}
     (state / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
-    bootstrapped(name, Path(config["runtime"]["cache_dir"]))
     slots = {"model": model, "key": key, "base_url": base_url, "state": str(state),
              "base": base_url.rstrip("/").removesuffix("/v1")}
     for name, text in (agent.get("files") or {}).items():
@@ -597,16 +599,22 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
            if not k.endswith(("_API_KEY", "_AUTH_TOKEN")) and k not in ("OPENAI_BASE_URL", "ANTHROPIC_BASE_URL")}
     env.update({k: v.format(**slots) for k, v in (agent.get("env") or {}).items()})
     env["PATH"] = os.pathsep.join([str(INSTALL / "node_modules" / ".bin"), env.get("PATH", "")])
-    env["PYTHONPATH"] = str(SRC)
     # the script as its package's module, as the upstream's `past-bench` console script runs it
     module = ".".join(Path(agent["script"]).relative_to("src").with_suffix("").parts)
-    argv = [sys.executable, "-m", module] + [w.format(**slots) for w in agent["argv"]] + [
+    python, root = Path(sys.executable), UPSTREAM
+    if name == "agent_zero":
+        python, root = agent_zero_python(state), own_copy(state)
+        env["HF_HUB_CACHE"] = str(INSTALL / AGENT_ZERO / "hf")
+        env["HF_HUB_OFFLINE"] = "1"
+    env["PYTHONPATH"] = str(root / "src")
+    bootstrapped(name, Path(config["runtime"]["cache_dir"]), python)
+    argv = [str(python), "-m", module] + [w.format(**slots) for w in agent["argv"]] + [
         "--family", f"{families()[family]['ability']}/{family}", "--config", str(state / "config.yaml"),
         "--judge-model", judge["model"], "--trace-dir", str(out), "--port-offset", str(free_offset(family))]
     import signal
     import subprocess
     with open(state / "runner.log", "w", encoding="utf-8") as log:
-        proc = subprocess.Popen(argv, cwd=str(UPSTREAM), env=env, stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(argv, cwd=str(root), env=env, stdin=subprocess.DEVNULL,
                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             code = proc.wait()
@@ -620,18 +628,65 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
     return {"answer": ""}
 
 
-def bootstrapped(name: str, cache: Path) -> None:
-    """Hermes+'s bootstrap (``pip install -e agents/hermes-plus``) is what the driver's install
-    did (install.project): the runtime's own marker of it, written by its own functions, so the
-    runner neither reinstalls it nor writes into the pinned upstream."""
-    if name != "hermes-plus":
+def bootstrapped(name: str, cache: Path, python: Path) -> None:
+    """A pip agent's bootstrap (``pip install -e agents/<name>``) is what the driver's install did:
+    the runtime's own marker of it, written by its own functions for the interpreter the runner
+    runs on, so the runner neither reinstalls it nor writes into the pinned upstream."""
+    if name not in PIP_AGENTS:
         return
-    sys.path.insert(0, str(SRC))
+    if str(SRC) not in sys.path:
+        sys.path.insert(0, str(SRC))
     from past_bench.runtime.manager import _bootstrap_marker_payload
     from past_bench.runtime.registry import get_agent_spec, load_agent_registry
     spec = get_agent_spec(name, load_agent_registry(UPSTREAM / "configs" / "agents.yaml"))
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / f"{name}.ready").write_text(json.dumps(_bootstrap_marker_payload(spec), ensure_ascii=True), encoding="utf-8")
+    payload = dict(_bootstrap_marker_payload(spec), python_executable=str(python))
+    (cache / f"{name}.ready").write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
+
+
+AGENT_ZERO = "agent-zero"
+EMBEDDING = "sentence-transformers/all-MiniLM-L6-v2"     # the adapter's embedding_model
+
+
+def agent_zero_python(state: Path) -> Path:
+    """Agent Zero's own install (agent-zero.txt: the upstream's requirements-docker.txt and
+    its core, resolved): its browser-use pins openai 1.x, which Hermes and nanobot refuse,
+    so it cannot share this driver's. Made once, beside the driver's, with its embedding
+    model fetched so a run needs no network for it."""
+    import fcntl
+    import subprocess
+    where = INSTALL / AGENT_ZERO
+    python = where / ".venv" / "bin" / "python"
+    if (where / ".done").is_file():
+        return python
+    where.mkdir(exist_ok=True)
+    with open(where / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not (where / ".done").is_file():
+            steps = [["uv", "venv", "--quiet", "--clear", "--python-preference", "only-managed", "--python", "3.11", str(where / ".venv")],
+                     ["uv", "pip", "install", "--quiet", "--python", str(python), "--index-url", "https://pypi.org/simple",
+                      "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match",
+                      "-r", str(HERE / "agent-zero.txt")],
+                     [str(python), "-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[1])", EMBEDDING]]
+            env = dict(os.environ, HF_HUB_CACHE=str(where / "hf"))
+            with open(state / "agent-zero-install.log", "w", encoding="utf-8") as log:
+                for cmd in steps:
+                    if subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT).returncode != 0:
+                        tail = (state / "agent-zero-install.log").read_text(encoding="utf-8", errors="replace")[-800:]
+                        raise RuntimeError(f"Agent Zero's install failed: {tail}")
+            (where / ".done").write_text("", encoding="utf-8")
+    return python
+
+
+def own_copy(state: Path) -> Path:
+    """The upstream for this unit alone: Agent Zero's adapter writes its settings and the
+    episode's tools into agents/agent-zero, beside its own code, which units running at
+    once would share."""
+    root = state / "upstream"
+    if root.exists():
+        shutil.rmtree(root)
+    shutil.copytree(UPSTREAM, root, ignore=shutil.ignore_patterns(".git", "*.egg-info", "__pycache__"))
+    return root
 
 
 def arm_dir(out: Path) -> Path:

@@ -137,7 +137,7 @@
     "setting": "agents.*.install_policy",
     "values": "prebaked, build",
     "default": "prebaked",
-    "nullius": "fixed:pip and prebaked - Hermes+ installs from agents/hermes-plus with the driver, as the README's pip install -e; the Codex and Claude Code CLIs too"
+    "nullius": "fixed:pip and prebaked - Hermes+ installs from agents/hermes-plus with the driver, as the README's pip install -e; Hermes, nanobot and ZeroClaw their dependencies with it, their code loaded from agents/ by the upstream's adapters; Agent Zero its requirements-docker.txt, in an install of its own; the Codex and Claude Code CLIs with the driver"
   },
   {
     "entry": "src/past_bench/config.py",
@@ -151,7 +151,7 @@
     "setting": "sandbox.enabled",
     "values": "true, false",
     "default": "false",
-    "nullius": "fixed:on for Hermes+ - as the paper's runs (--sandbox --sandbox-tools); off for Codex, Claude Code and any agent through Nullius"
+    "nullius": "fixed:on for Hermes+, Hermes, nanobot and ZeroClaw - as the paper's runs (--sandbox --sandbox-tools); off for Agent Zero, Codex, Claude Code and any agent through Nullius"
   },
   {
     "entry": "src/past_bench/config.py",
@@ -214,7 +214,7 @@
     "setting": "evolve --compare-no-persistence",
     "values": "a flag",
     "default": "off",
-    "nullius": "fixed:on for Hermes+ - as the paper's runs; the upstream refuses it for Codex and Claude Code"
+    "nullius": "fixed:on for Hermes+, Hermes, nanobot and ZeroClaw - as the paper's runs; the upstream refuses it for Agent Zero, Codex and Claude Code"
   },
   {
     "entry": "src/past_bench/cli.py",

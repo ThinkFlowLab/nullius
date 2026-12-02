@@ -1,5 +1,5 @@
 {
-  "about": "The upstream's agents the Original setup runs: Hermes+, the paper's own, as its agent comparison runs it (HERMES_PLUS_MECHANISMS=all, --sandbox --sandbox-tools --compare-no-persistence, MiniMax-M2.7), installed from agents/hermes-plus with the driver; and those of its configs/agents.yaml that are also catalogue agents, Codex and Claude Code, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (@openai/codex 0.160.1, @anthropic-ai/claude-code 2.1.331), not the runtime image's unpinned latest. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
+  "about": "The upstream's agents the Original setup runs: Hermes+, the paper's own, as its agent comparison runs it (HERMES_PLUS_MECHANISMS=all, --sandbox --sandbox-tools --compare-no-persistence, MiniMax-M2.7), installed from agents/hermes-plus with the driver; Hermes, nanobot and ZeroClaw as the README's fixed-model agent comparison runs them (the same flags, MiniMax-M2.7), their dependencies installed with the driver and their code loaded from agents/ by the upstream's adapters; Agent Zero as its README command runs it (no sandbox, no persistence backend), in an environment of its own (agent-zero.txt) because its browser-use pins openai 1.x, which Hermes and nanobot refuse, on a copy of the upstream per unit because its adapter writes into agents/agent-zero; and those of its configs/agents.yaml that are also catalogue agents, Codex and Claude Code, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (@openai/codex 0.160.1, @anthropic-ai/claude-code 2.1.331), not the runtime image's unpinned latest. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
   "agents": {
     "hermes-plus": {
       "key": "hermes-plus",
@@ -31,6 +31,123 @@
           "env": {
             "HERMES_PLUS_MECHANISMS": "all"
           }
+        }
+      }
+    },
+    "hermes": {
+      "key": "hermes",
+      "label": "Hermes",
+      "summary": "Hermes as published (agents/hermes-agent), with its memory, skills and session search, in the upstream's sandbox, with and without persistence.",
+      "models": [
+        "MiniMax-M2.7"
+      ],
+      "start": {
+        "driver": {
+          "agent": "hermes",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "hermes",
+            "--runtime",
+            "local",
+            "--sandbox",
+            "--sandbox-tools",
+            "--compare-no-persistence",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base_url}"
+          ]
+        }
+      }
+    },
+    "nanobot": {
+      "key": "nanobot",
+      "label": "nanobot",
+      "summary": "The upstream's copy of nanobot (agents/nanobot), with its own memory, in the upstream's sandbox, with and without persistence.",
+      "models": [
+        "MiniMax-M2.7"
+      ],
+      "start": {
+        "driver": {
+          "agent": "nanobot",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "nanobot",
+            "--runtime",
+            "local",
+            "--sandbox",
+            "--sandbox-tools",
+            "--compare-no-persistence",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base_url}"
+          ]
+        }
+      }
+    },
+    "zeroclaw": {
+      "key": "zeroclaw",
+      "label": "ZeroClaw",
+      "summary": "ZeroClaw's LangGraph agent (agents/zeroclaw/python), with its own memory, in the upstream's sandbox, with and without persistence.",
+      "models": [
+        "MiniMax-M2.7"
+      ],
+      "start": {
+        "driver": {
+          "agent": "zeroclaw",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "zeroclaw",
+            "--runtime",
+            "local",
+            "--sandbox",
+            "--sandbox-tools",
+            "--compare-no-persistence",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base_url}"
+          ]
+        }
+      }
+    },
+    "agent-zero": {
+      "key": "agent-zero",
+      "label": "Agent Zero",
+      "summary": "Agent Zero (agents/agent-zero) as the README runs it: its own execution model, no sandbox, and no persistence backend, so no run without persistence.",
+      "models": [
+        "MiniMax-M2.7"
+      ],
+      "start": {
+        "driver": {
+          "agent": "agent_zero",
+          "script": "src/past_bench/cli.py",
+          "argv": [
+            "evolve",
+            "--agent",
+            "agent_zero",
+            "--runtime",
+            "local",
+            "--model",
+            "{model}",
+            "--api-key",
+            "{key}",
+            "--base-url",
+            "{base_url}"
+          ]
         }
       }
     },
