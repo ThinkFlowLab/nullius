@@ -37,6 +37,7 @@
     }
     svg.setAttribute('aria-label', said); svg.querySelector('title').textContent = said;
   };
+  const failed = (out, message) => { out.textContent = ' ' + message; out.insertAdjacentHTML('afterbegin', '<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg>'); };
   let running = 0;                         // tests under way: Test all waits for every one
   const testAll = () => document.querySelector('#hosts [data-test-all]');
   const test = async row => {
@@ -48,7 +49,7 @@
       const r = await nulliusFetch(list().dataset.test, {method: 'POST', headers: {'X-CSRF-Token': csrf()}, body: new URLSearchParams({entry: row.dataset.machine})});
       const j = await r.json();
       const ok = j.ok;                     // reached; what runs there is in its Info
-      out.textContent = ok ? '' : '✕ ' + (j.error || 'HTTP ' + r.status);
+      out.textContent = ''; if (!ok) failed(out, j.error || 'HTTP ' + r.status);
       settle(row, ok ? 'st-runs' : 'st-blocked', ok ? 'Reached' : 'Not reached');
       if (j.info) row.querySelector('[data-panel="info"]').innerHTML = j.info;
       Object.entries(j.cells || {}).forEach(([cell, text]) => { row.querySelector(`[data-cell="${cell}"]`).textContent = text; });
@@ -61,7 +62,7 @@
         if (!note) { note = document.createElement('p'); note.className = 'st-note st-warn'; value.append(note); }
         note.textContent = warn[i.dataset.key];
       });
-    } catch (err) { out.textContent = '✕ ' + err; settle(row, 'st-blocked', 'Not reached'); }
+    } catch (err) { failed(out, err); settle(row, 'st-blocked', 'Not reached'); }
     finally { running -= 1; if (testAll()) testAll().disabled = running > 0; if (button) button.disabled = false; }
   };
   // what the edit panel names now, as an entry: an alias, or [Name=]user@address[:port][:key]
@@ -78,14 +79,14 @@
     try {
       const r = await nulliusFetch(document.getElementById('settings-form').action, {method: 'POST', headers: {Accept: 'application/json'}, body});
       const j = await r.json();
-      if (!j.ok) { said.textContent = '✕ ' + (j.message || 'HTTP ' + r.status); return; }
+      if (!j.ok) { failed(said, (j.message || 'HTTP ' + r.status)); return; }
       delete opened[row.dataset.machine];
       list().replaceWith(new DOMParser().parseFromString(j.html, 'text/html').getElementById('HOSTS'));
       window.nulliusSettings.rebase();
       reopen();
       document.dispatchEvent(new CustomEvent('nullius-hosts-replaced'));
       window.nulliusNotify(j.message, {key: 'settings'});
-    } catch (err) { said.textContent = '✕ ' + err; }
+    } catch (err) { failed(said, err); }
   };
   document.addEventListener('click', event => {
     const t = event.target;

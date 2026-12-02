@@ -114,7 +114,7 @@ class LaunchShards(unittest.TestCase):
         # folded by default; the row has no Open of its own, each shard has one, named by shard and machine
         self.assertEqual(block.count('aria-expanded="false"'), 4)
         self.assertEqual(len(re.findall(r'<tbody class="la-shards" id="[^"]+" hidden inert>', block)), 4)
-        self.assertEqual(block.count("Open →"), 8)
+        self.assertEqual(block.count('Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>'), 8)
         self.assertNotIn("Open", self.fold_row(block, "terminus-2"))
         self.assertIn('title="fold-terminus-2-shard-2of2">shard 2 · host-2</a>', block)
         self.assertIn('title="fold-terminus-2-shard-1of2">shard 1 · this machine</a>', block)
@@ -135,12 +135,12 @@ class LaunchShards(unittest.TestCase):
         self.assertIn(f'{merged.n_resolved}<span class="faint">/6</span><span class="la-gap"', row)
         self.assertIn("2 of 8 not run", row)
         self.assertIn('la-state stopped', row)
-        self.assertIn("⚠ 1 of 2 shards stopped", row)
+        self.assertIn('<svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> 1 of 2 shards stopped', row)
         self.assertIn("planned unit(s) with no trial", row)                  # merge's own notes, as the tooltip
         self.assertIn(f'<td class="num lh-more">{web.app.jinja_env.filters["runtime"](merged.duration_min)}</td>', row)
         done = self.fold_row(block, "jiuwenswarm")
         self.assertIn('la-state finished', done)
-        self.assertNotIn("not run", done); self.assertNotIn("⚠", done)
+        self.assertNotIn("not run", done); self.assertNotIn('#i-triangle-alert', done)
 
     def test_controls_fold_alike_and_are_judged_over_every_shard(self):
         block = self.block()
@@ -150,7 +150,7 @@ class LaunchShards(unittest.TestCase):
             self.assertIn("la-control", row)
             self.assertIn("task check", row)
         self.assertIn("1 of 2 shards not run", self.fold_row(block, "oracle"))
-        self.assertIn("<b>8/8 rejected ✓</b>", self.fold_row(block, "nop"))
+        self.assertIn("<b>8/8 rejected</b>", self.fold_row(block, "nop"))
         # never ranked nor offered to Compare: Compare lists the agents' finished shards only
         compare = re.search(r'href="/compare\?([^"]+)"', block).group(1)
         self.assertNotIn("nop", compare); self.assertNotIn("oracle", compare)

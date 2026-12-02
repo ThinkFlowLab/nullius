@@ -221,10 +221,10 @@ class BenchmarkPage(PageCase):
         html = self.page_html("open-telco")
         row = lambda label: re.search(r'<th scope="row">%s<.*?</tr>' % re.escape(label), html, re.S).group(0)
         self.assertIn('<span class="std-proof std-proof-part" title="93.55%, at least 93% needed">', row("3GPP TSG · Full"))
-        self.assertIn("✓ 1871/2000</span>", row("3GPP TSG · Full"))
+        self.assertIn('<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> 1871/2000</span>', row("3GPP TSG · Full"))
         self.assertIn('<span class="std-proof std-proof-part" title="94%, at least 93% needed">', row("3GPP TSG · Lite"))
         self.assertIn("the reference answers: must score at least 93% - made by Nullius", row("3GPP TSG · Lite"))
-        self.assertIn('<span class="std-proof std-proof-ok" title="✓ 1000/1000">✓ 1000/1000</span>', row("TeleQnA · Lite"))      # every unit: green
+        self.assertIn('<span class="std-proof std-proof-ok" title="✓ 1000/1000"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> 1000/1000</span>', row("TeleQnA · Lite"))      # every unit: green
         self.assertNotIn("std-proof-part", row("TeleQnA · Lite"))
         self.assertIn("no answer at all: must score nothing", row("TeleQnA · Lite"))
 

@@ -458,6 +458,7 @@ class ComparisonRoutes(unittest.TestCase):
         query = lambda h: parse_qs(urlsplit(unescape(h)).query)["chart"]
         out = []
         for card in re.findall(r'<section class="fig"[^>]*>(.*?)</section>', cls.chart_of(body), re.S):
+            card = re.sub(r'<svg class="ic"[^>]*><use href="#i-check"/></svg>\s*', "", card)
             menus = [{unescape(t): query(h) for h, t in re.findall(r'<a href="([^"]+)"(?: aria-current="true")?>([^<]+)</a>', m)}
                      for m in re.findall(r'<div class="menu tools-menu" hidden>(.*?)</div>', card, re.S)]
             current = [unescape(t) for m in re.findall(r'<div class="menu tools-menu" hidden>(.*?)</div>', card, re.S)
