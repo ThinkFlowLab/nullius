@@ -1,0 +1,114 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "agent",
+  "key": "openclaw",
+  "versions": {
+    "2026.11.12": {
+      "offers": [
+        "agent.task/v1",
+        "agent.workspace/v1",
+        "agent.tools/v1",
+        "agent.conversation/v1"
+      ],
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "2026.11.12",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "2026.11.12",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "2026.11.12",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "fidelity": {
+          "verdict": "differs",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "2026.11.12",
+          "passes": 2,
+          "differs": [
+            {
+              "field": "tools",
+              "acp": [
+                "[\"agents_wait\", \"apply_patch\", \"dispatch_action\", \"edit\", \"exec\", \"github_publish\", \"ls\", \"message\", \"openclaw\", \"process\", \"read\", \"sessions_yield\", \"subagents\", \"tool_describe\", \"tool_search\", \"write\"]"
+              ],
+              "cli": [
+                "[\"agents_wait\", \"apply_patch\", \"dispatch_action\", \"edit\", \"exec\", \"ls\", \"message\", \"openclaw\", \"process\", \"read\", \"sessions_yield\", \"subagents\", \"tool_describe\", \"tool_search\", \"write\"]"
+              ]
+            },
+            {
+              "field": "tools[github_publish]",
+              "acp": [
+                "sha256:4768083901566e00"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "input[0]",
+              "acp": [
+                "message/system sha256:59e52cdc06003cd2 (53208 chars)",
+                "message/system sha256:fb381155a3300341 (53208 chars)"
+              ],
+              "cli": [
+                "message/system sha256:f5606bf62f5657c6 (53246 chars)",
+                "message/system sha256:fc3abd9d0c09db46 (53246 chars)"
+              ]
+            },
+            {
+              "field": "input[2]",
+              "acp": [
+                "message/user sha256:87bce8673de37126 (2733 chars)"
+              ],
+              "cli": [
+                "message/user sha256:2fd0036f689f5ac6 (688 chars)"
+              ]
+            }
+          ]
+        },
+        "agent.tools/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "2026.11.12",
+          "kit_version": 3,
+          "backend": "container",
+          "skills": {
+            "decoys": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "chain": {
+              "passed": "0/1",
+              "ok": false
+            },
+            "retry": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "refresh": {
+              "passed": "0/1",
+              "ok": false
+            }
+          }
+        }
+      }
+    }
+  }
+}
