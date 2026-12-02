@@ -823,6 +823,28 @@ class Builder(unittest.TestCase):
         self.assertEqual(c["fits"]["fakebench"], {"fake": [], "nop": [], "oracle": []})
 
 
+class DriverKnowsTheProvider(unittest.TestCase):
+    """The driver is told the run's provider, for an upstream that sends differently by provider."""
+    def test_the_driver_reads_the_runs_provider(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        here = os.path.join(tmp, "said")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write('import os\nfrom nullius.standard.protocols.jsonl import serve\n'
+                    'def score(unit, dir, transcript, answer, verified=None):\n'
+                    '    return {"reward": {"openai": 0.25, "openrouter": 0.75}.get(os.environ.get("NULLIUS_PROVIDER"), 0.0), "detail": {}}\n'
+                    'serve({"units": lambda dataset: {"units": ["a"]}, "setup": lambda unit, dir: {"prompt": "hi"}, "score": score})\n')
+        b = dict(definitions.get("benchmark", "fakebench", FIX), _here=here, controls=CONTROLS,
+                 driver={"command": ["python3", "{here}/driver.py"]})
+        for provider in ("openai", "openrouter"):
+            with self.subTest(provider):
+                job_dir = run.run(b, definitions.control(b, "nop"), model="", provider=provider,
+                                  jobs_root=os.path.join(tmp, provider), env={}, say=lambda s: None)
+                name = next(t for t in os.listdir(job_dir) if "__u" in t)
+                with open(os.path.join(job_dir, name, "result.json")) as f:
+                    self.assertEqual(json.load(f)["verifier_result"]["rewards"]["reward"], {"openai": 0.25, "openrouter": 0.75}[provider])
+
 class ProofDriverCredentials(unittest.TestCase):
     def test_units_receive_saved_or_handed_driver_credentials_only(self):
         from nullius import secrets

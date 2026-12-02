@@ -731,7 +731,8 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
                key_header: str = "authorization", hosts: Optional[Dict[str, str]] = None,
                ledger: Optional[str] = None, serving: Optional[Dict[str, List[str]]] = None,
                timeout: Optional[int] = None, max_calls: Optional[int] = None, exchanges: str = "off",
-               exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None) -> List[str]:
+               exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
+               upstreams: Optional[Dict[str, Tuple[str, str]]] = None) -> List[str]:
     """``docker run`` for a unit's relay: on the default bridge (its way to the
     provider), its port published on 127.0.0.1 only. The key is never given:
     ``key_file``, its file, is mounted read-only at ``RELAY_KEY_IN`` with
@@ -744,13 +745,17 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
     unit's own relay is given them (``relay.Relay``); ``reasoning`` the same,
     by model, the level its requests are sent with. ``exchanges`` and
     ``exchanges_max_mb``: whether its calls are kept whole in its record
-    folder, and the bound, always said."""
+    folder, and the bound, always said. ``upstreams``: by role, ``(base, key
+    file)`` of the provider that role's routes call (``relay.Relay``), each
+    key file mounted as ``key_file`` is."""
     a = [DOCKER, "run", "-d", "--name", name, "--label", f"{LABEL}={job}", *way_out(), *_userns(), "--user", _user(),
          "--cap-drop", "ALL", *_security_opt(), "--init", *capped(),
          *[w for n, ip in sorted((hosts or {}).items()) for w in ("--add-host", f"{n}:{ip}")],
          "-p", f"127.0.0.1::{RELAY_PORT}", "-v", f"{app}:{app}:ro", "-v", f"{record}:{record}:rw",
          *(["-v", f"{os.path.dirname(ledger)}:{os.path.dirname(ledger)}:rw"] if ledger else []),
-         "--mount", f"type=bind,source={key_file},target={RELAY_KEY_IN},readonly", "-w", app,
+         "--mount", f"type=bind,source={key_file},target={RELAY_KEY_IN},readonly",
+         *[w for role, (_, f) in sorted((upstreams or {}).items())
+           for w in ("--mount", f"type=bind,source={f},target={RELAY_KEY_IN}-{role},readonly")], "-w", app,
          "-e", "PYTHONPATH=" + app, "-e", "PYTHONDONTWRITEBYTECODE=1",
          image, "python3", "-m", "nullius.standard.calls.relay", "serve", "--listen", f"0.0.0.0:{RELAY_PORT}",
          "--base", base, "--record", record, "--key-file", RELAY_KEY_IN, "--public", f"http://{RELAY_ALIAS}:{RELAY_PORT}"]
@@ -779,6 +784,8 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
         a += ["--key-header", key_header]
     if timeout:
         a += ["--timeout", str(timeout)]
+    for role, (b, _) in sorted((upstreams or {}).items()):
+        a += ["--upstream", f"{role}={b}", "--upstream-key-file", f"{role}={RELAY_KEY_IN}-{role}"]
     return a
 
 
@@ -887,12 +894,15 @@ class Loopback:
     joins it, so a :class:`SocketDoor` (``door``) passes each connection
     instead, and one door container for the run reaches it, on the engine's
     default network as the relays are. The relays call it
-    ``host.docker.internal`` there too, at the door's address, on port 8000."""
+    ``host.docker.internal`` there too, at the door's address, on port 8000.
+    ``role``: a door of a role's own provider (``relay.ROLES``), which the
+    relays call ``<role>.host.docker.internal``, beside the agent's."""
 
     NAME = "host.docker.internal"
     DOOR_PORT = 8000                      # not the endpoint's: below 1024 needs a capability on podman
 
-    def __init__(self, base: str, *, image: str = "", job: str = ""):
+    def __init__(self, base: str, *, image: str = "", job: str = "", role: str = ""):
+        self.name, self.role = (f"{role}.{self.NAME}" if role else self.NAME), role
         self.target = urllib.parse.urlsplit(base)
         self.base, self.hosts = base, {}
         self.image, self.job = image, job       # the door container's (use_socket_doors)
@@ -902,13 +912,13 @@ class Loopback:
 
     def _url(self, port: Optional[int]) -> str:
         t = self.target
-        netloc = (t.netloc.rpartition("@")[0] + "@" if "@" in t.netloc else "") + self.NAME + (f":{port}" if port else "")
+        netloc = (t.netloc.rpartition("@")[0] + "@" if "@" in t.netloc else "") + self.name + (f":{port}" if port else "")
         return urllib.parse.urlunsplit((t.scheme, netloc, t.path, t.query, t.fragment))
 
     def start(self) -> "Loopback":
         if use_socket_doors():
             self.door = SocketDoor(*self._endpoint())
-            self.container = f"nullius-{slug(self.job)}-model"
+            self.container = f"nullius-{slug(self.job)}-model" + (f"-{self.role}" if self.role else "")
             try:
                 make_bridge()
                 _docker(door_argv(self.image, name=self.container, job=self.job, port=self.DOOR_PORT,
@@ -922,7 +932,7 @@ class Loopback:
             except Exception:
                 self.stop()
                 raise
-            self.base, self.hosts = self._url(self.DOOR_PORT), {self.NAME: ip[0]}
+            self.base, self.hosts = self._url(self.DOOR_PORT), {self.name: ip[0]}
             return self
         gateway = bridge_gateway()
         try:
@@ -930,9 +940,9 @@ class Loopback:
                 raise OSError("no bridge gateway")
             self._server = socket.create_server((gateway, 0))
         except OSError:
-            self.base, self.hosts = self._url(self.target.port), {self.NAME: "host-gateway"}
+            self.base, self.hosts = self._url(self.target.port), {self.name: "host-gateway"}
             return self
-        self.base, self.hosts = self._url(self._server.getsockname()[1]), {self.NAME: gateway}
+        self.base, self.hosts = self._url(self._server.getsockname()[1]), {self.name: gateway}
         threading.Thread(target=_pass_each, args=(self._server, self._endpoint()), daemon=True).start()
         return self
 
@@ -1056,8 +1066,9 @@ class Unit:
                  ledger: Optional[str] = None, network_probe: Optional[str] = None, probe_now: bool = True,
                  serving: Optional[Dict[str, List[str]]] = None, timeout: Optional[int] = None, max_calls: Optional[int] = None,
                  exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
-                 reasoning: Optional[Dict[str, str]] = None):
+                 reasoning: Optional[Dict[str, str]] = None, upstreams: Optional[Dict[str, Tuple[str, str]]] = None):
         self.job, self.tag, self.dir, self.image, self.app = job, tag, record_dir, image, app
+        self.upstreams = dict(upstreams or {})   # by role, (base, key) of the provider its routes call
         self.max_calls = max_calls
         self.exchanges, self.exchanges_max_mb = exchanges, exchanges_max_mb
         self.ledger = ledger
@@ -1092,7 +1103,8 @@ class Unit:
                               hosts=self.hosts, ledger=self.ledger, serving=self.serving,
                               timeout=self.timeout, max_calls=self.max_calls,
                               exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
-                              reasoning=self.reasoning)
+                              reasoning=self.reasoning,
+                              upstreams={role: (b, self._key_file("key-" + role, k)) for role, (b, k) in self.upstreams.items()})
             self.started.append(self.names["relay"])
             _docker(argv[1:])
             _docker(["network", "connect", "--alias", RELAY_ALIAS, self.names["network"], self.names["relay"]])
