@@ -105,7 +105,8 @@ def score(unit, dir, transcript, answer, verified=None):
     if not verified:
         return {"reward": 0.0, "passed": False, "detail": {"why": "the instance's tests did not run"}}
     log = os.path.join(verified["dir"], "test-stdout.txt")
-    with open(os.path.join(verified["dir"], "model.patch")) as f:
+    # the grader asks only whether there is a patch: a changed file in another encoding must not fail the score
+    with open(os.path.join(verified["dir"], "model.patch"), encoding="utf-8", errors="replace") as f:
         patch = f.read()
     report = get_eval_report(make_test_spec(row(unit)), {"instance_id": unit, "model_patch": patch or None}, log, True)
     with open(os.path.join(verified["dir"], "report.json"), "w") as f:

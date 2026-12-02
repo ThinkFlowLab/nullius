@@ -42,19 +42,21 @@ Software engineering: fix a real GitHub issue in one of nine programming languag
 
 ## Good to know
 
-- The 300 images are 186 GB to download, 0.2 to 2.5 GB each.
+- The 300 images are 186 GB to download, 0.2 to 2.5 GB each, and take more disk space once unpacked.
 
 ## Upstream limitations
 
-- Some tests download their test runner at every run: Maven's in apache/druid, Gradle itself in reactivex__rxjava-7597, which fails on a slow connection whatever the patch.
+- 26 instances download their test runner at every run: those of apache/druid, apache/lucene, google/gson, javaparser/javaparser and reactivex/rxjava. On a slow connection reactivex__rxjava-7597 fails whatever the patch.
 
 ## Nullius limitations
 
 - On Nullius, the agent works in the instance's own container and the tests run there after it. Test files are reset first, so editing them does not help.
-- On Nullius, the agent can reach only its model. The tests get internet access after the agent ends.
+- On Nullius, the agent can reach only its model, so it cannot run the tests of the 26 instances that download their test runner. The tests get internet access after the agent ends.
 - mini-SWE-agent runs here with its general prompt and no step or cost limit of its own. The leaderboard runs it with its SWE-bench prompt, 250 steps, 3 USD per instance and internet access.
 - On Nullius, the recorded patch is all that differs from the base commit, including what the image's build left there: an agent that changes nothing can still show a patch.
-- SWE-agent, the paper's agent, is not offered: its tools need Python in the instance's image, and only the 42 C and C++ images install it.
+- On Nullius, axios__axios-5085 cannot be resolved: one of its tests calls a public service through axios, and the tests' proxy refuses that request.
+- SWE-agent, the paper's agent, is not offered: it needs a python command in the instance's image, which 42 of the 300 images have.
+- Only instances of apache/druid, fmtlib/fmt, gin-gonic/gin, preactjs/preact, reactivex/rxjava and vuejs/core have been run through Nullius.
 
 ## Cite
 
