@@ -336,6 +336,10 @@ def merge(job_dirs: List[str], out: str, force: bool = False) -> dict:
                 ondisk.write_whole(os.path.join(dest, "result.json"), json.dumps(res, indent=1))
             results.append(_read(os.path.join(out, t, "result.json")))
     summary = result_of(shards, results)
+    if summary.get("budget") and summary["budget"]["spent_usd"] is None:
+        # the shards that began a unit with no figure of what they spent, which a later run of this job names
+        known = lambda b: any(isinstance(b.get(k), (int, float)) for k in ("spent_total_usd", "spent_usd"))
+        summary["budget"]["spent_unknown"] = [s["name"] for s in shards if s["trials"] and not known(s["result"].get("budget") or {})]
     planned = summary["n_total_trials"]
     cfg = json.loads(json.dumps(shards[0]["config"]))
     cfg["job_name"] = name

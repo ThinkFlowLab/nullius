@@ -35,7 +35,7 @@ automatically: `nullius migrate --from CHECKOUT` previews, `--apply` copies.
 A set `WORKSPACES_DIR` and raw runs stay where they are; default workspaces are copied.
 
 Migrated catalogue entries keep their versions across upgrades as user overrides; **Use bundled entry** on an entry's page removes
-its user override, including local proof records, to resume bundled updates.
+its user override, keeping its local proof records, to resume bundled updates.
 Existing destination entries must match exactly.
 Conflicts stop migration before copying.
 

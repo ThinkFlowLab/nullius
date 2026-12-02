@@ -76,10 +76,10 @@ LABELS = {
 }
 DESCRIPTIONS = {
     FEASIBLE: "The verifier rejected the empty solution and accepted the reference one. Both controls ran; the task is feasible.",
-    UNEXPECTED_REWARD: "The verifier accepted the empty solution. It rejects nothing, so a pass on this task means nothing — whatever the oracle did.",
-    TASK_BROKEN: "The empty solution failed tests that were passing before it. nop changes nothing, so the task was already broken as shipped, or its verifier is unstable — the failures are named. Not feasible, whatever the oracle did.",
+    UNEXPECTED_REWARD: "The verifier accepted the empty solution. It rejects nothing, so a pass on this task means nothing, whatever the oracle did.",
+    TASK_BROKEN: "The empty solution failed previously passing tests. Because nop changes nothing, the task is broken or its verifier is unstable. The failures are named. Not feasible, whatever the oracle did.",
     REFERENCE_REJECTED: "Both controls reached the verifier, and it rejected the reference solution. The task cannot be passed as shipped.",
-    SETUP_FAILURE: "A control failed before the verifier ran — environment build, image, API or agent error — so the task was not exercised on that side.",
+    SETUP_FAILURE: "A control failed before verification because of an environment build, image, API or agent error. The task was not exercised on that side.",
     MISSING: "A control has no recorded outcome for this task: it did not run, ran elsewhere, or recorded nothing. Not validated.",
 }
 

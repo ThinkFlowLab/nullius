@@ -66,8 +66,7 @@
     return bar ? `<td class="num lb-stepcell"><span class="lb-limit lb-steps"><span class="lb-bar"><i style="width:${(100 * Math.min(1, t.step / t.step_limit)).toFixed(1)}%"></i></span><span>${text}</span></span></td>`
       : `<td class="num lb-stepcell">${text}</td>`;
   }
-  const callsCell = t => t.calls == null ? '<td class="num na">—</td>'
-    : `<td class="num">${esc(t.calls)}${t.calls_limit ? ' of ' + esc(t.calls_limit) : ''}</td>`;
+  const callsCell = t => `<td class="num">${t.calls == null ? '—' : esc(t.calls)}${t.calls_limit ? ' of ' + esc(t.calls_limit) : ''}${t.failed_requests ? `<br><span class="muted" title="${esc(t.request_error || '')}">${esc(t.failed_requests)} failed requests</span>` : ''}</td>`;
   const ofLimit = t => `<b>${clock(t.elapsed_sec)}</b>${t.timeout_sec ? ' of ' + clock(t.timeout_sec) : ''}`;
   function stateOf(s) {
     const C = s.counts || {};
@@ -217,7 +216,7 @@
     const doneRows = opts.showAll ? done : done.slice(-FLIGHT_SHOWN);
     const queuedRows = opts.showAll ? queued : queued.slice(0, FLIGHT_SHOWN);
     // a column appears once some trial reported it; a single missing cell is "—"
-    const has = {steps: trials.some(t => t.step != null), calls: trials.some(t => t.calls != null), tokens: trials.some(t => tokensOf(t) != null), line: trials.some(t => t.activity || t.last_line)};
+    const has = {steps: trials.some(t => t.step != null), calls: trials.some(t => t.calls != null || t.failed_requests != null), tokens: trials.some(t => tokensOf(t) != null), line: trials.some(t => t.activity || t.last_line)};
     const body = rows.map(t => {
       const k = PHASES.indexOf(t.phase), p = pressure(t), tok = tokensOf(t), line = t.activity || t.last_line;
       const dim = opts.filter && t.outcome !== opts.filter ? ' dim' : '';
@@ -281,6 +280,7 @@
     };
     const phases = PHASES.map(p => { const d = dur(p); return `<span class="lbp-${p}${d == null ? ' later' : ''}"><i></i>${PHASE_LABEL[p]}<b>${d == null ? '—' : clock(d)}${p === cur ? ' so far' : ''}</b></span>`; }).join('');
     const facts = [['Steps', t.step, v => esc(v) + (t.step_limit > 0 ? ' of ' + esc(t.step_limit) : '')],
+      ['Failed requests', t.failed_requests, count], ['Last request error', t.request_error, esc],
       ['Model calls', t.calls, v => esc(v) + (t.calls_limit ? ' of ' + esc(t.calls_limit) : '')], ['Input', t.n_input_tokens, count], ['Cached', t.n_cache_tokens, count], ['Output', t.n_output_tokens, count],
       ['Cost', t.cost_usd, v => '$' + Number(v).toFixed(2)], ['Reward', t.reward, v => Number(v).toFixed(2)], ['Score', t.score, v => Number(v).toFixed(2)]].filter(f => f[1] != null);
     const events = (s.tail || []).filter(e => e.trial === t.trial).slice(-6);
@@ -294,7 +294,7 @@
       ${t.state !== 'running' && (t.activity || t.last_line) ? `<p class="lb-last"><span>Last line, redacted</span>${redacted(t.activity || t.last_line)}</p>` : ''}
       ${facts.length ? `<dl class="lb-facts">${facts.map(([k, v, f]) => `<div><dt>${k}</dt><dd>${f(v)}</dd></div>`).join('')}</dl>` : ''}
       <div class="lb-evl"><span>events.jsonl, latest</span><span>${events.length} in the tail</span></div>
-      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span>${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
+      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span title="${esc(e.phase || e.outcome || e.activity || e.line || '')}">${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
       ${href ? `<a class="lb-open-trial" href="${esc(href)}">Open the trial →</a>` : ''}`;
   }
 
@@ -311,8 +311,8 @@
       stateLabel: state === 'finished' && s.ended_by ? s.ended_by[0].toUpperCase() + s.ended_by.slice(1) : STATE_LABEL[state] || state,
       finished: state === 'finished',
       // The footer says only what the board above does not: the stage a job is preparing, or that nothing has started.
-      status: state === 'preparing' ? `preparing${s.preparing && s.preparing.stage ? ' — ' + s.preparing.stage : ''}${s.preparing ? ' · ' + clock(s.preparing.elapsed_sec) + ' in this stage' : ''}`
-        : state === 'starting' ? `starting — ${C.total == null ? 'trials' : C.total + ' trial' + (C.total === 1 ? '' : 's')} queued, none has entered a phase yet`
+      status: state === 'preparing' ? `preparing${s.preparing && s.preparing.stage ? ': ' + s.preparing.stage : ''}${s.preparing ? ' · ' + clock(s.preparing.elapsed_sec) + ' in this stage' : ''}`
+        : state === 'starting' ? `starting: ${C.total == null ? 'trials' : C.total + ' trial' + (C.total === 1 ? '' : 's')} queued, none has entered a phase yet`
         : '',
       head: renderHead(s, state),
       meta: renderMeta(s),
@@ -367,7 +367,7 @@
       $('[data-lb-flight]').innerHTML = out.flight;
       const drawer = $('[data-lb-drawer]'); drawer.innerHTML = out.drawer; drawer.hidden = !out.drawer;
       board.classList.toggle('open', !!out.drawer);
-      const said = misses ? `feed unavailable (${misses}) — showing the last snapshot` : out.status;
+      const said = misses ? `feed unavailable (${misses}); showing the last snapshot` : out.status;
       $('[data-lb-status]').textContent = said; $('[data-lb-foot]').hidden = !said;
       // Trials that ended since the page loaded are not in its Results yet: the badge counts them, and the tab reads them again
       const badge = doc.getElementById('results-badge'), shown = Number(badge?.dataset.trials || 0), done = (snap.counts || {}).completed || 0;

@@ -4,7 +4,7 @@
 {% from '_page.html' import page_head %}
 {% from '_charts.html' import panel as draw_panel %}
 {% extends "base.html" %}
-{% block title %}Compare {{ jobs|length }} run{{ '' if jobs|length == 1 else 's' }} — Nullius{% endblock %}
+{% block title %}Compare {{ jobs|length }} run{{ '' if jobs|length == 1 else 's' }} · Nullius{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='compare/comparison.css') }}">
 <script src="{{ url_for('static', filename='tables.js') }}"></script>
 <script src="{{ url_for('static', filename='compare/columns.js') }}"></script>{% endblock %}
@@ -186,7 +186,7 @@
       {% call(i) each() %}{% set j = jobs[i] %}
       <td><span class="strong">{{ j.agent_label or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
-          title="Harbor control — excluded from every ranking below">control</span>{% endif %}
+          title="Harbor control: excluded from every ranking below">control</span>{% endif %}
         {%- if j.reasoning_effort %} <span class="faint">· effort {{ j.reasoning_effort }}</span>{% endif %}</td>
       {% endcall %}
     </tr>
@@ -230,7 +230,7 @@
     {% endfor %}
     {% endif %}
     <tr>
-      <th{{ classes(METRIC, true, 'rowhead') }} title="The recorded invocation — a foreign harness's own command verbatim, or the harbor run reconstructed from this run's recorded config — copy it to run the same benchmark again">Rerun</th>
+      <th{{ classes(METRIC, true, 'rowhead') }} title="The recorded invocation: a foreign harness's own command verbatim, or the harbor run reconstructed from this run's recorded config; copy it to run the same benchmark again">Rerun</th>
       {% call(i) each() %}{% set j = jobs[i] %}
       <td>{% if j.harbor_command %}<button class="btn ghost sm" data-copy="{{ j.harbor_command }}"
           title="{{ j.harbor_command }}">copy command</button>{% else %}<span class="faint">—</span>{% endif %}</td>
@@ -250,7 +250,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn sm ghost" type="submit">Judge {{ judgement.unjudged }} pair{{ '' if judgement.unjudged == 1 else 's' }}</button>
   </form>
-  {% elif judgement.unjudged %}<span class="small faint">Decision model not configured: needs a model — <a href="{{ url_for('settings_page') }}#judge">choose one in Settings</a></span><button class="btn sm ghost" type="button" disabled title="Decision model not configured: Settings, Judge">Judge all</button>{% endif %}
+  {% elif judgement.unjudged %}<span class="small faint">Decision model not configured: <a href="{{ url_for('settings_page') }}#judge">choose a model in Settings</a>.</span><button class="btn sm ghost" type="button" disabled title="Decision model not configured: Settings, Judge">Judge all</button>{% endif %}
 </div>
 {% endif %}
 <div class="table-wrap compare-table-wrap" role="region" aria-label="Task comparison" tabindex="0">
@@ -320,7 +320,7 @@
           {% else %}<span class="faint">one side judged</span>{% endif %}
           <div class="judgement-sides">
           {% for side, j in ((jr.a, jobs[0]), (jr.b, jobs[1])) %}
-            <span class="small" title="{% if side %}{{ j.agent_label or j.job_id }}: {{ side.label }} — {{ '%.2f'|format(side.score) }} of {{ side.top }}{% if side.confidence is not none %}, confidence {{ '%.0f'|format(side.confidence * 100) }}%{% endif %} · {{ side.model }}{% else %}{{ j.agent_label or j.job_id }}: not judged{% endif %}">
+            <span class="small" title="{% if side %}{{ j.agent_label or j.job_id }}: {{ side.label }}: {{ '%.2f'|format(side.score) }} of {{ side.top }}{% if side.confidence is not none %}, confidence {{ '%.0f'|format(side.confidence * 100) }}%{% endif %} · {{ side.model }}{% else %}{{ j.agent_label or j.job_id }}: not judged{% endif %}">
               <span class="muted">{{ 'A' if loop.first else 'B' }}</span>
               {% if side %}<span class="mono">{{ '%.1f'|format(side.score) }}</span><span class="faint">/{{ side.top }}</span>{% if side.confidence is not none %} <span class="mono faint">{{ '%.0f'|format(side.confidence * 100) }}%</span>{% endif %}
               {% else %}<span class="faint">not judged</span>{% endif %}</span>

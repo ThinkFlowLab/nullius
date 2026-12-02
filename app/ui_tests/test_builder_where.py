@@ -109,7 +109,7 @@ class StandardWhere(CompilerCase):
         for name, html in missing.items():
             with self.subTest(name):
                 self.assertTrue(html.startswith("<div"), html)                                   # drawn, not a ReferenceError
-                if name.split()[0] in ("osworld1", "osworld2"):     # its units boot VMs on the machine: no container to offer
+                if name.split()[0] in ("mypcbench", "osworld1", "osworld2"):     # its units boot VMs on the machine: no container to offer
                     self.assertNotIn("data-std-backend", html)
                     continue
                 tile = re.search(r'<button [^>]*data-std-backend="container"[^>]*>', html).group(0)
@@ -134,7 +134,7 @@ class StandardWhere(CompilerCase):
         tip = lambda html: re.search(r'<button [^>]*data-std-backend="container"[^>]*title="([^"]*)"', html).group(1)
         agent, setup = self.draw(None, "r.others=[C.standard().agents[0].key];"), self.draw(None)
         for name, html in agent.items():
-            if name.split()[0] in ("osworld1", "osworld2"):     # no container offered: its units boot VMs on the machine
+            if name.split()[0] in ("mypcbench", "osworld1", "osworld2"):     # no container offered: its units boot VMs on the machine
                 continue
             with self.subTest(name):
                 proxy = name.split()[0] in networked

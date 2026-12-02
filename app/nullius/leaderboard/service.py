@@ -12,7 +12,7 @@ from urllib.parse import quote
 from nullius import paths
 from nullius.standard.contract import definitions
 from nullius.standard.runner import units
-from . import board, labels as labelling, metrics
+from . import board, labels as labelling, metrics, weighting
 
 # a query string's names for ``board.build``'s lists, each repeated
 QUERY = {"row": "rows", "hide_axis": "hide_axes", "show_axis": "show_axes", "hide_version": "hide_versions", "hide_run": "hide_runs"}
@@ -63,12 +63,22 @@ def listings(benchmarks, jobs) -> dict:
     return out
 
 
+def weigh(read, *, function=None, cells=(), axes=(), normalize=False, reset=False, shown=None) -> None:
+    """One change of the saved weights, the page's and the command's, as ``weighting.change`` takes it; Normalize
+    is over the axes and benchmarks of the board ``read`` gives. ``read`` refuses a selection it does not know
+    before anything is saved."""
+    if function is not None or cells or axes or reset or normalize:
+        matrix = read()["weights"]
+        weighting.change(function=function, cells=cells, axes=axes, reset=reset, normalize=matrix if normalize else None, shown=shown)
+
+
 def document(jobs, *, workspace="", workspace_open=False, deferred=False, unchecked=None, **chosen):
     """The Leaderboard's document under ``board.build``'s input contract; ``unchecked`` None is the setting's."""
     agents, benchmarks = catalogue()
-    sources = {}
+    sources, saved = {}, weighting.load()
     result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
-                         metric_sources=sources, unchecked=unchecked or unchecked_default(), **chosen)
+                         metric_sources=sources, unchecked=unchecked or unchecked_default(), function=saved["function"], saved=saved["weights"], vector=saved["vector"], **chosen)
+    result["warnings"] += [f"{weighting.FILE}: {p}. To reset it: {weighting.RESET}" for p in saved["problems"]]
     # what a late answer is checked against: everything asked and everything read, before the deferred counts
     result["context"] = hashlib.sha256(json.dumps([workspace, result], sort_keys=True, default=str).encode()).hexdigest()
     # v0.3.0 saved its weights here: nothing reads the file, converts it or removes it

@@ -123,6 +123,7 @@ def _tasks(jobs, whole, axes_of) -> tuple[dict, list, list]:
 
 
 def _rates(tasks):
+    """Both rates over the tasks, each counted once."""
     n = len(tasks)
     return {"n": n, "resolved": sum(t.resolved for t in tasks) / n if n else None,
             "mean_score": sum(t.score for t in tasks) / n if n else None}
@@ -141,33 +142,66 @@ def _pass_k(tasks):
             "benchmarks": [dict(benchmark=b, version=v, pass_k=attempts.for_tasks(ts)) for (b, v), ts in by.items()]}
 
 
-def _cell(tasks):
+def _cell(tasks, saved=None):
     """One cell over evaluated tasks: both rates, and each benchmark version apart, with the runs its tasks come
-    from. Two versions of one benchmark are two data points: the cell then has no rate of its own."""
+    from. Two versions of one benchmark are two data points: the cell then has no rate of its own. ``saved``, a
+    weight per benchmark, weights the cell's own rates alone: each benchmark's rate counts by its weight over
+    their total, 1 with none saved; None counts each task once.
+    A benchmark weighted 0 counts for nothing, its versions neither; all at 0, the cell has no rate."""
     by = {}
     for t in tasks:
         by.setdefault(t.id[:2], []).append(t)
-    apart = len({b for b, _ in by}) < len(by)
-    return dict(_rates(tasks), **({"resolved": None, "mean_score": None} if apart else {}),
-                benchmarks=[dict(benchmark=b, version=v, runs=sorted({t.job_id for t in ts}), **_rates(ts)) for (b, v), ts in by.items()])
+    parts = {at: _rates(ts) for at, ts in by.items()}
+    own = _rates(tasks)
+    counted = {at: 1 for at in by}
+    if saved is not None:
+        top = max((saved.get(b, 1) for b, _ in by), default=0)    # largest first: no total overflows
+        counted = {at: saved.get(at[0], 1) / top for at in by if saved.get(at[0], 1)} if top else {}
+        own.update({rate: _mean([(parts[at][rate], w) for at, w in counted.items()]) for rate in ("resolved", "mean_score")})
+    if len({b for b, _ in counted}) < len(counted):
+        own.update(resolved=None, mean_score=None)
+    return dict(own, benchmarks=[dict(benchmark=b, version=v, runs=sorted({t.job_id for t in ts}), **parts[b, v]) for (b, v), ts in by.items()])
 
 
-def _view(tasks, shown):
+def _mean(pairs):
+    """(value, weight) pairs as one value, a pair with no value left out; None when nothing weighs."""
+    pairs = [(v, w) for v, w in pairs if v is not None]
+    top = max((w for _, w in pairs), default=0)
+    total = sum(w / top for _, w in pairs) if top else 0
+    return sum(v * (w / top) for v, w in pairs) / total if total else None
+
+
+def _view(tasks, shown, weights=None, vector=None):
     evaluated = [t for t in tasks if t.resolved is not None]
-    return {"axes": {a: _cell([t for t in evaluated if a in t.axes]) for a in shown},
-            "overall": {family: _cell([t for t in evaluated if t.axes & (set(names) & set(shown))])
-                        for family, names in labelling.FAMILIES.items()},
+    column = lambda a: None if weights is None else {b: own[a] for b, own in weights.items() if a in own}
+    axes = {a: _cell([t for t in evaluated if a in t.axes], column(a)) for a in shown}
+    overall = {family: _cell([t for t in evaluated if t.axes & (set(names) & set(shown))]) for family, names in labelling.FAMILIES.items()}
+    for family, rate in ((f, r) for f in overall for r in ("resolved", "mean_score") if weights is not None or vector is not None):
+        # a function with weights: the family's shown axes, each by the vector's weight or once
+        overall[family][rate] = _mean([(axes[a][rate], (vector or {}).get(a, 1)) for a in labelling.FAMILIES[family] if a in axes])
+    return {"axes": axes, "overall": overall,
             "pass_k": _pass_k(tasks), "evidence": {"pass_k": {a: _pass_k([t for t in tasks if a in t.axes]) for a in shown}}}
 
 
 def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Mapping[str, labelling.Labels], *,
             cohort: Sequence[str] | None = None, axes: Sequence[str] = labelling.AXES, unchecked: str = "omit",
-            listings: Mapping[tuple, Sequence[str]] | None = None, trials: dict | None = None) -> dict:
+            listings: Mapping[tuple, Sequence[str]] | None = None, trials: dict | None = None,
+            weights: Mapping[str, Mapping[str, float]] | None = None,
+            vector: Mapping[str, float] | None = None) -> dict:
     """``rows``: each row's runs by its key. ``benchmarks``: every version, resolved. ``labels``: ``labels.load``'s.
     ``cohort``: the rows compared on shared tasks; None is every row with an evaluated task of a shown axis, and an
     unknown key is refused. ``axes``: those shown; another leaves Overall. ``listings``: the unit ids of
     (benchmark, version, dataset), for coverage. ``trials``, when given, takes each row's attempts that ran of the
-    evaluated tasks a shown axis of each family holds, by view: what its time and cost are read from."""
+    evaluated tasks a shown axis of each family holds, by view: what its time and cost are read from.
+    ``weights``: the matrix, a number per benchmark and axis (``weighting``), None for each task counted once. On
+    an axis, a row's value in a view is then its benchmarks' rates over that view's tasks, each by its weight over
+    their total (``_cell``), so equal weights are equal shares whatever each benchmark's count of tasks. A benchmark
+    with no weight counts by 1. Overall is then the mean of its family's shown axes'
+    values, each axis once, one with no value left out. ``vector``: a number per axis, None for no vector; an axis's
+    value stays the tasks', and Overall is its family's shown axes' values, each by its weight, 1 with none, over
+    their total. pass^k and coverage count each task once.
+    ``held``, per view, is the benchmarks that give each axis a task: of the shared ones, of every row's evaluated
+    tasks under ``every``."""
     if unchecked not in labelling.UNCHECKED:
         raise ValueError(f"unchecked labels: {' or '.join(labelling.UNCHECKED)}")
     unknown = [k for k in cohort or () if k not in rows]
@@ -193,6 +227,10 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
     cohort = (list(dict.fromkeys(cohort)) if cohort is not None else
               [k for k in rows if any(per_row[k][0][tid].axes & set(axes) for tid in evaluated[k])])
     shared = set.intersection(*(evaluated[k] for k in cohort)) if cohort else set()
+    def holders(tids):
+        return {a: sorted({tid[0] for tid in tids if a in axes_of(tid)}) for a in axes}
+
+    held = {"shared": holders(shared), "every": holders(set().union(*evaluated.values()))}
     seen = sorted({(j.identity["benchmark"], j.identity["benchmark_version"]) for _, runs, _ in per_row.values() for j in runs})
     warnings = []
     for benchmark, version in seen:
@@ -244,13 +282,13 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
     out = {}
     for key, (tasks, runs, said) in per_row.items():
         out[key] = {"runs": [j.job_id for j in runs], "warnings": said, "evaluated": len(evaluated[key]),
-                    "every": _view(list(tasks.values()), axes),
-                    "shared": _view([t for tid, t in tasks.items() if tid in shared], axes) if key in cohort else None,
+                    "every": _view(list(tasks.values()), axes, weights, vector),
+                    "shared": _view([t for tid, t in tasks.items() if tid in shared], axes, weights, vector) if key in cohort else None,
                     "coverage": {a: {"evaluated": sum(a in tasks[tid].axes for tid in evaluated[key]), "labelled": total(runs, a)}
                                  for a in axes}}
         if trials is not None:
             ran = lambda view: {family: [t for task in view if task.resolved is not None and task.axes & set(names) & set(axes)
                                          for t in attempts.ran(task.trials)] for family, names in labelling.FAMILIES.items()}
             trials[key] = {"every": ran(tasks.values()), "shared": ran([t for tid, t in tasks.items() if tid in shared])}
-    return {"unchecked": unchecked, "axes": list(axes), "cohort": cohort, "warnings": warnings, "rows": out,
+    return {"unchecked": unchecked, "axes": list(axes), "cohort": cohort, "warnings": warnings, "rows": out, "held": held,
             "n": {a: sum(a in axes_of(tid) for tid in shared) for a in axes}}

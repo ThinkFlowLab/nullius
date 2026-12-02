@@ -90,7 +90,7 @@ class ControlsApart(unittest.TestCase):
         return text_of(re.search(r'<div class="page-head-sub">.*?</div>', html, re.S).group(0))
 
     def row(self, html, job_id):
-        rows = [r for r in re.findall(r'<tr [^>]*>.*?</tr>', html, re.S) if '<td data-col="run"><a href="/job/%s">' % job_id in r]
+        rows = [r for r in re.findall(r'<tr [^>]*>.*?</tr>', html, re.S) if '<td data-col="run"><a href="/job/%s?' % job_id in r]
         self.assertEqual(len(rows), 1, job_id)
         return rows[0]
 
@@ -145,7 +145,8 @@ class ControlsApart(unittest.TestCase):
         # the controls are their launch's task checks: a row each at the top of its table, with its verdict
         html = self.get("/runs")
         line = checks_of(html)
-        self.assertIn('href="/job/tau-x-nop"', line)
+        self.assertIn('href="/job/tau-x-nop?', line)
+        self.assertIn('href="/job/tau-x-nop/feasibility?workspace=active">Feasibility', line)     # this workspace's, whichever is open
         self.assertIn('data-control="nop" data-state="ok">', line); self.assertIn('data-control="oracle" data-state="ok">', line)
         self.assertIn("nop task check tau-x-nop finished ✓ 5/5 rejected ✓", text_of(line))
         self.assertIn("oracle task check tau-x-oracle finished ✓ 3/3 passed ✓", text_of(line))

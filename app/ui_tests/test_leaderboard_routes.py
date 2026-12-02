@@ -1,5 +1,5 @@
 """Leaderboard pages, the command beside them, what is left of saved Scoring weights and deferred response isolation."""
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -148,6 +148,13 @@ class LeaderboardRoutes(unittest.TestCase):
         text = self.text()
         self.assertEqual((text.count("1 tasks · runs bank\n"), text.count("1 tasks · runs shop\n"), text.count("runs bank, shop")), (2, 1, 0))
 
+    def test_an_axis_says_what_it_is_on_the_page_as_in_the_command(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        page, text = self.client.get("/api/leaderboard").get_json()["about"], self.text()
+        self.assertEqual(json.loads(self.text("--json"))["about"], page)
+        self.assertEqual(page["Retrieval"], {"definition": labels.DEFINITIONS["Retrieval"]})
+        self.assertEqual(text.count(f"Retrieval: {labels.DEFINITIONS['Retrieval']}\n"), 1)
+
     def test_the_command_says_why_a_run_scores_nothing(self):
         self.run_of("codex", "one", {"a": "resolved"}).identity.pop("benchmark_version")
         self.assertIn("  Warning: one: benchmark version not recorded\n", self.text())
@@ -164,6 +171,133 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual((said("  Capabilities cost"), said("  Domains cost")),
                          ("  Capabilities cost per attempt: 1.0 (3 observed)", "  Domains cost per attempt: 5.5 (6 observed)"))
         self.assertIn("time or cost per attempt", self.client.get("/leaderboard").get_data(as_text=True))
+
+    def weigh(self, body, **query):
+        """One change of the weights as the page saves it."""
+        self.client.get("/leaderboard").close()
+        with self.client.session_transaction() as session:
+            token = session["csrf"]
+        return self.client.post("/leaderboard/weights", json=body, query_string=query, headers={"X-CSRF-Token": token})
+
+    def test_page_and_command_agree_on_the_function_and_every_number_under_it(self):
+        self.run_of("codex", "one", {"a": "resolved", "b": "agent_error", "c": "resolved"})
+        self.run_of("codex", "bank", {"x": "agent_error"}, "tau3-bench", "banking_knowledge")
+        self.assertEqual(self.client.post("/leaderboard/weights", json={"function": "matrix"}).status_code, 403)
+        self.assertEqual(self.weigh({"cell": {"benchmark": "gaia", "axis": "Speed", "weight": 1}}).status_code, 400)
+        self.assertEqual(self.weigh({"function": "other"}).status_code, 400)
+        board = lambda **query: self.client.get("/api/leaderboard", query_string=query).get_json()
+        self.assertEqual(board()["function"], "counts")
+        # every cell is 1 at first; three of four Retrieval tasks are GAIA's: 2 of 3 resolved there, 0 of 1 at the bank
+        self.assertEqual(self.weigh({"function": "matrix"}).get_json()["weights"]["benchmarks"][0]["cells"]["Retrieval"], {"weight": 1})
+        self.assertEqual(self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": .25}}).status_code, 200)
+        self.assertEqual(self.weigh({"axis": {"axis": "Retrieval", "weight": 3}}).status_code, 200)
+        retrieval = {"counts": 1 / 2, "vector": 1 / 2, "matrix": (.25 * 2 / 3) / 1.25}
+        for function in ("counts", "vector", "matrix"):
+            # one function set by the command, the others by the page
+            self.text("--function", function) if function == "vector" else self.weigh({"function": function})
+            for query, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"hide_axis": "Money"}, ["--hide-axis", "Money"])):
+                page, command = board(**query), json.loads(self.text("--json", *words))
+                self.assertEqual((command["function"], command["rows"], command["weights"]), (function, page["rows"], page["weights"]), (function, query))
+                row = next(r for r in page["rows"] if r["has_runs"])
+                self.assertAlmostEqual(row[page["tasks"]]["axes"]["Retrieval"]["resolved"], retrieval[function], msg=(function, query))
+        # the command saves what the page does: Normalize, a weight of the matrix and of the vector, Reset and the function
+        self.text("--normalize-weights")
+        cells = lambda: {b["key"]: b["cells"]["Retrieval"]["weight"] for b in board()["weights"]["benchmarks"]}
+        self.assertEqual(cells(), {"gaia": .2, "tau3-bench": .8})
+        self.assertEqual(self.weigh({"normalize": "matrix"}).status_code, 200)
+        self.assertEqual(cells(), {"gaia": .2, "tau3-bench": .8})
+        self.text("--weight", "tau3-bench:Retrieval=2")
+        self.assertEqual(cells(), {"gaia": .2, "tau3-bench": 2})
+        self.assertEqual(self.weigh({"reset": "matrix"}).get_json()["function"], "matrix")
+        self.assertEqual((cells(), board()["weights"]["vector"]["Retrieval"]), ({"gaia": 1, "tau3-bench": 1}, 3))    # the matrix's, not the vector's
+        self.text("--function", "vector", "--axis-weight", "Retrieval=2", "--axis-weight", "Memory=")
+        self.assertEqual((board()["function"], board()["weights"]["vector"]["Retrieval"], board()["weights"]["vector"]["Memory"]), ("vector", 2, 1))
+        self.assertEqual(self.weigh({"axis": {"axis": "Retrieval"}}).get_json()["weights"]["vector"]["Retrieval"], 1)
+        self.text("--function", "counts")
+        self.assertEqual(board()["function"], "counts")
+
+    def test_a_refused_change_of_the_weights_saves_nothing(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        self.weigh({"function": "matrix"})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}})
+        saved = lambda: self.client.get("/api/leaderboard").get_json()["weights"]["benchmarks"][0]["cells"]["Retrieval"]["weight"]
+        # a board the address or the command does not name: refused before Reset, or anything, is saved
+        self.assertEqual(self.weigh({"reset": "matrix"}, row="stale").status_code, 400)
+        with patch.object(parse, "load_all", return_value=self.jobs):
+            self.assertEqual(cli.main(["leaderboard", self.folder, "--row", "unknown-row", "--reset-weights"]), 2)
+        self.assertEqual(saved(), 3)
+        # what is not one change, spelled as the route says: never read as a cell with no weight
+        for body in ({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weights": 5}}, {"cell": {"benchmark": "gaia"}}, {"cell": []}, {"function": True},
+                     {"axis": {"weight": 2}}, {"axis": {"axis": "Retrieval", "weights": 2}}, {"on": True},
+                     {"reset": False}, {"reset": True}, {"normalize": "other"}, {"reset": True, "function": "matrix"}, {"other": 1}, {}, [], 5):
+            self.assertEqual(self.weigh(body).status_code, 400, body)
+        self.assertEqual(saved(), 3)
+        # Reset and Normalize of a function no longer active, and Reset under Counts: refused, naming the function
+        self.text("--function", "vector")
+        for body in ({"reset": "matrix"}, {"normalize": "matrix"}):
+            answer = self.weigh(body)
+            self.assertEqual((answer.status_code, answer.get_json()["error"]), (400, "The function is now Weight vector. Nothing is changed."), body)
+        with patch.object(parse, "load_all", return_value=self.jobs), redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(cli.main(["leaderboard", self.folder, "--function", "counts", "--reset-weights"]), 2)
+        self.assertEqual((said.getvalue(), saved()), ("Counts has no weights to reset. Nothing is changed.\n", 3))
+        # every weight of an axis at 0: the command names the axis it cannot score
+        self.weigh({"function": "matrix"})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 0}})
+        self.assertIn("  Not scored: Retrieval. The weights sum to 0.\n", self.text())
+
+    def test_a_weights_file_that_does_not_read_names_the_command_that_resets_it(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        path = Path(paths.config_dir()) / "leaderboard-weights.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"schema": 7}')
+        html = self.client.get("/leaderboard").get_data(as_text=True)
+        self.assertIn("To reset it: nullius leaderboard --reset-weights</p>", html)
+        self.assertIn('id="lb-weights" hidden', html)                     # counts, and no weight shown
+        answer = self.weigh({"function": "matrix"})
+        self.assertEqual((answer.status_code, "nullius leaderboard --reset-weights" in answer.get_json()["error"]), (400, True))
+        self.assertEqual(path.read_text(), '{"schema": 7}')
+        self.assertIn("Function: Counts\n", self.text("--reset-weights"))
+        self.assertNotIn("reset", self.client.get("/leaderboard").get_data(as_text=True).split("<section")[0])
+
+    def test_the_board_the_commands_text_and_its_json_say_the_function(self):
+        self.run_of("codex", "one", {"a": "resolved", "b": "agent_error"})
+        self.run_of("codex", "bank", {"x": "resolved"}, "tau3-bench", "banking_knowledge")
+        pressed = 'data-function="{}" aria-pressed="true"'
+        # Scoring is one dialog, opened from the page's title: the view, the unchecked labels and the function
+        html = self.client.get("/leaderboard").get_data(as_text=True)
+        dialog = html[html.index('<dialog class="std-how lb-scoring" id="lb-scoring"'):html.index("</dialog>")]
+        for control in ('data-set="tasks"', 'data-set="unchecked"', 'data-function="counts"', 'data-function="vector"', 'data-function="matrix"',
+                        'data-weights-do="normalize"', 'data-weights-do="reset"', 'id="lb-weights"'):
+            self.assertEqual((control in dialog, control in html.replace(dialog, "")), (True, False), control)
+        self.assertIn(">Counts</button>", dialog)
+        self.assertIn(">Weight vector</button>", dialog)
+        self.assertIn(">Weight matrix</button>", dialog)
+        says = '<span class="small muted" id="lb-weights-on">{}</span>'
+        notes = {"vector": "Overall: the weighted average of the axes", "matrix": "Overall: the average of the weighted axes"}
+        self.assertIn(pressed.format("counts"), html)
+        self.assertIn('id="lb-weights-on" hidden', html)
+        self.assertIn("Function: Counts\n", self.text())
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Money", "weight": 2}})
+        self.weigh({"axis": {"axis": "Retrieval", "weight": 4}})
+        for function, note in notes.items():
+            self.weigh({"function": function})
+            html = self.client.get("/leaderboard").get_data(as_text=True)
+            self.assertIn(pressed.format(function), html)
+            self.assertIn(says.format(note), html)
+            self.assertEqual(html.count('aria-pressed="true"', html.index('aria-label="Function"'), html.index('id="lb-weights"')), 1)
+        text = self.text("--function", "vector")
+        self.assertIn("Function: Weight vector · Overall: the weighted average of the axes\n", text)
+        self.assertIn("  Capabilities: ", text)
+        self.assertIn("Retrieval 4 · ", text)
+        self.assertNotIn("GAIA 3", text)
+        text = self.text("--function", "matrix")
+        self.assertIn("Function: Weight matrix · Overall: the average of the weighted axes\n", text)
+        self.assertIn("  Retrieval: GAIA 3 · τ³-bench 1\n", text)
+        self.assertIn("  Not applied: GAIA Money 2. No compared task of the benchmark has the label.\n", text)
+        document = json.loads(self.text("--json"))
+        self.assertEqual((document["function"], document["weights"]["name"], document["weights"]["unused"]),
+                         ("matrix", "Weight matrix", [{"benchmark": "gaia", "name": "GAIA", "axis": "Money", "weight": 2}]))
 
     def test_saved_scoring_weights_are_said_and_the_file_is_never_touched(self):
         self.run_of("codex", "one", {"a": "resolved"})

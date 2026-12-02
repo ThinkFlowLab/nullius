@@ -3,7 +3,7 @@
 {% from '_page.html' import page_head %}
 {% from 'runs/_launch_ask.html' import delete_ask, dialogs %}
 {% extends "base.html" %}
-{% block title %}Runs — Nullius{% endblock %}
+{% block title %}Runs · Nullius{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/launches.css') }}">
 <script src="{{ url_for('static', filename='tables.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
@@ -19,14 +19,14 @@
         {%- if kind == 'control' %} data-control="{{ r.control }}" data-state="{{ v.state if v else 'pending' }}"
         {%- else %} data-outcomes="{% if j %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"{% endif %}>
         {%- if part == 'shard' %}
-        <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, workspace=none if j else workspace.name) }}{% endif %}</span></div></td>
+        <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, workspace=workspace.name) }}{% endif %}</span></div></td>
         {%- else %}
         <td>{% if part == 'fold' %}<div class="la-fold-who"><button class="la-fold-btn" type="button" aria-expanded="false" aria-controls="fold-{{ L.key }}-{{ r.control or '' }}-{{ r.job_id }}" aria-label="Shards of {{ r.control or (j.agent_label if j and j.agent_label else r.job_id) }}"></button>{% endif %}<div class="la-who"><span class="la-name">
           {%- if kind == 'control' %}
-          {%- if part == 'fold' or r.twice %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=none if j else workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
+          {%- if part == 'fold' or r.twice %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
           {%- else %}
           {%- set name = row_name(r, L) %}
-          {%- if part == 'fold' or r.twice %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=none if j else workspace.name) }}">{{ name }}</a>{% endif %}
+          {%- if part == 'fold' or r.twice %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ name }}</a>{% endif %}
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
           {%- if part == 'fold' %}
@@ -58,7 +58,7 @@
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more">{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
-        <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=none if j else workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open →' }}</a>{% endif %}</td>
+        <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open →' }}</a>{% endif %}</td>
       </tr>
 {%- endmacro %}
 
@@ -91,7 +91,7 @@
 <div class="bar">
   {% for k in ORDER %}{% if totals[k] %}
     <button class="seg oc-{{ k }}" style="flex:{{ totals[k] }}" data-outcome="{{ k }}"
-            title="{{ LABELS[k] }}: {{ totals[k] }} — click to filter"></button>
+            title="{{ LABELS[k] }}: {{ totals[k] }}: click to filter"></button>
   {% endif %}{% endfor %}
 </div>
 <div class="runs-filters">
@@ -130,7 +130,7 @@
     {#- the controls themselves are rows at the top of the table; this line says what they add up to #}
     <div class="launch-checks{{ ' none' if not g.controls }}">
       <span class="lc-label">Task checks</span>
-      <span class="lc-verdict {{ 'ok' if g.checked else 'open' }}">{{ g.verdict or 'No nop or oracle ran with this launch: its tasks are not checked.' }}{% if g.feasibility %} <a href="{{ url_for('feasibility_page', job_id=g.feasibility) }}">Feasibility</a>{% endif %}</span>
+      <span class="lc-verdict {{ 'ok' if g.checked else 'open' }}">{{ g.verdict or 'No nop or oracle ran with this launch: its tasks are not checked.' }}{% if g.feasibility %} <a href="{{ url_for('feasibility_page', job_id=g.feasibility, workspace=workspace.name) }}">Feasibility</a>{% endif %}</span>
     </div>
     {% endif %}
     {% if g.agents or g.controls %}
@@ -147,10 +147,10 @@
     {% endif %}
     <footer class="launch-foot">
       <span>{{ g.summary or 'checks only' }}</span>
-      {% if g.paused %}<span class="launch-paused">Paused after a failure: <a href="{{ url_for('job', job_id=g.paused, workspace=workspace.name if g.paused in L.pending else none) }}">continue or stop</a></span>{% endif %}
+      {% if g.paused %}<span class="launch-paused">Paused after a failure: <a href="{{ url_for('job', job_id=g.paused, workspace=workspace.name) }}">continue or stop</a></span>{% endif %}
       <span class="header-spacer"></span>
-      {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe) }}">Open this launch's recipe</a>{% endif %}
-      {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare these {{ g.compare|length }}</a>
+      {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Recipe</a>{% endif %}
+      {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare {{ g.compare|length }}</a>
       {% elif g.agents %}<span class="faint" title="Two finished agents with a verdict are needed">Compare needs two finished agents</span>{% endif %}
       {#- every row is of runs Nullius made: the launch goes as one, its shards with it, asked first in the dialog below #}
       {% if g.gone %}{% call delete_ask(L, g.gone) %}{% for r in g.controls + g.agents %}<li>{{ row_name(r, L) }}{% if r.shards %} ({{ r.shards|length }} shards){% endif %}</li>{% endfor %}{% endcall %}{% endif %}
@@ -185,13 +185,13 @@
         data-f-dataset="{{ j.dataset }}" data-f-model="{{ j.model_name }}"
         data-f-agent="{{ j.agent_label }}"{% if v %} class="control-row" data-control="{{ v.control }}" data-state="{{ v.state }}"{% endif %}>
       {{ check_cell('Compare ' ~ j.job_id, j.job_id) }}
-      <td data-col="run"><a href="{{ url_for('job', job_id=j.job_id) }}">{{ j.job_id }}</a>
+      <td data-col="run"><a href="{{ url_for('job', job_id=j.job_id, workspace=workspace.name) }}">{{ j.job_id }}</a>
         {%- if j.is_preparing %} <span class="badge"
           title="Launched: Harbor has written this run's configuration and nothing else yet. No trial has started; the row will change on its own.">preparing</span>
         {%- elif j.is_running and e %} <span class="badge"
           title="This run was {{ e[0] }} at {{ e[1].strftime('%H:%M:%S') }}Z; Harbor never closed it, so its record still names {{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending. Those trials will not run.">{{ e[0] }}</span>
         {%- elif j.is_running %} <span class="badge warn"
-          title="{{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending — this run is not finished; its numbers are partial">running</span>{% endif %}</td>
+          title="{{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending; this run is not finished; its numbers are partial">running</span>{% endif %}</td>
       <td data-col="agent"><span>{{ j.agent_label or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
           title="Harbor control: applies the gold patch or does nothing. Never calls a model.">control</span>{% endif %}</td>
@@ -231,7 +231,7 @@
          and the two rates show absence with the verdict in their tooltip.
          All three sort at -2 — below the agents and below a run nothing
          scored (-1) — so the columns keep the controls apart. #}
-      {% set ctl_title = v.control ~ " is a Harbor control: it must be " ~ v.expected ~ " on every task — " ~ v.label ~ ". Not a score." %}
+      {% set ctl_title = v.control ~ " is a Harbor control: it must be " ~ v.expected ~ " on every task: " ~ v.label ~ ". Not a score." %}
       <td data-col="solved" data-sort="-2" class="align-right control-verdict {{ v.state }}" title="{{ ctl_title }}">{{ v.label }}</td>
       <td data-col="raw" data-sort="-2" class="align-right faint" title="{{ ctl_title }}">—</td>
       <td data-col="adjusted" data-sort="-2" class="align-right faint" title="{{ ctl_title }}">—</td>

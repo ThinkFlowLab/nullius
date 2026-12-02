@@ -204,8 +204,8 @@ def _bench_page(b: dict) -> dict:
                         "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "gone": x.get("comparable") == [],
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) not in (False, []), "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
-                            "sent": {p: {m: pre + (x.get("served_as") or {}).get(m, m) for m in definitions.paper_models(x)}
-                                     for p, pre in x["providers"].items()}}
+                            "sent": {p: {m: definitions.setup_model(x, m, p) for m in definitions.paper_models(x)}
+                                     for p in x["providers"]}}
                            if "models" in x else {"any": True, "providers": list(x["providers"])})}
                        for k, x in (b.get("setups") or {}).items() if k == "original"],
             # its own options (a search, a mode): each value with its line and what it needs; and the host requirements
@@ -628,6 +628,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("agent", f"Choose how {b['label']} runs: " + ("as published, " if b.get("setups") else "") + f"with {what}, or a check.")
     several = len(refs) > 1
     picks = []                         # [{o, control, given, opts}]
+    listed = []                        # the picks as Review lists them, with a procedure whose model is not yet one it runs
     provider_ = recipe.get("provider") if recipe.get("provider") in PROVIDERS else ""
     for ref in refs:
         control = ref in definitions.CONTROLS
@@ -643,6 +644,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             continue
         if ref == "original" or own:
             orig = (b.get("setups") or {}).get("original") or {}
+            at = len(listed)                   # its Review row: only a procedure the benchmark has waits for its model
+            if orig or own:
+                listed.append({"control": False, "setup": True, "agent": own})
             picked = str(recipe.get("model") or "").strip()
             if not picked:
                 add("model", "Choose a model.", unset=True)
@@ -659,6 +663,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model" if orig else "agent", why_not[0].upper() + why_not[1:] + ".")
                 continue
             picks.append({"o": o, "control": False, "setup": True, "given": {}, "opts": {}, "model": picked or o["asked"], "agent": own})
+            listed[at:] = [picks[-1]]
             continue
         if control:
             o = definitions.control(b, ref)
@@ -683,6 +688,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             for why_not in bad:
                 add("agent", f"{o['label']}: " + why_not)
         picks.append({"o": o, "control": control, "given": given, "opts": opts})
+        listed.append(picks[-1])
     # the benchmark's own options (``bench_options``), each on the datasets it applies to; what the chosen
     # values need: embedding and reranker models through the run's relay, the machine's programs
     chosen_opts = recipe.get("bench_options") or {}
@@ -778,7 +784,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if not _MODEL.match(model) and (needs_model or model):
         add("model", "Choose a model or enter its ID.", unset=not model)
     if model_choice == "paper" and model in orig.get("models", []) and provider_ in orig.get("providers", {}):
-        model = orig["providers"][provider_] + (orig.get("served_as") or {}).get(model, model)
+        model = definitions.setup_model(orig, model, provider_)
     # each unit tried K times (the upstream's --num-trials: pass^k); the user simulator's and the judge's models
     repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1, 32)
     if repeat is None:
@@ -1039,8 +1045,6 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         for role in served:
             if not {sent_of(p)[role] for p in picks} & everything:
                 add("model", f"Served by: no job of this recipe calls {roles[role]}; leave it empty.")
-    if errors:
-        return out
     # the roles whose own provider a job calls: their keys are the run's too (execution.Plan.roles)
     out["roles"] = {r: c for r, c in role_choice.items()
                     if (judges if r == "judge" else bool(b.get("simulator")) and any(not p["control"] for p in picks))}
@@ -1057,13 +1061,12 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                   for x, e in zip(dss, each)}
     planned_of.update({ds_id: s["planned"] for ds_id, s in start_of.items() if "planned" in s})
     planned = sum(planned_of.values()) if all(planned_of.values()) else None
-    starts = [start_of.get(x["id"], {}).get("units", planned_of[x["id"]]) for x in dss]
-    begin = sum(starts) if all(starts) else None
-    for ds_id, s in start_of.items():
+    for ds_id, s in list(start_of.items()):
         if planned_of.get(ds_id) and s["units"] > planned_of[ds_id]:
             add("dataset", f"Start with {s['units']} {nouns}: {ds_id} plans {planned_of[ds_id]}.")
-    if errors:
-        return out
+            del start_of[ds_id]                # Review lists the plan, not a start bigger than it
+    starts = [start_of.get(x["id"], {}).get("units", planned_of[x["id"]]) for x in dss]
+    begin = sum(starts) if all(starts) else None
     many = len(dss) > 1
     pairs = [(x, p) for x in dss for p in picks]
 
@@ -1117,32 +1120,108 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 "# and NULLIUS_<ROLE>_BASE_URL.\n"
                 + _script(command))
 
-    out["shards"] = []
-    commands = []
-    for i, where in enumerate(targets, 1):
-        parts, jobs = [], []
-        for d, p in pairs:
-            command = command_for(d, p, i)
-            commands.append(command)
-            parts.append({"id": word_of(d, p) or definitions.job_word(p.get("agent") or p["o"]),
-                          "label": " · ".join(([d.get("label") or d["id"]] if many else []) + [(p.get("agent") or p["o"])["label"]]) + (f" · shard {i}/{of}" if of > 1 else ""),
-                          "script": script_for(d, p, command, i)})
-            # a shard's launch id, so its run record joins the launch before its job is written (runs.launches)
-            jobs.append({"name": job_of(d, p, i), "agent": p["agent"]["key"] if p.get("agent") else p["o"]["_ref"], "dataset": definitions.ref_of(b),
-                         **({"launch": launch_of(d, p)} if of > 1 else {})})
-        out["shards"].append({"where": where, "index": i, "of": of, "name": f"{name}-shard-{i}of{of}" if of > 1 else name,
-                              "command": "\n".join(commands[-len(pairs):]), "script": parts[0]["script"], "parts": parts, "jobs": jobs})
-    out["script"] = "\n".join(pt["script"] for pt in out["shards"][0]["parts"]) if len(pairs) > 1 else out["shards"][0]["script"]
-    out["parts"] = [pt for sh in out["shards"] for pt in sh["parts"]]
-    out["jobs"] = [j for sh in out["shards"] for j in sh["jobs"]]
+    noun_one = (b.get("units") or {}).get("noun", "unit")
+    if picks and all(p.get("setup") for p in picks):
+        noun_one = picks[0]["o"]["units"]["noun"]
+
+    def first_words(ds_id: str) -> str:
+        """What a start runs first and what it leaves for later, in a sentence of Review."""
+        m, whole = start_of[ds_id]["units"], planned_of.get(ds_id)
+        rest = (whole - m) if whole else None
+        ran = f"{m} {noun_one if m == 1 else nouns} {'runs' if m == 1 else 'run'} first ({start_of[ds_id]['label']})"
+        if rest == 0:
+            return ran + ", and nothing is left for later"
+        left = "the rest stay" if rest is None else f"the other {rest} {'stays' if rest == 1 else 'stay'}"
+        return f"{ran}; {left} planned, to run later from the job's page"
+
+    def row(p: dict) -> list:
+        o = p.get("o")
+        if p["control"]:
+            return [STEP["agent"], "Check", f"{o['label']} ({o['key']}) · {o['source']} · {o['from']}"]
+        if p.get("agent"):
+            return [STEP["agent"], "Participant", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
+        if p.get("setup"):                                                          # the version's own procedure
+            return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
+        proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
+        return [STEP["agent"], "Agent" if side == "agent" else "Module", f"{o['label']} · {protocol(o)} · proven {proven}"]
+    # an option's values by dataset and participant (per_scope), for a Review row per value
+    scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
+    holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])
+    holders = lambda k, v: {sc for sv in per_scope.values() for sc, vals in sv if vals.get(k) == v}
+    values_of = lambda k: {vals[k] for sv in per_scope.values() for _, vals in sv if k in vals}
+    whose = lambda p: "its own procedure" if p.get("setup") else "checks" if p["control"] else p["o"]["label"]
+    # Nothing in the run asks a model: no key is handed to it, and none need be set.
+    keyless = only_controls and not judges and not needs["embeddings"] and not needs["reranker"]
+    # a row for each step chosen, an error or not: Review lists them above the errors
+    out["review"] = [[STEP["benchmark"], "Benchmark", f"{b['label']} · needs {', '.join(b['needs'])}"],
+                     [STEP["runner"], "Runner", "Nullius"],
+                     *([[STEP["dataset"], "Datasets" if many else "Dataset",
+                      ", ".join(f"{x.get('label') or x['id']}" + (f" · task set {set_of[x['id']]['label']}"
+                                                                   + ("" if x["id"] in start_of else f" · {set_of[x['id']]['units']} {bench_nouns}")
+                                                                   if x["id"] in set_of else f" · {x['units']} {bench_nouns}" if x.get("units") and x["id"] not in start_of else "")
+                                # started on some of the plan: what runs first, and what stays for later
+                                + (f" · {first_words(x['id'])}" if x["id"] in start_of else "") for x in dss)]] if dss else []),
+                     *[[STEP["limits" if (b.get("options") or {})[k].get("limit") else "dataset" if (b.get("options") or {})[k].get("step") else "agent"], (b.get("options") or {})[k].get("label") or k.replace("_", " ").capitalize(),
+                        _shown((b.get("options") or {})[k], v, next(vals for sv in per_scope.values() for _, vals in sv if vals.get(k) == v)) + ("" if k in chosen_opts else " (its default)")
+                        + ("" if all(holds(x, k, v) for x in dss) else f" · {', '.join(x.get('label') or x['id'] for x in dss if holds(x, k, v))}")
+                        + ("" if len(values_of(k)) == 1 else " · " + ", ".join(dict.fromkeys(whose(p) for p in picks if scope_of(p) in holders(k, v))))]
+                       for k, v in dict.fromkeys((k, v) for sv in per_scope.values() for _, vals in sv for k, v in vals.items())     # a row per value: datasets and participants may differ
+                       if (b.get("options") or {})[k].get("step") != "where" and not (k == "agent" and definitions.own_agents(b))
+                       and not ((b.get("options") or {})[k].get("when") or {}).get("agent")
+                       or "agent" in ((b.get("options") or {})[k].get("when") or {}) and any(      # one of its own agents' settings: that agent's
+                           p.get("agent") and p["agent"]["start"]["driver"]["agent"] in b["options"][k]["when"]["agent"] for p in picks)],
+                     *[row(p) for p in listed],
+                     *[[STEP["agent"], "Options" + (f" of {p['o']['label']}" if several else ""),
+                        ", ".join(f"{(p['o'].get('options') or {}).get(k, {}).get('label') or k.replace('_', ' ').capitalize()} {v}"
+                                  + (f" ({b['label']}'s)" if k in (b.get("agent_options") or {}) else "" if k in p["given"] else " (its default)")
+                                  for k, v in p["opts"].items())]
+                       for p in picks if p["opts"]],
+                     [STEP["model"], "Model", "none: a control calls no model" if keyless and all(p["control"] for p in listed)
+                      else (f"{providers.label(providers.choice(provider, str(recipe.get('endpoint') or '')))} · " if provider in PROVIDERS else "")
+                      + ((model or "not chosen") if not listed or any(not p["control"] for p in listed) else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
+                      + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if b.get("simulator") else "")
+                      + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
+                      + (f" · judge {judge_model or b['score']['judge']['model']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
+                      + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")
+                      + (f" on {providers.label(out['roles']['judge'])}" if "judge" in out["roles"] else "")
+                      + "".join(f" · {SERVED_LABEL[r_]} served by {', '.join(s)}" for r_, s in served.items())
+                      + "".join(f" · {SERVED_LABEL[r_]} reasoning {', '.join(out['own_reasoning'][r_])} ({'the agent' if r_ == 'model' else 'the benchmark'}'s)"
+                                if r_ in out["own_reasoning"] else f" · {SERVED_LABEL[r_]} reasoning {levels[r_]}"
+                                for r_ in roles if r_ in levels or r_ in out["own_reasoning"])],
+                     [STEP["limits"], "Scope", (f"{begin} first, {planned - begin if planned else 'the rest'} later" if start_of and begin
+                      else f"{planned or 'all'} planned, {begin or 'all'} to begin" if set_of or start_of
+                      else f"{'first ' + str(n) if isinstance(limit, int) else 'all ' + str(total or '')} {nouns}")
+                      + (" of each shard" if of > 1 and isinstance(limit, int) else "")
+                      + (" · as many at a time as Boat allows" if backend == "boat" and not recipe.get("concurrency") else f" · {conc} at a time" if conc else "")
+                      + (" of each dataset" if many and isinstance(limit, int) and not (set_of or start_of) else "")
+                      + (f" · {len(pairs)} jobs, one after the other" if len(pairs) > 1 else "")
+                      + (f" · {repeat} attempts each (pass^1 to pass^{repeat})" if repeat > 1 else "")
+                      + (f" · up to {retries} {'retry' if retries == 1 else 'retries'} an attempt" if retries else "")
+                      + (" · a setup counts " + next(p["o"]["units"]["nouns"] for p in picks if p.get("setup"))
+                         if any(p.get("setup") for p in picks) and not all(p.get("setup") for p in picks) else "")],
+                     *([[STEP["limits"], "Spending cap", f"${ledger.usd(cap)}"
+                         + (f" in all · ${ledger.usd(share)} for each of {paying} jobs" if paying > 1 else "")]] if share else []),
+                     *([[STEP["limits"], f"Spending cap per {noun}", f"${ledger.usd(per_unit)}"]] if per_unit else []),
+                     *([[STEP["limits"], "Time limits", " · ".join(f"{k} {v / 60:g} min" for k, v in forced.items())]] if forced else []),
+                     *([[STEP["limits"], "Turns per conversation", str(turns)]] if turns else []),
+                     *([[STEP["limits"], f"Model calls per {noun}", str(calls)]] if calls else []),
+                     *([[STEP["limits"], "Model exchanges", keep + (f" · at most {keep_mb} MB per {noun}" if keep != "off" else "")]]
+                       if (keep, keep_mb) != (exchanges.DEFAULT, exchanges.MAX_MB) else []),
+                     *([[STEP["where"], "Where", (f"Boat sandboxes · one {boat.SIZES[boat_size]['label']} VM per {noun}" if backend == "boat"
+                      else (f"{of} shards, one per machine: " if of > 1 else "")
+                      + ", ".join(where_label(t) for t in targets) + f" · {backend} backend")
+                      + "".join(f" · {w.get('label') or k.replace('_', ' ').capitalize()} {(w.get('names') or {}).get(v) or v}" for k, v in {k: v for vals in per_ds.values() for k, v in vals.items()}.items()
+                                if (w := (b.get("options") or {})[k]).get("step") == "where")]]
+                       if not any(e["step"] == STEP["where"] for e in errors) else [])]
+    if errors:
+        return out
     # docker where it runs: the container backend, a control run in each unit's own image, whatever the backend,
     # or an agent's code checked on Boat (it comes back from the VM to the check container)
     own = any(definitions.own_image(definitions.environment_of(b, None, x)[1]) for x in dss)
     checked = backend == "boat" and (b.get("score") or {}).get("runs_code") and any(not p["control"] and not p.get("setup") for p in picks)
     out["docker"] = backend == "container" or (own and any(p["control"] for p in picks)) or bool(checked)
     out["model"] = model
-    # Nothing in the run asks a model: no key is handed to it, and none need be set.
-    out["keyless"] = only_controls and not judges and not needs["embeddings"] and not needs["reranker"]
+    out["keyless"] = keyless
     # what the machines must have for the chosen options (``host``)
     on_host = [] if backend == "boat" and whole else needs["host"]     # each VM installs them (boat_units.prepare)
     if backend == "container" and any(p.get("setup") for p in picks):
@@ -1163,96 +1242,6 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     declared = definitions.secrets_of(b)
     out["licences"] = {"benchmark": b["key"], "names": sorted({s["name"] for s in declared}),
                        "providers": {s["name"]: s["provider"] for s in declared if s.get("provider")}}
-
-
-    noun_one = (b.get("units") or {}).get("noun", "unit")
-    if picks and all(p.get("setup") for p in picks):
-        noun_one = picks[0]["o"]["units"]["noun"]
-
-    def first_words(ds_id: str) -> str:
-        """What a start runs first and what it leaves for later, in a sentence of Review."""
-        m, whole = start_of[ds_id]["units"], planned_of.get(ds_id)
-        rest = (whole - m) if whole else None
-        ran = f"{m} {noun_one if m == 1 else nouns} {'runs' if m == 1 else 'run'} first ({start_of[ds_id]['label']})"
-        if rest == 0:
-            return ran + ", and nothing is left for later"
-        left = "the rest stay" if rest is None else f"the other {rest} {'stays' if rest == 1 else 'stay'}"
-        return f"{ran}; {left} planned, to run later from the job's page"
-
-    def row(p: dict) -> list:
-        o = p["o"]
-        if p["control"]:
-            return [STEP["agent"], "Check", f"{o['label']} ({o['key']}) · {o['source']} · {o['from']}"]
-        if p.get("agent"):
-            return [STEP["agent"], "Participant", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
-        if p.get("setup"):                                                          # the version's own procedure
-            return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
-        proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
-        return [STEP["agent"], "Agent" if side == "agent" else "Module", f"{o['label']} · {protocol(o)} · proven {proven}"]
-    # an option's values by dataset and participant (per_scope), for a Review row per value
-    scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
-    holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])
-    holders = lambda k, v: {sc for sv in per_scope.values() for sc, vals in sv if vals.get(k) == v}
-    values_of = lambda k: {vals[k] for sv in per_scope.values() for _, vals in sv if k in vals}
-    whose = lambda p: "its own procedure" if p.get("setup") else "checks" if p["control"] else p["o"]["label"]
-    out["review"] = [[STEP["benchmark"], "Benchmark", f"{b['label']} · needs {', '.join(b['needs'])}"],
-                     [STEP["runner"], "Runner", "Nullius"],
-                     [STEP["dataset"], "Datasets" if many else "Dataset",
-                      ", ".join(f"{x.get('label') or x['id']}" + (f" · task set {set_of[x['id']]['label']}"
-                                                                   + ("" if x["id"] in start_of else f" · {set_of[x['id']]['units']} {bench_nouns}")
-                                                                   if x["id"] in set_of else f" · {x['units']} {bench_nouns}" if x.get("units") and x["id"] not in start_of else "")
-                                # started on some of the plan: what runs first, and what stays for later
-                                + (f" · {first_words(x['id'])}" if x["id"] in start_of else "") for x in dss)],
-                     *[[STEP["limits" if (b.get("options") or {})[k].get("limit") else "dataset" if (b.get("options") or {})[k].get("step") else "agent"], (b.get("options") or {})[k].get("label") or k.replace("_", " ").capitalize(),
-                        _shown((b.get("options") or {})[k], v, next(vals for sv in per_scope.values() for _, vals in sv if vals.get(k) == v)) + ("" if k in chosen_opts else " (its default)")
-                        + ("" if all(holds(x, k, v) for x in dss) else f" · {', '.join(x.get('label') or x['id'] for x in dss if holds(x, k, v))}")
-                        + ("" if len(values_of(k)) == 1 else " · " + ", ".join(dict.fromkeys(whose(p) for p in picks if scope_of(p) in holders(k, v))))]
-                       for k, v in dict.fromkeys((k, v) for sv in per_scope.values() for _, vals in sv for k, v in vals.items())     # a row per value: datasets and participants may differ
-                       if (b.get("options") or {})[k].get("step") != "where" and not (k == "agent" and definitions.own_agents(b))
-                       and not ((b.get("options") or {})[k].get("when") or {}).get("agent")
-                       or "agent" in ((b.get("options") or {})[k].get("when") or {}) and any(      # one of its own agents' settings: that agent's
-                           p.get("agent") and p["agent"]["start"]["driver"]["agent"] in b["options"][k]["when"]["agent"] for p in picks)],
-                     *[row(p) for p in picks],
-                     *[[STEP["agent"], "Options" + (f" of {p['o']['label']}" if several else ""),
-                        ", ".join(f"{(p['o'].get('options') or {}).get(k, {}).get('label') or k.replace('_', ' ').capitalize()} {v}"
-                                  + (f" ({b['label']}'s)" if k in (b.get("agent_options") or {}) else "" if k in p["given"] else " (its default)")
-                                  for k, v in p["opts"].items())]
-                       for p in picks if p["opts"]],
-                     [STEP["model"], "Model", "none: a control calls no model" if out["keyless"]
-                      else f"{providers.label(providers.choice(provider, str(recipe.get('endpoint') or '')))} · " + (model if needs_model else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
-                      + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if b.get("simulator") else "")
-                      + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
-                      + (f" · judge {judge_model or b['score']['judge']['model']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
-                      + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")
-                      + (f" on {providers.label(out['roles']['judge'])}" if "judge" in out["roles"] else "")
-                      + "".join(f" · {SERVED_LABEL[r_]} served by {', '.join(s)}" for r_, s in served.items())
-                      + "".join(f" · {SERVED_LABEL[r_]} reasoning {', '.join(out['own_reasoning'][r_])} ({'the agent' if r_ == 'model' else 'the benchmark'}'s)"
-                                if r_ in out["own_reasoning"] else f" · {SERVED_LABEL[r_]} reasoning {levels[r_]}"
-                                for r_ in roles if r_ in levels or r_ in out["own_reasoning"])],
-                     [STEP["limits"], "Scope", (f"{begin} first, {planned - begin if planned else 'the rest'} later" if start_of and begin
-                      else f"{planned or 'all'} planned, {begin or 'all'} to begin" if set_of or start_of
-                      else f"{'first ' + str(n) if isinstance(limit, int) else 'all ' + str(total or '')} {nouns}")
-                      + (" of each shard" if of > 1 and isinstance(limit, int) else "")
-                      + (" · as many at a time as Boat allows" if backend == "boat" and not recipe.get("concurrency") else f" · {conc} at a time")
-                      + (" of each dataset" if many and isinstance(limit, int) and not (set_of or start_of) else "")
-                      + (f" · {len(pairs)} jobs, one after the other" if len(pairs) > 1 else "")
-                      + (f" · {repeat} attempts each (pass^1 to pass^{repeat})" if repeat > 1 else "")
-                      + (f" · up to {retries} {'retry' if retries == 1 else 'retries'} an attempt" if retries else "")
-                      + (" · a setup counts " + next(p["o"]["units"]["nouns"] for p in picks if p.get("setup"))
-                         if any(p.get("setup") for p in picks) and not all(p.get("setup") for p in picks) else "")],
-                     *([[STEP["limits"], "Spending cap", f"${ledger.usd(cap)}"
-                         + (f" in all · ${ledger.usd(share)} for each of {paying} jobs" if paying > 1 else "")]] if share else []),
-                     *([[STEP["limits"], f"Spending cap per {noun}", f"${ledger.usd(per_unit)}"]] if per_unit else []),
-                     *([[STEP["limits"], "Time limits", " · ".join(f"{k} {v / 60:g} min" for k, v in forced.items())]] if forced else []),
-                     *([[STEP["limits"], "Turns per conversation", str(turns)]] if turns else []),
-                     *([[STEP["limits"], f"Model calls per {noun}", str(calls)]] if calls else []),
-                     *([[STEP["limits"], "Model exchanges", keep + (f" · at most {keep_mb} MB per {noun}" if keep != "off" else "")]]
-                       if (keep, keep_mb) != (exchanges.DEFAULT, exchanges.MAX_MB) else []),
-                     [STEP["where"], "Where", (f"Boat sandboxes · one {boat.SIZES[boat_size]['label']} VM per {noun}" if backend == "boat"
-                      else (f"{of} shards, one per machine: " if of > 1 else "")
-                      + ", ".join(where_label(t) for t in targets) + f" · {backend} backend")
-                      + "".join(f" · {w.get('label') or k.replace('_', ' ').capitalize()} {(w.get('names') or {}).get(v) or v}" for k, v in {k: v for vals in per_ds.values() for k, v in vals.items()}.items()
-                                if (w := (b.get("options") or {})[k]).get("step") == "where")]]
     if agents_local:
         notes.append(f"{', '.join(agents_local)} {'run' if len(agents_local) > 1 else 'runs'} as you on {'each machine' if of > 1 else where_label(targets[0])}, with its permission requests granted: "
                      "the local backend is no sandbox.")
@@ -1273,6 +1262,26 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # Run asks first before every task of the datasets; a task set or a start on some tasks is a choice of tasks made already
     if not isinstance(limit, int) and not set_of and not start_of:
         out["confirm"] = f"Run all {total or ''} {nouns} of {b['label']}{' (' + ', '.join(x.get('label') or x['id'] for x in dss) + ')' if many else ''} with {', '.join(p['o']['label'] for p in picks)}?".replace("  ", " ")
+    if errors:                           # a setup a container cannot hold (above): no script, no jobs either
+        return out
+    out["shards"] = []
+    commands = []
+    for i, where in enumerate(targets, 1):
+        parts, jobs = [], []
+        for d, p in pairs:
+            command = command_for(d, p, i)
+            commands.append(command)
+            parts.append({"id": word_of(d, p) or definitions.job_word(p.get("agent") or p["o"]),
+                          "label": " · ".join(([d.get("label") or d["id"]] if many else []) + [(p.get("agent") or p["o"])["label"]]) + (f" · shard {i}/{of}" if of > 1 else ""),
+                          "script": script_for(d, p, command, i)})
+            # a shard's launch id, so its run record joins the launch before its job is written (runs.launches)
+            jobs.append({"name": job_of(d, p, i), "agent": p["agent"]["key"] if p.get("agent") else p["o"]["_ref"], "dataset": definitions.ref_of(b),
+                         **({"launch": launch_of(d, p)} if of > 1 else {})})
+        out["shards"].append({"where": where, "index": i, "of": of, "name": f"{name}-shard-{i}of{of}" if of > 1 else name,
+                              "command": "\n".join(commands[-len(pairs):]), "script": parts[0]["script"], "parts": parts, "jobs": jobs})
+    out["script"] = "\n".join(pt["script"] for pt in out["shards"][0]["parts"]) if len(pairs) > 1 else out["shards"][0]["script"]
+    out["parts"] = [pt for sh in out["shards"] for pt in sh["parts"]]
+    out["jobs"] = [j for sh in out["shards"] for j in sh["jobs"]]
     return out
 
 
