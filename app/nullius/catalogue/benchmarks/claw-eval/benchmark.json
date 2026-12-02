@@ -19,7 +19,8 @@
   "upstream_limitations": [
     "No release tag: pinned to main on 2026-08-04.",
     "At this commit a judge whose name contains gemini is called at a Gemini URL that OpenRouter does not serve.",
-    "Its judge, simulated user and own agent call only OpenAI-style chat completions: an Anthropic key cannot run it. Use OpenRouter or an OpenAI-compatible endpoint.",
+    "Its judge, simulated user and own agent call only OpenAI-style chat completions: an Anthropic key cannot run it. Use OpenRouter, OpenAI or an OpenAI-compatible endpoint.",
+    "No reference control: the tasks ship with no runnable solution.",
     "The sandbox image's packages are not pinned.",
     "While a task runs, its mock services listen on all of the machine's network interfaces, and its sandbox has internet access."
   ],
@@ -28,8 +29,7 @@
     "The sandbox image is built from the upstream's Dockerfile with its China mirrors replaced by the default servers.",
     "Another agent replaces the model in the upstream's loop: it gets the upstream's prompt and tools, plus a paragraph on where its tools are. Each tool call counts as one of the task's turns, parallel ones too.",
     "Another agent gets a task's attached images from the sandbox, never in its first message.",
-    "Original runs on the local backend only: its driver starts the sandbox with the machine's Docker.",
-    "No reference control: the tasks have no runnable solution."
+    "Original runs on the local backend only: its driver starts the sandbox with the machine's Docker."
   ],
   "datasets": [
     {

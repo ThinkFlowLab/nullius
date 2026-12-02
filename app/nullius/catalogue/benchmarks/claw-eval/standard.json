@@ -134,10 +134,7 @@
   "setups": {
     "original": {
       "summary": "The upstream's own agent loop on the run's model: _run_single_task, as claw-eval batch --sandbox runs a trial, with its sandbox, simulated user, graders and judge.",
-      "providers": {
-        "openrouter": "",
-        "custom": ""
-      },
+      "providers": {"openai": "", "openrouter": "", "custom": ""},
       "turn_seconds": 7200,
       "paper": "the Claw-Eval paper (arXiv 2604.06132)",
       "reference_agent": "Claw-Eval agent"
