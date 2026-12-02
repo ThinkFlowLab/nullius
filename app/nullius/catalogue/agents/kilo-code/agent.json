@@ -1,0 +1,93 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "kilo-code",
+  "label": "Kilo Code",
+  "company": "Kilo",
+  "summary": "Kilo's terminal coding agent with native ACP support.",
+  "upstream": {
+    "package": "@kilocode/cli",
+    "version": "7.8.40",
+    "license": "MIT"
+  },
+  "install": {
+    "npm": [
+      "@kilocode/cli@7.8.40"
+    ]
+  },
+  "start": {
+    "acp": [
+      "{install}/node_modules/.bin/kilo",
+      "acp"
+    ]
+  },
+  "model": {
+    "apis": [
+      "responses"
+    ],
+    "env": {
+      "KILO_CONFIG": "{home}/.config/kilo/kilo.json",
+      "XDG_CONFIG_HOME": "{home}/.config",
+      "XDG_DATA_HOME": "{home}/.local/share",
+      "XDG_CACHE_HOME": "{home}/.cache",
+      "XDG_STATE_HOME": "{home}/.local/state",
+      "KILO_DISABLE_AUTOUPDATE": "1",
+      "KILO_DISABLE_MODELS_FETCH": "1",
+      "KILO_DISABLE_LSP_DOWNLOAD": "1"
+    },
+    "files": {
+      "{home}/.config/kilo/kilo.json": "kilo.json"
+    }
+  },
+  "caches": [
+    "{home}/.npm",
+    "{home}/.config/kilo/node_modules"
+  ],
+  "options": {
+    "reasoning_effort": {
+      "summary": "Kilo model options.reasoningEffort; default leaves its upstream model-specific choice.",
+      "values": [
+        "default",
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "",
+        "none": "\"reasoningEffort\": \"none\"",
+        "minimal": "\"reasoningEffort\": \"minimal\"",
+        "low": "\"reasoningEffort\": \"low\"",
+        "medium": "\"reasoningEffort\": \"medium\"",
+        "high": "\"reasoningEffort\": \"high\"",
+        "xhigh": "\"reasoningEffort\": \"xhigh\""
+      }
+    },
+    "web_tools": {
+      "label": "Web tools",
+      "names": {"default": "On", "off": "Off"},
+      "summary": "Kilo webfetch and websearch permissions; default leaves its upstream rules.",
+      "values": [
+        "default",
+        "off"
+      ],
+      "default": "default",
+      "writes": {
+        "default": "",
+        "off": ", \"webfetch\": \"deny\", \"websearch\": \"deny\""
+      }
+    }
+  },
+  "fidelity": {
+    "command": [
+      "{install}/node_modules/.bin/kilo",
+      "run",
+      "--format",
+      "json",
+      "--",
+      "{prompt}"
+    ]
+  }
+}

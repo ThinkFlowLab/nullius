@@ -1,0 +1,88 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "openclaw",
+  "label": "OpenClaw",
+  "summary": "OpenClaw\u2019s personal assistant, with its native tools and configured MCP servers.",
+  "upstream": {
+    "package": "openclaw",
+    "version": "2026.11.12",
+    "license": "MIT"
+  },
+  "install": {
+    "npm": [
+      "node@24.22.1",
+      "npm@10.9.9"
+    ],
+    "commands": [
+      [
+        "env",
+        "PATH={install}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
+        "{install}/node_modules/node/bin/node",
+        "{install}/node_modules/npm/bin/npm-cli.js",
+        "install",
+        "--no-audit",
+        "--no-fund",
+        "--prefix",
+        "{install}",
+        "openclaw@2026.11.12"
+      ]
+    ]
+  },
+  "start": {
+    "acp": [
+      "python3",
+      "{here}/run.py",
+      "{install}"
+    ]
+  },
+  "model": {
+    "apis": [
+      "chat"
+    ],
+    "env": {
+      "OPENCLAW_STATE_DIR": "{home}/.openclaw",
+      "OPENCLAW_CONFIG_PATH": "{home}/.openclaw/openclaw.json",
+      "NULLIUS_BASE_URL": "{base_url}",
+      "NULLIUS_KEY": "{key}",
+      "NULLIUS_MODEL": "{model}",
+      "NULLIUS_REASONING": "{opt_reasoning_effort}",
+      "NULLIUS_WEB_TOOLS": "{opt_web_tools}"
+    }
+  },
+  "options": {
+    "reasoning_effort": {
+      "summary": "OpenClaw thinking level; default leaves its model-dependent level unset.",
+      "values": [
+        "default",
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "adaptive",
+        "max",
+        "ultra"
+      ],
+      "default": "default"
+    },
+    "web_tools": {
+      "label": "Web tools",
+      "summary": "OpenClaw web_search and web_fetch; default retains the upstream settings.",
+      "values": [
+        "default",
+        "off"
+      ],
+      "default": "default"
+    }
+  },
+  "fidelity": {
+    "command": [
+      "python3",
+      "{here}/run.py",
+      "{install}",
+      "--cli",
+      "{prompt}"
+    ]
+  }
+}

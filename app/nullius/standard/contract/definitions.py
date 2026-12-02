@@ -122,8 +122,8 @@ KINDS = {
 SLOTS = {"here", "install", "prompt"}
 _WORD = re.compile(r"^(?:[A-Za-z0-9_./:=@+-]|\{[a-z]+\})+$")
 _SLOT = re.compile(r"\{([a-z]+)\}")
-# An install command's word may also name a package's extras (path[extra,other]).
-_INSTALL_WORD = re.compile(r"^(?:[A-Za-z0-9_./:=@+,\[\]-]|\{[a-z]+\})+$")
+# An install command may name extras (path[extra,other]) or an archive version containing ~.
+_INSTALL_WORD = re.compile(r"^(?:[A-Za-z0-9_./:=@+,\[\]~-]|\{[a-z]+\})+$")
 _KEY = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}$")

@@ -11,10 +11,28 @@ from __future__ import annotations
 import unittest
 
 from nullius.catalogue import catalog
+from nullius.standard.contract import definitions
 from tests import catalogue_docs
 
 
 class SupportedPages(unittest.TestCase):
+    def test_agent_option_rows_group_only_versions_with_the_same_choices(self):
+        shared = {"summary": "Shared setting.", "values": ["off", "on"], "default": "off"}
+        versions = [dict(key="sample", label="Sample", _ref=f"sample@{v}", _version=v, _default="3",
+                         upstream={"version": v}, options={"shared": shared, "effort": dict(shared, **changes)})
+                    for v, changes in [("3", {"values": ["off", "on", "max"]}), ("2", {}), ("1", {})]]
+        page = catalogue_docs.render_agent_page(versions)
+        rows = [line for line in page.splitlines() if line.startswith("| `effort`")]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("`max`", rows[0])
+        self.assertIn("`sample@3`", rows[0])
+        self.assertNotIn("`sample@2`", rows[0])
+        self.assertNotIn("`max`", rows[1])
+        self.assertIn("`sample@2`", rows[1])
+        self.assertIn("`sample@1`", rows[1])
+        self.assertNotIn("every version", "\n".join(rows))
+        self.assertIn("every version", next(line for line in page.splitlines() if line.startswith("| `shared`")))
+
     def test_the_generated_files_are_current(self):
         self.assertEqual(catalogue_docs.stale(), [],
                          "run: python3 app/tests/catalogue_docs.py --write")
@@ -24,12 +42,14 @@ class SupportedPages(unittest.TestCase):
             # a key is a code chip: markdown's in a table, HTML's on a card
             self.assertTrue(f"`{key}`" in text or f"<code>{key}</code>" in text, key)
         agents = catalogue_docs.render_agents_index()
-        for key in ("digitalmate@0.1.13", "digitalmate@0.1.13-fixes", "codex@2.2.2", "codex@0.16.0", "claude-code", "goose", "jiuwenswarm@0.2.7", "jiuwenswarm@0.2.8", "mini-swe-agent", "opencode", "swe-agent", "terminus-2"):
-            named(key, agents)
+        entries, problems = definitions.load("agent", root=definitions.CATALOGUE, every=True)
+        self.assertEqual(problems, [])
+        for entry in entries:
+            named(entry.get("_ref") or entry["key"], agents)
         for port in ("agent.task/v1", "agent.workspace/v1", "agent.tools/v1", "agent.conversation/v1"):
             self.assertIn(f"`{port}`", agents)
         pages = catalogue_docs.render_pages("agents")
-        self.assertEqual(sorted(pages), ["claude-code.md", "codex.md", "digitalmate.md", "goose.md", "jiuwenswarm.md", "mini-swe-agent.md", "opencode.md", "swe-agent.md", "terminus-2.md"])
+        self.assertEqual(set(pages), {f"{entry['key']}.md" for entry in entries if not entry.get("example")})
         named("codex@0.16.0", pages["codex.md"])
         for text in (agents, *pages.values()):
             self.assertNotIn("2026-", text, "no proof dates on a page")

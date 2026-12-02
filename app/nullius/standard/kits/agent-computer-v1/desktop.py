@@ -44,7 +44,7 @@ BASE = "docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d
 KIT = {"key": "agent-computer-v1", "_here": HERE,
        "environments": {ENVIRONMENT: {"base": BASE, "dockerfile": "desktop.Dockerfile",
                                       "files": ["desktop-requirements.txt", "fixture.py", "session.py"]}}}
-SCREEN = (1920, 1080)
+SCREEN = (1280, 720)
 USER = "1000:1000"
 FIXTURE = "1001:1001"
 ROOT = "0:0"

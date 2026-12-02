@@ -73,11 +73,11 @@ class Turn:
 # What does not end a message: its own chunks, its thoughts, and the usage
 # notes an agent sends while it streams.
 _IN_MESSAGE = {"agent_message_chunk", "agent_thought_chunk", "usage_update"}
-# Session metadata: a title, the commands on offer, the mode. Between two
+# Session metadata: a title, the commands on offer, the mode, configuration. Between two
 # messages it parts them (Codex sends a notice as text, then its commands,
 # then the answer); after the last message it ends nothing (Goose names the
 # session once it has answered).
-_METADATA = {"session_info_update", "available_commands_update", "current_mode_update"}
+_METADATA = {"session_info_update", "available_commands_update", "current_mode_update", "config_option_update"}
 
 
 def last_message(events: List[dict]) -> str:
