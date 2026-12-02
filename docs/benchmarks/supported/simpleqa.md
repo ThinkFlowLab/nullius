@@ -45,7 +45,7 @@ Short fact-seeking questions, each with a single answer, collected to be hard fo
 - The rate is the share of questions graded correct. Incorrect and not attempted both count as a miss; each trial keeps its grade.
 - The grader runs at temperature 0.5, the upstream's setting: the same answer can get another grade on another run.
 - Agents run with their web tools off, as the upstream asks a model with no tools. In a container an agent reaches only its model; unsandboxed on this machine, it has the machine's network.
-- Like the paper offers the upstream's OpenAI models that the provider lists under their own ID. Another model, or one the provider names differently, runs as Any of your choice, asked as the listed model you choose.
+- Original offers the upstream’s named configurations on providers that serve their model. Any of your choice uses another model with the listed configuration you choose.
 - On Harbor the tasks have internet access, and their own script grades with gpt-5-mini on OpenAI's API: that route needs an OpenAI key. Compare Harbor scores with Harbor scores only.
 
 ## Upstream limitations
@@ -62,7 +62,6 @@ Short fact-seeking questions, each with a single answer, collected to be hard fo
 - A limit takes the first questions of the file. The upstream's --examples draws a seeded random sample.
 - The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider.
 - A model call the provider refuses ends the question as an API error, with no score. The upstream grades its placeholder reply as a miss.
-- Runs and Compare show an Original run under its model ID: listed models that share one, such as o3 and o3_low, read alike there. A run's Reasoning setting replaces a listed model's own effort.
 
 ## Cite
 

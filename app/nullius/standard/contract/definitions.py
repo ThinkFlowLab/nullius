@@ -1267,13 +1267,18 @@ def comparable(orig: dict, model: str) -> bool:
 
 def setup_model(orig: dict, model: str, provider: str) -> str:
     """An original model's served name; direct OpenAI takes no OpenRouter maker prefix."""
-    name = (orig.get("providers") or {}).get(provider, "") + (orig.get("served_as") or {}).get(model, model)
+    served = (orig.get("served_as") or {}).get(model, model)
+    if isinstance(served, dict):
+        return served.get(provider, (orig.get("providers") or {}).get(provider, "") + model)
+    name = (orig.get("providers") or {}).get(provider, "") + served
     return name.removeprefix("openai/") if provider == "openai" else name
 
 
 def upstream_name(orig: dict, model: str, provider: str) -> str:
     """``model`` by the name the original's upstream knows, when given as ``provider`` lists it."""
-    names = {setup_model(orig, m, provider): m for m in orig.get("models") or []}
+    names = {}
+    for m in orig.get("models") or []:
+        names.setdefault(setup_model(orig, m, provider), m)
     return model if model in (orig.get("models") or []) else names.get(model, model)
 
 
@@ -1361,8 +1366,11 @@ def _setups(s) -> List[str]:
                 bad.append(f"{w}.side_models: the models the upstream's code asks besides its answerer, each once, beside models")
                 side = []
             sa = x.get("served_as", {})
-            if not isinstance(sa, dict) or not all(m in models + side and isinstance(v, str) and _MODEL_NAME.match(v) for m, v in sa.items()):
-                bad.append(f"{w}.served_as: {{one of its models: the name the provider serves it as}}")
+            if not isinstance(sa, dict) or not all(m in models + side and (isinstance(v, str) and _MODEL_NAME.match(v)
+                    or isinstance(v, dict) and v and all(
+                        isinstance(x.get("providers"), dict) and p in x["providers"] and isinstance(n, str) and _MODEL_NAME.match(n)
+                        for p, n in v.items())) for m, v in sa.items()):
+                bad.append(f"{w}.served_as: {{one of its models: a name, or {{provider: exact served name}}}}")
             pv = x.get("providers")
             if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "custom") and isinstance(v, str) for p, v in pv.items()):
                 bad.append(f"{w}.providers: {{openrouter|openai|anthropic|custom: the prefix its models' names carry there}}")

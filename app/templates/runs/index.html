@@ -32,6 +32,7 @@
           {%- if part == 'fold' or r.twice %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ name }}</a>{% endif %}
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
+          {% if j and j.configuration_name %}<small class="mono">{{ j.model_label }}</small>{% endif %}
           {%- if part == 'fold' %}
           <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ r.note }}</span>{% endif %}</small>
           {%- else %}
@@ -184,7 +185,7 @@
     {# A control row carries no outcomes to filter by: the chips count the
        agents' trials, and a nop's rejections are not failed verifications. #}
     {% set v = verdicts[(j.job_id, j.dir)] %}{% set e = ended[(j.job_id, j.dir)] %}{% set oc = j.counts %}
-    <tr data-search="{{ [j.job_id, j.agent_label, j.model_name, j.runner, j.dataset, j.dataset|dsname]|select|unique|join(' ') }}" data-outcomes="{% if not v %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"
+    <tr data-search="{{ [j.job_id, j.agent_label, j.model_label, j.runner, j.dataset, j.dataset|dsname]|select|unique|join(' ') }}" data-outcomes="{% if not v %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"
         data-f-dataset="{{ j.dataset }}" data-f-model="{{ j.model_name }}"
         data-f-agent="{{ j.agent_label }}"{% if v %} class="control-row" data-control="{{ v.control }}" data-state="{{ v.state }}"{% endif %}>
       {{ check_cell('Compare ' ~ j.job_id, j.job_id) }}
@@ -204,7 +205,7 @@
       <td data-col="time" data-sort="{{ j.duration_min or -1 }}" class="align-right faint">
         {%- if j.duration_min %}{{ j.duration_min|runtime }}{% else %}—{% endif -%}
       </td>
-      <td data-col="model" class="mono faint">{{ j.model_name }}</td>
+      <td data-col="model" class="mono faint">{{ j.model_label }}</td>
       <td data-col="dataset" data-sort="{{ j.dataset|dsname }}" title="{{ j.dataset }}">{{ j.dataset|dsname }}</td>
       {# A control's mix is its verdict in the control colour — behaved
          against not — and sorts below every agent row (-1) so the column
