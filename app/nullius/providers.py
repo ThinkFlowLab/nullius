@@ -232,6 +232,12 @@ def endpoint_vars(endpoint: str = "") -> tuple:
     return ("MODEL_API_URL", "MODEL_API_KEY") if not endpoint else (f"MODEL_{endpoint}_API_URL", f"MODEL_{endpoint}_API_KEY")
 
 
+def role_vars(role: str) -> tuple:
+    """(key name, endpoint name) a run started by Nullius is handed a role's own provider under
+    (``execution``'s launcher, ``standard.cli.run_env``): the judge's, the user simulator's."""
+    return f"NULLIUS_{role.upper()}_API_KEY", f"NULLIUS_{role.upper()}_BASE_URL"
+
+
 def base_of(url_var: str, env=None) -> str:
     """The base a run's ``url_var`` names (``execution.Plan``): a custom provider's, from its record when it
     has one (MODEL_<ID>_API_URL is its old setting), else the variable's own value."""

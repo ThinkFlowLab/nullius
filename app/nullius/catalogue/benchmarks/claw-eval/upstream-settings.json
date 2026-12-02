@@ -1,0 +1,268 @@
+[
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--tag general, not multi-turn",
+    "values": "general",
+    "default": "all tasks",
+    "nullius": "dataset:general"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--tag multimodal",
+    "values": "multimodal",
+    "default": "all tasks",
+    "nullius": "dataset:multimodal"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "config_user_agent.yaml's tasks",
+    "values": "tasks with user_agent.enabled",
+    "default": "all tasks",
+    "nullius": "dataset:multi_turn"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--config",
+    "values": "config_general.yaml, config_multimodal.yaml, config_user_agent.yaml",
+    "default": "config.yaml",
+    "nullius": "fixed:each split's own - the README names one per split"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--tasks-dir",
+    "values": "a selection of tasks",
+    "default": "all",
+    "nullius": "fixed:the split - Nullius lists and limits units itself"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--filter",
+    "values": "a selection of tasks",
+    "default": "all",
+    "nullius": "fixed:the split - Nullius lists and limits units itself"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--range",
+    "values": "a selection of tasks",
+    "default": "all",
+    "nullius": "fixed:the split - Nullius lists and limits units itself"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--model",
+    "values": "any OpenAI-compatible model",
+    "default": "anthropic/claude-opus-4.6",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--api-key",
+    "values": "an endpoint",
+    "default": "the config's",
+    "nullius": "fixed:the unit's relay - ours, every call is recorded and no key reaches the benchmark"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--base-url",
+    "values": "an endpoint",
+    "default": "the config's",
+    "nullius": "fixed:the unit's relay - ours, every call is recorded and no key reaches the benchmark"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--trials",
+    "values": "a whole number",
+    "default": "1 (README: 3)",
+    "nullius": "fixed:1 - a run's attempts repeat the unit"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--parallel",
+    "values": "a whole number",
+    "default": "4",
+    "nullius": "fixed:1 - units side by side are the run's"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--port-base-offset",
+    "values": "a port offset",
+    "default": "0",
+    "nullius": "fixed:5000 and up, 50 a unit - ours, so units and the upstream's own runs do not collide"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--trace-dir",
+    "values": "a folder",
+    "default": "traces",
+    "nullius": "fixed:the trial's verifier/claw-eval - ours, kept with the trial"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--judge-model",
+    "values": "a model",
+    "default": "the config's",
+    "nullius": "fixed:the config's - a run's judge model replaces it through the relay"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--no-judge",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "not offered - the published scores use the judge"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--proxy",
+    "values": "a URL",
+    "default": "none",
+    "nullius": "not offered - model calls go to the relay on this machine"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--sandbox",
+    "values": "on, off",
+    "default": "off (README: on)",
+    "nullius": "option:sandbox"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--sandbox-image",
+    "values": "an image",
+    "default": "claw-eval-agent:latest",
+    "nullius": "fixed:the pinned Dockerfile.agent's build - ours, tagged by its content"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--sandbox-tools",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "not offered - it runs the agent's shell on the machine itself"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--rerun-errors",
+    "values": "a trace folder",
+    "default": "none",
+    "nullius": "not offered - a run's retries and units do this"
+  },
+  {
+    "entry": "claw-eval batch (README; cmd_batch)",
+    "setting": "--continue",
+    "values": "a trace folder",
+    "default": "none",
+    "nullius": "not offered - a run's retries and units do this"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.extra_body.reasoning.effort",
+    "values": "an effort",
+    "default": "high",
+    "nullius": "option:reasoning_effort"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.temperature",
+    "values": "a number or null",
+    "default": "0.0",
+    "nullius": "option:temperature"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.input_modalities",
+    "values": "text, image, audio, video",
+    "default": "text",
+    "nullius": "option:input_modalities"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.reasoning_field",
+    "values": "reasoning, reasoning_content",
+    "default": "inferred from base_url",
+    "nullius": "option:reasoning_field"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.reasoning_effort",
+    "values": "an effort",
+    "default": "none",
+    "nullius": "not offered - the published configurations set the effort in extra_body"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.system_prompt_prefix",
+    "values": "text",
+    "default": "none",
+    "nullius": "not offered - no published configuration sets it"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "model.context_window",
+    "values": "tokens",
+    "default": "1000000 in the published configurations",
+    "nullius": "fixed:1000000 - the upstream's; no task turns compaction on"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "judge.model_id",
+    "values": "a model",
+    "default": "google/gemini-3-flash-preview; anthropic/claude-opus-4.6 for multi-turn",
+    "nullius": "fixed:the split's - the dataset's judge, sent by the relay"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "judge.enabled",
+    "values": "true, false",
+    "default": "true",
+    "nullius": "fixed:true - the upstream's default"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "user_agent_model.model_id",
+    "values": "a model",
+    "default": "anthropic/claude-opus-4.6",
+    "nullius": "fixed:the config's - the run's simulator, sent by the relay"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "sandbox.*",
+    "values": "memory 4g, 2 CPUs, port 8080, browser, shell, files",
+    "default": "as listed",
+    "nullius": "fixed:as listed - the upstream's defaults"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "prompt.*",
+    "values": "system prompt parts",
+    "default": "enabled, with tool schemas",
+    "nullius": "fixed:enabled, with tool schemas - the upstream's defaults"
+  },
+  {
+    "entry": "config*.yaml (load_config)",
+    "setting": "media.*",
+    "values": "image sizes, counts and quality",
+    "default": "the upstream's",
+    "nullius": "fixed:the upstream's - its defaults"
+  },
+  {
+    "entry": "SERP_DEV_KEY",
+    "setting": "live search key",
+    "values": "a Novada key",
+    "default": "none",
+    "nullius": "fixed:the user's - Settings, Custom keys"
+  },
+  {
+    "entry": "mock services",
+    "setting": "ERROR_RATE, MAX_SEARCHES, MAX_FETCHES, CACHE_TTL, INJECTION_*",
+    "values": "numbers",
+    "default": "0, 20, 30, 24, the upstream's",
+    "nullius": "fixed:the upstream's - its defaults, a task's own env included"
+  },
+  {
+    "entry": "claw-eval run, grade, list, cleanup, build-image",
+    "setting": "single task, regrading, listing, clean-up",
+    "values": "",
+    "default": "",
+    "nullius": "not offered - the same trial and grading as batch, one task at a time"
+  }
+]

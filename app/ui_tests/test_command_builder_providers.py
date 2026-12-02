@@ -146,6 +146,26 @@ class ProviderFromSettings(CompilerCase):
         self.assertEqual(self.on(['openrouter', 'openai', 'custom'], new), ['openrouter', 'openrouter'])
         self.assertEqual(self.on(['custom'], new), ['custom', 'custom'])
         self.assertEqual(self.on([], new), ['openai', 'openai'])          # No selection: infer from the latest observed model.
+        # a standard recipe: the first set that serves its participants, again as they change; a choice or a saved recipe keeps its own
+        standard = ("const k=C.standardOthers(C.createStandard('terminal-bench')).find(o=>o.key.startsWith('claude-code')).key;"
+                    "const a=C.createStandard('terminal-bench',k);const b=C.createStandard('terminal-bench','codex@2.2.2');const was=b.provider;C.toggleParticipant(b,'codex@2.2.2');C.toggleParticipant(b,k);"
+                    "const c=C.createStandard('terminal-bench','codex@2.2.2');C.setChoice(c,'openai');C.toggleParticipant(c,'codex@2.2.2');C.toggleParticipant(c,k);"
+                    "const d=C.fromJSON(JSON.stringify({...C.createStandard('terminal-bench','codex@2.2.2'),provider:'openai'}));C.toggleParticipant(d,'codex@2.2.2');C.toggleParticipant(d,k);"
+                    "process.stdout.write(JSON.stringify([C.chosenOf(a),a.provider,was,b.provider,c.provider,d.provider]))")
+        chosen, *providers = self.on(['openai', 'anthropic'], standard)
+        self.assertTrue(chosen[0].startswith('claude-code'), chosen)
+        self.assertEqual(providers, ['anthropic', 'openai', 'anthropic', 'openai', 'openai'])
+        # one that still serves is kept; a switch drops an OpenRouter pin; a named endpoint alone is chosen with its id
+        cases = ("const k=C.standardOthers(C.createStandard('terminal-bench')).find(o=>o.key.startsWith('claude-code')).key;"
+                 "const r=C.createStandard('terminal-bench',k);const out=[r.provider];C.toggleParticipant(r,'codex@2.2.2');C.toggleParticipant(r,k);out.push(r.provider);"
+                 "C.toggleParticipant(r,k);C.toggleParticipant(r,'codex@2.2.2');out.push(r.provider,C.chosenOf(r).length);process.stdout.write(JSON.stringify(out))")
+        self.assertEqual(self.on(['anthropic', 'custom'], cases), ['anthropic', 'custom', 'custom', 1])
+        pinned = ("const k=C.standardOthers(C.createStandard('terminal-bench')).find(o=>o.key.startsWith('claude-code')).key;"
+                  "const r=C.createStandard('terminal-bench','codex@2.2.2');const was=r.provider;r.served_by={model:['x']};"
+                  "C.toggleParticipant(r,'codex@2.2.2');C.toggleParticipant(r,k);process.stdout.write(JSON.stringify([was,r.provider,r.served_by||null]))")
+        self.assertEqual(self.on(['openrouter', 'anthropic'], pinned), ['openrouter', 'anthropic', None])
+        alone = "const r=C.createStandard('terminal-bench');process.stdout.write(JSON.stringify([C.choiceOf(r),C.providerBlocker(r)]))"
+        self.assertEqual(self.on(['custom:GPU'], alone, endpoints={'GPU': 'GPU box'}), ['custom:GPU', ''])
 
     def test_run_waits_for_a_provider_that_is_set_and_never_switches_one(self):
         state = ("const r=C.create();r.agents=['tau3-llm-agent'];" + PIN.replace('%', '%%') + "r.model='x';r.provider=%s;const back=C.fromJSON(JSON.stringify(r));"
@@ -161,10 +181,48 @@ class ProviderFromSettings(CompilerCase):
         self.assertTrue(why.startswith('Run needs a model key, and none is set in Settings: set OPENROUTER_API_KEY, OPENAI_API_KEY or MODEL_API_URL there.'))
         # a local endpoint is available by its URL, and needs no key
         self.assertEqual(self.on(['custom'], state % "'custom'", model_key=False)[1:3], ['', []])
+        # Claude Code speaks Anthropic Messages, a judge chat: Anthropic serves the agent, and Run waits for a judge's
+        # provider that serves chat, then for its key
+        judged = ("const b=C.standard().benchmarks.find(x=>x.judge&&!x.simulator);const r=C.createStandard(b.key,'claude-code');r.model='x';"
+                  "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
+                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
+                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
+        # a user simulator left on the agent's provider speaks chat there too; a control never asks it
+        sim = ("const r=C.createStandard('tau3-bench','claude-code');r.model='x';C.setChoice(r,'anthropic');%s"
+               "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');"),
+                         ['Anthropic does not serve what the user simulator speaks. Choose a provider for the user simulator on the Model step.', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');C.setRoleChoice(r,'simulator','openrouter');"),
+                         ['', 'anthropic'])
+        controls = ("const r=C.createStandard('tau3-bench','nop');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'simulator','openai');"
+                    "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['openrouter'], controls), '')
+        # controls alone whose judge has its own provider: the run's one, the agent's key unasked
+        idle = ("const b=C.standard().benchmarks.find(x=>x.judge&&(x.controls||[]).some(c=>c.key==='nop'));const r=C.createStandard(b.key,'nop');"
+                "C.setChoice(r,'openai');C.setRoleChoice(r,'judge','openrouter');process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['openrouter'], idle), '')
+        self.assertIn('OPENROUTER_API_KEY', self.on(['openai'], idle))
+        # a role keeps its own provider when the agent's changes, the agent's included
+        kept = ("const r=C.createStandard('tau3-bench','codex');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
+                "C.setChoice(r,'openai');C.setChoice(r,'openrouter');process.stdout.write(JSON.stringify(r.judge_provider||''))")
+        self.assertEqual(self.on(['openrouter', 'openai'], kept), 'openai')
+        self.assertEqual(self.on(['anthropic'], judged % "'openrouter'")[1:],
+                         ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
+                          'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter'])
         # a recipe of controls alone calls no model: nothing to wait for
         self.assertEqual(self.on([], "const r=C.create();r.agents=['nop','oracle'];C.setBenchmark(r,'terminal-bench');r.source='local';r.path='/t';"
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
 
+
+    def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
+        """A provider that cannot serve the agent: the Model step greys it and names the agent.
+        The judge has a provider of its own, so it refuses none."""
+        code = ("const r=C.createStandard('healthagentbench',%s);"
+                "process.stdout.write(JSON.stringify(['anthropic','openrouter'].map(p=>[C.providersOf(r).includes(p),C.refusedPart(r,p)])))")
+        self.assertEqual(self.on(['anthropic'], code % "'goose'"), [[False, 'Goose'], [True, '']])
+        self.assertEqual(self.on(['anthropic'], code % "'claude-code'"), [[True, ''], [False, 'Claude Code']])
 
 
 class CredentialReferences(CompilerCase):
