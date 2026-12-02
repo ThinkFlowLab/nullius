@@ -1,0 +1,338 @@
+[
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "data_filename: dataset/gpqa_diamond.csv",
+  "values": "198 questions",
+  "default": "",
+  "nullius": "dataset:gpqa-diamond"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "data_filename: dataset/gpqa_main.csv",
+  "values": "448 questions; the README's example",
+  "default": "",
+  "nullius": "dataset:gpqa-main"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "data_filename: dataset/gpqa_extended.csv",
+  "values": "546 questions",
+  "default": "",
+  "nullius": "dataset:gpqa-extended"
+ },
+ {
+  "entry": "dataset.zip",
+  "setting": "dataset/gpqa_experts.csv",
+  "values": "60 question writers and validators",
+  "default": "",
+  "nullius": "not offered - a table of the experts, not questions"
+ },
+ {
+  "entry": "dataset.zip",
+  "setting": "password",
+  "values": "given in the README",
+  "default": "",
+  "nullius": "fixed:the README's - read from the pinned README when the zip is opened, never copied here; the CSV is read in memory and never written to disk"
+ },
+ {
+  "entry": "Hugging Face Idavidrein/gpqa",
+  "setting": "gated copy",
+  "values": "gpqa_diamond.csv, gpqa_main.csv, gpqa_extended.csv, gpqa_experts.csv",
+  "default": "",
+  "nullius": "not offered - needs a token and the gate's yes; the pinned repository's zip ships the four files of the same names and needs neither"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "model_name: gpt-4",
+  "values": "in CHAT_MODELS; the README's example",
+  "default": "",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "model_name: gpt-3.5-turbo-16k-0613",
+  "values": "in CHAT_MODELS",
+  "default": "",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "model_name: any other model",
+  "values": "refused by get_api_type: 'Model name ... not supported'",
+  "default": "",
+  "nullius": "setup:model"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "model_name: gpt-4-1106-preview",
+  "values": "in CHAT_MODELS",
+  "default": "",
+  "nullius": "not offered - no provider serves it: OpenAI retired it and OpenRouter does not list it"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "model_name: text-ada-001, text-babbage-001, text-curie-001, text-davinci-002, text-davinci-003",
+  "values": "completion models",
+  "default": "",
+  "nullius": "not offered - retired by OpenAI, and asked through openai.Completion.create, which the pinned openai 1.3.5 no longer has"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "model_name: claude-2",
+  "values": "in ANTHROPIC_MODELS",
+  "default": "",
+  "nullius": "not offered - retired by Anthropic, and asked through its text completions, which the relay does not serve"
+ },
+ {
+  "entry": "paper",
+  "setting": "Llama-2-70B-chat rows",
+  "values": "zero-shot, few-shot, zero-shot and few-shot chain of thought",
+  "default": "",
+  "nullius": "not offered - the repository has no code that runs it, only its result files"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "prompt_type",
+  "values": "zero_shot, 5_shot, zero_shot_chain_of_thought, chain_of_thought, self_consistency",
+  "default": "zero_shot",
+  "nullius": "option:prompt_type"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "prompt_type: few_shot",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - deprecated: the script raises 'Few-shot deprecated - use `5_shot` instead'"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "prompt_type: self_consistency (SELF_CONSISTENCY_SAMPLES = 20)",
+  "values": "the chain_of_thought prompt, 20 samples at temperature 0.7, the most common letter",
+  "default": "",
+  "nullius": "option:prompt_type"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "prompt_type: retrieval, retrieval_content",
+  "values": "open book: baselines/open_book.py",
+  "default": "",
+  "nullius": "not offered - every search calls Bing's Search API, which Microsoft retired on 2025-08-11"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "prompt for an agent",
+  "values": "the upstream's zero_shot prompt",
+  "default": "",
+  "nullius": "fixed:zero_shot - the script's default prompt_type; the few-shot prompts carry questions of the datasets with their answers"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "few_shot_n",
+  "values": "",
+  "default": "None",
+  "nullius": "fixed:None - the upstream's default; only its deprecated few_shot read it"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "call_type",
+  "values": "sample, logprobs",
+  "default": "sample",
+  "nullius": "fixed:sample - the upstream's default; logprobs raises NotImplementedError"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "max_examples",
+  "values": "the first N rows",
+  "default": "None",
+  "nullius": "fixed:None - a run's own limit and task sets choose the questions"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "verbose",
+  "values": "prints each question and answer; the README's command passes --verbose",
+  "default": "False",
+  "nullius": "fixed:False - it only prints: nothing asked or scored reads it"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "seed",
+  "values": "an integer: the shuffle of each question's four choices",
+  "default": "0",
+  "nullius": "option:seed"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "overwrite_cache",
+  "values": "ask again a prompt already answered",
+  "default": "False",
+  "nullius": "fixed:False - the upstream's default; each question runs in a folder of its own, which holds no earlier reply"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "response caches (cache_<model>.pkl, cache_prompt_generation_<model>.pkl)",
+  "values": "written where the script runs",
+  "default": "",
+  "nullius": "fixed:not kept - written in the question's own folder and removed with it: a kept cache would answer a later attempt, or another question's zero-shot chain of thought, without asking the model"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "logs/<prompt_type>_<model>_<time>.csv and .log",
+  "values": "each question, its answers and the reply",
+  "default": "",
+  "nullius": "not offered - written by main(), which runs a whole file and is not called: the trial records the reply and the score"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "question_id == 69 ('hack to deal with long answers')",
+  "values": "the 70th question is not asked and counts as wrong",
+  "default": "",
+  "nullius": "fixed:69 - read from main()'s source: the original and model setups do not ask that question and score it 0, as main() counts it; an agent is asked every question. The guard is for one over-long question of the authors' 564-question working file; row 70 of each published file is another question"
+ },
+ {
+  "entry": "baselines/utils.py zero_shot_chain_of_thought_prompt",
+  "setting": "example_id == 69 ('Choices too long')",
+  "values": "the 70th question gets no prompt",
+  "default": "",
+  "nullius": "fixed:69 - the same question: the setups do not ask it, so its prompt is never built"
+ },
+ {
+  "entry": "baselines/run_baseline.py main",
+  "setting": "Accuracy and Refusal fraction",
+  "values": "printed at the end of a file",
+  "default": "",
+  "nullius": "fixed:the job's pass rate - a reply with no readable letter is a miss, as in the script's accuracy; its refusal fraction is not reported apart"
+ },
+ {
+  "entry": "baselines/run_baseline.py AnswerPredictor",
+  "setting": "parse_sampled_answer and LETTER_TO_INDEX",
+  "values": "'answer is (X)', 'Answer: (X)', 'answer: (X)', 'answer (X)', then any '(X)'; the first match of each",
+  "default": "",
+  "nullius": "fixed:the upstream's parser, imported - scored as published"
+ },
+ {
+  "entry": "baselines/utils.py select_and_call_model",
+  "setting": "system message",
+  "values": "one line before the prompt, to a chat model",
+  "default": "",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "baselines/utils.py select_and_call_model",
+  "setting": "temperature",
+  "values": "0.0; 0.7 for each sample of self_consistency",
+  "default": "0.0",
+  "nullius": "fixed:0.0 - the upstream's own calls: its default, and the 0.7 its sample_consistent_answer passes"
+ },
+ {
+  "entry": "baselines/utils.py select_and_call_model",
+  "setting": "max_tokens",
+  "values": "",
+  "default": "1000",
+  "nullius": "fixed:1000 - hard-coded in the upstream's call"
+ },
+ {
+  "entry": "baselines/utils.py select_and_call_model",
+  "setting": "stop",
+  "values": "",
+  "default": "None",
+  "nullius": "fixed:None - the upstream's default; only its open-book loop sets one"
+ },
+ {
+  "entry": "baselines/utils.py",
+  "setting": "MAX_NUM_RETRIES",
+  "values": "a failed call again after 1, 3, 9, 27 and 81 seconds",
+  "default": "5",
+  "nullius": "fixed:5 - the upstream's own retries, as published"
+ },
+ {
+  "entry": "baselines/utils.py",
+  "setting": "OPENAI_API_KEY (.env)",
+  "values": "load_dotenv() reads the first .env found from baselines/ up to the root",
+  "default": "",
+  "nullius": "fixed:the unit's relay - no .env is loaded: the driver gives utils.py a load_dotenv that reads nothing, so no variable of a .env above the upstream reaches the driver; the client the upstream starts is pointed at each question's relay with the relay's word"
+ },
+ {
+  "entry": "baselines/utils.py",
+  "setting": "ANTHROPIC_API_KEY (.env)",
+  "values": "utils.py builds an Anthropic client from it as it is imported",
+  "default": "",
+  "nullius": "not offered - only claude-2 reads it; no .env is loaded and a run's driver is given no such variable, so that client is built with no key"
+ },
+ {
+  "entry": "baselines/utils.py",
+  "setting": "prompts/chain_of_thought_examples.json",
+  "values": "five example questions with explanations",
+  "default": "",
+  "nullius": "fixed:the upstream's file - read by its own five_shot_prompt and chain_of_thought_prompt"
+ },
+ {
+  "entry": "baselines/open_book.py answer_single_question",
+  "setting": "search_engine",
+  "values": "bing, google (a stub), manual",
+  "default": "bing",
+  "nullius": "not offered - open book is not run: Bing's Search API is retired"
+ },
+ {
+  "entry": "baselines/open_book.py answer_single_question",
+  "setting": "num_results",
+  "values": "",
+  "default": "5",
+  "nullius": "not offered - open book is not run: Bing's Search API is retired"
+ },
+ {
+  "entry": "baselines/open_book.py answer_single_question",
+  "setting": "use_url_content",
+  "values": "False (retrieval), True (retrieval_content: a page is scraped)",
+  "default": "False",
+  "nullius": "not offered - open book is not run: Bing's Search API is retired"
+ },
+ {
+  "entry": "baselines/open_book.py answer_single_question",
+  "setting": "max_searches",
+  "values": "6, or 3 with page content",
+  "default": "6",
+  "nullius": "not offered - open book is not run: Bing's Search API is retired"
+ },
+ {
+  "entry": "baselines/open_book.py",
+  "setting": "BING_SEARCH_V7_SUBSCRIPTION_KEY",
+  "values": "read as the module is imported",
+  "default": "",
+  "nullius": "not offered - a placeholder is set so the module imports; no search is made"
+ },
+ {
+  "entry": "paper",
+  "setting": "GPT-4 with search, backing off to few-shot chain of thought on abstention",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - open book is not run: Bing's Search API is retired"
+ },
+ {
+  "entry": "baselines/closed_book.py",
+  "setting": "an earlier copy of run_baseline.py",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - it reads replies as dictionaries, which the pinned openai 1.3.5 does not return; the README runs run_baseline.py"
+ },
+ {
+  "entry": "baselines/answer_only.py",
+  "setting": "T5 span identification on the answer choices",
+  "values": "dataset, base_model, checkpoint, data_dir, model_dir, seed, train_size, batch_size, lr, epochs and the trainer's logging flags",
+  "default": "",
+  "nullius": "not offered - trains a classifier on the choices alone: no question is asked"
+ },
+ {
+  "entry": "baselines/answer_cbow.py",
+  "setting": "bag-of-words classifier on the answer choices",
+  "values": "embedding_dim, hidden_dim, dropout, tokenizer_base, data_dir, dataset, train_split, epochs, batch_size, lr, beta1, beta2, op_eps, weight_decay, seed",
+  "default": "",
+  "nullius": "not offered - trains a classifier on the choices alone: no question is asked"
+ },
+ {
+  "entry": "GPQA_Analysis.ipynb",
+  "setting": "analysis notebook",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - the paper's analysis of the validators and of the result files, not an evaluation"
+ }
+]

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from .test_routes import web
+from .test_routes import Elements, web
 
 
 class AgentGrid(unittest.TestCase):
@@ -39,7 +39,10 @@ class AgentGrid(unittest.TestCase):
                 _, cards = self.grid(b["key"])
                 fits = {k: v for k, v in st["fits"][b["key"]].items() if k in offered}
                 self.assertEqual({k for k in cards if k != "original"}, set(fits))
-                self.assertEqual({k for k, c in cards.items() if " disabled" in c[:c.index("</button>")]}, {k for k, v in fits.items() if v})
+                disabled = {k for k, c in cards.items()
+                            if any(tag == "button" and "data-pick" in attrs and "disabled" in attrs
+                                   for tag, attrs in Elements(c).elements)}
+                self.assertEqual(disabled, {k for k, v in fits.items() if v})
 
     def test_the_version_procedure_is_the_first_card_and_other_benchmarks_agents_are_disabled(self):
         _, cards = self.grid("gsm8k")

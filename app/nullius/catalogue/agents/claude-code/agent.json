@@ -6,15 +6,8 @@
   "summary": "Anthropic's coding agent.",
   "upstream": {
     "package": "@agentclientprotocol/claude-agent-acp",
-    "version": "0.113.0",
     "license": "Apache-2.0 (adapter); proprietary (Claude Code)",
     "core": "Claude Code 2.1.331, the build in @anthropic-ai/claude-agent-sdk 0.3.331, which the adapter pins exactly; its CLI, @anthropic-ai/claude-code 2.1.331, is installed beside it for fidelity"
-  },
-  "install": {
-    "npm": [
-      "@agentclientprotocol/claude-agent-acp@0.113.0",
-      "@anthropic-ai/claude-code@2.1.331"
-    ]
   },
   "start": {
     "acp": [
@@ -72,5 +65,31 @@
       "--",
       "{prompt}"
     ]
+  },
+  "default": "0.113.0",
+  "versions": {
+    "2.1.333": {
+      "install": {
+        "npm": [
+          "@agentclientprotocol/claude-agent-acp@0.113.0",
+          "@anthropic-ai/claude-code@2.1.333"
+        ]
+      },
+      "upstream": {
+        "package": "@anthropic-ai/claude-code",
+        "core": "Claude Code 2.1.333, via @agentclientprotocol/claude-agent-acp 0.113.0 and its pinned @anthropic-ai/claude-agent-sdk 0.3.331; CLAUDE_CODE_EXECUTABLE selects the installed Claude Code CLI"
+      },
+      "env": {
+        "CLAUDE_CODE_EXECUTABLE": "{install}/node_modules/.bin/claude"
+      }
+    },
+    "0.113.0": {
+      "install": {
+        "npm": [
+          "@agentclientprotocol/claude-agent-acp@0.113.0",
+          "@anthropic-ai/claude-code@2.1.331"
+        ]
+      }
+    }
   }
 }
