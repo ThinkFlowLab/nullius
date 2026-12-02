@@ -74,7 +74,7 @@ class LeaderboardRoutes(unittest.TestCase):
         with web.app.test_request_context():
             self.assertEqual(sizes(str(web.app.jinja_env.get_template("_tables.html").module.pager("any"))), ["10", "25", "100", "All"])
         self.assertIn("OpenAI", html)
-        self.assertIn("2.2.2", html)
+        self.assertIn(definitions.get("agent", "codex")["_version"], html)
         for gone in ("/scoring", "/api/scoring", "/api/leaderboard/comparison"):
             self.assertEqual(self.client.get(gone).status_code, 404, gone)
 

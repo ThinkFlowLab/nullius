@@ -2,9 +2,9 @@
 
 A benchmark that runs with Harbor and the Nullius standard reads its data two
 ways: Harbor from its registry or hub, the standard from the upstream it pins
-(a repository at a commit, or a file at a revision) or from the Hugging Face
-dataset its driver downloads (``data-source.json``: ``repository`` and
-``revision``). Each row names the source, the pin and who fetches it and the files a definition
+(a repository at a commit, a file at a revision, or a file at an address of
+its own) or from the Hugging Face dataset or GitHub repository its driver
+fetches (``data-source.json``: ``repository`` and ``revision``). Each row names the source, the pin and who fetches it and the files a definition
 checks by their sha256. Nothing here reads the network: it reads the
 catalogue entry and the definitions beside it.
 """
@@ -18,6 +18,7 @@ from typing import List, Optional
 _GITHUB = re.compile(r"^https://github\.com/([^/]+/[^/]+?)(?:\.git)?/?$")
 _HF = re.compile(r"^https://huggingface\.co/datasets/([^/]+/[^/]+)/resolve/([^/]+)/")
 _HF_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_URL = re.compile(r"^https?://([^/\s]+)/\S*$")
 _REVISION = re.compile(r"^[^/\s]+$")
 
 
@@ -52,7 +53,8 @@ def _files(defined: List[dict]) -> List[dict]:
 
 
 def _data_source(here, key: str = "") -> Optional[tuple]:
-    """The Hugging Face dataset a driver downloads itself, ``data-source.json``
+    """The Hugging Face dataset a driver downloads itself, or the GitHub
+    repository it fetches its data from (a URL), ``data-source.json``
     beside its definition: (repository, revision), or None. A dataset's own
     entry there (``datasets.<key>``) may name its repository and revision,
     for a driver that reads several."""
@@ -66,19 +68,28 @@ def _data_source(here, key: str = "") -> Optional[tuple]:
         repo, rev = own.get("repository", src.get("repository")), own.get("revision", src.get("revision"))
     except (OSError, ValueError, TypeError, AttributeError):
         return None
-    ok = isinstance(repo, str) and _HF_REPO.match(repo) and isinstance(rev, str) and _REVISION.match(rev)
+    ok = isinstance(repo, str) and (_HF_REPO.match(repo) or _GITHUB.match(repo)) and isinstance(rev, str) and _REVISION.match(rev)
     return (repo, rev) if ok else None
 
 
 def _own(upstream: dict, defined: List[dict], who: str, source: Optional[tuple] = None) -> dict:
-    """A row for a harness that reads the upstream itself: from Hugging Face when
-    its driver names a dataset there (``source``) or every file it names is
-    there, else from the repository it clones."""
+    """A row for a harness that reads the upstream itself: from the GitHub
+    repository its driver fetches the data from (``source``); from Hugging Face
+    when its driver names a dataset there or every file it names is there; from
+    the one host of the files it names by a URL elsewhere; else from the
+    repository it clones."""
     hf = [_HF.match(d.get("url") or "") for d in defined]
-    if source or (defined and all(hf)):
+    urls = [_URL.match(d.get("url") or "") for d in defined]
+    if source and _GITHUB.match(source[0]):
+        row = dict(_repo({"repository": source[0], "tested": source[1]}),
+                   by=f"{who} fetches the repository at this commit on the first run and keeps it")
+    elif source or (defined and all(hf)):
         name, rev = source or (hf[0].group(1), hf[0].group(2))
         row = {"from": "Hugging Face", "name": name, "href": f"https://huggingface.co/datasets/{name}/tree/{rev}",
                "pin": rev[:7], "by": f"{who} downloads it on the first run and keeps it"}
+    elif defined and all(urls) and len({u.group(1) for u in urls}) == 1:
+        row = {"from": "Download", "name": urls[0].group(1), "href": urls[0].group(0), "pin": "",
+               "by": f"{who} downloads it on the first run and keeps it"}
     else:
         row = dict(_repo(upstream), by=f"{who} fetches the repository at this commit on the first run and keeps it")
     row["files"] = _files(defined)

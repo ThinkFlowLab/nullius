@@ -15,6 +15,23 @@ from tests import catalogue_docs
 
 
 class SupportedPages(unittest.TestCase):
+    def test_agent_option_rows_group_only_versions_with_the_same_choices(self):
+        shared = {"summary": "Shared setting.", "values": ["off", "on"], "default": "off"}
+        versions = [dict(key="sample", label="Sample", _ref=f"sample@{v}", _version=v, _default="3",
+                         upstream={"version": v}, options={"shared": shared, "effort": dict(shared, **changes)})
+                    for v, changes in [("3", {"values": ["off", "on", "max"]}), ("2", {}), ("1", {})]]
+        page = catalogue_docs.render_agent_page(versions)
+        rows = [line for line in page.splitlines() if line.startswith("| `effort`")]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("`max`", rows[0])
+        self.assertIn("`sample@3`", rows[0])
+        self.assertNotIn("`sample@2`", rows[0])
+        self.assertNotIn("`max`", rows[1])
+        self.assertIn("`sample@2`", rows[1])
+        self.assertIn("`sample@1`", rows[1])
+        self.assertNotIn("every version", "\n".join(rows))
+        self.assertIn("every version", next(line for line in page.splitlines() if line.startswith("| `shared`")))
+
     def test_the_generated_files_are_current(self):
         self.assertEqual(catalogue_docs.stale(), [],
                          "run: python3 app/tests/catalogue_docs.py --write")
