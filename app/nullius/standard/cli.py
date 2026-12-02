@@ -81,7 +81,8 @@ A run says each stage before its first unit, and each unit's end, as one
 Keys come from the process environment, then the saved user settings. Nothing is printed of them. With ``--from-run`` (a run
 the builder or a page started, ``standard/pages/recipe.py``) saved settings are not
 read: the key is the one the run was handed, ``OPENAI_API_KEY``, and the
-endpoint ``OPENAI_BASE_URL`` when it names one (``run_env``). The licences a
+endpoint ``OPENAI_BASE_URL`` when it names one (``run_env``); a role's own provider
+(``--judge-provider``, ``--simulator-provider``) its own pair, ``providers.role_vars``. The licences a
 benchmark's environments declare are never in either: the run reads them from
 the benchmark's store (``nullius.secrets``) on this machine, or, on a host, from
 the one line its launcher handed it (``licences``). A data provider's token the
@@ -131,19 +132,36 @@ def _other(key):
     return o
 
 
-def run_env(provider: str, env=os.environ) -> dict:
+def run_env(provider: str, env=os.environ, role: str = "") -> dict:
     """The environment a run started by Nullius reads its provider from:
     ``execution``'s launcher hands every run its one key as ``OPENAI_API_KEY``
     and its endpoint as ``OPENAI_BASE_URL`` (empty for OpenAI's own), so they
     are named here as the provider's own settings and nothing else is - but
     the Boat key, handed the same way to a run on Boat: on a host, the only
-    way it has one."""
+    way it has one. ``role``: a role's own provider, handed under its own
+    names (``providers.role_vars``)."""
+    key, url = providers.role_vars(role) if role else ("OPENAI_API_KEY", "OPENAI_BASE_URL")
     out = {k: v for k, v in env.items() if k in run.KEEP or k == boat.NAME}
-    if env.get("OPENAI_API_KEY"):
-        out[providers.key_setting(provider)] = env["OPENAI_API_KEY"]
-    if provider == "custom" and env.get("OPENAI_BASE_URL"):
-        out["MODEL_API_URL"] = env["OPENAI_BASE_URL"]
+    if env.get(key):
+        out[providers.key_setting(provider)] = env[key]
+    kind, endpoint = providers.split(provider)
+    if kind == "custom" and env.get(url):
+        out[providers.endpoint_vars(endpoint)[0]] = env[url]
     return out
+
+
+def _role_provider(value: str) -> str:
+    """A role's provider on the command line: a run provider, or ``custom:ID`` for a named endpoint
+    (MODEL_<ID>_API_URL, MODEL_<ID>_API_KEY)."""
+    if providers.split(value)[0] not in providers.PROVIDERS:
+        raise argparse.ArgumentTypeError(f"{value!r}: one of {', '.join(sorted(providers.PROVIDERS))}, or custom:ID")
+    return value
+
+
+def role_env(providers_: dict, from_run: bool, env=os.environ) -> dict:
+    """By role, the environment a role's own provider is read from: what the launcher handed it, for a run
+    started by Nullius; none otherwise, so the run reads the provider's settings as it does its own."""
+    return {r: run_env(p, env, r) for r, p in providers_.items() if p} if from_run else {}
 
 
 def licences(bench: dict, env=os.environ, from_run: bool = False):
@@ -646,6 +664,8 @@ def cmd_run(a):
                       **({"start_with": start} if start else {}),
                       **({"served_by": run.served_by(a.served_by, a.model or "")} if a.served_by else {}),
                       **({"reasoning": run.reasoning(a.reasoning, a.model or "")} if a.reasoning else {}),
+                      judge_provider=a.judge_provider, simulator_provider=a.simulator_provider,
+                      role_env=role_env({"judge": a.judge_provider, "simulator": a.simulator_provider}, a.from_run),
                       **({"env": run_env(a.provider)} if a.from_run else {}))
     except run.Refused as e:
         print("refused:", e)
@@ -703,14 +723,19 @@ def set_units(benchmark: str, ref: str, dataset: str | None, flag: str) -> dict:
 
 
 def boat_credentials(a, bench, other, vals) -> dict:
-    """Only the selected provider and declared benchmark licences cross SSH stdin."""
+    """Only the selected providers and declared benchmark licences cross SSH stdin."""
     import base64
     needs = definitions.option_needs(bench, vals)
     out = {}
-    if (other["_kind"] != "control" or (bench.get("score") or {}).get("judge") or needs["embeddings"] or needs["reranker"]
-            or (a.judge_model and (bench.get("score") or {}).get("experiment_judge"))):
+    judged = (bench.get("score") or {}).get("judge") or (getattr(a, "judge_model", None) and (bench.get("score") or {}).get("experiment_judge"))
+    if other["_kind"] != "control" or judged or needs["embeddings"] or needs["reranker"]:
         base, key = run.provider_endpoint(a.provider, run_env(a.provider) if a.from_run else os.environ)
         out.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base)
+    for role, p in (("judge", getattr(a, "judge_provider", None) if judged else None),
+                    ("simulator", getattr(a, "simulator_provider", None) if bench.get("simulator") and other["_kind"] != "control" else None)):
+        if p:
+            base, key = run.provider_endpoint(p, run_env(p, os.environ, role) if a.from_run else os.environ)
+            out.update(zip(providers.role_vars(role), (key, base)))
     held, spill = licences(bench, from_run=a.from_run)
     try:
         held = held or run.Licences(bench)
@@ -747,7 +772,7 @@ def _boat_units(a, b, other) -> int:
         return 2
     words = [b["key"] if "_version" not in b else definitions.ref_of(b), a.other, "--provider", a.provider,
              "--dataset", ds, "--attempts", str(a.repeat), *(["--retries", str(a.retries)] if a.retries is not None else [])]
-    for field in ("model", "judge_model", "simulator_model", "max_usd_per_unit", "max_turns", "max_calls"):
+    for field in ("model", "judge_model", "simulator_model", "judge_provider", "simulator_provider", "max_usd_per_unit", "max_turns", "max_calls"):
         value = getattr(a, field)
         if value is not None:
             words += ["--" + field.replace("_", "-"), str(value)]
@@ -756,8 +781,8 @@ def _boat_units(a, b, other) -> int:
             words += ["--" + field.replace("_", "-"), value]
     # Saved price overrides belong to the launching profile, not the fresh VM.
     needs = definitions.option_needs(b, vals)
-    models = [a.model, other.get("sent"), a.judge_model or providers.official_as((b.get("score", {}).get("judge") or {"model": ""}), a.provider),
-              a.simulator_model or providers.official_as((b.get("simulator") or {"model": ""}), a.provider),
+    models = [a.model, other.get("sent"), a.judge_model or providers.official_as((b.get("score", {}).get("judge") or {"model": ""}), a.judge_provider or a.provider),
+              a.simulator_model or providers.official_as((b.get("simulator") or {"model": ""}), a.simulator_provider or a.provider),
               *[providers.served_as(m, a.provider) for m in needs["embeddings"] + needs["reranker"]]]
     explicit = prices(a.price)
     for model, row in price_list.given(models, price_list.table()).items():
@@ -1136,7 +1161,9 @@ def cmd_rerun(a):
             chosen = set_units(str(std.get("benchmark") or "") if isinstance(std, dict) else "", a.task_set, ran or None, "--set ")
         got = rerun.rerun(a.job, ids, reason=a.reason or "", concurrency=a.concurrency, retries=a.retries,
                           max_usd=a.max_usd, prices_unreachable=unreachable, licences=held, every_unfinished=a.unfinished,
-                          count=a.next, task_set=chosen, **({"env": run_env(provider)} if a.from_run else {}))
+                          count=a.next, task_set=chosen, **({"env": run_env(provider)} if a.from_run else {}),
+                          role_env=role_env({r: std.get(r + "_provider") for r in ("judge", "simulator")} if isinstance(std, dict) else {},
+                                            a.from_run))
     except sets.NotFound as e:
         print("refused:", e, file=sys.stderr)
         return 3
@@ -1588,6 +1615,12 @@ def main(argv=None):
             p.add_argument("--judge-model", help="a benchmark scored by a model: this judge instead of its official one; "
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
+            if name == "run":
+                p.add_argument("--judge-provider", type=_role_provider, metavar="PROVIDER",
+                               help="the judge's provider, its own key (default: --provider): "
+                                    f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")
+                p.add_argument("--simulator-provider", type=_role_provider, metavar="PROVIDER",
+                               help="the user simulator's provider, its own key (default: --provider); as --judge-provider")
             p.add_argument("--attempts", "--repeat", dest="repeat", type=int, default=1, metavar="K",
                            help="run each unit K times, each an attempt counted whatever its result "
                                 "(the upstream's --num-trials, pass^k); default 1")

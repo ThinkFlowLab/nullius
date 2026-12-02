@@ -70,6 +70,50 @@ class TheRecipe(unittest.TestCase):
         for part in out["parts"]:
             self.assertIn("--served-by openai/gpt-4o-mini=prov-a", part["script"])
 
+    def test_a_judge_on_its_own_provider_is_named_spelled_and_pinned_by_it(self):
+        d = defs(judged())
+        r = a_recipe(provider="openai", model="gpt-5-mini", judge_provider="openrouter", served_by={"judge": ["prov-j"]})
+        out = recipe.compile(r, d)
+        self.assertEqual(out["errors"], [])
+        self.assertEqual(out["roles"], {"judge": "openrouter"})
+        self.assertIn("--provider openai ", out["script"])
+        self.assertIn("--judge-provider openrouter", out["script"])
+        self.assertIn("--served-by openai/gpt-4o-mini=prov-j", out["script"])          # the official judge, as OpenRouter names it
+        self.assertIn("judge gpt-4o-mini (official) on OpenRouter", next(row[2] for row in out["review"] if row[1] == "Model"))
+        for same in ({}, {"judge_provider": ""}, {"judge_provider": "openai"}):         # a recipe from before, or the agent's own
+            plain = recipe.compile(a_recipe(provider="openai", model="gpt-5-mini", **same), d)
+            self.assertEqual((plain["errors"], plain["roles"]), ([], {}))
+            self.assertNotIn("--judge-provider", plain["script"])
+        for kw, said in (({"judge_provider": "anthropic"}, "does not serve what Fake bench's judge speaks"),
+                         ({"judge_provider": "nowhere"}, "Choose the judge's provider"),
+                         ({"served_by": {"model": ["a"]}}, "needs OpenRouter")):
+            with self.subTest(kw=kw):
+                bad = recipe.compile(a_recipe(**{**r, **kw}), d)
+                self.assertTrue(any(said in e["message"] for e in bad["errors"]), bad["errors"])
+
+    def test_a_user_simulator_left_on_the_agents_provider_must_speak_chat_there(self):
+        """Claude Code on Anthropic with the judge moved to OpenRouter: τ³-bench's user simulator, still on Anthropic,
+        speaks chat, which Anthropic does not serve."""
+        sets = definitions.find(definitions.load("benchmark")[0], "tau3-bench")["datasets"]
+        r = a_recipe(benchmark="tau3-bench", dataset=sets[0]["id"], other="claude-code", provider="anthropic",
+                     model="claude-sonnet-4-6", judge_provider="openrouter")
+        said = lambda out: [e["message"] for e in out["errors"] if "user simulator speaks" in e["message"]]
+        self.assertTrue(said(recipe.compile(r)))
+        self.assertEqual(said(recipe.compile(dict(r, simulator_provider="openrouter"))), [])
+
+    def test_controls_alone_run_on_their_judges_own_provider_and_a_named_endpoint_is_named(self):
+        d = defs(judged())
+        alone = recipe.compile(a_recipe(provider="openai", model="", other="", others=["nop"], judge_provider="openrouter"), d)
+        self.assertEqual((alone["errors"], alone["provider"], alone["roles"], alone["keyless"]), ([], "openrouter", {}, False))
+        self.assertIn("--provider openrouter ", alone["script"])
+        self.assertNotIn("--judge-provider", alone["script"])
+        lab = recipe.compile(a_recipe(judge_provider="custom:LAB"), d)
+        self.assertEqual((lab["errors"], lab["provider"], lab["roles"]), ([], "openrouter", {"judge": "custom:LAB"}))
+        self.assertIn("--judge-provider custom:LAB", lab["script"])
+        # a pin goes with the name: the agent's model as the judge's too, on another provider, would take it on both
+        twice = recipe.compile(a_recipe(model="openai/gpt-4o-mini", judge_model="openai/gpt-4o-mini", judge_provider="custom:LAB", served_by={"model": ["a"]}), d)
+        self.assertTrue(any("called on two providers" in e["message"] for e in twice["errors"]), twice["errors"])
+
     def test_a_pin_is_refused_as_the_option_is(self):
         for kw, said in (({"provider": "openai", "model": "gpt-5-mini", "served_by": {"model": ["deepinfra"]}}, "needs OpenRouter"),
                          ({"served_by": {"model": ["bad slug"]}}, "not a serving provider's slug"),
