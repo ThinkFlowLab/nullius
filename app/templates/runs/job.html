@@ -213,6 +213,7 @@
     <div class="hk" aria-label="Health">
       <dl>
         <dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="No pass or fail in this benchmark: no rate">—</dd>
+        {% set bands = job.score_bands %}{% if bands %}<dt>full score</dt><dd id="full-score" data-tip="Trials scored 1, of the {{ oc.scored }} scored">{{ bands.full }}/{{ oc.scored }}</dd>{% endif %}
         {% if job.mean_score_planned is not none %}<dt>planned</dt><dd id="planned-mean" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0">{{ '%.2f'|format(job.mean_score_planned) }}</dd>{% endif %}
         {% set also = job.complement %}{% if also %}<dt><span id="complement-help" class="def" tabindex="0" data-tip="{{ also.why or 'A judge model read each answer against its reference' }}: {{ (also.score * 100)|round|int }}% of the {{ also.n }} answers right. Experiment, not the benchmark's official score.">{{ also.label }}</span></dt><dd id="complement-score">{{ '%.2f'|format(also.score) }}</dd>{% endif %}
         {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the mean is over the tasks run so far">{{ job.n_tasks_run }} of {{ job.n_tasks }}</dd>{% endif %}
@@ -285,7 +286,10 @@
     <div class="lab">Outcomes</div>
     <div class="slot">
       <div class="mix run-mix" role="group" aria-label="Outcome mix: each segment filters the trials">
-        {% for k in ORDER %}{% if oc[k] %}<a class="mseg fx hl oc-{{ k }}" style="flex:{{ oc[k] }}" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}" tabindex="-1"
+        {% set bands = job.score_bands %}
+        {% for k in ORDER %}{% if oc[k] and k == 'scored' and bands %}{% for b in BANDS %}{% if bands[b] %}<a class="mseg fx hl oc-scored sb-{{ b }}" style="flex:{{ bands[b] }}" data-o="scored" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}" tabindex="-1"
+          aria-label="{{ BAND_LABELS[b] }}: {{ bands[b] }}" data-tip="{{ BAND_LABELS[b] }}: {{ bands[b] }}"></a>{% endif %}{% endfor %}
+        {%- elif oc[k] %}<a class="mseg fx hl oc-{{ k }}" style="flex:{{ oc[k] }}" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}" tabindex="-1"
           aria-label="{{ LABELS[k] }}: {{ oc[k] }}" data-tip="{{ LABELS[k] }}: {{ oc[k] }}"></a>{% endif %}{% endfor %}
       </div>
     </div>
@@ -446,11 +450,10 @@
   </div>
   <p class="sr" id="trials-live" aria-live="polite"></p>
   {% from 'runs/_ending.html' import ending %}
-  {# A square is filled by its score only where every score of the run is a share of 1. #}
-  {% set scores = job.trials|map(attribute='score')|reject('none')|list %}
-  {% set unit_scores = scores and scores|min >= 0 and scores|max <= 1 %}
+  {# A scored square is drawn by its band, a partial one cut at its score, only where no score of the run is off the 0 to 1 scale. #}
+  {% set unit_scores = job.score_bands %}
   {% macro square(t, said='') -%}
-  {% set scored = t.outcome == 'scored' and t.score is not none %}<i class="sw oc-{{ t.outcome }}{{ ' sw-fill' if scored and unit_scores }}"{% if scored and unit_scores %} style="--fill:{{ '%.0f'|format(100 * t.score) }}%"{% endif %} title="{{ said }}{{ '%.2f'|format(t.score) if scored else t.outcome_label }}"></i>
+  {% set scored = t.outcome == 'scored' and t.score is not none %}<i class="sw oc-{{ t.outcome }}{{ ' sw-fill sb-' ~ t.score_band if scored and unit_scores }}"{% if scored and unit_scores %} style="--fill:{{ '%.0f'|format(100 * t.score) }}%"{% endif %} title="{{ said }}{{ t.score|score if scored else t.outcome_label }}"></i>
   {%- endmacro %}
   {% set show_fa = marks.flags or marks.labels %}
   {% set show_cause = show_judge %}
@@ -505,7 +508,7 @@
       <tr class="task-group" data-group="{{ gid }}"{% if marks.left_out(group.trials) %} data-task-flag="{{ marks.left_out(group.trials) }}"{% endif %} data-tokens="{{ means.tokens.mean if means.tokens else 0 }}" data-total="{{ means.dur_total.mean if means.dur_total else 0 }}" data-i="{{ loop.index0 }}">
         <td>{% if picking %}<input class="pick-group" type="checkbox" aria-label="Choose all attempts at {{ task_labels[t.trial_name] }}">{% endif %}<button class="group-toggle disclosure-chevron" type="button" aria-expanded="false" aria-label="{{ task_labels[t.trial_name] }}, {{ group.n }} attempts"><span class="task">{{ task_labels[t.trial_name] }}</span></button></td>
         <td><span class="group-pass"><span>{{ attempt_count(group, false) }}</span>
-          <span class="sqs" aria-hidden="true">{% for a in group.trials %}{{ square(a, 'Attempt ' ~ loop.index ~ ': ') }}{% endfor %}</span>{% if group.n_infra %}<span class="faint">{{ group.n_infra }} infra</span>{% endif %}<span class="sr">{% for a in group.trials %}{{ 'Attempt ' ~ loop.index }}: {{ '%.2f'|format(a.score) if a.outcome == 'scored' and a.score is not none else a.outcome_label }}{{ ', ' if not loop.last }}{% endfor %}</span></span></td>
+          <span class="sqs" aria-hidden="true">{% for a in group.trials %}{{ square(a, 'Attempt ' ~ loop.index ~ ': ') }}{% endfor %}</span>{% if group.n_infra %}<span class="faint">{{ group.n_infra }} infra</span>{% endif %}<span class="sr">{% for a in group.trials %}{{ 'Attempt ' ~ loop.index }}: {{ a.score|score if a.outcome == 'scored' and a.score is not none else a.outcome_label }}{{ ', ' if not loop.last }}{% endfor %}</span></span></td>
         {% if show_fa %}<td class="fa">{% if marks.covered(group.trials) in (0, group.n) %}{{ task_flag(t) }}{% endif %}</td>{% endif %}
         {% if show_tries %}<td></td>{% endif %}
         {% if show_cause %}<td></td>{% endif %}
@@ -537,7 +540,7 @@
           {%- if again_now %} <span class="badge again-now" title="Running again: its earlier result stands until the new one lands">running again</span>{% endif %}</td>
         <td class="outcome">{% set plain = t.outcome in ('resolved', 'scored') %}{# one form for every trial: its number, its square, and its outcome in words unless it passed or was scored #}
           <span class="group-pass">
-            {%- if t.score is not none and (scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</b>
+            {%- if t.score is not none and (scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ t.score|score }}</b>
             {%- elif scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">—</b>
             {%- else %}<b>{{ 1 if t.outcome == 'resolved' else 0 }}/1</b>{% endif -%}
             <span class="sqs" aria-hidden="true">{{ square(t) }}</span><span class="oc-word{{ ' sr' if plain else '' }}">{{ t.outcome_label }}</span></span>

@@ -96,6 +96,8 @@ def job_row(job: parse.Job) -> dict:
         "adjusted_solve_rate": job.adjusted_solve_rate,
         # the mean graded score, over the trials run: a benchmark scored, not solved, has it and no rate
         "mean_score": job.mean_score,
+        # the scored trials at the full score, between and at zero; None when one is off the 0 to 1 scale
+        "score_bands": job.score_bands,
         "started_at": _stamp(job.started_at),
         "finished_at": _stamp(job.finished_at),
     }
@@ -354,6 +356,9 @@ def _show(args) -> int:
     mix = " · ".join(f"{k} {v}" for k, v in row["counts"].items() if v)
     if mix:
         print(f"  outcomes: {mix}")
+    bands = row["score_bands"]
+    if bands:
+        print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
     summary = job.score_summary
     if summary:
         print(f"  score over {summary['units']} complete units: mean {summary['mean']:.4f}, best of {summary['attempts']} {summary['best']:.4f}"

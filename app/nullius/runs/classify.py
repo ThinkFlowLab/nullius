@@ -107,6 +107,26 @@ LABELS = {
     UNKNOWN: "Unknown",
 }
 
+# A scored trial's band, for drawing it: its score at the full mark, between, or at zero, on the 0 to 1 scale the
+# Leaderboard reads as resolved only at 1 (``leaderboard.projection``). The outcome stays ``scored``.
+BANDS = ("full", "partial", "zero")
+BAND_LABELS = {"full": "Full score", "partial": "Partial score", "zero": "Zero score"}
+
+
+def score_band(score):
+    """``full``, ``partial`` or ``zero`` for a score from 0 to 1; None for none, a boolean or one off that scale."""
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:    # neither is NaN
+        return None
+    return "full" if score >= 1 else "zero" if score <= 0 else "partial"
+
+
+def score_bands(scores):
+    """How many scores fall in each band, a missing one left out; None when there is none, or one has no band."""
+    bands = [score_band(s) for s in scores if s is not None]
+    if not bands or None in bands:
+        return None
+    return {b: bands.count(b) for b in BANDS}
+
 
 # One-line meaning of each outcome, for the glossary the UI renders. Lives here
 # rather than in a template so the wording follows the classifier that produces

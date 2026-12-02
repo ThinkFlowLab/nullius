@@ -52,7 +52,8 @@
           {%- else %}<div class="la-rate na"><b>—</b><span class="la-scale"></span></div>{% endif %}
           {%- if j and j.trials and not j.scored_only and oc.unknown and oc.unknown * 4 >= j.trials|length %}<span class="la-flag" title="Trials the classifier could not give an outcome: no verifier record, no exception"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ oc.unknown }} of {{ j.trials|length }} have no verdict</span>{% endif %}</td>
         {%- endif %}
-        <td class="lh-mix">{% if j and j.trials %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{{ LABELS[k] }} {{ oc[k] }}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">{% for k in ORDER %}{% if oc[k] %}<span class="oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor %}</span>{% else %}<span class="la-mix"></span>{% endif %}</td>
+        <td class="lh-mix">{% if j and j.trials %}{% set bands = j.score_bands %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{% if k == 'scored' and bands %}{% for b in BANDS %}{{ BAND_LABELS[b] }} {{ bands[b] }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ LABELS[k] }} {{ oc[k] }}{% endif %}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">
+          {%- for k in ORDER %}{% if oc[k] and k == 'scored' and bands %}{% for b in BANDS %}{% if bands[b] %}<span class="oc-scored sb-{{ b }}" style="flex:{{ bands[b] }}"></span>{% endif %}{% endfor %}{% elif oc[k] %}<span class="oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor %}</span>{% else %}<span class="la-mix"></span>{% endif %}</td>
         {%- if kind == 'control' %}
         <td class="num"><span class="faint" title="A check on the tasks, not a score">—</span></td>
         {%- else %}
@@ -206,8 +207,9 @@
       </td>
       {% else %}
       <td data-col="mix" data-sort="{{ j.n_resolved }}">
-        <span class="minibar" title="{% for k in ORDER %}{% if oc[k] %}{{ LABELS[k] }}: {{ oc[k] }}&#10;{% endif %}{% endfor %}">
-          {%- for k in ORDER %}{% if oc[k] %}<span class="seg oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor -%}
+        {% set bands = j.score_bands %}
+        <span class="minibar" title="{% for k in ORDER %}{% if oc[k] and k == 'scored' and bands %}{% for b in BANDS %}{{ BAND_LABELS[b] }}: {{ bands[b] }}&#10;{% endfor %}{% elif oc[k] %}{{ LABELS[k] }}: {{ oc[k] }}&#10;{% endif %}{% endfor %}">
+          {%- for k in ORDER %}{% if oc[k] and k == 'scored' and bands %}{% for b in BANDS %}{% if bands[b] %}<span class="seg oc-scored sb-{{ b }}" style="flex:{{ bands[b] }}"></span>{% endif %}{% endfor %}{% elif oc[k] %}<span class="seg oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor -%}
         </span>
       </td>
       {% endif %}

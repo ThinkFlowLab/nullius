@@ -260,6 +260,19 @@ class Presentation(unittest.TestCase):
                     C.RATE_LIMITED, C.API_ERROR, C.SETUP_ERROR, C.SPENDING_CAP, C.CANCELLED, C.UNKNOWN}
         self.assertEqual(produced, set(C.ORDER))
 
+    def test_a_score_from_0_to_1_is_drawn_in_its_band_and_any_other_in_none(self):
+        """The Leaderboard's scale: full only at 1; a boolean, a missing score or one off the scale has no band."""
+        for score, band in ((1, "full"), (1.0, "full"), (0, "zero"), (0.0, "zero"), (0.9977, "partial"),
+                            (1.5, None), (-0.1, None), (True, None), (None, None), (float("nan"), None)):
+            with self.subTest(score=score):
+                self.assertEqual(C.score_band(score), band)
+        self.assertEqual(set(C.BAND_LABELS), set(C.BANDS))
+        self.assertEqual(C.score_bands([1.0, 0.94, 0.0, 1, 0.5, 1]), {"full": 3, "partial": 2, "zero": 1})
+        self.assertIsNone(C.score_bands([1.0, 3.0]))                     # one off the scale: no bands for any
+        self.assertEqual(C.score_bands([1.0, None, 0.0]), {"full": 1, "partial": 0, "zero": 1})   # a missing one is left out
+        self.assertIsNone(C.score_bands([None]))
+        self.assertIsNone(C.score_bands([]))
+
 
 if __name__ == "__main__":
     unittest.main()

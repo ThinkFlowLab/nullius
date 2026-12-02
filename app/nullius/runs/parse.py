@@ -450,6 +450,11 @@ class Trial:
         return classify.LABELS.get(self.outcome, self.outcome)
 
     @property
+    def score_band(self) -> str | None:
+        """A scored trial's band (``classify.score_band``); None for every other outcome."""
+        return classify.score_band(self.score) if self.outcome == classify.SCORED else None
+
+    @property
     def vocab(self):
         """The dataset's own names for its checks — see `verifier.Vocabulary`."""
         return verifier.vocabulary_for(self.source)
@@ -700,6 +705,11 @@ class Job:
         is the number a paper that scores questions reports."""
         scored = [(t.score, t.n_parts or 1) for t in self.trials if t.score is not None]
         return sum(s * n for s, n in scored) / sum(n for _, n in scored) if scored else None
+
+    @property
+    def score_bands(self):
+        """The scored trials by band (``classify.score_bands``): None when none has a score, or one is off the scale."""
+        return classify.score_bands([t.score for t in self.trials if t.outcome == classify.SCORED])
 
     @property
     def score_summary(self):

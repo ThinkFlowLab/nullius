@@ -1044,6 +1044,8 @@ tr.control-row td { color: var(--text-dim); }
 /* dot + segment + tag colours share one source of truth */
 .oc-resolved::before, .seg.oc-resolved, .tag.oc-resolved::before { background: var(--resolved); }
 .oc-scored::before, .seg.oc-scored, .tag.oc-scored::before { background: var(--scored); }
+.seg.oc-scored.sb-full { background: var(--resolved); } .seg.oc-scored.sb-zero { background: var(--failed_verification); }
+.seg.oc-scored.sb-partial { background: linear-gradient(to top, var(--resolved) 3px, var(--surface) 3px 4px, var(--failed_verification) 4px); }
 .oc-patch_failed_tests::before, .seg.oc-patch_failed_tests, .tag.oc-patch_failed_tests::before { background: var(--patch_failed_tests); }
 .oc-failed_verification::before, .seg.oc-failed_verification, .tag.oc-failed_verification::before { background: var(--failed_verification); }
 .oc-patch_not_applied::before, .seg.oc-patch_not_applied, .tag.oc-patch_not_applied::before { background: var(--patch_not_applied); }

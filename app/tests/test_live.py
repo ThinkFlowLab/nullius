@@ -243,6 +243,7 @@ class Fold(unittest.TestCase):
                          ev(2, "trial.end", trial="a", outcome="resolved", reward=1.0))
         self.assertNotIn("scored", plain.counts())
         self.assertNotIn("score", plain.snapshot()["trials"][0]); self.assertNotIn("parts", plain.snapshot()["trials"][0])
+        self.assertNotIn("band", plain.snapshot()["trials"][0])
         b = board_of(ev(1, "job.start", trial=None, n_total=2, n_concurrent=1),
                      ev(2, "trial.phase", trial="a", phase="agent_run"),
                      ev(3, "trial.end", trial="a", outcome="scored", score=0.52, parts=152),
@@ -252,6 +253,16 @@ class Fold(unittest.TestCase):
         self.assertIsNone(b.mean_reward())                                                  # a score is not a reward
         got = {t["trial"]: (t["outcome"], t["reward"], t["score"], t["parts"]) for t in b.snapshot()["trials"]}
         self.assertEqual(got, {"a": ("scored", None, 0.52, 152), "b": ("scored", None, 0.4, None)})
+        # each scored trial's band, by the classifier's rule, and none for a scored trial without a score;
+        # none for any when one score is off the 0 to 1 scale
+        start = ev(1, "job.start", trial=None, n_total=5, n_concurrent=1)
+        ends = [ev(2 + i, "trial.end", trial=n, outcome=o, score=s) for i, (n, o, s) in
+                enumerate((("a", "scored", 1.0), ("b", "scored", 0.0), ("c", "scored", 0.94), ("d", "infra_error", None),
+                           ("e", "scored", None)))]
+        bands = {t["trial"]: t["band"] for t in board_of(start, *ends).snapshot()["trials"] if "band" in t}
+        self.assertEqual(bands, {"a": "full", "b": "zero", "c": "partial"})
+        off = board_of(start, *ends[1:], ev(9, "trial.end", trial="a", outcome="scored", score=3.0)).snapshot()["trials"]
+        self.assertEqual([t["trial"] for t in off if "band" in t], [])
 
     def test_eta_needs_two_finished_trials(self):
         start = datetime(2026, 9, 12, 18, 0, 0, tzinfo=timezone.utc)
