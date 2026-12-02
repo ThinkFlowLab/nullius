@@ -8,6 +8,7 @@ and redact on the way in.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import stat
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from nullius.runs import verifier
 from nullius.runs import classify
@@ -32,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "28"
+SCHEMA = "31"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -100,7 +102,9 @@ def _reruns(res: dict) -> list:
                     **({"begun": [{"trial": str(x.get("trial") or ""), "unit": str(x.get("unit") or ""), "now": said(x.get("now"))}
                                   for x in begun]} if begun else {}),
                     **({"no_result": empty} if empty else {}),
-                    "max_usd": num(r.get("max_usd")), "spent_usd": num(r.get("spent_usd")), "stopped": r.get("stopped") is True})
+                    # its trials' costs, kept when its ledger could not be read at its end, are not what it spent
+                    "max_usd": num(r.get("max_usd")), "spent_usd": None if r.get("spent_from") == "trials" else num(r.get("spent_usd")),
+                    "stopped": r.get("stopped") is True})
     return out
 
 
@@ -796,6 +800,35 @@ class Job:
         return sum(1 for t in self.trials if t.is_infra)
 
 
+class TaskRef(NamedTuple):
+    """A trial's task, as Compare, feasibility and the task flags all key it (``task_ref``)."""
+    key: object     # across runs: ``Job.task_id``; an unresolved standard trial's names its own job; else the task_base
+    name: str       # as its job shows it: a standard trial's raw unit, else its task_base
+    local: object   # within its job, where its flag is (``local_task``)
+    shared: bool    # another job's trial can carry this key
+
+
+def local_task(trial):
+    """The trial's task within its job: its raw unit, as a tuple no task name equals, else its ``task_base``."""
+    return trial.task_base if trial.unit is None else (trial.unit,)
+
+
+def task_ref(job, trial) -> TaskRef:
+    """The trial's task. A standard trial (its job's header says so, or its own record: a unit, a benchmark) matches
+    another run's on its exact identity alone; unresolved, its key holds its job, and equals no other job's key and
+    no resolved one. Any other trial keeps its ``task_base``."""
+    local = local_task(trial)
+    if not (job.standard or trial.unit is not None or trial.benchmark):
+        return TaskRef(local, local, local, True)
+    exact = job.task_id(trial)
+    return TaskRef(exact or (None, job.dir, job.job_id, local), trial.unit or trial.task_base, local, exact is not None)
+
+
+def task_selector(key) -> str:
+    """A key of tasks (``TaskRef.key``, a Compare row's) as a URL carries it."""
+    return hashlib.sha256(repr(key).encode()).hexdigest()[:16]
+
+
 def shared_tasks(jobs) -> set:
     """The tasks every job ran, by ``Job.task_id``: a trial whose identity is unresolved is in none."""
     sets = [{job.task_id(t) for t in job.trials} - {None} for job in jobs]
@@ -1220,7 +1253,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     (``cfg``) and its ``result.json`` (``res``): the benchmark, its version and
     options; the agent as the run named it, the version its trials report
     (``agent_version``) and its options, defaults included; the backend its units ran on; the model; the
-    provider; the serving providers pinned by model (``served_by``) and who
+    provider, and a judge's or user simulator's own (``role_providers``); the serving providers pinned by model (``served_by``) and who
     served (``served``); and the limits in force: time limits by phase, turns,
     model calls, attempts of each unit, retries, units at a time, and the
     spending caps and resource constraints. A fact the job does not record is not a key, never an
@@ -1240,6 +1273,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     # a control asks no model unless it has a judge or a simulated user; the provider it records is then a default
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
+    out["role_providers"] = {r: word(std[r + "_provider"]) for r in ("judge", "simulator") if isinstance(std.get(r + "_provider"), str)}
     pins = std.get("served_by") if isinstance(std.get("served_by"), dict) else {}
     out["served_by"] = {redact(str(m)): [word(s) for s in slugs if isinstance(s, str)]
                         for m, slugs in pins.items() if isinstance(slugs, list) and slugs}

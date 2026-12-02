@@ -309,7 +309,8 @@ def entry_dir(key: str, root: str | None = None) -> str | None:
 
 
 def writable_dir(key: str, root: str | None = None) -> str:
-    return storage.writable_dir(BENCHMARKS, key, ROOT, root)
+    from nullius.standard.contract import definitions      # it reads this module
+    return definitions.copied("benchmark", key, root, ROOT)
 
 
 def signature(root: str | None = None) -> tuple:

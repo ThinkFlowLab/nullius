@@ -28,11 +28,12 @@ _LINE = 15.0            # a text line's height
 _CHARS = 46             # a label's line length, at the template's font size; longer labels wrap, never clip
 _BAR = 10.0
 _ROW_GAP = 9.0
-_LEFT, _RIGHT = 8.0, 70.0   # room before the plot, and after it for the values
+_LEFT, _RIGHT = 8.0, 70.0   # room before the plot, and after it for the readings, more for a longer one
 _AXIS = 20.0            # the tick labels under the rows
 _DOT = 4.5
 SERIES = 8              # the series colours, --series-1 to --series-8 in style.css
-_CHAR_W = 7.0           # a character's width, at the template's font size
+_CHAR_W = 7.8           # a character's width, at the template's font size: a digit's, wider than most others
+_WIDTHS = {".": 3.6, "/": 5.0, "%": 12.1, "m": 11.4, "M": 10.6, "—": 10.2}     # the rest of a label's, as drawn
 
 
 @dataclass(frozen=True)
@@ -173,42 +174,61 @@ class _Scale:
         return round(self.a + (v - self.lo) / (self.hi - self.lo) * (self.b - self.a), 2)
 
 
-def _ticks_for(values: list, with_zero: bool, metric: Metric) -> tuple:
-    """A metric's ticks: around its present values, from zero when its marks grow from zero."""
+def _ticks_for(values: list, with_zero: bool, metric: Metric, count: int = 4) -> tuple:
+    """A metric's ticks, about ``count`` steps: around its present values, from zero when its marks grow from zero."""
     if with_zero:
         values = values + [0]
     lo, hi = (min(values), max(values)) if values else (0, 1)
     whole = values and all(isinstance(v, int) for v in values)
-    ticks = nice_ticks(lo, hi, step_min=1 if whole else 0, bounds=metric.bounds)
+    ticks = nice_ticks(lo, hi, count, step_min=1 if whole else 0, bounds=metric.bounds)
     if metric.size and len(ticks) > 1:
         step, unit = ticks[1] - ticks[0], metric.size(max(abs(t) for t in ticks))
         if places(2 * step / unit) < places(step / unit):
-            ticks = nice_ticks(lo, hi, step_min=2 * step, bounds=metric.bounds)
+            ticks = nice_ticks(lo, hi, count, step_min=2 * step, bounds=metric.bounds)
     return ticks
 
 
+def _width(text: str) -> float:
+    """A tick label's or a reading's width at the template's font size, no less than it draws."""
+    return sum(_WIDTHS.get(ch, _CHAR_W) for ch in text)
+
+
+def _span(t: Text) -> tuple:
+    """Where a one-line text runs, from its anchor and its width."""
+    w = _width(t.lines[0])
+    x0 = {"start": t.x, "end": t.x - w, "middle": t.x - w / 2}[t.anchor]
+    return x0, x0 + w
+
+
 def _x_labels(scale: _Scale, fmt: Callable, y: float) -> list:
-    """The labels of an x axis's ticks at ``y``, the end ones inside the panel. A label that would touch the one
-    before it is left out, the last one never: the gridlines still mark every tick."""
-    last = len(scale.ticks) - 1
-    kept = []
-    for i, (t, text) in enumerate(zip(scale.ticks, _tick_labels(fmt, scale.ticks))):
-        anchor = "start" if i == 0 else "end" if i == last else "middle"
-        x, w = scale(t), len(text) * _CHAR_W
-        x0 = {"start": x, "end": x - w, "middle": x - w / 2}[anchor]
-        while kept and kept[-1][1] + 6 > x0 and i == last and len(kept) > 1:
-            kept.pop()
-        if not kept or kept[-1][1] + 6 <= x0 or i == last:
-            kept.append((Text(x, y, (text,), anchor, "tick"), x0 + w))
-    return [t for t, _ in kept]
+    """The labels of an x axis's ticks at ``y``, each centred on its gridline, or against the edge of the panel it
+    would cross."""
+    texts = []
+    for t, text in zip(scale.ticks, _tick_labels(fmt, scale.ticks)):
+        x, half = scale(t), _width(text) / 2
+        texts.append(Text(0.0, y, (text,), "start", "tick") if x < half else
+                     Text(WIDTH, y, (text,), "end", "tick") if x + half > WIDTH else Text(x, y, (text,), "middle", "tick"))
+    return texts
+
+
+def _x_scale(values: list, with_zero: bool, metric: Metric, a: float, b: float) -> _Scale:
+    """An x axis onto [a, b], with the most ticks, four steps at most, whose labels keep apart: wide labels take
+    fewer ticks, so that every gridline keeps its label."""
+    for count in (4, 3, 2, 1):
+        scale = _Scale(_ticks_for(values, with_zero, metric, count), a, b)
+        spans = [_span(t) for t in _x_labels(scale, metric.fmt, 0)]
+        if all(s[1] + 6 <= n[0] for s, n in zip(spans, spans[1:])):
+            break
+    return scale
 
 
 def _rows(metric: Metric, with_zero: bool, mark: Callable) -> Panel:
     """A row per item, its name over its mark, on one x axis: what bars and dots share. ``mark(v, scale, y)``
-    gives the marks of ``v`` at the row's centre ``y``, none for a gap, and the x its reading starts at. The
-    gridlines and the baseline's reference cross each row's band only, never a name."""
+    gives the marks of ``v`` at the row's centre ``y``, none for a gap, and the x its reading starts at, 10 past
+    the plot at most. The gridlines and the baseline's reference cross each row's band only, never a name."""
     present = [v.value for v in metric.values if v.value is not None]
-    scale = _Scale(_ticks_for(present, with_zero, metric), _LEFT, WIDTH - _RIGHT)
+    room = round(max((_width(v.text or "—") for v in metric.values), default=0) + 10, 2)    # the longest reading's
+    scale = _x_scale(present, with_zero, metric, _LEFT, WIDTH - max(_RIGHT, room))
     base = next((v for v in metric.values if v.baseline and v.value is not None), None)
     base = base if len(present) > 1 else None
     marks, texts, y = [], [], 4.0
@@ -268,27 +288,30 @@ def _tag_box(px: float, py: float, width: float, side: str, radius=_DOT, extra=0
     return x, base, anchor, (x0, base - _TAG_H + 3, x0 + width, base + 3 + extra)
 
 
-def _overlaps(a: tuple, b: tuple) -> bool:
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+def _overlap(a: tuple, b: tuple) -> float:
+    """The area two boxes share: 0 when they are apart."""
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
 
 
 def scatter(x: Metric, y: Metric, *, tiles=False) -> Panel:
     """A dot per item at (x, y), and its tag (``Value.tag``, else its place in the order) beside it, spelled out in a
     key under the plot. Every item keeps its own dot: items at one place are set in a ring around it, each tag outward
-    from its dot. Any other tag takes the first side of its dot inside the plot and clear of the dots and tags before
-    it."""
+    from its dot. Any other tag takes the first place beside its dot inside the plot and clear of the dots and tags
+    before it, else the one least over those tags, then over the dots."""
     radius = 11 if tiles else _DOT
     pairs = list(zip(x.values, y.values))
     tags = [a.tag or str(i + 1) for i, (a, _) in enumerate(pairs)]
     shown = [(t, a, b) for t, (a, b) in zip(tags, pairs) if a.value is not None and b.value is not None]
     left, right, top, bottom = _S_LEFT, WIDTH - 8, _S_TOP, _S_HEIGHT - _S_BOTTOM
-    # the scales inset from the frame, so a dot on the last tick is whole
-    sx = _Scale(_ticks_for([a.value for _, a, _ in shown], False, x), left + 12, right - 12)
+    # the scales inset from the frame, so a dot on the last tick is whole; the frame leaves the y labels their room
     sy = _Scale(_ticks_for([b.value for _, _, b in shown], False, y), bottom - 12, top + 12)
+    ylabels = _tick_labels(y.fmt, sy.ticks)
+    left = max(left, round(4 + max(map(_width, ylabels)), 2))
+    sx = _x_scale([a.value for _, a, _ in shown], False, x, left + 12, right - 12)
     marks = [Mark("line", sx(t), top, x2=sx(t), y2=bottom, cls="grid") for t in sx.ticks]
     marks += [Mark("line", left, sy(t), x2=right, y2=sy(t), cls="grid") for t in sy.ticks]
     texts = _x_labels(sx, x.fmt, bottom + 14)
-    texts += [Text(left - 4, sy(t) + 4, (text,), "end", "tick") for t, text in zip(sy.ticks, _tick_labels(y.fmt, sy.ticks))]
+    texts += [Text(left - 4, sy(t) + 4, (text,), "end", "tick") for t, text in zip(sy.ticks, ylabels)]
     texts += [Text(left, 12, (y.label,), cls="axis-title"), Text(right, bottom + 30, (x.label,), "end", "axis-title")]
     places: dict = {}
     for item in shown:
@@ -311,7 +334,7 @@ def scatter(x: Metric, y: Metric, *, tiles=False) -> Panel:
             placed.append((px, py, *rest))
         dots = placed
     taken = [(px - radius, py - radius, px + radius, py + radius) for px, py, *_ in dots]
-    taken += [(tx - _TAG_W, ty - _TAG_H + 3, tx + _TAG_W, ty + 3) for _, _, (tx, ty), *_ in (d for d in dots if d[2] and not tiles)]
+    tagged = [(tx - _TAG_W, ty - _TAG_H + 3, tx + _TAG_W, ty + 3) for _, _, (tx, ty), *_ in (d for d in dots if d[2] and not tiles)]
     for px, py, at, tag, a, b in dots:
         marks.append(Mark("tile" if tiles else "circle", px, py, r=radius, cls=a.cls("dot"), key=a.key,
                           title=f"{tag} {a.name}: {x.label} {a.reading}, {y.label} {b.reading}"))
@@ -320,12 +343,15 @@ def scatter(x: Metric, y: Metric, *, tiles=False) -> Panel:
             continue
         width = _TAG_W * max(len(tag), len(a.note) if tiles else 0)
         extra = 15 if tiles and a.note else 0
-        offsets = [0] if not tiles else [0] + [sign*d for d in range(15, 211, 15) for sign in (1, -1)]
+        # a tile's label may slide far along its tile, a dot's tag beside it a line up or down (above or below it, a
+        # line would bring it onto its own dot)
+        offsets = [0] + [sign*d for d in range(15, 211 if tiles else 16, 15) for sign in (1, -1)]
         spots = [_tag_box(px, py + offset, width, side, radius, extra)
-                 for offset in offsets for side in ("right", "left", "above", "below")]
+                 for offset in offsets for side in ("right", "left", "above", "below") if tiles or not offset or side in ("right", "left")]
         inside = [s for s in spots if s[3][0] >= left and s[3][2] <= right and s[3][1] >= top and s[3][3] <= bottom]
-        tx, base, anchor, box = next((s for s in inside if not any(_overlaps(s[3], t) for t in taken)), (inside or spots)[0])
-        taken.append(box)
+        tx, base, anchor, box = min(inside or spots, key=lambda s: (sum(_overlap(s[3], t) for t in tagged),
+                                                                    sum(_overlap(s[3], t) for t in taken)))
+        tagged.append(box)
         texts.append(Text(tx, base, (tag, a.note) if tiles and a.note else (tag,), anchor, "tag", key=a.key))
     key_y = _S_HEIGHT + 8
     key = _LEFT + (12 if any(a.series for a, _ in pairs) else 0)

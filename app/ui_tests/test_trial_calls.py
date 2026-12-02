@@ -183,8 +183,9 @@ click(dialog, dialog); assert.ok(!dialog.open);        // outside it, on the bac
         got = subprocess.run([node, "-"], input=program, capture_output=True, text=True, timeout=10)
         self.assertEqual(got.returncode, 0, got.stderr)
 
-    def test_a_redraw_keeps_the_keyboard_in_the_list(self):
-        """loadConversation itself, on stand-in elements: which row holds the focus once the list is drawn again."""
+    def test_a_redraw_keeps_the_keyboard_in_the_list_and_the_open_step(self):
+        """loadConversation itself, on stand-in elements: which row or control holds the focus once the list and the
+        open step are drawn again."""
         node = shutil.which("node")
         if not node:
             self.skipTest("Node is required for the conversation reader")
@@ -200,10 +201,20 @@ const control = (name, cls, dataset = {}) => ({name, dataset, matches: s => s.sp
 let rows = [], answer = {positions: [], open: null}, release;
 const reader = {dataset: {endpoint: '/c'}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [], contains: e => e !== body && e.name !== 'elsewhere'};
 const indexHost = {querySelector: s => rows.find(r => s === `[data-position="${r.dataset.position}"]` || s === '[aria-current=true]' && r.open) || null};
-const pages = {querySelector: () => null}, status = {}, selectedHost = {}, location = {href: 'http://x/t'}, history = {replaceState() {}};
+const pages = {querySelector: () => null}, status = {}, location = {href: 'http://x/t'}, history = {replaceState() {}};
+// the open step as the answer draws it: its controls by key in their groups, '!' for a disabled one, '#' for one without a key
+let pane = [];
+const selectedHost = {contains: e => pane.includes(e), querySelector: s => pane.find(c => s === `[data-key="${c.dataset.key}"]`) || null};
+const drawPane = () => { if (pane.includes(document.activeElement)) document.activeElement = body;     // a removed control loses the focus
+  pane = (answer.pane || []).flatMap(group => {
+    const parentElement = {querySelector: s => s === 'button:enabled' && drawn.find(c => !c.disabled) || null};
+    const drawn = group.map(k => Object.assign(control(k.replace('!', ''), 'button', k.startsWith('#') ? {} : {key: k.replace('!', '')}),
+                                               {disabled: k.endsWith('!'), parentElement}));
+    return drawn; }); };
 const readJSON = () => new Promise(done => { release = () => done({view: 'calls', query: '', kind: 'calls', page: 1}); });
 const renderCalls = () => { if (rows.includes(document.activeElement)) document.activeElement = body;       // a removed row loses the focus
-  rows = answer.positions.map(p => Object.assign(control('row ' + p, '.reader-row', {position: String(p)}), {open: p === answer.open})); };
+  rows = answer.positions.map(p => Object.assign(control('row ' + p, '.reader-row', {position: String(p)}), {open: p === answer.open}));
+  drawPane(); };
 let state = {}, latest, controller, conversationStarted, loadConversation;
 """ + load + r"""
 const got = [];
@@ -220,7 +231,20 @@ const load = async (on, next, before = () => {}) => { document.activeElement = o
   await load(control('Errors', '[data-kind]'), {positions: [], open: null});                              // no row: the filter keeps it
   await load(control('Search', 'input'), {positions: [0, 1], open: 0});
   await load(control('elsewhere', '[data-page]'), {positions: [0, 1], open: 0});                          // another list's page button
-  assert.deepEqual(got, ['body', 'row 1', 'row 2', 'row 12, in view', 'row 4, in view', 'Tools', 'row 24, in view', 'Errors', 'Search', 'elsewhere']);
+  // the open step: Previous and Next of the step or call, a section tab or a sent or answer item, Previous and Next of its parts
+  const open = (step = ['previous', 'next'], parts = ['part-previous!', 'part-next']) => ({positions: [0, 1, 2], open: 1, pane: [step, ['message', 'sent-0'], parts, ['#3']]});
+  const key = k => pane.find(c => (c.dataset.key ?? c.name) === k);
+  await load(body, open());
+  await load(key('next'), open());                                                                      // Enter on Next
+  await load(key('next'), open(['previous', 'next!']));                                                 // to the last step
+  await load(key('previous'), open(['previous!', 'next']));                                             // to the first
+  await load(key('sent-0'), open());
+  await load(key('part-next'), open(undefined, ['part-previous', 'part-next!']));                       // to the last part
+  await load(key('next'), open(), () => { document.activeElement = key('message'); });                 // Tab before the answer
+  await load(key('#3'), {positions: [3, 4], open: 3, pane: [['previous', 'next']]});                    // a step under a call
+  await load(key('next'), open(['previous!', 'next!']));                                                // neither: the open row
+  assert.deepEqual(got, ['body', 'row 1', 'row 2', 'row 12, in view', 'row 4, in view', 'Tools', 'row 24, in view', 'Errors', 'Search', 'elsewhere',
+    'body', 'next, in view', 'previous, in view', 'next, in view', 'sent-0, in view', 'part-previous, in view', 'message, in view', 'row 3, in view', 'row 1, in view']);
 })();
 """
         got = subprocess.run([node, "-"], input=program, capture_output=True, text=True, timeout=10)

@@ -114,6 +114,29 @@ def provider_problem(provider, endpoint=None) -> str:
     return why + " Choose " + " or ".join(providers.label(x) for x in have) + " on the Model step, or set it in Settings."
 
 
+def roles_for(out: dict) -> dict:
+    """By role, where its own provider's key and endpoint come from (``Plan.roles``): each the compiled
+    recipe calls on a provider that is not the agent's (``recipe.compile``'s ``roles``)."""
+    return {r: credentials_for(*providers.split(c)) for r, c in (out.get("roles") or {}).items()}
+
+
+def run_provider(recipe: dict, out: dict) -> tuple:
+    """(provider, endpoint) the compiled recipe's run calls as its own: the agent's, or for controls alone the
+    judge's when it has one of its own (``recipe.compile``)."""
+    return providers.split(out["provider"]) if out.get("provider") else (recipe.get("provider"), recipe.get("endpoint"))
+
+
+def providers_problem(recipe: dict, out: dict) -> str:
+    """Why a run of the compiled recipe cannot start here on one of its providers (``provider_problem``):
+    the run's own (``recipe.compile``'s ``provider``), unless nothing calls a model, then each role's own."""
+    for p, e in ([] if out.get("keyless") else [run_provider(recipe, out)]) \
+            + [providers.split(c) for c in (out.get("roles") or {}).values()]:
+        why = provider_problem(p, e)
+        if why:
+            return why
+    return ""
+
+
 def standard_plans(recipe: dict, out: dict, known) -> tuple:
     """([Plan], error): one plan per machine the standard recipe's *Where*
     names - its shard there - each a run of its own, or the error that keeps
@@ -127,7 +150,7 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
             if host.entry not in known:
                 return [], f"{sh['where']} is not one of the hosts in Settings"
         plans.append(execution.Plan(name=sh["name"], script=sh["script"], host=host, runner=standard_recipe.HARNESS,
-                                    **credentials_for(recipe.get("provider"), recipe.get("endpoint")), model=out["model"], jobs=sh["jobs"],
+                                    **credentials_for(*run_provider(recipe, out)), roles=roles_for(out), model=out["model"], jobs=sh["jobs"],
                                     parts=sh["parts"], recipe=recipe, docker=bool(out.get("docker")), keyless=bool(out.get("keyless")),
                                     licences=dict(out.get("licences") or {}) if host else {}))
     return plans, ""
@@ -144,7 +167,7 @@ def _start_standard(recipe: dict, into: str = ""):
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
-    missing = "" if out.get("keyless") else provider_problem(recipe.get("provider"), recipe.get("endpoint"))
+    missing = providers_problem(recipe, out)
     if missing:
         return jsonify(ok=False, error=missing), 400
     plans, problem = standard_plans(recipe, out, {h.entry for h in _hosts()})
@@ -234,9 +257,11 @@ def begin(plans: list, into: str = "") -> tuple:
         return [], str(error), 400
     except OSError:
         return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
-    for ex in prepared:
-        execution.EXECUTIONS[ex.id] = ex
-        ex.start()
+    try:
+        execution.start_all(prepared)
+    except OSError as error:
+        return [], (f"The run's record could not be saved ({error.strerror or error}). "
+                    f"Check the permissions and free space of {execution.runs_root()}, then retry."), 503
     return prepared, "", 200
 
 
@@ -255,7 +280,7 @@ REASON_MAX = 200
 def again_offer(job, ex) -> dict | None:
     """What the job's page offers to run its tasks again: {"where": the machine it ran on} when the server can,
     {"why": one line} when it cannot - no record of where it ran (``ex``: the run that writes this very folder,
-    ``shared.run_for``), still running, merged from its shards' jobs, its host gone from Settings - and None for a
+    ``shared.run_on_page``, none when two do), still running, merged from its shards' jobs, its host gone from Settings - and None for a
     job that is not the standard's."""
     if not job.standard:
         return None
@@ -282,7 +307,7 @@ def job_rerun(job_id):
     j = shared._find_job(shared._jobs_for_request(), job_id)
     if j is None:
         abort(404)
-    ex = shared.run_for(job_id, j)
+    ex = shared.run_on_page(job_id, j)
     offer = again_offer(j, ex)
     if offer is None or offer.get("why"):
         return jsonify(ok=False, error=(offer or {}).get("why") or "Only a job of the Nullius standard is run again."), 409
@@ -303,7 +328,9 @@ def job_rerun(job_id):
         said = rerun.spent_out(budget, "change it to run more.")
         return jsonify(ok=False, error=said[0].upper() + said[1:]), 409
     recipe = ex.plan.recipe or {}
-    missing = "" if ex.plan.keyless else provider_problem(recipe.get("provider") or "openai", recipe.get("endpoint"))
+    # the providers Run asked for, as the recipe compiles now: the run's own and each role's
+    missing = "" if ex.plan.keyless else providers_problem(dict(recipe, provider=recipe.get("provider") or "openai"),
+                                                           standard_recipe.compile(recipe))
     if missing:
         return jsonify(ok=False, error=missing), 400
     gone = ex.holds(job_id)
@@ -339,14 +366,14 @@ def job_cap(job, ex, settle: bool = False) -> dict | None:
 def job_cap_change(job_id):
     """A new spending cap for the whole job, from its next run on: kept in its run's record (``Plan.caps``) and
     handed to that run as ``rerun --max-usd``. Refused where the page offers no next run (``again_offer``: a run
-    of the job under way), and for a cap at or under what the job has spent."""
+    of the job under way), and for a cap at or under what the job has spent, when that is known."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
     j = shared._find_job(shared._jobs_for_request(), job_id)
     if j is None:
         abort(404)
-    ex = shared.run_for(job_id, j)
+    ex = shared.run_on_page(job_id, j)
     offer = again_offer(j, ex)
     if offer is None or offer.get("why"):
         return jsonify(ok=False, error=(offer or {}).get("why") or "Only a job of the Nullius standard has a cap to change."), 409
@@ -357,14 +384,15 @@ def job_cap_change(job_id):
     if not 0 < cap < float("inf"):
         return jsonify(ok=False, error="The spending cap is an amount in USD above zero."), 400
     now = rerun.budget(j.dir, cap=cap)
-    # nothing left (float noise included), or a cap that reads as the spend the page shows
-    if now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"]):
+    # nothing left (float noise included), or a cap that reads as the spend the page shows; a spend that is unknown
+    # is not checked: the job's next run is refused until it is known
+    if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
         return jsonify(ok=False, error=f"The cap must be above what this run has spent, {ledger.usd(now['spent_usd'])} USD."), 400
     with ex._turn:
         caps = {k: v for k, v in (ex.plan.caps or {}).items() if k != job_id}
         ex.plan.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
         ex._save()
-    return jsonify(ok=True, max_usd=cap, left_usd=now["left_usd"])
+    return jsonify(ok=True, max_usd=cap, left_usd=None if now.get("unknown") else now["left_usd"])
 
 
 @app.route("/run/<run_id>")

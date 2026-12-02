@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% from 'catalogue/_tasks_list.html' import tasks_list, tasks_state %}
-{% block title %}Run builder — Nullius{% endblock %}
+{% block title %}Run builder · Nullius{% endblock %}
 {% block crumb %}/ run builder{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the Agent step's cards #}
 <link rel="stylesheet" href="{{ url_for('static', filename='runs/launches.css') }}">{# the Delete question's dialog #}
@@ -23,9 +23,7 @@
       <input type="file" accept=".json,application/json" id="nb-import-file" hidden aria-label="Import a recipe JSON file">
   {% endset %}
   {{ page_head('Set up the next experiment.', actions=actions) }}
-  {#- a message is a toast at the bottom left.
-       A popover, so it shows above the Saved recipes dialog too -#}
-  <div id="nb-status" class="nb-toast" role="status" aria-live="polite" popover="manual"><span class="nb-toast-text"></span><button type="button" class="nb-toast-close" aria-label="Dismiss"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button><span class="nb-toast-bar" aria-hidden="true"></span></div>
+  <nav class="nb-steps" aria-label="Recipe sections"></nav>
   <dialog id="nb-saved" class="nb-dialog nb-saved" aria-labelledby="nb-saved-title">
     <div class="nb-dialoghead"><h2 id="nb-saved-title">Saved recipes</h2><button type="button" class="nb-dialogclose" id="nb-saved-close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="nb-saved-list"></div>
@@ -35,7 +33,6 @@
     <form id="nb-save-form">
       <div class="nb-kicker">Your experiment</div>
       <h2 id="nb-save-title">Give this recipe a name.</h2>
-      <p class="nb-note">A name you will recognise in your saved recipes.</p>
       <label class="nb-field" for="nb-recipe-title">Recipe name
         <input id="nb-recipe-title" type="text" required maxlength="80" autocomplete="off" placeholder="driver vs reference">
       </label>
@@ -53,7 +50,6 @@
     {{ tasks_state('tasks', true) }}
     <section class="bench-section tasks-browse" aria-label="Tasks">{{ tasks_list('tasks') }}</section>
   </article></template>
-  <nav class="nb-steps" aria-label="Recipe sections"></nav>
   <div class="nb-layout">
     <section class="nb-editor" aria-label="Recipe configuration">
       <div id="nb-form"></div>

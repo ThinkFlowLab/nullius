@@ -46,6 +46,7 @@ class Launch:
     pending: list = field(default_factory=list)       # named by the record, not written yet
     name: str | None = None                            # the run record's name
     launch_ids: set = field(default_factory=set)      # the standard's launch ids among its runs (its shards)
+    dirs: dict = field(default_factory=dict)          # job id -> its folder, written or to be: ``group``'s ``folders`` given
 
     @property
     def title(self) -> str:
@@ -124,44 +125,53 @@ def fold(shards):
                    preparing=all(j.preparing for j in shards)), got
 
 
-def group(jobs, records: dict | None = None, window: float = WINDOW_SEC) -> list[Launch]:
+def group(jobs, records: dict | None = None, window: float = WINDOW_SEC, folders: dict | None = None) -> list[Launch]:
     """``jobs``: the parsed jobs (``job_id``, ``dataset``, ``started_at``).
     ``records``: ``{execution id: (name, [job ids], launched at, {launch ids})}``,
     the builder's run records, the time in seconds, the launch ids its plan
-    names for its shards. Returns the launches, newest first, each job in exactly one."""
+    names for its shards. ``folders``: ``{execution id: the folder its jobs are
+    written into}``; given, a job is its folder, two folders of one id are two
+    jobs, a record holds only those in its own folder, and each launch says
+    where its jobs are (``Launch.dirs``). Returns the launches, newest first,
+    each job in exactly one."""
     records = records or {}
-    by_id = {j.job_id: j for j in jobs}
+    spot = (lambda j: j.job_id) if folders is None else (lambda j: os.path.realpath(j.dir))
+    by_id = {spot(j): j for j in jobs}
     placed: set[str] = set()
     out: list[Launch] = []
     for key, (name, ids, launched, planned) in records.items():
-        mine = [i for i in ids if i in by_id and i not in placed]
-        pending = [i for i in ids if i not in by_id and i not in placed]
+        at = {i: i if folders is None else os.path.realpath(os.path.join(folders[key], i)) for i in ids}
+        mine = [i for i in ids if at[i] in by_id and at[i] not in placed]
+        pending = [i for i in ids if at[i] not in by_id and at[i] not in placed]
         if not mine and not pending:
             continue
-        placed.update(mine + pending)
-        written = sorted((by_id[i] for i in mine), key=_start_key)
+        placed.update(at[i] for i in mine + pending)
+        written = sorted((by_id[at[i]] for i in mine), key=_start_key)
+        dirs = {} if folders is None else {**{j.job_id: j.dir for j in written}, **{i: os.path.join(folders[key], i) for i in pending}}
         ids = ({_launch_id(j) for j in written} | set(planned)) - {""}
         home = next((l for l in out if l.launch_ids & ids), None)
         if home is not None:                     # another shard of a launch a record placed already
-            _join(home, written, pending)
+            _join(home, written, pending, dirs)
             continue
         out.append(Launch(f"run:{key}", "record", _dataset_of(written), _earliest(written) or _launched_at(launched),
-                          [j.job_id for j in written], pending, name, ids))
-    rest = sorted((j for j in jobs if j.job_id not in placed), key=_start_key)
+                          [j.job_id for j in written], pending, name, ids, dirs))
+    rest = sorted((j for j in jobs if spot(j) not in placed), key=_start_key)
     for j in rest:
         dataset = getattr(j, "questions_from", "") or j.dataset
         lid = _launch_id(j)
+        dirs = {} if folders is None else {j.job_id: j.dir}
         home = next((l for l in out if lid and lid in l.launch_ids), None)
         if home is not None:                     # a shard of a launch placed already
-            _join(home, [j], [])
+            _join(home, [j], [], dirs)
             continue
         home = next((l for l in out if l.source == "inferred" and l.dataset == dataset and l.started and j.started_at
                      and 0 <= (j.started_at - l.started).total_seconds() <= window), None)
         if home is None:
-            out.append(Launch(f"inferred:{j.job_id}", "inferred", dataset, j.started_at, [j.job_id], launch_ids={lid} - {""}))
+            out.append(Launch(f"inferred:{j.job_id}", "inferred", dataset, j.started_at, [j.job_id], launch_ids={lid} - {""}, dirs=dirs))
         else:
             home.job_ids.append(j.job_id)
             home.launch_ids |= {lid} - {""}
+            home.dirs.update(dirs)
     return sorted(out, key=lambda l: (l.started is not None, l.started.timestamp() if l.started else 0.0), reverse=True)
 
 
@@ -169,10 +179,11 @@ def _launch_id(j) -> str:
     return str(getattr(j, "launch_id", "") or "")
 
 
-def _join(home: Launch, jobs, pending) -> None:
-    """Shards of a launch placed already join it; its start is the earliest of them all."""
+def _join(home: Launch, jobs, pending, dirs) -> None:
+    """Shards of a launch placed already join it, with their folders; its start is the earliest of them all."""
     home.job_ids += [j.job_id for j in jobs]
     home.pending += [p for p in pending if p not in home.pending]
+    home.dirs.update(dirs)
     starts = [s for s in [home.started] + [j.started_at for j in jobs] if s]
     home.started = min(starts) if starts else None
     home.launch_ids |= {_launch_id(j) for j in jobs} - {""}

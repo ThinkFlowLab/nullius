@@ -1,51 +1,26 @@
-"""One workspace's composite scores, evidence, coverage and rank requirements."""
+"""One workspace's Leaderboard: its rows, each axis over its labelled tasks (``projection``), ranks and the selection.
+
+One input contract, for the page, the command, the API and the MCP tool. ``rows``: the keys of the rows compared
+on shared tasks; None is every row with an evaluated task, and an unknown key is refused. ``tasks``: the view asked,
+``shared`` or ``every``; a row holds both. The selection: ``hide_axes``, ``show_axes`` for those hidden unless asked
+(``labels.HIDDEN``), ``hide_versions`` as ``benchmark@version``, ``hide_runs``. A hidden run or version is left out
+before anything is scored, so another run may count; a hidden axis leaves Overall. ``unchecked``: ``labels.UNCHECKED``.
+``about``: each shown axis's definition.
+
+A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
+Runs set aside are said once per benchmark
+version.
+"""
 from __future__ import annotations
 
 import hashlib
 import json
-import copy
 from math import isfinite
 from nullius.standard.contract import definitions
 
-from . import configuration, scoring, weights, scopes
+from . import labels as labelling, projection, weighting, weights
 
-
-def project(jobs, agents, benchmarks, settings, benchmark, version):
-    """A comparison projection: missing changed evidence invalidates its affected axis."""
-    draft = copy.deepcopy(settings)
-    affected = set()
-    for name, axis in draft["axes"].items():
-        merged = {}
-        for entry in axis["entries"]:
-            if entry.get("benchmark") == benchmark:
-                entry["version"] = version
-                if entry["weight"] > 0:
-                    affected.add(name)
-            # an axis that listed two versions of the benchmark now lists one entry, with both weights
-            same = merged.setdefault(_entry_key(entry), entry)
-            if same is not entry:
-                same["weight"] += entry["weight"]
-        axis["entries"] = list(merged.values())
-    # what each row measured of the benchmark before: a row that never ran it loses nothing to another version
-    had = {row["key"]: {(name, e["dataset"], e["metric"]) for name, axis in row["axes"].items() for e in axis["entries"]
-                        if e.get("benchmark") == benchmark and e["weight"] > 0 and e["score"] is not None}
-           for row in build(jobs, agents, benchmarks, settings)["rows"]}
-    result = build(jobs, agents, benchmarks, draft)
-    for row in result["rows"]:
-        for name in affected:
-            axis = row["axes"][name]
-            if any(e.get("benchmark") == benchmark and e["weight"] > 0 and e["score"] is None
-                   and (name, e["dataset"], e["metric"]) in had.get(row["key"], ()) for e in axis["entries"]):
-                axis["score"] = None
-                axis["share"] = 0
-                if axis["weight"] > 0:
-                    family = "capabilities" if name in configuration.CAPABILITIES else "domains"
-                    row["families"][family]["overall"] = None
-        row["overall"] = row["families"]["capabilities"]["overall"]
-        row["rank"] = None
-        for family in row["families"].values():
-            family["rank"] = None
-    return result
+TASKS = ("shared", "every")
 
 
 def row_identity(job):
@@ -59,31 +34,54 @@ def row_identity(job):
     return {"agent": agent, "version": version or identity.get("agent_version", job.agent_version),
             "model": identity.get("model", job.model_name), "effort": job.reasoning_effort,
             "provider": identity.get("provider"), "options": identity.get("agent_options"),
-            "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits}
+            "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits,
+            # a judge or user simulator on a provider of its own is another row; a run without one keeps its key
+            **({"role_providers": identity["role_providers"]} if identity.get("role_providers") else {})}
 
 
 def key_for(identity):
     return hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def _empty_metrics():
-    return {name: {"value": None, "count": 0} for name in ("time", "cost", "steps", "calls")}
+def _metrics(trials):
+    """Time and cost per attempt over these trials, each with how many recorded it; steps and calls are read later."""
+    out = {name: {"value": None, "count": 0} for name in ("time", "cost", "steps", "calls")}
+    for metric, field in (("time", "dur_agent"), ("cost", "cost_usd")):
+        values = [v for v in (getattr(t, field) for t in trials) if v is not None and isfinite(v) and v >= 0]
+        mean = sum(values) / len(values) if values else None
+        out[metric] = {"value": mean if mean is None or isfinite(mean) else None, "count": len(values)}
+    return out
 
 
-def _entry_key(entry):
-    return tuple(entry.get(k, "") for k in ("benchmark", "dataset", "version", "metric"))
+def _pass3(estimate, name):
+    """pass^3 as a row or an axis shows it, ``[{name, value, n}]``: over all the tasks when they recorded three attempts
+    (``name`` ""), else each benchmark version that did, apart; none is too few attempts."""
+    reads = lambda e: bool(e) and 3 in e["hat"]
+    if reads(estimate["all"]):
+        return [{"name": "", "value": estimate["all"]["hat"][3], "n": estimate["all"]["units"]}]
+    return [{"name": name(b["benchmark"], b["version"]), "value": b["pass_k"]["hat"][3], "n": b["pass_k"]["units"]}
+            for b in estimate["benchmarks"] if reads(b["pass_k"])]
 
 
-def build(jobs, agents, benchmarks, settings, *, workspace_open=True, metric_sources=None):
-    """Pure board projection. Inputs belong to a single workspace and profile."""
-    config = configuration.validate(settings, benchmarks, allow_unavailable=True)
+def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
+          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
+    """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
+    (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
+    Overall, and so the ranks, follow it."""
+    if function not in weighting.FUNCTIONS:
+        raise ValueError(f"function: {' or '.join(weighting.FUNCTIONS)}")
+    if tasks not in TASKS:
+        raise ValueError(f"tasks: {' or '.join(TASKS)}")
+    unknown = [a for a in (*hide_axes, *show_axes) if a not in labelling.AXES]
+    if unknown:
+        raise ValueError(f"unknown axis {unknown[0]}")
+    shown = [a for a in labelling.AXES if a not in hide_axes and (a not in labelling.HIDDEN or a in show_axes)]
     agents = [a for a in agents if not a.get("example") and a["key"] not in ("nop", "oracle")]
     agents_by = {a["key"]: a for a in agents}
-    benchmarks_by = {(b["key"], definitions.version_identity(b)): b for b in benchmarks}
     grouped, identities = {}, {}
     for job in jobs:
         identity = row_identity(job)
-        if not scoring.eligible(job) or identity["agent"] not in agents_by:
+        if not projection.eligible(job) or identity["agent"] not in agents_by:
             continue
         key = key_for(identity)
         grouped.setdefault(key, []).append(job)
@@ -97,90 +95,77 @@ def build(jobs, agents, benchmarks, settings, *, workspace_open=True, metric_sou
         identity = {"agent": agent["key"], "version": agent.get("_version", ""), "catalogue_only": True}
         key = key_for(identity)
         grouped[key], identities[key] = [], identity
-    rows = []
+    at = lambda j: (j.identity.get("benchmark") or "", j.identity.get("benchmark_version") or "")
+    kept = lambda j: j.job_id not in hide_runs and "@".join(at(j)) not in hide_versions
+    trials = {}
+    got = projection.project({key: [j for j in runs if kept(j)] for key, runs in grouped.items()}, benchmarks, labels,
+                             cohort=rows, axes=shown, unchecked=unchecked, listings=listings, trials=trials,
+                             weights=(saved or {}) if function == "matrix" else None,
+                             vector=(vector or {}) if function == "vector" else None)
+    names = {(b["key"], definitions.version_identity(b)): (b["label"], definitions.version_label(b)) for b in benchmarks}
+
+    def name(benchmark, version):
+        # a reader names a version by its release or short commit, never the whole pin
+        label, said = names.get((benchmark, version), (benchmark, ""))
+        return " ".join(filter(None, (label, said or version[:7])))
+
+    # the matrix: a cell only where the view's tasks give the benchmark the axis; the vector: a weight per shown axis
+    saved, vector, held, labels_of = saved or {}, vector or {}, got["held"][tasks], {b["key"]: b["label"] for b in benchmarks}
+    cells = sorted(({"key": b, "name": labels_of.get(b, b), "cells": {a: {"weight": saved.get(b, {}).get(a, 1)} for a in shown if b in held[a]}}
+                    for b in {b for own in held.values() for b in own}), key=lambda b: (b["name"], b["key"]))
+    shown_by = {family: [a for a in names if a in shown] for family, names in labelling.FAMILIES.items()}
+    matrix = {"name": weighting.FUNCTIONS[function], "note": weighting.NOTES[function],
+              "axes": shown, "benchmarks": cells, "vector": {a: vector.get(a, 1) for a in shown},
+              # weights that sum to 0 have no share to give: the matrix's axis, the vector's Overall, is not
+              # scored, and Normalize leaves it
+              "zero": [a for a in shown if held[a] and not any(b["cells"][a]["weight"] for b in cells if a in b["cells"])] if function == "matrix"
+                      else [f"{family.capitalize()} overall" for family, names in shown_by.items() if any(held[a] for a in names) and not any(vector.get(a, 1) for a in names if held[a])] if function == "vector" else [],
+              "unused": [{"benchmark": b, "name": labels_of.get(b, b), "axis": a, "weight": own[a]}
+                         for b, own in sorted(saved.items()) for a in shown if a in own and b not in held[a]]}
+    out, aside = [], {}
     for key, runs in grouped.items():
-        identity = identities[key]
+        identity, projected = identities[key], got["rows"][key]
         agent = agents_by[identity["agent"]]
-        row = {"key": key, "agent": identity["agent"], "name": agent["label"], "company": agent.get("company", ""),
-               "version": identity["version"], "identity": identity, "has_runs": bool(runs), "axes": {},
-               "metrics": _empty_metrics(), "reasons": []}
         matching = next((a for a in agents if a["key"] == identity["agent"] and a.get("_version", "") == identity["version"]), None)
-        row["version_label"] = definitions.version_label(matching) if matching else identity["version"]
-        trials = {}
-        for name in configuration.AXES:
-            axis = config["axes"][name]
-            entries = []
-            for entry in axis["entries"]:
-                evidence = dict(entry, score=None, share=0, tasks=None, covered=0, runs=[], reason="not run", available=True)
-                bench = benchmarks_by.get((entry["benchmark"], entry["version"]))
-                part = next((c["label"] for c in scopes.choices(bench) if c["id"] == entry["dataset"]), entry["dataset"]) if bench else entry["dataset"]
-                # one benchmark feeds an axis through several datasets and metrics: each names its own
-                label = bench["label"] if bench else entry["benchmark"]
-                evidence["name"] = " · ".join(filter(None, (label, part if part != label else "",
-                                                             entry["metric"] if entry["metric"] != "Score" else "")))
-                evidence["available"] = bench is not None
-                if bench is None:
-                    evidence["reason"] = "Benchmark version unavailable"
-                else:
-                    manifests, normalized, dataset, sizes = scopes.select(bench, entry["dataset"], runs)
-                    got = scoring.contribution(normalized, benchmark=entry["benchmark"], version=entry["version"], datasets=manifests,
-                                               dataset=dataset, sizes=sizes, metric=entry["metric"], graded=bench.get("score", {}).get("kind") == "score")
-                    evidence.update(score=got.score, tasks=got.total, covered=got.covered, excluded=got.excluded,
-                                    runs=list(got.run_ids), reason=got.reason, note=got.note)
-                    if entry["weight"] > 0 and got.score is not None:
-                        for run_id, _, attempts in got.tasks:
-                            for trial in attempts:
-                                if not trial.is_infra:
-                                    trials[(run_id, trial.trial_name)] = trial
-                entries.append(evidence)
-            score, shares = weights.combine((e["score"], e["weight"]) for e in entries)
-            for evidence, share in zip(entries, shares):
-                evidence["share"] = share
-            row["axes"][name] = {"score": score, "weight": axis["weight"], "share": 0, "entries": entries}
-        # each family has its own Overall; an axis's share is its share of its family's
-        row["families"] = {}
-        for family, names in configuration.FAMILIES.items():
-            overall, shares = weights.combine((row["axes"][n]["score"], row["axes"][n]["weight"]) for n in names)
-            for n, share in zip(names, shares):
-                row["axes"][n]["share"] = share
-            row["families"][family] = {"overall": overall, "rank": None}
-        row["overall"] = row["families"]["capabilities"]["overall"]
-        for metric, field in (("time", "dur_agent"), ("cost", "cost_usd")):
-            values = [getattr(t, field) for t in trials.values() if getattr(t, field) is not None and isfinite(getattr(t, field)) and getattr(t, field) >= 0]
-            mean = sum(values) / len(values) if values else None
-            row["metrics"][metric] = {"value": mean if mean is None or isfinite(mean) else None, "count": len(values)}
-        rows.append(row)
+        row = {"key": key, "agent": identity["agent"], "name": agent["label"], "company": agent.get("company", ""),
+               "version": identity["version"], "version_label": definitions.version_label(matching) if matching else identity["version"],
+               "identity": identity, "has_runs": bool(runs), "runs": projected["runs"], "evaluated": projected["evaluated"], "rank": {},
+               # a run set aside is said once for its benchmark version, below
+               "warnings": [w for w in projected["warnings"] if ": set aside, " not in w],
+               "coverage": projected["coverage"], "shared": projected["shared"], "every": projected["every"]}
+        for view in TASKS:
+            if row[view]:
+                row[view]["metrics"] = {family: _metrics(ts) for family, ts in trials[key][view].items()}
+                row[view]["pass3"] = _pass3(row[view]["pass_k"], name)
+                row[view]["evidence"]["pass3"] = {a: _pass3(e, name) for a, e in row[view]["evidence"]["pass_k"].items()}
         if metric_sources is not None:
-            metric_sources[key] = tuple(dict.fromkeys(t.trajectory_path for t in trials.values()))
-    required = {name: {_entry_key(e) for row in rows for e in row["axes"][name]["entries"]
-                       if e["available"] and e["weight"] > 0 and e["runs"]}
-                for name in configuration.AXES if config["axes"][name]["weight"] > 0}
-    for row in rows:
-        for name, entries in required.items():
-            for entry in row["axes"][name]["entries"]:
-                if _entry_key(entry) not in entries:
-                    continue
-                reason = (f"{entry['name']}: {entry['reason']}" if entry["score"] is None and entry["runs"] else
-                          f"{entry['name']} not run" if entry["score"] is None else
-                          f"{entry['name']} full task coverage unavailable" if entry["tasks"] is None else
-                          f"{entry['name']} {entry['covered']} of {entry['tasks']} tasks" if entry["covered"] < entry["tasks"] else "")
-                if reason and reason not in row["reasons"]:
-                    row["reasons"].append(reason)
-        for family, axes in (("capabilities", configuration.CAPABILITIES), ("domains", configuration.DOMAINS)):
-            needed = [a for a in axes if required.get(a)]
-            present = sum(row["axes"][a]["score"] is not None for a in needed)
-            if present < len(needed):
-                row["reasons"].append(f"{present} of {len(needed)} {family}")
-    rows = weights.rank(rows)
-    for family in configuration.FAMILIES:
-        ranks = weights.competition(rows, lambda r: r["families"][family]["overall"])
-        for row in rows:
-            row["families"][family]["rank"] = ranks.get(row["key"])
-    averages = {}
-    for name in configuration.AXES:
-        values = [r["axes"][name]["score"] for r in rows if r["axes"][name]["score"] is not None]
-        averages[name] = {"score": sum(values) / len(values) if values else None, "count": len(values)}
-    return {"rows": rows, "axes": list(configuration.AXES), "domains": list(configuration.DOMAINS),
-            "capabilities": list(configuration.CAPABILITIES), "averages": averages,
-            "selected": rows[0]["key"] if rows else None,
-            "empty": "No workspace open" if not workspace_open else "No scored runs in this workspace" if not any(r["has_runs"] for r in rows) else ""}
+            metric_sources[key] = {view: {family: tuple(dict.fromkeys(t.trajectory_path for t in ts)) for family, ts in families.items()}
+                                   for view, families in trials[key].items() if row[view]}
+        for j in runs:
+            if kept(j) and all(at(j)) and j.job_id not in projected["runs"]:
+                aside.setdefault(at(j), []).append(j.job_id)
+        out.append(row)
+    for family in labelling.FAMILIES:
+        # the every-task view is never ranked: its rows come evaluated first, then by name
+        ranks = weights.competition([r for r in out if r["shared"]], lambda r: r["shared"]["overall"][family]["resolved"]) if tasks == "shared" else {}
+        for row in out:
+            row["rank"][family] = ranks.get(row["key"])
+    out.sort(key=lambda r: (r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
+    compared = next((r["shared"] for r in out if r["shared"]), None)
+    recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
+    counted = {id for r in out for id in r["runs"]}
+    return {"rows": out, "tasks": tasks, "unchecked": got["unchecked"], "cohort": got["cohort"],
+            "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
+            "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
+            **shown_by,
+            "n": got["n"], "n_overall": {family: compared["overall"][family]["n"] if compared else 0 for family in labelling.FAMILIES},
+            "warnings": got["warnings"] + [f"{name(*version)}: {len(ids)} {'run' if len(ids) == 1 else 'runs'} set aside. Hide a run to count another."
+                                           for version, ids in sorted(aside.items())],
+            "set_aside": [{"benchmark": b, "version": v, "runs": sorted(ids)} for (b, v), ids in sorted(aside.items())],
+            "versions": [{"id": "@".join(version), "name": name(*version), "hidden": "@".join(version) in hide_versions}
+                         for version in sorted({version for version, *_ in recorded})],
+            "runs": [{"id": id, "row": key, "benchmark": name(*version), "version": "@".join(version), "dataset": dataset,
+                      "hidden": id in hide_runs, "counts": id in counted} for version, id, key, dataset in recorded],
+            "selected": out[0]["key"] if out else None,
+            "empty": "No workspace open" if not workspace_open else "No scored runs in this workspace" if not any(r["has_runs"] for r in out)
+                     else "" if any(r["every"]["overall"][family]["n"] for r in out for family in labelling.FAMILIES) else "No labelled task in the runs shown"}

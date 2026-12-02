@@ -331,6 +331,7 @@
    "references",
    "repeated_trials",
    "selected",
+   "set_aside_tasks",
    "set_aside_trials",
    "shared_tasks",
    "tasks"
@@ -349,10 +350,14 @@
   ],
   "TaskRow": [
    "attempts",
+   "base",
    "dataset",
    "differs",
+   "key",
    "movement",
+   "names",
    "rate_moved",
+   "selector",
    "shared",
    "task",
    "trials",
@@ -434,6 +439,12 @@
    "uid",
    "uid_source",
    "vocab"
+  ],
+  "TaskRef": [
+   "key",
+   "local",
+   "name",
+   "shared"
   ],
   "Trial": [
    "agent_info_name",

@@ -94,6 +94,10 @@ class Calls(Case):
                 (lambda: self.nx.compare("a", "b"), "GET", "/compare", "job=a&job=b", None),
                 (lambda: self.nx.leaderboard(), "GET", "/leaderboard", "", None),
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
+                (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
+                (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], show_axes=["Coding"], hide_versions=["gaia@v1"],
+                                             hide_runs=["old"], unchecked_labels="include"), "GET", "/leaderboard",
+                 "row=k1&row=k2&tasks=every&hide_axis=Safety&show_axis=Coding&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
                 (lambda: self.nx.judgements("j"), "GET", "/jobs/j/judgements", "lane=decision", None),
                 (lambda: self.nx.judgement("j", "t", lane="llm"), "GET", "/jobs/j/trials/t/judgement", "lane=llm", None),
                 (lambda: self.nx.judge("j", "t"), "POST", "/jobs/j/trials/t/judge", "", {"lane": "decision"}),
@@ -261,6 +265,8 @@ class Remote(Case):
         self.assertEqual((json.loads(self.remote("leaderboard")[1]), self.last()["query"]), ({"rows": []}, ""))
         self.remote("leaderboard", "--workspace", "nightly")
         self.assertEqual(self.last()["query"], "workspace=nightly")
+        self.remote("leaderboard", "--row", "k1", "--every-task", "--hide-axis", "Safety", "--unchecked-labels", "include")
+        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_axis=Safety&unchecked=include")
 
     def test_the_flags_name_the_server_too(self):
         self.answer("GET", "", {"api": 1})
@@ -351,6 +357,11 @@ class McpTools(Case):
         self.answer("GET", "/leaderboard", {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}, {"name": "Goose", "rank": None, "has_runs": False}]})
         got = self.call("get_leaderboard")["result"]
         self.assertEqual((got["isError"], json.loads(got["content"][0]["text"])), (False, {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}]}))
+        # the same cohort and selection as the page and the command, applied by the server before it scores
+        self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include"})
+        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include")
+        self.call("get_leaderboard", {"rows": []})
+        self.assertEqual(self.last()["query"], "row=")
 
     def test_an_argument_a_tool_does_not_take_is_refused_and_nothing_is_asked(self):
         self.answer("GET", "/leaderboard", {"rows": []})

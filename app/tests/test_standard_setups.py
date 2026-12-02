@@ -131,6 +131,16 @@ class Choosing(unittest.TestCase):
         self.assertIsNone(o)
         self.assertIn("not served by openai", why)
 
+        orig = dict(SETUPS["original"], providers={"openai": "", "openrouter": "", "custom": ""},
+                    served_as={"paper-1-16k": "openai/gpt-4o"})
+        b = dict(self.b, setups=dict(SETUPS, original=orig))
+        for provider, sent in (("openai", "gpt-4o"), ("openrouter", "openai/gpt-4o"), ("custom", "openai/gpt-4o")):
+            with self.subTest(provider=provider):
+                o, why = definitions.setup(b, "original", "paper-1-16k", provider)
+                self.assertEqual((o["asked"], o["sent"], why), ("paper-1-16k", sent, ""))
+                self.assertEqual(definitions.upstream_name(orig, sent, provider), "paper-1-16k")
+                self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["paper-1-16k"], sent)
+
     def test_the_originals_side_models_go_as_the_provider_serves_them_and_never_as_the_reader(self):
         b = dict(self.b, setups=dict(SETUPS, original=dict(SETUPS["original"], side_models=["extractor"])))
         o, _ = definitions.setup(b, "original", "paper-1", "openrouter")
@@ -322,9 +332,12 @@ class Recipe(unittest.TestCase):
         r.update(**kw)
         return recipe.compile(r)
 
-    def test_a_setup_and_a_judge_need_a_provider_that_serves_chat(self):
+    def test_a_setup_and_a_judge_need_a_provider_that_serves_what_they_speak(self):
         said = [e["message"] for e in self.compiled(others=["original"], provider="anthropic", model="claude-x")["errors"]]
         self.assertIn("Anthropic does not serve what LoCoMo 3eb6f2c original speaks: choose another provider.", said)
+        said = [e["message"] for e in self.compiled(others=["original"], benchmark="clawmark", datasets=["no_accounts"],
+                                                    provider="anthropic", model="claude-x")["errors"]]    # its setup speaks messages
+        self.assertFalse([m for m in said if "does not serve" in m], said)
         said = [e["message"] for e in self.compiled(others=["nop"], benchmark="longmemeval", datasets=["longmemeval_s"], provider="anthropic")["errors"]]
         self.assertIn("Anthropic does not serve what LongMemEval's judge speaks: choose another provider.", said)
 
@@ -338,6 +351,23 @@ class Recipe(unittest.TestCase):
         self.assertTrue(self.compiled(others=["original"], model_choice="paper", model="gpt-4-turbo")["errors"])   # none is the paper's now
         self.assertIn("run locomo model --model vendor/their-model", custom["script"])
         self.assertTrue(self.compiled(others=["original"], model="")["errors"])
+
+    def test_a_recipe_with_an_error_lists_each_step_chosen_and_runs_nothing(self):
+        out = self.compiled(others=["original", "nop"], model="")
+        self.assertEqual([e["message"] for e in out["errors"]], ["Choose a model."])
+        self.assertEqual({step for step, _, _ in out["review"]}, {recipe.STEP[s] for s in ("benchmark", "runner", "dataset", "agent", "model", "limits", "where")})
+        rows = {title: value for _, title, value in out["review"]}
+        self.assertTrue(rows["Participant"].endswith(" · its own procedure"))      # waiting for its model
+        self.assertIn("Check", rows)
+        self.assertEqual(rows["Model"], "OpenRouter · not chosen")
+        self.assertEqual((out["script"], out["jobs"], out["parts"], "shards" in out), ("", [], [], False))
+        # a procedure the benchmark lacks is no row; a Where in error shows no fallback; a container error runs nothing
+        rows = {title: value for _, title, value in self.compiled(benchmark="terminal-bench", datasets=["small"], others=["original"])["review"]}
+        self.assertFalse(any(v.endswith(" · its own procedure") for v in rows.values()), rows)
+        self.assertNotIn("Where", {title for _, title, _ in self.compiled(others=["nop"], where="bad host")["review"]})
+        out = self.compiled(benchmark="medagentbench", datasets=["v2"], others=["original"], model="openai/gpt-4o", backend="container")
+        self.assertIn("cannot be provided in a container", " ".join(e["message"] for e in out["errors"]))
+        self.assertEqual((out["script"], out["jobs"], "shards" in out), ("", [], False))
 
     def test_locomo_dataset_counts_conversations_when_only_its_original_runs(self):
         out = recipe.compile({"version": 1, "harness": "standard", "name": "locomo-experiment", "title": "LoCoMo",

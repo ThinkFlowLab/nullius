@@ -89,7 +89,8 @@
   "units": {
     "noun": "task",
     "nouns": "tasks",
-    "redistribute": false
+    "redistribute": false,
+    "public_ids": "tasks"
   },
   "environments": {
     "task": {

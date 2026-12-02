@@ -118,14 +118,6 @@ class Problems(unittest.TestCase):
         self.bad(BENCH, "benchmark", lambda d: d.update(example=True), "example: true or false")
         self.assertIs(definitions.get("module", "keyword-memory", definitions.CATALOGUE).get("example"), True)
 
-    def test_task_parts_require_distinct_names_and_task_prefixes(self):
-        part = {"id": "office", "label": "Office tasks", "prefixes": ["writer__"]}
-        self.assertEqual(definitions.problems(dict(BENCH, task_parts=[part]), "benchmark"), [])
-        for parts in (None, {}, [dict(part, id="all")], [part, part],
-                      [dict(part, prefixes=[])], [dict(part, prefixes=[""])],
-                      [dict(part, prefixes="writer__")], [dict(part, label=" ")]):
-            self.bad(BENCH, "benchmark", lambda d: d.update(task_parts=parts), "task_parts:")
-
     def test_agent_company_is_optional_nonempty_text(self):
         self.assertEqual(definitions.problems(dict(AGENT, company="Maker"), "agent"), [])
         for value in (None, "", "   ", 7):
@@ -134,6 +126,24 @@ class Problems(unittest.TestCase):
     def test_unknown_port_is_named_and_one_of_the_other_family_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["needs"].append("agent.telepathy/v1"), "'agent.telepathy/v1' is not a port")
         self.bad(BENCH, "benchmark", lambda d: d["needs"].append("cap.memory/v1"), "not the agent")
+        self.bad(BENCH, "benchmark", lambda d: d.update(needs=[]), "needs: at least one port, or an original setup")
+        alone = dict(BENCH, needs=[], setups={"original": {"summary": "Its own agent.", "providers": {"openrouter": ""}}})
+        self.assertEqual(definitions.problems(alone, "benchmark"), [])
+        self.assertEqual(match.fit(alone, loaded(AGENT, "agent")), ["Toy runs only as its Original setup"])
+        self.assertEqual(match.fit(alone, {"_kind": "upstream", "key": "original"}), [])
+
+    def test_an_original_setup_says_what_it_speaks(self):
+        from nullius.standard.runner import run
+        bench = dict(BENCH, setups={"original": {"summary": "Its own agent.", "providers": {"anthropic": ""}}})
+        orig, _ = definitions.setup(bench, "original", "m", "anthropic")
+        with self.assertRaises(run.Refused):                    # chat by default, which Anthropic does not serve
+            run.key_header("anthropic", orig, {})
+        bench["setups"]["original"]["apis"] = ["messages", "chat"]
+        self.assertEqual(definitions.problems(bench, "benchmark"), [])
+        orig, _ = definitions.setup(bench, "original", "m", "anthropic")
+        self.assertEqual(run.key_header("anthropic", orig, {}), "x-api-key")
+        self.bad(BENCH, "benchmark", lambda d: d.update(setups={"original": {"summary": "x", "providers": {"openrouter": ""}, "apis": ["fax"]}}),
+                 "setups.original.apis: some of")
 
     def test_shell_in_a_command_is_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["driver"].update(command=["sh", "-c", "rm -rf ~"]), "is not a plain word")
@@ -291,6 +301,20 @@ class Load(unittest.TestCase):
             self.assertEqual([d["key"] for d in got], ["toy"])
             self.assertTrue(any("not its folder's name" in b for b in bad), bad)
             self.assertTrue(any("broken" in b for b in bad), bad)
+
+    def test_a_definition_that_still_says_task_parts_loads_with_one_warning(self):
+        parts = [{"id": "office", "label": "Office tasks", "prefixes": ["writer__"]}]
+        versioned = dict(BENCH, upstream={"license": "unknown"}, default="1", versions={"1": {"task_parts": parts}, "2": {"task_parts": parts}}, task_parts=parts)
+        with tempfile.TemporaryDirectory() as root:
+            for key, body in (("toy", dict(BENCH, task_parts=parts)), ("two", dict(versioned, key="two"))):
+                os.makedirs(os.path.join(root, "benchmarks", key))
+                with open(os.path.join(root, "benchmarks", key, "standard.json"), "w") as f:
+                    json.dump(body, f)
+            got, bad = definitions.load("benchmark", root, every=True)
+        self.assertEqual((bad, [d["_ref"] for d in got]), ([], ["toy", "two@1", "two@2"]))
+        self.assertEqual([d["_warnings"] for d in got], [["benchmark toy: task_parts: no longer has an effect; remove it"]] * 1
+                         + [["benchmark two: task_parts: no longer has an effect; remove it"]] * 2)
+        self.assertEqual(definitions.warnings(BENCH, "benchmark"), [])
 
     def test_the_bundle_passes_nullius_standard_check(self):
         """Every definition, kit, settings inventory and catalogue entry, under an empty profile."""

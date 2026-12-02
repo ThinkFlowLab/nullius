@@ -232,17 +232,12 @@ def _version(bench: dict) -> dict:
 
 
 def _write(path: str, text: str) -> None:
-    """A trial file written as a new regular file: whatever is at the path -
+    """A trial file written whole (``ondisk.write_whole``) as a new regular file: whatever is at the path -
     a link the agent planted in a folder it could write, above all - is
     replaced, never written through (verifier/score.json -> ~/.bashrc)."""
-    if os.path.islink(path) or (os.path.lexists(path) and not os.path.isfile(path)):
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)                      # a rename replaces anything else, never a folder
+    ondisk.write_whole(path, text, mode=0o644)
 
 
 def mean_score(results: List[dict]):
@@ -615,7 +610,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  task_set: Optional[dict] = None, start_with: Optional[dict] = None,
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
-                 exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None):
+                 exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None,
+                 role_providers: Optional[Dict[str, str]] = None):
     """``unsandboxed`` is true for an agent on the local backend only: in a
     container (``backend``, ``image``) it is not. ``standard.options`` holds
     every option's value, the defaults included, so two runs read side by side
@@ -646,6 +642,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     ``exchanges`` and ``exchanges_max_mb``: what each unit's relay kept of
     its agent's calls (``run --exchanges``) and its bound in MB, said for
     every run that gives them.
+    ``role_providers``: by role, the provider its calls went to when not
+    ``provider`` (``judge_provider``, ``simulator_provider``), said only then.
     ``uuid``: the job's identity, made once; a run resumed into the same
     folder keeps the one already written when it is the same job (``job_uuid``)."""
     uid = job_uuid(job_dir, benchmark=bench["key"], plugged=other.get("_ref") or other["key"], model=model,
@@ -656,6 +654,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 "unsandboxed": granted and backend == "local", "backend": backend,
                                 **({"image": image} if image else {}), **({"boat_size": boat_size} if boat_size else {}),
                                 **({"judge": judge} if judge else {}),
+                                **{f"{r}_provider": p for r, p in sorted((role_providers or {}).items())},
                                 **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
                                 **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),

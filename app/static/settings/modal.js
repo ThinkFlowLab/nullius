@@ -12,8 +12,9 @@
     closing = true;
     try {
       const doc = frame.contentDocument;
-      const hostDraft = doc?.querySelector('#add-host[open]');
-      if (hostDraft) { hostDraft.close(); return; }
+      // An open Add host panel closes first, as its Cancel and Escape close it on the page.
+      const hostDraft = doc?.querySelector('#add-host:not([hidden], [inert])');
+      if (hostDraft) { hostDraft.querySelector('[data-cancel]').click(); return; }
       const autosave = frame.contentWindow?.nulliusSettings;
       if (autosave && !await autosave.flush()) return;
       if ((!autosave && values() !== baseline) && !window.confirm('Discard unsaved settings changes?')) return;
@@ -52,7 +53,7 @@
     closing = false;
     closeButton.disabled = false;
     doc.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !doc.querySelector('dialog[open]')) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !doc.querySelector('dialog[open]')) {
         event.preventDefault();
         close();
       }

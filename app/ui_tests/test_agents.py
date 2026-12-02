@@ -155,7 +155,7 @@ class Tabs(unittest.TestCase):
         self.assertIn('href="/benchmarks/osworld1"', card)
         self.assertIn('<div class="bench-card-setup">computer-use-preview</div>', card)
         self.assertIn('<div class="bench-card-runs run-tags" role="group" aria-label="Kind, Uses, Example"><span class="std-tag">Computer use</span></div>', card)
-        self.assertIn('<div class="bench-card-foot"><span class="bench-harness">OSWorld1</span></div>', card)   # its benchmark; origin and protocol are filters
+        self.assertIn('<div class="bench-card-foot"><span class="bench-harness">Benchmark agent · OSWorld1</span></div>', card)
         self.assertIn('data-f-protocol="Its own script&#10;"', card)
         self.assertNotIn("Ports proven", card)
         self.assertIn('id="osworld2-muse-spark"', table)
@@ -506,7 +506,9 @@ class StandardPieces(unittest.TestCase):
         self.stack.enter_context(patch.object(definitions, "get", lambda kind, key, root_=None: _GET(kind, key, str(root))))
 
     def test_an_agents_page_names_its_ports_shows_kit_backend_fidelity_and_options(self):
-        self.fixture(options={"effort": {"summary": "How hard it thinks.", "default": "medium", "values": ["low", "medium", "high"]}},
+        self.fixture(options={"effort": {"summary": "How hard it thinks.", "default": "medium", "values": ["low", "medium", "high"]},
+                              "web_tools": {"summary": "Its web search.", "default": "default", "values": ["default", "off"],
+                                            "names": {"default": "On", "off": "Off"}}},
                      proven={"agent.task/v1": {"on": "2026-10-10", "passed": "1/1", "kit_version": 1, "backend": "docker"},
                              "agent.workspace/v1": {"on": "2026-10-10", "passed": "1/1"},
                              "fidelity": {"verdict": "same", "on": "2026-10-12", "model": "m", "passes": 2, "differs": []}})
@@ -515,6 +517,7 @@ class StandardPieces(unittest.TestCase):
         self.assertIn("kit v1, container", html)                                    # in the title: no date, model or kit as text; docker its earlier name
         self.assertIn("ACP = its own CLI ✓", html)
         self.assertIn("<code>effort</code> <span class=\"std-tag\">medium (its default)</span><small>takes low, medium, high</small>", html)
+        self.assertIn("<code>web_tools</code> <span class=\"std-tag\">On (its default)</span><small>takes On, Off</small>", html)
 
     def test_an_agents_page_names_the_fields_its_own_cli_differs_in(self):
         self.fixture(proven={"agent.task/v1": {"on": "2026-10-10", "passed": "1/1"}, "agent.workspace/v1": {"on": "2026-10-10", "passed": "1/1"},
