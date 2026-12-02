@@ -80,7 +80,8 @@
   ],
   "units": {
     "noun": "task",
-    "nouns": "tasks"
+    "nouns": "tasks",
+    "redistribute": false
   },
   "score": {
     "kind": "score",
