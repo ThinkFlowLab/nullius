@@ -70,6 +70,17 @@ class TheRecipe(unittest.TestCase):
         for part in out["parts"]:
             self.assertIn("--served-by openai/gpt-4o-mini=prov-a", part["script"])
 
+    def test_each_datasets_own_judge_is_its_jobs(self):
+        b = judged()
+        first = dict(b["datasets"][0], judge={"model": "openai/gpt-5", "says": "its own"})
+        b = dict(b, datasets=[first, dict(b["datasets"][0], id="more")])
+        out = recipe.compile(a_recipe(datasets=["all", "more"], dataset=None, served_by={"judge": ["prov-j"]}), defs(b))
+        self.assertEqual(out["errors"], [])
+        scripts = [p["script"] for p in out["parts"]]
+        self.assertIn("--served-by openai/gpt-5=prov-j", scripts[0])
+        self.assertIn("--served-by openai/gpt-4o-mini=prov-j", scripts[1])
+        self.assertIn("judge openai/gpt-5, gpt-4o-mini (official)", next(r for r in out["review"] if r[1] == "Model")[2])
+
     def test_a_judge_on_its_own_provider_is_named_spelled_and_pinned_by_it(self):
         d = defs(judged())
         r = a_recipe(provider="openai", model="gpt-5-mini", judge_provider="openrouter", served_by={"judge": ["prov-j"]})
