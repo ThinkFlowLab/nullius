@@ -1,0 +1,324 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "mypcbench",
+  "label": "MyPCBench",
+  "summary": "Tasks on one person's desktop, in a VM of its own: 17 web apps, mail and files that hold his life. One of MyPCBench's own agents acts, or an agent through the computer port; its judge grades the trajectory rubric by rubric.",
+  "family": "agent",
+  "needs": [
+    "agent.computer/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/ljang0/MyPCBench",
+    "branch": "main",
+    "tested": "937ec49882508223c7ea3f79ead3330c6810feb1",
+    "tested_date": "2026-11-25",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py",
+      "{here}/agents.json",
+      "{here}/runner.py",
+      "{here}/contacts.py",
+      "{here}/images.json"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "anthropic==1.0.0",
+        "openai==3.3.1",
+        "httpx==0.28.1",
+        "requests==2.34.2",
+        "pillow==12.3.0"
+      ]
+    },
+    "preflight": true,
+    "participant": true,
+    "unit_end": true,
+    "task_given": true
+  },
+  "mcp_servers": {
+    "computer": {
+      "command": [
+        "{install}/.venv/bin/python"
+      ],
+      "summary": "The computer port's pipe, joined to the socket where the unit's runner serves the desktop."
+    },
+    "shell": {
+      "command": [
+        "{install}/.venv/bin/python"
+      ],
+      "summary": "The shell MyPCBench's own agents have: bash in the desktop, each command a step, through the same pipe."
+    }
+  },
+  "limits": {
+    "setup_seconds": 1800,
+    "score_seconds": 3600,
+    "scored_cuts": [
+      "time",
+      "calls",
+      "end"
+    ]
+  },
+  "datasets": [
+    {
+      "id": "final",
+      "label": "All tasks",
+      "summary": "all_tasks_with_grading.json, the runner's default: rubrics aligned in August 2026.",
+      "path": "tasks/final/all_tasks_with_grading.json",
+      "sha256": "3b6ecf7ab91d7f572a320aca0f6dd11ee01fbd47b1ccfe141bd6a88bf53cf54c",
+      "units": 184
+    },
+    {
+      "id": "legacy",
+      "label": "Legacy rubrics",
+      "summary": "mypcbench_legacy.json: the same tasks with the rubrics before August 2026.",
+      "path": "tasks/final/mypcbench_legacy.json",
+      "sha256": "e36d9c08b8c7b6c84304c84578b64b968da0809fdda51f76795623919fc7a384",
+      "units": 184
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks"
+  },
+  "score": {
+    "kind": "pass",
+    "says": "MyPCBench's own judge (judge_results.py) on the whole trajectory, one call per rubric: the reward is the weighted share of rubrics met, a pass is every rubric met (the paper's Perfect rate)",
+    "judge": {
+      "model": "google/gemini-3.1-flash-lite-preview",
+      "says": "the paper's judge, Gemini 3.1 Flash Lite Preview, once per rubric"
+    }
+  },
+  "setups": {
+    "original": {
+      "summary": "One of MyPCBench's own agents as published (run_mypcbench.py), with its own prompts, tools and 100 steps, asking a model it is published with.",
+      "models": [
+        "claude-opus-4-6",
+        "claude-sonnet-4-6",
+        "gpt-5.6-sol",
+        "gpt-5.6-luna",
+        "gpt-5.5",
+        "gpt-5.4-mini",
+        "Qwen/Qwen3.5-35B-A3B",
+        "Qwen/Qwen3.5-9B"
+      ],
+      "default": "claude-opus-4-6",
+      "served_as": {
+        "claude-opus-4-6": "anthropic/claude-opus-4.6",
+        "claude-sonnet-4-6": "anthropic/claude-sonnet-4.6",
+        "gpt-5.6-sol": "openai/gpt-5.6-sol",
+        "gpt-5.6-luna": "openai/gpt-5.6-luna",
+        "gpt-5.5": "openai/gpt-5.5",
+        "gpt-5.4-mini": "openai/gpt-5.4-mini",
+        "Qwen/Qwen3.5-35B-A3B": "qwen/qwen3.5-35b-a3b",
+        "Qwen/Qwen3.5-9B": "qwen/qwen3.5-9b"
+      },
+      "providers": {
+        "openrouter": "",
+        "openai": "",
+        "custom": ""
+      },
+      "turn_seconds": 10800,
+      "comparable": false
+    },
+    "model": {
+      "summary": "The same agent with any model in its own model's place; the relay sends the model chosen.",
+      "runs_as": "claude-opus-4-6"
+    }
+  },
+  "options": {
+    "vm_image": {
+      "label": "VM image",
+      "step": "dataset",
+      "summary": "The desktop image each task starts from.",
+      "values": [
+        "current",
+        "paper"
+      ],
+      "names": {
+        "current": "Current VM",
+        "paper": "Paper baseline VM"
+      },
+      "default": "current",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ],
+      "about": {
+        "current": "Upstream v0.1, pinned for repeatable runs.",
+        "paper": "Upstream's archived v0.0 image (eval-round0). Task and rubric selection is independent."
+      }
+    },
+    "agent": {
+      "label": "Agent",
+      "summary": "Which of MyPCBench's own agents runs.",
+      "setups": [
+        "original",
+        "model"
+      ]
+    },
+    "max_steps": {
+      "label": "Steps per task",
+      "summary": "The agent's step limit.",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ],
+      "default": "100",
+      "pattern": "[1-9][0-9]{0,3}",
+      "limit": true
+    },
+    "pause": {
+      "label": "Pause after each action (seconds)",
+      "summary": "Seconds to wait after each action before the next screenshot.",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ],
+      "default": "1.0",
+      "pattern": "[0-9]{1,2}(\\.[0-9]{1,2})?"
+    },
+    "reasoning_effort": {
+      "label": "Reasoning effort",
+      "summary": "The effort asked of the model.",
+      "values": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "default": "high",
+      "setups": [
+        "original",
+        "model"
+      ],
+      "when": {
+        "agent": [
+          "claude_cuabash",
+          "openai_cuabash"
+        ]
+      }
+    },
+    "computer": {
+      "label": "Computer tool",
+      "summary": "off: bash and the editor alone.",
+      "values": [
+        "on",
+        "off"
+      ],
+      "default": "on",
+      "setups": [
+        "original",
+        "model"
+      ],
+      "when": {
+        "agent": [
+          "claude_cuabash"
+        ]
+      }
+    },
+    "vm_provider": {
+      "label": "VM provider",
+      "step": "where",
+      "summary": "Where each task's VM runs.",
+      "values": [
+        "docker"
+      ],
+      "default": "docker",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ],
+      "about": {
+        "docker": "the upstream's image, QEMU in a container"
+      },
+      "needs": {
+        "docker": {
+          "host": [
+            "docker"
+          ],
+          "vm": {
+            "memory_gb": 8
+          }
+        }
+      }
+    }
+  },
+  "host": {
+    "docker": {
+      "label": "Docker",
+      "summary": "Docker without sudo, and /dev/kvm.",
+      "check": [
+        "docker"
+      ]
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "The upstream's dummy agent, which ends the task at once; its judge grades the untouched desktop.",
+      "expect": {
+        "at_most": 0.0
+      }
+    }
+  },
+  "simulator": {
+    "model": "gpt-5.4-mini",
+    "says": "The desktop\u2019s chat contacts in BuzzChat and WorkBuzz, using the upstream apps\u2019 reply code and default model."
+  },
+  "default": "937ec49",
+  "versions": {
+    "937ec49": {
+      "upstream": {
+        "label": "Current"
+      }
+    },
+    "paper-release": {
+      "upstream": {
+        "branch": "main",
+        "tested": "14533b53d1f6966c77e3e826771237e95d7c4cd4",
+        "tested_date": "2026-12-01",
+        "origin": "official",
+        "label": "Paper release"
+      },
+      "datasets": [
+        {
+          "id": "final",
+          "label": "Paper-release tasks",
+          "summary": "The original June 2026 release: 184 tasks and 1,191 rubric items.",
+          "path": "tasks/final/all_tasks_with_grading.json",
+          "sha256": "a6d69af246a64dfac99b0396fae1127f8cee6f99e8819d21a21400e1e82ea02a",
+          "units": 184
+        }
+      ],
+      "options": {
+        "vm_image": {
+          "label": "VM image",
+          "step": "dataset",
+          "summary": "The desktop image each task starts from.",
+          "values": [
+            "paper"
+          ],
+          "names": {
+            "paper": "Paper baseline VM"
+          },
+          "default": "paper",
+          "setups": [
+            "original",
+            "model",
+            "yours"
+          ],
+          "about": {
+            "paper": "Upstream's archived v0.0 image (eval-round0), paired with the original published harness and rubrics."
+          }
+        }
+      }
+    }
+  }
+}

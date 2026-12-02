@@ -204,8 +204,8 @@ def _bench_page(b: dict) -> dict:
                         "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "gone": x.get("comparable") == [],
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) not in (False, []), "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
-                            "sent": {p: {m: pre + (x.get("served_as") or {}).get(m, m) for m in definitions.paper_models(x)}
-                                     for p, pre in x["providers"].items()}}
+                            "sent": {p: {m: definitions.setup_model(x, m, p) for m in definitions.paper_models(x)}
+                                     for p in x["providers"]}}
                            if "models" in x else {"any": True, "providers": list(x["providers"])})}
                        for k, x in (b.get("setups") or {}).items() if k == "original"],
             # its own options (a search, a mode): each value with its line and what it needs; and the host requirements
@@ -767,7 +767,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if not _MODEL.match(model) and (needs_model or model):
         add("model", "Choose a model or enter its ID.", unset=not model)
     if model_choice == "paper" and model in orig.get("models", []) and provider_ in orig.get("providers", {}):
-        model = orig["providers"][provider_] + (orig.get("served_as") or {}).get(model, model)
+        model = definitions.setup_model(orig, model, provider_)
     # each unit tried K times (the upstream's --num-trials: pass^k); the user simulator's and the judge's models
     repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1, 32)
     if repeat is None:

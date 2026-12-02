@@ -4,6 +4,16 @@ import time
 from concurrent.futures import CancelledError
 
 
+class Either:
+    """A protocol wait ends on user cancellation or a permanent provider refusal."""
+
+    def __init__(self, *events):
+        self.events = events
+
+    def is_set(self):
+        return any(e.is_set() for e in self.events)
+
+
 def reply(messages, timeout, stopped=None, cut=None):
     """The next message within ``timeout`` seconds; ``queue.Empty`` past them, and as soon as ``cut`` is set: the
     wait then ends as if its time had run out."""

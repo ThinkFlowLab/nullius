@@ -226,7 +226,28 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('data-state="unknown"', body)                       # hidden until the first event
             self.assertNotIn("location.reload()", body)
             live = self.client.get("/job/launched-run/live"); self.addCleanup(live.close)
-            self.assertEqual(live.status_code, 404)                            # what the page polls until the feed lands
+            self.assertEqual(live.status_code, 200)
+            self.assertEqual(live.get_json(), {"state": "preparing", "running": False})
+            self.assertEqual(live.headers["Cache-Control"], "no-store")
+
+    def test_a_known_launch_can_be_polled_before_it_writes_any_job_files(self):
+        from nullius import execution
+        plan = execution.Plan(name="before-source", script="true", jobs=[{"name": "before-source"}])
+        ex = execution.Execution(plan, root=str(self.root / "before-source-record"), run=lambda *a, **k: (0, ""))
+        ex.jobs = str(self.root)
+        with patch.object(workspace, "load_jobs", return_value=[]), patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
+            for state in ("preparing", "running", "failed", "stopped", "done"):
+                with self.subTest(state=state):
+                    ex.state = state
+                    ex.finished = None if state in execution.ALIVE else 1789773420.0
+                    response = self.client.get("/job/before-source/live")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    snap = response.get_json()
+                    self.assertEqual(snap["state"], "preparing" if state in execution.ALIVE else "finished")
+                    self.assertFalse(snap["running"])
+                    self.assertNotIn("counts", snap)  # keep the live board waiting for its real feed
+            self.assertEqual(self.client.get("/job/not-launched/live").status_code, 404)
 
     def test_benchmark_ending_before_its_feed_stops_the_preparing_poll(self):
         from nullius import execution
@@ -556,6 +577,13 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertIn("Steps 37 of 100", drawer); self.assertIn("Model calls 41 of 100", drawer)
         full = self.running_with(step=120, step_limit=100)                                     # past its limit: a full bar, never more
         self.assertIn('width:100.0%', full["flight"]); self.assertIn("120 of 100", visible(full["flight"]))
+
+    def test_failed_requests_show_even_without_successful_calls_or_tokens(self):
+        out = self.running_with(calls=0, failed_requests=149, request_error="agent: HTTP 400",
+                                n_input_tokens=0, n_output_tokens=0)
+        self.assertIn("149 failed requests", visible(out["flight"]))
+        self.assertIn("Failed requests 149", visible(out["drawer"]))
+        self.assertIn("Last request error agent: HTTP 400", visible(out["drawer"]))
 
     def test_renderer_says_the_calls_with_and_without_a_cap(self):
         for fields, said in (({"calls": 41}, "41"), ({"calls": 1}, "1"), ({"calls": 0}, "0"),

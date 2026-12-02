@@ -581,7 +581,7 @@ class TheRun(WithUpstream):
         r = self.make(judge_model="m-1", served_by={"m-1": ["prov-a"]})
         call = lambda who: {"model": "m-1", "status": 200, "reply": {"served_by": who}}
         routes = {"u0000": [call("Prov A")], "u0000-judge": [call("Prov Z")], "u0000-simulator": [call("Prov A")]}
-        rr = mock.Mock(mcp_listeners=[], unit_image="")
+        rr = mock.Mock(mcp_listeners=[], unit_image="", dir=self.tmp)
         rr.calls.side_effect = lambda tag: routes.get(tag, [])
         driver = mock.Mock()
         driver.request.side_effect = lambda op, **kw: {} if op == "setup" else {"reward": 1}

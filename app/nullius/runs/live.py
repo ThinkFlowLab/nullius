@@ -81,7 +81,7 @@ OUTCOMES = ("resolved", "unresolved", "scored", "agent_error", "infra_error",
             "cancelled", "timeout", "budget")
 ERROR_OUTCOMES = {"agent_error", "infra_error", "timeout", "budget"}
 COUNTERS = ("step", "n_input_tokens", "n_cache_tokens", "n_output_tokens", "cost_usd")
-PROGRESS = ("step_limit", "calls", "calls_limit")
+PROGRESS = ("step_limit", "calls", "calls_limit", "failed_requests")
 TOKEN_FIELDS = ("n_input_tokens", "n_cache_tokens", "n_output_tokens")
 
 RATE_WINDOW_SEC = 30.0
@@ -150,7 +150,7 @@ def parse_line(line: str) -> Event:
         raise FeedError(f"unknown phase {data.get('phase')!r}")
     if raw["event"] == "trial.end" and data.get("outcome") not in OUTCOMES:
         raise FeedError(f"unknown outcome {data.get('outcome')!r}")
-    for key in ("activity", "line"):
+    for key in ("activity", "line", "request_error"):
         if isinstance(data.get(key), str):
             data[key] = redact(data[key])[:ACTIVITY_MAX] if key == "activity" else redact(data[key])
     return Event(parse_ts(raw["ts"]), raw["seq"], str(raw["job"]), trial, raw["event"], data)
@@ -212,6 +212,8 @@ class TrialState:
     step_limit: int | None = None
     calls: int | None = None
     calls_limit: int | None = None
+    failed_requests: int | None = None
+    request_error: str | None = None
     n_input_tokens: int | None = None
     n_cache_tokens: int | None = None
     n_output_tokens: int | None = None
@@ -260,6 +262,7 @@ class TrialState:
             "elapsed_sec": elapsed, "timeout_sec": self.timeout_sec,
             "phases_done": list(self.phases_done),
             "step": self.step,
+            **({"request_error": self.request_error} if self.request_error else {}),
             **({k: getattr(self, k) for k in PROGRESS} if any(getattr(self, k) is not None for k in PROGRESS) else {}),
             "n_input_tokens": self.n_input_tokens,
             "n_cache_tokens": self.n_cache_tokens, "n_output_tokens": self.n_output_tokens,
@@ -628,6 +631,7 @@ def fold(events: list[Event], now: datetime | None = None, notices: list[str] | 
                     t.cost_before = (t.cost_before or 0.0) + t.cost_usd
                 for key in (*COUNTERS, *PROGRESS):
                     setattr(t, key, None)
+                t.request_error = None
                 t._series = []
             if t.phase and t.phase not in t.phases_done and t.phase != d["phase"]:
                 t.phases_done.append(t.phase)
@@ -643,6 +647,8 @@ def fold(events: list[Event], now: datetime | None = None, notices: list[str] | 
             for key in PROGRESS:
                 if d.get(key) is not None:
                     setattr(t, key, _num(d[key], int))
+            if d.get("request_error") is not None:
+                t.request_error = str(d["request_error"])[:ACTIVITY_MAX]
             if d.get("activity") is not None:
                 t.activity = d["activity"]
             reported = {k: _num(d[k], int) for k in TOKEN_FIELDS if d.get(k) is not None}

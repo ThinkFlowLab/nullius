@@ -283,9 +283,11 @@ def fix_parts(fix: str) -> Tuple[str, str, str, str]:
 
 
 def version_label(d: dict) -> str:
-    """A version as a reader names it: its release tag, else its branch and short commit
-    (``main (044bc33)``), else its key."""
+    """A version's display label, else its tag, branch and commit, or key."""
     up = d.get("upstream") or {}
+    if isinstance(up.get("label"), str) and up["label"].strip():
+        commit = f" ({str(up['tested'])[:7]})" if up.get("tested") else ""
+        return up["label"] + commit
     if up.get("tag"):
         return str(up["tag"])
     if up.get("branch") and up.get("tested"):
@@ -873,6 +875,8 @@ def _upstream(u) -> List[str]:
     if not isinstance(u, dict):
         return ["upstream: an object"]
     bad = []
+    if "label" in u and (not isinstance(u["label"], str) or not u["label"].strip()):
+        bad.append("upstream.label: a non-empty display label")
     if "repository" in u:
         if not _HTTPS.match(str(u["repository"])):
             bad.append("upstream.repository: an https address")
@@ -1249,10 +1253,15 @@ def comparable(orig: dict, model: str) -> bool:
     return model in c if isinstance(c, list) else bool(c)
 
 
+def setup_model(orig: dict, model: str, provider: str) -> str:
+    """An original model's served name; direct OpenAI takes no OpenRouter maker prefix."""
+    name = (orig.get("providers") or {}).get(provider, "") + (orig.get("served_as") or {}).get(model, model)
+    return name.removeprefix("openai/") if provider == "openai" else name
+
+
 def upstream_name(orig: dict, model: str, provider: str) -> str:
     """``model`` by the name the original's upstream knows, when given as ``provider`` lists it."""
-    pre = (orig.get("providers") or {}).get(provider, "")
-    names = {pre + (orig.get("served_as") or {}).get(m, m): m for m in orig.get("models") or []}
+    names = {setup_model(orig, m, provider): m for m in orig.get("models") or []}
     return model if model in (orig.get("models") or []) else names.get(model, model)
 
 
@@ -1458,8 +1467,7 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
             return None, (f"the paper's models are not served by {provider}: the original runs on "
                           + " or ".join(orig["providers"]))
         asked = model
-        prefix = orig["providers"].get(provider, "") if provider else ""
-        served = lambda m: prefix + (orig.get("served_as") or {}).get(m, m)
+        served = lambda m: setup_model(orig, m, provider)
         sent = served(model)
         # the other models its code asks, each sent as the provider serves it; one the answerer is served as is its own
         side = [f"{m}={served(m)}" for m in orig.get("side_models") or [] if served(m) != sent]
@@ -1467,6 +1475,13 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
         if not model:
             return None, f"the model setup needs a model: the one to put in {orig['default']}'s place"
         asked, sent = (mine["models"][0] if mine else x["runs_as"]), model      # its own agent asks its own first model
+    # the vendor a name proves: a first-party provider's, or OpenRouter's prefix; a server of your own proves none
+    vendor = provider if provider in ("openai", "anthropic") else model.split("/", 1)[0] if provider == "openrouter" else ""
+    if mine and mine.get("vendors") and vendor and vendor not in mine["vendors"]:
+        from nullius.providers import PRESETS
+        name = lambda v: (PRESETS.get(v) or {}).get("name", v)
+        return None, (f"{mine['label']} sends tools only {' or '.join(map(name, mine['vendors']))} models know: "
+                      f"{model}{' on ' + name(provider) if provider in ('openai', 'anthropic') else ''} is not one")
     # a family its code's requests do not fit, by the name's start; OpenRouter's vendor prefix aside
     family = next((p for p in (mine or {}).get("refuses", []) if model.rsplit("/", 1)[-1].lower().startswith(p)), "")
     if family:
@@ -1509,6 +1524,9 @@ def _driver_agent(d: dict) -> List[str]:
     if not isinstance(ms, list) or not ms or len(set(map(str, ms))) != len(ms) \
             or not all(isinstance(m, str) and _MODEL_NAME.match(m) for m in ms):
         bad.append("models: the models it is published with, each once, as its code names them")
+    vs = d.get("vendors", [])
+    if not isinstance(vs, list) or not all(isinstance(v, str) and _OPTION_VALUE.match(v) for v in vs):
+        bad.append("vendors: the model vendors whose built-in tools it sends, as a provider names them (anthropic)")
     rs = d.get("refuses", [])
     if not isinstance(rs, list) or not all(isinstance(r, str) and r == r.lower() and _OPTION_VALUE.match(r) for r in rs):
         bad.append("refuses: the starts of model names its code's requests do not fit, in lower case (gpt-5)")
@@ -1693,6 +1711,8 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad += _install(dict(driver_install(d), install=drv["install"]), "driver.install")
             elif any("{install}" in w for w in drv.get("command") or [] if isinstance(w, str)):
                 bad.append("driver.command: {install} names driver.install, which is not set")
+            if "preflight" in drv and not isinstance(drv["preflight"], bool):
+                bad.append("driver.preflight: true or false - whether the driver captures synthetic upstream requests")
             if "participant" in drv and not isinstance(drv["participant"], bool):
                 bad.append("driver.participant: true or false - whether setup is told the participant's kind")
             if "unit_end" in drv and not isinstance(drv["unit_end"], bool):
@@ -1749,6 +1769,11 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append("units: {noun, nouns}")
         if "redistribute" in u and not isinstance(u["redistribute"], bool):
             bad.append("units.redistribute: false when the data may not be redistributed")
+        if "public_ids" in u:
+            if not (isinstance(u["public_ids"], str) and _RELATIVE.match(u["public_ids"])):
+                bad.append("units.public_ids: the path in the upstream repository where it publishes the task ids")
+            elif u.get("redistribute") is not False or not (d.get("upstream") or {}).get("repository"):
+                bad.append("units.public_ids: only with units.redistribute: false and an upstream repository")
         cats = u.get("categories", {})
         if not isinstance(cats, dict) or not all(
                 isinstance(c, dict) and set(c) <= {"label", "names"} and isinstance(c.get("label", ""), str)
@@ -1799,8 +1824,10 @@ def problems(d: dict, kind: str) -> List[str]:
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):
                 bad.append("simulator: {model: the official simulated user's model, as the provider names it; says: whom it plays}")
-            elif "agent.conversation/v1" not in (needs if isinstance(needs, list) else []):
-                bad.append("simulator: only a benchmark that needs agent.conversation/v1 has a user to simulate")
+            elif not {"agent.conversation/v1", "agent.computer/v1"}.intersection(needs if isinstance(needs, list) else []):
+                bad.append("simulator: only a benchmark that needs agent.conversation/v1 or agent.computer/v1 has a user to simulate")
+            elif "agent.conversation/v1" not in needs and not (d.get("driver") or {}).get("task_given"):
+                bad.append("simulator: a desktop benchmark needs driver.task_given to receive its route")
             bad += _served_as("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
