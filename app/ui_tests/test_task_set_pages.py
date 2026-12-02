@@ -1189,7 +1189,7 @@ class TheRecipeCore(BuilderCase):
                            f"const query=Object.fromEntries(new URL({json.dumps(link)},'http://localhost').searchParams);"
                            "const r=C.prefill(query);"
                            "process.stdout.write(JSON.stringify([r.benchmark,r.datasets,r.task_sets||{}]));")
-                result = subprocess.run([node, "-e", program], stdin=subprocess.DEVNULL,
+                result = subprocess.run([node, "-"], input=program,                    # stdin: the catalogue outgrows one argument
                                         check=True, capture_output=True, text=True, timeout=10)
                 self.assertEqual(json.loads(result.stdout), ["described", ["more"], task_sets])
 
