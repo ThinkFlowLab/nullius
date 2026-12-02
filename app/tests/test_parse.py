@@ -777,10 +777,11 @@ IDENTITY = {"benchmark": "fakebench", "benchmark_version": "2", "benchmark_optio
             "limits": {"timeouts": {"agent": 600.0}, "max_turns": 30, "max_calls": 100, "retries": 2, "concurrency": 3}}
 
 
-def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, **config):
+def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, cost=None, **config):
     """A standard job as a run writes it (``FACTS`` and ``config`` its settings): a unit per score, None for
     one that ended on an error, each unit's call answered by DeepInfra. ``retried``: units tried once before
-    their last try, kept in ``retried/``. ``shard_of``: (index, of, every unit), a shard of one launch."""
+    their last try, kept in ``retried/``. ``shard_of``: (index, of, every unit), a shard of one launch.
+    ``cost``: what each call cost, 10 tokens in and 2 out, when given."""
     d = os.path.join(root, name)
     os.makedirs(d)
     facts = dict(FACTS, **config)
@@ -788,7 +789,9 @@ def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, r
         [u for _, u in shard.select(shard_of[2], shard_of[0], shard_of[1])]
     launch = {} if shard_of is None else {"launch": "L1", "shard": shard.record(shard_of[0], shard_of[1], len(shard_of[2]), units)}
     std_job.write_config(d, job=name, bench=bench, other=other, dataset="all", units=units, granted=True, **launch, **facts)
-    calls = [{"status": 200, "model": "m-1", "t0": 1_760_000_000.0, "reply": {"served_by": "DeepInfra"}}]
+    usage = {} if cost is None else {"cost_usd": cost, "cost_from": "provider"}
+    calls = [{"status": 200, "model": "m-1", "t0": 1_760_000_000.0, **usage,
+              "reply": {"served_by": "DeepInfra", **({} if cost is None else {"usage": {"input": 10, "output": 2}})}}]
 
     def trial(path, k, u, score, retries=0):
         exc = ("ApiError", "500") if score is None else None
@@ -904,11 +907,14 @@ class RunIdentity(unittest.TestCase):
             self.assertEqual({k: v for k, v in merged.identity.items() if k != "served"},
                              {k: v for k, v in one.identity.items() if k != "served"})
         self.assertEqual(merged.identity["served"], {"calls": {"DeepInfra": 6}, "unnamed": 0, "held": {"m-1": True}})   # every shard's calls
-        retried = parse.parse_job(standard_job(self.tmp, "retried", [1.0, 0.0], retried=("t-1",)))
-        plain = parse.parse_job(standard_job(self.tmp, "plain", [1.0, 0.0]))
+        retried = parse.parse_job(standard_job(self.tmp, "retried", [1.0, 0.0], retried=("t-1",), cost=0.25))
+        plain = parse.parse_job(standard_job(self.tmp, "plain", [1.0, 0.0], cost=0.25))
         self.assertEqual([t.n_retries for t in retried.trials], [0, 1])
         self.assertEqual(retried.identity, plain.identity)
         self.assertEqual(retried.identity, dict(IDENTITY, served={"calls": {"DeepInfra": 2}, "unnamed": 0, "held": {"m-1": True}}))
+        # the tokens and the cost are the last tries' too; the cost of all tries adds the one replaced
+        totals = lambda j: (j.total_input_tokens, j.total_output_tokens, j.total_cost_usd, j.total_cost_all_tries_usd)
+        self.assertEqual((totals(plain), totals(retried)), ((20, 4, 0.5, 0.5), (20, 4, 0.5, 0.75)))
 
     def test_the_mean_over_the_tasks_planned_counts_a_task_with_no_score_as_0(self):
         scored = parse.parse_job(standard_job(self.tmp, "scored", [1.0, 0.5, 0.0, None], bench=SCORED))

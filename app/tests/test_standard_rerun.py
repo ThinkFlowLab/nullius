@@ -348,7 +348,8 @@ class RerunTest(unittest.TestCase):
         self.assertEqual([(n, t.trial_name, t.outcome) for n, t in parse.tries(after["model"])],
                          [(1, f"{name}.try-1", classify.FAILED_VERIFICATION), (2, name, classify.RESOLVED)])
         self.assertAlmostEqual(j0.total_cost_usd, CALL)
-        self.assertAlmostEqual(j1.total_cost_usd, 2 * CALL)                 # the job's cost: every try's
+        self.assertAlmostEqual(j1.total_cost_usd, CALL)                     # the job's cost: the new try's
+        self.assertAlmostEqual(j1.total_cost_all_tries_usd, 2 * CALL)       # and the one it replaced
         res = self.read(job_dir, "result.json")
         self.assertEqual((res["started_at"], res["finished_at"], res["n_total_trials"]),
                          (first["started_at"], first["finished_at"], first["n_total_trials"]))

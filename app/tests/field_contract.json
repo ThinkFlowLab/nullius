@@ -432,6 +432,7 @@
    "state",
    "task_set",
    "total_cache_tokens",
+   "total_cost_all_tries_usd",
    "total_cost_usd",
    "total_input_tokens",
    "total_output_tokens",

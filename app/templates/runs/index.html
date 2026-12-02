@@ -9,6 +9,9 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 
 
+{#- A cost cell's hint: the cost of all tries, where it differs from the cost shown. #}
+{% macro all_tries(j) %}{% set every = j.total_cost_all_tries_usd|usd(j.kind) %}{% if every != j.total_cost_usd|usd(j.kind) %} title="Cost of all tries {{ every }}"{% endif %}{% endmacro %}
+
 {#- A row's name as the launch's table shows it: the control, the agent, else its job id past the launch's prefix. #}
 {% macro row_name(r, L) %}{% set j = r.job %}{{ r.control or (j.agent_label if j and j.agent_label else r.job_id[L.prefix|length - 1:] if L.prefix.endswith('*') and r.job_id.startswith(L.prefix[:-1]) else r.job_id) }}{% endmacro %}
 
@@ -56,7 +59,7 @@
           {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run</span>{% endif %}</td>
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
-        <td class="num lh-more">{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num lh-more"{{ all_tries(j) if j }}>{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open →' }}</a>{% endif %}</td>
       </tr>
@@ -266,7 +269,7 @@
         {{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}</td>
       {# A control's real $0.00 sorts as zero; an unmeasured agent sorts last. #}
       <td data-col="cost" data-sort="{{ j.total_cost_usd if j.total_cost_usd is not none else (0 if j.is_control else -1) }}"
-          class="align-right {{ '' if (j.total_cost_usd or j.is_control) else 'faint' }}">{{ j.total_cost_usd|usd(j.kind) }}</td>
+          class="align-right {{ '' if (j.total_cost_usd or j.is_control) else 'faint' }}"{{ all_tries(j) }}>{{ j.total_cost_usd|usd(j.kind) }}</td>
     </tr>
     {% endfor %}
   </tbody>
