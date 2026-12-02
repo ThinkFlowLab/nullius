@@ -1,0 +1,87 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "triggerbench",
+  "versions": {
+    "": {
+      "proven": {
+        "base": {
+          "units": {
+            "units": 1265,
+            "passed": "1265 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 1265,
+            "looked_for": 1265,
+            "short": 0,
+            "passed": "1265/1265"
+          },
+          "nop": {
+            "passed": "289/1265",
+            "value": 0.2285,
+            "expect": {
+              "at_most": 0.23
+            },
+            "units": 1265,
+            "options": {
+              "category": "all",
+              "variant": "all"
+            },
+            "judge": "gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "1265/1265",
+            "value": 1.0,
+            "expect": {
+              "at_least": 0.9
+            },
+            "units": 1265,
+            "options": {
+              "category": "all",
+              "variant": "all"
+            },
+            "judge": "gpt-4o-2024-08-06"
+          }
+        },
+        "40k": {
+          "units": {
+            "units": 1265,
+            "passed": "1265 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 1265,
+            "looked_for": 1265,
+            "short": 0,
+            "passed": "1265/1265"
+          },
+          "nop": {
+            "passed": "289/1265",
+            "value": 0.2285,
+            "expect": {
+              "at_most": 0.23
+            },
+            "units": 1265,
+            "options": {
+              "category": "all",
+              "variant": "all"
+            },
+            "judge": "gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "1265/1265",
+            "value": 1.0,
+            "expect": {
+              "at_least": 0.9
+            },
+            "units": 1265,
+            "options": {
+              "category": "all",
+              "variant": "all"
+            },
+            "judge": "gpt-4o-2024-08-06"
+          }
+        }
+      }
+    }
+  }
+}
