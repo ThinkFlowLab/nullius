@@ -399,9 +399,9 @@ def _models(content: bytes, keep=lambda row: True) -> list[dict]:
 def list_models(provider: str, env=None, *, opener=None, include_embeddings: bool = False) -> list[dict]:
     """Read model IDs from the selected provider; credentials never leave its endpoint.
 
-    OpenRouter keeps embeddings in a separate catalogue. Runs needing them
-    request both; the chat model picker still requests only the main list.
-    Failure of either requested catalogue makes the list unavailable, never
+    OpenRouter's default catalogue omits decision models; include their
+    filtered catalogue too. Embeddings remain opt-in for runs needing them.
+    Failure of any requested catalogue makes the list unavailable, never
     a partial list that would falsely reject a model during preflight.
     """
     env = os.environ if env is None else env
@@ -411,9 +411,11 @@ def list_models(provider: str, env=None, *, opener=None, include_embeddings: boo
     base, _, headers = _where(provider, endpoint, env)
     try:
         models = _models(_get(base + "/models" + ("?limit=1000" if provider == "anthropic" else ""), headers, opener))
-        if provider == "openrouter" and include_embeddings:
-            embeddings = _models(_get(base + "/embeddings/models", headers, opener))
-            models = list({m["id"]: m for m in [*models, *embeddings]}.values())
+        if provider == "openrouter":
+            models += _models(_get(base + "/models?output_modalities=decisions", headers, opener), keep=_decides)
+            if include_embeddings:
+                models += _models(_get(base + "/embeddings/models", headers, opener))
+            models = list({m["id"]: m for m in models}.values())
             models.sort(key=lambda m: (m["name"].casefold(), m["id"]))
         return models
     except (OSError, ValueError, TypeError, http.client.HTTPException):
