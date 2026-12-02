@@ -283,7 +283,8 @@ def _other_page(o: dict) -> dict:
                            "older": definitions.older_kit(p, r), "label": ports.PORTS[p]["label"], "skills": skills_of(p, r)}
                        for p, r in (o.get("proven") or {}).items() if ports.known(p)},
             "options": {n: {"summary": x.get("summary", ""), "default": x.get("default"),
-                            **({"values": list(x["values"])} if "values" in x else {"pattern": x.get("pattern"), "example": x.get("example")})}
+                            **({"values": list(x["values"]), **({"names": dict(x["names"])} if x.get("names") else {})} if "values" in x
+                               else {"pattern": x.get("pattern"), "example": x.get("example")})}
                         for n, x in (o.get("options") or {}).items()},
             **({"fidelity": {k: o["proven"]["fidelity"].get(k) for k in ("verdict", "model")}}
                if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {})}
@@ -345,7 +346,8 @@ def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False
         out.append({"d": o, "protocol": protocol(o), "ports": rows, "fits": fits,
                     "install": _install_words(o),
                     "options": [{"name": n, "summary": x.get("summary", ""), "default": x.get("default"),
-                                 "values": list(x.get("values") or []), "pattern": x.get("pattern", ""), "example": x.get("example", "")}
+                                 "values": list(x.get("values") or []), "names": dict(x.get("names") or {}),
+                                 "pattern": x.get("pattern", ""), "example": x.get("example", "")}
                                 for n, x in (o.get("options") or {}).items()],
                     "fidelity": fid if isinstance(fid, dict) else None})
     out.sort(key=lambda e: (not e["d"].get("example", False), definitions.title(e["d"]).casefold()))

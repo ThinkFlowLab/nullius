@@ -27,7 +27,7 @@ Anthropic's coding agent.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `low`, `medium`, `high`, `xhigh`, `max` | How much effort a supported model spends, with `default` leaving Claude Code's own level. | every version |
-| `web_tools` | **`default`**, `off` | WebSearch and WebFetch, Claude Code's web tools: `off` denies both in its settings, `default` leaves them as it ships. | every version |
+| `web_tools` | **`default` (On)**, `off` (Off) | WebSearch and WebFetch, Claude Code's web tools: `off` denies both in its settings, `default` leaves them as it ships. | every version |
 
 ## Benchmarks it fits
 

@@ -571,7 +571,7 @@ An agent or a Module may keep several versions in its one file: an older release
 
 | Rule | Detail |
 | --- | --- |
-| Shape | A `summary`, `values` (or a `pattern`, with an optional `example`) and a `default`, the vendor's own; the summary says where it comes from |
+| Shape | A `summary`, `values` (or a `pattern`, with an optional `example`) and a `default`, the vendor's own; the summary says where it comes from. `names`: a name pages show for a value (`default` as On); runs and the CLI keep the value |
 | Reaches the agent | As `{opt_<name>}` in `model.env`, `env`, or a file `model.files` writes; `writes: {value: text}` puts other text there for a value (`off` as `"WebSearch", "WebFetch"`). `cli check` refuses a slot naming no option, and a default the option does not allow |
 | Set | `cli run` and `cli conform` take `--option name=value` (repeatable) |
 | Recorded | Every value under `standard.options` in `config.json`, defaults included |
