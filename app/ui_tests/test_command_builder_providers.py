@@ -161,18 +161,48 @@ class ProviderFromSettings(CompilerCase):
         self.assertTrue(why.startswith('Run needs a model key, and none is set in Settings: set OPENROUTER_API_KEY, OPENAI_API_KEY or MODEL_API_URL there.'))
         # a local endpoint is available by its URL, and needs no key
         self.assertEqual(self.on(['custom'], state % "'custom'", model_key=False)[1:3], ['', []])
+        # Claude Code speaks Anthropic Messages, a judge chat: Anthropic serves the agent, and Run waits for a judge's
+        # provider that serves chat, then for its key
+        judged = ("const b=C.standard().benchmarks.find(x=>x.judge);const r=C.createStandard(b.key,'claude-code');r.model='x';"
+                  "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
+                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
+                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
+        # a user simulator left on the agent's provider speaks chat there too; a control never asks it
+        sim = ("const r=C.createStandard('tau3-bench','claude-code');r.model='x';C.setChoice(r,'anthropic');%s"
+               "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');"),
+                         ['Anthropic does not serve what the user simulator speaks. Choose a provider for the user simulator on the Model step.', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');C.setRoleChoice(r,'simulator','openrouter');"),
+                         ['', 'anthropic'])
+        controls = ("const r=C.createStandard('tau3-bench','nop');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'simulator','openai');"
+                    "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['openrouter'], controls), '')
+        # controls alone whose judge has its own provider: the run's one, the agent's key unasked
+        idle = ("const b=C.standard().benchmarks.find(x=>x.judge&&(x.controls||[]).some(c=>c.key==='nop'));const r=C.createStandard(b.key,'nop');"
+                "C.setChoice(r,'openai');C.setRoleChoice(r,'judge','openrouter');process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['openrouter'], idle), '')
+        self.assertIn('OPENROUTER_API_KEY', self.on(['openai'], idle))
+        # a role keeps its own provider when the agent's changes, the agent's included
+        kept = ("const r=C.createStandard('tau3-bench','codex');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
+                "C.setChoice(r,'openai');C.setChoice(r,'openrouter');process.stdout.write(JSON.stringify(r.judge_provider||''))")
+        self.assertEqual(self.on(['openrouter', 'openai'], kept), 'openai')
+        self.assertEqual(self.on(['anthropic'], judged % "'openrouter'")[1:],
+                         ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
+                          'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter'])
         # a recipe of controls alone calls no model: nothing to wait for
         self.assertEqual(self.on([], "const r=C.create();r.agents=['nop','oracle'];C.setBenchmark(r,'terminal-bench');r.source='local';r.path='/t';"
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
 
 
     def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
-        """A key set in Settings for a provider that cannot serve every part of the recipe: the Model step greys it
-        and names the part, the judge first, else the agent."""
+        """A provider that cannot serve the agent: the Model step greys it and names the agent.
+        The judge has a provider of its own, so it refuses none."""
         code = ("const r=C.createStandard('healthagentbench',%s);"
-                "process.stdout.write(JSON.stringify(['anthropic','openrouter'].map(p=>[C.providersOf(r).includes(p),C.unserved(r,p)])))")
-        self.assertEqual(self.on(['anthropic'], code % "'goose'"), [[False, "HealthAgentBench's judge"], [True, '']])
-        self.assertEqual(self.on(['anthropic'], code % "'claude-code'"), [[False, "HealthAgentBench's judge"], [False, 'Claude Code']])
+                "process.stdout.write(JSON.stringify(['anthropic','openrouter'].map(p=>[C.providersOf(r).includes(p),C.refusedPart(r,p)])))")
+        self.assertEqual(self.on(['anthropic'], code % "'goose'"), [[False, 'Goose'], [True, '']])
+        self.assertEqual(self.on(['anthropic'], code % "'claude-code'"), [[True, ''], [False, 'Claude Code']])
 
 
 class CredentialReferences(CompilerCase):

@@ -78,6 +78,9 @@ key (MODEL_API_URL and MODEL_API_KEY, or a named endpoint's own) - the key
 optional: without it the run is sent
 ``settings.MODEL_KEY_PLACEHOLDER``, for a server that checks no key - and a
 run without that endpoint fails before it starts.
+A standard recipe whose judge or user simulator has a provider of its own
+(``Plan.roles``) is handed that provider's key and endpoint too, as
+``providers.role_vars`` names them, and those of no other provider.
 They are read on this machine and handed to the run as environment
 (API_TOKEN, OPENAI_API_KEY, LLM_API_KEY; API_URL, OPENAI_BASE_URL,
 LLM_BASE_URL) - over stdin to the launcher, never in argv (the key to a
@@ -134,6 +137,7 @@ REMOTE_HOME = "~/.nullius"                    # on a host: tasks/, runs/, app/, 
 # The names the launcher gives a run's key and its endpoint (_launch), read
 # from stdin: the only credentials a run's commands get.
 KEY_NAMES = ("API_TOKEN", "OPENAI_API_KEY", "LLM_API_KEY")
+ROLES = ("judge", "simulator")             # the standard's roles a provider of their own may serve (``Plan.roles``)
 URL_NAMES = ("API_URL", "OPENAI_BASE_URL", "LLM_BASE_URL")
 # The line the launcher's stdin ends with, after the key and the endpoint:
 # either may be empty, so only this line says the two arrived whole.
@@ -261,6 +265,7 @@ class Plan:
     keyless: bool = False                     # nothing in it calls a model (the standard's controls): handed no key and no endpoint at all
     licences: dict = field(default_factory=dict)     # the standard's on a host: {"benchmark", "names", "providers"} - what it is sent of that benchmark's licences
     caps: dict = field(default_factory=dict)         # a job's spending cap set on its page, {job: USD}: it holds from the job's next run
+    roles: dict = field(default_factory=dict)        # by role, its own provider's {key_var, url_var, base_url}: the standard's judge or user simulator
 
     def steps(self) -> List[dict]:
         return [p for p in self.parts if p.get("script")] or [{"id": "run", "label": "the run", "script": self.script}]
@@ -340,7 +345,8 @@ def withheld() -> List[str]:
     run gets its own endpoint's key alone. A data provider's token name is not one."""
     secret = {v.name for v in settings.VARIABLES if v.secret or v.kind in ("endpoint", "provider")} | set(settings.endpoint_names())
     return sorted(secret | {old for old, new in settings.INSTEAD.items() if new in secret}
-                  | set(KEY_NAMES + URL_NAMES) | {"GITHUB_TOKEN", "GH_TOKEN", "BOAT_API_KEY"} | set(settings.agent_key_names())
+                  | set(KEY_NAMES + URL_NAMES) | {n for r in ROLES for n in providers.role_vars(r)}
+                  | {"GITHUB_TOKEN", "GH_TOKEN", "BOAT_API_KEY"} | set(settings.agent_key_names())
                   | set(_licence_names()))
 
 
@@ -448,6 +454,14 @@ class Execution:
         self._url = url if url is not None else (providers.base_of(plan.url_var, env) if plan.url_var else plan.base_url)
         if plan.keyless:                          # a run that calls no model is given nothing it could leak
             self._key, self._url = "", ""
+        # each role's own provider, as the launcher hands it: {name: value}, names from providers.role_vars
+        self._roles: Dict[str, str] = {}
+        for role, c in sorted((plan.roles or {}).items()):
+            if role not in ROLES or plan.keyless:
+                continue
+            k, u = providers.role_vars(role)
+            self._roles[k] = env.get(c.get("key_var", ""), "") or (settings.MODEL_KEY_PLACEHOLDER if c.get("url_var") else "")
+            self._roles[u] = providers.base_of(c["url_var"], env) if c.get("url_var") else c.get("base_url", "")
         # the agent keys Settings holds (CURSOR_API_KEY, ...): a Harbor run's agent may need its own vendor's; the standard's never gets one
         self._agent_keys = dict(agent_keys) if agent_keys is not None else (settings.agent_key_values(env) if plan.runner == "harbor" else {})
         if plan.runner == "standard" and (plan.recipe or {}).get("backend") == "boat":
@@ -506,8 +520,9 @@ class Execution:
         if line.startswith("** ") and ("post-quantum" in line or "store now, decrypt later" in line or "openssh.com/pq" in line):
             return                                              # ssh's own warning about the host's key exchange, not the run's
         clean = redact.redact(line.rstrip("\n"))
-        if self._key and self._key != settings.MODEL_KEY_PLACEHOLDER:      # the placeholder is no secret, and a common word
-            clean = clean.replace(self._key, "[REDACTED]")
+        for key in (self._key, *(v for n, v in self._roles.items() if n.endswith("_KEY"))):
+            if key and key != settings.MODEL_KEY_PLACEHOLDER:      # the placeholder is no secret, and a common word
+                clean = clean.replace(key, "[REDACTED]")
         for value in list(self._agent_keys.values()) + self._redact:
             if len(value) >= 8:
                 clean = clean.replace(value, "[REDACTED]")
@@ -804,6 +819,12 @@ class Execution:
             return f"{self.plan.key_var} is not set in Settings; the producers and the judge would have no model key"
         if not self._url and self.plan.url_var and not self.plan.keyless and (harbor_model or self.plan.runner != "harbor"):
             return f"{self.plan.url_var} is not set in Settings; an OpenAI-compatible endpoint has no default, so the run would have nowhere to send its calls"
+        for role, c in sorted((self.plan.roles or {}).items()):
+            k, u = providers.role_vars(role)
+            if k in self._roles and not self._roles[k]:
+                return f"{c.get('key_var')} is not set in Settings; the {role} would have no model key"
+            if k in self._roles and not self._roles[u] and c.get("url_var"):
+                return f"{c['url_var']} is not set in Settings; the {role}'s endpoint has no default"
         return self._line_break()
 
     def again(self, part: dict, env=os.environ) -> "Execution":
@@ -1471,11 +1492,12 @@ class Execution:
         return look
 
     def _stdin(self) -> str:
-        """What the launcher reads: the key, the endpoint, the agent keys as
-        NAME=value, the benchmark's licences as one more (a standard run on a
+        """What the launcher reads: the key, the endpoint, the agent keys and
+        each role's own provider as NAME=value, the benchmark's licences as one more (a standard run on a
         host), the end line."""
         lic = self._licence_line()
         return "".join(f"{line}\n" for line in [self._key, self._url, *(f"{n}={v}" for n, v in self._agent_keys.items()),
+                                                 *(f"{n}={v}" for n, v in self._roles.items() if v),
                                                  *([f"{secrets.HANDED}={lic}"] if lic else []), STDIN_END])
 
     def _licence_dir(self) -> str:
@@ -1524,7 +1546,8 @@ class Execution:
         (``_launch``), would take in pieces. Settings refuses one, so only
         the environment Nullius was started in can hold it. The variable is
         named, never its value."""
-        for value, var in ((self._key, self.plan.key_var), (self._url, self.plan.url_var or "the endpoint"), *((v, n) for n, v in self._agent_keys.items())):
+        for value, var in ((self._key, self.plan.key_var), (self._url, self.plan.url_var or "the endpoint"),
+                           *((v, n) for n, v in self._agent_keys.items()), *((v, n) for n, v in self._roles.items())):
             if "\n" in value or "\r" in value:
                 return (f"{var} holds a line break; a key or an endpoint is one line, and the run's launcher would take this one "
                         f"in pieces. Set it again on one line in the environment Nullius was started in (Settings refuses a line break)")
