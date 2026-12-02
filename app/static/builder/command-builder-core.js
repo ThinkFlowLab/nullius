@@ -418,12 +418,12 @@
   // participants, again as they change. A choice, or a recipe read back, keeps its own.
   const unpicked = new WeakSet();
   const keepDefaultProvider = r => { if (unpicked.has(r)) r.provider = firstAvailable(providersOf(r), r.provider); return r; };
-  // What each part of a run that calls the model speaks: a Harbor run and a benchmark's own scripts or judge
-  // chat, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
+  // What each part of a run that calls the model speaks: a Harbor run and a benchmark's judge chat, its own
+  // scripts their setup's apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
     const b = standardBench(r), all = standard().agents.concat(standard().modules);
-    const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || {}).apis || ['chat']);
+    const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}).apis || ['chat']);
     if (judgesRun(r)) out.push(['chat']);
     return out.length ? out : [['chat']];
   }
