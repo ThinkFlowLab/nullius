@@ -532,6 +532,8 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
         # benchmark a score and no pass or fail - the trial reads as Scored
         rewards = {"reward": value} if bench["score"]["kind"] == "pass" else {"score": value}
         res["verifier_result"] = {"rewards": rewards}
+        if isinstance(score.get("group"), str) and score["group"]:
+            res["verifier_result"]["group"] = score["group"]
         if score.get("stopped"):
             res["verifier_result"]["stopped"] = str(score["stopped"])
         also = score.get("complement")
@@ -737,23 +739,36 @@ def pass_hat(results: List[dict]) -> Optional[dict]:
             "at": {str(k): round(v, 4) for k, v in got["at"].items()}}
 
 
+def score_summary(results: List[dict], repeat: Optional[int] = None) -> Optional[dict]:
+    """The shared score attempt summary, from stored standard trial records."""
+    from nullius.runs import attempts
+    if not any("score" in ((r.get("verifier_result") or {}).get("rewards") or {}) for r in results):
+        return None
+    return attempts.score_summary([
+        ((r.get("standard") or {}).get("unit", r.get("task_name")),
+         (r.get("verifier_result") or {}).get("group"),
+         None if r.get("exception_info") else ((r.get("verifier_result") or {}).get("rewards") or {}).get("score"))
+        for r in results], repeat)
+
+
 def n_retries(results: List[dict]) -> int:
     """The retries a job's attempts took, all together: Harbor's ``stats.n_retries``, from each trial's ``standard.retries``."""
     return sum(int((r.get("standard") or {}).get("retries") or 0) for r in results)
 
 
 def write_result(job_dir: str, job: str, t0: float, t1: float, results: List[dict], planned: int, budget: Optional[dict] = None,
-                 served: Optional[dict] = None):
+                 served: Optional[dict] = None, repeat: Optional[int] = None):
     """``budget``: a run with a spending cap (``run.Run.budget``): the cap,
     what was spent, whether it stopped the run, the units it cut off and
     those never begun. ``served``: who served the benchmark's own relay's
     calls (:func:`served`); the job's ``served`` adds its trials' to them."""
     errored = sum(1 for r in results if r.get("exception_info"))
     hat = pass_hat(results)
+    scores = score_summary(results, repeat)
     who = served_total(results, served)
     ondisk.write_whole(os.path.join(job_dir, "result.json"), json.dumps({"id": job, "started_at": iso(t0), "finished_at": iso(t1), "n_total_trials": planned,
                    "stats": {"n_completed_trials": len(results) - errored, "n_errored_trials": errored,
                              "n_cancelled_trials": planned - len(results), "n_running_trials": 0, "n_pending_trials": 0,
                              "n_retries": n_retries(results)},
-                   **({"pass_hat_k": hat} if hat else {}), **({"budget": budget} if budget else {}),
+                   **({"pass_hat_k": hat} if hat else {}), **({"score_summary": scores} if scores else {}), **({"budget": budget} if budget else {}),
                    **({"served": who} if who else {})}, indent=1))

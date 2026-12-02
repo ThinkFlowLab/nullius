@@ -53,6 +53,47 @@ class Parts(unittest.TestCase):
         with open(os.path.join(self.job, "conv-a", "verifier", "score.json")) as f:
             self.assertNotIn("parts", json.load(f))      # the parts live in parts.json, said once
 
+    def test_score_attempts_are_best_per_input_then_equal_weight_per_task(self):
+        from nullius.standard.runner import merge
+        records = []
+        # Task A has two inputs; task B one. Either answer solves A's first input.
+        for unit, group, scores in (("a1", "A", [0, 1]), ("a2", "A", [0, 0]), ("b1", "B", [1, 1])):
+            for i, score in enumerate(scores):
+                d = os.path.join(self.job, unit + str(i))
+                job.write_trial(d, job="job", bench=BENCH, other={"key": "agent"}, model="m", unit=unit,
+                                t0=0, t1=1, produce=(0, 1), score={"reward": score, "group": group},
+                                exception=None, calls=[], trajectory=None)
+                with open(os.path.join(d, "result.json")) as f:
+                    records.append(json.load(f))
+        summary = job.score_summary(records, 2)
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["mean"], .5)
+        self.assertAlmostEqual(summary["best"], 2 / 3)
+        self.assertEqual(summary["grouped_mean"], .625)
+        self.assertEqual(summary["grouped_best"], .75)
+        self.assertIsNone(job.pass_hat(records))
+        job.write_result(self.job, "job", 0, 1, records, 6, repeat=2)
+        with open(os.path.join(self.job, "result.json")) as f:
+            self.assertEqual(json.load(f)["score_summary"], summary)
+        parsed = parse.parse_job(self.job)
+        self.assertEqual(parsed.mean_score, .5)  # old headline is unchanged
+        self.assertEqual(parsed.score_summary, summary)
+        merged = merge.result_of([{"result": {"score_summary": summary}, "trials": records}], records)
+        self.assertEqual(merged["score_summary"], summary)
+
+    def test_score_summary_excludes_incomplete_invalid_and_inconsistent_groups(self):
+        from nullius.runs.attempts import score_summary
+        rows = [("a", "A", .2), ("a", "A", .8), ("b", "B", .5), ("b", "B", None),
+                ("c", "C", 1), ("d", "D", float("nan")), ("d", "D", 1)]
+        summary = score_summary(rows, 2)
+        self.assertEqual((summary["units"], summary["excluded_units"]), (1, 3))
+        self.assertEqual((summary["mean"], summary["best"]), (.5, .8))
+        self.assertEqual((summary["groups"], summary["excluded_groups"]), (1, 3))
+        self.assertIsNone(score_summary([("a", None, 1)], 2))
+        changed = score_summary([("a", "A", 0), ("a", "B", 1)], 2)
+        self.assertNotIn("groups", changed)
+        self.assertEqual(changed["best"], 1)
+
     def test_a_complement_is_weighed_by_its_own_count_and_kept_apart_from_the_mean(self):
         self.trial("conv-a", [1.0] * 4, complement={"label": "Judge", "score": 1.0, "n": 2, "why": "w"})
         self.trial("conv-b", [0.0] * 12, complement={"label": "Judge", "score": 0.25, "n": 8, "why": "w"})

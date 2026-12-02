@@ -59,7 +59,7 @@
       {% if std %}
       {#- The standard's proofs of it, per dataset (standard/proofs/prove.py): its controls as chips, their source in the title, then its units and leak checks; and Prove it, cli prove as a run. -#}
       {% macro proof(rec, failed, expect, short='') -%}
-        {%- if rec %}{% set notes = [short, ('over the first ' ~ rec.limit) if rec.limit, ('shard ' ~ rec.shard) if rec.shard]|select|list %}<span class="std-proof std-proof-{{ 'part' if short else 'ok' }}"{% if notes %} title="{{ notes|join(' · ') }}"{% else %} title="✓ {{ rec.passed }}"{% endif %}><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> {{ rec.passed }}{% if rec.limit %} · first {{ rec.limit }}{% endif %}</span>
+        {%- if rec %}{% set notes = [short, ('over the first ' ~ rec.limit) if rec.limit, ('shard ' ~ rec.shard) if rec.shard, ('selected from ' ~ (rec.selection.name or 'units file') ~ ' · sha256 ' ~ rec.selection.sha256) if rec.selection]|select|list %}<span class="std-proof std-proof-{{ 'part' if short else 'ok' }}"{% if notes %} title="{{ notes|join(' · ') }}"{% else %} title="✓ {{ rec.passed }}"{% endif %}><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> {{ rec.passed }}{% if rec.limit %} · first {{ rec.limit }}{% endif %}</span>
         {%- elif failed and failed.value is defined %}{% set e = (failed.expect or expect or {'at_least': 1}) %}{% set k = e|list|first %}<span class="std-proof std-proof-no" title="not proven: {{ ([failed.passed] + (failed.problems or []))|select|join(' · ') }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> {{ failed.value }} {{ '>' if k == 'at_most' else '<' }} {{ e[k] }}</span>
         {%- elif failed %}<span class="std-proof std-proof-no" title="{{ (failed.problems or [])|join(' · ') or '✕ not proven' }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> not proven</span>
         {%- else %}<span class="std-proof std-proof-none" title="not run">not run</span>{% endif -%}
@@ -86,6 +86,14 @@
               </div>
               {%- for c in d.controls if c.proven and c.proven.job in std_jobs %}<a class="std-joblink" href="{{ url_for('job', job_id=c.proven.job) }}">{{ c.key }}'s job</a>{% endfor %}</td>
             </tr>
+            {% for selection in d.selections %}
+            <tr><th scope="row">Selected units{% if selection.selection.name %}<small>{{ selection.selection.name }}</small>{% endif %}</th><td><div class="std-ctls">
+              {% for name in ['leak', 'nop', 'oracle'] %}
+              {% set rec = selection.checks.get(name) %}{% set failed = (selection.checks.failed or {}).get(name) %}
+              {% if rec or failed %}<span class="std-ctl"><b>{{ name }}</b>{{ proof(rec, failed, short=selection.short.get(name, '')) }}</span>{% endif %}
+              {% endfor %}
+            </div></td></tr>
+            {% endfor %}
           {% endfor %}
           </tbody>
         </table>
@@ -104,6 +112,7 @@
               {% else %}
               <label>Dataset<select name="dataset"><option value="">All datasets</option>{% for d in s.datasets %}<option value="{{ d.id }}">{{ d.label }}</option>{% endfor %}</select></label>
               {% endif %}
+              <label>Units file on this machine<input name="units_file" placeholder="all units" autocomplete="off"></label>
               <label>{{ s.units.nouns|capitalize }}<input name="limit" type="number" min="1" placeholder="all" autocomplete="off"></label>
               {% if s.judged %}
               {% if providers %}<label>Judge's provider<select name="provider">{% for p, label in providers %}<option value="{{ p }}">{{ label }}</option>{% endfor %}</select></label>{% endif %}

@@ -111,6 +111,7 @@ def job_detail(job: parse.Job) -> dict:
     data["harbor_label"] = job.harbor_label
     data["mean_score"] = job.mean_score
     data["mean_score_planned"] = job.mean_score_planned
+    data["score_summary"] = job.score_summary
     data["complement"] = job.complement
     for trial, raw in zip(job.trials, data["trials"]):
         raw["outcome_label"] = trial.outcome_label
@@ -334,6 +335,13 @@ def _show(args) -> int:
     mix = " · ".join(f"{k} {v}" for k, v in row["counts"].items() if v)
     if mix:
         print(f"  outcomes: {mix}")
+    summary = job.score_summary
+    if summary:
+        print(f"  score over {summary['units']} complete units: mean {summary['mean']:.4f}, best of {summary['attempts']} {summary['best']:.4f}"
+              f" ({summary['excluded_units']} units excluded)")
+        if summary.get("groups"):
+            print(f"  mean over {summary['groups']} driver groups: mean {summary['grouped_mean']:.4f}, best of {summary['attempts']} {summary['grouped_best']:.4f}"
+                  f" ({summary['excluded_groups']} groups excluded)")
     if job.mean_score is not None:
         planned = job.mean_score_planned
         print(f"  mean score {job.mean_score:.2f} over the trials scored"

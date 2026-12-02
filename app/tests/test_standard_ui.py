@@ -88,6 +88,11 @@ class Proving(unittest.TestCase):
         self.assertNotIn("--provider", got["script"])
         self.assertEqual([j["name"] for j in got["jobs"]], [prove.job_name(STAMP, "fakebench", "all", c) for c in ("nop", "oracle")])
 
+    def test_selected_proof_command_quotes_the_units_file(self):
+        got = recipe.proving("fakebench", stamp=STAMP, dataset="all", units_file="/some files/units.txt")
+        self.assertEqual(got["errors"], [])
+        self.assertIn("--units '/some files/units.txt'", got["script"])
+
     def test_a_judged_benchmark_needs_its_judges_provider(self):
         d = defs()
         d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no"})

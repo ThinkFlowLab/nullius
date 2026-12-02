@@ -217,10 +217,10 @@ def score(unit, dir, transcript, answer, setup=None, **_):
         _, results = scored(task, [{"attempt_1": attempt_record(task, k, answer or "")}])
     except ValidationError as e:                     # its parser found no grid, or its schema refused what it found
         why = "; ".join(str(x.get("msg")) for x in e.errors())[:300]
-        return {"reward": 0.0, "detail": {"grid": None, "expected": expected, "unread": why, "answer": said,
+        return {"reward": 0.0, "group": task, "detail": {"grid": None, "expected": expected, "unread": why, "answer": said,
                                           "dataset_revision": SOURCE["revision"]}}
     attempt = results[0][0]
-    return {"reward": 1.0 if attempt.correct else 0.0,
+    return {"reward": 1.0 if attempt.correct else 0.0, "group": task,
             "detail": {"grid": json.dumps(attempt.answer), "expected": expected, "answer": said,
                        "dataset_revision": SOURCE["revision"]}}
 

@@ -174,6 +174,16 @@ class ControlRun(unittest.TestCase):
         self.assertEqual(j.n_resolved, 2)
         self.assertFalse(any(os.path.exists(os.path.join(j.dir, n, "agent", "capability.log")) for n in os.listdir(j.dir)))
 
+    def test_two_attempts_of_a_score_benchmark_record_best_beside_mean(self):
+        b = kit("agent-workspace-v1", os.path.join(self.tmp, "kits"))
+        b["score"] = dict(b["score"], kind="score")
+        directory = run.run(b, definitions.control(b, "oracle"), model="", provider="openai",
+                            jobs_root=os.path.join(self.tmp, "jobs"), repeat=2, env={}, say=lambda _: None)
+        with open(os.path.join(directory, "result.json")) as f:
+            summary = json.load(f)["score_summary"]
+        self.assertEqual((summary["units"], summary["attempts"], summary["mean"], summary["best"]), (2, 2, 1, 1))
+        self.assertEqual(parse.parse_job(directory).score_summary, summary)
+
     def test_a_judged_benchmarks_control_still_needs_the_judges_key(self):
         b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
         b["score"] = dict(b["score"], judge={"model": "judge-1", "says": "x"})
@@ -395,6 +405,47 @@ class Prove(unittest.TestCase):
         prove.record(b, {"kit": {"oracle": {"ok": False, "units": 3, "problems": ["x"]}}})
         self.assertNotIn("oracle", b["proven"]["kit"])                 # a failed check is taken back
 
+    def test_selected_controls_record_provenance_without_replacing_dataset_evidence(self):
+        b = kit("agent-workspace-v1", os.path.join(self.tmp, "kits"))
+        full = {"ok": True, "units": 2, "passed": "2/2"}
+        prove.record(b, {"kit": {"oracle": full}})
+        path = os.path.join(self.tmp, "selected.txt")
+        with open(path, "w") as f:
+            f.write("# available here\nwrite\n")
+        # Read a real kit id, avoiding a dependency on its spelling.
+        driver = prove._Driver(b, b["datasets"][0], self.tmp)
+        ids = prove.units_check(driver, b["datasets"][0])["ids"]
+        with open(path, "w") as f:
+            f.write("# available here\n" + ids[-1] + "\n")
+        selection = run.units_file(path)
+        got = self.prove(b, units_file=selection)["kit"]
+        self.assertEqual(got["units"]["units"], 2)
+        for control in ("nop", "oracle"):
+            rec = got[control]
+            self.assertTrue(rec["ok"], rec)
+            self.assertEqual(rec["units"], 1)
+            self.assertEqual(rec["selection"]["selected"], ids[-1:])
+            jobdir = os.path.join(self.tmp, "jobs", rec["job"])
+            self.assertEqual([r["standard"]["unit"] for _, r in prove.trials(jobdir)], ids[-1:])
+            with open(os.path.join(jobdir, "config.json")) as f:
+                self.assertEqual(json.load(f)["standard"]["units_file"], selection)
+        self.assertEqual(b["proven"]["kit"]["oracle"]["units"], 2)
+        chosen = next(iter(b["proven"]["kit"]["selections"].values()))
+        self.assertEqual(chosen["oracle"]["selection"]["sha256"], selection["sha256"])
+        failed = dict(got["oracle"], ok=False, problems=["failed"])
+        prove.record(b, {"kit": {"oracle": failed}})
+        chosen = next(iter(b["proven"]["kit"]["selections"].values()))
+        self.assertNotIn("oracle", chosen)
+        self.assertIn("oracle", chosen["failed"])
+        self.assertEqual(b["proven"]["kit"]["oracle"]["units"], 2)
+        with self.assertRaisesRegex(run.Refused, "outside the dataset"):
+            self.prove(b, units_file=dict(selection, units=["missing"]))
+        hidden = prove._unnamed(got["oracle"])["selection"]
+        self.assertNotIn("units", hidden)
+        self.assertNotIn("selected", hidden)
+        self.assertNotIn("name", hidden)
+        self.assertEqual(hidden["count"], 1)
+
     def test_a_reference_below_its_bound_fails_and_names_why(self):
         b = kit("agent-task-v1", os.path.join(self.tmp, "kits"))
         with open(os.path.join(b["_here"], "driver.py")) as f:
@@ -585,11 +636,15 @@ class ProveOptions(unittest.TestCase):
         from nullius import progress
         from nullius.standard import cli
         seen = {}
+        path = os.path.join(self.tmp, "chosen.txt")
+        with open(path, "w") as f:
+            f.write("one\n")
         with patch.object(cli, "_bench", return_value=self.b), patch.object(cli, "licences", return_value=(None, None)), \
                 patch.object(cli, "_exit_on_term"), patch.object(progress, "ECHO", None), \
                 patch.object(prove, "prove", side_effect=lambda b, **kw: seen.update(kw) or {}):
             self.assertEqual(cli.main(["prove", "agent-task-v1", "--from-run", "--dataset", "kit", "--bench-option", "sites=on",
-                                       "--bench-option", "lane=b", "--job", "nop=/x/merged"]), 0)
+                                       "--bench-option", "lane=b", "--job", "nop=/x/merged", "--units", path]), 0)
+            self.assertEqual(seen["units_file"], run.units_file(path))
             self.assertEqual((seen["bench_options"], seen["jobs"]), ({"sites": "on", "lane": "b"}, {"nop": "/x/merged"}))
             with self.assertRaises(SystemExit):
                 cli.main(["prove", "agent-task-v1", "--from-run", "--job", "reference=/x"])

@@ -640,11 +640,35 @@ class StandardPieces(unittest.TestCase):
         self.assertIn('type="hidden" name="dataset" value="humaneval"', panel)                # a single one: a fixed value
         self.assertNotIn('<select name="dataset">', panel)
 
+    def test_selected_proofs_are_shown_beside_dataset_proofs(self):
+        from nullius.standard.proofs import prove
+        from nullius.standard.pages import recipe
+        b = definitions.get("benchmark", "gsm8k")
+        selection = {"name": "available.txt", "sha256": "a" * 64, "units": ["one"], "selected": ["one"]}
+        b["proven"] = prove._merged(b.get("proven") or {}, {"test": {
+            "oracle": {"ok": True, "passed": "1/1", "units": 1, "selection": selection},
+            "nop": {"ok": False, "passed": "1/1", "units": 1, "selection": selection, "problems": ["unexpected pass"]}}})
+        real = recipe.page_of
+        def page(key):
+            data = real(key)
+            if key == "gsm8k":
+                data["datasets"][0]["selections"] = prove.selections_of(b, "test")
+            return data
+        with patch.object(recipe, "page_of", side_effect=page):
+            response = self.get("/benchmarks/gsm8k")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Selected units", html)
+        self.assertIn("available.txt", html)
+        self.assertIn("sha256 " + "a" * 64, html)
+        self.assertIn("unexpected pass", html)
+        self.assertIn('name="units_file"', html)
+
     def test_prove_it_starts_cli_prove_here_handed_no_key(self):
         self.get("/benchmarks/gsm8k")
         with self.client.session_transaction() as s:
             csrf = s["csrf"]
-        r = self.client.post("/benchmarks/gsm8k/prove", data={"csrf": csrf, "dataset": "test", "limit": "2"}, headers={"Origin": "http://localhost"})
+        r = self.client.post("/benchmarks/gsm8k/prove", data={"csrf": csrf, "dataset": "test", "limit": "2", "units_file": "/tmp/available tasks.txt"}, headers={"Origin": "http://localhost"})
         self.addCleanup(r.close)
         self.assertEqual(r.status_code, 302)
         (plan,) = self.started
@@ -652,6 +676,7 @@ class StandardPieces(unittest.TestCase):
         self.assertEqual(plan.runner, "standard")
         self.assertIn('runpy.run_module("nullius.standard.cli"', plan.script)
         self.assertIn("exec nullius standard prove gsm8k --dataset test --limit 2", plan.script)
+        self.assertIn("--units '/tmp/available tasks.txt'", plan.script)
         self.assertIn("--from-run", plan.script)
         self.assertEqual([j["agent"] for j in plan.jobs], ["nop", "oracle"])
         self.assertTrue(r.headers["Location"].endswith("/job/" + plan.jobs[0]["name"]))

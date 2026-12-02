@@ -56,7 +56,7 @@ Grid puzzles: infer the rule from a few example input and output grids, then giv
 
 ## Nullius limitations
 
-- An agent answers each test input once, and its score is the mean over the 167 test inputs. ARC Prize counts either of two answers and takes the mean over the 120 tasks: an agent's score does not compare with the harness's. Several attempts of an agent are averaged.
+- An agent answers each test input once by default. With two attempts, Grouped best of 2 reports the mean over tasks of each input's best answer, following ARC Prize's scoring rule. The headline remains the mean over individual attempts; partial runs cover only their observed inputs.
 - Original offers 56 of ARC Prize's 139 model configurations: Anthropic's 23 and 33 of OpenAI's, not the 24 in OpenAI's background mode, GPT-5.1 and GPT-5.2 among them. Google's, OpenRouter's and the other providers' are not offered.
 - Original runs each task once: a test input left with no answer scores 0. Upstream, running the batch again fills it.
 - The network does not block a web search the model's provider runs: each agent needs its own switch to turn web search off, for a fair comparison.
