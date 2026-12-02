@@ -480,14 +480,13 @@
     }
   };
   // The provider is one whose key (an OpenAI-compatible endpoint: its URL) is set in Settings, each endpoint by its
-  // name. One is said, nothing to choose; several are a select of those alone; none, every provider. A recipe
-  // naming one whose key is not set keeps it, marked, until another is chosen.
+  // name: a select of those alone, at any size; none set, every provider. A recipe naming one whose key is not set
+  // keeps it, shown as nothing chosen, until another is chosen.
   const providerField = (rec, offered) => {
     const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = C.choiceOf(rec);
-    if (have.length === 1 && current === have[0])
-      return `<div class="nb-field"><span>Provider</span><span class="nb-fixed">${esc(C.labelOf(current))}</span><small>The only one set in Settings.</small></div>`;
-    const shown = !have.length ? offered : [...have, ...(have.includes(current) ? [] : [current])];
-    return select('Provider', 'provider', current, shown.map(p => [p, have.length && !have.includes(p) ? C.labelOf(p) + ' · not set in Settings' : C.labelOf(p)]));
+    const shown = have.length ? have : offered, none = !shown.includes(current);
+    return `<label class="nb-field">Provider<select data-field="provider">${none ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : ''}`
+      + shown.map(p => `<option value="${esc(p)}" ${p === current ? 'selected' : ''}>${esc(C.labelOf(p))}</option>`).join('') + '</select></label>';
   };
   // Show only a missing-provider blocker; configured credentials need no confirmation line.
   const keyLine = rec => {
