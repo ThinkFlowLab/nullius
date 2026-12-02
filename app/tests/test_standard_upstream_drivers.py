@@ -623,5 +623,132 @@ class LongMemEval(unittest.TestCase):
             self.assertIn("\n\nMEM\n\nCurrent Date: 2023/05/30\nQuestion: How many days?\n", prompt)
 
 
+class SimpleQA(unittest.TestCase):
+    """A listed model is asked by its own row of simple_evals.py's models table, and the grader by its
+    grading sampler: what the driver sends is what the upstream's own sampler classes send, built here
+    with the rows' arguments as the pinned file writes them, and the grade is its own loop's."""
+
+    ROWS = {  # one row of each sampler class: its module, its expression in simple_evals.py at the pin
+        "gpt-4.1": ("chat_completion_sampler",
+                    "m.ChatCompletionSampler(model='gpt-4.1-2025-04-14', system_message=m.OPENAI_SYSTEM_MESSAGE_API, max_tokens=2048)"),
+        "o1_high": ("o_chat_completion_sampler", "m.OChatCompletionSampler(model='o1', reasoning_effort='high')"),
+        "o3_low": ("responses_sampler", "m.ResponsesSampler(model='o3-2025-04-16', reasoning_model=True, reasoning_effort='low')"),
+    }
+    ROW = {"metadata": "{'topic': 'Other', 'answer_type': 'Other', 'urls': []}", "problem": "A made-up question?", "answer": "a made-up answer"}
+    # The upstream itself, by the driver's interpreter. "requests": each row's first request, caught where it
+    # would leave. "loop": SimpleQAEval.__call__ on the one row, its sampler and its grading sampler on loopback.
+    THEIRS = """
+import importlib, json, os, sys
+up = os.path.normpath(os.environ["NULLIUS_UPSTREAM"])
+sys.path.append(os.path.dirname(up))
+load = lambda name: importlib.import_module(os.path.basename(up) + "." + name)
+out, sys.stdout, args = sys.stdout, sys.stderr, json.loads(sys.argv[1])
+def sampler(module, expression, base):
+    os.environ["OPENAI_BASE_URL"], os.environ["OPENAI_API_KEY"] = base, "k"
+    return eval(expression, {"m": load("sampler." + module)})
+if args["do"] == "file":
+    import pandas
+    pandas.DataFrame([args["row"]]).to_csv(args["path"], index=False)
+    said = args["path"]
+elif args["do"] == "requests":
+    import httpx
+    class Caught(BaseException):
+        pass
+    def send(client, request, **kw):
+        raise Caught({"path": request.url.raw_path.decode(), "body": json.loads(request.content)})
+    httpx.Client.send = send
+    said = []
+    for module, expression in args["rows"]:
+        s = sampler(module, expression, "http://127.0.0.1:9/v1")
+        try:
+            s([s._pack_message(content=args["question"], role="user")])
+        except Caught as c:
+            said.append(c.args[0])
+else:
+    ev = load("simpleqa_eval")
+    loop = ev.SimpleQAEval.__new__(ev.SimpleQAEval)
+    loop.examples = [args["row"]]
+    loop.grader_model = sampler(*args["grader"], args["judge"])
+    said = float(loop(sampler(*args["answerer"], args["model"])).score)
+print(json.dumps(said), file=out)
+"""
+
+    def setUp(self):
+        got = _installed("simpleqa")
+        if not got:
+            self.skipTest("SimpleQA's upstream and driver environment are not installed (cli prove simpleqa)")
+        self.b, self.up, self.drv = got
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.data = self.theirs(do="file", row=self.ROW, path=os.path.join(self.tmp, "made-up.csv"))
+
+    def theirs(self, **args):
+        return _upstream_says(self.drv, self.up, self.THEIRS, args)
+
+    def test_a_listed_model_is_asked_as_the_upstreams_sampler_asks_it(self):
+        p = _driver(self, self.b, self.up, self.data)
+        ours = {}
+        for name in self.ROWS:
+            said = p.request("preflight", participant="setup", setup="original", model=name, roles=["agent", "judge"])["requests"]
+            ours[name] = {r["role"]: {"path": r["path"], "body": r["body"]} for r in said}
+        question = ours["gpt-4.1"]["agent"]["body"]["messages"][-1]["content"]
+        self.assertEqual([ours[name]["agent"] for name in self.ROWS],
+                         self.theirs(do="requests", rows=list(self.ROWS.values()), question=question))
+
+        def settings(r):
+            return r["path"], {k: v for k, v in r["body"].items() if k not in ("messages", "input")}
+        chat = ("/v1/chat/completions", {"model": "gpt-4.1-2025-04-14", "temperature": 0.5, "max_tokens": 2048})
+        self.assertEqual(settings(ours["gpt-4.1"]["agent"]), chat)
+        self.assertEqual(ours["gpt-4.1"]["agent"]["body"]["messages"][0], {"role": "system", "content": "You are a helpful assistant."})
+        self.assertEqual(settings(ours["o1_high"]["agent"]), ("/v1/chat/completions", {"model": "o1", "reasoning_effort": "high"}))
+        self.assertEqual(settings(ours["o3_low"]["agent"]), ("/v1/responses", {"model": "o3-2025-04-16", "reasoning": {"effort": "low"}}))
+        # a reasoning row sends the question alone: no system message, temperature or output limit
+        self.assertEqual([[m["role"] for m in ours[name]["agent"]["body"].get("messages") or ours[name]["agent"]["body"]["input"]]
+                          for name in ("o1_high", "o3_low")], [["user"], ["user"]])
+        self.assertEqual({settings(ours[name]["judge"])[0]: settings(ours[name]["judge"])[1] for name in self.ROWS}, dict([chat]))
+
+    def test_another_row_under_original_and_a_name_the_driver_cannot_ask_are_refused_unasked(self):
+        seen, base = _fake_model(self, "x")
+        ask = dict(unit="0001", dir=self.tmp, setup="original", base_url=base, key="k")
+        p = _driver(self, self.b, self.up, self.data, NULLIUS_OPTION_ASKED_AS="o3")
+        with self.assertRaisesRegex(jsonl.Failed, "gpt-4.1 is a listed model, asked as itself"):
+            p.request("answer", model="gpt-4.1", **ask)
+        with self.assertRaisesRegex(jsonl.Failed, "asked as itself"):                   # before the run starts, too
+            p.request("preflight", participant="setup", setup="original", model="gpt-4.1", roles=["agent"])
+        p = _driver(self, self.b, self.up, self.data)
+        with self.assertRaisesRegex(jsonl.Failed, "a package the driver's environment has not"):      # a Claude row
+            p.request("answer", model="claude-3-haiku-20240307", **ask)
+        with self.assertRaisesRegex(jsonl.Failed, "simple_evals.py has no model gpt-5"):
+            p.request("answer", model="gpt-5", **ask)
+        self.assertEqual(seen, [])
+        self.assertIsNone(definitions.setup(self.b, "original", "claude-3-haiku-20240307", "openai")[0])      # nor is it offered
+        # a model of the run's choice is asked as the row Asked as names; the setup is told the row it runs as
+        p = _driver(self, self.b, self.up, self.data, NULLIUS_OPTION_ASKED_AS="o1_high")
+        p.request("answer", **dict(ask, setup="model", model="gpt-4.1"))
+        self.assertEqual({k: v for k, v in seen[0].items() if k != "messages"}, {"model": "o1", "reasoning_effort": "high"})
+
+    def test_the_grader_is_asked_and_read_as_the_upstreams_loop_does(self):
+        """A reply with no content too, which the o-series sampler returns unchecked: its loop grades None."""
+        judged, judge = _fake_model(self, "B")
+        grader = self.ROWS["gpt-4.1"]                                  # grading_sampler is written as the gpt-4.1 row is
+        for row, reply in (("gpt-4.1", "a made-up answer"), ("o1_high", None)):
+            with self.subTest(row=row):
+                asked, model = _fake_model(self, reply)
+                p = _driver(self, self.b, self.up, self.data)
+                answer = p.request("answer", unit="0001", dir=self.tmp, setup="original", model=row, base_url=model, key="k")["answer"]
+                self.assertEqual(answer, str(reply))
+                ours = p.request("score", unit="0001", dir=self.tmp, transcript=[], answer=answer, setup="original",
+                                 judge={"model": "gpt-4.1-2025-04-14", "base_url": judge, "key": "k"})
+                theirs = self.theirs(do="loop", row=self.ROW, answerer=self.ROWS[row], model=model, grader=grader, judge=judge)
+                self.assertEqual((ours["reward"], ours["passed"], ours["detail"]["grade"]), (theirs, False, "INCORRECT"))
+                self.assertEqual(asked[0], asked[1])                  # the question, asked the same
+                self.assertEqual(judged[-2], judged[-1])              # and the grader, the same request
+        self.assertEqual({k: v for k, v in judged[0].items() if k != "messages"},
+                         {"model": "gpt-4.1-2025-04-14", "temperature": 0.5, "max_tokens": 2048})
+        self.assertEqual(judged[0]["messages"][0], {"role": "system", "content": "You are a helpful assistant."})
+        self.assertIn("Predicted answer: a made-up answer\n", judged[0]["messages"][1]["content"])
+        self.assertIn("Predicted answer: None\n", judged[-1]["messages"][1]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()

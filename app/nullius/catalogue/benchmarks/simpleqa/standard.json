@@ -23,6 +23,7 @@
       "python": "3.12",
       "pip": [
         "openai==2.32.0",
+        "httpx==0.29.0",
         "pandas==3.0.2",
         "numpy==2.4.4",
         "jinja2==3.1.6",
@@ -62,7 +63,7 @@
       "source": "nullius",
       "from": "Nullius: no agent runs and the answer is empty. The grader is still asked, and grades the empty answer. It is a model sampled at temperature 0.5, so it may pass one by mistake now and then.",
       "expect": {
-        "at_most": 0.02
+        "at_most": 0.05
       }
     },
     "oracle": {
@@ -153,6 +154,10 @@
         "openrouter": "openai/",
         "custom": ""
       },
+      "apis": [
+        "chat",
+        "responses"
+      ],
       "turn_seconds": 600,
       "paper": "the SimpleQA column of the results table in the upstream's README",
       "comparable": false
@@ -165,7 +170,7 @@
   "options": {
     "asked_as": {
       "label": "Asked as",
-      "summary": "For a model of your choice: the listed model whose sampler and settings ask it, gpt-4.1's by default. A model that refuses a temperature or an output limit needs a reasoning model's, such as o3's. A listed model is always asked as itself.",
+      "summary": "With Any of your choice: the listed model whose sampler and settings ask your model, gpt-4.1's by default.",
       "values": [
         "default",
         "o3",

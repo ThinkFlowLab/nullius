@@ -112,7 +112,10 @@ def row_sampler(setup, model, base_url, key):
     name = model if name == "default" else name
     if name not in table:
         raise ValueError(f"simple_evals.py has no model {name}")
-    return built(table[name], base_url, key)
+    try:
+        return built(table[name], base_url, key)
+    except ImportError as e:                         # a row whose sampler needs a package the environment has not
+        raise ValueError(f"simple_evals.py asks {name} with a package the driver's environment has not: {e}") from None
 
 
 def ask(sampler, question):
@@ -179,8 +182,11 @@ def setup(unit, dir, **_):
 
 
 def answer(unit, dir, setup, model, base_url, key, **_):
-    """The original and model setups: one question, asked as SimpleQAEval.__call__ asks its sampler."""
-    return {"answer": ask(row_sampler(setup, model, base_url, key), rows()[unit].get("problem", "")).response_text, "model": model}
+    """The original and model setups: one question, asked as SimpleQAEval.__call__ asks its sampler. The answer
+    is the reply as that loop hands it to its grader, whose template formats it: a reply with no content, which
+    the o-series sampler returns unchecked, reads None there, and is graded as that."""
+    reply = ask(row_sampler(setup, model, base_url, key), rows()[unit].get("problem", ""))
+    return {"answer": "{}".format(reply.response_text), "model": model}
 
 
 def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
