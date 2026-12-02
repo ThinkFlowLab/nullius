@@ -79,7 +79,7 @@ class AgentGrid(unittest.TestCase):
         self.assertIn('<table class="grid sortable tools snug" id="nb-agents" data-table>', html)
         self.assertNotIn("data-cards", html)
         self.assertIn('<td data-col="_pick" class="pick-col sticky-col"><input type="checkbox" data-pick="osworld1:openai-cua" aria-label="OpenAI CUA"></td>', html)
-        self.assertIn('<input type="checkbox" data-pick="goose" aria-label="Goose 1.53.0" disabled>', html)
+        self.assertIn('<input type="checkbox" data-pick="goose@1.53.0" aria-label="Goose 1.53.0" disabled>', html)
         self.assertNotIn("data-check-all", html)                                                        # one at a time: no box ticks them all
         self.assertIn('<th data-col="_pick" scope="col" class="pick-col sticky-col"><span class="sr">Chosen</span></th>', html)   # as narrow as a check column
         self.assertIn('#nb-agents > * > tr > :nth-child(2) { width: auto;', html)                        # Name takes the spare width, not the box
