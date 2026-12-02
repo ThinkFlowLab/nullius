@@ -489,6 +489,49 @@ class RunTest(unittest.TestCase):
         self.assertEqual(result["budget"]["spent_usd"], 0.0)
         self.assertFalse(failed)
 
+    def test_background_responses_stop_the_run_and_reach_trial_call_records(self):
+        import urllib.request
+        from nullius.standard.runner import job
+
+        def respond(handler):
+            if handler.command == "POST":
+                handler.rfile.read(int(handler.headers["Content-Length"]))
+            completed = handler.command == "GET"
+            body = json.dumps({"object": "response", "id": "resp-1",
+                               "status": "completed" if completed else "queued", "output": [],
+                               "usage": {"input_tokens": 11, "output_tokens": 3} if completed else None}).encode()
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(body)))
+            handler.end_headers()
+            handler.wfile.write(body)
+
+        def background(runner, unit, ws, home, tag, setup, transcript, rl, *args, **kwargs):
+            request = urllib.request.Request(rl.unit_url + "/responses",
+                data=json.dumps({"model": "m-1", "background": True, "input": "hi"}).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request) as got:
+                response = json.load(got)
+            for _ in range(2):
+                with urllib.request.urlopen(rl.unit_url + "/responses/" + response["id"]) as got:
+                    json.load(got)
+            return "answer", job.trajectory_from_events([], rl.calls(tag), runner.other, "m-1", unit), {}
+
+        with mock.patch.object(Echo, "do_POST", respond), mock.patch.object(Echo, "do_GET", respond), \
+                mock.patch.object(run.Run, "drive_agent", background):
+            job_dir, failed, result, _ = self.calling(max_usd=0.00011)
+        self.assertFalse(failed)
+        self.assertTrue(result["budget"]["stopped"])
+        self.assertEqual(result["budget"]["cut_off"], ["m3"])
+        self.assertEqual(result["budget"]["not_run"], ["m4", "m5", "m6", "m7"])
+        self.assertAlmostEqual(result["budget"]["spent_usd"], 0.00009)
+        calls = []
+        for trial in parse.parse_job(job_dir).trials:
+            with open(os.path.join(job_dir, trial.trial_name, "agent", "calls.jsonl")) as f:
+                calls.extend(json.loads(line) for line in f)
+        self.assertEqual(len([c for c in calls if "cost_usd" in c]), 3)
+        self.assertAlmostEqual(job._usage_total(calls)["cost"], result["budget"]["spent_usd"])
+        self.assertEqual(job._usage_total(calls)["output"], 9)
+
     def test_a_repeated_runs_budget_names_each_attempt(self):
         job_dir, failed, result, said = self.calling(max_usd=0.00011, repeat=2)
         self.assertEqual(result["budget"]["cut_off"], ["m3 (attempt 1)"])

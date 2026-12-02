@@ -23,11 +23,9 @@
     "Most tests download package lists and uv within their time limit, 360 seconds for 164 tasks: on a slow connection they can time out."
   ],
   "limitations": [
-    "optimize-product-search-query and retrieve-vault-root-token are left out: their image starts a service from its ENTRYPOINT, which Nullius replaces and Harbor keeps.",
-    "Nullius gives public internet access to 23 tasks, those whose reference solution downloads something, during the agent or reference solution. The other 175 keep only their model route; Harbor gives it to every task.",
-    "On Nullius, the tests get internet access after the agent ends. What the agent left running is stopped first, except in the 12 tasks whose tests need it.",
-    "fix-jni-unsatisfiedlinkerror-path cannot pass on Nullius: its tests download a Maven plugin, and Maven ignores the proxy variables that are the tests' only way out.",
-    "The 195 tasks that build on the authors' registry have not been run through Nullius."
+    "Nullius gives public internet access to 23 tasks, those whose reference solution downloads something, during the agent or reference solution. The other 177 keep only their model route; Harbor gives it to every task.",
+    "On Nullius, the tests get internet access after the agent ends. What the agent left running is stopped first, except in the 14 tasks whose tests need it.",
+    "The 197 tasks that build on the authors' registry have not been run through Nullius."
   ],
   "datasets": [
     {

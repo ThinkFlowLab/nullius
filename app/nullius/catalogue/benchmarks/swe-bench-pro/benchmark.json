@@ -9,6 +9,7 @@
   ],
   "origin": "official",
   "good_to_know": [
+    "The reward is the authors’ re-grade: the captured patch replayed in a fresh image. The in-container score is kept beside it, with both test outputs.",
     "Agents work with no internet and their web tools off, as the authors' locked protocol requires. Its commands use high reasoning effort: set the same to compare.",
     "Each task gives the agent 50 minutes. A task cut there is still scored on what the agent changed, except with mini-swe-agent.",
     "V2 scores do not compare with v1 numbers: 89 tasks were dropped, 529 statements rewritten and the tests revised.",
@@ -21,7 +22,6 @@
     "The authors' capture of the agent's diff compares the repository with HEAD: it misses what an agent commits and includes files an image left untracked."
   ],
   "limitations": [
-    "The tests run in the container the agent worked in. The authors' authoritative score re-grades the agent's diff on a fresh image; Nullius keeps the diff as verifier/model.patch and does not re-grade.",
     "mini-swe-agent runs mini's own config with no cost limit, where the protocol's file adds high effort, a named model class and its own error template; a task cut at 50 minutes is its timeout and not scored, where the protocol grades its diff.",
     "The tests reach the internet through an HTTP and HTTPS proxy to public addresses, where the protocol gives them open access.",
     "Tasks of element-web, navidrome, openlibrary, teleport, tutanota, vuls and webclients have not been run through Nullius."

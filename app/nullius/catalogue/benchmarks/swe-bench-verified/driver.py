@@ -81,7 +81,7 @@ def setup(unit, dir):
                f"git diff --cached --binary --no-ext-diff --no-textconv {shlex.quote(r['base_commit'])} -- "
                f"> {RESULTS}/model.patch && exec /bin/bash /eval.sh")
     return {"prompt": r["problem_statement"], "environment": "task", "image": {"pull": IMAGES[unit]}, "workdir": WORKDIR,
-            "env": {"PATH": "/opt/miniconda3/envs/testbed/bin:/opt/miniconda3/condabin",
+            "env": {"MSWEA_MINI_CONFIG_PATH": "swebench.yaml", "PATH": "/opt/miniconda3/envs/testbed/bin:/opt/miniconda3/condabin",
                     "CONDA_DEFAULT_ENV": "testbed", "CONDA_PREFIX": "/opt/miniconda3/envs/testbed",
                     "CONDA_SHLVL": "1", "CONDA_EXE": "/opt/miniconda3/bin/conda",
                     "CONDA_PYTHON_EXE": "/opt/miniconda3/bin/python", "_CE_CONDA": "", "_CE_M": "",
@@ -94,7 +94,7 @@ def score(unit, dir, transcript, answer, verified=None):
     if not verified:
         return {"reward": 0.0, "passed": False, "detail": {"why": "the instance's tests did not run"}}
     log = os.path.join(verified["dir"], "test-stdout.txt")
-    with open(os.path.join(verified["dir"], "model.patch")) as f:
+    with open(os.path.join(verified["dir"], "model.patch"), encoding="utf-8", errors="replace") as f:
         patch = f.read()
     report = get_eval_report(make_test_spec(row(unit)), {"instance_id": unit, "model_patch": patch or None}, log, True)
     with open(os.path.join(verified["dir"], "report.json"), "w") as f:

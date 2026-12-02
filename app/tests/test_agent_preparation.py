@@ -208,3 +208,59 @@ class SweAgentToolStaging(unittest.TestCase):
                         self.fail('preexisting uploads accepted')
                 self.assertEqual(marker.read_text(), 'benchmark data')
             self.assertTrue(link.is_symlink())
+
+
+class AgentImagePreparation(unittest.TestCase):
+    def test_upstream_recipe_is_built_and_recorded_without_model_credentials(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder:
+            r = run.Run.__new__(run.Run)
+            r.other = {"key": "example", "_here": "/definition",
+                       "prepare_image": ["{install}/python", "{here}/image.py", "{image}"]}
+            r.inst, r._stopped = "/install", None
+            recipe = "FROM task@sha256:" + "a" * 64 + "\n"
+            def build(agent, spec, root, log):
+                self.assertEqual(Path(root, "image", "Dockerfile").read_text(), recipe)
+                self.assertEqual(Path(log, "Dockerfile").read_text(), recipe)
+                return "prepared"
+            with mock.patch.object(run, "run_group", return_value=SimpleNamespace(
+                    returncode=0, stdout=recipe, stderr="")) as emit, \
+                    mock.patch.object(container, "own_image", side_effect=build), \
+                    mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "must-not-reach-hook"}):
+                self.assertEqual(r.prepare_agent_image("task", {"env": {"CONFIG": "upstream"}}, folder), "prepared")
+                self.assertEqual(emit.call_args.args[0], ["/install/python", "/definition/image.py", "task"])
+                self.assertEqual(emit.call_args.kwargs["env"], {"PATH": os.defpath, "CONFIG": "upstream"})
+            with mock.patch.object(run, "run_group", return_value=SimpleNamespace(
+                    returncode=0, stdout="", stderr="")), mock.patch.object(container, "own_image") as build:
+                self.assertEqual(r.prepare_agent_image("task", {}, folder), "task")
+                build.assert_not_called()
+            with mock.patch.object(run, "run_group", return_value=SimpleNamespace(
+                    returncode=1, stdout=recipe, stderr="failed")), mock.patch.object(container, "own_image") as build:
+                with self.assertRaisesRegex(container.Unavailable, "exited 1"):
+                    r.prepare_agent_image("task", {}, folder)
+                build.assert_not_called()
+
+
+class MiniBenchmarkConfig(unittest.TestCase):
+    def test_benchmark_config_and_effort_reach_cli_without_overriding_limits(self):
+        import runpy
+        from pathlib import Path
+        from types import SimpleNamespace
+        wrapper = Path(__file__).parents[1] / 'nullius/catalogue/agents/mini-swe-agent/run.py'
+        for config in ("swebench.yaml", "/benchmark/mini_toolcall.yaml"):
+            for effort in ("default", "high"):
+                with self.subTest(config=config, effort=effort), tempfile.TemporaryDirectory() as folder, \
+                        mock.patch.dict(os.environ, {"MSWEA_MINI_CONFIG_PATH": config, "MSWEA_MODEL_NAME": "openai/test",
+                                                    "NULLIUS_REASONING_EFFORT": effort}), \
+                        mock.patch('sys.argv', [str(wrapper), "Fix the bug"]), \
+                        mock.patch('tempfile.mkdtemp', return_value=folder), \
+                        mock.patch('subprocess.run', return_value=SimpleNamespace(returncode=0)) as called:
+                    with self.assertRaises(SystemExit):
+                        runpy.run_path(str(wrapper))
+                    argv = called.call_args.args[0]
+                    self.assertEqual(argv[argv.index('-c') + 1], config)
+                    self.assertEqual(argv[argv.index('--model') + 1], 'openai/test')
+                    self.assertEqual(argv[argv.index('--environment-class') + 1], 'local')
+                    self.assertNotIn('--cost-limit', argv)
+                    self.assertEqual('model.model_kwargs.reasoning_effort=high' in argv, effort == 'high')

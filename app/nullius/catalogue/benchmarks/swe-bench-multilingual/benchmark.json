@@ -24,7 +24,6 @@
     "On Nullius, the agent can reach only its model, so it cannot run the tests of the 26 instances that download their test runner. The tests get internet access after the agent ends.",
     "mini-SWE-agent runs here with its general prompt and no step or cost limit of its own. The leaderboard runs it with its SWE-bench prompt, 250 steps, 3 USD per instance and internet access.",
     "On Nullius, the recorded patch is all that differs from the base commit, including what the image's build left there: an agent that changes nothing can still show a patch.",
-    "On Nullius, axios__axios-5085 cannot be resolved: one of its tests calls a public service through axios, and the tests' proxy refuses that request.",
     "SWE-agent, the paper's agent, is not offered: it needs a python command in the instance's image, which 42 of the 300 images have.",
     "Only instances of apache/druid, fmtlib/fmt, gin-gonic/gin, preactjs/preact, reactivex/rxjava and vuejs/core have been run through Nullius."
   ],

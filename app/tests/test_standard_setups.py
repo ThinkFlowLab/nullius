@@ -102,6 +102,23 @@ class Schema(unittest.TestCase):
         self.assertTrue(any("setups.model.runs_as" in p for p in self.problems(dict(SETUPS, model={"summary": "x", "runs_as": "nope"}))))
         self.assertTrue(any("is not a field" in p for p in self.problems({"original": dict(o, temperature=0)})))
 
+    def test_provider_specific_names_validate_and_preserve_legacy_prefixes(self):
+        orig = dict(SETUPS["original"], served_as={"paper-1": {"openrouter": "maker/paper"}})
+        self.assertEqual(self.problems({"original": orig}), [])
+        self.assertEqual(definitions.setup_model(orig, "paper-1", "openrouter"), "maker/paper")
+        self.assertEqual(definitions.setup_model(orig, "paper-1", "custom"), "paper-1")
+        self.assertEqual(definitions.setup_model(SETUPS["original"], "paper-1-16k", "openrouter"), "vendor/paper-1")
+        for value in ({}, {"unknown": "m"}, {"openrouter": 1}, {"openrouter": ""}):
+            with self.subTest(value=value):
+                bad = dict(orig, served_as={"paper-1": value})
+                self.assertTrue(any("served_as" in p for p in self.problems({"original": bad})))
+
+    def test_shared_served_id_keeps_first_configuration_and_explicit_names(self):
+        orig = dict(SETUPS["original"], served_as={"paper-1": "served", "paper-1-16k": "served"})
+        self.assertEqual(definitions.upstream_name(orig, "vendor/served", "openrouter"), "paper-1")
+        self.assertEqual(definitions.upstream_name(orig, "paper-1-16k", "openrouter"), "paper-1-16k")
+        self.assertEqual(definitions.upstream_name(orig, "unknown", "openrouter"), "unknown")
+
     def test_an_agent_cannot_take_a_setups_name(self):
         a = {"schema": "nullius.agent/v1", "key": "original"}
         self.assertIn("key: original is the word for a benchmark's setup", definitions.problems(a, "agent"))
@@ -140,6 +157,21 @@ class Choosing(unittest.TestCase):
                 self.assertEqual((o["asked"], o["sent"], why), ("paper-1-16k", sent, ""))
                 self.assertEqual(definitions.upstream_name(orig, sent, provider), "paper-1-16k")
                 self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["paper-1-16k"], sent)
+
+    def test_simple_evals_configurations_resolve_on_each_provider(self):
+        from pathlib import Path
+        for key in ("simpleqa", "browsecomp"):
+            path = Path(__file__).resolve().parents[1] / "nullius" / "catalogue" / "benchmarks" / key / "standard.json"
+            b = json.loads(path.read_text())
+            orig = b["setups"]["original"]
+            for provider, sent in (("openai", "gpt-4.1-2025-04-14"), ("custom", "gpt-4.1-2025-04-14"),
+                                   ("openrouter", "openai/gpt-4.1")):
+                with self.subTest(benchmark=key, provider=provider):
+                    other, why = definitions.setup(b, "original", "gpt-4.1", provider)
+                    self.assertEqual(why, "")
+                    self.assertEqual(other["sent"], sent)
+                    self.assertEqual(definitions.upstream_name(orig, sent, provider), "gpt-4.1")
+                    self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["gpt-4.1"], sent)
 
     def test_the_originals_side_models_go_as_the_provider_serves_them_and_never_as_the_reader(self):
         b = dict(self.b, setups=dict(SETUPS, original=dict(SETUPS["original"], side_models=["extractor"])))
@@ -232,6 +264,32 @@ class SetupRun(unittest.TestCase):
         self.assertEqual(c["runner_items"], ["conversation", "conversations"])
         self.assertEqual(c["standard"]["kind"], "upstream")
         self.assertNotIn("benchmark_options", c["standard"])
+        from nullius.runs import parse
+        self.assertEqual(parse.parse_job(job_dir).model_label, "paper-1-16k (paper-1)")
+
+    def test_configuration_and_override_survive_recording_and_parsing(self):
+        from nullius.runs import parse, cli
+        from nullius.compare.cli import column
+        job_dir = self.go("original", "paper-1-16k", reasoning={"paper-1": "high"})
+        config_path = os.path.join(job_dir, "config.json")
+        with open(config_path) as f:
+            config = json.load(f)
+        self.assertEqual(config["agents"][0]["kwargs"]["reasoning_effort"], "high")
+        self.assertEqual(config["standard"]["reasoning"], {"paper-1": "high"})
+        for legacy in (False, True):
+            if legacy:
+                config["agents"][0].pop("kwargs")
+                with open(config_path, "w") as f:
+                    json.dump(config, f)
+            job = parse.parse_job(job_dir)
+            self.assertEqual(job.model_name, "paper-1")
+            self.assertEqual(job.configuration_name, "paper-1-16k")
+            self.assertEqual(job.model_label, "paper-1-16k (paper-1) · effort high")
+            for row in (cli.job_row(job), column(job, "whole")):
+                self.assertEqual(row["model"], "paper-1")
+                self.assertEqual(row["configuration"], "paper-1-16k")
+                self.assertEqual(row["model_label"], job.model_label)
+                self.assertEqual(row["reasoning_effort"], "high")
 
     def test_the_model_setup_sends_yours_in_the_papers_place(self):
         job_dir = self.go("model", "their-model")

@@ -23,6 +23,7 @@ def delatex(s: str) -> str:
     s = re.sub(r"\{?\\textemdash\}?", "—", s)
     s = re.sub(r"\{?\\textendash\}?", "–", s)
     s = re.sub(r"\{?\\([\"'`^~c])\{?([A-Za-z])\}?\}?", lambda m: _ACCENTS.get(m.group(1), {}).get(m.group(2), m.group(2)), s)
+    s = re.sub(r"\\([&%_#$])", r"\1", s)
     return re.sub(r"\s+", " ", s.replace("{", "").replace("}", "")).strip()
 
 

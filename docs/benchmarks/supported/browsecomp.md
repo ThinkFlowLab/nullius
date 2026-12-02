@@ -52,7 +52,7 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 - Agents search the public web. Original asks a model alone, with no tools.
 - The upstream publishes questions and answers encrypted, to keep them out of training data. A task list shows topics only; a run's folder holds them decrypted, so do not publish a run, a trace or a page made from one.
 - The upstream sets no time limit and its questions take long searches: an agent gets an hour for each, unless the run sets another limit.
-- Like the paper offers the upstream's OpenAI models that the provider lists under their own ID. Another model, or one the provider names differently, runs as Any of your choice, asked as the listed model you choose.
+- Original offers the upstream’s named configurations on providers that serve their model. Any of your choice uses another model with the listed configuration you choose.
 
 ## Upstream limitations
 
@@ -65,7 +65,6 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 - A limit takes the first questions of the file. The upstream's --examples draws a seeded random sample.
 - The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider.
 - A model call the provider refuses ends the question as an API error, with no score. The upstream grades its placeholder reply as a miss.
-- Runs and Compare show an Original run under its model ID: listed models that share one, such as o3 and o3_low, read alike there. A run's Reasoning setting replaces a listed model's own effort.
 
 ## Cite
 

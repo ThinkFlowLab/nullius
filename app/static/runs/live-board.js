@@ -244,7 +244,7 @@
         <td><span class="lb-took">${t.total_sec != null ? `<b>${clock(t.total_sec)}</b> in all` : '—'}</span></td>
         ${has.steps ? stepsCell(t, false) : ''}${has.calls ? callsCell(t) : ''}
         ${has.tokens ? `<td class="num${tok == null ? ' na' : ''}">${count(tok)}</td>` : ''}
-        ${has.line ? `<td><span class="lb-line${line ? '' : ' na'}" title="${esc(line || '')}">${line ? redacted(line) : '—'}</span></td>` : ''}<td class="lb-go">${href ? `<a class="lb-open-row" href="${esc(href)}">Open →</a>` : ''}</td></tr>`;
+        ${has.line ? `<td><span class="lb-line${line ? '' : ' na'}" title="${esc(line || '')}">${line ? redacted(line) : '—'}</span></td>` : ''}<td class="lb-go">${href ? `<a class="lb-open-row" href="${esc(href)}">Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>` : ''}</td></tr>`;
     }).join('');
     const said = [busy ? (opts.showAll ? `All ${running.length} in flight` : `${rows.length} of ${running.length} in flight`) + ', nearest their limit first' : '',
       waits ? (opts.showAll ? `all ${queued.length} queued` : `the first ${queuedRows.length} of ${queued.length} queued`) : '',
@@ -295,7 +295,7 @@
       ${facts.length ? `<dl class="lb-facts">${facts.map(([k, v, f]) => `<div><dt>${k}</dt><dd>${f(v)}</dd></div>`).join('')}</dl>` : ''}
       <div class="lb-evl"><span>events.jsonl, latest</span><span>${events.length} in the tail</span></div>
       <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span title="${esc(e.phase || e.outcome || e.activity || e.line || '')}">${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
-      ${href ? `<a class="lb-open-trial" href="${esc(href)}">Open the trial →</a>` : ''}`;
+      ${href ? `<a class="lb-open-trial" href="${esc(href)}">Open the trial <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>` : ''}`;
   }
 
   function render(snapshot, opts) {

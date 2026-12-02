@@ -36,9 +36,11 @@ an agent runs there; an agent's needs the container backend): its setup names
 the image (``image``: a folder of the upstream to build, or a reference by
 digest) and, optionally, the working directory (``workdir``; the image's own
 by default) and a check (``verify``) - files of the upstream copied in, a
-command run, a folder of results copied out - which runs in that container
-after the agent ends and before ``score``, which is sent what it found
-(``verified``: {exit, timed_out, output, dir, collected}) and reads the rest from ``dir``. The
+command run, a folder of results copied out - which runs after the agent ends.
+A ``capture`` step transfers its collected files into a fresh container for the
+check; an optional ``in_place`` step keeps the original check beside it.
+``score`` receives what it found (``verified``: {exit, timed_out, output, dir,
+collected}) and reads the rest from ``dir``. The
 oracle's reference solution is such a step too (its reply's ``solve``). So
 the driver never needs docker, and the task's tests reach the container only
 once the agent is done and nothing it started still runs there
@@ -2651,6 +2653,8 @@ class Run:
                       **getattr(box, "agent_proxy", {})}
             path = ":".join(([box.env["PATH"]] if "PATH" in box.env else []) + [box.path]
                             + install.bin_dirs(self.inst) + [d + "/bin" for _, d in box.runtimes.values()])
+            inside["NULLIUS_TASK_PATH"] = ":".join(p for p in (box.env.get("PATH"), box.path) if p)
+            inside["IS_SANDBOX"] = "1"  # Harbor's marker: root agents are inside a task sandbox.
             argv = box.exec_argv(container.in_runtime(cmd, box.runtimes), inside, path, interactive=interactive)
             return argv, container.program_env(inside)
         if self.backend == "local":
@@ -2776,6 +2780,8 @@ class Run:
         box = None
         try:
             image = self.own_image(spec)
+            if self.other["_kind"] == "agent" and self.other.get("prepare_image"):
+                image = self.prepare_agent_image(image, setup, os.path.dirname(home))
             cfg = container.image_config(image)
             volumes = {container.within(self.up or self.bench["_here"], src): inside for src, inside in (setup.get("mount") or {}).items()}
             mounted, runtimes = [], {}
@@ -2788,7 +2794,8 @@ class Run:
             box = container.Box(self.name, tag, image, workdir=setup.get("workdir") or cfg["workdir"], path=cfg["path"],
                                 network=rl.names["network"] if isinstance(rl, container.Unit) else None,
                                 mounted=mounted, runtimes=runtimes, app=APP, env=setup.get("env"), volumes=volumes,
-                                task={k: spec[k] for k in ("cpus", "memory_mb") if k in spec}).start()
+                                task={k: spec[k] for k in ("cpus", "memory_mb") if k in spec},
+                                keep_entrypoint=spec.get("keep_entrypoint", False)).start()
             for name in runtimes:
                 why = box.runtime_problem(name)
                 if why:
@@ -2801,6 +2808,34 @@ class Run:
         except _Ended:
             box.stop()
             raise
+
+    def prepare_agent_image(self, image: str, setup: dict, trial: str) -> str:
+        """Build the agent's upstream Dockerfile before starting an own-image unit."""
+        out = os.path.join(trial, "agent")
+        os.makedirs(out, exist_ok=True)
+        command = install.words(self.other["prepare_image"],
+                                {"here": self.other["_here"], "install": self.inst, "image": image})
+        # Only the task's configuration, not the run's model environment or credentials.
+        env = {"PATH": os.defpath, **{k: v for k, v in setup.get("env", {}).items() if k != "PATH"}}
+        try:
+            result = run_group(command, 60, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, stopped=self.cancellation)
+            with open(os.path.join(out, "prepare-image.txt"), "w") as f:
+                f.write(result.stderr)
+            if result.returncode:
+                raise container.Unavailable(f"agent image configuration exited {result.returncode}: {result.stderr[-1000:]}")
+            if not result.stdout.strip():
+                return image
+            # Use the existing content-addressed image builder and retain its exact input.
+            with tempfile.TemporaryDirectory() as root:
+                context = os.path.join(root, "image")
+                os.mkdir(context)
+                for folder in (context, out):
+                    with open(os.path.join(folder, "Dockerfile"), "w") as f:
+                        f.write(result.stdout)
+                return container.own_image(self.other, {"build": "image"}, root, out)
+        except subprocess.TimeoutExpired as e:
+            raise container.Unavailable("agent image configuration timed out") from e
 
     @staticmethod
     def box_changes(box) -> Optional[str]:
@@ -2928,13 +2963,42 @@ class Run:
                          + ("did not end in time" if done["timed_out"] else f"ended with exit {done['exit']}")
                          + ": " + done["output"].strip()[-300:], retryable=not done["timed_out"])
 
-    def verify(self, step: dict, box, trial: str) -> dict:
+    def verify(self, step: dict, box, trial: str, *, folder: str = "verifier", allow_timeout: bool = False, separate_files: bool = False) -> dict:
         """The benchmark's check, run in the unit's container once the agent
         has ended (``in_box``), what it collects copied out into the trial's
         ``verifier/`` and its output kept there (``test-stdout.txt``, and what
         its proxy let through and refused, ``egress.log``): what ``score`` is
-        sent as ``verified``, the folder to read the rest from."""
-        out = os.path.join(trial, "verifier")
+        sent as ``verified``, the folder to read the rest from. With ``capture``,
+        only captured files cross into a fresh box; ``in_place`` keeps the
+        original check beside the fresh result."""
+        bad = container.step_problems(step, collect=True)
+        if bad:
+            raise _Ended("VerifierError", "the benchmark's check: " + "; ".join(bad))
+        if "capture" in step:
+            out = os.path.join(trial, folder)
+            capture = self.verify(step["capture"], box, out, folder="capture", separate_files=True)
+            if capture["exit"] != 0 or not capture["collected"]:
+                raise _Ended("VerifierError", "the benchmark's capture failed or its folder is missing")
+            original = None
+            fresh = None
+            try:
+                box.offline()
+                if "in_place" in step:
+                    original = self.verify(step["in_place"], box, out, folder="in-place", allow_timeout=True)
+                    box.offline()
+                fresh = box.fresh()
+                fresh.copy_in(capture["dir"], step["capture"]["collect"])
+                done = self.verify({k: v for k, v in step.items() if k not in ("capture", "in_place")}, fresh, trial)
+                done["capture"] = capture
+                if original is not None:
+                    done["in_place"] = original
+                return done
+            except (container.Unavailable, ValueError, OSError) as e:
+                raise _Ended("VerifierError", "the fresh check: " + str(e))
+            finally:
+                if fresh is not None:
+                    fresh.stop()
+        out = os.path.join(trial, folder)
         os.makedirs(out, exist_ok=True)
         try:
             done = self.in_box(box, step, collect=True, what="the benchmark's check", out=out)
@@ -2945,12 +3009,13 @@ class Run:
                     f.write(said)
         with open(os.path.join(out, "test-stdout.txt"), "w") as f:
             f.write(done["output"])
-        collected = box.copy_out(step["collect"], out) if step.get("collect") else False
-        if done["timed_out"]:
+        files = os.path.join(out, "files") if separate_files else out
+        collected = box.copy_out(step["collect"], files) if step.get("collect") else False
+        if done["timed_out"] and not allow_timeout:
             raise _Ended("VerifierError", "the benchmark's check did not end in time: "
                          + done["output"].strip()[-300:], retryable=False)
         return {"exit": done["exit"], "timed_out": done["timed_out"], "output": done["output"][-4000:],
-                "dir": out, "collected": collected}
+                "dir": files, "collected": collected}
 
     # -- an agent, over ACP ----------------------------------------------------
     def simulator(self, rl, tag: str) -> dict:

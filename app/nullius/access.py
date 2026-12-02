@@ -95,9 +95,10 @@ def create(name: str, scope: str = "read", days: Optional[int] = None) -> tuple:
     if days is not None and (isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS):
         raise ValueError(f"a token expires after 1 to {MAX_DAYS} days, or never")
     token_id, secret = secrets.token_hex(6), secrets.token_urlsafe(32)
+    now = time.time()
     record = {"id": token_id, "name": name, "scope": scope, "sha256": _digest(secret),
-              "created": time.strftime(_STAMP, time.gmtime()),
-              "expires": time.strftime(_STAMP, time.gmtime(time.time() + days * 86400)) if days else None}
+              "created": time.strftime(_STAMP, time.gmtime(now)),
+              "expires": time.strftime(_STAMP, time.gmtime(now + days * 86400)) if days else None}
     with _changing() as rows:
         if any(isinstance(r, dict) and r.get("name") == name for r in rows):
             raise ValueError(f"a token is named {name!r} already: revoke it first, or choose another name")

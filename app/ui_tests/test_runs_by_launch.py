@@ -115,7 +115,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertIsNotNone(sweep); self.assertIsNotNone(later)
         self.assertLess(html.index("later-run</span>"), html.index("sweep-0919-*"))     # newest launch first
         text = text_of(sweep)
-        self.assertIn("nop task check sweep-0919-nop finished ✓ 4/4 rejected ✓", text); self.assertIn("oracle task check sweep-0919-oracle finished ✓ 4/4 passed ✓", text)
+        self.assertIn("nop task check sweep-0919-nop finished 4/4 rejected", text); self.assertIn("oracle task check sweep-0919-oracle finished 4/4 passed", text)
         self.assertIn("Every task is feasible", text)
         self.assertLess(sweep.index("sweep-0919-strong"), sweep.index("sweep-0919-weak"))  # 75% above 33%
         self.assertLess(sweep.index("sweep-0919-oracle</small>"), sweep.index("sweep-0919-strong</small>"))   # the checks' rows first, apart

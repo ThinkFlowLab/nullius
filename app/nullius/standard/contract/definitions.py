@@ -1267,13 +1267,18 @@ def comparable(orig: dict, model: str) -> bool:
 
 def setup_model(orig: dict, model: str, provider: str) -> str:
     """An original model's served name; direct OpenAI takes no OpenRouter maker prefix."""
-    name = (orig.get("providers") or {}).get(provider, "") + (orig.get("served_as") or {}).get(model, model)
+    served = (orig.get("served_as") or {}).get(model, model)
+    if isinstance(served, dict):
+        return served.get(provider, (orig.get("providers") or {}).get(provider, "") + model)
+    name = (orig.get("providers") or {}).get(provider, "") + served
     return name.removeprefix("openai/") if provider == "openai" else name
 
 
 def upstream_name(orig: dict, model: str, provider: str) -> str:
     """``model`` by the name the original's upstream knows, when given as ``provider`` lists it."""
-    names = {setup_model(orig, m, provider): m for m in orig.get("models") or []}
+    names = {}
+    for m in orig.get("models") or []:
+        names.setdefault(setup_model(orig, m, provider), m)
     return model if model in (orig.get("models") or []) else names.get(model, model)
 
 
@@ -1361,8 +1366,11 @@ def _setups(s) -> List[str]:
                 bad.append(f"{w}.side_models: the models the upstream's code asks besides its answerer, each once, beside models")
                 side = []
             sa = x.get("served_as", {})
-            if not isinstance(sa, dict) or not all(m in models + side and isinstance(v, str) and _MODEL_NAME.match(v) for m, v in sa.items()):
-                bad.append(f"{w}.served_as: {{one of its models: the name the provider serves it as}}")
+            if not isinstance(sa, dict) or not all(m in models + side and (isinstance(v, str) and _MODEL_NAME.match(v)
+                    or isinstance(v, dict) and v and all(
+                        isinstance(x.get("providers"), dict) and p in x["providers"] and isinstance(n, str) and _MODEL_NAME.match(n)
+                        for p, n in v.items())) for m, v in sa.items()):
+                bad.append(f"{w}.served_as: {{one of its models: a name, or {{provider: exact served name}}}}")
             pv = x.get("providers")
             if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "custom") and isinstance(v, str) for p, v in pv.items()):
                 bad.append(f"{w}.providers: {{openrouter|openai|anthropic|custom: the prefix its models' names carry there}}")
@@ -1632,15 +1640,16 @@ def _own_agents(d: dict) -> List[str]:
     return bad
 
 
-STEP = ("copy", "write", "run", "collect", "seconds", "network", "keep_processes")
+STEP = ("copy", "write", "run", "collect", "seconds", "network", "keep_processes", "capture", "in_place")
 
 
-def step_problems(step, *, collect: bool) -> List[str]:
+def step_problems(step, *, collect: bool, fresh: bool = True) -> List[str]:
     """Validate a preparation, solve or verification step in a unit container."""
     if not isinstance(step, dict):
         return ["a step: {copy?, write?, run, collect?, seconds?, network?, keep_processes?}"]
     bad = [f"{k}: not a field ({', '.join(STEP)})" for k in step
-           if k not in STEP or (k in ("collect", "keep_processes") and not collect)]
+           if k not in STEP or (k in ("collect", "keep_processes", "capture", "in_place") and not collect)
+           or (k in ("capture", "in_place") and not fresh)]
     run = step.get("run")
     if not isinstance(run, list) or not run or not all(isinstance(w, str) and w for w in run):
         bad.append("run: the command, a list of words")
@@ -1659,6 +1668,17 @@ def step_problems(step, *, collect: bool) -> List[str]:
         bad.append("network: true or false")
     if "keep_processes" in step and not isinstance(step["keep_processes"], bool):
         bad.append("keep_processes: true or false")
+    if "capture" in step:
+        capture = step["capture"]
+        bad += ["capture." + p for p in step_problems(capture, collect=True, fresh=False)]
+        if isinstance(capture, dict) and not capture.get("collect"):
+            bad.append("capture.collect: the folder transferred to the fresh container at the same path")
+        if step.get("keep_processes"):
+            bad.append("keep_processes: not with a fresh check")
+    if "in_place" in step:
+        if "capture" not in step:
+            bad.append("in_place: needs capture and a fresh check")
+        bad += ["in_place." + p for p in step_problems(step["in_place"], collect=True, fresh=False)]
     return bad
 
 
@@ -1871,6 +1891,8 @@ def problems(d: dict, kind: str) -> List[str]:
     elif kind == "agent" and "driver" in (d.get("start") or {}):
         bad += _driver_agent(d)
     elif kind == "agent":
+        if "prepare_image" in d:
+            bad += _command("prepare_image", d["prepare_image"], {"here", "install", "image"})
         if "prepare" in d:
             bad += ["prepare." + p for p in step_problems(d["prepare"], collect=False)]
             if isinstance(d["prepare"], dict):

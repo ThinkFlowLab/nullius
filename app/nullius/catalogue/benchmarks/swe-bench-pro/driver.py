@@ -14,14 +14,11 @@ setup    - the instruction as the prompt, verbatim; the task's own image (``imag
            authors' prebuilt image, pulled by the digest its tag had when pinned here,
            ``images.json``, with the memory and CPUs its task.toml asks for); its own agent
            timeout (``agent_seconds``, task.toml's agent.timeout_sec); and its check
-           (``verify``): once the agent has ended and what it left running is stopped,
-           ``tests/`` is copied to ``/tests`` and the check runs in the task's container: the
-           locked protocol's own capture of the agent's diff (``v2/tooling``: the repository
-           against HEAD, kept as ``model.patch``), a reward file left before the tests
-           removed, as Harbor's verifier does, then ``test.sh``, with the way out task.toml
-           gives the verifier, its results collected from ``/logs/verifier``. The tests reach
-           the container only then; nothing is written into the workspace.
-score    - the reward test.sh wrote, read from what the check collected
+           (``verify``): the upstream's capture runs in the agent's container; test.sh runs
+           there for the in-place score, then the upstream replay commands apply only the
+           captured patch in a fresh container of the same image and limits. test.sh runs
+           again there for the authoritative score.
+score    - the fresh reward test.sh wrote; the in-place reward is kept in detail.in_place
 oracle   - the reference control: ``solution/`` copied to ``/solution`` and ``solve.sh`` run in
            the task's container, as the agent would have worked
 
@@ -71,6 +68,21 @@ def capture() -> str:
             raise ValueError("v2/tooling/locked_claude_code.py: one _CAPTURE command was expected")
         _capture = found[0]
     return _capture
+
+
+def replay() -> str:
+    """The pinned replay agent's literal commands, without importing its Harbor dependencies."""
+    with open(os.path.join(os.environ["NULLIUS_UPSTREAM"], "v2", "tooling", "patch_replay.py")) as f:
+        tree = ast.parse(f.read())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "PatchReplayAgent")
+    method = next(n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "run")
+    commands = [ast.literal_eval(k.value) for n in ast.walk(method)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and isinstance(n.func.value, ast.Name) and n.func.value.id == "environment" and n.func.attr == "exec"
+                for k in n.keywords if k.arg == "command"]
+    if len(commands) != 2 or not all(isinstance(c, str) for c in commands):
+        raise ValueError("patch_replay.py: two literal environment commands were expected")
+    return "; ".join(commands)
 
 
 def task(unit):
@@ -132,15 +144,21 @@ def setup(unit, dir):
     if env.get("cpus"):
         image["cpus"] = env["cpus"]
     agent = (t.get("agent") or {}).get("timeout_sec")
-    # the capture first, then test.sh whatever the capture did; a reward left before the tests is removed, as
-    # Harbor's verifier removes both files before it runs a task's tests: only what test.sh writes is read
-    check = (f"{capture()}; cp {CAPTURED} {LOGS}/model.patch; rm -f -- {LOGS}/reward.txt {LOGS}/reward.json; "
-             "exec bash /tests/test.sh")
+    check = f"rm -f -- {LOGS}/reward.txt {LOGS}/reward.json; exec bash /tests/test.sh"
+    common = {"copy": {f"{TASKS}/{unit}/tests": "/tests"}, "collect": LOGS,
+              "seconds": verifier.get("timeout_sec") or 3000,
+              "network": verifier.get("network_mode") == "public"}
+    # Missing or empty patches apply nothing, exactly as PatchReplayAgent does.
+    apply = (f"cp {CAPTURED} {LOGS}/model.patch; "
+             f"if [ -s {CAPTURED} ]; then cp {CAPTURED} /tmp/replay.patch; {replay()}; fi; {check}")
     return {"prompt": prompt, "environment": "task", "image": image,
-            **({"agent_seconds": int(agent)} if agent else {}),              # the task's own budget, not the run's
-            "verify": {"copy": {f"{TASKS}/{unit}/tests": "/tests"}, "run": ["bash", "-c", check], "collect": LOGS,
-                       "seconds": verifier.get("timeout_sec") or 3000,
-                       "network": verifier.get("network_mode") == "public"}}
+            "env": {"MSWEA_MINI_CONFIG_PATH": "/tmp/nullius-mini-config/mini_toolcall.yaml"},
+            "mount": {"v2/tooling/configs": "/tmp/nullius-mini-config"},
+            **({"agent_seconds": int(agent)} if agent else {}),
+            "verify": {**common, "run": ["bash", "-c", apply],
+                       "capture": {"run": ["bash", "-c", capture()], "collect": os.path.dirname(CAPTURED), "seconds": 300},
+                       "in_place": {**common, "run": ["bash", "-c", check]}}}
+
 
 
 def score(unit, dir, transcript, answer, verified=None):
@@ -154,6 +172,10 @@ def score(unit, dir, transcript, answer, verified=None):
     except (OSError, ValueError):
         detail["why"] = "test.sh wrote no reward"
         reward = 0.0
+    if verified.get("timed_out"):
+        reward = 0.0
+    if verified.get("in_place"):
+        detail["in_place"] = score(unit, dir, transcript, answer, verified=verified["in_place"])
     return {"reward": 1.0 if reward >= 1.0 else 0.0, "passed": reward >= 1.0, "detail": detail}
 
 

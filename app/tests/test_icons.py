@@ -19,6 +19,7 @@ ICON_KWARG = ("templates/**/*.html", r"\bicon=(?!true\b|false\b)([^,)\s]+)")   #
 SINKS = {
     ("templates/base.html", "icon"): [("templates/base.html", r"for kind, label, list_ep, entry_ep, icon in \[(.*?)\] %\}", r",\s*([^,()]+)\)")],
     ("templates/_cards.html", "f.icon"): [ICON_KWARG],
+    ("templates/_cards.html", "v.icon"): [("web/builder.py", r'"icon": ("x")')],
     ("templates/_tables.html", "key"): [("templates/_tables.html", r"for key, name in \((.*?)\) %\}", r"\(([^,()]+),")],
     ("templates/_tables.html", "c.filter_icon"): [("templates/**/*.html", r"\bfilter_icon=([^,)\s]+)")],
     ("templates/_tables.html", "icon"): [ICON_KWARG],

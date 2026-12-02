@@ -34,6 +34,12 @@ class Citation(unittest.TestCase):
         self.assertEqual((p["title"], p["authors"], p["authors_short"]), ("A ö b", ["Jane Doe", "Rick Roe"], "Jane Doe and Rick Roe"))
         self.assertEqual(citation.parse(""), [])
 
+    def test_escaped_title_punctuation_is_text_but_bibtex_is_preserved(self):
+        raw = r"@misc{k, title={{GPQA}: Q\&A at 50\% with a\_b, \#1 and \$5}}"
+        paper = citation.parse(raw)[0]
+        self.assertEqual(paper["title"], "GPQA: Q&A at 50% with a_b, #1 and $5")
+        self.assertEqual(paper["bibtex"], raw)
+
     def test_a_link_is_http_or_none(self):
         bad = citation.parse('@misc{k, title={T}, author={A B}, year={2020}, url={javascript:alert(1)}}')[0]
         self.assertEqual(bad["url"], "")

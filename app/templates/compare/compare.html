@@ -144,7 +144,7 @@
       <div class="menu-wrap">
         <button class="btn ghost sm" type="button" data-chart-btn aria-haspopup="true" aria-expanded="false" aria-label="Style of chart {{ loop.index }}"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Style</button>
         <div class="menu tools-menu" hidden>
-          {% for key, label, href in card.styles %}<a href="{{ href }}"{% if key == card.style %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+          {% for key, label, href in card.styles %}<a href="{{ href }}"{% if key == card.style %} aria-current="true"{% endif %}><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> {{ label }}</a>{% endfor %}
         </div>
       </div>
       {% set n = loop.index %}
@@ -154,7 +154,7 @@
           {%- if card.axes|length == 1 %}<svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>{% else %}<span class="ic ic-letter" aria-hidden="true">{{ axis.name }}</span>{% endif %}{{ axis.label }}<svg class="ic dd-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
         <div class="menu tools-menu" hidden>
           {% for group, links in axis.groups.items() %}<fieldset><legend>{{ group }}</legend>
-            {% for key, label, href in links %}<a href="{{ href }}"{% if key == axis.key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+            {% for key, label, href in links %}<a href="{{ href }}"{% if key == axis.key %} aria-current="true"{% endif %}><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> {{ label }}</a>{% endfor %}
           </fieldset>{% endfor %}
         </div>
       </div>
@@ -186,11 +186,10 @@
       {% call(i) each() %}{% set j = jobs[i] %}
       <td><span class="strong">{{ j.agent_label or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
-          title="Harbor control: excluded from every ranking below">control</span>{% endif %}
-        {%- if j.reasoning_effort %} <span class="faint">· effort {{ j.reasoning_effort }}</span>{% endif %}</td>
+          title="Harbor control: excluded from every ranking below">control</span>{% endif %}</td>
       {% endcall %}
     </tr>
-    {{ row('Model', jobs|map(attribute='model_name')|list, sticky='wide') }}
+    {{ row('Model', jobs|map(attribute='model_label')|list, sticky='wide') }}
     {{ row('Benchmark', benchmarks, sticky='wide') }}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }}>Dataset</th>
@@ -263,7 +262,7 @@
       {% set j = jobs[c.i] if c.i is not none else none %}
       <th class="draggable-col{{ ' compare-empty' if j is none }}" draggable="true" data-job="{{ c.ref.value }}" title="{{ j.job_id ~ ': ' if j is not none }}drag to reorder">
         {%- if j is not none %}
-        {{ j.agent_label or j.job_id }}{% if j.model_name %} · {{ j.model_name }}{% endif %}
+        {{ j.agent_label or j.job_id }}{% if j.model_name %} · {{ j.model_label }}{% endif %}
         {%- if j.is_control %} <span class="chip-control">control</span>{% endif %}
         {%- endif %}
       </th>
@@ -297,7 +296,7 @@
           {% if t.f2p_pass or t.f2p_fail %}
             <span class="faint small">{{ t.f2p_pass }}/{{ t.f2p_pass + t.f2p_fail }} {{ t.vocab.gained_abbr or t.vocab.gained }}</span>
           {% endif %}
-          {% if t.is_regression %}<span class="badge danger" title="Broke {{ t.p2p_fail }} passing tests">⚠</span>{% endif %}
+          {% if t.is_regression %}<span class="badge danger" title="Broke {{ t.p2p_fail }} passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg></span>{% endif %}
           </div>
           <span class="compare-quick-metric" title="Recorded total trial duration"><span>Total time</span><strong>{{ t.dur_total|secs }}</strong></span>
           {% set used_tokens = (t.n_input_tokens or 0) + (t.n_output_tokens or 0) %}
@@ -334,7 +333,7 @@
       <td colspan="{{ columns|length + 1 + (1 if judgement else 0) }}">
         <div class="detail-body" data-detail-url="{{ url_for('compare_detail_row', index=task_index, pick=picks, cohort=cohort) }}"><p class="faint small">Loading…</p></div>
         <p class="detail-more">
-          <a class="btn ghost sm" href="{{ url_for('compare_task', task=taskrow.base, row=taskrow.selector, dataset=taskrow.dataset, pick=picks, cohort=cohort, view=view) }}">Open trials side by side →</a>
+          <a class="btn ghost sm" href="{{ url_for('compare_task', task=taskrow.base, row=taskrow.selector, dataset=taskrow.dataset, pick=picks, cohort=cohort, view=view) }}">Open trials side by side <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
         </p>
       </td>
     </tr>

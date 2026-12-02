@@ -567,6 +567,18 @@ class Job:
     forced_merge: bool = False
 
     @property
+    def configuration_name(self) -> str:
+        """The upstream configuration recorded with this run, empty for other runs."""
+        return self.identity.get("configuration", "")
+
+    @property
+    def model_label(self) -> str:
+        """Configuration, served model and effective effort, shared by pages and commands."""
+        name = self.configuration_name
+        label = f"{name} ({self.model_name})" if name and name != self.model_name else self.model_name
+        return label + (f" · effort {self.reasoning_effort}" if self.reasoning_effort else "")
+
+    @property
     def agent_label(self) -> str:
         """Readable half of the agent id — the class, not the module path."""
         return self.agent_name.split(":")[-1] if self.agent_name else ""
@@ -1292,6 +1304,9 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
            "benchmark_options": _options(std.get("benchmark_options")),
            "agent": word(std.get("plugged")), "agent_version": word(agent_version),
            "agent_options": _options(std.get("options")), "backend": word(std.get("backend")), "model": word(first.get("model_name"))}
+    setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
+    out["configuration"] = word(setup.get("asked")) if setup.get("name") == "original" else ""
+    out["reasoning"] = _options(std.get("reasoning"))
     # a control asks no model unless it has a judge or a simulated user; the provider it records is then a default
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
@@ -1407,6 +1422,9 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
                                    else str(src.get("name") or ""))}
     job.budget = _budget(res.get("budget"))
     job.identity = identity_of(cfg, res, job.agent_version)
+    effort = job.identity.get("reasoning", {}).get(job.model_name)
+    if isinstance(effort, str):
+        job.reasoning_effort = effort
     job.forced_merge = bool(std.get("merged_despite"))
     job.reruns = _reruns(res)
     job.standard = bool(std)

@@ -1,7 +1,7 @@
 """Start SWE-agent v1.1.0 through its public configuration and environment APIs.
 
 Preparation calls its ToolHandler.install without creating a model. Execution
-uses its default configuration and RunSingle, including its normal tool setup.
+uses the benchmark's upstream configuration and RunSingle, including its normal tool setup.
 """
 import os
 import importlib.util
@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import subprocess
 import json
+import logging
 import shutil
 import shlex
 from contextlib import contextmanager
@@ -44,7 +45,18 @@ def tool_staging(root=Path("/root/tools")):
 
 
 def main():
-    check_tool_python()
+    config_path = os.environ.get("SWE_AGENT_CONFIG_PATH", "config/default.yaml")
+    if sys.argv[1] == "image":
+        if config_path == "config/benchmarks/anthropic_filemap_multilingual.yaml":
+            from swerex.deployment.docker import DockerDeployment
+            deployment = DockerDeployment(image=sys.argv[2], python_standalone_dir="/root",
+                                          logger=logging.getLogger("nullius.swe-image"))
+            # The pinned upstream recipe, with its own BASE_IMAGE build argument resolved.
+            print(deployment.glibc_dockerfile.replace("ARG BASE_IMAGE", "ARG BASE_IMAGE=" + sys.argv[2], 1))
+        return
+    os.environ["PATH"] = os.environ.get("NULLIUS_TASK_PATH", os.environ["PATH"])
+    if shutil.which("python") or config_path == "config/default.yaml":
+        check_tool_python()
     os.environ["PIP_CONSTRAINT"] = str(Path(__file__).with_name("tools.constraints.txt"))
     # The pinned checkout is mounted read-only and owned by the host user.
     # Permit GitPython's provenance lookup for this one path, process-locally.
@@ -58,7 +70,7 @@ def main():
     from sweagent.environment.swe_env import EnvironmentConfig, SWEEnv
     from sweagent.tools.tools import ToolConfig, ToolHandler
 
-    config = yaml.safe_load((REPO_ROOT / 'config/default.yaml').read_text())
+    config = yaml.safe_load((REPO_ROOT / config_path).read_text())
     # SWE-ReX intentionally starts shells with a fresh environment. Use the
     # upstream tool environment option for pip constraints and preparation's
     # temporary proxy; normal execution receives no proxy variables.
