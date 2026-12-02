@@ -467,6 +467,11 @@ class FromRun(unittest.TestCase):
         self.assertEqual(cli.run_env("openrouter", env), {"OPENROUTER_API_KEY": "sk-handed", "PATH": "/bin"})
         self.assertEqual(cli.run_env("custom", env), {"MODEL_API_KEY": "sk-handed", "MODEL_API_URL": "http://127.0.0.1:9/v1", "PATH": "/bin"})
         self.assertEqual(cli.run_env("openai", env), {"OPENAI_API_KEY": "sk-handed", "PATH": "/bin"})
+        # a role's own provider, handed under its own names: never the agent's key
+        env.update(NULLIUS_JUDGE_API_KEY="sk-judge", NULLIUS_JUDGE_BASE_URL="http://127.0.0.1:8/v1")
+        self.assertEqual(cli.run_env("custom", env, "judge"), {"MODEL_API_KEY": "sk-judge", "MODEL_API_URL": "http://127.0.0.1:8/v1", "PATH": "/bin"})
+        self.assertEqual(cli.role_env({"judge": "openai", "simulator": None}, True, env), {"judge": {"OPENAI_API_KEY": "sk-judge", "PATH": "/bin"}})
+        self.assertEqual(cli.role_env({"judge": "openai"}, False, env), {})
 
     def test_the_boat_key_handed_to_a_run_on_boat_is_kept(self):
         # on a host, the key handed over stdin is the run's only one: no store there holds it
