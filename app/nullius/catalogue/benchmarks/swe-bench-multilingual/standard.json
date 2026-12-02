@@ -1,0 +1,72 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "swe-bench-multilingual",
+  "label": "SWE-bench Multilingual",
+  "summary": "Each instance is a GitHub issue and the authors' container for it, the repository at the issue's base commit in /testbed; the agent fixes it there, and the harness's own eval script and grading say whether the failing tests now pass and the passing ones still do.",
+  "family": "agent",
+  "needs": [
+    "agent.workspace/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/SWE-bench/SWE-bench",
+    "tag": "v5.0.1",
+    "tested": "87ab1f6ced28f75ba73ca899dc759b019310944a",
+    "tested_date": "2026-12-01",
+    "license": "MIT"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "swebench==5.0.1"
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "id": "multilingual",
+      "label": "SWE-bench Multilingual",
+      "url": "https://huggingface.co/datasets/SWE-bench/SWE-bench_Multilingual/resolve/846e647b9f33c0b51b739d005d13d85493c9af09/data/test-00000-of-00001.parquet",
+      "sha256": "92abca7cb527b41a9f66d03a26ce441ff7319e3a49f985998fd56be4bb9b08b2",
+      "units": 300,
+      "environment": "task"
+    }
+  ],
+  "units": {
+    "noun": "instance",
+    "nouns": "instances",
+    "categories": {
+      "repo": {
+        "label": "Repository"
+      }
+    }
+  },
+  "environments": {
+    "task": {
+      "summary": "The authors' prebuilt image for the instance (swebench/sweb.eval.x86_64.<instance>), pulled by the digest its tag had when pinned here, with the agent added at run time.",
+      "image": "own"
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the instance's tests run on its container as its image left it."
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The instance's gold patch, the pull request that closed the issue minus its tests, applied in the container with git apply."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the harness's own eval script, run in the instance's container after the agent ends, and its grading: every FAIL_TO_PASS test passes and every PASS_TO_PASS test still passes"
+  },
+  "limits": {
+    "turn_seconds": 1800
+  }
+}
