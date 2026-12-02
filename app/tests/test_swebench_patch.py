@@ -143,6 +143,10 @@ class ProCheck(unittest.TestCase):
         (task / "task.toml").write_text('[agent]\ntimeout_sec = 3000.0\n[verifier]\ntimeout_sec = 3000.0\nnetwork_mode = "public"\n')
         (task / "instruction.md").write_text("Fix\n")
         (self.root / "up" / "v2" / "tooling").mkdir()
+        (self.root / "up" / "v2" / "tooling" / "patch_replay.py").write_text(
+            "class PatchReplayAgent:\n    async def run(self, instruction, environment, context):\n"
+            f"        await environment.exec(command={f'git -C {self.repo} apply /tmp/replay.patch'!r})\n"
+            "        await environment.exec(command='true')\n")
         self.capture_is(f"mkdir -p {self.captured.parent}; cd {self.repo} && git add -A; "
                         f"git diff --cached > {self.captured}; git reset -q; true")
         env = mock.patch.dict(os.environ, {"NULLIUS_UPSTREAM": str(self.root / "up")})
@@ -166,7 +170,10 @@ class ProCheck(unittest.TestCase):
         self.tests.write_text(tests)
         step = self.driver.setup("unit", str(self.root))["verify"]
         self.assertEqual(step["collect"], str(self.logs))
-        command = step["run"][-1].replace("/tests/test.sh", str(self.tests))
+        subprocess.run(step["capture"]["run"], check=True, capture_output=True)
+        self.git("reset", "--hard", "HEAD")
+        self.git("clean", "-fd")
+        command = step["run"][-1].replace("/tests/test.sh", str(self.tests)).replace("/tmp/replay.patch", str(self.root / "replay.patch"))
         return subprocess.run([*step["run"][:-1], command], capture_output=True).returncode
 
     def score(self):
@@ -189,11 +196,22 @@ class ProCheck(unittest.TestCase):
         got = self.score()
         self.assertEqual((got["reward"], got["passed"], got["detail"]["why"]), (0.0, False, "test.sh wrote no reward"))
 
-    def test_the_tests_run_when_the_capture_fails(self):
+    def test_a_failed_capture_cannot_be_regraded(self):
         self.capture_is("false")
-        self.assertEqual(self.check(f"echo 1 > {self.logs}/reward.txt\n"), 0)
-        self.assertFalse((self.logs / "model.patch").exists())
-        self.assertTrue(self.score()["passed"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check(f"echo 1 > {self.logs}/reward.txt\n")
+        self.assertFalse((self.logs / "reward.txt").exists())
+
+    def test_reward_comes_from_regrading_and_the_original_score_is_kept(self):
+        original = self.root / "original"
+        original.mkdir()
+        (original / "reward.txt").write_text("1")
+        (self.logs / "reward.txt").write_text("0")
+        result = self.driver.score("unit", str(self.root), [], "", verified={"dir": str(self.logs),
+                                   "in_place": {"dir": str(original), "exit": 0, "timed_out": False}})
+        self.assertEqual(result["reward"], 0)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["detail"]["in_place"]["reward"], 1)
 
     def test_a_pin_keeps_its_tag_for_pins_and_is_pulled_by_its_digest(self):
         image = self.driver.setup("unit", str(self.root))["image"]
@@ -203,16 +221,5 @@ class ProCheck(unittest.TestCase):
 
 
 class MultilingualPatch(Patch):
-    """The same cases over SWE-bench Multilingual's driver, whose check also tells the JVM of the tests' proxy."""
+    """The same cases over SWE-bench Multilingual's driver, with proxy handling supplied by the container backend."""
     DRIVER = BENCHMARKS / "swe-bench-multilingual/driver.py"
-
-    def test_check_tells_the_jvm_of_the_proxy_it_is_given(self):
-        self.eval.write_text('printf %s "${JAVA_TOOL_OPTIONS-unset}" > jvm\n')
-        plain = {k: v for k, v in os.environ.items() if k not in ("HTTPS_PROXY", "JAVA_TOOL_OPTIONS")}
-        self.capture(env=plain)
-        self.assertEqual((self.repo / "jvm").read_text(), "unset")
-        host, port = container.EGRESS_ALIAS, container.EGRESS_PORT
-        self.capture(env={**plain, **container.proxy_env(), "JAVA_TOOL_OPTIONS": "-Xmx1g"})
-        self.assertEqual((self.repo / "jvm").read_text(),
-                         f"-Xmx1g -Dhttp.proxyHost={host} -Dhttp.proxyPort={port} -Dhttps.proxyHost={host} -Dhttps.proxyPort={port} "
-                         "-Daether.connector.http.useSystemProperties=true")

@@ -1005,18 +1005,26 @@ def door_argv(image: str, *, name: str, job: str, port: int, socket_path: str,
             image, "python3", FORWARD_IN, "--listen", f"0.0.0.0:{port}"]
 
 
-# A new drop-in per online phase adds only the six proxy variables to sudo's
+# A new drop-in per online phase adds only the proxy variables to sudo's
 # environment allowlist. Its existing policy is not rewritten.
 PROXY_SUDOERS = r'''set -eu
 test ! -L /etc/sudoers.d
 mkdir -p /etc/sudoers.d
 policy=$(mktemp /etc/sudoers.d/nullius-egress-XXXXXXXXXX)
 trap 'rm -f "$policy"' 0
-printf '%s\n' 'Defaults env_keep += "HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy"' > "$policy"
+printf '%s\n' 'Defaults env_keep += "HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy JAVA_TOOL_OPTIONS"' > "$policy"
 chmod 0440 "$policy"
 printf '%s\n' "$policy"
 trap - 0
 '''
+
+
+# Read the image's existing options in the container, not from the host.
+JVM_PROXY = ('if [ -n "${HTTPS_PROXY:-}" ]; then p="${HTTPS_PROXY#*://}"; p="${p%/}"; '
+             'export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }'
+             '-Dhttp.proxyHost=${p%:*} -Dhttp.proxyPort=${p##*:} -Dhttps.proxyHost=${p%:*} -Dhttps.proxyPort=${p##*:} '
+             '-Dhttp.nonProxyHosts=localhost|127.*|[::1]|0.0.0.0 '
+             '-Daether.connector.http.useSystemProperties=true"; fi; exec "$@"')
 
 
 def proxy_env(direct: Iterable[str] = ()) -> Dict[str, str]:
@@ -1325,7 +1333,7 @@ class Unit:
 RUNTIMES = "/opt/nullius"                # where an own image is given what the agent runs on
 PYTHON_VERSION = "3.12.14"               # the standalone Python an agent started as python3 runs on there; moves with UV_VERSION
 _PULL = re.compile(r"^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$")
-IMAGE_SPEC = ("build", "pull", "memory_mb", "cpus")
+IMAGE_SPEC = ("build", "pull", "memory_mb", "cpus", "keep_entrypoint")
 KEEP_ALIVE = ["sh", "-c", "while :; do sleep 3600; done"]
 INIT = "/usr/sbin/docker-init"           # what --init mounts: docker's, not the unit's
 
@@ -1350,12 +1358,12 @@ done
 # killed, round after round until a scan finds none; a zombie is init's to
 # reap and is passed over. Says each it stopped; exit 1 with what is left when
 # twenty rounds were not enough.
-SETTLE = r"""keep=$1; n=0
+SETTLE = r"""keep=$1; initial=${2-}; n=0
 while :; do
   left=
   for d in /proc/[0-9]*; do
     p=${d#/proc/}
-    case " 1 $keep $$ " in *" $p "*) continue ;; esac""" + _SCAN + r"""    case $1 in Z|X|x) continue ;; esac
+    case " 1 $keep $initial $$ " in *" $p "*) continue ;; esac""" + _SCAN + r"""    case $1 in Z|X|x) continue ;; esac
     [ "$2" = "$keep" ] && continue
     left="$left $p"
   done
@@ -1403,6 +1411,8 @@ def spec_problems(spec) -> List[str]:
         bad.append("image: one of build (a folder with a Dockerfile) or pull (a reference by digest)")
     if "pull" in spec and not _PULL.match(str(spec["pull"])):
         bad.append(f"image.pull: {spec['pull']!r} is not pinned by digest (<name>@sha256:<64 hex>)")
+    if "keep_entrypoint" in spec and not isinstance(spec["keep_entrypoint"], bool):
+        bad.append("image.keep_entrypoint: true or false")
     for k in ("memory_mb", "cpus"):
         if k in spec and (not isinstance(spec[k], (int, float)) or isinstance(spec[k], bool) or spec[k] <= 0):
             bad.append(f"image.{k}: a positive number")
@@ -1620,7 +1630,8 @@ def in_runtime(cmd: List[str], runtimes: Dict[str, Tuple[str, str]]) -> List[str
 class Box:
     """A unit's own container: the task's image, kept running for the whole
     unit so the agent, a control's reference solution and the benchmark's
-    check all act on one container's state, one after the other.
+    check normally act on one container's state, one after the other. A check
+    with a capture step uses :meth:`fresh` for its authoritative result.
 
     It runs as the image's own user, as the task was written for - usually
     root, which its tasks need -
@@ -1635,8 +1646,8 @@ class Box:
     otherwise still run while the check's files are copied in and while the
     check has a way out: free to rewrite the tests, or to reach what the
     check's network reaches. So every process but docker's init and the
-    keep-alive is stopped, as root in the box, and the box is confirmed empty
-    of them, before anything is copied in. A task about a service the agent
+    keep-alive and preserved entrypoint services is stopped, as root in the
+    box, and the box is confirmed empty of them, before anything is copied in. A task about a service the agent
     must leave running opts out with its ``verify`` step's ``keep_processes``.
 
     **The check's way out is a proxy, not a bridge** (:meth:`online`). The
@@ -1668,10 +1679,14 @@ class Box:
     def __init__(self, job: str, tag: str, image: str, *, workdir: str, path: str = IMAGE_PATH,
                  network: Optional[str] = None, mounted: Iterable[Tuple[str, bool]] = (),
                  runtimes: Optional[Dict[str, Tuple[str, str]]] = None, task: Optional[dict] = None, app: Optional[str] = None, env: Optional[dict] = None,
-                 volumes: Optional[Dict[str, str]] = None):
+                 volumes: Optional[Dict[str, str]] = None, keep_entrypoint: bool = False):
         n = names(job, tag)
         self.job, self.image, self.workdir, self.path = job, image, workdir, path
+        self.tag = tag
         self.env = dict(env or {})
+        self.keep_entrypoint = keep_entrypoint
+        self.initial_pids = ""
+        self.ready_file = "/tmp/nullius-keeper-" + token_hex(16)
         self.name = n["agent"]
         self.net = network or n["network"]
         self.own_net = network is None
@@ -1703,12 +1718,24 @@ class Box:
             for host, inside in self.volumes.items():
                 a += ["-v", f"{host}:{inside}" if inside.endswith(":ro") else f"{host}:{inside}:rw"]
             self.up = True
-            _docker(a + ["--entrypoint", KEEP_ALIVE[0], self.image] + KEEP_ALIVE[1:], timeout=300)
+            command = ([self.image, "sh", "-c", 'echo "$$" > "$1"; ' + KEEP_ALIVE[-1], "keep", self.ready_file]
+                       if self.keep_entrypoint else ["--entrypoint", KEEP_ALIVE[0], self.image] + KEEP_ALIVE[1:])
+            _docker(a + command, timeout=300)
             self.keep = self.keeper()
+            if self.keep_entrypoint:
+                r = self.run(["sh", "-c", 'for d in /proc/[0-9]*; do p=${d#/proc/}; [ "$p" = "$$" ] || echo "$p"; done'], 30, user="0")
+                if r["exit"] != 0:
+                    raise Unavailable("the entrypoint's processes could not be recorded")
+                self.initial_pids = " ".join(p for p in r["output"].split() if p.isdigit())
         except Exception:
             self.stop()
             raise
         return self
+
+    def fresh(self) -> "Box":
+        """The same image and limits on a new network, without the agent's mounts or writes."""
+        return Box(self.job, self.tag + "-verify", self.image, workdir=self.workdir, path=self.path,
+                   task=self.task, keep_entrypoint=self.keep_entrypoint).start()
 
     def exec_argv(self, cmd: List[str], env: Dict[str, str], path: str, *, interactive: bool = True,
                   workdir: Optional[str] = None) -> List[str]:
@@ -1721,6 +1748,8 @@ class Box:
     def run(self, cmd: List[str], seconds: float, *, user: Optional[str] = None, env: Optional[dict] = None) -> dict:
         """A command run in the box, to its end or ``seconds``: {exit, output,
         timed_out}. ``exit`` is None when it timed out."""
+        if (env or {}).get("HTTPS_PROXY"):
+            cmd = ["sh", "-c", JVM_PROXY, "proxy", *cmd]
         a = ["exec", "-w", self.workdir] + (["-u", user] if user else [])
         for k in sorted(env or {}):
             a += ["-e", k]
@@ -1762,10 +1791,12 @@ class Box:
 
     def keeper(self, timeout: float = 10) -> str:
         """The keep-alive's PID inside: the one child of docker's init, read
-        right after the start, before anything else runs in the box."""
+        right after the start. A preserved entrypoint must reach the command
+        that writes the readiness file within the same bounded wait."""
         end = time.time() + timeout
         while True:
-            r = self.run(["sh", "-c", KEEPER], 30, user="0")
+            command = ["cat", self.ready_file] if self.keep_entrypoint else ["sh", "-c", KEEPER]
+            r = self.run(command, min(5, max(0.1, end - time.time())), user="0")
             pids = r["output"].split()
             if r["exit"] == 0 and len(pids) == 1 and pids[0].isdigit():
                 return pids[0]
@@ -1784,7 +1815,7 @@ class Box:
         still running after it - the check is not run beside them."""
         if not self.keep:
             raise Unavailable("the container's keep-alive is not known: its processes cannot be told apart")
-        r = self.run(self.settle_argv(self.keep), 120, user="0")
+        r = self.run(self.settle_argv(self.keep) + [self.initial_pids], 120, user="0")
         said = r["output"].splitlines()
         if r["exit"] != 0:
             raise Unavailable("what the agent left running could not be stopped: " + (said[-1] if said else

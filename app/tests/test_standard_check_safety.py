@@ -36,6 +36,13 @@ class Step(unittest.TestCase):
         solve = {"copy": {"s": "/solution"}, "run": ["sh", "/solution/solve.sh"], "keep_processes": True}
         self.assertTrue(any("keep_processes: not a field" in p for p in container.step_problems(solve, collect=False)))
 
+    def test_fresh_check_needs_a_bounded_capture_step_and_no_nested_regrade(self):
+        capture = {"run": ["capture"], "collect": "/patch", "seconds": 30}
+        self.assertEqual(container.step_problems(dict(self.BASE, capture=capture, in_place=self.BASE), collect=True), [])
+        for extra in ({"capture": {"run": ["capture"]}}, {"in_place": self.BASE},
+                      {"capture": {**capture, "capture": capture}}, {"capture": capture, "keep_processes": True}):
+            self.assertTrue(container.step_problems(dict(self.BASE, **extra), collect=True))
+
 
 def _fake_proc(root: str, procs: dict):
     """A /proc of our own: pid -> (comm, state, ppid)."""
@@ -200,6 +207,39 @@ class Order(unittest.TestCase):
         self.r.in_box(box, {"copy": {"tests": "/solution"}, "run": ["sh", "/solution/solve.sh"]}, collect=False, what="oracle")
         self.assertNotIn("settle", box.did)
 
+    def test_capture_is_transferred_and_only_the_fresh_result_is_primary(self):
+        box, fresh = FakeBox(exit=1), FakeBox(exit=0)
+        capture = {"run": ["capture"], "collect": "/captured"}
+        box.run = mock.Mock(side_effect=lambda cmd, *a, **kw: {"exit": 0 if cmd[0] == "capture" else 1,
+                                                             "output": "original", "timed_out": False})
+        with mock.patch.object(box, "fresh", return_value=fresh, create=True), \
+                mock.patch.object(fresh, "stop", create=True) as stop:
+            got = self.r.verify({**self.step, "capture": capture, "in_place": self.step}, box, self.tmp)
+        self.assertEqual(got["exit"], 0)
+        self.assertEqual(got["in_place"]["exit"], 1)
+        self.assertEqual(got["capture"]["exit"], 0)
+        self.assertEqual(fresh.did[0], "copy /captured")
+        self.assertEqual(got["in_place"]["dir"], os.path.join(self.tmp, "verifier", "in-place"))
+        self.assertEqual(got["dir"], os.path.join(self.tmp, "verifier"))
+        stop.assert_called_once()
+
+    def test_failed_or_missing_capture_never_starts_a_fresh_check(self):
+        for exit, collected in ((1, True), (0, False)):
+            box = FakeBox(exit=exit)
+            with mock.patch.object(box, "copy_out", return_value=collected), \
+                    mock.patch.object(box, "fresh", create=True) as fresh:
+                with self.assertRaisesRegex(run._Ended, "capture failed"):
+                    self.r.verify({**self.step, "capture": {"run": ["capture"], "collect": "/patch"}}, box, self.tmp)
+            fresh.assert_not_called()
+
+    def test_fresh_check_failure_always_removes_its_container(self):
+        box, fresh = FakeBox(), FakeBox(fail_settle=True)
+        with mock.patch.object(box, "fresh", return_value=fresh, create=True), \
+                mock.patch.object(fresh, "stop", create=True) as stop:
+            with self.assertRaises(run._Ended):
+                self.r.verify({**self.step, "capture": {"run": ["capture"], "collect": "/patch"}}, box, self.tmp)
+        stop.assert_called_once()
+
 
 class Prepare(unittest.TestCase):
     """A unit's preparation: run as root before anyone works in the box, its
@@ -345,8 +385,9 @@ class Rule(unittest.TestCase):
 
     def test_a_request_names_its_destination(self):
         self.assertEqual(egress.target(b"CONNECT pypi.org:443 HTTP/1.1\r\nHost: pypi.org:443")[:3], ("CONNECT", "pypi.org", 443))
-        m, host, port, head = egress.target(b"GET http://archive.example/ubuntu/x?y=1 HTTP/1.1\r\nHost: archive.example\r\n"
+        m, host, port, head, tls = egress.target(b"GET http://archive.example/ubuntu/x?y=1 HTTP/1.1\r\nHost: archive.example\r\n"
                                             b"Proxy-Connection: keep-alive\r\nUser-Agent: apt")
+        self.assertFalse(tls)
         self.assertEqual((m, host, port), ("GET", "archive.example", 80))
         self.assertTrue(head.startswith(b"GET /ubuntu/x?y=1 HTTP/1.1\r\n"))
         self.assertIn(b"Connection: close\r\n", head)
@@ -354,6 +395,28 @@ class Rule(unittest.TestCase):
         self.assertTrue(head.endswith(b"\r\n\r\n"))
         with self.assertRaises(ValueError):
             egress.target(b"GET /relative HTTP/1.1\r\nHost: x")
+
+    def test_absolute_https_names_tls_and_default_or_explicit_port(self):
+        for uri, port in (("https://example.org/a?q=1", 443), ("https://example.org:8443/a?q=1", 8443)):
+            method, host, got_port, head, tls = egress.target(f"GET {uri} HTTP/1.1\r\nHost: example.org".encode())
+            self.assertEqual((method, host, got_port, tls), ("GET", "example.org", port, True))
+            self.assertTrue(head.startswith(b"GET /a?q=1 HTTP/1.1\r\n"))
+
+    def test_jvm_proxy_preserves_image_options_and_runs_the_requested_command(self):
+        env = {**os.environ, **container.proxy_env(), "JAVA_TOOL_OPTIONS": "-Xmx1g"}
+        r = subprocess.run(["sh", "-c", container.JVM_PROXY, "proxy", "sh", "-c", 'printf %s "$JAVA_TOOL_OPTIONS"'],
+                           env=env, capture_output=True, text=True, check=True)
+        self.assertTrue(r.stdout.startswith("-Xmx1g "))
+        for prop in ("http.proxyHost=egress", "https.proxyPort=3128", "aether.connector.http.useSystemProperties=true"):
+            self.assertIn("-D" + prop, r.stdout)
+
+    def test_box_uses_jvm_proxy_only_for_online_commands(self):
+        box = container.Box("job", "unit", "img", workdir="/")
+        with mock.patch.object(container.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"")) as call:
+            box.run(["mvn", "test"], 10, env=container.proxy_env())
+            self.assertEqual(call.call_args.args[0][-6:], ["sh", "-c", container.JVM_PROXY, "proxy", "mvn", "test"])
+            box.run(["mvn", "test"], 10)
+            self.assertNotIn(container.JVM_PROXY, call.call_args.args[0])
 
 
 class Refusals(unittest.TestCase):
@@ -392,11 +455,47 @@ class Refusals(unittest.TestCase):
     def test_metadata_private_this_machine_and_what_is_not_a_proxy_request_are_refused(self):
         for raw in (b"GET http://169.254.169.254/latest/meta-data/ HTTP/1.1\r\nHost: 169.254.169.254\r\n\r\n",
                     b"CONNECT 100.100.100.200:443 HTTP/1.1\r\n\r\n",
-                    b"GET http://10.0.0.1/ HTTP/1.1\r\n\r\n",
+                    b"GET https://10.0.0.1/ HTTP/1.1\r\n\r\n",
                     b"CONNECT localhost:%d HTTP/1.1\r\n\r\n" % self.srv.getsockname()[1]):
             self.assertTrue(self.ask(raw).startswith(b"HTTP/1.1 403"), raw)
         self.assertEqual([e for e, _ in self.said], ["refused"] * 4)
         self.assertTrue(self.ask(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").startswith(b"HTTP/1.1 400"))
+
+    def test_absolute_https_reaches_a_verified_tls_origin_at_the_checked_address(self):
+        import ssl
+        with tempfile.TemporaryDirectory() as tmp:
+            cert, key = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                            "-subj", "/CN=origin.invalid", "-addext", "subjectAltName=DNS:origin.invalid",
+                            "-keyout", key, "-out", cert], check=True, capture_output=True)
+            class Handler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(self.path.encode())
+                def log_message(self, *args):
+                    pass
+            origin = HTTPServer(("127.0.0.1", 0), Handler)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+            origin.socket = context.wrap_socket(origin.socket, server_side=True)
+            thread = threading.Thread(target=origin.serve_forever, daemon=True)
+            thread.start()
+            trusted = ssl.create_default_context(cafile=cert)
+            try:
+                with mock.patch.object(egress, "resolve", return_value=((socket.AF_INET, origin.server_address), ["1.1.1.1"])) as resolve, \
+                        mock.patch.object(egress.ssl, "create_default_context", return_value=trusted):
+                    response = self.ask(b"GET https://origin.invalid/test?q=1 HTTP/1.1\r\nHost: origin.invalid\r\n\r\n")
+                self.assertIn(b"200 OK", response)
+                self.assertTrue(response.endswith(b"/test?q=1"))
+                resolve.assert_called_once_with("origin.invalid", 443)
+                with mock.patch.object(egress, "resolve", return_value=((socket.AF_INET, origin.server_address), ["1.1.1.1"])):
+                    response = self.ask(b"GET https://origin.invalid/ HTTP/1.1\r\nHost: origin.invalid\r\n\r\n")
+                self.assertIn(b"502 Bad Gateway", response)  # its self-signed certificate is not normally trusted
+            finally:
+                origin.shutdown()
+                origin.server_close()
+                thread.join(5)
 
     def test_a_local_service_at_the_unspecified_address_bypasses_the_public_proxy(self):
         class Handler(BaseHTTPRequestHandler):
@@ -512,6 +611,25 @@ class TerminalBench(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("already here", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "called")))
+
+
+class TerminalBenchPro(unittest.TestCase):
+    def test_service_tasks_are_listed_and_preserve_their_entrypoint(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("optimize-product-search-query", "retrieve-vault-root-token", "ordinary"):
+                os.mkdir(os.path.join(root, name))
+                with open(os.path.join(root, name, "task.toml"), "w") as f:
+                    f.write("[agent]\ntimeout_sec = 3600\n")
+                with open(os.path.join(root, name, "instruction.md"), "w") as f:
+                    f.write("task")
+            with mock.patch.dict(os.environ, NULLIUS_UPSTREAM=root), mock.patch("sys.stdin", []):
+                driver = runpy.run_path(os.path.join(definitions.CATALOGUE, "benchmarks", "terminal-bench-pro", "driver.py"))
+                self.assertEqual(len(driver["units"]("full")["units"]), 3)
+                for name in ("optimize-product-search-query", "retrieve-vault-root-token"):
+                    setup = driver["setup"](name, root)
+                    self.assertTrue(setup["image"]["keep_entrypoint"])
+                    self.assertTrue(setup["verify"]["keep_processes"])
+                self.assertNotIn("keep_entrypoint", driver["setup"]("ordinary", root)["image"])
 
 
 def _docker_ready() -> str:

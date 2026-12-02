@@ -12,8 +12,8 @@ destination itself and connects only to a *global* address (``ipaddress``'s
 docker bridge and the machine behind it. It connects to the address it
 checked, not to the name again, so a name that resolves differently the second
 time gains nothing. ``CONNECT`` is passed through unread (TLS stays the
-client's); a plain ``http://`` request is sent on with ``Connection: close``,
-so one connection is one destination.
+client's); an absolute HTTP(S) request is sent on with ``Connection: close``
+and verified TLS for HTTPS, so one connection is one destination.
 
 Why a proxy and not firewall rules: rules on docker's ``DOCKER-USER`` chain
 need root on the machine, and a host without it would have to run the check
@@ -33,6 +33,7 @@ import argparse
 import ipaddress
 import json
 import socket
+import ssl
 import sys
 import threading
 from typing import List, Optional, Tuple
@@ -111,29 +112,30 @@ def _read_head(conn: socket.socket) -> Tuple[bytes, bytes]:
     return head, rest
 
 
-def target(head: bytes) -> Tuple[str, str, int, bytes]:
-    """(method, host, port, the head as the origin is sent it) from a request
+def target(head: bytes) -> Tuple[str, str, int, bytes, bool]:
+    """(method, host, port, the head as the origin is sent it, TLS) from a request
     head; ValueError when it is not a proxy request."""
     lines = head.decode("iso-8859-1").split("\r\n")
     method, uri, version = lines[0].split(" ", 2)
     if method.upper() == "CONNECT":
         host, _, port = uri.rpartition(":")
-        return "CONNECT", host.strip("[]"), int(port), b""
+        return "CONNECT", host.strip("[]"), int(port), b"", False
     u = urlsplit(uri)
-    if u.scheme != "http" or not u.hostname:
-        raise ValueError("an absolute http:// URL, or CONNECT host:port")
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("an absolute HTTP(S) URL, or CONNECT host:port")
     path = (u.path or "/") + ("?" + u.query if u.query else "")
     kept = [l for l in lines[1:] if l and l.split(":", 1)[0].strip().lower() not in HOP]
     out = "\r\n".join([f"{method} {path} {version}"] + kept + ["Connection: close", "", ""])
-    return method, u.hostname, u.port or 80, out.encode("iso-8859-1")
+    return method, u.hostname, u.port or (443 if u.scheme == "https" else 80), out.encode("iso-8859-1"), u.scheme == "https"
 
 
 def _serve(conn: socket.socket) -> None:
+    up = None
     try:
         conn.settimeout(60)
         head, rest = _read_head(conn)
         try:
-            method, host, port, origin_head = target(head)
+            method, host, port, origin_head, tls = target(head)
             if not 0 < port < 65536:
                 raise ValueError("a port")
         except (ValueError, IndexError):
@@ -149,6 +151,8 @@ def _serve(conn: socket.socket) -> None:
             up = socket.socket(family, socket.SOCK_STREAM)
             up.settimeout(30)
             up.connect(sockaddr)
+            if tls:
+                up = ssl.create_default_context().wrap_socket(up, server_hostname=host)
             up.settimeout(None)
         except OSError as e:
             _say("unreachable", host=host, port=port, error=str(e)[:200])
@@ -168,6 +172,8 @@ def _serve(conn: socket.socket) -> None:
         pass
     finally:
         try:
+            if up is not None:
+                up.close()
             conn.close()
         except OSError:
             pass

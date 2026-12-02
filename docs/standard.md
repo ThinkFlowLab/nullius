@@ -318,6 +318,7 @@ A benchmark whose tasks are containers (their own Dockerfile and `FROM`) says so
 | Field | Meaning |
 | --- | --- |
 | `image.build` | A folder of the upstream holding a Dockerfile, its whole context: `nullius/own-<benchmark>-<folder>:<hash>`, the sha256 of every file the build reads. On Podman, a short name in its `FROM` may fail under `short-name-mode = "enforcing"`: name the image in full |
+| `image.keep_entrypoint` | `true`: keep the image’s ENTRYPOINT and pass the keep-alive as its command. It must reach that command within 10 seconds; otherwise setup fails. Services present then survive preparation and verification |
 | `image.pull` | A reference pinned by its digest (`name@sha256:...`) |
 | `image.memory_mb`, `image.cpus` | The task's limits; a machine's [constraint](settings/run-hosts.md#constraints) wins when lower |
 | `workdir` | The session's `cwd` when not the image's working directory |
@@ -327,7 +328,9 @@ A benchmark whose tasks are containers (their own Dockerfile and `FROM`) says so
 | `env` | Task variables for the agent: uppercase names and string values, no model settings or credentials. The run's variables take precedence; `PATH` contains absolute folders prepended to the image's path |
 | `verify.copy` | Folders of the upstream copied in only after the agent ends |
 | `verify.write` | `{absolute path inside: text}`, written in only after the agent ends |
-| `verify.run` | In the working directory, same container |
+| `verify.run` | In the working directory; same container unless `capture` requests a fresh one |
+| `verify.capture` | A step with `run` and `collect`, run after the agent ends. Its collected folder is transferred to the same path in a fresh container of the same image and limits, without agent mounts or writes. A failed capture refuses verification |
+| `verify.in_place` | Optional check step beside `capture`, run in the original container after capture; its evidence is kept under `verifier/in-place/` and sent as `verified.in_place`. The fresh check alone supplies the primary result |
 | `verify.collect` | A folder inside, copied into the trial's `verifier/` beside `verifier/test-stdout.txt` |
 | `verify.seconds` | The check's time limit |
 | `verify.network` | `true`: the check gets a proxy to public addresses |
@@ -340,9 +343,9 @@ A benchmark whose tasks are containers (their own Dockerfile and `FROM`) says so
 | A runtime the image cannot start | Tried once before the agent; a failure (glibc in a musl image) is a setup error: "not run: the agent's runtime (node) needs glibc; this task's image is musl-based" |
 | A preparation leaves no way out | Its `network: true` is the check's proxy; the proxy container is removed and shown gone, and what the step left running is stopped, before the agent starts. `setup/prepare.txt` and `setup/egress.log` keep its output. A failure, or a way out that cannot be closed, is an `EnvironmentSetupError` |
 | Task internet ends before the check | When `internet: true`, `HTTP_PROXY`/`HTTPS_PROXY` name the proxy; internal relay and benchmark server aliases remain direct through `NO_PROXY`. `agent/egress.log` records allowed and refused traffic. The proxy is removed before verification, also after failed or cancelled work; failure to remove it prevents verification |
-| The check runs where the work is | `score` is sent `verified: {exit, timed_out, output, dir, collected}`; the driver never runs docker. What changed in the container is `agent/container-changes.txt` |
-| Nothing of the agent runs during the check | Every process but init and the keep-alive is stopped, then killed; `verifier/stopped.txt` names each, one that cannot be stopped is a `VerifierError`. `keep_processes: true` lets them run on, free to alter the tests |
-| The check's way out is a proxy | `network: true` adds a proxy container as `egress`, told to the check's command alone (`HTTP_PROXY`, `HTTPS_PROXY`); it connects only to global addresses, never `169.254.0.0/16`, `100.64.0.0/10`, private ranges, loopback or the docker bridge. `verifier/egress.log` keeps what it let through and refused. A download has to honour the proxy variables |
+| The check’s result | `score` is sent `verified: {exit, timed_out, output, dir, collected}`; the driver never runs docker. What changed in the container is `agent/container-changes.txt` |
+| Nothing of the agent runs during the check | Every process but init, the keep-alive and preserved ENTRYPOINT services is stopped, then killed; `verifier/stopped.txt` names each, one that cannot be stopped is a `VerifierError`. `keep_processes: true` lets them run on, free to alter the tests |
+| The check's way out is a proxy | `network: true` adds a proxy container as `egress`, told to the check's command alone (`HTTP_PROXY`, `HTTPS_PROXY`); it connects only to global addresses, never `169.254.0.0/16`, `100.64.0.0/10`, private ranges, loopback or the docker bridge. `verifier/egress.log` keeps what it let through and refused. JVM and Maven commands also receive proxy system properties, preserving existing `JAVA_TOOL_OPTIONS`. A download has to honour these proxy settings |
 | Controls | `nop` leaves the image as it is; `oracle` replies `{"answer": "", "solve": {copy, write, run, seconds}}`, run in the container. Neither needs the container backend, both need Docker or Podman |
 | Where it cannot run | An agent's unit needs the container backend (never `local_ok`); a Module benchmark has no own image |
 

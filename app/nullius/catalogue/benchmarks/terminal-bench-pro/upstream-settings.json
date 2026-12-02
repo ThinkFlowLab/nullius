@@ -48,7 +48,7 @@
   {"entry": "environment/Dockerfile", "setting": "FROM", "values": "two images of the authors' registry (197 tasks), python:3.11-slim, python:3.13-slim", "default": "per task",
    "nullius": "fixed:as published - no image is substituted; said in the limitations"},
   {"entry": "environment/Dockerfile", "setting": "ENTRYPOINT, CMD", "values": "per task", "default": "per task",
-   "nullius": "fixed:replaced - the run keeps the container alive with a command of its own, where Harbor replaces the CMD alone; the two tasks whose ENTRYPOINT starts their service are left out"},
+   "nullius": "fixed:kept for service tasks - the two tasks whose ENTRYPOINT starts their service opt in to keeping it, with the keep-alive as CMD"},
   {"entry": "README", "setting": "Submission of results by email", "values": "", "default": "",
    "nullius": "not offered - a local run is not a leaderboard entry"}
 ]
