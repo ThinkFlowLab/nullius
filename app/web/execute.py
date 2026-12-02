@@ -114,6 +114,29 @@ def provider_problem(provider, endpoint=None) -> str:
     return why + " Choose " + " or ".join(providers.label(x) for x in have) + " on the Model step, or set it in Settings."
 
 
+def roles_for(out: dict) -> dict:
+    """By role, where its own provider's key and endpoint come from (``Plan.roles``): each the compiled
+    recipe calls on a provider that is not the agent's (``recipe.compile``'s ``roles``)."""
+    return {r: credentials_for(*providers.split(c)) for r, c in (out.get("roles") or {}).items()}
+
+
+def run_provider(recipe: dict, out: dict) -> tuple:
+    """(provider, endpoint) the compiled recipe's run calls as its own: the agent's, or for controls alone the
+    judge's when it has one of its own (``recipe.compile``)."""
+    return providers.split(out["provider"]) if out.get("provider") else (recipe.get("provider"), recipe.get("endpoint"))
+
+
+def providers_problem(recipe: dict, out: dict) -> str:
+    """Why a run of the compiled recipe cannot start here on one of its providers (``provider_problem``):
+    the run's own (``recipe.compile``'s ``provider``), unless nothing calls a model, then each role's own."""
+    for p, e in ([] if out.get("keyless") else [run_provider(recipe, out)]) \
+            + [providers.split(c) for c in (out.get("roles") or {}).values()]:
+        why = provider_problem(p, e)
+        if why:
+            return why
+    return ""
+
+
 def standard_plans(recipe: dict, out: dict, known) -> tuple:
     """([Plan], error): one plan per machine the standard recipe's *Where*
     names - its shard there - each a run of its own, or the error that keeps
@@ -127,7 +150,7 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
             if host.entry not in known:
                 return [], f"{sh['where']} is not one of the hosts in Settings"
         plans.append(execution.Plan(name=sh["name"], script=sh["script"], host=host, runner=standard_recipe.HARNESS,
-                                    **credentials_for(recipe.get("provider"), recipe.get("endpoint")), model=out["model"], jobs=sh["jobs"],
+                                    **credentials_for(*run_provider(recipe, out)), roles=roles_for(out), model=out["model"], jobs=sh["jobs"],
                                     parts=sh["parts"], recipe=recipe, docker=bool(out.get("docker")), keyless=bool(out.get("keyless")),
                                     licences=dict(out.get("licences") or {}) if host else {}))
     return plans, ""
@@ -144,7 +167,7 @@ def _start_standard(recipe: dict, into: str = ""):
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
-    missing = "" if out.get("keyless") else provider_problem(recipe.get("provider"), recipe.get("endpoint"))
+    missing = providers_problem(recipe, out)
     if missing:
         return jsonify(ok=False, error=missing), 400
     plans, problem = standard_plans(recipe, out, {h.entry for h in _hosts()})
@@ -305,7 +328,9 @@ def job_rerun(job_id):
         said = rerun.spent_out(budget, "change it to run more.")
         return jsonify(ok=False, error=said[0].upper() + said[1:]), 409
     recipe = ex.plan.recipe or {}
-    missing = "" if ex.plan.keyless else provider_problem(recipe.get("provider") or "openai", recipe.get("endpoint"))
+    # the providers Run asked for, as the recipe compiles now: the run's own and each role's
+    missing = "" if ex.plan.keyless else providers_problem(dict(recipe, provider=recipe.get("provider") or "openai"),
+                                                           standard_recipe.compile(recipe))
     if missing:
         return jsonify(ok=False, error=missing), 400
     gone = ex.holds(job_id)
