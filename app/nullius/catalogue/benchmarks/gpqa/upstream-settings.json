@@ -247,16 +247,16 @@
  {
   "entry": "baselines/utils.py",
   "setting": "OPENAI_API_KEY (.env)",
-  "values": "",
+  "values": "load_dotenv() reads the first .env found from baselines/ up to the root",
   "default": "",
-  "nullius": "fixed:the unit's relay - the client the upstream starts is pointed at each question's relay; no key reaches the driver"
+  "nullius": "fixed:the unit's relay - no .env is loaded: the driver gives utils.py a load_dotenv that reads nothing, so no variable of a .env above the upstream reaches the driver; the client the upstream starts is pointed at each question's relay with the relay's word"
  },
  {
   "entry": "baselines/utils.py",
   "setting": "ANTHROPIC_API_KEY (.env)",
-  "values": "",
+  "values": "utils.py builds an Anthropic client from it as it is imported",
   "default": "",
-  "nullius": "not offered - only claude-2 reads it"
+  "nullius": "not offered - only claude-2 reads it; no .env is loaded and a run's driver is given no such variable, so that client is built with no key"
  },
  {
   "entry": "baselines/utils.py",

@@ -24,6 +24,7 @@
     "The open-book baselines need the Bing Search API, which Microsoft retired, and the paper's Llama-2-70B-chat rows have no code in the repository: neither can run."
   ],
   "limitations": [
+    "When a call fails six times in a row, the authors' script ends with no accuracy. Here that question is an error and the others are scored.",
     "The answer-only baselines, which train a classifier on the choices, are not offered."
   ],
   "datasets": [

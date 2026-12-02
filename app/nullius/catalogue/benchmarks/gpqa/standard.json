@@ -40,20 +40,22 @@
   },
   "datasets": [
     {
-      "id": "gpqa-diamond",
-      "label": "GPQA Diamond",
-      "summary": "Both experts agree and at most one of three non-experts is right. The set leaderboards report.",
-      "path": "dataset.zip",
-      "sha256": "461ae7329f15a3e35f8184d2dac24b990f34fdf12f366ca4062d8e6638cd08dc",
-      "units": 198
-    },
-    {
       "id": "gpqa-main",
       "label": "GPQA Main",
       "summary": "At least one of two experts agrees and at most two of three non-experts are right. The authors' primary set.",
       "path": "dataset.zip",
       "sha256": "461ae7329f15a3e35f8184d2dac24b990f34fdf12f366ca4062d8e6638cd08dc",
-      "units": 448
+      "units": 448,
+      "subset_of": "gpqa-extended"
+    },
+    {
+      "id": "gpqa-diamond",
+      "label": "GPQA Diamond",
+      "summary": "Both experts agree and at most one of three non-experts is right. The set leaderboards report.",
+      "path": "dataset.zip",
+      "sha256": "461ae7329f15a3e35f8184d2dac24b990f34fdf12f366ca4062d8e6638cd08dc",
+      "units": 198,
+      "subset_of": "gpqa-extended"
     },
     {
       "id": "gpqa-extended",

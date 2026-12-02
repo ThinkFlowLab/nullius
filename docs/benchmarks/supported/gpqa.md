@@ -61,6 +61,7 @@ Graduate-level multiple-choice questions in biology, physics and chemistry, writ
 
 ## Nullius limitations
 
+- When a call fails six times in a row, the authors' script ends with no accuracy. Here that question is an error and the others are scored.
 - The answer-only baselines, which train a classifier on the choices, are not offered.
 
 ## Cite

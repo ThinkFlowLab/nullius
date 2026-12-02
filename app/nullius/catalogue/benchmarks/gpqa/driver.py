@@ -36,6 +36,10 @@ opened CSV is never written to disk, and no reference reaches the workspace.
 One load_examples call per driver gives every op its examples, so the prompt,
 the scored letter and the oracle agree on the order of the choices (the seed
 option; 0 is the upstream's default).
+
+The upstream reads its keys from a .env file (utils.py's load_dotenv()). Here
+that call reads nothing: its client gets the unit's relay and the relay's
+word, and no .env of the user's is loaded into this process.
 """
 import contextlib
 import inspect
@@ -71,7 +75,12 @@ def quiet():
 os.environ.update(OPENAI_API_KEY="none", OPENAI_BASE_URL=NOWHERE, BING_SEARCH_V7_SUBSCRIPTION_KEY="none")
 sys.path.insert(0, os.path.join(UPSTREAM, "baselines"))
 with quiet():
+    import dotenv                                           # noqa: E402
     import pandas                                           # noqa: E402  the upstream's own reader of its CSV
+    # utils.py calls load_dotenv() as it is imported, which reads the first .env it finds from baselines/ up to the
+    # root: by default the user's home is one of those folders. A run's upstream gets the relay's word and nothing
+    # of the user's, and the pinned python-dotenv has no switch for it: the load_dotenv utils.py imports reads nothing.
+    dotenv.load_dotenv = lambda *args, **kwargs: False
     import utils                                            # noqa: E402  baselines/utils.py, as published
     from run_baseline import AnswerPredictor                # noqa: E402  baselines/run_baseline.py, as published
 
