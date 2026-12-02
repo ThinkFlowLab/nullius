@@ -13,8 +13,8 @@ from .test_routes import web
 
 class UseBundled(unittest.TestCase):
     entries = (("benchmarks", "gsm8k", "benchmark.json"),
-               ("agents", "reference", "agent.json"),
-               ("capabilities", "keyword-memory", "capability.json"))
+               ("agents", "goose", "agent.json"),
+               ("modules", "keyword-memory", "capability.json"))
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -57,6 +57,32 @@ class UseBundled(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertNotIn(b"Customized entry", response.data)
                 self.assertNotIn(b"Use bundled entry", response.data)
+
+    def test_a_proof_of_a_bundled_entry_shows_on_its_page_and_survives_a_copy_and_its_removal(self):
+        record = lambda cur: cur["proven"]["agent.task/v1"].update(passed="41/41")
+        definitions.save(definitions.get("agent", "goose"), record)
+        self.assertFalse((self.root / "catalogue").exists())
+        page = self.client.get("/agents/goose").data
+        self.assertIn(b"41/41", page)
+        self.assertNotIn(b"Use bundled entry", page)
+        folder = self.override("agents", "goose", "agent.json")
+        definitions.save(definitions.get("agent", "goose"), record)             # proven on the copy, as before
+        self.client.post("/catalogue/agents/goose/use-bundled", data={"csrf": "restore-test"})
+        self.assertFalse(folder.exists())
+        self.assertIn(b"41/41", self.client.get("/agents/goose").data)
+        # proofs the bundled entry cannot take: the copy stays, and the page says which
+        folder = self.override("agents", "goose", "agent.json")
+        document = json.loads((folder / "proofs.json").read_text())
+        (folder / "proofs.json").write_text(json.dumps(dict(document, key="other")))
+        response = self.client.post("/catalogue/agents/goose/use-bundled", data={"csrf": "restore-test"}, follow_redirects=True)
+        self.assertTrue(folder.exists())
+        self.assertIn(b"Agent goose: the copy is kept.", response.data)
+
+    def test_a_reset_form_open_since_before_the_rename_still_resets(self):
+        folder = self.override("modules", "keyword-memory", "capability.json")
+        response = self.client.post("/catalogue/capabilities/keyword-memory/use-bundled", data={"csrf": "restore-test"})
+        self.assertEqual((response.status_code, response.location), (302, "/modules/keyword-memory"))
+        self.assertFalse(folder.exists())
 
     def test_restore_requires_local_same_origin_csrf_and_a_bundled_counterpart(self):
         folder = self.override(*self.entries[0])

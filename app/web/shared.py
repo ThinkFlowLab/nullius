@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import ipaddress
+from dataclasses import replace
 from itertools import islice
 import secrets
 import os
@@ -16,7 +17,7 @@ from nullius.runs import parse
 from nullius import execution
 from nullius.catalogue import catalog
 from nullius import workspace
-from nullius import settings, paths
+from nullius import settings, paths, ondisk
 from nullius.redact import redact
 
 from .core import app
@@ -56,7 +57,8 @@ def _served_name(name: str) -> bool:
 
 @app.before_request
 def _refuse_foreign_host():
-    if not _served_name(_host_name(request.host)):
+    # the API's routes take a token no page can send (web/api.py): a client names the server as it reaches it
+    if not _served_name(_host_name(request.host)) and not request.path.startswith("/api/v1"):
         abort(421, description="This server answers on its own address only (localhost, an IP address or its --host name).")
 
 
@@ -76,14 +78,14 @@ DATASETS = {
     "swe-bench-verified": {
         "title": "SWE-bench Verified",
         "what": (
-            "500 real GitHub issues drawn from 12 widely used Python projects — Django, "
+            "500 real GitHub issues drawn from 12 widely used Python projects: Django, "
             "SymPy, scikit-learn, matplotlib, requests and others. Each task hands the agent "
             "a repository at the commit before the fix, plus the issue text."
         ),
         "scored": (
             "The agent must produce a patch. It is applied to a clean checkout and the test "
             "suite is run: FAIL_TO_PASS tests must flip from failing to passing, and "
-            "PASS_TO_PASS tests must stay green — so a patch cannot pass by breaking "
+            "PASS_TO_PASS tests must stay green; so a patch cannot pass by breaking "
             "unrelated behaviour."
         ),
         "note": (
@@ -111,7 +113,7 @@ DATASETS = {
     "terminal-bench": {
         "title": "Terminal-Bench",
         "what": (
-            "Tasks that exercise a real terminal inside an isolated container — building and "
+            "Tasks that exercise a real terminal inside an isolated container: building and "
             "configuring software, debugging a broken environment, driving command-line tools "
             "end to end. From the same team as Harbor."
         ),
@@ -151,7 +153,7 @@ COLUMNS = [
     dict(key="raw", label="Raw", type="num", title="Solved ÷ all trials", off=True),
     dict(key="adjusted", label="Adjusted", type="num", title="Solved ÷ trials that actually ran (excludes infra failures)"),
     dict(key="infra", label="Infra errors", type="num",
-         title="Trials that never got a fair attempt — rate limits and setup failures. Excluded from Adjusted."),
+         title="Trials that never got a fair attempt: rate limits and setup failures. Excluded from Adjusted."),
     dict(key="broke", label="Broke tests", type="num", title="Trials whose patch broke previously-passing tests"),
     dict(key="tokens", label="Tokens", type="num", title="Input + output tokens across the run"),
     dict(key="cost", label="Cost", type="num", title="Only recorded by agents that report it"),
@@ -293,8 +295,8 @@ def _import_roots(roots, import_root):
                 why = redact(str(e) or f"{module.NAME} could not read it")
                 app.logger.warning("Not imported: %s — %s", redact(tree), why)
                 if has_request_context():
-                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span> '
-                                 f'— {escape(why)}'), "error")
+                    flash(Markup(f'Not imported: <span class="mono">{escape(redact(tree))}</span>'
+                                 f': {escape(why)}'), "error")
     return resolved
 
 
@@ -310,9 +312,9 @@ def open_workspace(ws, refresh=False):
     workspace.touch(ws)
 
 
-def close_workspace():
+def close_workspace(save=True):
     ws = STATE["workspace"]
-    if ws is not None:
+    if ws is not None and save:
         ws.closed = True
         workspace.save(ws)
     STATE.update({"workspace": None, "roots": [], "label": "", "job_roots": []})
@@ -330,8 +332,9 @@ def adopt_roots(roots, label="", new=False, into=""):
     if into and not (ws and ws.name == into):
         ws = workspace.load(WS_HOME, into)
     if ws and not new:
-        ws.roots = list(ws.roots) + [r for r in roots if r not in ws.roots]
-        workspace.save(ws)
+        added = list(ws.roots) + [r for r in roots if r not in ws.roots]
+        workspace.save(replace(ws, roots=added))
+        ws.roots = added
         if STATE["workspace"] is ws:
             open_workspace(ws)
         return ws
@@ -342,12 +345,25 @@ def adopt_roots(roots, label="", new=False, into=""):
     return ws
 
 
-def adopt_runs(runs):
+def adopt_runs(runs, into="", *, persist=True):
     """Runs just started: their jobs into a workspace as ``adopt_roots`` puts
-    them, each record naming it for a restart to put them back."""
-    ws = adopt_roots([ex.jobs for ex in runs])
+    them - ``into``, made under that name when there is none, the open one
+    left as it is. With ``persist=False``, the runs have not started: their
+    first record will name the workspace, without writing a resumable run yet."""
+    roots = [ex.jobs for ex in runs]
+    if into:
+        os.makedirs(WS_HOME, exist_ok=True)
+        with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
+            if workspace.load(WS_HOME, into, strict=True) is None:
+                workspace.create(WS_HOME, [], into, opened=False, exact=True)
+            ws = adopt_roots(roots, into=into)
+    else:
+        ws = adopt_roots(roots)
     for ex in runs:
-        ex.file_under(ws.name)
+        if persist:
+            ex.file_under(ws.name)
+        else:
+            ex.file_under(ws.name, persist=False)
 
 
 def _load_jobs():
@@ -362,31 +378,46 @@ def request_memo(name: str) -> dict:
     return g.setdefault(f"_memo_{name}", {}) if has_request_context() else {}
 
 
-def _owners() -> dict:
-    """``execution.owners``, once per request: a page asks it of every job it lists."""
-    memo = request_memo("owners")
-    if "owners" not in memo:
-        memo["owners"] = execution.owners()
-    return memo["owners"]
+def _writers() -> dict:
+    """``execution.writers``, once per request: a page asks it of every job it lists."""
+    memo = request_memo("writers")
+    if "writers" not in memo:
+        memo["writers"] = execution.writers()
+    return memo["writers"]
 
 
-def run_for(job_id):
-    """``execution.for_job`` over this request's ``_owners``."""
-    return execution.for_job(job_id, _owners())
+def run_for(job_id, job=None, roots=None):
+    """``execution.writing`` over this request's ``_writers``; ``job``: the one read from disk, when there is one."""
+    return execution.writing(_writers().get(job_id, ()), job_id, job and job.dir, roots)
 
 
-def ended_for(job_id):
-    """``execution.ended_for`` over this request's ``_owners``."""
-    return execution.ended_for(job_id, _owners())
+def run_on_page(job_id, job, here=False):
+    """``run_for`` for a page of one job. Of a job on disk: the run that
+    writes its folder; none when two do, which one it is cannot be told. Of a
+    job not on disk, with a workspace asked for by name, or the open one when
+    ``here``: a run that writes it under that workspace's roots. No workspace
+    open: by name."""
+    ws = _record_workspace() if here or request.args.get("workspace") else None
+    if job is not None:
+        runs = [e for e in _writers().get(job_id, ()) if execution.writing([e], job_id, job.dir)]
+        return runs[0] if len(runs) == 1 else None
+    if ws is None:
+        return run_for(job_id)
+    return run_for(job_id, roots={os.path.realpath(r) for r in ws.job_roots or ws.roots})
+
+
+def ended_for(job_id, job=None):
+    """``(state, finished_at)`` once ``run_for``'s run ended this job
+    (``Execution.job_state``), else None. A Harbor killed by a Stop leaves its
+    feed without ``job.end`` and its result record with trials "running":
+    this is the fact that says the job does not go on."""
+    ex = run_for(job_id, job)
+    return ex.job_state(job_id) if ex is not None else None
 
 
 def run_ends():
-    """``execution.run_ends`` over this request's ``_owners``, once per request:
-    the Workspaces page reads every workspace."""
-    memo = request_memo("run_ends")
-    if "run_ends" not in memo:
-        memo["run_ends"] = execution.run_ends(_owners())
-    return memo["run_ends"]
+    """``execution.run_ends`` over this request's ``_writers``."""
+    return execution.run_ends(_writers())
 
 
 def _jobs_for_workspace(name=None):
@@ -427,11 +458,9 @@ def _jobs_for_request():
 
 @app.url_defaults
 def _preserve_record_workspace(endpoint, values):
-    """Carry evidence provenance through links, forms, and lazy detail requests."""
-    record_endpoints = {"job", "trial", "save_trace", "artifact_page", "conversation_data",
-                        "trace_span_data", "reconcile_page", "feasibility_page", "judge_trial_route",
-                        "judge_job_route", "judge_tasks_route", "judge_feasibility_route"}
-    if has_request_context() and endpoint in record_endpoints and "workspace" not in values:
+    """Carry evidence provenance through links, forms, and lazy detail requests:
+    every route of a job's record takes its `job_id`."""
+    if has_request_context() and "job_id" in values and "workspace" not in values:
         name = request.args.get("workspace")
         if name:
             values["workspace"] = name
@@ -447,7 +476,7 @@ def _job_for_request(job_id):
     of a job's agents is ``<folder>~<agent>``). The whole workspace on any
     doubt: another workspace asked for, no such folder, or several."""
     ws = STATE["workspace"]
-    if ws is not None and not request.args.get("workspace") and "" not in request_memo("jobs"):
+    if ws is not None and request.args.get("workspace", "") in ("", ws.name) and "" not in request_memo("jobs"):
         names = {job_id, job_id.rsplit("~", 1)[0]}
         dirs = [d for d in parse.find_job_dirs(STATE["job_roots"]) if os.path.basename(d) in names]
         if len(dirs) == 1:

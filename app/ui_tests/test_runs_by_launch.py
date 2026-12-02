@@ -99,7 +99,7 @@ class RunsByLaunch(unittest.TestCase):
                 self.assertIn("unmerged", html)
                 self.assertEqual(len(blocks(html)), 1)
                 self.assertIn('class="dataset-count">2 runs<span class="dot">·</span>3 trials', html)
-                self.assertIn("Compare these 2", html)
+                self.assertIn("Compare 2", html)
             # Removing the merge makes both source jobs count again.
             self.jobs = [j for j in jobs if j.job_id != "merged"]
             self.assertIn('data-runs="3" data-trials="3"', self.get("/runs"))
@@ -122,7 +122,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertEqual(sweep.count('<tr class="la-control'), 2)
         self.assertIn("75%", text); self.assertIn("33%", text)                         # weak: 1 of the 3 that ran; the rate limit is infra
         self.assertIn("?job=sweep-0919-strong&amp;job=sweep-0919-weak", sweep)      # compare the two finished agents
-        self.assertIn("Compare these 2", text)
+        self.assertIn("Compare 2", text)
         self.assertIn("No nop or oracle ran with this launch", text_of(later))
         self.assertIn("Compare needs two finished agents", text_of(later))
 
@@ -174,22 +174,21 @@ class RunsByLaunch(unittest.TestCase):
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
         first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False)
         second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
-        with patch("web.shared.run_for", side_effect=lambda key: {"first": first, "second": second}[key]), \
-             patch("web.runs._control_planned", return_value=""):
-            self.assertEqual(_launch_view(group, {}, {}, {})["paused"], "second")
+        with patch("web.runs._control_planned", return_value=""):
+            self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
     def test_a_run_record_groups_its_jobs_and_names_the_ones_not_written_yet(self):
         plan = SimpleNamespace(name="sweep-0919", recipe={"agents": ["my-agent", "opencode", "claude-code"]}, runner="harbor",
                                jobs=[{"name": "sweep-0919-strong"}, {"name": "sweep-0919-weak"}, {"name": "sweep-0919-claude-code"}])
         ex = SimpleNamespace(id="r1", plan=plan, state="paused", started=1.0, finished=None, job_state=lambda job_id: None, live_state=lambda job_id: "paused",
-                             summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": "paused"})
+                             jobs=self.temp.name, summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": "paused"})
         with patch.dict(execution.EXECUTIONS, {"r1": ex}, clear=True):
             html = self.get("/runs")
         rec = next(b for b in blocks(html) if 'data-launch="run:r1"' in b)
         self.assertIn("sweep-0919-claude-code", rec)                                   # named by the record, not written yet
         self.assertIn('<span class="la-state paused">', rec); self.assertIn("Open to resume", rec)
         self.assertIn(">claude-code</a>", rec)                                          # its name after the launch's prefix
-        self.assertIn("Open this launch's recipe", rec)
+        self.assertIn("Recipe", rec)
         inferred = next(b for b in blocks(html) if "sweep-0919-nop" in b)
         self.assertNotIn("sweep-0919-strong", inferred)                                 # the record's jobs are not also inferred
 
@@ -197,10 +196,10 @@ class RunsByLaunch(unittest.TestCase):
         """Not "not in this workspace": its job was never written anywhere."""
         from nullius import progress
         plan = execution.Plan(name="std-0919", script="", runner="standard", jobs=[{"name": "std-0919"}],
-                              parts=[{"id": "reference", "label": "Reference", "script": "true"}])
+                              parts=[{"id": "goose", "label": "Goose", "script": "true"}])
         with tempfile.TemporaryDirectory() as root:
-            ex = execution.Execution(plan, root=root, record={"id": "r3", "state": "failed", "launched": "reference", "error": "Reference exited 2",
-                                                               "ends": {"reference": {"rc": 2, "at": 1.0, "label": "Reference"}}})
+            ex = execution.Execution(plan, root=root, record={"id": "r3", "state": "failed", "launched": "goose", "error": "Goose exited 2",
+                                                               "ends": {"goose": {"rc": 2, "at": 1.0, "label": "Goose"}}})
             ex.jobs = self.ws.roots[0]                                          # its job root is the workspace's: a launch here
             progress.Reporter(f"{ex.jobs}/std-0919").emit("refused", detail="could not install what the run needs: npm is not on this machine")
             self.addCleanup(shutil.rmtree, f"{ex.jobs}/std-0919", True)
@@ -318,7 +317,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertEqual(between.count("<div"), between.count("</div>"))           # a sibling, never inside the hidden view
         self.assertIn('aria-pressed="true">All runs</a>', html)
         for job in self.jobs:
-            self.assertIn(f'<td data-col="run"><a href="/job/{job.job_id}">', html)   # every run, one row
+            self.assertIn(f'<td data-col="run"><a href="/job/{job.job_id}?', html)   # every run, one row
         self.assertIn("Tick two or more runs to compare", html)
 
 

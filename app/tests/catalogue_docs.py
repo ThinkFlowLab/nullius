@@ -1,7 +1,7 @@
 """The Supported pages, generated from the catalogue.
 
 Under `docs/agents/supported/`, `docs/benchmarks/supported/` and
-`docs/capabilities/supported/`, a `README.md` holds a block between two markers
+`docs/modules/supported/`, a `README.md` holds a block between two markers
 and every entry has a page of its own, `<key>.md`, written whole. All of it
 is rendered from explicit bundled roots under `app/nullius/catalogue/`,
 independent of personal catalogue overlays, so the documentation names exactly
@@ -38,7 +38,7 @@ INDEX = "README.md"
 SECTIONS = {
     "agents": os.path.join(REPO, "docs", "agents", "supported"),
     "benchmarks": os.path.join(REPO, "docs", "benchmarks", "supported"),
-    "capabilities": os.path.join(REPO, "docs", "capabilities", "supported"),
+    "modules": os.path.join(REPO, "docs", "modules", "supported"),
 }
 YES, NO, NONE, UNTESTED = "✓", "✗", "–", "not tested"
 MARK = {YES: '<span class="mark">✓</span>', NO: '<span class="mark no">✗</span>', NONE: '<span class="mark none">–</span>',
@@ -133,7 +133,7 @@ def _link(text: str, target: str) -> str:
 
 
 def _page_of(d: dict) -> str:
-    """The page of an agent, capability or benchmark, from its index: `<key>.md`."""
+    """The page of an agent, Module or benchmark, from its index: `<key>.md`."""
     return f"{d['key']}.md"
 
 
@@ -201,11 +201,11 @@ def _why(reasons: list) -> str:
 def _fits(benches: list, others: list) -> dict:
     """{benchmark key: {ref: reasons or []}} for every pair."""
     return match.table(benches, [o for o in others if o.get("_kind") == "agent"],
-                       [o for o in others if o.get("_kind") == "capability"])
+                       [o for o in others if o.get("_kind") == "module"])
 
 
 def _fit_matrix(benches: list, others: list, link=None) -> tuple:
-    """An agent or capability per row, a benchmark per column over the ports it
+    """An agent or Module per row, a benchmark per column over the ports it
     needs: ✓ when the pair fits, ✗ with the reason on hover when it does
     not. Groups and rows for :func:`_grouped`."""
     table = _fits(benches, others)
@@ -339,14 +339,14 @@ def _fit_block(benches: list, others: list, link=None) -> list:
 
 
 def _feature_ports() -> list:
-    return [(name, port) for name, port in ports.PORTS.items() if port["family"] == "capability"]
+    return [(name, port) for name, port in ports.PORTS.items() if port["family"] == "module"]
 
 
 def render_features_index() -> str:
-    capabilities = _load("capability")
-    real = [f for f in capabilities if not f.get("example")]
-    examples = [f for f in capabilities if f.get("example")]
-    out = ["### Available capabilities", ""]
+    modules = _load("module")
+    real = [f for f in modules if not f.get("example")]
+    examples = [f for f in modules if f.get("example")]
+    out = ["### Available Modules", ""]
     seen, rows = set(), []
     for f in real:
         if f["key"] in seen:
@@ -355,7 +355,7 @@ def render_features_index() -> str:
         versions = [x for x in real if x["key"] == f["key"]]
         rows.append([_link(f.get("label", ""), _page_of(f)), _chips(_ref(v) for v in versions), f.get("summary", ""),
                      _chips(_offered(f)) or "none", _from(f) or "this repository", _licence(f) or "not stated"])
-    out += [_table(["Capability", "Versions (bare key: the default)", "What it is", "Port proven", "From", "Licence"], rows), ""]
+    out += [_table(["Module", "Versions (bare key: the default)", "What it is", "Port proven", "From", "Licence"], rows), ""]
     if examples:
         out += ["- Examples, never offered for a run: "
                 + "; ".join(f"`{_ref(f)}` ({f.get('label')}: {f.get('summary')})" for f in examples), ""]
@@ -364,11 +364,11 @@ def render_features_index() -> str:
     out += [_table(["Port", "Label", "What it proves"], [[f"`{name}`", port["label"], port["summary"]] for name, port in feature_ports]), ""]
     kitted = _kitted(feature_ports)
     rows = [[f'<a href="{_page_of(f)}"><code>{_ref(f)}</code></a>' if not f.get("example") else f"<code>{_ref(f)}</code>",
-             *_port_row(f, kitted, [], "")] for f in capabilities]
-    out += [_grouped([("Capability", ["Capability"]), ("Ports", [port["label"] for _, port in kitted])], rows), "", LEGEND, ""]
-    out += ["### Benchmarks each capability fits", ""]
-    benches = [b for b in _load("benchmark", every=False) if b.get("family") == "capability"]
-    out += _fit_block(benches, capabilities, lambda o: _page_of(o) if not o.get("example") else "")
+             *_port_row(f, kitted, [], "")] for f in modules]
+    out += [_grouped([("Module", ["Module"]), ("Ports", [port["label"] for _, port in kitted])], rows), "", LEGEND, ""]
+    out += ["### Benchmarks each Module fits", ""]
+    benches = [b for b in _load("benchmark", every=False) if b.get("family") == "module"]
+    out += _fit_block(benches, modules, lambda o: _page_of(o) if not o.get("example") else "")
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -393,7 +393,7 @@ def render_feature_page(versions: list) -> str:
                 for name, (spec, vs) in options.items()]
         out += [_table(["Option", VALUES, "What it sets", "Versions"], rows), ""]
     out += ["## Benchmarks it fits", ""]
-    benches = [b for b in _load("benchmark", every=False) if b.get("family") == "capability"]
+    benches = [b for b in _load("benchmark", every=False) if b.get("family") == "module"]
     out += _fit_block(benches, versions)
     return "\n".join(out).rstrip() + "\n"
 
@@ -463,11 +463,11 @@ def _setups(v: dict) -> str:
     original = setups.get("original")
     if not original:
         return "none"
-    fixed = original.get("models") or v.get("simulator") or (v.get("score") or {}).get("judge")
+    fixed = definitions.paper_models(original) or v.get("simulator") or (v.get("score") or {}).get("judge")
     model_choice = ", ".join((["Like the paper"] if fixed else []) + (["Like the leaderboard"] if v.get("leaderboard") else []) + ["Any of your choice"])
     model_choice = " or ".join(model_choice.rsplit(", ", 1))
     participant = original.get("reference_agent") or ("its own agents" if definitions.own_agents(v)
-                                                      else "Original memory" if v.get("family") == "capability" else "No agent")
+                                                      else "Original memory" if v.get("family") == "module" else "No agent")
     return f"Original · {participant} · {model_choice}"
 
 
@@ -511,7 +511,7 @@ def render_benchmarks_index() -> str:
                      MARK[YES], MARK[YES if pipeline else NONE], MARK[YES if your_model else NONE]])
     out += [_grouped([("Benchmark", ["Benchmark"]), ("Needs, ports proven", ["Needs, ports proven"]),
                       ("Controls, written by", list(definitions.CONTROLS)),
-                      ("Runs with, any model", ["your agent or capability", "as published", "as published, your model"])], rows), "",
+                      ("Runs with, any model", ["your agent or Module", "as published", "as published, your model"])], rows), "",
             "- Nullius wrote a control where the upstream published none."
             + (" On Harbor alone, `nop` is Harbor's own agent and `oracle` applies the task's reference solution."
                if any(b.key not in by_key for b in entries) else ""),
@@ -562,6 +562,11 @@ def render_benchmark_page(entry, cat, by_key: dict, versions: list) -> str:
     if entry.published:
         out += ["## As published", "",
                 _table(["Harbor agent, among the builder's", "Model", "What it is"], [[f"`{entry.published['agent']}`", "any", entry.published["says"]]]), ""]
+    fixes = [(v["_ref"], f) for v in (versions if d else []) for f in (v.get("upstream") or {}).get("fixes") or []]
+    if fixes:
+        out += ["## Changes from official", ""]
+        out += [f"- `{ref}`: {_cell(t + (f'[{w}]({u})' if u else '') + rest)}" for ref, f in fixes
+                for t, w, u, rest in [definitions.fix_parts(f)]] + [""]
     if entry.good_to_know:
         out += ["## Good to know", ""]
         out += [f"- {_cell(note)}" for note in entry.good_to_know] + [""]
@@ -579,7 +584,7 @@ def render_benchmark_page(entry, cat, by_key: dict, versions: list) -> str:
 
 
 
-INDEXES = {"agents": render_agents_index, "benchmarks": render_benchmarks_index, "capabilities": render_features_index}
+INDEXES = {"agents": render_agents_index, "benchmarks": render_benchmarks_index, "modules": render_features_index}
 
 
 def render_pages(kind: str) -> dict:
@@ -593,7 +598,7 @@ def render_pages(kind: str) -> dict:
         return {f"{b.key}.md": render_benchmark_page(b, cat, by_key, versions.get(b.key, [])) for b in cat.benchmarks}
     render = render_agent_page if kind == "agents" else render_feature_page
     groups = {}
-    for d in _load("agent" if kind == "agents" else "capability"):
+    for d in _load("agent" if kind == "agents" else "module"):
         if not d.get("example"):
             groups.setdefault(d["key"], []).append(d)
     return {f"{key}.md": render(versions) for key, versions in groups.items()}

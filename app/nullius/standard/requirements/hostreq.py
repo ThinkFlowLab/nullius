@@ -1,6 +1,6 @@
 """A benchmark's host requirements (``host`` in its ``standard.json``): what
 the machine its driver runs on must have for some of its options - programs on
-PATH, installed by ``apt`` and ``npm``. Drivers for agent/capability runs stay
+PATH, installed by ``apt`` and ``npm``. Drivers for agent/Module runs stay
 on the machine; Docker Original setups install those with an ``install`` in
 their image and are refused the rest (a GPU).
 

@@ -1,7 +1,7 @@
 """A run written as a job in Harbor's shape, so every page reads it unchanged.
 
 ``<jobs>/<job>/``: ``config.json`` (what was run: the benchmark, the agent or
-capability, the model), ``result.json`` (the counts), and one folder per unit -
+Module, the model), ``result.json`` (the counts), and one folder per unit -
 a trial - holding:
 
 - ``result.json``: the unit, the agent, the timings, the verdict
@@ -9,7 +9,7 @@ a trial - holding:
   the cost the relay recorded;
 - ``agent/trajectory.json``: ATIF, built from what Nullius saw - the session's
   events over ACP (the prompt, the agent's messages and thoughts, each tool
-  call with its result) or, for a capability, each request it was sent and its
+  call with its result) or, for a Module, each request it was sent and its
   reply - with the model calls' tokens and cost from the relay;
 - ``agent/trace.json``: the same run as a timeline, ``harbor-trace-v1``: each
   model call as the relay timed it, each tool call as Nullius saw it start and
@@ -32,6 +32,7 @@ from typing import Dict, List, Optional
 
 from nullius import ondisk
 from nullius.standard.calls import ledger
+from nullius.standard.contract import definitions
 from nullius.traces import otel
 from nullius.traces.breakdown import breakdown
 
@@ -150,11 +151,11 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
                               "total_cached_tokens": tot["cached"], "total_cost_usd": tot["cost"], "total_steps": len(steps)}}
 
 
-REPLY_CHARS = 100_000      # a capability's reply in its trajectory: its memory and its trace, one request's
+REPLY_CHARS = 100_000      # a Module's reply in its trajectory: its memory and its trace, one request's
 
 
-def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], capability: dict, model: str, session: str) -> dict:
-    """ATIF for a capability: each request Nullius sent it (``add``, ``recall``)
+def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: dict, model: str, session: str) -> dict:
+    """ATIF for a Module: each request Nullius sent it (``add``, ``recall``)
     as a tool call and its reply as the observation, whole up to ``REPLY_CHARS``
     (a reply's ``trace`` is what the library did); then the benchmark's own
     model calls, from the relay, as the reader's steps."""
@@ -162,7 +163,7 @@ def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], capabili
     for i, x in enumerate(exchanges):
         cid = f"{x['op']}-{i + 1}"
         steps.append({"step_id": len(steps) + 1, "timestamp": iso(x.get("t0")), "source": "agent",
-                      "message": "", "tool_calls": [{"tool_call_id": cid, "function_name": f"{capability['key']}.{x['op']}",
+                      "message": "", "tool_calls": [{"tool_call_id": cid, "function_name": f"{module['key']}.{x['op']}",
                                                      "arguments": x.get("request") or {}}],
                       "extra": {"ended_at": iso(x.get("t1"))},
                       "observation": {"results": [{"source_call_id": cid, "content": json.dumps(x.get("reply"))[:REPLY_CHARS]}]}})
@@ -183,7 +184,7 @@ def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], capabili
         steps.append(st)
     tot = _usage_total(calls)
     return {"schema_version": "ATIF-v1.6", "session_id": session,
-            "agent": {"name": capability.get("key"), "version": "", "model_name": model},
+            "agent": {"name": module.get("key"), "version": "", "model_name": model},
             "steps": steps,
             "final_metrics": {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"],
                               "total_cached_tokens": tot["cached"], "total_cost_usd": tot["cost"], "total_steps": len(steps)}}
@@ -225,24 +226,18 @@ def agent_name(other: dict) -> str:
 
 
 def _version(bench: dict) -> dict:
-    """A benchmark with versions says which one ran (``benchmark_version``), and the
-    ``key@version`` that names it; one without says nothing more than its key."""
-    v = bench.get("_version") if "@" in str(bench.get("_ref") or "") else None
+    """Record the explicit benchmark release or source pin, never an inferred current default."""
+    v = definitions.version_identity(bench)
     return {"benchmark_version": v, "benchmark_ref": bench["_ref"]} if v else {}
 
 
 def _write(path: str, text: str) -> None:
-    """A trial file written as a new regular file: whatever is at the path -
+    """A trial file written whole (``ondisk.write_whole``) as a new regular file: whatever is at the path -
     a link the agent planted in a folder it could write, above all - is
     replaced, never written through (verifier/score.json -> ~/.bashrc)."""
-    if os.path.islink(path) or (os.path.lexists(path) and not os.path.isfile(path)):
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)                      # a rename replaces anything else, never a folder
+    ondisk.write_whole(path, text, mode=0o644)
 
 
 def mean_score(results: List[dict]):
@@ -326,7 +321,7 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
 
 def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tuple) -> Optional[dict]:
     """``agent/trace.json``: the agent's window as one session, its turns in it
-    (an agent's only: a capability's and a setup's user steps are the benchmark's
+    (an agent's only: a Module's and a setup's user steps are the benchmark's
     own model calls), each holding the model calls and tool calls that began in
     it. Nothing recorded, no trace: a control has none to show."""
     agent = other.get("_kind") == "agent"
@@ -526,7 +521,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
            "verifier": {"started_at": iso(checking[0]), "finished_at": iso(checking[1])} if checking and checking[0] and checking[1] else None,
            "agent_result": {"n_input_tokens": tot["input"], "n_output_tokens": tot["output"], "n_cache_tokens": tot["cached"],
                             "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"]},
-           "standard": {"benchmark": bench["key"], "family": bench["family"], "needs": bench["needs"], "unit": unit,
+           "standard": {"benchmark": bench["key"], "family": definitions.names.wire(bench["family"]), "needs": bench["needs"], "unit": unit,
                         "plugged": other.get("_ref") or other["key"], "job": job, **_version(bench), **_control(other), **_setup(other),
                         **({"environment": environment} if environment else {}), **({"image": image} if image else {}),
                         **({"served": who} if (who := served(calls if served_calls is None else served_calls, serving)) else {}),
@@ -539,6 +534,12 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
         res["verifier_result"] = {"rewards": rewards}
         if score.get("stopped"):
             res["verifier_result"]["stopped"] = str(score["stopped"])
+        also = score.get("complement")
+        if (isinstance(also, dict) and isinstance(also.get("label"), str) and type(also.get("score")) in (int, float)
+                and type(also.get("n")) is int and also["n"] > 0):
+            # a second score beside the reward, never in its place (an experiment judge's): the job weighs it by its n
+            res["verifier_result"]["complement"] = {"label": also["label"], "score": float(also["score"]), "n": also["n"],
+                                                   **({"why": also["why"]} if isinstance(also.get("why"), str) else {})}
         parts = score.get("parts")
         if isinstance(parts, dict) and isinstance(parts.get("n"), int) and not isinstance(parts["n"], bool) and parts["n"] > 0:
             # a score over several parts (a conversation's questions): the job's mean weighs it by them
@@ -575,7 +576,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
 
 def job_uuid(job_dir: str, *, benchmark: str, plugged: str, model: str, dataset: str) -> Optional[str]:
     """The identity a job already in ``job_dir`` keeps when the run is the same job: its
-    ``config.json`` names the same benchmark, plugged agent or capability, model and dataset.
+    ``config.json`` names the same benchmark, plugged agent or Module, model and dataset.
     The uid it is read under (``nullius.runs.uid``): its declared ``standard.uuid`` when that
     is a UUID, else the derived one, so what was recorded against it still finds it. None
     otherwise: another job under the same name is a job of its own."""
@@ -606,16 +607,22 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  options: Optional[dict] = None, launch: str = "", shard: Optional[dict] = None, repeat: int = 1,
                  retries: int = 0, bench_options: Optional[dict] = None,
                  simulator: str = "", prices: Optional[dict] = None, units_file: Optional[dict] = None,
+                 task_set: Optional[dict] = None, start_with: Optional[dict] = None,
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
-                 exchanges: str = "", exchanges_max_mb: Optional[int] = None):
+                 exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None):
     """``unsandboxed`` is true for an agent on the local backend only: in a
     container (``backend``, ``image``) it is not. ``standard.options`` holds
     every option's value, the defaults included, so two runs read side by side
     say what differed. ``launch`` and ``shard``: a shard of a launch run over
     several machines (``shard``), which ``merge`` reads back. ``units_file``:
     the file a run's units were listed in (``run.units_file``), its name, its
-    sha256 and its units, said only for such a run. ``repeat``: how
+    sha256 and its units, said only for such a run. ``task_set``: the task
+    set a run's units came from (``sets.record``): its id, name, revision,
+    hash and units, and what ``set import`` rebuilds the entry from, said
+    only for such a run. ``start_with``: a run started on some of its plan
+    (``run.Run.start_record``): how the start was named and its units, said only
+    for such a run; ``units`` is then the whole plan's. ``repeat``: how
     many times each unit was run, each an attempt, said only when more than
     once; ``retries``: how many times an attempt could be tried again after a
     failure a further try might mend (``retries.retryable``), always said.
@@ -629,7 +636,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     a unit's agent the run forced (``run --timeout``, ``--max-turns``,
     ``--max-calls``), when it forced any.
     ``served_by``: by model, the serving providers the run let answer it
-    (``--served-by``), said only for a run that pinned them.
+    (``--served-by``), said only for a run that pinned them. ``reasoning``: by
+    model, the reasoning the run set (``--reasoning``), said only for a run that set one.
     ``exchanges`` and ``exchanges_max_mb``: what each unit's relay kept of
     its agent's calls (``run --exchanges``) and its bound in MB, said for
     every run that gives them.
@@ -638,7 +646,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     uid = job_uuid(job_dir, benchmark=bench["key"], plugged=other.get("_ref") or other["key"], model=model,
                    dataset=f"{bench['key']}/{dataset}") or str(uuid.uuid4())
     ondisk.write_whole(os.path.join(job_dir, "config.json"), json.dumps({"job_name": job, "runner": "standard", "runner_label": "Nullius",
-                   "standard": {"uuid": uid, "benchmark": bench["key"], **_version(bench), "plugged": other.get("_ref") or other["key"], "kind": other["_kind"], "provider": provider,
+                   "standard": {"uuid": uid, "benchmark": bench["key"], **_version(bench), "plugged": other.get("_ref") or other["key"], "kind": definitions.names.wire(other["_kind"]), "provider": provider,
                                 "needs": bench["needs"], "permissions_granted": granted,
                                 "unsandboxed": granted and backend == "local", "backend": backend,
                                 **({"image": image} if image else {}), **({"boat_size": boat_size} if boat_size else {}),
@@ -646,11 +654,14 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
                                 **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),
+                                **({"task_set": task_set} if task_set else {}),
+                                **({"start_with": start_with} if start_with else {}),
                                 **({"repeat": repeat} if repeat > 1 else {}), "retries": retries, **({"prices": prices} if prices else {}),
                                 **({"constraints": constraints} if constraints else {}),
                                 **({"timeouts": timeouts} if timeouts else {}), **({"max_turns": max_turns} if max_turns else {}),
                                 **({"max_calls": max_calls} if max_calls else {}),
                                 **({"served_by": dict(sorted(served_by.items()))} if served_by else {}),
+                                **({"reasoning": dict(sorted(reasoning.items()))} if reasoning else {}),
                                 **({"exchanges": exchanges, "exchanges_max_mb": exchanges_max_mb} if exchanges else {})},
                    "runner_items": [bench["units"]["noun"], bench["units"]["nouns"]],
                    "n_concurrent_trials": concurrency,

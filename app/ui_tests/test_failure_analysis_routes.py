@@ -13,7 +13,7 @@ from unittest.mock import patch
 from nullius import workspace
 from nullius.judge import store
 from tests.test_reconcile import record
-from nullius.runs import failure_analysis as fa
+from nullius.runs import failure_analysis as fa, parse
 from .test_routes import web
 
 
@@ -170,9 +170,14 @@ class FailureTab(unittest.TestCase):
         tmp = Path(self.temp.name)
         self.job = plain_job(tmp / "jobs", "run-t", {"t1__1": ("t1", 1), "t2__1": ("t2", 0),
                                                      "t3__1": ("t3", 0), "t3__2": ("t3", 0)})
+        self.units = plain_job(tmp / "jobs", "run-u", {"u__1": ("group-1", 1), "u__2": ("group-1", 0)})
+        for name, unit in (("u__1", "group/1"), ("u__2", "group-1")):       # two units, one display name
+            result = self.units / name / "result.json"
+            result.write_text(json.dumps(dict(json.loads(result.read_text()), standard={"unit": unit})))
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(web.shared, "WS_HOME", str(tmp / "ws")))
+        stack.enter_context(patch.object(store, "home", return_value=str(tmp / "data")))
         stack.enter_context(patch.dict(web.app.config, TESTING=True))
         stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
         stack.enter_context(patch.object(fa, "who", lambda: "Ann"))
@@ -220,6 +225,53 @@ class FailureTab(unittest.TestCase):
         self.assertIn('value="two readings"', html)
         self.assertIn('value="updated evidence"', html)
         self.post("t1__1", action="remove_flag")
+        self.assertEqual(fa.load(str(self.job)).flags, {})
+
+    def test_a_flag_on_one_unit_leaves_the_unit_that_shares_its_name(self):
+        r = self.client.post("/failure/run-u/u__2", data={"csrf": "tab-test", "action": "flag", "kind": "flawed", "category": "c"})
+        self.addCleanup(r.close)
+        self.assertEqual(set(fa.load(str(self.units)).flags), {"group-1"})
+        self.assertIn('id="fa-flag-value">Flawed</b>', self.page("/trial/run-u/u__2"))
+        self.assertNotIn('id="fa-flag-value"', self.page("/trial/run-u/u__1"))
+        job = self.page("/job/run-u?flawed=1")
+        self.assertIn('Filtered score <b>100%</b>', job)                      # group/1's pass stays
+        self.assertEqual(len(re.findall(r'<tr [^>]*data-task-flag="flawed"', job)), 1)
+
+    def test_a_record_under_a_name_two_units_share_is_not_accepted_or_removed_from_a_trial(self):
+        fa.update(str(self.units), lambda a: a.set_flag("group-1", "flawed", "c", by="bot", source="import:old"))
+        for action in ("accept", "remove_flag"):                              # a form kept from before, on the unit of that name
+            r = self.client.post("/failure/run-u/u__2", data={"csrf": "tab-test", "action": action})
+            self.addCleanup(r.close)
+            self.assertEqual(r.status_code, 400, action)
+        self.assertEqual({k: f.status for k, f in fa.load(str(self.units)).flags.items()}, {"group-1": "pending"})
+
+    def checksums(self, **by_trial):
+        for trial, checksum in by_trial.items():
+            result = self.job / trial / "result.json"
+            body = {k: v for k, v in json.loads(result.read_text()).items() if k != "task_checksum"}
+            result.write_text(json.dumps(dict(body, **({"task_checksum": checksum} if checksum else {}))))
+
+    def test_a_flag_set_from_an_attempt_is_on_the_version_that_attempt_ran(self):
+        self.checksums(t3__1="A", t3__2="B")
+        self.assertEqual(self.post("t3__2", action="flag", kind="flawed", category="c").status_code, 302)
+        self.assertEqual(fa.load(str(self.job)).flags["t3"].task_version, "B")
+        self.assertIn('id="fa-flag-value">Flawed</b>', self.page("/trial/run-t/t3__2"))
+        self.assertNotIn('id="fa-flag-value"', self.page("/trial/run-t/t3__1"))        # the other attempt: not its flag
+        job = self.page("/job/run-t?flawed=1")
+        self.assertEqual(re.findall(r'data-trial="([^"]+)" data-task-flag="flawed"', job), ["t3__2"])
+        self.assertNotRegex(job, r'<tr class="task-group"[^>]*data-task-flag')          # the task keeps an attempt
+        rows = dict(re.findall(r'<tr [^>]*?data-(?:trial|group)="([^"]+)"[^>]*>(.*?)</tr>', job, re.S))
+        self.assertEqual([name for name in ("g-t3__1", "t3__1", "t3__2") if 'class="tflag' in rows[name]], ["t3__2"])
+        for name in ("t3__1", "t3__2"):                                                 # the tab says what the flag covers
+            tab = self.page(f"/trial/run-t/{name}")
+            self.assertIn("<h3>Task flag · 1 of 2 attempts</h3>", tab)
+            self.assertIn('id="fa-flag-scope">One flag per task in this run, shared by attempts of the same version.</p>', tab)
+        for action in ("accept", "remove_flag"):
+            self.assertEqual(self.post("t3__1", action=action).status_code, 400, action)
+        self.assertEqual(self.post("t3__2", action="remove_flag").status_code, 302)
+        # an attempt that records no version would cover the other one's: refused
+        self.checksums(t3__2=None)
+        self.assertEqual(self.post("t3__2", action="flag", kind="flawed", category="c").status_code, 400)
         self.assertEqual(fa.load(str(self.job)).flags, {})
 
     def test_the_category_box_suggests_this_benchmarks_categories_first(self):
@@ -274,7 +326,7 @@ class FailureTab(unittest.TestCase):
         twice = self.page("/trial/run-t/t3__2")
         self.assertIn("<h3>Why attempt 2 failed</h3>", twice)
         self.assertIn("<h3>Task flag · all 2 attempts</h3>", twice)
-        self.assertIn('id="fa-flag-scope">One flag per task in this run: it shows on every attempt.</p>', twice)
+        self.assertIn('id="fa-flag-scope">One flag per task in this run, shared by attempts of the same version.</p>', twice)
 
     def test_a_remote_browser_sees_the_tab_without_forms_and_cannot_write(self):
         self.post("t2__1", action="label", label="model")
@@ -356,6 +408,23 @@ class CompareFilters(unittest.TestCase):
         self.assertEqual([sorted(t.task_base for t in j.trials) for j in view.jobs], [["t1", "t2", "t4"]] * 2)
         self.assertEqual(view.set_aside_trials, (1, 1))
         self.assertEqual(view.shared_tasks, 3)                                 # the shared tasks left
+        # the command, for the same choice: the page's totals and rows; without it, none set aside
+        import io
+        from contextlib import redirect_stdout
+        from nullius.compare import cli as compare_cli
+
+        def run(*argv):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(compare_cli.main([str(Path(self.temp.name) / "jobs"), "run-a", "run-b", *argv]), 0)
+            return out.getvalue()
+        doc = json.loads(run("--exclude", "ambiguous", "--json"))
+        self.assertEqual([(t["n_trials"], t["n_resolved"], t["adjusted_solve_rate"]) for t in (r["totals"] for r in doc["runs"])],
+                         [(len(j.trials), j.n_resolved, j.adjusted_solve_rate) for j in view.jobs])
+        self.assertEqual([r["task"] for r in doc["tasks"]], [row.task for row in view.tasks])
+        self.assertEqual((doc["flags"]["set_aside"], doc["flags"]["set_aside_trials"], doc["flags"]["differ"]), (["t3"], [1, 1], ["t3"]))
+        self.assertIn("filtered (ambiguous): 1 task set aside in every column · trials set aside 1, 1", run("--exclude", "ambiguous"))
+        self.assertEqual([r["totals"]["n_trials"] for r in json.loads(run("--json"))["runs"]], [4, 4])
 
     def test_the_sidebars_compare_link_does_not_carry_the_filters(self):
         html = self.page(self.base + "&flawed=1")
@@ -383,6 +452,120 @@ class CompareFilters(unittest.TestCase):
             web.shared.open_workspace(self.ws)
         self.assertIn('id="compare-set-aside">Filtered: 0 tasks set aside', html)
         self.assertIn('title="t5">Flags differ on 1 task</span>', html)
+
+    def test_a_flag_sets_aside_every_identity_its_unit_ran_under(self):
+        from types import SimpleNamespace
+        from nullius.compare import comparison
+        from tests.test_attempts import TaskIdentity
+        from tests.test_comparison import selected
+        where = TaskIdentity.written(SimpleNamespace(tmp=self.temp.name), "twice", [("u", 1.0), ("u", 0.0), ("v", 1.0)])
+        rj = Path(where) / "twice-u0" / "result.json"                        # one attempt records no version
+        body = json.loads(rj.read_text()); del body["standard"]["benchmark_version"]; rj.write_text(json.dumps(body))
+        run = parse.parse_job(where)
+        fa.update(where, lambda a: fa.put_flag(a, run, ("u",), "flawed", "x", by="ann"))
+        self.assertEqual(fa.filtered(run, fa.load(where), ["flawed"]).ran, 1)
+        with web.app.test_request_context("/compare?flawed=1"):
+            aside = web.compare._flag_filter(selected(run))["trials"]
+        self.assertEqual([t.unit for t in comparison.build(selected(run), set_aside=aside).jobs[0].trials], ["v"])
+        # a flag that names a version: the attempt that recorded it alone, in the job's score and in Compare
+        for i, checksum in enumerate("AB"):
+            rj = Path(where) / f"twice-u{i}" / "result.json"
+            rj.write_text(json.dumps(dict(json.loads(rj.read_text()), task_checksum=checksum)))
+        fa.update(where, lambda a: a.set_flag("u", "flawed", "x", by="ann", task_version="B"))
+        with web.app.test_request_context("/job/twice?flawed=1"):
+            score = web.runs._filtered_of(run, *web.runs._analysis_of(run))["view"]
+        self.assertEqual((score.ran, score.set_aside), (2, {"flawed": 1}))
+        with web.app.test_request_context("/compare?flawed=1"):
+            aside = web.compare._flag_filter(selected(run))["trials"]
+        self.assertEqual([t.trial_name for t in comparison.build(selected(run), set_aside=aside).jobs[0].trials], ["twice-u0", "twice-u2"])
+
+    def test_a_flag_on_one_version_sets_aside_the_attempts_that_ran_it_in_one_column(self):
+        from nullius.compare import comparison
+        from tests.test_comparison import selected
+        where = plain_job(Path(self.temp.name) / "attempts", "run-v", {"t1__1": ("t1", 0), "t1__2": ("t1", 1)})
+        fa.update(str(where), lambda a: a.set_flag("t1", "flawed", "x", by="ann", task_version="A"))
+        for checksums in (("A", "B"), ("A", None)):                          # the other attempt: another version, or none
+            for name, checksum in zip(("t1__1", "t1__2"), checksums):
+                rj = where / name / "result.json"
+                rj.write_text(json.dumps(dict(json.loads(rj.read_text()), task_checksum=checksum)))
+            run = parse.parse_job(str(where))
+            with web.app.test_request_context("/compare?flawed=1"):
+                view = comparison.build(selected(run), set_aside=web.compare._flag_filter(selected(run))["trials"])
+            self.assertEqual(([t.trial_name for t in view.jobs[0].trials], view.tasks[0].attempts, view.set_aside_trials),
+                             (["t1__2"], (1,), (1,)), checksums)
+
+    def versions(self, root, runs):
+        """Harbor runs under *root*: per run, each trial's task, reward and checksum (None: not recorded)."""
+        from tests.test_comparison import selected
+        out = []
+        for name, trials in runs.items():
+            where = plain_job(Path(self.temp.name) / root, name, {t: row[:2] for t, row in trials.items()})
+            for t, (_, _, checksum) in trials.items():
+                rj = where / t / "result.json"
+                rj.write_text(json.dumps(dict(json.loads(rj.read_text()), **({"task_checksum": checksum} if checksum else {}))))
+            out.append(where)
+        return out, lambda: selected(*(parse.parse_job(str(where)) for where in out))
+
+    def test_a_task_left_in_one_column_is_in_whole_runs_and_not_matched(self):
+        from nullius.compare import comparison
+        (left, _), picked = self.versions("jobs3", {"run-l": {"x__1": ("x", 0, "A"), "y__1": ("y", 1, None)},
+                                                    "run-r": {"x__1": ("x", 1, None), "y__1": ("y", 1, None)}})
+        fa.update(str(left), lambda a: a.set_flag("x", "flawed", "c", by="ann", task_version="A"))
+        with web.app.test_request_context("/compare?flawed=1"):
+            ff = web.compare._flag_filter(picked())
+        whole, matched = (comparison.build(picked(), cohort, ff["trials"]) for cohort in ("whole", "matched"))
+        tasks = lambda view: [[t.task_base for t in j.trials] for j in view.jobs]
+        self.assertEqual((tasks(whole), tasks(matched)), ([["y"], ["x", "y"]], [["y"], ["y"]]))
+        self.assertEqual((matched.shared_tasks, [r.task for r in matched.tasks], matched.set_aside_trials, matched.excluded_trials),
+                         (1, ["y"], (1, 0), (0, 1)))
+        ws = workspace.create(str(Path(self.temp.name) / "ws"), [str(left.parent)], label="one-column")
+        with patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}):
+            web.shared.open_workspace(ws)
+            html = self.page(f"/compare?pick={ws.name}:run-l&pick={ws.name}:run-r&flawed=1")
+            web.shared.open_workspace(self.ws)
+        self.assertIn('id="compare-set-aside">Filtered: 1, 0 tasks set aside, by column</span>', html)
+
+    def test_a_task_outside_the_matched_cohort_is_not_counted_set_aside(self):
+        from nullius.compare import comparison
+        (left, _), picked = self.versions("jobs5", {"run-l": {"x__1": ("x", 0, None), "y__1": ("y", 1, None)},
+                                                    "run-r": {"y__1": ("y", 1, None)}})
+        fa.update(str(left), lambda a: a.set_flag("x", "flawed", "c", by="ann"))
+        with web.app.test_request_context("/compare?flawed=1"):
+            ff = web.compare._flag_filter(picked())
+        views = [comparison.build(picked(), cohort, ff["trials"]) for cohort in ("whole", "matched")]
+        self.assertEqual([view.set_aside_tasks for view in views], [(1, 0), (0, 0)])
+        ws = workspace.create(str(Path(self.temp.name) / "ws"), [str(left.parent)], label="outside")
+        with patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}):
+            web.shared.open_workspace(ws)
+            html = self.page(f"/compare?pick={ws.name}:run-l&pick={ws.name}:run-r&flawed=1&cohort=matched")
+            web.shared.open_workspace(self.ws)
+        self.assertIn('id="compare-set-aside">Filtered: 0 tasks set aside in every column</span>', html)
+
+    def test_two_columns_that_flag_different_attempts_of_a_task_are_named(self):
+        from nullius.compare import comparison
+        both = {"t1__1": ("t1", 0, "A"), "t1__2": ("t1", 0, "B")}
+        (a, b), picked = self.versions("jobs4", {"run-a": both, "run-b": both})
+        fa.update(str(a), lambda x: x.set_flag("t1", "flawed", "c", by="ann", task_version="A"))
+        for version, differ in (("A", []), ("B", ["t1"])):
+            fa.update(str(b), lambda x: x.set_flag("t1", "flawed", "c", by="ann", task_version=version))
+            with web.app.test_request_context("/compare?flawed=1"):
+                ff = web.compare._flag_filter(picked())
+            self.assertEqual(ff["differ"], differ, version)
+            if version == "A":                       # one attempt of t1 leaves each column: the task stays
+                for cohort in ("whole", "matched"):
+                    view = comparison.build(picked(), cohort, ff["trials"])
+                    self.assertEqual((view.set_aside_trials, view.set_aside_tasks), ((1, 1), (0, 0)), cohort)
+                # the command, for the same choice: the covered attempt alone leaves each column
+                import io
+                from contextlib import redirect_stdout
+                from nullius.compare import cli as compare_cli
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(compare_cli.main([str(a.parent), "run-a", "run-b", "--exclude", "flawed", "--json"]), 0)
+                doc = json.loads(out.getvalue())
+                self.assertEqual(([r["totals"]["n_trials"] for r in doc["runs"]], [r["task"] for r in doc["tasks"]],
+                                  doc["flags"]["set_aside_trials"], doc["flags"]["set_aside_tasks"]),
+                                 ([1, 1], ["t1"], [1, 1], [0, 0]))
 
     def test_an_unreadable_flag_file_is_named(self):
         tmp = Path(self.temp.name)

@@ -18,13 +18,13 @@ list, no history.
   an issue.
 - **Nearby code over assumptions.** Remove the code and comments your change makes
   obsolete.
-- **Facilitator, not re-implementer.** A benchmark, agent or capability runs its
+- **Facilitator, not re-implementer.** A benchmark, agent or Module runs its
   upstream's code at a pin, in its own environment. Ask before writing more
   than glue.
 - **Reuse before adding**, for example `ondisk`, `redact`, `paths`, `providers`.
 - **No machine attribution** in a commit: no assistant `Co-Authored-By`, session
-  link or generated-by line. A pull request names its agents and models under
-  `## Agents` alone. Human co-authors and existing commits stay.
+  link or generated-by line. A pull request may name its agents and models under
+  `## Agents`, nowhere else. Human co-authors and existing commits stay.
 - **Nothing merges without the owner's word.**
 
 ## Pages and commands
@@ -59,7 +59,8 @@ is: `grep -m1 '"""' app/nullius/*.py app/nullius/runs/*.py`.
 | --- | --- |
 | `app/nullius/` itself | What all share: settings, paths, providers, hosts, running a recipe |
 | `app/nullius/runs/`, `traces/`, `compare/` | Reading one job tree, a trial's trace, several runs |
-| `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `capabilities/`: its definition and code |
+| `app/nullius/leaderboard/` | Reading `labels.json`, scoring each axis over its labelled tasks, the board's selection |
+| `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `modules/`: its definition and code |
 | `app/nullius/recipes/`, `harbor/` | What the builder offers and saves; the Harbor a recipe pins |
 | `app/nullius/importers/`, `judge/` | Foreign results in; questions to a judge model |
 | `app/nullius/standard/` | The standard: `contract/`, `requirements/`, `protocols/`, `calls/`, `backends/`, `runner/`, `proofs/`, `pages/`, whose imports never loop, and the conformance `kits/` |
@@ -127,7 +128,7 @@ Add neither by default.
   another source or someone's fixes; never a change of our driver. Bring an
   official version first.
 - Definitions hold configuration. Proof runs write only `proofs.json`: a bundled
-  entry's in a user copy, which then hides the bundled one. Read both through
+  entry's under `paths.proofs_dir()`, copying nothing. Read both through
   `contract/definitions.py`; never infer proven ports from raw JSON.
 
 ## Issues and pull requests
@@ -163,15 +164,17 @@ Short and plain: issues, pull requests, their comments, docs.
 | Any page | `.claude/rules/ui.md`; `/ui-sweep` only when asked |
 | Vocabulary | `docs/concepts.md` |
 | The standard, its ports and kits | `docs/standard.md` |
-| Adding an entry | `/import-benchmark`, `/import-standard`, `/import-agent`, `/import-capability`; by hand, `add-manually.md` under its `docs/` folder |
+| Adding an entry | `/import-benchmark`, `/import-standard`, `/import-agent`, `/import-module`; by hand, `add-manually.md` under its `docs/` folder |
 | Removing an entry | `/remove-integration` |
 | The run builder | `docs/builder.md`; `app/nullius/recipes/launch.py`; `app/static/builder/command-builder-core.js` |
 | A whole design | Docstrings of `execution.py`, `catalogue/catalog.py`, `harbor/source.py`, `runs/live.py` |
 | A command | `docs/cli/README.md` |
+| The API, its client, `nullius remote`, MCP | `docs/api.md`; docstring of `app/web/api.py` |
 | Settings and storage | `docs/settings/README.md`; `app/nullius/settings.py` |
 | Judgement; the PR judge | `docs/judgement.md`; docstring of `.github/scripts/judge_pr.py` |
 | A run that looks wrong, comparing runs | `/run-analysis` |
 | Tasks that may be flawed or ambiguous | `/flag-tasks` |
+| A benchmark's Leaderboard labels | `/label-benchmark` |
 | Stale docs | `/docs-drift` |
 | The website; a release | `app/site/README.md`; `app/packaging/README.md` |
 | This machine | `.claude/environment.local.md`, if present |

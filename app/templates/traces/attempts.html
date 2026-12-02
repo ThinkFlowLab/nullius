@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% from 'traces/_attempts.html' import attempt_tabs, attempt_count %}
-{% block title %}{{ trial.task_base }}, all attempts — Nullius{% endblock %}
+{% block title %}{{ trial.task_base }}, all attempts · Nullius{% endblock %}
 {% block crumb %}/ <a href="{{ url_for('job', job_id=job.job_id) }}">{{ job.job_id }}</a> / {{ trial.task_base }}{% endblock %}
 {% block body %}
 {% set workspace = request.args.get('workspace') %}

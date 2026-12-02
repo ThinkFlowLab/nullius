@@ -14,6 +14,20 @@ def shapes(panel, cls):
     return [m for m in panel.marks if cls in m.cls.split()]
 
 
+def span(t):
+    """Where a one-line text runs, measured here from its anchor and the module's text width."""
+    w = c._width(t.lines[0])
+    x0 = {"start": t.x, "end": t.x - w, "middle": t.x - w / 2}[t.anchor]
+    return x0, x0 + w
+
+
+def x_labels(panel):
+    """The tick labels under the plot, left to right, and the x of each vertical gridline."""
+    labels = sorted((t for t in panel.texts if t.cls == "tick" and t.y > max(m.y2 for m in panel.marks if m.cls == "grid")),
+                    key=lambda t: t.x)
+    return labels, sorted({m.x for m in panel.marks if m.cls == "grid" and m.x == m.x2})
+
+
 class Ticks(unittest.TestCase):
     def test_round_steps_enclose_the_range(self):
         self.assertEqual(c.nice_ticks(0, 1), (0, 0.25, 0.5, 0.75, 1))
@@ -21,11 +35,21 @@ class Ticks(unittest.TestCase):
         self.assertEqual(c.nice_ticks(0.0012, 0.0031)[0], 0.001)
         self.assertEqual(c.nice_ticks(0, 3, step_min=1), (0, 1, 2, 3))       # whole counts never step below one
 
-    def test_long_tick_labels_that_would_touch_leave_one_out_never_the_last(self):
-        p = c.bars(metric(0, 32, 85, 4, fmt=lambda v, step, top: f"${v:.2f}"))
-        labels = [t for t in p.texts if t.cls == "tick"]
-        self.assertEqual([t.lines[0] for t in labels], ["$0.00", "$25.00", "$50.00", "$100.00"])
-        self.assertEqual(len([m for m in p.marks if m.cls == "grid"]) // 4, 5)     # every tick keeps its gridline
+    def test_wide_tick_labels_take_fewer_ticks_and_every_gridline_keeps_its_label(self):
+        for fmt, expected in ((lambda v, step, top: f"${v:.2f}", ["$0.00", "$25.00", "$50.00", "$75.00", "$100.00"]),
+                              (lambda v, step, top: f"${v:.4f}", ["$0.0000", "$50.0000", "$100.0000"])):
+            labels, grid = x_labels(c.bars(metric(0, 32, 85, 4, fmt=fmt)))
+            self.assertEqual([t.lines[0] for t in labels], expected)
+            self.assertEqual(len(grid), len(expected))                                   # a label on every gridline
+            spans = [span(t) for t in labels]
+            self.assertTrue(all(a[1] + 6 <= b[0] for a, b in zip(spans, spans[1:])), spans)    # and none touching
+
+    def test_each_x_label_is_centred_on_its_gridline_where_the_panel_has_room(self):
+        labels, grid = x_labels(c.scatter(metric(0, 0.5, fmt=lambda v, step, top: f"${v:.2f}"), metric(0.4, 0.7)))
+        self.assertEqual([(t.x, t.anchor) for t in labels], [(x, "middle") for x in grid])
+        labels, grid = x_labels(c.bars(metric(0, 32, 85, 4, fmt=lambda v, step, top: f"${v:.2f}")))
+        self.assertEqual((labels[0].x, labels[0].anchor), (0, "start"))          # no room before the first: the panel's edge
+        self.assertEqual([(t.x, t.anchor) for t in labels[1:]], [(x, "middle") for x in grid[1:]])
 
     def test_one_value_still_has_a_range(self):
         ticks = c.nice_ticks(5, 5)
@@ -92,8 +116,24 @@ class Dots(unittest.TestCase):
         p = c.dots(metric(1, None))
         self.assertEqual((len(shapes(p, "dot")), len(shapes(p, "track"))), (1, 1))
 
+    def test_a_reading_never_passes_the_panel_s_right_edge(self):
+        m = c.Metric("Solved", (c.Value("a", 1234, "1234/2000"), c.Value("b", 1500, "1500/2000")))
+        for draw in (c.dots, c.bars):
+            readings = [t for t in draw(m).texts if t.cls == "value"]
+            self.assertEqual(len(readings), 2)
+            self.assertLessEqual(max(span(t)[1] for t in readings), c.WIDTH, draw.__name__)
+
 
 class Scatter(unittest.TestCase):
+    def test_logo_tiles_keep_exact_tooltips_and_distinct_centres(self):
+        values = (c.Value("A", 40, "40", tag="A", key="a"), c.Value("B", 40, "40", tag="B", key="b"))
+        panel = c.scatter(c.Metric("Time", values, bounds=(0, None)), c.Metric("Overall", values), tiles=True)
+        tiles = [m for m in panel.marks if m.shape == "tile"]
+        self.assertEqual({m.key for m in tiles}, {"a", "b"})
+        self.assertEqual(len({(m.x, m.y) for m in tiles}), 2)
+        self.assertTrue(all("Time 40" in m.title for m in tiles))
+        self.assertFalse(any(t.cls == "label" for t in panel.texts))
+
     def test_every_run_keeps_its_own_dot_and_tag_and_ties_sit_around_one_place(self):
         x, y = metric(40, 40, 40, 40, label="Trials"), metric(0, 0, 0, 3, label="Broke")
         p = c.scatter(x, y)
@@ -105,19 +145,46 @@ class Scatter(unittest.TestCase):
         self.assertEqual(p.table[0], ("Name", "Trials", "Broke"))
         self.assertTrue(dots[0].title.startswith("1 run 0: Trials 40, Broke 0"))
 
+    def test_logo_tiles_and_two_line_labels_do_not_overlap(self):
+        x = c.Metric("Time", tuple(c.Value(name, value, str(value), tag=name, note="2.2.2", key=str(i))
+                                   for i, (name, value) in enumerate((("Alpha", 40), ("Bravo", 40), ("Charlie", 40), ("Delta", 40)))))
+        p = c.scatter(x, c.Metric("Overall", tuple(c.Value(v.name, .75, "75%") for v in x.values)), tiles=True)
+        tiles = [(m.x-11, m.y-11, m.x+11, m.y+11) for m in p.marks if m.shape == "tile"]
+        labels = []
+        for t in (t for t in p.texts if t.key):
+            width = c._TAG_W * max(map(len, t.lines))
+            left = {"start": t.x, "middle": t.x-width/2, "end": t.x-width}[t.anchor]
+            labels.append((left, t.y-c._TAG_H+3, left+width, t.y+3+15*(len(t.lines)-1)))
+        self.assertEqual(len(labels), 4)
+        for i, box in enumerate(tiles + labels):
+            for other in (tiles + labels)[i+1:]:    # measured here, not by the placement's own predicate
+                wide, high = (min(box[k+2], other[k+2]) - max(box[k], other[k]) for k in (0, 1))
+                self.assertFalse(wide > 0 and high > 0, (box, other))
+
     def test_tags_stay_inside_the_plot_and_clear_of_each_other(self):
-        values = [(0.40 + k * 0.002, 1 + k * 0.01) for k in range(7)]           # a tight cluster
-        p = c.scatter(metric(*[a for a, _ in values]), metric(*[b for _, b in values]))
-        boxes = []
-        for t in (t for t in p.texts if t.cls == "tag"):
-            w = c._TAG_W * len(t.lines[0])
-            x0 = {"start": t.x, "end": t.x - w, "middle": t.x - w / 2}[t.anchor]
-            boxes.append((x0, t.y - c._TAG_H + 3, x0 + w, t.y + 3))
-        self.assertEqual(len(boxes), 7)
-        for box in boxes:
-            self.assertGreaterEqual(box[0], c._S_LEFT); self.assertLessEqual(box[2], c.WIDTH - 8)
-        clear = sum(not any(c._overlaps(a, b) for b in boxes if b is not a) for a in boxes)
-        self.assertGreaterEqual(clear, 5)
+        cluster = [(0.40 + k * 0.002, 1 + k * 0.01) for k in range(7)]           # a tight cluster
+        close = [(0.87, 0.02), (0.64, 0.9), (0.51, 0.515), (0.51, 0.495), (0.5, 0.46)]     # 3 and 4 nearly at one place
+        for values in (cluster, close):
+            p = c.scatter(metric(*[a for a, _ in values]), metric(*[b for _, b in values]))
+            boxes = []
+            for t in (t for t in p.texts if t.cls == "tag"):
+                w = c._TAG_W * len(t.lines[0])
+                x0 = {"start": t.x, "end": t.x - w, "middle": t.x - w / 2}[t.anchor]
+                boxes.append((x0, t.y - c._TAG_H + 3, x0 + w, t.y + 3))
+            self.assertEqual(len(boxes), len(values))
+            for i, box in enumerate(boxes):
+                self.assertGreaterEqual(box[0], c._S_LEFT); self.assertLessEqual(box[2], c.WIDTH - 8)
+                for other in boxes[i + 1:]:      # measured here, not by the placement's own predicate
+                    wide, high = (min(box[k + 2], other[k + 2]) - max(box[k], other[k]) for k in (0, 1))
+                    self.assertFalse(wide > 0 and high > 0, (values, box, other))
+
+    def test_the_left_margin_fits_the_longest_y_label(self):
+        p = c.scatter(metric(0.4, 0.5, 0.6), metric(0.0012, 0.0016, 0.0019, fmt=lambda v, step, top: f"${v:.4f}"))
+        frame = min(m.x for m in p.marks if m.cls == "grid" and m.y == m.y2)
+        ys = [t for t in p.texts if t.cls == "tick" and t.anchor == "end" and t.x < frame]
+        self.assertEqual(len(ys), 5)
+        self.assertGreaterEqual(min(span(t)[0] for t in ys), 0)                  # inside the panel
+        self.assertLessEqual(max(span(t)[1] for t in ys), frame)                 # and clear of the plot
 
     def test_a_tag_is_the_caller_s_and_a_run_missing_either_value_has_no_dot(self):
         x = c.Metric("X", (c.Value("a", 1, "1", tag="3"), c.Value("b", None, "—", tag="5"), c.Value("d", 2, "2", tag="6")))

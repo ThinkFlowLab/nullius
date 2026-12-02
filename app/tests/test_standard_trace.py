@@ -101,8 +101,8 @@ class AgentTrace(unittest.TestCase):
 
 
 class OtherTrace(unittest.TestCase):
-    def test_a_capabilitys_requests_are_tools_and_its_model_calls_are_not_turns(self):
-        other = {"key": "mem0", "_kind": "capability"}
+    def test_a_modules_requests_are_tools_and_its_model_calls_are_not_turns(self):
+        other = {"key": "mem0", "_kind": "module"}
         calls = [call(2, 3)]
         traj = job.trajectory_from_exchanges([{"op": "recall", "request": {"q": 1}, "reply": {"memory": "x"}, "t0": T, "t1": T + 4}],
                                              calls, other, "m", "j/u")

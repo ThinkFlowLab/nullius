@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
-{% block title %}Benchmarks — Nullius{% endblock %}
+{% block title %}Benchmarks · Nullius{% endblock %}
 {% block crumb %}/ benchmarks{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">
 <script src="{{ url_for('static', filename='tables.js') }}"></script>{% endblock %}
@@ -26,28 +26,29 @@
     </ul>
   {% endcall %}
 
-  {#- A card's fields (web/catalogue.py `_card`); the filters are the category's pills, the origin and what runs it dropdowns; a card shows its default version's origin. #}
+  {#- A card's fields (web/catalogue.py `_card`); the filters are the category's pills, the origin, what runs it and what it needs dropdowns and columns, never on the card. #}
   {% set cols = [dict(key='icon', label='Mark', card='icon', table=false, class='bench-mark'), dict(key='title', label='Name', card='title'),
-                 dict(key='category', label='Category', card='tag', class='cat-tag', filter='pills'), dict(key='default_origin', label='Origin', card='tag', class='origin-tag', table=false), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
-                 dict(key='domain', label='Domain', card='text', off=true), dict(key='runs', label='Runs with', card='badge', class='run-tag', filter='dropdown', filter_icon='runner'),
+                 dict(key='category', label='Category', card='badge', class='cat-tag', filter='pills'), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
+                 dict(key='domain', label='Domain', card='text', class='std-clamp', off=true), dict(key='runs', label='Runs with', class='run-tag', filter='dropdown', filter_icon='runner'),
                  dict(key='tasks', label='Tasks', card='stat', type='num'), dict(key='datasets', label='Datasets', card='stat', type='num'),
-                 dict(key='scoring', label='Scored by', card='stat', class='word'), dict(key='needs', label='Needs', card='note', icon='wrench', off=true),
+                 dict(key='scoring', label='Scored by', card='stat', class='word'), dict(key='needs', label='Needs', filter='dropdown', filter_icon='wrench', off=true),
                  dict(key='blocker', label='Blocker', card='alert')] %}
-  {#- Two shelves: the official benchmarks, then the experiments; the table is one table in that order, its
-      Origin the shelf. #}
-  {% set sort = ['title', 'tasks', 'datasets'] %}{% set shelves = [('official', 'Official'), ('experiment', 'Experiment')] %}
-  {% set rows = [] %}{% for state, _ in shelves %}{% set _ = rows.extend(items|selectattr('shelf', 'equalto', state)) %}{% endfor %}
-  {% call cards('benchmarks', cols, rows, search='Name, category, dataset', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') %}
-  {% for state, heading in shelves %}
-  {% set shelf = items|selectattr('shelf', 'equalto', state)|list %}
-  {% if shelf %}
-  <section class="bench-shelf st-{{ state }}" data-shelf="{{ state }}" data-group aria-labelledby="shelf-{{ state }}">
-    <h2 id="shelf-{{ state }}"><span class="shelf-dot" aria-hidden="true"></span>{{ heading }} <span class="shelf-n" data-group-n>{{ shelf|length }}</span></h2>
-    {{ grid(cols, shelf, every=items, choices=choices, sort=sort) }}
-  </section>
-  {% endif %}
-  {% endfor %}
+  {% set sort = ['title', 'tasks', 'datasets'] %}
+  {% call cards('benchmarks', cols, items, search='Name, category, dataset', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') %}
+  {{ grid(cols, items, every=items, choices=choices, sort=sort) }}
   {% endcall %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='catalogue/catalogue.js') }}"></script><script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='catalogue/catalogue.js') }}"></script><script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>
+<script>
+// the search is kept in the address and the view toggle's links, replaced as it changes: a reload or Back finds it
+(() => {
+  const q = document.querySelector('#benchmarks-tools [data-search]');
+  const keep = url => { const u = new URL(url, location.href), v = q.value.trim(); if (v) u.searchParams.set('q', v); else u.searchParams.delete('q'); return u; };
+  q.value = new URLSearchParams(location.search).get('q') || '';
+  q.addEventListener('input', () => {
+    history.replaceState(null, '', keep(location.href));
+    document.querySelectorAll('#benchmarks-tools .seg-toggle a').forEach(a => { a.href = keep(a.href); });
+  });
+})();
+</script>{% endblock %}

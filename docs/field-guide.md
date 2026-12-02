@@ -18,13 +18,13 @@ Open a trial for the verifier, answer, conversation and recorded model calls. To
 
 ## Controls and port proofs {#proofs}
 
-Benchmarks measure performance. Kits check that an agent or capability implements a port.
+Benchmarks measure performance. Kits check that an agent or Module implements a port.
 
 - **Proven: 2/2.** Passed basic checks out of required basic checks. All must pass to prove the port. Skills are additional checks, required only by benchmarks that ask for them.
 
-- **Original procedure, chosen participant and model.** Reference agents, or No agent · Original for direct model evaluation. Memory benchmarks offer Original memory alongside compatible capabilities. Model choices: [Run builder](builder.md#stages).
+- **Benchmark version, chosen participant and model.** The selected version supplies its procedure by default. Another agent or memory Module replaces it; benchmarks with several upstream agents let you choose among them. Model choices: [Run builder](builder.md#stages).
 
-- **Native and combined setups.** A capability's proof does not prove an agent uses it. Native, augmented and replacement setups need separate evidence. A replacement must disable or redirect the native path; an extra tool alone is not a swap. General agent-plus-capability recipes are not supported yet.
+- **Native and combined setups.** A Module's proof does not prove an agent uses it. Native, augmented and replacement setups need separate evidence. A replacement must disable or redirect the native path; an extra tool alone is not a swap. General agent-plus-Module recipes are not supported yet.
 
 - **Null and reference controls.** The null control leaves the task unanswered; the reference uses the benchmark's declared answer or solution. Inspect both before trusting a new benchmark's scores. Control runs stay out of rankings.
 
@@ -32,7 +32,7 @@ Benchmarks measure performance. Kits check that an agent or capability implement
 
 ## Attempts and retries {#attempts}
 
-An attempt is one run of a task, counted whatever its result. A retry reruns an attempt after an infrastructure or agent failure; its last try is the trial.
+An attempt is one run of a task, counted whatever its result. A retry reruns an attempt after an infrastructure or agent failure; its last try is the trial. A task run again by hand ([`standard rerun`](cli/rerun.md)) is a further try of its attempt, or its first if never begun. A job [started on some of its plan](cli/run.md#plan-the-whole-start-with-some-of-it) has its rates over the tasks run.
 
 Standard runs with repeated, scored attempts record both measures in `pass_hat_k`. They answer different questions.
 
@@ -145,6 +145,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `n_infra` | Trials removed from the adjusted denominator as infrastructure failures or run-imposed interruptions. | derived | any |
 | `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read —. | derived | mixed |
 | `mean_score_planned` | Each trial's score, averaged over every planned trial; unscored: 0. Whole runs only. | derived | mixed |
+| `complement` | An experiment judge's share of answers right (LoCoMo's judge), weighted by how many it judged; beside `mean_score`, never in its place. Only when the run named a judge model. | derived | mixed |
 | `score_by_group · parts_by` | The mean score per value of the field the benchmark breaks it down by (a question's category), from `verifier/parts.json`. | derived | mixed |
 | `n_regressions` | Trials whose patch broke a previously passing test. | derived | swe-bench |
 | `counts` | Trials per outcome. | derived | any |
@@ -152,15 +153,16 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `total_cache_tokens` | The part of those served from cache, as each trial's `result.json` records it. | derived | any |
 | `total_output_tokens` | Completion tokens. | derived | any |
 | `total_cost_usd` | The trials' recorded costs and their retried tries', summed: an estimate, not a bill. Shows — when none recorded one. | derived | any |
-| `duration_min` | The whole run, start to finish. | derived | any |
+| `duration_min` | The first run, start to finish; the job's page adds each later run. | derived | any |
 | `budget` | A standard run's spending cap, from `result.json`: `max_usd` and `spent_usd`, whether it `stopped` the run, the units `cut_off` and `not_run`, and with a cap per unit `unit_max_usd` and `over_unit`. Empty without a cap. | measured | any |
 | `agent_label` | The agent's name: the class of a `module:Class` path, or the trials' own name when the config gives none. | measured | any |
 | `agent_version` | The version the trial's `agent_info` reports. | measured | any |
 | `is_control` | An `oracle` or `nop` run: a check on the tasks, kept out of rankings and totals. Its row reads as a verdict, not a rate. A standard run is one only when its benchmark declares that control. On a benchmark that scores, a control's score of 1 reads as accepted and 0 as rejected. | measured | any |
 | `is_running` | The job records running or pending trials. Numbers are partial. | measured | any |
 | `n_planned / n_retries` | Planned trials from the run record or task count, and retries recorded by the harness. Repeated attempts are separate trials, not retries. | measured | any |
+| `n_tasks_run · start_with` | Tasks with a trial, of `n_tasks` planned; `start_with`, the tasks a standard job started with. | measured | any |
 | `retries` | Retries a standard run allows each attempt (`--retries`); 0 elsewhere. | measured | any |
-| `identity` | A standard run's setup: benchmark, agent, model, provider, limits. Empty elsewhere. | measured | any |
+| `identity` | A standard run's setup: benchmark, agent, backend, model, provider, limits. Empty elsewhere. | measured | any |
 | `dataset` | The dataset folder, `name@version` for a registry fetch, or the task names' shared prefix. | measured | any |
 
 ## Trial metrics, one row per task attempt {#trials}
@@ -184,7 +186,9 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `n_steps / n_tool_calls` | Trajectory steps and tool calls; empty placeholder calls are not counted. | measured | any |
 | `exception_type` | What ended the trial, if anything. It decides the infra / agent split. | measured | any |
 | `ended_by` | What ended the agent's work: `agent`, the benchmark's own end, or a limit (`time`, `calls`, `end`). | measured | standard |
-| `n_retries` | Retries a standard run's attempt took. | measured | any |
+| `n_retries` | Retries a standard run's attempt took, runs again by hand included. | measured | any |
+| `failed_requests` | Refused model requests, every route of the unit. | measured | standard live feed |
+| `request_error` | The last refusal's role and HTTP status. | measured | standard live feed |
 | `n_rate_limited_retries` | 429s counted in `agent/gateway.log`: on Harbor, the ones the agent's SDK retried and survived; on a standard run, every model call the relay saw refused with 429. No log: no count, never 0. | inferred | any |
 
 ## Standard run records
@@ -194,8 +198,10 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | Field | What it is | Source | Works on |
 | --- | --- | --- | --- |
 | `standard.units_file` | In `config.json`: the units file's name, sha256 and ordered ids, before sharding and the limit. | measured | standard |
+| `standard.task_set` | In the same config: the task set run, with its id, name, hash, ids and version. | measured | standard |
 | `standard.constraints` | In the same config: what the machine allowed the run, when set. Shards may have different machine constraints; merging keeps the first shard's config values. | measured | standard |
 | `standard.served_by` | In the same config: the allowed OpenRouter provider slugs by model, in the order tried. | measured | standard |
+| `standard.reasoning` | In the same config: the reasoning level set by model (`--reasoning`), in place of the caller's own. | measured | standard |
 | `served / standard.served` | In the job's `result.json` and each trial's `result.json`, respectively: answered calls by provider (`calls`), calls naming none (`unnamed`), and each pinned model's `held`. Counts cover every relay route; the job also includes the benchmark's own relay. Tokens and cost are the agent's own calls'. | measured | standard |
 | `held` | `true` when every answered call names an allowed provider, `unknown` for an absent or different name, and `null` for no answered calls. Names are lowercased with spaces as dashes and compared with the slug before `/`; endpoint variants cannot be verified. Merging different pins marks the affected models `unknown`. | inferred | standard |
 | `standard.cut` | The limit that cut a unit its benchmark still scored: `time`, `calls` or `end`. | measured | standard |
@@ -287,3 +293,115 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 - [Compare and judge runs](judgement.md)
 
 </div>
+
+## Leaderboard
+
+The Leaderboard reads one workspace's completed runs of catalogue agents.
+Controls, example agents, preparing or running jobs and standalone Module
+results do not count. Agent versions and execution setups are separate rows.
+
+**Labels.** A benchmark's `labels.json`, beside its definition, gives its tasks
+their axes: capabilities and domains. A rule labels the whole benchmark, one
+dataset, or listed tasks of one dataset. A rule on listed tasks names the
+benchmark versions it was checked at; at another version it counts only with
+unchecked labels included. A benchmark without labels scores nothing. Each
+axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
+the page, and the command's text, give its definition.
+
+**Function.** The scoring function, in the page's *Scoring* dialog and
+`--function` on the command. One is active; the other two keep their saved
+weights. Every weight is 1 until changed, and an emptied one is 1 again.
+
+- **Counts**, the default: every labelled task counts once. Overall is the share
+  resolved of the tasks of its family's shown axes.
+- **Weight vector**: one weight per axis. Axis values are as Counts gives them.
+  Overall is the average of its family's shown axes, each by its weight over
+  their total, so all at 1 is their plain average.
+- **Weight matrix**: one weight per benchmark and axis. A benchmark's share of an
+  axis is its weight over the total of the axis's weights, whatever its count of
+  tasks, so all at 1 gives each benchmark an equal share, which is not Counts.
+  Overall is the plain average of its family's shown axes. A weight exists only
+  where the view's tasks give the benchmark the axis; another is said and not
+  applied.
+
+Under either weighted function the ranks follow Overall, and an axis with no
+value is left out of it. *Normalize* rewrites the active function's weights to
+sum to 1, per axis of the matrix or per family of the vector, and changes no
+score; weights that sum to 0 are not scored, are named, and are left as they
+are. A benchmark first run after *Normalize* starts at 1. *Reset* puts the
+active function's weights back to 1; Counts has none to reset.
+The page, the command and the API read `leaderboard-weights.json` in the user
+config directory. A file that does not read is Counts and kept until a
+correction or `nullius leaderboard --reset-weights`. A v0.3.0 `scoring.json` is
+not read.
+
+**Runs.** Per row, the most recent finished run of each benchmark version and
+dataset counts. Every other run is set aside, with one warning per benchmark
+version: hide a run to count another. A run must record its benchmark version.
+Two versions of a benchmark are never pooled.
+
+**Rows compared.** With nothing asked, the rows are those with an evaluated task
+on a shown axis. *Agents* in the page's *Scoring* dialog, `--row` on the command
+and `row` on the API choose them, before anything is scored; an empty `row=`
+chooses none. An unknown row is refused. The table's search, filters and
+Columns only show and hide: they change no score, N or rank.
+
+| View | Reads | Ranked |
+| --- | --- | --- |
+| Shared tasks (default) | The tasks every compared row evaluated | Yes |
+| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference |
+
+- **N** under a column head is the number of shared tasks on that axis. At
+  N = 0 the cell says "0 shared" and has no rate. One row with a disjoint set of
+  tasks makes N 0 for all: narrow the rows.
+- **Resolved** is the share of tasks fully resolved. **Mean score** is the mean
+  task score; a graded task below full score is not resolved. Each chart says
+  which it shows. Infrastructure failures are excluded.
+- **Overall** covers the tasks of the shown axes of one family, each task once;
+  under a weighted function, it is an average of those axes. Hiding an axis changes it. Every row with shared tasks is ranked by Overall
+  Resolved; ties share a rank.
+- **pass^3** needs three recorded attempts per task. It is given over all the
+  tasks, or for each benchmark version that recorded them, with its count of
+  tasks. It enters no axis.
+- **Evidence** of a score: tasks, Resolved and Mean score per benchmark version,
+  the runs those tasks come from (a run whose name two folders hold is named by
+  its folder, without a link), coverage (evaluated over labelled tasks, "?" when the dataset was
+  never listed) and pass^3.
+- **Selection.** Axes, benchmark versions and runs can be left out, in the
+  *Scoring* dialog. The page's address carries the selection, the rows, the view, the family and measure
+  shown and the unchecked-labels mode.
+
+Time and cost are means per attempt over the observed trials of the tasks
+counted, each with its own count. Steps and Tool calls load later from trajectories on the page; the
+command reads them at once. A missing or malformed trace is unavailable, not
+zero.
+
+Saved Scoring weights (`scoring.json`, v0.3.0) are no longer used. The file is
+kept where it is; the page and the command say so once.
+
+## Leaderboard axes {#leaderboard-axes}
+
+The `/label-benchmark` skill proposes labels from these definitions, kept in
+`app/nullius/leaderboard/definitions.json`.
+
+| Axis | Family | Definition | On the board |
+| --- | --- | --- | --- |
+| Memory | Capability | Uses what it was told earlier and kept, and only where it applies | Shown |
+| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible | Shown |
+| Consistency | Capability | When information has changed, acts on the newest and removes what is outdated | Shown |
+| Personalization | Capability | Chooses as the user, or the person served, would | Shown |
+| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly | Shown |
+| Retrieval | Capability | Gets facts right from an outside source, any source other than the prompt and the system's own past | Shown |
+| Communication | Capability | The messages a task requires reach the right people with the right content | Shown |
+| Execution | Capability | Carries out what was asked in an environment, with tools used correctly | Shown |
+| Reasoning | Capability | Derives a conclusion that none of the given facts states | Hidden until selected |
+| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result | Hidden until selected |
+| Exactness | Capability | Does every stated part of the request, each exactly once, with tools used correctly | Hidden until selected |
+| Travel | Domain | Getting somewhere and staying there | Shown |
+| Dining | Domain | Meals prepared by others, out or delivered | Shown |
+| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices | Shown |
+| Money | Domain | Money itself | Shown |
+| Health | Domain | The care of a person's or an animal's body or mind | Shown |
+| Home | Domain | Keeping a household or family running | Shown |
+| Work | Domain | Someone's job, business or studies, as such | Shown |
+| Coding | Domain | Building or operating software | Hidden until selected |

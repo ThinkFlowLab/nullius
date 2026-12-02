@@ -1,11 +1,12 @@
 """The relay passes replies through unchanged, streamed or not, records each
 call by its unit, and names a unit's failure the way the classifier reads it.
-A driver or capability process answers one JSON line per request."""
+A driver or Module process answers one JSON line per request."""
 from __future__ import annotations
 
 import base64
 import http.client
 import json
+import math
 import os
 import shutil
 import socket
@@ -66,6 +67,9 @@ class Upstream(BaseHTTPRequestHandler):
         mode = body.get("mode")
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
+        elif mode == "unsupported-native-tools":
+            self.reply(400, json.dumps({"error": {"message": "Invalid Anthropic Messages API request",
+                       "metadata": {"raw": [{"path": ["tools", 0, "type"], "message": "Unknown server-tool shorthand"}]}}}).encode(), "application/json")
         elif mode == "401":
             self.reply(401, b'{"error":{"message":"Incorrect API key"}}', "application/json")
         elif mode == "no-usage":
@@ -285,6 +289,22 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(classify.from_verdict(exc, None), classify.RATE_LIMITED)
         self.assertIn("Rate limit", said)
 
+    def test_nested_tool_validation_failure_marks_a_permanent_refusal(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        r = relay.Relay(self.relay.base, "k", folder).start()
+        self.addCleanup(r.stop)
+        req = urllib.request.Request(r.url("u0-simulator") + "/messages", data=json.dumps(
+            {"model": "m", "mode": "unsupported-native-tools"}).encode(), headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(req)
+        self.assertEqual(caught.exception.code, 400)
+        self.assertTrue(r.calls("u0-simulator")[0]["permanent"])
+        kind, reason = relay.fatal(folder)
+        self.assertEqual(kind, "ApiError")
+        self.assertIn("u0-simulator", reason)
+        self.assertNotIn("metadata", reason)
+
     def test_a_refused_key_is_infrastructure(self):
         self.post("u5", "/chat/completions", {"model": "m", "mode": "401"})
         exc, _ = relay.failure(self.relay.calls("u5"))
@@ -325,10 +345,10 @@ class CapTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.up.shutdown()
 
-    def capped(self, cap):
+    def capped(self, cap, prices=None):
         tmp = tempfile.mkdtemp()
         led = ledger.Ledger.create(os.path.join(tmp, "ledger", "ledger.json"), cap)
-        r = relay.Relay(self.base, "sk-real", os.path.join(tmp, "relay"), prices=self.PRICES, ledger=led.path).start()
+        r = relay.Relay(self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
         self.addCleanup(r.stop)
         return r, led
 
@@ -413,6 +433,25 @@ class CapTest(unittest.TestCase):
         second = r.calls("u2")[-1]
         self.assertAlmostEqual(second["booked_usd"], ledger.bound(body, raw, self.PRICES["m"], seen=first["reply"]["usage"]["output"]))
         self.assertLess(second["booked_usd"], first["booked_usd"])
+
+    def test_a_call_over_a_prices_size_is_booked_at_its_rates_and_not_sent_when_they_pass_the_cap(self):
+        """The same request under the same cap: let out at the first rates, refused before it is sent at the second;
+        under a cap that holds it, booked at the second, its output too."""
+        body = {"model": "m", "messages": [{"role": "user", "content": "x" * 3000}]}
+        sized = {"m": dict(self.PRICES["m"], above=[{"tokens": 100, "input": 5.0, "output": 50.0}])}
+        least = ledger.bound(body, json.dumps(body).encode(), self.PRICES["m"], output=False)
+        self.assertAlmostEqual(ledger.bound(body, json.dumps(body).encode(), sized["m"], output=False), 5 * least)
+        sent = len(Upstream.seen)
+        r, _ = self.capped(2 * least)
+        self.assertEqual(self.post(r, "u1", body)[0], 200)
+        r, led = self.capped(2 * least, sized)
+        status, headers, _ = self.post(r, "u1", body)
+        self.assertEqual((status, headers.get("X-Nullius-Refused"), r.calls("u1")[-1]["refused"]), (402, "cap", "cap"))
+        self.assertEqual((len(Upstream.seen), led.state()["spent_usd"]), (sent + 1, 0.0))
+        r, _ = self.capped(1.0, sized)
+        self.assertEqual(self.post(r, "u1", body)[0], 200)
+        raw = json.dumps(body).encode()                  # by hand: its characters over three, and the output booked before a reply
+        self.assertAlmostEqual(r.calls("u1")[-1]["booked_usd"], (math.ceil(len(raw) / 3) * 5.0 + ledger.OUTPUT * 50.0) / 1e6)
 
     def test_a_units_own_cap_refuses_its_calls_and_its_simulated_users_not_its_judges_nor_another_units(self):
         tmp = tempfile.mkdtemp()
@@ -616,9 +655,10 @@ class CapTest(unittest.TestCase):
 
 class EffortTest(unittest.TestCase):
     def test_the_record_says_the_reasoning_effort_a_request_asked_for(self):
-        # chat's reasoning_effort, the Responses API's reasoning.effort, and none at all
+        # chat's reasoning_effort, the Responses API's reasoning.effort, Messages' output_config.effort, and none at all
         self.assertEqual(relay._request_tail({"messages": [], "reasoning_effort": "low"})["reasoning_effort"], "low")
         self.assertEqual(relay._request_tail({"input": [], "reasoning": {"effort": "high"}})["reasoning_effort"], "high")
+        self.assertEqual(relay._request_tail({"messages": [], "output_config": {"effort": "medium"}})["reasoning_effort"], "medium")
         self.assertIsNone(relay._request_tail({"messages": []})["reasoning_effort"])
 
     def test_reasoning_is_read_as_reasoning_or_thinking_tokens(self):
@@ -953,6 +993,17 @@ class PassThroughTest(unittest.TestCase):
             normalized = relay._usage(usage)
             self.assertAlmostEqual(r._cost("m", normalized)[0], (2048 * 3 + 1800 * 0.3 + 248 * 3.75 + 503 * 15) / 1e6)
             self.assertEqual(r._cost("m", dict(normalized, cost=0.02)), (0.02, "provider"))
+
+    def test_a_prompt_over_a_prices_size_is_priced_wholly_at_its_rates_its_cache_reads_and_writes_counted(self):
+        """A prompt of 100,000 tokens is priced at the first rates, one of 100,001 at the second, every part of it."""
+        row = {"input": 0.1, "output": 0.5, "cached": 0.01, "cache_write": 0.125,
+               "above": [{"tokens": 100000, "input": 0.5, "output": 2.5, "cached": 0.05, "cache_write": 0.625}]}
+        r = self.relay(model="m", prices={"m": row})
+        for written, (fresh, read, write, out) in ((39990, (0.1, 0.01, 0.125, 0.5)), (39991, (0.5, 0.05, 0.625, 2.5))):
+            usage = {"input_tokens": 10, "cache_read_input_tokens": 60000, "cache_creation_input_tokens": written, "output_tokens": 1000}
+            with mock.patch.dict(MSG, usage=usage):
+                self.assertEqual(self.post(r, "u", "/messages", {"model": "m", "max_tokens": 1000, "messages": []})[0], 200)
+            self.assertAlmostEqual(r.calls("u")[-1]["cost_usd"], (10 * fresh + 60000 * read + written * write + 1000 * out) / 1e6)
 
     def test_anthropic_messages_streamed(self):
         r = self.relay(model="claude-x", key_header="x-api-key")

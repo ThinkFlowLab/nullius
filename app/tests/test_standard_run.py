@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import threading
 import time
+import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import contextmanager
@@ -123,6 +124,7 @@ class Echo(BaseHTTPRequestHandler):
     limited = 0             # how many calls, from now, get the rate limit before the model answers again
     retry_after = None      # what a refused call says of when to call again (Retry-After), when it says
     listed = None           # the models GET /models lists; None: no list, as a provider without one
+    message = "Rate limit reached for requests"     # what a refused call says
 
     def do_GET(self):
         if Echo.listed is None or not self.path.endswith("/models"):
@@ -145,7 +147,7 @@ class Echo(BaseHTTPRequestHandler):
         limited = Echo.limited > 0
         Echo.limited -= limited
         if Echo.status != 200 or body.get("model") == Echo.refused or limited:
-            out = json.dumps({"error": {"message": "Rate limit reached for requests"}}).encode()
+            out = json.dumps({"error": {"message": Echo.message}}).encode()
             self.send_response(Echo.status if Echo.status != 200 else 429)
             if Echo.retry_after is not None:
                 self.send_header("Retry-After", Echo.retry_after)
@@ -187,7 +189,7 @@ class RunTest(unittest.TestCase):
         b = definitions.get("benchmark", bench, ROOT)
         if kw.get("dataset") == "responding":
             b = dict(b, datasets=[{"id": "responding", "units": 3}])
-        o = definitions.get("agent", other, ROOT) or definitions.get("capability", other, ROOT)
+        o = definitions.get("agent", other, ROOT) or definitions.get("module", other, ROOT)
         return run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=2, env=self.env,
                        say=lambda s: None, unsandboxed=True, **kw)
 
@@ -237,8 +239,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(jobs), 1)
 
     def test_an_endpoint_that_refuses_the_key_stops_the_run_and_fails_it(self):
-        """A wrong key fails every unit the same way: after three in a row
-        nothing more is begun, and the run reports a failure."""
+        """A wrong key stops at the first refusal, before queued units start."""
         here = os.path.join(self.tmp, "calling")
         os.makedirs(here)
         with open(os.path.join(here, "driver.py"), "w") as f:
@@ -251,13 +252,39 @@ class RunTest(unittest.TestCase):
                                              env=self.env, say=said.append, unsandboxed=True, proving=True)
         trials = parse.parse_job(job_dir).trials
         self.assertTrue(failed)
-        self.assertEqual(len(trials), run.REFUSED_IN_A_ROW)                  # of eight units
+        self.assertEqual(len(trials), 1)                                  # of eight units
         self.assertTrue(all(t.exception_type == "AgentAuthenticationError" for t in trials))
-        self.assertTrue(any(s.startswith("stopped: the endpoint refused 3 units in a row") for s in said), said)
+        self.assertTrue(any(s.startswith("stopped: u0000: the model endpoint rejected") for s in said), said)
         Echo.status = 200
         job_dir, failed = run.run_and_report(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
                                              say=lambda s: None, unsandboxed=True, proving=True, name="answered")
         self.assertFalse(failed)
+
+    def test_a_model_whose_context_the_first_call_overflows_stops_the_run(self):
+        """The prompt and tools alone overflow the model's window: every unit ends the same way, as with a wrong key.
+        An overflow after an answered call is the unit's own, and the run goes on."""
+        here = os.path.join(self.tmp, "calling")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write(CALLING_DRIVER)
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here, driver={"command": ["python3", "{here}/driver.py"]})
+        o = definitions.get("agent", "fake", ROOT)
+        Echo.status, Echo.message = 400, "Upstream error from DeepInfra: Requested input length 37271 exceeds maximum input length 32767"
+        self.addCleanup(setattr, Echo, "message", Echo.message)
+        self.addCleanup(setattr, Echo, "status", 200)
+        said = []
+        job_dir, failed = run.run_and_report(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1,
+                                             env=self.env, say=said.append, unsandboxed=True, proving=True)
+        trials = parse.parse_job(job_dir).trials
+        self.assertTrue(failed)
+        self.assertEqual([t.exception_type for t in trials], [relay.CONTEXT_ERROR] * run.REFUSED_IN_A_ROW)
+        self.assertTrue(any(s.startswith("stopped: the agent's first call was longer than the model's context window in 3 units")
+                            for s in said), said)
+        r = types.SimpleNamespace(_halt=threading.Event(), _said=threading.Lock(), _refused=[], halted=None)
+        answered = [{"status": 200, "t0": 1}, {"status": 400, "t0": 2}]
+        for _ in range(run.REFUSED_IN_A_ROW):
+            run.Run.note_refusal(r, (relay.CONTEXT_ERROR, "x"), answered)
+        self.assertIsNone(r.halted)
 
     def test_an_unexpected_error_in_a_unit_is_that_units_alone(self):
         """A missing agent binary (OSError) or a driver reply without its
@@ -522,6 +549,55 @@ class RunTest(unittest.TestCase):
         self.assertNotIn("budget", result)
         self.assertFalse(os.path.exists(os.path.join(job_dir, ".work", "ledger")))
         self.assertFalse(any("booked_usd" in c for c in self.relay_calls(job_dir)))
+
+    def test_a_ledger_read_that_fails_is_read_again_and_one_never_read_stops_the_run_and_fails_it(self):
+        real, fails = ledger.Ledger._read, [OSError(5, "Input/output error")]      # the first read: the first unit's look
+
+        def read(self_):
+            if fails:
+                raise fails.pop()
+            return real(self_)
+        with mock.patch.object(ledger.Ledger, "_read", read):
+            job_dir, failed, result, said = self.calling(max_usd=1.0)
+        self.assertEqual((failed, result["budget"]["stopped"], len(self.outcomes(job_dir)[0])), (False, False, 8))
+        def denied(led):
+            raise PermissionError(13, "Permission denied", led.path)
+        with mock.patch.object(ledger.Ledger, "_read", denied):
+            job_dir, failed, result, said = self.calling(max_usd=1.0, name="unreadable")
+        self.assertTrue(failed)                                              # the CLI's exit status is not 0
+        self.assertEqual(self.outcomes(job_dir)[0], {})                      # nothing begun
+        path = os.path.join(job_dir, ".work", "ledger", "ledger.json")
+        self.assertIn(f"stopped: the spending cap's ledger could not be read: PermissionError: [Errno 13] Permission denied: "
+                      f"'{path}'; the 8 units not begun were not run", said)                    # its path named once
+        # no call was refused: the record does not say the cap stopped the run, nor does a line
+        self.assertEqual((result["budget"]["spent_usd"], result["budget"]["stopped"], result["budget"]["not_run"]), (None, False, []))
+        self.assertEqual([s for s in said if "spending cap" in s and "ledger" not in s], [])
+
+    UNKNOWN = "what this run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] Input/output error ({})"
+
+    def lost_at_the_end(self, **kw):
+        """``calling``, its ledger read in vain from when the run reads it at its end (``Run.budget``)."""
+        real, end, lost = ledger.Ledger._read, run.Run.budget, []
+
+        def read(led):
+            if lost:
+                raise OSError(5, "Input/output error")
+            return real(led)
+        with mock.patch.object(ledger.Ledger, "_read", read), \
+                mock.patch.object(run.Run, "budget", lambda r, not_run: lost.append(1) or end(r, not_run)):
+            return self.calling(**kw)
+
+    def test_a_ledger_lost_at_the_end_leaves_the_spend_unknown_and_says_so(self):
+        job_dir, failed, result, said = self.lost_at_the_end(max_usd=1.0)
+        self.assertIn(self.UNKNOWN.format(os.path.join(job_dir, ".work", "ledger", "ledger.json")), said)
+        self.assertEqual((failed, result["budget"]["spent_usd"], result["budget"]["stopped"]), (False, None, False))
+
+    def test_a_cap_that_cut_a_unit_off_stopped_the_run_whatever_its_ledger_says_at_the_end(self):
+        job_dir, _, result, said = self.lost_at_the_end(max_usd=0.00011)
+        self.assertEqual(result["budget"], {"max_usd": 0.00011, "spent_usd": None, "stopped": True,
+                                            "cut_off": ["m3"], "not_run": ["m4", "m5", "m6", "m7"]})
+        self.assertIn("stopped: a call did not fit the spending cap of 0.00011 USD: 1 cut off, 4 not run", said)
+        self.assertIn(self.UNKNOWN.format(os.path.join(job_dir, ".work", "ledger", "ledger.json")), said)
 
     def test_a_spending_cap_is_refused_without_a_price_for_each_model_or_an_amount(self):
         with self.assertRaises(run.Refused) as e:
@@ -824,6 +900,92 @@ class RunTest(unittest.TestCase):
         self.assertGreaterEqual(len(spans), 2, spans)
         self.assertTrue(any(a[0] < b[1] and b[0] < a[1] for i, a in enumerate(spans) for b in spans[i + 1:]), spans)
 
+    def test_preflight_refuses_before_units_and_closes_its_driver(self):
+        here = os.path.join(self.tmp, "preflight")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write("from nullius.standard.protocols.jsonl import serve\n"
+                    "serve({'preflight': lambda **kw: {'requests': [{'role': 'agent', 'path': '/v1/messages', "
+                    "'body': {'model': 'upstream', 'messages': [{'role': 'user', 'content': 'OK'}], "
+                    "'tools': [{'type': 'computer_20251124'}]}}]}})\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here,
+                 driver={"command": ["python3", "{here}/driver.py"], "preflight": True})
+        o = definitions.get("agent", "fake", ROOT)
+        Echo.status, Echo.message = 400, "Unknown server-tool shorthand"
+        self.addCleanup(setattr, Echo, "message", "Rate limit reached for requests")
+        r = run.Run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, name="before-units",
+                    env=self.env, say=lambda s: None, unsandboxed=True)
+        with self.assertRaisesRegex(run.Refused, "compatibility check failed.*HTTP 400"):
+            r.start()
+        self.assertTrue(r.drivers)
+        self.assertTrue(all(d.p.poll() is not None for d in r.drivers))
+        self.assertFalse(any("__u" in n for n in os.listdir(r.job_dir)))
+
+    def test_permanent_refusal_interrupts_a_retrying_command_and_runs_cleanup(self):
+        here = os.path.join(self.tmp, "retry-loop")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write(CALLING_DRIVER.replace('"score": lambda',
+                    '"end": lambda unit, dir: open(dir + "/ended", "w").close() or {}, "score": lambda'))
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import json, os, time, urllib.request, urllib.error\n"
+                    "while True:\n"
+                    " try:\n"
+                    "  urllib.request.urlopen(urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', "
+                    "data=json.dumps({'model':'m-1','messages':[{'role':'user','content':'OK'}]}).encode(), "
+                    "headers={'Content-Type':'application/json'})).read()\n"
+                    " except urllib.error.HTTPError: pass\n"
+                    " time.sleep(.1)\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here,
+                 driver={"command": ["python3", "{here}/driver.py"], "unit_end": True}, limits={"turn_seconds": 60})
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here,
+                 start={"command": ["python3", "{here}/agent.py", "{prompt}"]})
+        Echo.status, Echo.message = 400, "Unknown server-tool shorthand"
+        self.addCleanup(setattr, Echo, "message", "Rate limit reached for requests")
+        began = time.monotonic()
+        job_dir, failed = run.run_and_report(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1,
+                                             env=self.env, say=lambda s: None, unsandboxed=True, retries=2, proving=True)
+        self.assertLess(time.monotonic() - began, 20)
+        trials = parse.parse_job(job_dir).trials
+        self.assertTrue(failed)
+        self.assertEqual(len(trials), 1)
+        self.assertEqual(trials[0].exception_type, "ApiError")
+        names = [n for n in os.listdir(job_dir) if "__u" in n]
+        self.assertTrue(os.path.isfile(os.path.join(job_dir, names[0], "workspace", "ended")))
+        with open(os.path.join(job_dir, "events.jsonl")) as f:
+            self.assertTrue(any(e.get("failed_requests", 0) > 0 for e in map(json.loads, f)))
+
+    def test_permanent_refusal_interrupts_an_upstream_driver_retry_loop(self):
+        here = os.path.join(self.tmp, "upstream-loop")
+        os.makedirs(here)
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write("import json, time, urllib.request, urllib.error\n"
+                    "from nullius.standard.protocols.jsonl import serve\n"
+                    "def answer(base_url, **kw):\n"
+                    " while True:\n"
+                    "  try:\n"
+                    "   urllib.request.urlopen(urllib.request.Request(base_url + '/messages', "
+                    "data=json.dumps({'model':'m-1'}).encode(), headers={'Content-Type':'application/json'})).read()\n"
+                    "  except urllib.error.HTTPError: pass\n"
+                    "  time.sleep(.1)\n"
+                    "serve({'units':lambda **kw:{'units':['a','b','c']}, 'answer':answer})\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here,
+                 driver={"command": ["python3", "{here}/driver.py"]}, limits={"turn_seconds": 60},
+                 setups={"original": {"models": ["m-1"], "default": "m-1", "providers": {"custom": ""}, "summary": "fixture"}})
+        o, why = definitions.setup(b, "original", "m-1", "custom")
+        self.assertFalse(why)
+        Echo.status, Echo.message = 400, "Unknown server-tool shorthand"
+        self.addCleanup(setattr, Echo, "message", "Rate limit reached for requests")
+        r = run.Run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1,
+                    env=self.env, say=lambda s: None, unsandboxed=True, retries=2, proving=True)
+        began = time.monotonic()
+        job_dir = r.start()
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertTrue(all(d.p.poll() is not None for d in r.drivers))
+        trials = parse.parse_job(job_dir).trials
+        self.assertEqual(len(trials), 1)
+        self.assertEqual(trials[0].exception_type, "ApiError")
+
     def test_a_model_the_provider_does_not_list_is_refused_before_anything_starts(self):
         """Every call to it would be refused the same way: no install, no unit,
         the job saying why. A :suffix routes the model it follows; a provider
@@ -996,7 +1158,7 @@ class RunTest(unittest.TestCase):
         got, j = self.outcomes(job_dir)
         self.assertEqual(set(got), {"q1", "q2"})
         self.assertTrue(all(t.outcome == classify.SCORED and t.score == 1.0 for t in got.values()))   # a score, no pass
-        # a capability has no setup of its own: its process answers nothing until its first request
+        # a Module has no setup of its own: its process answers nothing until its first request
         self.assertTrue(all(t.dur_agent_setup is None and t.dur_agent is not None for t in got.values()))
         self.assertEqual(self.windows(job_dir, "q1__")[2], ["env_setup", "agent_run", "verify"])
         trial = [d for d in os.listdir(job_dir) if d.startswith("q1__")][0]
@@ -1005,14 +1167,31 @@ class RunTest(unittest.TestCase):
         names = [s["tool_calls"][0]["function_name"] for s in t["steps"] if s.get("tool_calls")]
         self.assertEqual(names, ["fakemem.add"] * 3 + ["fakemem.recall"])
         self.assertIn("green", t["steps"][-1]["message"])
+        asked = {}
+        for unit in ("q1", "q2"):
+            trial = [d for d in os.listdir(job_dir) if d.startswith(unit + "__")][0]
+            with open(os.path.join(job_dir, trial, "agent", "trajectory.json")) as f:
+                asked[unit] = [s["tool_calls"][0]["arguments"] for s in json.load(f)["steps"] if s.get("tool_calls")][-1]
+        # the question's own date reaches the memory; a question without one sends none
+        self.assertEqual(asked, {"q1": {"question": "What colour is the bike?", "date": "2023/05/30 (Tue) 23:40"},
+                                 "q2": {"question": "What was lunch?"}})
+        # what a job records and a driver is shown keeps the word version 1 fixed
+        with open(os.path.join(job_dir, "config.json")) as f:
+            self.assertEqual(json.load(f)["standard"]["kind"], "capability")
+        with open(os.path.join(job_dir, trial, "result.json")) as f:
+            self.assertEqual(json.load(f)["standard"]["family"], "capability")
+        self.assertTrue(os.path.isfile(os.path.join(job_dir, trial, "agent", "capability.log")))
+        roles = [os.path.join(d, n) for d, _, names in os.walk(os.path.join(job_dir, trial)) for n in names if n == "roles.json"]
+        with open(roles[0]) as f:
+            self.assertEqual(json.load(f)[-1], "capability")
 
-    def test_a_capabilitys_agent_limit_bounds_each_add_and_recall_not_the_whole(self):
+    def test_a_modules_agent_limit_bounds_each_add_and_recall_not_the_whole(self):
         """A memory adds a unit's sessions one by one: three adds of 0.6 s each pass an agent limit of
         1 s, which each fits and their sum does not. A cap on model calls is an agent's alone: a
-        capability's route carries the benchmark's reader too, so a capability run refuses it."""
+        Module's route carries the benchmark's reader too, so a Module run refuses it."""
         here = os.path.join(self.tmp, "slowmem")
         os.makedirs(here)
-        src = definitions.get("capability", "fakemem", ROOT)
+        src = definitions.get("module", "fakemem", ROOT)
         with open(os.path.join(src["_here"], "capability.py")) as f:
             code = f.read()
         with open(os.path.join(here, "capability.py"), "w") as f:
@@ -1029,7 +1208,7 @@ class RunTest(unittest.TestCase):
                     unsandboxed=True, max_calls=5)
 
     def test_a_pair_that_does_not_fit_is_refused_before_anything_starts(self):
-        with self.assertRaisesRegex(run.Refused, "takes a capability"):
+        with self.assertRaisesRegex(run.Refused, "takes a Module"):
             self.go("fakememo", "fake")
         self.assertEqual(os.listdir(self.tmp), [])
 
@@ -1099,6 +1278,15 @@ class RunTest(unittest.TestCase):
         typed = run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp,
                         judge_model="anthropic/claude-x", simulator_model="openai/gpt-5")
         self.assertEqual((typed.judge_model, typed.simulator_model), ("anthropic/claude-x", "openai/gpt-5"))   # what was typed goes as typed
+
+    def test_an_experiment_judge_runs_only_as_the_model_the_run_names(self):
+        b = definitions.get("benchmark", "fakebench", ROOT)
+        b["score"] = dict(b["score"], experiment_judge={"label": "A judge", "model": "its-source-model", "says": "a judge"})
+        o, env = definitions.get("agent", "fake", ROOT), dict(self.env, OPENROUTER_API_KEY="k")
+        none = run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp)
+        named = run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp, judge_model="openai/gpt-4o-mini")
+        self.assertEqual((none.judge_model, none.judge(None, "u")), (None, {}))          # never its source's model by default
+        self.assertEqual(named.judge_model, "openai/gpt-4o-mini")
 
     def test_a_judge_refused_by_its_provider_is_the_units_infrastructure_not_a_miss(self):
         here = os.path.join(self.tmp, "judged")
@@ -1238,6 +1426,29 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "config.json")) as f:
             self.assertNotIn("simulator", json.load(f)["standard"])
 
+    def test_desktop_contacts_get_a_simulator_route_without_opening_a_conversation(self):
+        here = os.path.join(self.tmp, "desktop-contacts")
+        os.makedirs(here)
+        driver = CHAT_DRIVER.replace('def turn(unit, dir, transcript, simulator=None):',
+                                     'def turn(unit, dir, transcript, simulator=None):\n    raise AssertionError("no conversation")')
+        driver = driver.replace('"turn": turn,',
+                                '"turn": turn, "task_given": lambda unit, dir, simulator: {"reply": ask(simulator, "contact")},')
+        with open(os.path.join(here, "driver.py"), "w") as f:
+            f.write(driver)
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), _here=here, needs=["agent.computer/v1"],
+                 driver={"command": ["python3", "{here}/driver.py"], "task_given": True},
+                 simulator={"model": "contact-model", "says": "desktop contacts"})
+        o = definitions.get("agent", "fake", ROOT)
+        job_dir = run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
+                          say=lambda s: None, unsandboxed=True, proving=True, limit=1)
+        trial = os.path.join(job_dir, [t for t in os.listdir(job_dir) if "__u" in t][0])
+        with open(os.path.join(trial, "verifier", "score.json")) as f:
+            detail = json.load(f)["detail"]
+        self.assertEqual(detail["said"], ["INTRO"])
+        self.assertEqual(detail["routes"], ["contact-model"])
+        with open(os.path.join(trial, ".work", "relay", "u0000-simulator.jsonl")) as f:
+            self.assertEqual([json.loads(line)["model"] for line in f], ["contact-model"])
+
     def test_a_conversation_the_upstream_starts_again_is_a_new_session(self):
         """A driver's ``turn`` may answer ``restart`` (its upstream retried the
         conversation): the agent gets a new session, told setup's prompt again
@@ -1266,12 +1477,20 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(trial, "agent", "acp.jsonl")) as f:
             self.assertGreaterEqual(json.loads(f.readline())["t"], w["agent_execution"][0])
 
-    def test_a_simulator_is_only_for_a_conversation(self):
+    def test_a_simulator_needs_a_conversation_or_a_desktop_hook(self):
         b = definitions.get("benchmark", "fakebench", ROOT)
         self.assertIn("simulator: only a benchmark that needs agent.conversation/v1",
                       " ".join(definitions.problems(dict(b, simulator={"model": "u", "says": "x"}), "benchmark")))
         self.assertIn("simulator: {model",
                       " ".join(definitions.problems(dict(b, simulator={"model": "a user"}), "benchmark")))
+        desktop = dict(b, needs=["agent.computer/v1"], simulator={"model": "u", "says": "contacts"})
+        self.assertIn("simulator: a desktop benchmark needs driver.task_given",
+                      " ".join(definitions.problems(desktop, "benchmark")))
+        desktop["driver"] = dict(b["driver"], task_given=True)
+        self.assertEqual(definitions.problems(desktop, "benchmark"), [])
+        for bad in ({"nowhere": "x/y"}, {"openrouter": "a user"}, {}):
+            self.assertIn("score.judge.served_as: {provider",
+                          " ".join(definitions.problems(dict(b, score=dict(b["score"], judge={"model": "j", "says": "x", "served_as": bad})), "benchmark")))
 
     def test_the_container_backend_needs_no_yes_but_a_usable_engine(self):
         from unittest import mock
@@ -1437,16 +1656,17 @@ class TickerTest(unittest.TestCase):
         self.assertEqual(self.told(), [{"task": "u", "agent": "a", "step": 0, "step_limit": 100}])
         self.call(cost=0.002)
         self.ticker.tick()
-        self.call(status=429)                                     # refused by the provider: no call answered, nothing new
+        self.call(status=429)                                     # no success, but the rejected request is visible
         self.write({"steps": 0, "steps_limit": 100, "ended": "", "open": 0})   # what the board does not show changed
         self.ticker.tick()
         self.write({"steps": 1, "steps_limit": 100, "ended": "", "open": 0})
         self.ticker.tick()
         said = self.told()
-        self.assertEqual(len(said), 3)
+        self.assertEqual(len(said), 4)
+        self.assertEqual((said[2]["failed_requests"], said[2]["request_error"]), (1, "agent: HTTP 429"))
         self.assertEqual(said[1], {"task": "u", "agent": "a", "step": 0, "step_limit": 100, "calls": 1, "n_input_tokens": 10,
                                    "n_cache_tokens": 4, "n_output_tokens": 2, "cost_usd": 0.002})
-        self.assertEqual((said[2]["step"], said[2]["calls"]), (1, 1))
+        self.assertEqual((said[3]["step"], said[3]["calls"]), (1, 1))
 
     def test_a_missing_half_written_or_unreadable_progress_file_gives_no_event_and_no_error(self):
         self.ticker.watch("x", task="u", agent="a", trial=self.trial, progress=".work/progress.json")

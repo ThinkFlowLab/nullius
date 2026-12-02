@@ -642,7 +642,7 @@ class SettingsPage(unittest.TestCase):
         # in the page below the heading; its fields belong to a form of their own,
         # outside the settings form, so autosave never reads them (a password above all)
         page = self.page()
-        head = re.search(r'<h2 id="hosts-h">Hosts</h2>.*?</div>', page, re.S).group(0)
+        head = re.search(r'<h2 id="hosts-h"[^>]*>Hosts</h2>.*?</div>', page, re.S).group(0)
         self.assertIn('data-test-all>Test all</button>', head); self.assertIn('class="btn sm ghost st-provider-add" data-add-host aria-label="Add a host"', head)
         for name in ("display_name", "host", "port", "user", "auth", "key_path", "key_file", "password"):
             self.assertIn(f'form="add-host-form"', re.search(rf'<input [^>]*name="{name}"', with_config).group(0), name)
@@ -1137,6 +1137,19 @@ class SettingsPage(unittest.TestCase):
         r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "1", "output": "2",
                              "cache_write": "1.25", "cache_write_1h": "2"}, headers=headers); self.addCleanup(r.close)
         self.assertEqual(r.json["own"]["model-a"], {"input": 1.0, "output": 2.0, "cache_write": 1.25, "cache_write_1h": 2.0})
+        prices.set_own("model-a", prices.row(1, 2, above=["100000=5,10"]))           # an older client omitting tier fields preserves them
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
+        data = {"model": "model-a", "input": "3", "output": "4", "above_present": "1",
+                "above": ["100000=5,10", "200000=8,16,0.5"]}
+        r = self.client.post("/settings/prices/set", data=data, headers=headers); self.addCleanup(r.close)
+        expected = prices.row(3, 4, above=data["above"])
+        self.assertEqual(r.json["own"]["model-a"], expected)
+        r = self.client.post("/settings/prices/set", data={**data, "above": ["0=5,10"]}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(prices.table()["model-a"], expected)
+        r = self.client.post("/settings/prices/set", data={**data, "above": []}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0})
         for bad in ({"model": "m", "input": "free", "output": "2"}, {"model": "m", "input": "1"}, {"model": "", "input": "1", "output": "2"}):
             r = self.client.post("/settings/prices/set", data=bad, headers=headers); self.addCleanup(r.close)
             self.assertEqual((r.status_code, r.json["ok"]), (400, False), bad)
@@ -1153,6 +1166,34 @@ class SettingsPage(unittest.TestCase):
             for kw in ({"headers": {"Origin": "http://localhost"}}, {"headers": headers, "environ_base": {"REMOTE_ADDR": "10.0.0.7"}}):
                 self.assertEqual(self.client.post(f"/settings/prices/{route}", data={"model": "x", "input": "1", "output": "2"}, **kw).status_code, 403)
         self.assertIsNone(self.file())
+
+    def test_a_save_without_tier_fields_keeps_the_tiers_of_the_list(self):
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
+        listing = {"model-a": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06,
+                               "input_cost_per_token_above_100k_tokens": 5e-06, "output_cost_per_token_above_100k_tokens": 1e-05}}
+        prices.update(fetch=lambda source: json.dumps(listing).encode())
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token()}
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
+
+    def test_a_save_keeps_the_output_limit_the_form_does_not_show(self):
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
+        listing = {"model-a": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06, "max_output_tokens": 4096}}
+        prices.update(fetch=lambda source: json.dumps(listing).encode())
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token()}
+        for limit, own in ((4096, None), (2048, prices.row(1, 2, max_output=2048))):     # the list's row, then a row of the user's
+            with self.subTest(limit=limit):
+                if own:
+                    prices.set_own("model-a", own)
+                r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4", "above_present": "1"},
+                                     headers=headers); self.addCleanup(r.close)
+                self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "max_output": limit})
+        for bad in ("1e309", '"invalid"', "0", "-1", "[4096]", '{"n": 4096}', "false"):      # one written by hand that is no limit: dropped, as before
+            with self.subTest(bad=bad):
+                with open(prices.own_path(), "w") as f:
+                    f.write('{"own": {"model-b": {"input": 1, "output": 2, "max_output": %s}}}' % bad)
+                r = self.client.post("/settings/prices/set", data={"model": "model-b", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
+                self.assertEqual((r.status_code, (r.json.get("own") or {}).get("model-b")), (200, {"input": 3.0, "output": 4.0}))
 
     def ask(self, provider, csrf=None, **kw):
         r = self.client.post("/settings/providers/test", data={"csrf": self.token() if csrf is None else csrf, "provider": provider},
@@ -1209,6 +1250,9 @@ class StartUp(unittest.TestCase):
                 os.environ.pop(name, None)
             os.environ.update(env)
             return web.parser().parse_args(list(argv))
+
+    def test_help_names_the_command_as_typed(self):
+        self.assertTrue(web.parser().format_help().startswith("usage: nullius serve "))
 
     def test_app_host_and_app_port_are_the_defaults_and_the_flags_win(self):
         a = self.args(APP_HOST="0.0.0.0", APP_PORT="6000")

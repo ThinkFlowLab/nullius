@@ -13,6 +13,9 @@ import tempfile
 
 from nullius import paths
 
+# A Module's folders, earliest name first: within one root the later one wins.
+LEGACY = ("features", "capabilities", "modules")
+
 
 def roots(bundled: str, root: str | None = None) -> tuple:
     if root is not None:
@@ -25,7 +28,7 @@ def folders(group: str, bundled: str, root: str | None = None) -> dict:
     """Selected entry folders, sorted by key; an empty folder still wins."""
     found = {}
     for base in roots(bundled, root):
-        for directory in (("features", "capabilities") if group == "capabilities" else (group,)):
+        for directory in (LEGACY if group == "modules" else (group,)):
             parent = os.path.join(base, directory)
             try:
                 names = os.listdir(parent)
@@ -62,11 +65,12 @@ def ensure_writable(target: str, bundled: str) -> None:
         raise ValueError("the bundled catalogue is read-only; use the user catalogue")
 
 
-def writable_dir(group: str, key: str, bundled: str, root: str | None = None) -> str:
+def writable_dir(group: str, key: str, bundled: str, root: str | None = None, prepare=None) -> str:
     """Copy a selected bundled folder in full before returning its user copy.
 
     An existing user folder is left intact. Staging keeps an interrupted copy
-    from shadowing a bundled entry with half of its files.
+    from shadowing a bundled entry with half of its files; ``prepare`` is given
+    the staged copy before it takes its place.
     """
     if not key or key in (".", "..") or os.path.basename(key) != key:
         raise ValueError("an entry key is a folder name")
@@ -75,6 +79,11 @@ def writable_dir(group: str, key: str, bundled: str, root: str | None = None) ->
     source = entry_dir(group, key, bundled, root)
     if source is None or os.path.realpath(source) == os.path.realpath(target):
         return target
+    try:
+        ensure_writable(source, bundled)
+        return source        # a user's entry under an earlier folder name is edited where it is
+    except ValueError:
+        pass
     parent = os.path.dirname(target)
     os.makedirs(parent, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".catalogue-", dir=parent) as stage:
@@ -86,19 +95,21 @@ def writable_dir(group: str, key: str, bundled: str, root: str | None = None) ->
             for name in files:
                 path = os.path.join(folder, name)
                 os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
+        if prepare:
+            prepare(copied)
         os.rename(copied, target)
     return target
 
 
 def _restore_targets(group: str, key: str, bundled: str) -> list[str]:
-    if group not in ("benchmarks", "agents", "capabilities"):
+    if group not in ("benchmarks", "agents", "modules"):
         raise ValueError("unknown catalogue")
     if not key or key in (".", "..") or "/" in key or "\\" in key:
         raise ValueError("an entry key is a folder name")
     if entry_dir(group, key, bundled, root=bundled) is None:
         raise ValueError("this entry has no bundled copy")
     user = writable_root(bundled)
-    groups = ("features", "capabilities") if group == "capabilities" else (group,)
+    groups = LEGACY if group == "modules" else (group,)
     targets = [os.path.join(user, directory, key) for directory in groups
                if os.path.isdir(os.path.join(user, directory, key))]
     if not targets:
@@ -117,7 +128,7 @@ def can_restore(group: str, key: str, bundled: str) -> bool:
 
 
 def use_bundled(group: str, key: str, bundled: str) -> None:
-    """Remove complete user overrides, including a capability's legacy alias."""
+    """Remove complete user overrides, including a Module's legacy aliases."""
     for target in _restore_targets(group, key, bundled):
         if os.path.islink(target):
             os.unlink(target)

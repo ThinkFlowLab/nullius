@@ -1,0 +1,169 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "medagentbench",
+  "label": "MedAgentBench",
+  "summary": "Each task is a clinician's request over 100 patients' records on a FHIR server: the authors' own loop takes one GET, POST or FINISH per message, answers it, and their grader scores the answer and the orders.",
+  "family": "agent",
+  "needs": [
+    "agent.conversation/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/stanfordmlgroup/MedAgentBench",
+    "tested": "99260117137b09f04837a8c18d18a1107efa55ae",
+    "tested_date": "2026-11-25",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.9",
+      "pip": [
+        "numpy==1.23.5",
+        "pydantic==1.10.26",
+        "requests==2.28.2",
+        "urllib3==1.26.20",
+        "pyyaml==6.0.2"
+      ],
+      "commands": [
+        [
+          "docker",
+          "pull",
+          "-q",
+          "jyxsu6/medagentbench@sha256:3fb83d7ed71c5476f9eb6212bd440a909ef7505922bbc757dc488a8fc0701966"
+        ]
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "id": "v2",
+      "label": "v2",
+      "path": "data/medagentbench/test_data_v2.json",
+      "sha256": "b6e89b2ef82f1bef27c5778a644a8a66c7b25738bbd6a48d03ab3e5182df6ca8",
+      "units": 300
+    },
+    {
+      "id": "v1",
+      "label": "v1",
+      "path": "data/medagentbench/test_data_v1.json",
+      "sha256": "b539a3dece8cf2fe0518bbfe76e47dec53e3676755c9bb6d87ff261b2aad856a",
+      "units": 100
+    }
+  ],
+  "files": {
+    "refsol": {
+      "url": "https://stanfordmedicine.app.box.com/index.php?rm=box_download_shared_file&shared_name=fizv0unyjgkb1r3a83rfn5p3dc673uho&file_id=f_1756907296228",
+      "sha256": "67d19da263ac92c1b7075b3218ace3a4bd19b206a06fc7aebcc897dc39625419"
+    },
+    "reference": {
+      "url": "https://raw.githubusercontent.com/laude-institute/harbor/cf4bd0043f4e3a91847edf1b799343caf74cf182/adapters/medagentbench/template/medagentbench_logic.py",
+      "sha256": "36c12ac43da0083703a65d64314232eeda0e5ebed16a166f414a3abdebc6b21d"
+    }
+  },
+  "units": {
+    "noun": "task",
+    "nouns": "tasks",
+    "redistribute": false,
+    "public_ids": "data/medagentbench"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs and nothing is said; the authors count a task without a result as failed."
+    },
+    "oracle": {
+      "source": "adapter",
+      "from": "Harbor's MedAgentBench adapter at cf4bd004: its reference answers and orders, said through the authors' loop."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the authors' eval and refsol.py, per task category: the FINISH list against the record, and each accepted POST's URL and payload; a task that does not reach FINISH fails"
+  },
+  "limits": {
+    "turn_seconds": 1800,
+    "turns": 20
+  },
+  "setups": {
+    "original": {
+      "summary": "The authors' HTTPAgent as the run's model: the whole conversation sent to chat completions each round, three tries a call.",
+      "providers": {
+        "openai": "",
+        "openrouter": "",
+        "custom": ""
+      },
+      "turn_seconds": 1800,
+      "paper": "the MedAgentBench paper (NEJM AI, AIdbp2500144)",
+      "reference_agent": "MedAgentBench agent"
+    }
+  },
+  "options": {
+    "max_round": {
+      "label": "Rounds per task",
+      "summary": "The most messages the agent may send in a task. 8 is the authors' configuration.",
+      "setups": [
+        "original",
+        "yours"
+      ],
+      "pattern": "[1-9]|1[0-9]|20",
+      "default": "8",
+      "limit": true
+    },
+    "temperature": {
+      "summary": "0 is the authors' value; default sends none, as some reasoning models require.",
+      "setups": [
+        "original"
+      ],
+      "pattern": "default|[0-9]+(\\.[0-9]+)?",
+      "default": "0"
+    },
+    "max_tokens": {
+      "label": "Output tokens per message",
+      "summary": "2048 is the authors' value; default sends no limit.",
+      "setups": [
+        "original"
+      ],
+      "pattern": "default|[1-9][0-9]{0,6}",
+      "default": "2048"
+    },
+    "fhir_server": {
+      "label": "FHIR server",
+      "step": "where",
+      "summary": "The authors' patient-record server, one container per machine.",
+      "setups": [
+        "original",
+        "yours"
+      ],
+      "values": [
+        "docker"
+      ],
+      "default": "docker",
+      "about": {
+        "docker": "The authors' image at its digest: a 1.8 GB download, removed with the run's last task."
+      },
+      "needs": {
+        "docker": {
+          "host": [
+            "docker"
+          ],
+          "files": [
+            "refsol",
+            "reference"
+          ]
+        }
+      }
+    }
+  },
+  "host": {
+    "docker": {
+      "label": "Docker for the FHIR server",
+      "summary": "Docker on the machine, usable without sudo.",
+      "check": [
+        "docker"
+      ]
+    }
+  }
+}

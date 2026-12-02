@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import ExitStack
@@ -79,7 +80,7 @@ class RunRoutes(unittest.TestCase):
             return 0, ""
         self.stack.enter_context(patch.object(execution, "subprocess_run", run))
         self.stack.enter_context(patch.object(execution, "docker_here", lambda sh, needs="": None))           # docker answers here, as the probe says it does there
-        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs: self.adopted.extend(ex.jobs for ex in runs)))
+        self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: self.adopted.extend(ex.jobs for ex in runs)))
         self.adopted = []
         self.client = web.app.test_client()
         r = self.client.get("/new-run"); self.addCleanup(r.close)
@@ -173,6 +174,32 @@ class RunRoutes(unittest.TestCase):
         self.assertEqual((dict(execution.EXECUTIONS), self.adopted), ({}, []))                   # nothing started, the free name included
         self.assertFalse((self.tmp / "runs" / "fresh").exists())
 
+    def test_a_launch_refuses_a_linked_workspace_before_starting(self):
+        home = self.tmp / "workspaces"
+        home.mkdir()
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        inside = home / "inside"
+        inside.mkdir()
+        linked = home / "trials"
+        run = SimpleNamespace(jobs=str(self.tmp / "runs" / "launch" / "jobs"), summary=lambda: {"id": "launch"})
+        with patch.object(web.shared, "WS_HOME", str(home)), patch.object(execution, "start", return_value=run) as start:
+            for target in (outside, inside, self.tmp / "absent"):
+                with self.subTest(target=target):
+                    linked.symlink_to(target, target_is_directory=True)
+                    try:
+                        r = self.post({"name": "launch", "script": "true", "workspace": "trials"})
+                        self.assertEqual(r.status_code, 400)
+                        self.assertIn("symbolic link", r.json["error"])
+                        start.assert_not_called()
+                        self.assertFalse((target / "workspace.json").exists())
+                    finally:
+                        linked.unlink()
+            runs, problem, status = web.execute.begin([], "../outside")
+            self.assertEqual((runs, status), ([], 400))
+            self.assertIn("inside the workspaces folder", problem)
+            start.assert_not_called()
+
     def test_a_single_run_opens_its_job_page_before_harbor_writes_the_job(self):
         r = self.post({"name": "tau3-x3", "script": "true", "where": "local", "jobs": [{"name": "tau3-x3", "agent": "oracle", "dataset": "tau3-x3"}]})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True)); self.assertEqual(r.json["open"], "/job/tau3-x3")
@@ -205,28 +232,28 @@ class RunRoutes(unittest.TestCase):
         that follows it and in what the page polls."""
         from nullius import progress
         lines = [progress.line("plan", stages="image,install,units"), progress.line("image", "done", seconds=41),
-                 progress.line("install", "cached", agent="reference"), progress.line("units", "start", n=10, noun="problems"),
+                 progress.line("install", "cached", agent="goose"), progress.line("units", "start", n=10, noun="problems"),
                  progress.line("unit", "done", i=1, of=10, unit="p/1", outcome="passed", reward=1.0),
                  progress.line("unit", "done", i=2, of=10, unit="p/2", outcome="failed", reward=0.0)]
         script = "".join(f"printf '%s\\n' {shlex.quote(l)}\n" for l in lines) + "sleep 30\n"
         r = self.post({"name": "std-x", "script": script, "where": "local", "jobs": [{"name": "std-x"}]})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         ex = execution.EXECUTIONS[r.json["id"]]
+        self.addCleanup(lambda: (ex.stop(), ex.thread.join(10)))
         for _ in range(250):
-            if ex.stages()["units"]: break
+            if (ex.stages()["units"] or {}).get("done") == 2: break    # both units logged, not only their stage
             time.sleep(0.02)
         s = self.client.get(f"/run/{r.json['id']}"); self.addCleanup(s.close)
         got = s.json["stages"]
-        self.assertEqual([(st["key"], st["state"]) for st in got["stages"]], [("image", "done"), ("install:reference", "cached"), ("units", "running")])
+        self.assertEqual([(st["key"], st["state"]) for st in got["stages"]], [("image", "done"), ("install:goose", "cached"), ("units", "running")])
         self.assertEqual((got["units"]["done"], got["units"]["n"], got["units"]["passed"], got["units"]["failed"]), (2, 10, 1, 1))
         page = self.client.get("/job/std-x"); self.addCleanup(page.close)
         html = page.get_data(as_text=True)
         self.assertIn('<li class="xs done"', html); self.assertIn('<span class="xs-label">Base image</span><span class="xs-time">41.00s</span>', html)
-        self.assertIn('<li class="xs cached"', html); self.assertIn("Install reference", html)
+        self.assertIn('<li class="xs cached"', html); self.assertIn("Install goose", html)
         self.assertIn('<li class="xs running"', html)
         self.assertIn('aria-current="step"><i aria-hidden="true">', html)   # the running step, numbered
         self.assertRegex(html, r"<b>2 / 10</b> problems · 1 passed · 1 failed")
-        ex.stop(); ex.thread.join(10)
 
     def test_continue_answers_a_pause(self):
         r = self.post({"name": "x", "script": "true", "where": "local"}); self.wait()
@@ -400,6 +427,237 @@ class ReopenAtStart(unittest.TestCase):
         self.root.rmdir()                                      # roots gone: it opens as the open action does
         self.assertEqual(self.restart().roots, [str(self.root)])
 
+    def test_workspace_failure_starts_no_worker_and_writes_no_run_record(self):
+        for failing in ("lock", "save"):
+            with self.subTest(failing=failing), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "start") as start:
+                target = web.shared.ondisk if failing == "lock" else workspace
+                method = "locked" if failing == "lock" else "save"
+                with patch.object(target, method, side_effect=OSError("disk failure")):
+                    runs, problem, status = web.execute.begin([
+                        execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
+                self.assertEqual((runs, status), ([], 503), problem)
+                start.assert_not_called()
+                self.assertEqual(execution.EXECUTIONS, {})
+                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+
+    def test_a_run_record_failure_starts_no_worker_and_leaves_no_run_record(self):
+        started, write = [], execution.ondisk.write_whole
+
+        def fail_second(path, data, mode=None):            # the first run's record saved, the second's refused
+            if Path(path).parent.name == "second":
+                raise OSError(28, "No space left on device")
+            return write(path, data, mode)
+
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "_main", lambda ex: started.append(ex.plan.name)), \
+                patch.object(execution.ondisk, "write_whole", fail_second):
+            runs, problem, status = web.execute.begin([
+                execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertIn(str(self.tmp / "runs"), problem)
+            self.assertEqual((started, execution.EXECUTIONS), ([], {}))
+            self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+
+    def test_a_failed_workspace_save_does_not_add_roots_in_memory(self):
+        ws = workspace.create(self.home, [str(self.root)], "trials")
+        web.shared.open_workspace(ws)
+        before = (Path(ws.dir) / "workspace.json").read_bytes()
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "start") as start, \
+                patch.object(workspace, "save", side_effect=OSError("disk failure")):
+            runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+            self.assertEqual((runs, status), ([], 503), problem)
+            start.assert_not_called()
+        self.assertEqual(ws.roots, [str(self.root)])
+        self.assertEqual((Path(ws.dir) / "workspace.json").read_bytes(), before)
+
+    def test_a_damaged_destination_is_preserved_and_starts_nothing(self):
+        dest = Path(self.home) / "trials"
+        dest.mkdir(parents=True)
+        manifest = dest / "workspace.json"
+        valid = dict(name="trials", label="Trials", roots=["/kept"], created="", opened="")
+        for contents in (None, "{broken", "[]", '{"name":"trials"}',
+                         json.dumps(dict(valid, name="other")), json.dumps(dict(valid, roots="/kept")),
+                         json.dumps(dict(valid, closed="false")), json.dumps(dict(valid, job_roots=[3]))):
+            with self.subTest(contents=contents), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "start") as start:
+                if contents is not None:
+                    manifest.write_text(contents)
+                runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+                self.assertEqual((runs, status), ([], 400), problem)
+                start.assert_not_called()
+                self.assertEqual(execution.EXECUTIONS, {})
+                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+                if contents is None:
+                    self.assertFalse(manifest.exists())
+                else:
+                    self.assertEqual(manifest.read_text(), contents)
+
+    def test_workspace_is_saved_and_recorded_before_worker_starts(self):
+        seen = []
+
+        def worker(ex):
+            record = json.loads((Path(ex.dir) / "run.json").read_text())
+            ws = workspace.load(self.home, "trials")
+            seen.append((record["workspace"], ex.jobs in ws.roots))
+
+        with patch.dict(execution.EXECUTIONS, clear=True), \
+                patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "_main", worker):
+            runs, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+            for ex in runs:
+                ex.thread.join(5)
+            self.assertEqual(status, 200, problem)
+            self.assertEqual(seen, [("trials", True)])
+
+    def test_a_launch_destination_does_not_replace_the_workspace_reopened(self):
+        with patch.object(workspace, "_now", return_value="2000-01-01T00:00:00+00:00"):
+            ws = workspace.create(self.home, [str(self.root)], label="existing")
+            web.shared.open_workspace(ws)
+        filed = []
+        run = SimpleNamespace(jobs=str(self.tmp / "runs" / "launch" / "jobs"), file_under=filed.append)
+        web.shared.adopt_runs([run], "destination")
+        destination = workspace.load(self.home, "destination")
+        self.assertEqual((destination.opened, destination.closed), ("", True))
+        self.assertEqual((destination.roots, filed), ([run.jobs], ["destination"]))
+        self.assertIs(web.shared.STATE["workspace"], ws)
+        mine = SimpleNamespace(jobs=str(self.tmp / "runs" / "mine" / "jobs"), file_under=filed.append)
+        web.shared.adopt_runs([mine], ws.name)                 # the open one named: the object every start adds to
+        self.assertIs(web.shared.STATE["workspace"], ws)
+        self.assertEqual((ws.roots, filed[-1]), ([str(self.root), mine.jobs], ws.name))
+        self.assertEqual(self.restart().name, ws.name)
+        web.shared.open_workspace(destination)
+        self.assertTrue(workspace.load(self.home, destination.name).opened)
+        self.assertEqual(self.restart().name, destination.name)
+
+    def test_concurrent_starts_keep_both_jobs_without_using_a_suffixed_link(self):
+        for delayed in ("save", "create"):
+            with self.subTest(delayed=delayed):
+                home = self.tmp / delayed
+                home.mkdir()
+                outside = self.tmp / (delayed + "-outside")
+                outside.mkdir()
+                (home / "trials-2").symlink_to(outside, target_is_directory=True)
+                waiting, second_done = threading.Event(), threading.Event()
+                outcomes, errors = [], []
+                real = getattr(workspace, delayed)
+
+                def delay(*args, **kwargs):
+                    if threading.current_thread().name == "first" and not waiting.is_set():
+                        waiting.set()
+                        second_done.wait(1)
+                    return real(*args, **kwargs)
+
+                def start(name):
+                    try:
+                        outcomes.append(web.execute.begin([execution.Plan(name=name, script="true")], "trials"))
+                    except BaseException as error:
+                        errors.append(error)
+                    finally:
+                        if name == "second":
+                            second_done.set()
+
+                with patch.object(web.shared, "WS_HOME", str(home)), patch.dict(execution.EXECUTIONS, clear=True), \
+                        patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / (delayed + "-runs"))}), \
+                        patch.object(execution.Plan, "check", return_value=""), \
+                        patch.object(execution.Execution, "_main", lambda ex: None), patch.object(workspace, delayed, delay):
+                    first = threading.Thread(target=start, args=("first",), name="first")
+                    second = threading.Thread(target=start, args=("second",), name="second")
+                    first.start()
+                    try:
+                        self.assertTrue(waiting.wait(5))
+                        second.start()
+                    finally:
+                        first.join(5)
+                        if second.ident is not None:
+                            second.join(5)
+                        for ex in list(execution.EXECUTIONS.values()):
+                            ex.thread.join(5)
+                    self.assertFalse(first.is_alive() or second.is_alive())
+                    self.assertEqual(errors, [])
+                    self.assertEqual([outcome[2] for outcome in outcomes], [200, 200])
+                    self.assertFalse((outside / "workspace.json").exists())
+                    runs = list(execution.EXECUTIONS.values())
+                    self.assertEqual(len(runs), 2)
+                    self.assertEqual({ex.workspace for ex in runs}, {"trials"})
+                    self.assertEqual(set(workspace.load(str(home), "trials").roots), {ex.jobs for ex in runs})
+                    self.assertIsNone(web.shared.STATE["workspace"])
+
+    def test_a_linked_workspace_manifest_is_refused_before_it_is_read(self):
+        outside = workspace.create(str(self.tmp / "outside"), ["/r/kept"], "kept")
+        inside = workspace.create(self.home, [str(self.root)], "inside")
+        destination = Path(self.home) / "trials"
+        destination.mkdir()
+        manifest = destination / "workspace.json"
+        plan = SimpleNamespace(name="launch", check=lambda: "")
+        run = SimpleNamespace(jobs=str(self.tmp / "runs" / "launch" / "jobs"), file_under=lambda name: None)
+        for target in (Path(outside.dir) / "workspace.json", Path(inside.dir) / "workspace.json", self.tmp / "absent.json"):
+            with self.subTest(target=target.relative_to(self.tmp)):
+                manifest.symlink_to(target)
+                try:
+                    with patch("builtins.open", wraps=open) as read, patch.dict(execution.EXECUTIONS, clear=True), \
+                            patch.object(execution, "start", return_value=run) as start:
+                        runs, problem, status = web.execute.begin([plan], "trials")
+                    self.assertEqual((status, read.call_count, start.call_count), (400, 0, 0))
+                    self.assertEqual(runs, [])
+                    self.assertEqual(problem, "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.")
+                    self.assertTrue(manifest.is_symlink())
+                finally:
+                    manifest.unlink()
+
+    def test_workspace_path_conflicts_leave_no_execution_or_run_record(self):
+        home = Path(self.home)
+        home.mkdir()
+        (home / "occupied-file").write_text("keep")
+        (home / "occupied-manifest" / "workspace.json").mkdir(parents=True)
+        (home / ".lock-folder.lock").mkdir()
+        (home / ".lock-link.lock").symlink_to(self.tmp / "outside-lock")
+        for name in ("occupied-file", "occupied-manifest", "lock-folder", "lock-link"):
+            with self.subTest(name=name), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "_main", lambda ex: None):
+                try:
+                    runs, problem, status = web.execute.begin([execution.Plan(name=name, script="true")], name)
+                finally:
+                    for ex in list(execution.EXECUTIONS.values()):
+                        ex.thread.join(5)
+                self.assertEqual((runs, status), ([], 400), problem)
+                self.assertEqual(execution.EXECUTIONS, {})
+                self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+        self.assertEqual((home / "occupied-file").read_text(), "keep")
+        self.assertTrue((home / "occupied-manifest" / "workspace.json").is_dir())
+        self.assertFalse((self.tmp / "outside-lock").exists())
+
+    def test_an_absent_or_null_workspace_keeps_the_default_destination(self):
+        for opened in (False, True):
+            with self.subTest(opened=opened), patch.dict(execution.EXECUTIONS, clear=True), \
+                    patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "_main", lambda ex: None):
+                web.shared.close_workspace()
+                ws = workspace.create(self.home, [str(self.root)], "existing") if opened else None
+                if ws:
+                    web.shared.open_workspace(ws)
+                for i, extra in enumerate(({}, {"workspace": None})):
+                    body = {"name": f"default-{opened}-{i}", "script": "true", **extra}
+                    with web.app.test_request_context():
+                        response = web.execute.start(body)
+                    try:
+                        self.assertEqual(response.status_code, 200)
+                        ws = ws or web.shared.STATE["workspace"]
+                        self.assertIs(web.shared.STATE["workspace"], ws)
+                        run = execution.EXECUTIONS[response.json["id"]]
+                        self.assertEqual(run.workspace, ws.name)
+                        self.assertIn(run.jobs, workspace.load(self.home, ws.name).roots)
+                    finally:
+                        response.close()
+                        for ex in list(execution.EXECUTIONS.values()):
+                            ex.thread.join(5)
+
     def test_a_second_server_on_the_runs_folder_stops_with_one_line(self):
         refused = execution.Followed("another Nullius follows the runs in /r: stop it before starting this one")
         with patch.object(execution, "restore", side_effect=refused), self.assertRaises(SystemExit) as end:
@@ -543,6 +801,7 @@ class WorkspaceDelete(unittest.TestCase):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.tmp = Path(tempfile.mkdtemp(prefix="nullius-wsdel-")); self.addCleanup(shutil.rmtree, self.tmp, True)
         self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "ws")))
+        self.stack.enter_context(patch.object(web.judge.store, "home", return_value=str(self.tmp / "data")))
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
         root = self.tmp / "jobs"; root.mkdir()
@@ -574,7 +833,7 @@ class WorkspaceDelete(unittest.TestCase):
         self.assertRegex(card, r'<dt>Launches</dt><dd>.*?</dd></div><div><dt>Roots</dt><dd><button type="button" class="btn ghost sm count-btn ws-roots-btn" data-ask="/workspaces/[^"]+/roots"')
         self.assertNotIn('bench-card-actions', card)                                                     # its delete in the corner, no action line
         self.assertRegex(card, r'<span class="bench-card-corner"><button type="button" class="icon-btn danger" title="Delete workspace" data-ask="ws-ask-delete" '
-                               r'data-label="gone soon" data-action="/workspaces/delete/[^"]+" data-judged="0" aria-haspopup="dialog" aria-label="Delete workspace gone soon">')
+                               r'data-label="gone soon" data-action="/workspaces/delete/[^"]+" aria-haspopup="dialog" aria-label="Delete workspace gone soon">')
         self.assertIn('<div class="bench-card-title ws-name"><span class="bench-card-name"><a class="card-link">gone soon</a>'          # the table's rename, after the name
                       '<button type="button" class="icon-btn ws-edit" aria-label="Rename workspace gone soon"', card)
         self.assertIn(f'<input type="hidden" name="name" value="{self.ws.name}"><input type="hidden" name="view" value="cards">', card)
@@ -660,6 +919,7 @@ class RunDelete(unittest.TestCase):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.tmp = Path(tempfile.mkdtemp(prefix="nullius-rundel-")); self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = str(self.tmp / "ws")
+        self.stack.enter_context(patch.object(store, "home", return_value=str(self.tmp / "data")))
         self.stack.enter_context(patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / "runs")}))
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
@@ -714,7 +974,7 @@ class RunDelete(unittest.TestCase):
         self.assertIn('<button type="button" class="btn sm ghost danger launch-delete-btn" aria-haspopup="dialog">Delete launch</button>', html)
         self.assertEqual(html.count('<dialog class="std-how launch-delete" id="launch-delete" aria-labelledby="launch-delete-h"></dialog>'), 1)
         said = re.sub(r"<[^>]+>", " ", re.search(r'<template class="launch-ask">(.*?)</template>', html, re.S).group(1))
-        self.assertRegex(" ".join(said.split()), r"^Delete launch r1-\* \S+ \S+ 1 folder · \d+(\.\d)? (Bytes|kB) · 1 judgement · "
+        self.assertRegex(" ".join(said.split()), r"^Delete launch r1-\* \S+ \S+ 1 folder · \d+(\.\d)? (Bytes|kB) · up to 1 judgement · "
                                                  r"workspaces (witty pelican, sharp lemur|sharp lemur, witty pelican) Keep it Delete launch$")
         self.assertIn('<button type="submit" formmethod="dialog" class="btn ghost" autofocus>Keep it</button><button type="submit" class="btn danger">Delete launch</button>', html)
         self.assertNotIn('name="host"', html)                                              # ran here: no host copy
@@ -952,6 +1212,42 @@ class LaunchesPage(unittest.TestCase):
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/launches"))
         self.assertFalse((self.tmp / "runs" / "r3").exists())
         self.assertNotIn(f"run:{orphan.id}", self.rows())
+
+    def test_two_runs_of_one_job_name_are_a_row_each_whose_delete_takes_its_own_folder(self):
+        """Two ended runs write a job ``job-x``, each into its own folder: listed first or not, newer or not, the
+        folders in a workspace each or both in one, a row each, whose Ask names its own size and workspace and
+        whose Delete removes its own run alone."""
+        from itertools import product
+        from jinja2.filters import do_filesizeformat
+        for n, (first, newer, split) in enumerate(product("ab", "ab", (True, False))):
+            with self.subTest(first=first, newer=newer, split=split):
+                made = {}
+                for x, trials in sorted((("a", 1), ("b", 6)), key=lambda p: p[0] != first):
+                    rec = {"id": f"{x}{n}", "plan": execution.Plan(name=f"{x}{n}", script="true", jobs=[{"name": "job-x"}]).to_dict(),
+                           "state": "done", "step": "run", "started": 2.0 if x == newer else 1.0}
+                    self._write_json(str(self.tmp / "runs" / rec["id"] / "run.json"), rec)
+                    self._job_dir(str(self.tmp / "runs" / rec["id"] / "jobs"), "job-x", trials)
+                    made[x] = execution.EXECUTIONS[rec["id"]] = execution.Execution(execution.Plan.from_dict(rec["plan"]),
+                                                                                   root=str(self.tmp / "runs"), record=rec)
+                held = ({x: workspace.create(self.home, [e.jobs], label=f"{x}{n}") for x, e in made.items()} if split else
+                        dict.fromkeys(made, workspace.create(self.home, [e.jobs for e in made.values()], label=f"both{n}")))
+                rows = self.rows()
+                for x, e in made.items():
+                    size = do_filesizeformat(execution.size_of(e.dir))
+                    self.assertEqual([self.cells(rows[f"run:{e.id}"])[c] for c in ("size", "ws")], [size, held[x].label])
+                    self.assertIn(f"1 folder · {size} · workspace {held[x].label}</p>", self.get(f"/launch/run:{e.id}/ask").get_data(as_text=True))
+                if not split:                    # both folders open in one workspace: each row's Open its own place on Runs
+                    with patch.dict(web.shared.STATE):
+                        web.shared.open_workspace(held["a"])
+                        to = {x: self.get(f"/launch/run:{e.id}/open").headers["Location"].rsplit("#", 1)[-1] for x, e in made.items()}
+                    self.assertEqual(len(set(to.values())), 2, to)
+                older, newest = made["b" if newer == "a" else "a"], made[newer]
+                for e, left in ((older, newest), (newest, None)):
+                    self.assertEqual(self.post(f"/launch/run:{e.id}/delete", back="launches").status_code, 302)
+                    self.assertEqual((os.path.exists(e.dir), e.id in execution.EXECUTIONS), (False, False))
+                    if left is not None:
+                        self.assertEqual((os.path.isdir(left.dir), left.id in execution.EXECUTIONS), (True, True))
+                        self.assertIn(f"run:{left.id}", self.rows())
 
     def test_a_launch_still_going_has_no_delete(self):
         running = self.record("r4")
@@ -1260,16 +1556,15 @@ class WorkspacesPage(unittest.TestCase):
                 self.assertEqual(set(boxes(self.get(f"/launches{q}").get_data(as_text=True)).values()), {" checked"})
 
     def test_delete_workspace_says_what_is_lost(self):
-        from nullius.judge import store
-        store.save(self.ws.dir, "r1-b", "t0", {"questions": "v", "answers": {}}, lane="llm")            # beside the one setUp saved
         html = self.get("/workspaces").get_data(as_text=True)
         ask = html.split('<template id="ws-ask-delete">', 1)[1].split("</template>", 1)[0]                # one, filled from the row's button
         self.assertEqual(html.count("<template"), 1)
         self.assertIn('<h2 id="ws-dialog-h">Delete workspace </h2>', ask)
         self.assertIn(f'<input type="hidden" name="csrf" value="{self.csrf}">', ask)
-        self.assertIn("<p>Its run folders stay on disk.</p>", ask)
-        for ws, n in ((self.ws, 2), (self.other(), 0)):                                               # none: nothing lost but the cache
-            self.assertIn(f'data-ask="ws-ask-delete" data-label="{ws.label}" data-action="/workspaces/delete/{ws.name}" data-judged="{n}"', self.row(ws, html))
+        self.assertIn("<p>Its roots and judgements stay; its converted imports go.</p>", ask)
+        self.assertNotIn("Its judgements", html)                                                       # its jobs keep theirs
+        for ws in (self.ws, self.other()):
+            self.assertIn(f'data-ask="ws-ask-delete" data-label="{ws.label}" data-action="/workspaces/delete/{ws.name}" aria-haspopup="dialog"', self.row(ws, html))
 
     def test_a_shard_s_folder_stays_while_another_shard_of_its_launch_runs(self):
         for i, state in ((1, "done"), (2, "running")):

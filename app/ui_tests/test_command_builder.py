@@ -116,6 +116,12 @@ class RouteCases(CompilerCase):
         usable = {b['key'] for b in self.schema['benchmarks'] if 'harbor' in b['harness']}
         self.assertEqual(set(self.offered()), usable)
 
+    def test_a_dataset_served_by_no_registry_opens_on_its_local_folder(self):
+        got = self.js('const r=C.create();' + AGENT + 'C.setBenchmark(r,"healthagentbench");r.path="../HealthAgentBench/tasks";const c=C.compile(r);'
+                      'process.stdout.write(JSON.stringify({source:r.source,errors:c.errors.map(e=>e.message),run:c.artifacts.map(a=>a.text).join("\\n")}));')
+        self.assertEqual((got['source'], got['errors']), ('local', []))
+        self.assertIn('-p ', got['run'])
+
     def test_an_agent_that_needs_its_own_vendor_key_is_named_on_review(self):
         schema = dict(self.schema, agentNeeds={"cursor-cli": ["CURSOR_API_KEY"]}, credentials={"available": ["openrouter"], "agent_keys": []})
         code = 'const r=C.create("harbor");C.setBenchmark(r,"terminal-bench");r.customAgents=["x:Y"];r.agents=["custom-0"];'

@@ -265,6 +265,24 @@ class UpstreamBranch(unittest.TestCase):
         self.assertEqual(definitions.version_label({"upstream": dict(ok, tag="v1.0"), "_version": "v1.0"}), "v1.0")
         self.assertEqual(definitions.version_label({"upstream": ok, "_version": "x"}), "x")
 
+    def test_display_labels_distinguish_pins_without_changing_their_refs(self):
+        up = {"repository": "https://github.com/o/r", "branch": "main", "license": "MIT"}
+        d = {"key": "bench", "schema": "nullius.benchmark/v1", "upstream": up,
+             "default": "current", "versions": {
+                 "current": {"upstream": {"label": "Current", "tested": "a" * 40}},
+                 "paper": {"upstream": {"label": "Paper release", "tested": "b" * 40}}}}
+        current, paper = definitions.resolve(d), definitions.resolve(d, "paper")
+        self.assertEqual(current["_labels"], {"current": "Current (aaaaaaa)", "paper": "Paper release (bbbbbbb)"})
+        self.assertEqual(paper["_ref"], "bench@paper")
+        self.assertEqual(paper["upstream"]["branch"], "main")
+        self.assertEqual(recipe.procedure_label(dict(current, label="Bench")), "Bench · Current")
+        self.assertEqual(recipe.procedure_label(dict(paper, label="Bench")), "Bench · Paper release")
+        self.assertEqual(definitions._upstream(paper["upstream"]), [])
+        for label in ("", "  ", 3):
+            self.assertIn("upstream.label: a non-empty display label",
+                          definitions._upstream(dict(paper["upstream"], label=label)))
+            self.assertEqual(definitions.version_label(dict(paper, upstream=dict(paper["upstream"], label=label))), "main (bbbbbbb)")
+
 
 class MachineDocker(unittest.TestCase):
     """OSWorld1's VMs run in Docker on the machine its driver runs on: whoever runs its tasks, a setup or the
@@ -337,9 +355,24 @@ class UpstreamBounds(unittest.TestCase):
                 b = copy.deepcopy(definitions.get("benchmark", "osworld1"))
                 b["options"]["max_steps"]["yours"] = bad
                 self.assertTrue(any("max_steps.yours" in p for p in definitions.problems(b, "benchmark")))
+        # without by: an agent's or a Module's own default, so only where they take the option
         b = copy.deepcopy(definitions.get("benchmark", "osworld1"))
         del b["options"]["max_steps"]["by"]
+        self.assertFalse(any("max_steps.yours" in p for p in definitions.problems(b, "benchmark")))
+        b["options"]["max_steps"]["setups"] = ["original", "model"]
         self.assertTrue(any("max_steps.yours" in p for p in definitions.problems(b, "benchmark")))
+
+    def test_a_value_some_setups_alone_take_is_never_the_default_of_another(self):
+        self.assertEqual(definitions.problems(definitions.get("benchmark", "locomo"), "benchmark"), [])
+        for only, yours in (({"none": ["yours"]}, "dialog"), ({"none": ["nope"]}, "dialog"), ({"never": ["original"]}, "dialog"),
+                            ({"dialog": ["original"]}, "dialog"), ({"none": ["original"]}, None), ([], "dialog")):
+            with self.subTest(only=only, yours=yours):
+                b = copy.deepcopy(definitions.get("benchmark", "locomo"))
+                o = b["options"]["retrieval"]
+                o["only"] = only
+                if yours is None:
+                    del o["yours"]
+                self.assertTrue(any("retrieval.only" in p for p in definitions.problems(b, "benchmark")))
 
     def test_review_names_the_steps_an_agents_run_gets_and_each_own_agents_under_by(self):
         o = definitions.get("benchmark", "osworld1")["options"]["max_steps"]
@@ -523,9 +556,9 @@ class ReviewRows(unittest.TestCase):
 
     def test_an_agent_option_reads_by_its_label_not_its_key(self):
         self.assertNotIn("reasoning_effort", self.rows()["Options of Codex 2.2.2"])
-        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default)")   # as the Agent step words it
+        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default), Web tools default (its default)")   # as the Agent step words it
 
-    def test_a_capability_option_reads_by_its_label_not_its_key(self):
+    def test_a_module_option_reads_by_its_label_not_its_key(self):
         out = recipe.compile(dict(GSM8K, benchmark="locomo", datasets=["locomo10"], others=["mem0"], options={}))
         self.assertEqual(out["errors"], [])
         options = {r[1]: r[2] for r in out["review"]}["Options"]

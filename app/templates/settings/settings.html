@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from '_tables.html' import blank %}
 {% from '_page.html' import page_head %}
-{% block title %}Settings — Nullius{% endblock %}
+{% block title %}Settings · Nullius{% endblock %}
 {% block crumb %}/ settings{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='settings/settings.css') }}">{% endblock %}
 {% block body %}
@@ -75,7 +75,7 @@
     </div>
     <div class="st-nav-group">
       <div class="st-nav-label">Evaluation</div>
-      {{ section_link('providers', 'Model providers', 'capability', 'openrouter openai anthropic openai-compatible local endpoint ollama vllm api key model_api_url') }}
+      {{ section_link('providers', 'Model providers', 'module', 'openrouter openai anthropic openai-compatible local endpoint ollama vllm api key model_api_url') }}
       {% set access_search = namespace(words='agent keys agent_keys cursor copilot dataset credentials token licence benchmark access') %}
       {% for b in benchmark_access %}{% set access_search.words = access_search.words ~ ' ' ~ b.title %}{% for s in b.needs %}{% set access_search.words = access_search.words ~ ' ' ~ s.name ~ ' ' ~ s.summary %}{% endfor %}{% endfor %}
       {{ section_link('data-providers', 'Data providers', 'cloud-down', 'hugging face huggingface hf_token docker hub login registry token dataset pull limit') }}
@@ -90,6 +90,7 @@
     </div>
     <div class="st-nav-group">
       <div class="st-nav-label">Application</div>
+      {{ section_link('api-access', 'API access', 'api', 'api token tokens remote access another machine client sdk script mcp assistant') }}
       {{ section_link('storage', 'Local data', 'disk', 'settings.json config catalogue workspaces runs cache licences storage paths file') }}
     </div>
     <p class="st-search-empty" role="status" hidden>No settings found.</p>
@@ -234,6 +235,12 @@
       {{ field(by['LLM_JUDGE_MODEL'], 'Model', writable, picker='[data-picker]') }}
     </fieldset>
     {% endif %}
+    {% if old_judgements and writable %}
+    <div class="st-card" data-move-judgements-row>
+      <div class="st-row"><span class="st-row-label">In workspaces</span>
+        <span class="st-row-value st-value">{{ old_judgements|sum(attribute=1) }} judgement{{ '' if old_judgements|sum(attribute=1) == 1 else 's' }}<button type="button" class="btn sm" data-move-judgements>Move judgements</button></span></div>
+    </div>
+    {% endif %}
   </section>
 
   {% include "settings/custom_keys.html" %}
@@ -241,7 +248,7 @@
   <section class="st-section" id="hosts" aria-labelledby="hosts-h">
     {% set ro = hosts_row and hosts_row.source == 'environment' %}
     <div class="st-section-head">
-      <div class="st-provider-heading"><h2 id="hosts-h">Hosts</h2>{% if writable and hosts_row %}<span class="st-heading-acts"><button type="button" class="btn sm ghost" data-test-all>Test all</button><button type="button" class="btn sm ghost st-provider-add" data-add-host aria-label="Add a host" aria-expanded="false" aria-controls="add-host"{% if ro %} disabled title="Set in the environment"{% endif %}><span aria-hidden="true">+</span> Add</button></span>{% endif %}</div>
+      <div class="st-provider-heading"><h2 id="hosts-h" title="SSH alias or user@host[:port]. Keys stay where they are.">Hosts</h2>{% if writable and hosts_row %}<span class="st-heading-acts"><button type="button" class="btn sm ghost" data-test-all>Test all</button><button type="button" class="btn sm ghost st-provider-add" data-add-host aria-label="Add a host" aria-expanded="false" aria-controls="add-host"{% if ro %} disabled title="Set in the environment"{% endif %}><span aria-hidden="true">+</span> Add</button></span>{% endif %}</div>
       <p>Machines a recipe can run on, and what Nullius may use on each.</p>
     </div>
     {% if writable and hosts_row and not ro %}
@@ -370,7 +377,6 @@
       {% if ro %}<p class="st-note">HOSTS is set in the process environment: hosts are changed there.</p>{% endif %}
       {% if crow and crow.problem %}<p class="st-note st-bad">{{ crow.problem }}</p>{% endif %}
     </article>
-    <p class="st-about">HOSTS. An alias from ~/.ssh/config, or user@host[:port]. Only the name is stored; keys stay where they are.</p>
     {% endif %}
   </section>
 
@@ -391,6 +397,7 @@
     {% endfor %}{% endfor %}
   </div>{% endif %}
   {% include 'settings/data_providers.html' %}
+  {% include 'settings/api_access.html' %}
   <section class="st-section" id="sandbox" aria-labelledby="sandbox-h" data-sandbox="{{ url_for('settings_sandbox') }}"{% if writable %} data-csrf="{{ csrf }}" data-boat="{{ url_for('settings_sandbox_boat') }}"{% endif %}>
     <div class="st-section-head"><h2 id="sandbox-h">Sandbox</h2><p>Where agents run, apart from this machine.</p></div>
     <div class="st-card" data-boat-card>
@@ -434,7 +441,9 @@
           <div class="st-row-value"><input class="st-input" id="price-cache-write" name="cache_write" type="number" min="0" step="any" inputmode="decimal"></div></div>
         <div class="st-row"><label class="st-row-label" for="price-cache-write-1h">Cache write · 1 hour</label>
           <div class="st-row-value"><input class="st-input" id="price-cache-write-1h" name="cache_write_1h" type="number" min="0" step="any" inputmode="decimal"></div></div>
-        <div class="st-row"><span class="st-row-label"></span><span class="st-row-value st-value"><button type="submit" class="btn sm">Add</button></span></div>
+        <div data-price-tiers></div>
+        <div class="st-row"><span class="st-row-label">Prompt-size tiers</span><span class="st-row-value st-value"><button type="button" class="btn sm ghost" data-tier-add>Add tier</button></span></div>
+        <div class="st-row"><span class="st-row-label"></span><span class="st-row-value st-value"><button type="submit" class="btn sm">Save</button></span></div>
       </form>
       {% endif %}
     </fieldset>
@@ -464,11 +473,10 @@
     </div>
   </section>
   <section class="st-section" id="storage" aria-labelledby="storage-h">
-    <div class="st-section-head"><h2 id="storage-h">Local data</h2><p>Active storage locations on this machine.</p></div>
+    <div class="st-section-head"><h2 id="storage-h" title="Personal data stays outside the installation and survives upgrades.">Local data</h2><p>Active storage locations on this machine.</p></div>
     {% for label, path in storage_paths %}
     <div class="st-card"><div class="st-row"><span class="st-row-label">{{ label }}</span><span class="st-row-value mono">{{ path }}</span></div></div>
     {% endfor %}
-    <p class="st-about">Read-only paths. Personal data stays outside the installation and survives upgrades.</p>
   </section>
   </div>
 </div>
@@ -481,6 +489,7 @@
 <script src="{{ url_for('static', filename='settings/sandbox.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/prices.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/data-providers.js') }}"></script>
+<script src="{{ url_for('static', filename='settings/api-access.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/constraints.js') }}"></script>
 <script src="{{ url_for('static', filename='settings/hosts.js') }}"></script>
 {% if writable %}
@@ -577,7 +586,7 @@
   manual.addEventListener('input', () => { resolved = tested = null; updateHostButtons(); });
   manual.addEventListener('change', () => { resolved = tested = null; updateHostButtons(); });
   dform.addEventListener('submit', e => { e.preventDefault(); dialog.querySelector('[data-dialog-add]').click(); });
-  dialog.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) closeAdd(); });
+  dialog.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeAdd(); } });
   // The entry the dialog names right now, or null with the reason said.
   const entry = async () => {
     if (panel === 'config') { const c = dialog.querySelector('.pick.on'); if (!c) { say('pick a host', 'bad'); return null; } return c.dataset.hostChip; }

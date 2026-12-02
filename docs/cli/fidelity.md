@@ -20,7 +20,7 @@ nullius standard fidelity <agent>[@version] --model M --unsandboxed [--passes N]
 
     What is compared.
 
-- [Conform an agent or a capability](conform.md)
+- [Conform an agent or a Module](conform.md)
 
     The ports' proof.
 

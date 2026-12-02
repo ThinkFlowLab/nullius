@@ -1,0 +1,238 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "healthagentbench",
+  "label": "HealthAgentBench",
+  "summary": "Each task is a container with real clinical data staged by the upstream's own bootstrap; the agent writes a submission and the task's own verifier scores it.",
+  "family": "agent",
+  "needs": [
+    "agent.workspace/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/microsoft/HealthAgentBench",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ],
+    "unit_end": true
+  },
+  "datasets": [
+    {
+      "id": "full",
+      "label": "All 75 tasks",
+      "units": 75,
+      "environment": "task"
+    },
+    {
+      "id": "public",
+      "label": "Public data (no credential)",
+      "units": 39,
+      "environment": "task"
+    },
+    {
+      "id": "data-quality",
+      "label": "EHR data quality auditing",
+      "units": 8,
+      "environment": "task"
+    },
+    {
+      "id": "ehr-qa",
+      "label": "EHR compositional QA",
+      "units": 6,
+      "environment": "task"
+    },
+    {
+      "id": "survival",
+      "label": "Cancer survival prediction",
+      "units": 5,
+      "environment": "task"
+    },
+    {
+      "id": "pathology-area",
+      "label": "Pathology tumor area selection",
+      "units": 10,
+      "environment": "task"
+    },
+    {
+      "id": "pathology-slide",
+      "label": "Pathology tumor slide selection",
+      "units": 10,
+      "environment": "task"
+    },
+    {
+      "id": "ct",
+      "label": "CT abnormality classification",
+      "units": 10,
+      "environment": "ct-rate"
+    },
+    {
+      "id": "mri",
+      "label": "MRI QA",
+      "units": 10,
+      "environment": "redivis"
+    },
+    {
+      "id": "event",
+      "label": "EHR event modelling",
+      "units": 6,
+      "environment": "redivis"
+    },
+    {
+      "id": "xray",
+      "label": "X-ray report correction",
+      "units": 10,
+      "environment": "physionet"
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks",
+    "redistribute": false,
+    "public_ids": "tasks"
+  },
+  "environments": {
+    "task": {
+      "summary": "The task's own image, built from its Dockerfile as published, its data staged by its own bootstrap.",
+      "image": "own"
+    },
+    "ct-rate": {
+      "summary": "The task's own image and the gated CT-RATE scans.",
+      "image": "own",
+      "needs_secrets": [
+        {
+          "name": "HF_TOKEN",
+          "to": "driver",
+          "provider": "huggingface",
+          "summary": "Hugging Face access token."
+        }
+      ]
+    },
+    "redivis": {
+      "summary": "The task's own image and the gated EHRSHOT or MRNet data.",
+      "image": "own",
+      "needs_secrets": [
+        {
+          "name": "REDIVIS_API_TOKEN",
+          "to": "driver",
+          "summary": "Redivis API token with access to EHRSHOT and MRNet."
+        }
+      ]
+    },
+    "physionet": {
+      "summary": "The task's own image and the credentialed MIMIC-CXR images and reports.",
+      "image": "own",
+      "needs_secrets": [
+        {
+          "name": "PN_USER",
+          "to": "driver",
+          "summary": "PhysioNet user name."
+        },
+        {
+          "name": "PN_PASS",
+          "to": "driver",
+          "summary": "PhysioNet password."
+        }
+      ]
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the verifier scores the submission as the image left it."
+    },
+    "oracle": {
+      "source": "adapter",
+      "from": "The authors' solution for data quality; elsewhere the task's own answer key, written as a submission. X-ray, CT, MRI, event modelling and EHR format conversion have none."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the task's own verifier writes reward 1; an X-ray report passes when most of its judge's votes find no clinically significant error",
+    "judge": {
+      "model": "gpt-5.4",
+      "says": "The X-ray tasks' CheXprompt votes. No other task asks it."
+    }
+  },
+  "limits": {
+    "turn_seconds": 7200,
+    "setup_seconds": 28800,
+    "score_seconds": 10800
+  },
+  "default": "v2",
+  "versions": {
+    "v2": {
+      "upstream": {
+        "tested": "6f070d7b7c3380cbdf8a2981febfc1ea2560797a",
+        "tested_date": "2026-10-25"
+      },
+      "agent_options": {
+        "web_tools": "off"
+      }
+    },
+    "v1": {
+      "upstream": {
+        "branch": "v1",
+        "tested": "67101dbe98c06bd140f07d26735340c9ea8e6036",
+        "tested_date": "2026-10-25"
+      },
+      "datasets": [
+        {
+          "id": "full",
+          "label": "All 54 tasks",
+          "units": 54,
+          "environment": "task"
+        },
+        {
+          "id": "public",
+          "label": "Public data (no credential)",
+          "units": 28,
+          "environment": "task"
+        },
+        {
+          "id": "data-quality",
+          "label": "EHR data quality auditing",
+          "units": 8,
+          "environment": "task"
+        },
+        {
+          "id": "trial-matching",
+          "label": "Clinical trial matching",
+          "units": 9,
+          "environment": "task"
+        },
+        {
+          "id": "ehr-to-meds",
+          "label": "EHR format conversion",
+          "units": 1,
+          "environment": "task"
+        },
+        {
+          "id": "pathology-area",
+          "label": "Pathology tumor area selection",
+          "units": 10,
+          "environment": "task"
+        },
+        {
+          "id": "ct",
+          "label": "CT abnormality classification",
+          "units": 10,
+          "environment": "ct-rate"
+        },
+        {
+          "id": "event",
+          "label": "EHR event modelling",
+          "units": 6,
+          "environment": "redivis"
+        },
+        {
+          "id": "xray",
+          "label": "X-ray report correction",
+          "units": 10,
+          "environment": "physionet"
+        }
+      ]
+    }
+  }
+}

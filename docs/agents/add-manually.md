@@ -36,6 +36,9 @@ nullius_catalogue=$(nullius paths --json | python3 -c 'import json, sys; print(j
 
 ## Inspect the launch configuration
 
+An agent definition may include `company`, a nonempty text label for its maker.
+Omit it when unknown; the catalogue does not infer a company from the name.
+
 ```json title="agent.json · launch configuration excerpt"
 {
   "install": {"npm": ["@aaif/goose-acp@1.53.0"]},
@@ -62,6 +65,7 @@ OPENAI_BASE_PATH: chat/completions
 | `{here}` | The definition's folder |
 | `{home}` | The agent's home |
 | `{base_url}` | The relay's endpoint |
+| `{base}` | The same without `/v1`, for a client that adds it (Anthropic's) |
 | `{key}` | The relay's placeholder credential |
 | `{model}` | The selected model |
 

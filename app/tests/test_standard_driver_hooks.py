@@ -67,17 +67,17 @@ class SetupFields(unittest.TestCase):
                               definitions.problems(dict(BENCH, limits={"setup_seconds": value}), "benchmark"))
 
     def test_setup_preserves_attempts_and_sends_only_requested_fields(self):
-        for kind in ("agent", "capability", "control"):
+        for kind in ("agent", "module", "control"):
             with self.subTest(kind=kind):
                 self.assertEqual(run.setup_request(BENCH, kind, 2), ({}, 600.0))
                 bench = dict(BENCH, driver=dict(BENCH["driver"], participant=True),
                              limits={"attempts": "A seed per attempt.", "setup_seconds": 1800})
                 self.assertEqual(run.setup_request(bench, kind, 2),
-                                 ({"participant": kind, "attempt": 2}, 1800.0 if kind == "agent" else 600.0))
+                                 ({"participant": "capability" if kind == "module" else kind, "attempt": 2}, 1800.0))
                 bench["driver"]["participant"] = False
                 self.assertEqual(run.setup_request(bench, kind, 2)[0], {"attempt": 2})
 
-    def test_the_leak_check_sets_up_a_control_with_the_original_bound(self):
+    def test_the_leak_check_sets_up_a_control_with_the_benchmarks_bound(self):
         bench = dict(BENCH, driver=dict(BENCH["driver"], participant=True), limits={"setup_seconds": 1800})
         with tempfile.TemporaryDirectory() as tmp:
             proc = mock.Mock()
@@ -86,7 +86,7 @@ class SetupFields(unittest.TestCase):
             driver.start.return_value = proc
             prove.leak_check(driver, ["a"], "agent")
         op, kw = proc.request.call_args_list[0].args[0], proc.request.call_args_list[0].kwargs
-        self.assertEqual((op, kw["timeout"], kw["participant"]), ("setup", 600.0, "control"))
+        self.assertEqual((op, kw["timeout"], kw["participant"]), ("setup", 1800.0, "control"))
         proc.close.assert_called_once()
 
 
@@ -98,17 +98,17 @@ class AgentOptions(unittest.TestCase):
 
     def test_agent_scope_is_validated(self):
         self.assertEqual(definitions.problems(self.bench, "benchmark"), [])
-        for setups in ([], "agent", ["capability"], ["agent", "original"], ["agent", "yours"], ["model", "agent"]):
+        for setups in ([], "agent", ["module"], ["agent", "original"], ["agent", "yours"], ["model", "agent"]):
             with self.subTest(setups=setups):
                 self.assertTrue(any("options.steps.setups" in p for p in definitions.problems(
                     dict(BENCH, options={"steps": dict(self.option, setups=setups)}), "benchmark")))
-        capability = dict(self.bench, family="capability", needs=["cap.memory/v1"])
-        self.assertTrue(any("options.steps.setups" in p for p in definitions.problems(capability, "benchmark")))
+        module = dict(self.bench, family="module", needs=["cap.memory/v1"])
+        self.assertTrue(any("options.steps.setups" in p for p in definitions.problems(module, "benchmark")))
         self.assertFalse(any("options.steps" in p for p in definitions.problems(
-            dict(capability, options={"steps": dict(self.option, setups=["yours"])}), "benchmark")))
+            dict(module, options={"steps": dict(self.option, setups=["yours"])}), "benchmark")))
 
     def test_only_an_agent_gets_and_validates_the_option(self):
-        for kind in ("agent", "capability", "control", "upstream", None):
+        for kind in ("agent", "module", "control", "upstream", None):
             for scope in ("yours", "original", "model"):
                 with self.subTest(kind=kind, scope=scope):
                     active = kind == "agent" and scope == "yours"
@@ -118,7 +118,7 @@ class AgentOptions(unittest.TestCase):
                         self.bench, "all", {"steps": "bad"}, scope, kind=kind)[1]), active)
 
     def test_a_recipe_carries_the_option_only_to_its_agent(self):
-        defs = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "capability")}
+        defs = {k: definitions.load(k, ROOT)[0] for k in ("benchmark", "agent", "module")}
         bench = definitions.get("benchmark", "fakebench", ROOT)
         bench["options"] = self.bench["options"]
         bench["controls"] = {"nop": {"source": "nullius", "from": "nothing"}}
@@ -140,7 +140,7 @@ class AgentOptions(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "static/builder/command-builder.js").read_text()
         function = source[source.index("  function benchOptions("):source.index("\n  function ", source.index("  function benchOptions(") + 1)]
         program = """const C = {chosenOf: r => r.others, runsOf: r => r.others, ownAgentsOf: () => [], dsIds: () => ['all']};
-const schema = {standardHere: {}}, esc = x => x, tile = x => x.title;
+const schema = {standardHere: {}}, esc = x => x, tile = x => x.title, radioOf = () => () => '';
 """ + function + """
 const b = {options: {steps: {label: 'Steps', summary: 'Steps', values: ['10'], default: '10', datasets: [], setups: ['agent'], step: ''}}};
 const r = {others: ['fake', 'original']};
@@ -257,13 +257,13 @@ class ThroughARun(unittest.TestCase):
         trial = self.trial_of(ENDING_DRIVER)
         self.assertFalse(os.path.exists(os.path.join(trial, "ended.json")))
 
-    def test_a_capability_is_named_but_gets_no_end(self):
-        capability = definitions.get("capability", "fakemem", ROOT)
+    def test_a_module_is_named_but_gets_no_end(self):
+        module = definitions.get("module", "fakemem", ROOT)
         with mock.patch.object(run.Run, "drive_feature", return_value=("answer", None)):
-            trial = self.trial_of(ENDING_DRIVER, capability, family="capability", needs=["cap.memory/v1"],
+            trial = self.trial_of(ENDING_DRIVER, module, family="module", needs=["cap.memory/v1"],
                                   driver=dict(BENCH["driver"], participant=True, unit_end=True))
         with open(os.path.join(trial, "told.json")) as f:
-            self.assertEqual(json.load(f), {"participant": "capability"})
+            self.assertEqual(json.load(f), {"participant": "capability"})      # the word drivers already read
         self.assertFalse(os.path.exists(os.path.join(trial, "ended.json")))
 
     def test_a_stopped_unit_gets_one_end_and_the_next_unit_never_starts(self):
@@ -399,7 +399,7 @@ class ThroughARun(unittest.TestCase):
         control = definitions.control(dict(BENCH, controls=controls), "nop")
         for other, limits, expected in ((self.fake_agent(), None, 600), (control, None, 600),
                                         (self.fake_agent(), {"setup_seconds": 1800}, 1800),
-                                        (control, {"setup_seconds": 1800}, 600)):
+                                        (control, {"setup_seconds": 1800}, 1800)):
             with self.subTest(kind=other["_kind"], limits=limits):
                 bench = dict(controls=controls, **({"limits": limits} if limits else {}))
                 got = self.env_setup_timeouts(other, **bench)

@@ -19,6 +19,17 @@ from nullius import providers
 from tests.execution_support import Base, HostBase, LocalHost, gone
 
 
+class PlanValidation(unittest.TestCase):
+    def test_run_names_must_match_in_full(self):
+        for name in ("nightly", "run_1.2-3", "a" * 80):
+            with self.subTest(name=name):
+                self.assertIsNone(execution.Plan(name=name, script="true").check())
+        for name in ("nightly\n", "nightly\r\n", "night ly", "", "a" * 81):
+            with self.subTest(name=name):
+                self.assertEqual(execution.Plan(name=name, script="true").check(),
+                                 "the run needs a name: letters, digits, dots, dashes")
+
+
 class Here(Base):
     """Local runs are real: bash, setsid, the exit file, the log."""
 
@@ -265,7 +276,6 @@ class Parts(Base):
         self.assertEqual((ex.state, ex.error), ("failed", "last run exited 3"))
         self.assertEqual(ex.job_state("r-nop")[0], "done"); self.assertEqual(ex.job_state("r-last")[0], "failed")
         self.assertEqual(ex.job_state("r-never")[0], "failed")                                           # no part of its own ran: the run's
-        self.assertEqual(execution.ended_for("r-nop")[0], "done")
         back = execution.Execution(execution.Plan(name="r", script="", parts=parts, jobs=jobs), root=str(self.tmp),
                                    record=json.loads((self.tmp / "r" / "run.json").read_text()))
         self.assertEqual(back.job_state("r-nop")[0], "done")                                              # a restart reads it back
@@ -828,6 +838,16 @@ class StandardOnHost(HostBase):
         self.assertEqual(json.loads((self.tmp / "runs" / "std-shard-2of2" / "run.json").read_text())["catalogue_on_target"],
                          "~/.nullius/runs/std-shard-2of2/catalogue")
 
+    def test_the_snapshot_a_host_is_sent_carries_the_recipes_task_sets(self):
+        self.plan.recipe = {"harness": "standard", "benchmark": "fakebench@1", "task_sets": {"all": "dev@2", "more": "other"}}
+        ex = self.run_it()
+        self.assertEqual((ex.state, ex.exit_code), ("done", 0), ex.lines)
+        self.assertEqual(execution.standard_payload.build.call_args.kwargs["sets"], [("fakebench", "dev"), ("fakebench", "other")])
+        self.plan.recipe = {}
+        self.plan.name = "std-plain"
+        self.run_it()
+        self.assertEqual(execution.standard_payload.build.call_args.kwargs["sets"], [])
+
     def test_gaias_hugging_face_token_is_handed_from_data_providers_alone(self):
         # over the launcher's stdin as a licence is, read from Settings → Data providers; a value GAIA's own folder
         # holds under that name is never sent
@@ -837,7 +857,7 @@ class StandardOnHost(HostBase):
         gaia = definitions.get("benchmark", "gaia")
         out = recipe.compile({"version": 1, "harness": "standard", "name": "gaia-nop", "title": "t", "benchmark": "gaia",
                               "dataset": "gaia-validation", "other": "nop", "provider": "openai", "model": "", "limit": 1,
-                              "concurrency": 1, "unsandboxed": False, "where": "local"}, {"benchmark": [gaia], "agent": [], "capability": []})
+                              "concurrency": 1, "unsandboxed": False, "where": "local"}, {"benchmark": [gaia], "agent": [], "module": []})
         self.assertEqual(out["licences"], {"benchmark": "gaia", "names": ["HF_TOKEN"], "providers": {"HF_TOKEN": "huggingface"}})
         secrets.set("gaia", "HF_TOKEN", "hf-stale-not-real")
         secrets.set(secrets.HUGGINGFACE, "HF_TOKEN", "hf-synthetic-not-real")
@@ -879,7 +899,7 @@ class StandardOnHost(HostBase):
         self.plan.docker = True
         self.part_log = "".join(progress.line(*a, **kw) + "\n" for a, kw in [
             (("plan",), {"stages": "image,install,units"}), (("image", "start"), {"detail": "building nullius/base:abc (first time on this machine)"}),
-            (("image", "done"), {"seconds": 95}), (("install", "cached"), {"agent": "reference"}),
+            (("image", "done"), {"seconds": 95}), (("install", "cached"), {"agent": "goose"}),
             (("units", "start"), {"n": 2, "noun": "problems"}), (("unit", "done"), {"i": 1, "of": 2, "unit": "p/1", "outcome": "passed", "reward": 1.0})])
         ex = self.run_it()
         self.assertEqual(ex.state, "done", ex.lines)
@@ -888,7 +908,7 @@ class StandardOnHost(HostBase):
                          [("plan", None), ("connect", "start"), ("connect", "done"), ("uv", "cached"), ("app", "start"), ("app", "done")])
         got = ex.summary()["stages"]
         self.assertEqual([(s["key"], s["state"]) for s in got["stages"]],
-                         [("connect", "done"), ("uv", "cached"), ("app", "done"), ("image", "done"), ("install:reference", "cached"), ("units", "done")])
+                         [("connect", "done"), ("uv", "cached"), ("app", "done"), ("image", "done"), ("install:goose", "cached"), ("units", "done")])
         self.assertIsNone(got["current"])
         self.assertEqual((got["units"]["n"], got["units"]["done"], got["units"]["passed"]), (2, 1, 1))
         back = execution.Execution(self.plan, root=str(self.tmp / "runs"), run=self.answer,

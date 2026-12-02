@@ -49,12 +49,12 @@ EXIT_FAILED = 4
 
 EPILOG = """\
 examples:
-  PYTHONPATH=app python3 -m nullius.runs.cli list jobs
-  PYTHONPATH=app python3 -m nullius.runs.cli list jobs jobs_imported --json
-  PYTHONPATH=app python3 -m nullius.runs.cli show jobs 2026-09-12__22-53-55 --json
-  PYTHONPATH=app python3 -m nullius.runs.cli show jobs 2026-09-12__22-53-55 astropy__astropy-8707__agWFDYq
-  PYTHONPATH=app python3 -m nullius.runs.cli show jobs 2026-09-12__22-53-55 astropy__astropy-8707__agWFDYq --call 3 --request
-  PYTHONPATH=app python3 -m nullius.runs.cli show jobs 2026-09-12__22-53-55 astropy__astropy-8707__agWFDYq --calls
+  nullius runs list jobs
+  nullius runs list jobs jobs_imported --json
+  nullius runs show jobs 2026-09-12__22-53-55 --json
+  nullius runs show jobs 2026-09-12__22-53-55 astropy__astropy-8707__agWFDYq
+  nullius runs show jobs 2026-09-12__22-53-55 astropy__astropy-8707__agWFDYq --call 3 --request
+  nullius runs show jobs 2026-09-12__22-53-55 astropy__astropy-8707__agWFDYq --calls
 
 exit codes:
   0  done
@@ -84,11 +84,17 @@ def job_row(job: parse.Job) -> dict:
         "state": job.state,
         "n_trials": len(job.trials),
         "n_planned": job.n_planned,
+        # a job started on some of its plan: how the start was named, and how many of the planned tasks have run
+        "start_with": job.start_with,
+        "n_tasks": job.n_tasks,
+        "n_tasks_run": job.n_tasks_run,
         "counts": job.counts,
         "n_resolved": job.n_resolved,
         "n_infra": job.n_infra,
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
+        # the mean graded score, over the trials run: a benchmark scored, not solved, has it and no rate
+        "mean_score": job.mean_score,
         "started_at": _stamp(job.started_at),
         "finished_at": _stamp(job.finished_at),
     }
@@ -104,6 +110,7 @@ def job_detail(job: parse.Job) -> dict:
     data["harbor_label"] = job.harbor_label
     data["mean_score"] = job.mean_score
     data["mean_score_planned"] = job.mean_score_planned
+    data["complement"] = job.complement
     for trial, raw in zip(job.trials, data["trials"]):
         raw["outcome_label"] = trial.outcome_label
         raw["ended_label"] = trial.ended_label
@@ -319,6 +326,10 @@ def _show(args) -> int:
     print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
           f"resolved {row['n_resolved']} · infra {row['n_infra']} · "
           f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")
+    if job.start_with:
+        words = (job.runner_items or ["task", "tasks"])[1]
+        print(f"  started on some of its plan: {row['n_tasks_run']} of {row['n_tasks']} planned {words} run; "
+              f"the rates are over those run")
     mix = " · ".join(f"{k} {v}" for k, v in row["counts"].items() if v)
     if mix:
         print(f"  outcomes: {mix}")
@@ -326,6 +337,10 @@ def _show(args) -> int:
         planned = job.mean_score_planned
         print(f"  mean score {job.mean_score:.2f} over the trials scored"
               + ("" if planned is None else f" · {planned:.2f} over the {max(job.n_planned, len(job.trials))} planned"))
+    if job.complement:
+        print(f"  {job.complement['label']} {job.complement['score']:.2f} over {job.complement['n']} answers (experiment, not the benchmark's score)")
+        if job.complement.get("why"):
+            print(f"    {job.complement['why']}.")
     width = max((len(t.trial_name) for t in job.trials), default=0)
     for t in job.trials:
         line = f"  {t.trial_name:<{width}}  {t.outcome}"
@@ -339,7 +354,7 @@ def _show(args) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        prog="python3 -m nullius.runs.cli", description=__doc__.splitlines()[0],
+        prog="nullius runs", description=__doc__.splitlines()[0],
         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", metavar="COMMAND")
     ls = sub.add_parser("list", help="the job ids under one or more roots, newest first",

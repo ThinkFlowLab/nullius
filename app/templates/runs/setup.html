@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
-{% block title %}{{ 'New workspace' if mode == 'new' else 'Import runs' }} — Nullius{% endblock %}
+{% block title %}{{ 'New workspace' if mode == 'new' else 'Import runs' }} · Nullius{% endblock %}
 {% block crumb %}/ {{ 'new workspace' if mode == 'new' else 'import' }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
@@ -26,12 +26,12 @@
       {% if into %}<input type="hidden" name="into" id="ws-into" value="{{ into.name }}">{% endif %}
       {% if mode != 'add' %}
       <label class="field-label" for="ws-name">Workspace name</label>
-      <input type="text" name="name" id="ws-name" placeholder="optional — two random words otherwise" autocomplete="off" spellcheck="false" style="margin-bottom:1rem">
+      <input type="text" name="name" id="ws-name" placeholder="optional: two random words otherwise" autocomplete="off" spellcheck="false" style="margin-bottom:1rem">
       {% endif %}
       <label class="field-label" for="path">Run folders{% if mode == 'new' %} (optional){% endif %}</label>
       <div id="path-list" data-suggestions-url="{{ url_for('folder_suggestions') }}">
         <div class="path-row">
-          <input type="text" name="path" id="path" placeholder="/path/to/jobs — or a pattern: …/jobs_*, …/**/jobs"
+          <input type="text" name="path" id="path" placeholder="/path/to/jobs: or a pattern: …/jobs_*, …/**/jobs"
                  {% if mode == 'add' %}required {% endif %}autofocus autocomplete="off" spellcheck="false"
                  aria-describedby="path-error">
           <button type="button" class="row-x" aria-label="Remove this path" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>

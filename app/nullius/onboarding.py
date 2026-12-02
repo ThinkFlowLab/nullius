@@ -42,7 +42,8 @@ SECTIONS = [
         {"id": "builder", "text": "Open the run builder", "visit": r"^/new-run/?$",
          "target": [[".nb-steps", "Start at Benchmark, then each step in turn"]]},
         {"id": "control", "text": "Run oracle and nop on a few tasks", "fact": "control_run",
-         "target": [[".nb-steps", "At the Agent step, add oracle and nop: no model, no cost"]]},
+         "target": [[".nb-steps", "At the Agent step, select Null control (nop) and Reference control (oracle), then unselect "
+                                  "every other card; at Limits, set a few tasks"]]},
     ]},
     {"id": "read", "name": "Read the result", "page": "index", "where": "Runs", "subs": [
         {"id": "job", "text": "Open a job", "visit": r"^/job/[^/]+$",
@@ -94,12 +95,13 @@ def facts(env, jobs: Iterable[dict] = (), judged: bool = False, docker: Optional
 
 
 def any_judged(ws_dir: Optional[str]) -> bool:
-    """Whether a workspace holds a judgement from either judge."""
+    """Whether the user's store, or the store a workspace kept before, holds a judgement from either judge."""
     from nullius.judge import store
-    for lane in store.ROOTS.values():
-        root = os.path.join(ws_dir or "", lane)
-        if ws_dir and os.path.isdir(root) and any(files for _, _, files in os.walk(root)):
-            return True
+    for base in filter(None, (store.home(), ws_dir)):
+        for lane in store.ROOTS.values():
+            root = os.path.join(base, lane)
+            if os.path.isdir(root) and any(n.endswith(".json") for _, _, files in os.walk(root) for n in files):
+                return True
     return False
 
 

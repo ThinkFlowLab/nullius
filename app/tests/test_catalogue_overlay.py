@@ -6,15 +6,16 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 from nullius import paths
 from nullius.catalogue import catalog, harbor_entry, storage
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, proofs
 from nullius.standard.requirements import install
 from .test_harbor_entry import form
-from .test_standard_definitions import AGENT, BENCH, CAPABILITY
+from .test_standard_definitions import AGENT, BENCH, MODULE
 from .test_standard_versions import VERSIONED
 
 
@@ -200,7 +201,7 @@ class Overlay(unittest.TestCase):
             harbor_entry.update(dict(harbor_entry.entry_of("toy"), title="No"))
 
     def test_definition_overlays_apply_to_all_kinds_and_driver_versions(self):
-        for kind, data in (("agent", AGENT), ("capability", CAPABILITY), ("benchmark", BENCH)):
+        for kind, data in (("agent", AGENT), ("module", MODULE), ("benchmark", BENCH)):
             self.definition(self.bundle, kind, data)
             folder = self.definition(self.user, kind, dict(data, label="User " + data["label"]))
             got = definitions.get(kind, data["key"])
@@ -231,28 +232,128 @@ class Overlay(unittest.TestCase):
         self.assertIsNone(definitions.get("agent", "bot"))
         self.assertEqual(definitions.load("agent"), ([], ["agent bot: missing agent.json"]))
 
-    def test_proof_save_copies_bundle_and_preserves_other_version_and_files(self):
+    def test_proof_save_on_a_bundled_entry_copies_nothing_and_is_read_with_it(self):
         folder = self.definition(self.bundle, "agent", VERSIONED)
-        (folder / "template.toml").write_text("template contents")
         before = self.tree(self.bundle)
         loaded = definitions.get("agent", "bot@2.0.0")
         loaded["proven"] = {"agent.task/v1": {"passed": "1/1", "on": "2026-10-27"}}
         definitions.save(loaded)
-        path = self.user / "agents" / "bot" / "agent.json"
-        self.assertEqual(json.loads(path.read_text()), VERSIONED)
-        raw = definitions.read_document(str(path), "agent")
-        self.assertEqual(raw["versions"]["1.0.0"], VERSIONED["versions"]["1.0.0"])
-        self.assertEqual(raw["versions"]["2.0.0"]["proven"], loaded["proven"])
-        self.assertEqual(raw["start"], VERSIONED["start"])
-        self.assertEqual(loaded["_here"], str(path.parent))
-        self.assertEqual((path.parent / "template.toml").read_text(), "template contents")
+        self.assertFalse(self.user.exists())
         self.assertEqual(self.tree(self.bundle), before)
+        self.assertEqual(loaded["_here"], str(folder))
+        kept = Path(paths.proofs_dir(), "agents", "bot", "proofs.json")
+        self.assertEqual(list(json.loads(kept.read_text())["versions"]), ["2.0.0"])
+        again = definitions.get("agent", "bot@2.0.0")
+        self.assertEqual((again["_here"], again["from"], again["proven"]), (str(folder), "bundled", loaded["proven"]))
+        # the other version, and a later bundle, are still the bundle's
+        self.assertEqual(definitions.get("agent", "bot@1.0.0")["proven"], VERSIONED["versions"]["1.0.0"]["proven"])
+        later = json.loads(json.dumps(VERSIONED).replace("2.0.0", "3.0.0"))
+        self.definition(self.bundle, "agent", dict(later, label="Later"))
+        self.assertEqual([(d["label"], d["proven"]) for d in definitions.load("agent", every=True)[0] if d["_version"] == "3.0.0"],
+                         [("Later", {})])
+        # a Module still in the package's earlier folder keeps its proofs the same way
+        self.write(self.bundle, "capabilities", "mem", "capability.json", MODULE)
+        definitions.save(definitions.get("module", "mem"), lambda cur: cur["proven"]["cap.memory/v1"].update(passed="9/9"))
+        self.assertTrue(Path(paths.proofs_dir(), "modules", "mem", "proofs.json").is_file())
+        self.assertEqual(definitions.get("module", "mem")["proven"]["cap.memory/v1"]["passed"], "9/9")
+        self.assertFalse(self.user.exists())
+
+    def test_use_bundled_keeps_the_proofs_a_copy_held(self):
+        folder = self.definition(self.bundle, "agent", VERSIONED)
+        (folder / "proofs.json").write_text(json.dumps(proofs.document(VERSIONED, "agent")))
+        shipped = VERSIONED["versions"]["1.0.0"]["proven"]
+        mine = {"agent.task/v1": {"passed": "1/1", "version": "2.0.0"}}
+        copy = Path(storage.writable_dir("agents", "bot", str(self.bundle)))    # as a proof alone left it before
+        evidence = json.loads((copy / "proofs.json").read_text())
+        evidence["versions"]["2.0.0"] = {"proven": mine}
+        (copy / "proofs.json").write_text(json.dumps(evidence))
+        self.assertEqual(definitions.get("agent", "bot@2.0.0")["proven"], mine)
+        self.assertEqual(definitions.get("agent", "bot@2.0.0")["_here"], str(copy))
+        definitions.use_bundled("agents", "bot")
+        self.assertFalse(self.user.joinpath("agents", "bot").exists())
+        self.assertEqual(definitions.get("agent", "bot@2.0.0")["proven"], mine)
+        kept = json.loads(Path(paths.proofs_dir(), "agents", "bot", "proofs.json").read_text())
+        self.assertEqual(kept["versions"], {"2.0.0": {"proven": mine}})         # what the bundle ships still follows it
+        self.assertEqual(definitions.get("agent", "bot@1.0.0")["proven"], shipped)
+        # an edit copies the entry with the user's proofs of it; proofs of a version the bundle lacks stay on disk, unread
+        copy = Path(definitions.writable_dir("agent", "bot"))
+        self.assertEqual(definitions.get("agent", "bot@2.0.0")["proven"], mine)
+        (copy / "proofs.json").write_text(json.dumps(dict(evidence, versions={"9.9.9": {"proven": mine}})))
+        definitions.use_bundled("agents", "bot")
+        self.assertEqual(definitions.get("agent", "bot@2.0.0")["proven"], mine)
+        definitions.save(definitions.get("agent", "bot@2.0.0"))
+        kept = Path(paths.proofs_dir(), "agents", "bot", "proofs.json")
+        self.assertEqual(set(json.loads(kept.read_text())["versions"]), {"2.0.0", "9.9.9"})
+        # a copy back on what the bundle ships ends the user's earlier proof of that version, and no other
+        copy = Path(definitions.writable_dir("agent", "bot"))
+        (copy / "proofs.json").write_text((folder / "proofs.json").read_text())
+        definitions.use_bundled("agents", "bot")
+        self.assertEqual(definitions.get("agent", "bot@2.0.0")["proven"], {})
+        self.assertEqual(set(json.loads(kept.read_text())["versions"]), {"9.9.9"})
+
+    def test_use_bundled_keeps_the_copy_when_its_proofs_cannot_be_kept(self):
+        folder = self.definition(self.bundle, "agent", VERSIONED)
+        newer = {"proven": {"agent.task/v1": {"passed": "8/8", "version": "2.0.0"}}}
+        document = dict(proofs.document(VERSIONED, "agent"), versions={"2.0.0": newer})
+        copy = Path(storage.writable_dir("agents", "bot", str(self.bundle)))
+        kept = Path(paths.proofs_dir(), "agents", "bot", "proofs.json")
+        (copy / "proofs.json").write_text(json.dumps(dict(document, key="other")))       # another agent's
+        with self.assertRaisesRegex(definitions.Unfit, r"^Agent bot: .* of 2\.0\.0 .*proofs\.json"):
+            definitions.use_bundled("agents", "bot")
+        (copy / "proofs.json").write_text(json.dumps(document))
+        with patch.object(proofs, "write", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            definitions.use_bundled("agents", "bot")
+        self.assertTrue(copy.is_dir())
+        self.assertFalse(kept.exists())
+        # a proof that ends while the copy goes waits for it, and is refused: never written to a folder being removed
+        remove, running, ended, threads = storage.use_bundled, definitions.get("agent", "bot@2.0.0"), [], []
+
+        def removing(*args):
+            def save():
+                try:
+                    definitions.save(running)
+                except Exception as error:
+                    ended.append(type(error))
+            saving = threading.Thread(target=save)
+            saving.start()
+            saving.join(0.3)
+            ended.append(saving.is_alive())
+            remove(*args)
+            threads.append(saving)
+
+        with patch.object(storage, "use_bundled", removing):
+            definitions.use_bundled("agents", "bot")
+        threads.pop().join()
+        self.assertEqual(ended, [True, FileNotFoundError])
+        self.assertEqual(json.loads(kept.read_text())["versions"], {"2.0.0": newer})
+        # a copy from before proofs.json holds its evidence in its definition
+        self.definition(self.bundle, "module", MODULE)
+        (folder.parent.parent / "modules" / "mem" / "proofs.json").write_text(json.dumps(dict(proofs.document(MODULE, "module"))))
+        legacy = json.loads(json.dumps(MODULE).replace("1/1", "7/7"))
+        self.definition(self.user, "module", legacy)
+        definitions.use_bundled("modules", "mem")
+        self.assertEqual(definitions.get("module", "mem")["proven"], legacy["proven"])
+        # a catalogue-only bundled benchmark has no definition to take the proofs of the copy's
+        self.benchmark(self.bundle)
+        copy = Path(catalog.writable_dir("toy"))
+        self.definition(self.user, "benchmark", dict(BENCH, proven={"all": {"units": {"passed": "3 ids"}}}))
+        with self.assertRaisesRegex(definitions.Unfit, r"^Benchmark toy: .*standard\.json"):
+            definitions.use_bundled("benchmarks", "toy")
+        self.assertTrue(copy.is_dir())
+
+    def test_a_benchmark_copied_for_an_edit_keeps_the_users_proofs_of_it(self):
+        self.definition(self.bundle, "benchmark", BENCH)
+        proven = {"all": {"units": {"passed": "3 ids"}}}
+        definitions.save(dict(definitions.get("benchmark", "toy"), proven=proven))
+        self.assertEqual(definitions.get("benchmark", "toy")["proven"], proven)
+        self.assertEqual(catalog.writable_dir("toy"), str(self.user / "benchmarks" / "toy"))     # as the logo editor asks
+        self.assertEqual(definitions.get("benchmark", "toy")["proven"], proven)
 
     def test_a_proof_that_ends_after_use_bundled_does_not_bring_the_users_entry_back(self):
         folder = self.definition(self.bundle, "agent", AGENT)
         (folder / "agent.py").write_text("the agent")
-        definitions.save(definitions.get("agent", "bot"), lambda cur: cur.update(summary="proven once"))
-        running = definitions.get("agent", "bot")                              # a second proof starts, on the user's copy
+        definitions.writable_dir("agent", "bot")
+        running = definitions.get("agent", "bot")                              # a proof starts, on the user's copy
         self.assertEqual(running["_here"], str(self.user / "agents" / "bot"))
         storage.use_bundled("agents", "bot", str(self.bundle))
         with self.assertRaises(FileNotFoundError):
@@ -261,32 +362,43 @@ class Overlay(unittest.TestCase):
         self.assertEqual(definitions.get("agent", "bot")["_here"], str(folder))
 
     def test_flat_proof_save_leaves_authored_fields_and_explicit_fixtures_unchanged(self):
-        self.definition(self.bundle, "capability", CAPABILITY)
+        self.definition(self.bundle, "module", MODULE)
         before = self.tree(self.bundle)
-        loaded = definitions.get("capability", "mem")
+        loaded = definitions.get("module", "mem")
         loaded["summary"] = "Updated"
         definitions.save(loaded)
-        self.assertEqual(definitions.get("capability", "mem")["summary"], CAPABILITY["summary"])
-        self.assertTrue((self.user / "capabilities" / "mem" / "proofs.json").is_file())
+        self.assertEqual(definitions.get("module", "mem")["summary"], MODULE["summary"])
+        self.assertTrue(Path(paths.proofs_dir(), "modules", "mem", "proofs.json").is_file())
         self.assertEqual(self.tree(self.bundle), before)
         fixture = self.bundle.parent / "fixture"
-        folder = self.definition(fixture, "capability", CAPABILITY)
-        loaded = definitions.get("capability", "mem", str(fixture))
+        folder = self.definition(fixture, "module", MODULE)
+        loaded = definitions.get("module", "mem", str(fixture))
         loaded["summary"] = "Fixture"
         definitions.save(loaded)
-        self.assertEqual(json.loads((folder / "capability.json").read_text()), CAPABILITY)
+        self.assertEqual(json.loads((folder / "capability.json").read_text()), MODULE)
         self.assertTrue((folder / "proofs.json").is_file())
-        self.assertEqual(definitions.get("capability", "mem")["summary"], CAPABILITY["summary"])
+        self.assertEqual(definitions.get("module", "mem")["summary"], MODULE["summary"])
+
+    def test_a_users_proof_saves_without_reading_the_bundle(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads any folder")
+        self.definition(self.user, "module", MODULE)
+        other = self.write(self.bundle, "capabilities", "other", "capability.json", dict(MODULE, key="other"))
+        loaded = definitions.get("module", "mem")
+        other.chmod(0)
+        self.addCleanup(other.chmod, 0o755)
+        definitions.save(loaded)
+        self.assertTrue((self.user / "modules" / "mem" / "proofs.json").is_file())
 
     def test_staged_snapshot_uses_only_its_own_catalogue(self):
         self.benchmark(self.bundle)
         self.definition(self.bundle, "agent", AGENT)
         self.benchmark(self.user, "unrelated")
-        self.definition(self.user, "capability", CAPABILITY)
+        self.definition(self.user, "module", MODULE)
         with patch.dict(os.environ, NULLIUS_CATALOGUE=str(self.bundle)):
             self.assertEqual(storage.roots(str(self.bundle)), (str(self.bundle),))
             self.assertEqual([b.key for b in catalog.load().benchmarks], ["toy"])
-            self.assertEqual(definitions.load("capability"), ([], []))
+            self.assertEqual(definitions.load("module"), ([], []))
             self.assertEqual(definitions.get("agent", "bot")["_here"], str(self.bundle / "agents" / "bot"))
             with self.assertRaisesRegex(ValueError, "read-only"):
                 definitions.writable_dir("agent", "bot")
@@ -295,14 +407,14 @@ class Overlay(unittest.TestCase):
     def test_use_bundled_restores_whole_entries_and_keeps_saved_data(self):
         self.benchmark(self.bundle)
         self.definition(self.bundle, "agent", VERSIONED)
-        self.definition(self.bundle, "capability", CAPABILITY)
+        self.definition(self.bundle, "module", MODULE)
         saved = Path(paths.runs_dir(), "saved-run/result.json")
         licence = Path(paths.secrets_dir(), "toy/LICENSE_KEY")
         for path in (saved, licence):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("keep")
         before = self.tree(self.bundle)
-        for group, key in (("benchmarks", "toy"), ("agents", "bot"), ("capabilities", "mem")):
+        for group, key in (("benchmarks", "toy"), ("agents", "bot"), ("modules", "mem")):
             folder = Path(storage.writable_dir(group, key, str(self.bundle)))
             (folder / "custom.txt").write_text("custom")
             self.assertTrue(storage.can_restore(group, key, str(self.bundle)))
@@ -314,13 +426,13 @@ class Overlay(unittest.TestCase):
         self.assertEqual(saved.read_text(), "keep")
         self.assertEqual(licence.read_text(), "keep")
 
-    def test_use_bundled_removes_both_capability_aliases(self):
-        self.definition(self.bundle, "capability", CAPABILITY)
-        self.definition(self.user, "capability", CAPABILITY)
-        legacy = self.write(self.user, "features", "mem", "feature.json", CAPABILITY)
-        storage.use_bundled("capabilities", "mem", str(self.bundle))
+    def test_use_bundled_removes_both_module_aliases(self):
+        self.definition(self.bundle, "module", MODULE)
+        self.definition(self.user, "module", MODULE)
+        legacy = self.write(self.user, "features", "mem", "feature.json", MODULE)
+        storage.use_bundled("modules", "mem", str(self.bundle))
         self.assertFalse(legacy.exists())
-        self.assertEqual(definitions.get("capability", "mem")["_here"], str(self.bundle / "capabilities/mem"))
+        self.assertEqual(definitions.get("module", "mem")["_here"], str(self.bundle / "modules/mem"))
 
     def test_use_bundled_refuses_custom_only_bundled_only_and_unsafe_paths(self):
         self.benchmark(self.bundle, "bundled")

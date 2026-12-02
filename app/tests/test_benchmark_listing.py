@@ -17,10 +17,10 @@ class Listing(unittest.TestCase):
         rows = recipe.benchmarks(cat)
         self.assertEqual([r["b"].key for r in rows], [b.key for b in cat.listed_benchmarks])
         by = {r["b"].key: r for r in rows}
-        self.assertEqual((by["locomo"]["family"], by["locomo"]["kind"]), ("capability", "memory"))
+        self.assertEqual((by["locomo"]["family"], by["locomo"]["kind"]), ("module", "memory"))
         self.assertEqual((by["gsm8k"]["family"], by["gsm8k"]["kind"]), ("agent", ""))
         self.assertEqual((by["gsm8k"]["tasks"], by["gsm8k"]["unit"]), cat.tasks_of(cat.benchmark("gsm8k")))
-        self.assertTrue(all(r["family"] in ("agent", "capability") for r in rows))
+        self.assertTrue(all(r["family"] in ("agent", "module") for r in rows))
 
     def test_a_benchmark_with_versions_counts_each_ones_tasks(self):
         cat = catalog.load(catalog.ROOT)
@@ -36,14 +36,14 @@ class Listing(unittest.TestCase):
     def test_what_its_options_need_of_a_machine_is_named_by_label_and_by_key_without_one(self):
         cat = catalog.load(catalog.ROOT)
         by = {r["b"].key: r for r in recipe.benchmarks(cat)}
-        self.assertEqual(by["locomo"]["host"], ["NVIDIA GPU"])
-        self.assertEqual(by["osworld2"]["host"], ["Docker", "Scoring tools"])
+        self.assertEqual(by["locomo"]["host"], {"cuda_gpu": "NVIDIA GPU"})
+        self.assertEqual(by["osworld2"]["host"], {"docker": "Docker", "scoring_programs": "Scoring tools"})
         self.assertIsNone(by["gsm8k"]["host"])
         defs, bad = definitions.load("benchmark")
         bare = [dict(d, host={n: {k: v for k, v in r.items() if k != "label"} for n, r in d["host"].items()}) if d.get("host") else d
                 for d in defs]
         with mock.patch.object(definitions, "load", return_value=(bare, bad)):
-            self.assertEqual({r["b"].key: r["host"] for r in recipe.benchmarks(cat)}["longmemeval"], ["cuda_gpu", "stella_gpu"])
+            self.assertEqual({r["b"].key: r["host"] for r in recipe.benchmarks(cat)}["longmemeval"], {"cuda_gpu": "cuda_gpu", "stella_gpu": "stella_gpu"})
 
 
 class HostLabels(unittest.TestCase):

@@ -7,7 +7,7 @@ nullius runs      list <root>... [--json]
 nullius runs      show <root> <job id> [<trial>] [--json]
 nullius runs      show <root> <job id> <trial> --call N --request
 nullius runs      show <root> <job id> <trial> --calls
-nullius compare   <root> <job id> <job id>... [--matched] [--json]
+nullius compare   <root> <job id> <job id>... [--matched] [--exclude KIND]... [--json]
 nullius workspace list [--home DIR] [--json]
 nullius standard traces <dir> [--dry-run]
 ```
@@ -43,7 +43,7 @@ nullius standard traces <dir> [--dry-run]
 | `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, exception, steps. Tool arguments and observations stay on the page |
 | `nullius runs show <root> <job> <trial> --call N --request` | Call N's request as sent, rebuilt from the [exchange record](run.md#the-exchange-record); exit 4 when its hash differs |
 | `nullius runs show <root> <job> <trial> --calls` | The trial's Conversation by model call, as JSON, redacted |
-| `nullius compare <root> <id> <id>... [--matched]` | `/compare`'s cohort: whole, or matched on the tasks every job ran |
+| `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]...` | `/compare`'s cohort: whole, or matched on the tasks every job ran, without the trials a KIND flag (`flawed`, `ambiguous`) covers |
 | `nullius workspace list [--home DIR]` | The workspaces, as `/workspaces` lists them |
 
 <div class="grid cards" markdown>
@@ -68,3 +68,42 @@ nullius standard traces ./jobs
 ```
 
 A trial that ended early kept no ACP events: its trace has the model calls, and its tool calls at their start, with no duration.
+
+## Leaderboard
+
+```bash
+nullius leaderboard --help
+nullius leaderboard ./jobs
+nullius leaderboard ./jobs --row KEY --row KEY --json
+nullius leaderboard ./jobs --every-task --hide-axis Safety --show-axis Coding
+```
+
+Supply the result roots of one workspace. This reads completed jobs; it never
+launches work. Without roots, catalogue rows have no recorded-run measurements. Exit 0 means
+the document was read; an invalid root exits 3, invalid arguments or an unknown row 2.
+
+| Option | Meaning |
+| --- | --- |
+| `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
+| `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
+| `--hide-axis AXIS`, `--show-axis AXIS` | Leave an axis out of the columns and Overall; show one hidden by default |
+| `--hide-version BENCHMARK@VERSION`, `--hide-run ID` | Leave a benchmark version or a run out |
+| `--unchecked-labels omit\|include` | Count labels not checked at a run's version; the `LEADERBOARD_UNCHECKED_LABELS` setting by default |
+| `--function counts\|vector\|matrix` | The scoring function, saved in the profile; `counts` at first. `vector`: Overall weighs each axis. `matrix`: an axis weighs each benchmark, and Overall is the average of the axes |
+| `--weight BENCHMARK:AXIS=NUMBER` | Save one weight of the matrix, repeatable; no number is 1 again |
+| `--axis-weight AXIS=NUMBER` | Save one weight of the vector, repeatable; no number is 1 again |
+| `--normalize-weights`, `--reset-weights` | Of the active function: rewrite its weights to sum to 1, per axis of the matrix or per family of the vector, those that sum to 0 left and named; put every weight back to 1 |
+
+The text names the function and lists its weights; JSON carries them under `function` and `weights`.
+The page takes the same options in its address and gives the same numbers: see
+the [Leaderboard](../field-guide.md#leaderboard). JSON carries, per row, its
+key, identity, runs, rank and both views (`shared`, `every`): each axis's count
+of tasks, Resolved and Mean score per benchmark version, Overall per family,
+pass^3 with its count, and coverage; under `about`, each shown axis's
+definition. Rates are fractions; text percentages use one decimal when needed.
+
+Text gives each axis its pass^3 and each family its means per attempt with
+their observed counts; a row outside the view keeps its warnings. The command also reads the counted
+trajectories for Steps and Tool calls; a missing or malformed trace leaves those
+metrics unavailable. When the profile holds a `scoring.json`, the first line says
+saved Scoring weights are no longer used; the file is kept.

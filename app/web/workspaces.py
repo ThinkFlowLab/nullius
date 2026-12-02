@@ -10,7 +10,6 @@ from markupsafe import Markup, escape
 from nullius.runs import parse
 from nullius import execution, workspace
 from nullius.catalogue import catalog
-from nullius.judge import store
 
 from .core import app
 from . import shared
@@ -77,9 +76,9 @@ def _counts(ws, recs, cat) -> dict:
     if stored is not None:
         _COUNTS[ws.name] = (key, stored)
         return stored
-    jobs, _, _, groups = runs_web._grouped(None if is_open else ws)
-    by_id = {j.job_id: j for j in jobs}
-    tallies = [runs_web._tally(g, by_id) for g in groups]
+    jobs, have, _, groups, runs, _ = runs_web._grouped(None if is_open else ws)
+    by_id = runs_web._first(jobs, have)
+    tallies = [runs_web._tally(g, by_id, runs.get) for g in groups]
     counts = {"runs": sum(t["n_runs"] for t in tallies), "checks": sum(t["n_checks"] for t in tallies)}
     if key is not None and all(j.state == "finished" for j in jobs):
         _COUNTS[ws.name] = (key, counts)
@@ -100,7 +99,7 @@ def workspaces_page():
     held = [w.name for _, _, holders in launched[0] for w in holders]
     recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
     return render_template("workspaces/workspaces.html", workspaces=wss, csrf=shared._csrf_token(),
-                           counts={ws.name: _counts(ws, recs, cat) for ws in wss}, n_judged={ws.name: store.count(ws.dir) for ws in wss}, n_launches={ws.name: held.count(ws.name) for ws in wss})
+                           counts={ws.name: _counts(ws, recs, cat) for ws in wss}, n_launches={ws.name: held.count(ws.name) for ws in wss})
 
 
 @app.route("/workspaces/open/<name>", methods=["POST"])
@@ -126,7 +125,7 @@ def workspace_refresh():
         return redirect(url_for("index"))
     shared.open_workspace(ws, refresh=True)
     n = len(parse.find_job_dirs(shared.STATE["job_roots"]))
-    flash(Markup(f"Refreshed <span class=\"mono\">{escape(ws.label)}</span> — {n} run(s) "
+    flash(Markup(f"Refreshed <span class=\"mono\">{escape(ws.label)}</span>: {n} run(s) "
                  "re-read; imported trees converted again."), "")
     return redirect(request.referrer or url_for("index"))
 
@@ -164,12 +163,22 @@ def workspace_rename():
 @app.route("/workspaces/delete/<name>", methods=["POST"])
 def workspace_delete(name):
     """Remove a workspace - its cache and imports, never the job roots it
-    read. The open one closes first. Takes the form token."""
+    read. The open one closes once it is removed. Takes the form token."""
     shared._require_csrf()
     ws = shared.STATE["workspace"]
-    if ws is not None and ws.name == name:
-        shared.close_workspace()
-    if workspace.delete(shared.WS_HOME, name):
+    try:
+        workspace.check_deletable(shared.WS_HOME, name)
+    except ValueError as e:
+        flash(str(e), "error")
+        return redirect(url_for("workspaces_page"))
+    try:
+        removed = workspace.delete(shared.WS_HOME, name)
+    except ValueError as e:                # a folder of it could not be read meanwhile: nothing removed, still open
+        flash(str(e), "error")
+        return redirect(url_for("workspaces_page"))
+    if removed and ws is not None and ws.name == name:
+        shared.close_workspace(save=False)          # its folder is gone: nothing to save into
+    if removed:
         flash(Markup(f'Removed workspace <span class="mono">{escape(name)}</span>; its job roots are untouched.'), "")
     else:
         flash(Markup(f'No workspace called <span class="mono">{escape(name)}</span>.'), "error")
@@ -237,7 +246,7 @@ def workspace_root_ask(name):
         g, runs, _ = row
         mine = {str(x.get("name")) for e in runs if e.plan.name == info["run"] for x in e.plan.jobs}
         own = replace(g, job_ids=[i for i in g.job_ids if i in mine], pending=[i for i in g.pending if i in mine])
-        tally = runs_web._tally(own, launched[2])
+        tally = runs_web._tally(own, *runs_web._by_folder(own, launched[2]))
     else:
         tally = {"n_runs": 0, "n_checks": 0}
     clash = [w.label for w in workspace.list_all(shared.WS_HOME)].count(ws.label) > 1

@@ -183,6 +183,23 @@ class Lifecycle(unittest.TestCase):
         workspace.touch(b)
         self.assertEqual(workspace.last_open(self.home).name, "b")
 
+    def test_an_unopened_workspace_is_remembered_only_after_it_is_opened(self):
+        a = workspace.create(self.home, [], "destination", opened=False)
+        self.assertEqual((a.opened, a.closed), ("", True))
+        self.assertIsNone(workspace.last_open(self.home))
+        with patch.object(workspace, "_now", return_value="2000-01-01T00:00:00+00:00"):
+            b = workspace.create(self.home, [], "existing")
+        c = workspace.create(self.home, [], "another", opened=False)
+        self.assertEqual((workspace.load(self.home, c.name).opened, c.closed), ("", True))
+        self.assertEqual(workspace.last_open(self.home).name, b.name)
+        b.closed = True
+        workspace.save(b)
+        self.assertIsNone(workspace.last_open(self.home))
+        workspace.touch(a)
+        self.assertTrue(a.opened)
+        self.assertFalse(a.closed)
+        self.assertEqual(workspace.last_open(self.home).name, a.name)
+
 
 class Holding(unittest.TestCase):
     def test_each_folder_lists_the_workspaces_with_a_root_in_it(self):
@@ -472,14 +489,51 @@ class Cache(unittest.TestCase):
             job, from_cache = workspace.load_job(self.ws, self.job_dir)
             self.assertFalse(from_cache); self.assertEqual(job.trials[1].reward, reward)
 
+    def test_a_standard_trial_s_stop_reason_follows_its_score_file_alone(self):
+        self._end(n_running_trials=1)
+        trial = os.path.join(self.job_dir, "tau3-bench__t1__abc")
+        with open(os.path.join(trial, "result.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+        _write_json(os.path.join(trial, "result.json"), {**data, "standard": {}})       # a standard trial
+        score = os.path.join(trial, "verifier", "score.json")
+        _write_json(score, {"reward": 0.0, "detail": {"ended": "done"}})
+        self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "done")
+        time.sleep(0.01)
+        _write_json(score, {"reward": 0.0, "detail": {"ended": "steps"}})
+        self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "steps")
+        os.remove(score)
+        workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
+        self.assertEqual(workspace.load_job(self.ws, self.job_dir)[0].trials[1].ended_by, "")
+
+    def test_a_trial_s_parts_and_rate_limits_follow_their_files_alone(self):
+        self._end(n_running_trials=1)
+        trial = os.path.join(self.job_dir, "tau3-bench__t1__abc")
+        parts, log = os.path.join(trial, "verifier", "parts.json"), os.path.join(trial, "agent", "gateway.log")
+
+        def seen():
+            t = workspace.load_job(self.ws, self.job_dir)[0].trials[1]
+            return t.part_groups, t.n_rate_limited_retries
+        self.assertEqual(seen(), ({}, None))
+        _write_json(parts, {"by": "category", "parts": [{"group": "a", "score": 1.0}]})
+        self.assertEqual(seen(), ({"a": [1.0, 1]}, None))
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write("2026-09-04T01:00:20+00:00 openai/m status 429\n")
+        self.assertEqual(seen(), ({"a": [1.0, 1]}, 1))
+        os.remove(parts)
+        self.assertEqual(seen(), ({}, 1))
+        os.remove(log)
+        workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
+        self.assertEqual(seen(), ({}, None))
+
     def test_a_host_run_s_trial_copied_after_its_job_is_read_once_the_run_ends(self):
         """A host run's copy can bring the job's final result.json with a trial's
         file still mid-write, and the next copy correct the trial alone."""
         self._end()
-        workspace.load_job(self.ws, self.job_dir, runs={"job-a": None})       # the stale trial parsed, its run going on
+        workspace.load_job(self.ws, self.job_dir, runs=lambda d: None)        # the stale trial parsed, its run going on
         time.sleep(0.01)
         self._rewrite_trial(1.0)
-        done = {"job-a": ("done", "2026-09-04T01:06:00Z")}                     # marked done after its last copy
+        done = lambda d: ("done", "2026-09-04T01:06:00Z")                      # marked done after its last copy
         job, from_cache = workspace.load_job(self.ws, self.job_dir, runs=done)
         self.assertFalse(from_cache); self.assertEqual(job.trials[1].reward, 1.0)
         with patch.object(workspace, "_signatures", side_effect=AssertionError("trials stated")):
@@ -511,8 +565,8 @@ class Cache(unittest.TestCase):
         with patch.object(workspace, "COUNTS_VERSION", workspace.COUNTS_VERSION + 1):
             self.assertIsNone(workspace.stored_counts(self.ws, key))
         path = os.path.join(self.ws.jobs_dir, "counts.json")
-        for bad in ("[1]", "{", '{"version": 1, "key": "x"}',
-                    json.dumps({"version": 1, "key": workspace._key_digest(key), "counts": {"runs": "3"}})):
+        for bad in ("[1]", "{", json.dumps({"version": workspace.COUNTS_VERSION, "key": "x"}),
+                    json.dumps({"version": workspace.COUNTS_VERSION, "key": workspace._key_digest(key), "counts": {"runs": "3", "checks": 1}})):
             with self.subTest(bad=bad):
                 with open(path, "w", encoding="utf-8") as fh:
                     fh.write(bad)

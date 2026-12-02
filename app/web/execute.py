@@ -6,10 +6,12 @@ import os
 import re
 import time
 from flask import abort, jsonify, request, url_for
-from nullius import execution, hosts, prerequisites, prices, providers, settings
+from nullius import execution, hosts, prerequisites, prices, providers, settings, workspace
 from nullius.harbor import source as harbor_source
 from nullius.standard.backends import boat
+from nullius.standard.calls import ledger
 from nullius.standard.pages import recipe as standard_recipe
+from nullius.standard.runner import rerun
 
 from .core import app
 from . import shared
@@ -18,16 +20,27 @@ from . import shared
 @app.route("/run", methods=["POST"])
 def run_start():
     """Start a plan. The builder posts the recipe;
-    the target is this machine or one of the Settings' hosts. Same guards
+    the target is this machine or one of the Settings' hosts. ``workspace``:
+    the workspace its jobs go into, made under that name when there is none,
+    in place of the open one (the API sends it; the builder does not). Same guards
     as every mutation: form token, same origin, and a loopback client -
     running is writing to a machine."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
-    body = request.get_json(silent=True) or {}
+    return start(request.get_json(silent=True) or {})
+
+
+def start(body: dict):
+    """``run_start`` past its guards: what the page posts, and what the API
+    posts once its token is checked (``web/api.py``)."""
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
+    into = body.get("workspace")
+    if into is not None and (not isinstance(into, str) or not into or workspace.slug(into) != into):
+        return jsonify(ok=False, error="A workspace's name is lowercase letters, digits and dashes."), 400
+    into = into or ""
     if recipe.get("harness") == standard_recipe.HARNESS:
-        return _start_standard(recipe)
+        return _start_standard(recipe, into)
     where = str(body.get("where") or "local")
     host = None
     if where != "local":
@@ -64,7 +77,7 @@ def run_start():
                           parts=[{"id": re.sub(r"[^A-Za-z0-9_.-]", "_", str(p.get("id") or "")), "label": str(p.get("label") or ""), "script": str(p.get("script") or "")}
                                  for p in (body.get("parts") or []) if isinstance(p, dict)],
                           recipe=recipe)
-    return _start(plan)
+    return _start(plan, into)
 
 
 def credentials_for(provider, endpoint=None) -> dict:
@@ -120,10 +133,10 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
     return plans, ""
 
 
-def _start_standard(recipe: dict):
+def _start_standard(recipe: dict, into: str = ""):
     """The standard: compiled here from its definitions; on
     this machine, a host, or split over several - one run per machine, every
-    one checked before any starts."""
+    one checked before any starts. ``into``: the workspace its jobs go into (``begin``)."""
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
@@ -138,8 +151,8 @@ def _start_standard(recipe: dict):
     if problem:
         return jsonify(ok=False, error=problem), 400
     if len(plans) == 1:
-        return _start(plans[0])
-    started, problem, status = begin(plans)
+        return _start(plans[0], into)
+    started, problem, status = begin(plans, into)
     if problem:
         return jsonify(ok=False, error=problem), status
     return jsonify(ok=True, open=url_for("index", view="launch"), runs=[ex.summary() for ex in started],
@@ -190,9 +203,20 @@ def docker_problem():
     return prerequisites.docker_here()
 
 
-def begin(plans: list) -> tuple:
+def begin(plans: list, into: str = "") -> tuple:
     """Start ``plans``, each checked before any starts: (the runs, "", 200), or
-    ([], why not, its status) and nothing started."""
+    ([], why not, its status) and nothing started. ``into``: the workspace
+    their jobs go into, the open one when empty (``shared.adopt_runs``)."""
+    if into:
+        dest = os.path.join(shared.WS_HOME, into)
+        manifest = os.path.join(dest, "workspace.json")
+        lock = os.path.join(shared.WS_HOME, f".{into}.lock")
+        home = os.path.realpath(shared.WS_HOME)
+        if any(os.path.islink(path) or os.path.commonpath([home, os.path.realpath(path)]) != home for path in (dest, manifest)):
+            return [], "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.", 400
+        if ((os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest))
+                or os.path.islink(lock) or (os.path.exists(lock) and not os.path.isfile(lock))):
+            return [], "The launch workspace conflicts with an existing file or folder.", 400
     for plan in plans:
         problem = plan.check()
         if problem:
@@ -201,20 +225,149 @@ def begin(plans: list) -> tuple:
             return [], f"{plan.name} is running already", 409
         if os.path.exists(os.path.join(execution.runs_root(), plan.name)):
             return [], execution.name_taken(plan.name), 409
-    started = [execution.start(plan) for plan in plans]
-    # The job lands (or is mirrored) under runs/<name>/jobs: the workspace
-    # reads it from now on.
-    shared.adopt_runs(started)
-    return started, "", 200
+    prepared = [execution.Execution(plan) for plan in plans]
+    # Save the destination before any worker can run. Its name goes into
+    # the first run record, rather than a second write after launch.
+    try:
+        shared.adopt_runs(prepared, into, persist=False)
+    except ValueError as error:
+        return [], str(error), 400
+    except OSError:
+        return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
+    try:
+        execution.start_all(prepared)
+    except OSError as error:
+        return [], (f"The run's record could not be saved ({error.strerror or error}). "
+                    f"Check the permissions and free space of {execution.runs_root()}, then retry."), 503
+    return prepared, "", 200
 
 
-def _start(plan: execution.Plan):
-    started, problem, status = begin([plan])
+def _start(plan: execution.Plan, into: str = ""):
+    started, problem, status = begin([plan], into)
     if problem:
         return jsonify(ok=False, error=problem), status
     summary, jobs = started[0].summary(), plan.jobs
     destination = url_for("job", job_id=str(jobs[0].get("name"))) if len(jobs) == 1 else url_for("index", view="launch")
     return jsonify(ok=True, open=destination, **summary)
+
+
+REASON_MAX = 200
+
+
+def again_offer(job, ex) -> dict | None:
+    """What the job's page offers to run its tasks again: {"where": the machine it ran on} when the server can,
+    {"why": one line} when it cannot - no record of where it ran (``ex``: the run that writes this very folder,
+    ``shared.run_on_page``, none when two do), still running, merged from its shards' jobs, its host gone from Settings - and None for a
+    job that is not the standard's."""
+    if not job.standard:
+        return None
+    if job.merged_from:
+        return {"why": "Merged from its shards' jobs: run a task again in its shard's job."}
+    if ex is None or ex.plan.runner != standard_recipe.HARNESS:
+        return {"why": "Not started from here: no record of where it ran."}
+    if ex.state in execution.ALIVE or job.is_running or job.is_preparing:
+        return {"why": "Still running: more tasks can be started once it has ended."}
+    if ex.plan.host is not None and ex.plan.host.entry not in {h.entry for h in _hosts()}:
+        return {"why": f"Its host, {ex.plan.host.label}, is no longer in Settings."}
+    return {"where": ex.plan.host.label if ex.plan.host else "this machine"}
+
+
+@app.route("/job/<job_id>/rerun", methods=["POST"])
+def job_rerun(job_id):
+    """Run the trials the job page ticked again, in the job, where its run ran: this machine, or the host the
+    run was sent to (``Execution.again``); a task it planned with no result runs there too. Same guards as Run.
+    Refused, and nothing started, for a job the page offers no button for (``again_offer``), a trial the job
+    does not hold, a host that no longer holds the job, or a provider whose key is not set here."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403, description="Runs are started from a browser on the application host only.")
+    j = shared._find_job(shared._jobs_for_request(), job_id)
+    if j is None:
+        abort(404)
+    ex = shared.run_on_page(job_id, j)
+    offer = again_offer(j, ex)
+    if offer is None or offer.get("why"):
+        return jsonify(ok=False, error=(offer or {}).get("why") or "Only a job of the Nullius standard is run again."), 409
+    body = request.get_json(silent=True) or {}
+    from . import runs as runs_web
+    held = {t.trial_name for t in j.trials} | {t for w in runs_web.waiting_of(j) for t in w["trials"]}   # and the tasks with no result
+    picked = list(dict.fromkeys(t for t in body.get("trials") or [] if isinstance(t, str))) if isinstance(body.get("trials"), list) else []
+    if not picked:
+        return jsonify(ok=False, error="Tick the tasks to run again."), 400
+    unknown = [t for t in picked if t not in held]
+    if unknown:
+        return jsonify(ok=False, error=f"{job_id} holds no trial {', '.join(unknown[:3])}"), 400
+    reason = " ".join(str(body.get("reason") or "").split())
+    if len(reason) > REASON_MAX:
+        return jsonify(ok=False, error=f"The reason is one line of at most {REASON_MAX} characters."), 400
+    budget = job_cap(j, ex, settle=True)        # one cap for the job: this run has what the runs before it left
+    if budget and budget["closed"]:
+        said = rerun.spent_out(budget, "change it to run more.")
+        return jsonify(ok=False, error=said[0].upper() + said[1:]), 409
+    recipe = ex.plan.recipe or {}
+    missing = "" if ex.plan.keyless else provider_problem(recipe.get("provider") or "openai", recipe.get("endpoint"))
+    if missing:
+        return jsonify(ok=False, error=missing), 400
+    gone = ex.holds(job_id)
+    if gone:
+        return jsonify(ok=False, error=gone), 409
+    n = 1 + sum(1 for p in ex.plan.parts if p.get("again"))
+    try:
+        ex.again(standard_recipe.again(job_id, picked, reason=reason, max_usd=budget["max_usd"] if budget and budget["changed"] else None, n=n))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 409
+    return jsonify(ok=True, **ex.summary())
+
+
+def job_cap(job, ex, settle: bool = False) -> dict | None:
+    """The job's one spending cap as its page shows it and its next run has it (``rerun.budget``): the cap
+    set on the page (``Plan.caps``) where it differs from the job's own, else the job's. ``settle``: a cap set on the
+    page that the job's record now holds is dropped from the run's record. None for a job with no cap."""
+    if not job.standard:
+        return None
+    set_here = (ex.plan.caps or {}).get(job.job_id) if ex is not None else None
+    try:
+        got = rerun.budget(job.dir, cap=set_here)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    if settle and set_here is not None and got is not None and not got["changed"]:
+        with ex._turn:
+            ex.plan.caps = {k: v for k, v in ex.plan.caps.items() if k != job.job_id}
+            ex._save()
+    return got
+
+
+@app.route("/job/<job_id>/cap", methods=["POST"])
+def job_cap_change(job_id):
+    """A new spending cap for the whole job, from its next run on: kept in its run's record (``Plan.caps``) and
+    handed to that run as ``rerun --max-usd``. Refused where the page offers no next run (``again_offer``: a run
+    of the job under way), and for a cap at or under what the job has spent, when that is known."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403, description="Runs are started from a browser on the application host only.")
+    j = shared._find_job(shared._jobs_for_request(), job_id)
+    if j is None:
+        abort(404)
+    ex = shared.run_on_page(job_id, j)
+    offer = again_offer(j, ex)
+    if offer is None or offer.get("why"):
+        return jsonify(ok=False, error=(offer or {}).get("why") or "Only a job of the Nullius standard has a cap to change."), 409
+    try:
+        cap = float((request.get_json(silent=True) or {}).get("max_usd"))
+    except (TypeError, ValueError):
+        cap = -1.0
+    if not 0 < cap < float("inf"):
+        return jsonify(ok=False, error="The spending cap is an amount in USD above zero."), 400
+    now = rerun.budget(j.dir, cap=cap)
+    # nothing left (float noise included), or a cap that reads as the spend the page shows; a spend that is unknown
+    # is not checked: the job's next run is refused until it is known
+    if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
+        return jsonify(ok=False, error=f"The cap must be above what this run has spent, {ledger.usd(now['spent_usd'])} USD."), 400
+    with ex._turn:
+        caps = {k: v for k, v in (ex.plan.caps or {}).items() if k != job_id}
+        ex.plan.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
+        ex._save()
+    return jsonify(ok=True, max_usd=cap, left_usd=None if now.get("unknown") else now["left_usd"])
 
 
 @app.route("/run/<run_id>")

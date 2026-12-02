@@ -13,6 +13,7 @@ Existing results open without credentials.
 | [Hosts](run-hosts.md) | SSH machines |
 | [Data providers](data-providers.md) | Hugging Face and Docker Hub connections |
 | [Sandbox](sandbox.md) | Docker on this machine, the Boat key |
+| [API access](../api.md#tokens) | Tokens for scripts and assistants on other machines |
 | [General](other.md) | Tour and checklist |
 
 ## Variables
@@ -53,6 +54,7 @@ and job roots also have command-line options. The app does not load `app/.env`.
 | `NULLIUS_CATALOGUE` | `catalogue/` in the user data directory; whole-entry overrides of the bundled catalogue |
 | `NULLIUS_PRICES` | `prices.json` in the configuration directory; the [model price list](model-prices.md), your own prices beside it |
 | `DEBUG` | Development debugger and reloader; off by default, enabled by `1` |
+| `LEADERBOARD_UNCHECKED_LABELS` | `omit`; `include` counts task labels not checked at a run's benchmark version on the [Leaderboard](../field-guide.md#leaderboard) |
 
 ## Save
 
@@ -73,11 +75,13 @@ credential values. Linux defaults:
 
 | Stores | Default |
 | --- | --- |
+| Saved Scoring weights of v0.3.0, no longer used and never removed | `~/.config/nullius/scoring.json` |
 | Saved settings | `~/.config/nullius/settings.json` |
 | Benchmark credentials | `~/.config/nullius/secrets/<benchmark>/` |
 | Hugging Face token | `~/.config/nullius/secrets/data-provider-huggingface/` |
 | Model prices | `~/.config/nullius/prices.json`; your own, `prices-own.json` beside it |
 | User catalogue | `~/.local/share/nullius/catalogue/` |
+| Your proofs of bundled entries | `~/.local/share/nullius/proofs/` |
 | Workspaces | `~/.local/share/nullius/workspaces/` |
 | Runs started from Review | `~/.local/share/nullius/runs/` |
 | Saved recipes | `~/.local/share/nullius/recipes/` |
@@ -95,7 +99,7 @@ Personal settings and catalogue additions survive package upgrades. A user
 catalogue folder replaces the entire bundled folder of the same kind and key;
 files are never mixed between them. Standard commands that edit a bundled
 definition first copy that entry to the user catalogue. On a customized benchmark,
-agent or capability page, **Use bundled entry** removes that copy and its local
+agent or Module page, **Use bundled entry** removes that copy and keeps its local
 proof records. Saved runs, results and credentials stay unchanged.
 
 ## Migrate an existing checkout

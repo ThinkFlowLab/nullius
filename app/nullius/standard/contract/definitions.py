@@ -3,9 +3,9 @@
 - a **benchmark**: ``catalogue/benchmarks/<key>/standard.json``
   (``nullius.benchmark/v1``) beside the catalogue's own ``benchmark.json``;
 - an **agent**: ``catalogue/agents/<key>/agent.json`` (``nullius.agent/v1``);
-- a **capability**: ``catalogue/capabilities/<key>/capability.json`` (``nullius.capability/v1``).
+- a **Module**: ``catalogue/modules/<key>/capability.json`` (``nullius.capability/v1``).
 
-An agent or a capability may hold several **versions** in its one file:
+An agent or a Module may hold several **versions** in its one file:
 ``versions`` maps each version to what differs in it - its ``upstream``
 (package, licence), ``install``, and optionally ``start``, ``model``, ``env``,
 ``options`` (added to the shared ones), ``fidelity``; ``default`` names the
@@ -33,7 +33,7 @@ answer (and, for a workspace, files) the driver's ``oracle`` op gives. Each
 says who wrote it - ``source``, one of ``SOURCES`` - and where it comes from
 (``from``, a sentence), and may hold it to a bound (``expect``). A control
 is run as the other side of a pair (:func:`control`), with no agent, no
-capability and no model of its own; ``nop`` and ``oracle`` are the words Harbor
+Module and no model of its own; ``nop`` and ``oracle`` are the words Harbor
 calls its controls by, so the runs pages read the jobs as controls. A
 benchmark's ``proven`` is what ``cli prove`` found, per dataset
 (``standard/proofs/prove.py``).
@@ -74,7 +74,7 @@ safe alphabet, ports that exist, an https upstream at a full commit, every
 dataset with its sha256. The placeholders a command may hold are named here
 (``SLOTS``) and filled by the runner, quoted, never by a shell.
 
-An agent or a capability may have **options** (``options``): what a run may set
+An agent or a Module may have **options** (``options``): what a run may set
 of its own behaviour, each with its allowed values and a default that is the
 vendor's own, filled into its templates as ``{opt_<name>}`` (:func:`options_of`).
 An agent may name its own non-interactive command (``fidelity.command``), which
@@ -113,7 +113,7 @@ KITS = os.path.join(STANDARD, "kits")
 KINDS = {
     "benchmark": {"schema": "nullius.benchmark/v1", "dir": "benchmarks", "file": "standard.json"},
     "agent": {"schema": "nullius.agent/v1", "dir": "agents", "file": "agent.json"},
-    "capability": {"schema": "nullius.capability/v1", "dir": "capabilities", "file": "capability.json"},
+    "module": {"schema": "nullius.capability/v1", "dir": "modules", "file": "capability.json"},
 }
 
 # What a command word may be: a literal from a safe alphabet, or one slot.
@@ -134,7 +134,7 @@ _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-
 _NPM = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
 _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
-FAMILIES = ("agent", "capability")
+FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 APIS = ("chat", "responses", "messages")
 SCORES = ("pass", "score")
@@ -160,17 +160,21 @@ def setup_label(bench, which):
 EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # How an agent is told where its model is - the relay - in its definition's
 # own terms: variables of its environment, and files written into the home
-# it is given for the run, each a template with these slots.
-MODEL_SLOTS = {"base_url", "key", "model", "home"}
+# it is given for the run, each a template with these slots: ``base`` is
+# ``base_url`` without its ``/v1``, for a client that adds it (Anthropic's).
+MODEL_SLOTS = {"base_url", "base", "key", "model", "home"}
 _SEG = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")          # a segment of a path in the agent's own home: a dot folder is fine
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 # What a version may say for itself; the rest of the file is shared.
 VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven")
+MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
-                   "options", "host", "setups", "proven", "leaderboard")
+                   "options", "host", "setups", "proven", "leaderboard", "agent_options")
+# What a benchmark definition, or a version of it, may still carry and nothing reads: accepted, ignored, said (warnings).
+RETIRED = ("task_parts",)
 # What a benchmark option may need: embedding and reranker models through the relay,
 # machine requirements (host), and digest-pinned auxiliary files.
 NEED_KEYS = ("embeddings", "reranker", "host", "files")
@@ -191,7 +195,7 @@ SECRET_FIELDS = ("name", "to", "summary", "kind", "path", "env", "provider")
 _ABS = re.compile(r"^(?:/[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*)+$")
 _NOT_UNDER = ("/proc", "/sys", "/dev")       # where a licence file is never mounted: the kernel's own
 BASE_ENV = "base"                    # the name no environment may take: the base image itself
-# An option of an agent or a capability (``options``): a name a template may
+# An option of an agent or a Module (``options``): a name a template may
 # carry as ``{opt_<name>}``, its values a plain word each - they are written
 # into variables and config files, so never a quote, a space or a newline.
 _OPTION = re.compile(r"^[a-z][a-z_]{0,39}$")
@@ -226,6 +230,9 @@ def resolve(d: dict, version: Optional[str] = None) -> Optional[dict]:
             return None
         return dict(d, _version=v, _versions=[v], _default=v, _ref=d.get("key"))
     v = version or d.get("default")
+    if v not in vs and version:                         # its name as pages show it (``main``), when one version has it
+        named = [x for x in vs if isinstance(vs[x], dict) and version_name(dict(d, upstream=_version_upstream(d, x), _version=x)) == version]
+        v = named[0] if len(named) == 1 else v
     if v not in vs or not isinstance(vs[v], dict):
         return None
     block = vs[v]
@@ -256,6 +263,11 @@ def _version_upstream(d: dict, v: str) -> dict:
     return dict(up, **own, version=v)
 
 
+def version_identity(d: dict) -> str:
+    """The explicit release identity, or the pinned source commit of an unversioned definition."""
+    return str(d.get("_version") or (d.get("upstream") or {}).get("tested") or "")
+
+
 def origin_of(d: dict) -> str:
     """Where a resolved version comes from (``catalog.ORIGINS``): what its ``upstream.origin`` says, else
     ``experiment`` when its upstream lists ``fixes``, else its entry's (a benchmark's ``benchmark.json``), else official."""
@@ -263,15 +275,31 @@ def origin_of(d: dict) -> str:
     return up.get("origin") or ("experiment" if up.get("fixes") else d.get("_origin") or "official")
 
 
+def fix_parts(fix: str) -> Tuple[str, str, str, str]:
+    """A version's fix as (before, words, url, after): ``WORDS (https://...)`` makes its last
+    few words a link to that address; a fix without one is all ``before``."""
+    m = re.search(r"(\S+(?: \S+){0,3}) \((https://[^\s)]+)\)", fix)
+    return (fix[:m.start()], m.group(1), m.group(2), fix[m.end():]) if m else (fix, "", "", "")
+
+
 def version_label(d: dict) -> str:
-    """A version as a reader names it: its release tag, else its branch and short commit
-    (``main (044bc33)``), else its key."""
+    """A version's display label, else its tag, branch and commit, or key."""
     up = d.get("upstream") or {}
+    if isinstance(up.get("label"), str) and up["label"].strip():
+        commit = f" ({str(up['tested'])[:7]})" if up.get("tested") else ""
+        return up["label"] + commit
     if up.get("tag"):
         return str(up["tag"])
     if up.get("branch") and up.get("tested"):
         return f"{up['branch']} ({str(up['tested'])[:7]})"
     return str(d.get("_version") or "")
+
+
+def version_name(d: dict) -> str:
+    """A version as pages and the builder name it: its release tag, else its branch, else its key. ``key@name``
+    names it too when no other version has that name."""
+    up = d.get("upstream") or {}
+    return str(up.get("tag") or (up.get("branch") if up.get("tested") else "") or d.get("_version") or "")
 
 
 def title(d: dict) -> str:
@@ -291,10 +319,14 @@ def version_of(d: dict) -> Optional[str]:
 
 
 def find(others: List[dict], ref: str) -> Optional[dict]:
-    """Among resolved definitions, the one ``ref`` names: ``key@version``, or a
-    bare key for its default version."""
+    """Among resolved definitions, the one ``ref`` names: ``key@version``, a
+    bare key for its default version, or ``key@name`` for the one version so
+    named (``version_name``)."""
+    key, name = split(ref)
+    named = [o for o in others if name and o["key"] == key and version_name(o) == name]
     return next((o for o in others if o.get("_ref") == ref), None) or \
-        next((o for o in others if o["key"] == ref and o.get("_version") == o.get("_default")), None)
+        next((o for o in others if o["key"] == ref and o.get("_version") == o.get("_default")), None) or \
+        (named[0] if len(named) == 1 else None)
 
 
 def job_word(d: dict) -> str:
@@ -311,7 +343,7 @@ def _in_home(path) -> bool:
 
 
 def _caches(d: dict) -> List[str]:
-    """``caches``: what the agent or capability fills its home with and no one
+    """``caches``: what the agent or Module fills its home with and no one
     reads after the unit (a package cache, a synced repository) - removed
     when the unit ends, so a job keeps its evidence and not a copy of the
     same download per unit. Paths under ``{home}/``, nowhere else."""
@@ -518,6 +550,9 @@ def _options(d: dict) -> List[str]:
                 bad.append(f"{w}.example: a value its pattern allows besides its default, shown in its place")
         if option_problem(o, o.get("default")):
             bad.append(f"{w}.default: the vendor's own default, a value it allows")
+        wr = o.get("writes")
+        if wr is not None and not ("values" in o and isinstance(wr, dict) and wr and all(k in o["values"] and isinstance(t, str) for k, t in wr.items())):
+            bad.append(f"{w}.writes: {{value: the text its slot writes for it}}, for some of its values")
     for where, n in _option_slots(d):
         if n not in opts:
             bad.append(f"{where}: {{opt_{n}}} is not an option (options.{n})")
@@ -541,7 +576,7 @@ def _bench_options(d: dict) -> List[str]:
     ``when`` it applies: another option's values (a retriever's, only with a retrieval). ``limit``:
     a bound the upstream has of its own (its steps, its errors), offered with the run's limits; ``by``:
     its default under each value of another option (an agent's own steps), for a default of ``default``; ``yours``: the value
-    an agent's or a capability's run gets for it (the steps of a port's loop). ``names``: a name for some of its values, shown in their place. ``step``: ``where`` for a choice of where the work runs, ``dataset`` for one its datasets need, the builder step that asks it."""
+    an agent's or a Module's run gets for it (the steps of a port's loop). ``names``: a name for some of its values, shown in their place. ``step``: ``where`` for a choice of where the work runs, ``dataset`` for one its datasets need, the builder step that asks it."""
     opts = d.get("options")
     if opts is None:
         return []
@@ -566,12 +601,19 @@ def _bench_options(d: dict) -> List[str]:
                 k != name and k in opts and isinstance(m, dict) and set(m) == set(opts[k].get("values") or [None])
                 and all(option_problem(o, v) is None for v in m.values()) for k, m in by.items())):
             bad.append(f"{w}.by: another option -> its every value -> this one's default under it")
-        if "yours" in o and (by is None or o["yours"] == o.get("default") or option_problem(o, o["yours"])):
-            bad.append(f"{w}.yours: beside by, the value an agent's or a capability's run gets for a default of default")
+        if "yours" in o and (o["yours"] == o.get("default") or option_problem(o, o["yours"])
+                             or by is None and "yours" not in (on or ["yours"])):
+            bad.append(f"{w}.yours: the value an agent's or a Module's run gets in place of the default"
+                       " (beside by, for a default of default)")
+        only, at = o.get("only"), lambda s: o.get("default") if s in SETUPS else o.get("yours") or o.get("default")
+        if only is not None and (not isinstance(only, dict) or not only or any(
+                option_problem(o, v) is not None or not isinstance(s, list) or not s or any(x not in (on or ["yours"]) for x in s)
+                for v, s in only.items()) or any(s not in only.get(at(s), [s]) for s in (on or ["yours"]))):
+            bad.append(f"{w}.only: a value -> the setups alone that take it, some of the option's; never the default an agent or a Module gets")
         # agent: an agent's run alone, on a benchmark agents run, and never beside another scope
         if on is not None and (not isinstance(on, list) or not on or any(x not in SETUPS + ("yours", "agent") for x in on)
                                or "agent" in on and (on != ["agent"] or d.get("family") != "agent")):
-            bad.append(f"{w}.setups: where it applies - some of original, model, yours (an agent or a capability); "
+            bad.append(f"{w}.setups: where it applies - some of original, model, yours (an agent or a Module); "
                        "or agent alone (an agent's run), on a benchmark agents run")
         when = o.get("when") or {}
         if not _when_valid(name, when, opts):
@@ -670,16 +712,23 @@ def _host(d: dict) -> List[str]:
 def bench_options_of(bench: dict, dataset: str, given: Optional[dict] = None, setup: str = "yours",
                      kind: Optional[str] = None) -> Tuple[dict, List[str]]:
     """The benchmark's options for one run on ``dataset`` in ``setup`` (original, model, or yours: an
-    agent or a capability in its port): each that applies to both, at the value ``given`` or its default;
+    agent or a Module in its port): each that applies to both, at the value ``given`` or its default
+    (an agent's or a Module's ``yours`` in its place, unless under ``by``);
     and what is wrong with the given ones. An option given for a dataset or a setup it does not apply
     to is ignored - a run of several carries one choice for all. An option applies to an agent's or a
-    capability's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
-    whose ``kind`` is an agent, never to a capability's or a control's."""
+    Module's run unless its ``setups`` say otherwise; one whose ``setups`` name ``agent`` applies to a run
+    whose ``kind`` is an agent, never to a Module's or a control's."""
     opts = {n: o for n, o in (bench.get("options") or {}).items()
             if dataset in (o.get("datasets") or [dataset])
             and (setup in (o.get("setups") or ["yours"]) or (kind == "agent" and setup == "yours" and "agent" in (o.get("setups") or [])))}
     given = {n: v for n, v in (given or {}).items() if n in opts or n not in (bench.get("options") or {})}
+    if setup == "yours":                       # an agent's or a Module's own default, where the option has one
+        opts = {n: dict(o, default=o["yours"]) if o.get("yours") and not o.get("by") else o for n, o in opts.items()}
     vals, bad = options_of(dict(options=opts, label=bench.get("label"), key=bench.get("key")), given)
+    for n, v in vals.items():                  # a value only some setups take
+        if setup not in ((opts[n].get("only") or {}).get(v) or [setup]):
+            bad.append(f"option {n}: {v} is for {' and '.join(opts[n]['only'][v])} alone, never an agent or a Module"
+                       if setup == "yours" else f"option {n}: {v} is not for {setup}")
     return vals, bad
 
 
@@ -729,6 +778,32 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
         if why:
             bad.append(f"option {n}: {why}")
     return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
+
+
+def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
+    """:func:`options_of` for a run of ``bench``: an agent that has an option the benchmark sets for every
+    agent (``agent_options``, as its rules require) runs with that value; another value given is refused."""
+    vals, bad = options_of(d, given)
+    if d.get("_kind") != "agent":
+        return vals, bad
+    opts, given = d.get("options") or {}, given or {}
+    for n, v in (bench.get("agent_options") or {}).items():
+        if n not in opts:
+            continue                                     # it has no such setting: nothing of it to set
+        if given.get(n, v) != v:
+            bad.append(f"{bench.get('label') or bench.get('key')} runs every agent with {n}={v}, not {given[n]}")
+        why = option_problem(opts[n], v)
+        if why:
+            bad.append(f"option {n}: {why}, and {bench.get('label') or bench.get('key')} runs every agent with {n}={v}")
+        vals[n] = v
+    return vals, bad
+
+
+def option_slots(d: dict, values: dict) -> Dict[str, str]:
+    """The ``{opt_<name>}`` slots of ``d``'s templates for the run's ``values``: what each option ``writes``
+    for its value, else the value itself."""
+    opts = d.get("options") or {}
+    return {"opt_" + n: str(((opts.get(n) or {}).get("writes") or {}).get(v, v)) for n, v in values.items()}
 
 
 def _command(where: str, cmd, slots=SLOTS, word=_WORD) -> List[str]:
@@ -800,6 +875,8 @@ def _upstream(u) -> List[str]:
     if not isinstance(u, dict):
         return ["upstream: an object"]
     bad = []
+    if "label" in u and (not isinstance(u["label"], str) or not u["label"].strip()):
+        bad.append("upstream.label: a non-empty display label")
     if "repository" in u:
         if not _HTTPS.match(str(u["repository"])):
             bad.append("upstream.repository: an https address")
@@ -849,7 +926,7 @@ def _versioned(d: dict, kind: str) -> List[str]:
         if not isinstance(block, dict):
             bad.append(f"versions.{v}: an object")
             continue
-        extra = [k for k in block if k not in own]
+        extra = [k for k in block if k not in own and not (kind == "benchmark" and k in RETIRED)]
         if extra:
             bad.append(f"versions.{v}: {', '.join(extra)} cannot differ between versions (only {', '.join(own)})")
         if (block.get("upstream") or {}).get("version"):
@@ -1176,10 +1253,15 @@ def comparable(orig: dict, model: str) -> bool:
     return model in c if isinstance(c, list) else bool(c)
 
 
+def setup_model(orig: dict, model: str, provider: str) -> str:
+    """An original model's served name; direct OpenAI takes no OpenRouter maker prefix."""
+    name = (orig.get("providers") or {}).get(provider, "") + (orig.get("served_as") or {}).get(model, model)
+    return name.removeprefix("openai/") if provider == "openai" else name
+
+
 def upstream_name(orig: dict, model: str, provider: str) -> str:
     """``model`` by the name the original's upstream knows, when given as ``provider`` lists it."""
-    pre = (orig.get("providers") or {}).get(provider, "")
-    names = {pre + (orig.get("served_as") or {}).get(m, m): m for m in orig.get("models") or []}
+    names = {setup_model(orig, m, provider): m for m in orig.get("models") or []}
     return model if model in (orig.get("models") or []) else names.get(model, model)
 
 
@@ -1280,10 +1362,10 @@ def _setups(s) -> List[str]:
             if "paper" in x and (not isinstance(x["paper"], str) or not x["paper"].strip()):
                 bad.append(f"{w}.paper: where the paper reports its numbers, in a phrase")
             c = x.get("comparable", True)
-            if not isinstance(c, bool) and (not isinstance(c, list) or not c or len(set(c)) != len(c) or any(m not in models for m in c)
-                                            or x.get("default") not in c):
+            if not isinstance(c, bool) and (not isinstance(c, list) or len(set(c)) != len(c) or any(m not in models for m in c)
+                                            or (c and x.get("default") not in c)):
                 bad.append(f"{w}.comparable: false when no served model is the paper's, so its runs compare with each other only; "
-                           "or those of its models whose runs compare with the paper's, its default among them")
+                           "or those of its models whose runs compare with the paper's, its default among them; or [] when none can be run any more")
         else:
             allowed |= {"runs_as"}
             orig = s.get("original") if isinstance(s.get("original"), dict) else None
@@ -1377,6 +1459,8 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
         if provider and provider not in orig["providers"]:
             return None, f"the original runs on " + " or ".join(orig["providers"])
         asked = sent = model
+    elif which == "original" and not paper_models(orig):     # none can be run any more (comparable: [])
+        return None, "Paper models unavailable" + (": choose the model setup for another" if "model" in s else "")
     elif which == "original":
         model = model or orig["default"]
         if model not in orig["models"]:
@@ -1386,8 +1470,7 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
             return None, (f"the paper's models are not served by {provider}: the original runs on "
                           + " or ".join(orig["providers"]))
         asked = model
-        prefix = orig["providers"].get(provider, "") if provider else ""
-        served = lambda m: prefix + (orig.get("served_as") or {}).get(m, m)
+        served = lambda m: setup_model(orig, m, provider)
         sent = served(model)
         # the other models its code asks, each sent as the provider serves it; one the answerer is served as is its own
         side = [f"{m}={served(m)}" for m in orig.get("side_models") or [] if served(m) != sent]
@@ -1395,6 +1478,17 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
         if not model:
             return None, f"the model setup needs a model: the one to put in {orig['default']}'s place"
         asked, sent = (mine["models"][0] if mine else x["runs_as"]), model      # its own agent asks its own first model
+    # the vendor a name proves: a first-party provider's, or OpenRouter's prefix; a server of your own proves none
+    vendor = provider if provider in ("openai", "anthropic") else model.split("/", 1)[0] if provider == "openrouter" else ""
+    if mine and mine.get("vendors") and vendor and vendor not in mine["vendors"]:
+        from nullius.providers import PRESETS
+        name = lambda v: (PRESETS.get(v) or {}).get("name", v)
+        return None, (f"{mine['label']} sends tools only {' or '.join(map(name, mine['vendors']))} models know: "
+                      f"{model}{' on ' + name(provider) if provider in ('openai', 'anthropic') else ''} is not one")
+    # a family its code's requests do not fit, by the name's start; OpenRouter's vendor prefix aside
+    family = next((p for p in (mine or {}).get("refuses", []) if model.rsplit("/", 1)[-1].lower().startswith(p)), "")
+    if family:
+        return None, f"{mine['label']}'s code sends what {family} models refuse: {model} is one"
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
     return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": list(orig.get("apis") or ["chat"])}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
@@ -1433,6 +1527,12 @@ def _driver_agent(d: dict) -> List[str]:
     if not isinstance(ms, list) or not ms or len(set(map(str, ms))) != len(ms) \
             or not all(isinstance(m, str) and _MODEL_NAME.match(m) for m in ms):
         bad.append("models: the models it is published with, each once, as its code names them")
+    vs = d.get("vendors", [])
+    if not isinstance(vs, list) or not all(isinstance(v, str) and _OPTION_VALUE.match(v) for v in vs):
+        bad.append("vendors: the model vendors whose built-in tools it sends, as a provider names them (anthropic)")
+    rs = d.get("refuses", [])
+    if not isinstance(rs, list) or not all(isinstance(r, str) and r == r.lower() and _OPTION_VALUE.match(r) for r in rs):
+        bad.append("refuses: the starts of model names its code's requests do not fit, in lower case (gpt-5)")
     return bad
 
 
@@ -1546,6 +1646,26 @@ def step_problems(step, *, collect: bool) -> List[str]:
     return bad
 
 
+def mount_problems(mount) -> List[str]:
+    """Validate an own image's ``mount``: folders of the upstream, each at its own absolute path inside,
+    read-only when that path ends in ``:ro``, as a compose file writes it."""
+    inside = [d.removesuffix(":ro") if isinstance(d, str) else d for d in (mount.values() if isinstance(mount, dict) else ())]
+    if (not isinstance(mount, dict) or not mount or len(set(inside)) != len(inside)
+            or not all(isinstance(s, str) and s and not s.startswith("/") for s in mount)
+            or not all(isinstance(d, str) and d.startswith("/") and d != "/" and ":" not in d for d in inside)):
+        return ["mount: {path in the upstream: absolute path inside, :ro after it for read-only}, each path inside once"]
+    return []
+
+
+def warnings(d: dict, kind: str) -> List[str]:
+    """What definition ``d`` of ``kind`` carries that no longer has an effect, each said once; never a problem."""
+    if names.kind(kind) != "benchmark" or not isinstance(d, dict):
+        return []
+    versions_ = d.get("versions")
+    blocks = [d] + [b for b in (versions_.values() if isinstance(versions_, dict) else ()) if isinstance(b, dict)]
+    return [f"{k}: no longer has an effect; remove it" for k in RETIRED if any(k in b for b in blocks)]
+
+
 def problems(d: dict, kind: str) -> List[str]:
     """What is wrong with definition ``d`` of ``kind``; empty when it may be offered."""
     kind = names.kind(kind)
@@ -1569,7 +1689,9 @@ def problems(d: dict, kind: str) -> List[str]:
         if not isinstance(d.get(f), str) or not d[f].strip():
             bad.append(f"{f}: say it")
     if "example" in d and (kind == "benchmark" or not isinstance(d["example"], bool)):
-        bad.append("example: true or false, an agent's or a capability's")
+        bad.append("example: true or false, an agent's or a Module's")
+    if "company" in d and (kind != "agent" or not isinstance(d["company"], str) or not d["company"].strip()):
+        bad.append("company: nonempty text on an agent definition")
     bad += _upstream(d.get("upstream"))
     if kind == "benchmark":
         if d.get("family") not in FAMILIES:
@@ -1581,6 +1703,10 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)
+        ao = d.get("agent_options")
+        if ao is not None and not (isinstance(ao, dict) and all(_OPTION.match(str(n)) and isinstance(v, str) and _OPTION_VALUE.match(v)
+                                                                for n, v in ao.items())):
+            bad.append("agent_options: {an agent option's name: the value every agent that has it runs with}")
         drv = d.get("driver") or {}
         bad += _command("driver.command", drv.get("command") if isinstance(drv, dict) else None, {"here", "install"})
         if isinstance(drv, dict):
@@ -1588,10 +1714,19 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad += _install(dict(driver_install(d), install=drv["install"]), "driver.install")
             elif any("{install}" in w for w in drv.get("command") or [] if isinstance(w, str)):
                 bad.append("driver.command: {install} names driver.install, which is not set")
+            if "preflight" in drv and not isinstance(drv["preflight"], bool):
+                bad.append("driver.preflight: true or false - whether the driver captures synthetic upstream requests")
             if "participant" in drv and not isinstance(drv["participant"], bool):
                 bad.append("driver.participant: true or false - whether setup is told the participant's kind")
             if "unit_end" in drv and not isinstance(drv["unit_end"], bool):
                 bad.append("driver.unit_end: true or false - whether the driver is told each unit's end")
+            if "describe" in drv and not isinstance(drv["describe"], bool):
+                bad.append("driver.describe: true or false - whether the driver answers describe")
+            if "questions" in drv and (not isinstance(drv["questions"], bool) or not drv.get("describe")):
+                bad.append("driver.questions: true or false, with describe: questions selectable within each unit")
+            if "list_command" in drv:
+                # a listing's start: the standard library and the dataset's files, never the driver's install
+                bad += _command("driver.list_command", drv["list_command"], {"here"})
             if "task_given" in drv and not isinstance(drv["task_given"], bool):
                 bad.append("driver.task_given: true or false - whether the driver is told when the agent is given its task")
         bad += _mcp_servers(d.get("mcp_servers"), isinstance(drv, dict) and "install" in drv)
@@ -1619,11 +1754,35 @@ def problems(d: dict, kind: str) -> List[str]:
                     bad.append(f"{w}.sha256: the file's digest")
                 if not isinstance(x.get("units"), int) or x["units"] < 1:
                     bad.append(f"{w}.units: how many units it holds")
+            # a list cut from another of the benchmark's lists, which holds every unit it holds: the pages draw it as
+            # that dataset's own task set. One level: the list it names is cut from none
+            by_id = {x.get("id"): x for x in ds if isinstance(x, dict)}
+            for i, x in enumerate(ds):
+                if not isinstance(x, dict) or "subset_of" not in x:
+                    continue
+                whole = by_id.get(x["subset_of"]) if isinstance(x["subset_of"], str) else None
+                if whole is None or whole is x:
+                    bad.append(f"datasets[{i}].subset_of: the id of another of its datasets, the list this one is cut from")
+                elif "subset_of" in whole:
+                    bad.append(f"datasets[{i}].subset_of: {x['subset_of']} is cut from another list; name one cut from none")
+                elif isinstance(x.get("units"), int) and isinstance(whole.get("units"), int) and x["units"] > whole["units"]:
+                    bad.append(f"datasets[{i}].subset_of: it holds more units than {x['subset_of']}")
         u = d.get("units") or {}
         if not (isinstance(u.get("noun"), str) and isinstance(u.get("nouns"), str)):
             bad.append("units: {noun, nouns}")
         if "redistribute" in u and not isinstance(u["redistribute"], bool):
             bad.append("units.redistribute: false when the data may not be redistributed")
+        if "public_ids" in u:
+            if not (isinstance(u["public_ids"], str) and _RELATIVE.match(u["public_ids"])):
+                bad.append("units.public_ids: the path in the upstream repository where it publishes the task ids")
+            elif u.get("redistribute") is not False or not (d.get("upstream") or {}).get("repository"):
+                bad.append("units.public_ids: only with units.redistribute: false and an upstream repository")
+        cats = u.get("categories", {})
+        if not isinstance(cats, dict) or not all(
+                isinstance(c, dict) and set(c) <= {"label", "names"} and isinstance(c.get("label", ""), str)
+                and isinstance(c.get("names", {}), dict) and all(isinstance(v, str) and v for v in c.get("names", {}).values())
+                for c in cats.values()):
+            bad.append("units.categories: {FIELD: {label, names: {VALUE: name}}}, how a listing's categories read")
         lim = d.get("limits")
         if lim is not None:
             if not isinstance(lim, dict):
@@ -1633,6 +1792,9 @@ def problems(d: dict, kind: str) -> List[str]:
                     v = lim.get(f)
                     if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 100000):
                         bad.append(f"limits.{f}: a whole number from 1")
+                r = lim.get("retries")
+                if r is not None and (isinstance(r, bool) or not isinstance(r, int) or not 0 <= r <= MAX_RETRIES):
+                    bad.append(f"limits.retries: the upstream's own retries of a failed unit, a whole number from 0 to {MAX_RETRIES}")
                 cuts = lim.get("scored_cuts")
                 if cuts is not None and (not isinstance(cuts, list) or not cuts or len(set(map(str, cuts))) != len(cuts)
                                          or any(c not in CUTS for c in cuts)):
@@ -1654,20 +1816,30 @@ def problems(d: dict, kind: str) -> List[str]:
         j = s.get("judge")
         if j is not None and (not isinstance(j, dict) or not _MODEL_NAME.match(str(j.get("model", ""))) or not j.get("says")):
             bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
+        elif j is not None and not isinstance(j.get("retired", False), bool):
+            bad.append("score.judge.retired: true when the official judge can no longer be called")
+        bad += _served_as("score.judge", j)
+        x = s.get("experiment_judge")
+        if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")
+                              or not _MODEL_NAME.match(str(x.get("model", "")))):
+            bad.append("score.experiment_judge: {label, model: the one its source used, says}, on a benchmark with no official judge")
         sim = d.get("simulator")
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):
                 bad.append("simulator: {model: the official simulated user's model, as the provider names it; says: whom it plays}")
-            elif "agent.conversation/v1" not in (needs if isinstance(needs, list) else []):
-                bad.append("simulator: only a benchmark that needs agent.conversation/v1 has a user to simulate")
+            elif not {"agent.conversation/v1", "agent.computer/v1"}.intersection(needs if isinstance(needs, list) else []):
+                bad.append("simulator: only a benchmark that needs agent.conversation/v1 or agent.computer/v1 has a user to simulate")
+            elif "agent.conversation/v1" not in needs and not (d.get("driver") or {}).get("task_given"):
+                bad.append("simulator: a desktop benchmark needs driver.task_given to receive its route")
+            bad += _served_as("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
         bad += _setups(d.get("setups"))
         bad += _own_agents(d)
         bad += _environments(d.get("environments"), d.get("_here"))
         envs = d.get("environments") if isinstance(d.get("environments"), dict) else {}
-        if d.get("family") == "capability":
-            bad += [f"environments.{n}.image: an own image holds an agent's work; a capability benchmark has none"
+        if d.get("family") == "module":
+            bad += [f"environments.{n}.image: an own image holds an agent's work; a Module benchmark has none"
                     for n, e in envs.items() if own_image(e)]
         for i, x in enumerate(ds if isinstance(ds, list) else []):
             if isinstance(x, dict) and "environment" in x and x["environment"] not in envs:
@@ -1714,15 +1886,15 @@ def problems(d: dict, kind: str) -> List[str]:
                     bad.append("fidelity.command: carries {prompt}")
     else:
         if not _KEY.match(str(d.get("kind", ""))):
-            bad.append("kind: what kind of capability (memory, ...)")
+            bad.append("kind: what kind of Module (memory, ...)")
         bad += _command("start.command", (d.get("start") or {}).get("command"), {"here", "install"})
-        bad += _ports("offers", d.get("offers") or [], "capability")
+        bad += _ports("offers", d.get("offers") or [], "module")
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))
         bad += _options(d)
         bad += _caches(d)
-        if d.get("model") is not None:                 # a capability that calls a model of its own: the relay, as an agent's
+        if d.get("model") is not None:                 # a Module that calls a model of its own: the relay, as an agent's
             bad += _model(d["model"], d.get("_here"))
         for p in d.get("offers") or []:
             if ports.known(p) and p.split(".", 1)[1].split("/")[0] != d.get("kind"):
@@ -1739,14 +1911,115 @@ def writable_dir(kind: str, key: str, root: Optional[str] = None) -> str:
     """The user folder, copying all bundled files before an edit if needed."""
     if not _KEY.fullmatch(key):
         raise ValueError("a key is lower case letters, digits and dashes")
-    return storage.writable_dir(KINDS[names.kind(kind)]["dir"], key, CATALOGUE, root)
+    return copied(kind, key, root)
+
+
+def copied(kind: str, key: str, root: Optional[str] = None, bundled: Optional[str] = None) -> str:
+    """The user folder of an entry, first copied from ``bundled`` if it is
+    there alone. The user's proofs of the bundled entry are written into the
+    copy before it takes its place."""
+    kind = names.kind(kind)
+    group = KINDS[kind]["dir"]
+    with _lock(f"{group}/{key}"):
+        source = storage.entry_dir(group, key, bundled or CATALOGUE, root)
+        evidence = with_own(source, kind) if source else None
+        return storage.writable_dir(group, key, bundled or CATALOGUE, root,
+                                    (lambda staged: proofs.write(staged, evidence)) if evidence else None)
+
+
+def _own(folder: str, kind: str) -> Optional[str]:
+    """Where the user's proofs of a bundled entry are kept, apart from the
+    package and the user catalogue; None for a folder outside the bundle."""
+    try:
+        storage.ensure_writable(folder, CATALOGUE)
+    except ValueError:
+        return os.path.join(paths.proofs_dir(), KINDS[names.kind(kind)]["dir"], os.path.basename(folder))
+    return None
+
+
+def with_own(folder: str, kind: str) -> Optional[dict]:
+    """A bundled entry's evidence with the user's proofs of it, as its copy
+    or a host is given it in one ``proofs.json``; None when the user has none."""
+    kind = names.kind(kind)
+    user, path = _own(folder, kind), definition_path(folder, kind)
+    if not user or not os.path.lexists(os.path.join(user, proofs.FILE)) or not os.path.isfile(path):
+        return None
+    with open(path) as f:
+        return proofs.combined(names.definition(json.load(f)), kind, folder, user)
+
+
+class Unfit(ValueError):
+    """A user copy's proofs that the bundled entry cannot take: the copy stays."""
+
+
+def _held(folder: str, d: Optional[dict], kind: str) -> dict:
+    """The version blocks a user copy holds as evidence of the bundled ``d``:
+    its ``proofs.json``, else what its definition embeds. A bundled entry
+    without a definition, ``d`` None, can take none."""
+    file = os.path.join(folder, proofs.FILE)
+    try:
+        value = proofs.read(folder)
+    except ValueError:
+        value = []                               # not a document: said below
+    if value is None:
+        file = definition_path(folder, kind)
+        try:
+            with open(file) as f:
+                value = proofs.document(names.definition(json.load(f)), kind)
+        except (FileNotFoundError, ValueError, TypeError, AttributeError, KeyError):
+            return {}                            # a definition that does not read embeds no evidence
+        value["versions"] = {v: b for v, b in value["versions"].items() if b}
+        if not value["versions"]:
+            return {}
+    if d is None:
+        vs = value.get("versions") if isinstance(value, dict) else None
+        bad = sorted(v for v, b in vs.items() if b and (not isinstance(b, dict) or any(b.values()))) \
+            if isinstance(vs, dict) else [""]
+        value = {"versions": {}}
+    else:
+        bad = proofs.unfit(value, d, kind)
+    if bad:
+        of = ", ".join(v for v in bad if v)
+        raise Unfit(f"{said(kind).capitalize()} {os.path.basename(folder)}: the copy is kept. Its proofs"
+                    f"{' of ' + of if of else ''} do not fit the bundled entry; remove them from {file} first.")
+    return value["versions"]
+
+
+def use_bundled(group: str, key: str, bundled_root: Optional[str] = None) -> None:
+    """Remove the user's copy of a bundled entry, of ``bundled_root`` for a
+    catalogue-only benchmark. The proofs it holds that the bundle does not
+    are kept, as the user's proofs of the bundled entry, and replace the ones
+    kept before of the versions it holds; ``Unfit`` before anything is
+    removed when the bundled entry cannot take them."""
+    kind = next((k for k, spec in KINDS.items() if spec["dir"] == group), None)
+    with _lock(f"{group}/{key}"):
+        bundled = kind and storage.can_restore(group, key, CATALOGUE) and entry_dir(kind, key, root=CATALOGUE)
+        if bundled:
+            path, d, held = definition_path(bundled, kind), None, {}
+            if os.path.isfile(path):
+                with open(path) as f:
+                    d = names.definition(json.load(f))
+            for directory in (storage.LEGACY if group == "modules" else (group,)):
+                folder = os.path.join(paths.catalogue_dir(), directory, key)
+                if os.path.isdir(folder):
+                    held.update(_held(folder, d, kind))
+            if held:
+                shipped = (proofs.read(bundled) or proofs.document(d, kind))["versions"]
+                user = _own(bundled, kind)
+                was = proofs.own(d, kind, user) or dict(proofs.document(d, kind), versions={})
+                mine = {v: b for v, b in held.items() if b != shipped.get(v)}
+                if mine or set(held) & set(was["versions"]):
+                    kept = {v: b for v, b in was["versions"].items() if v not in held}
+                    proofs.write_own(user, dict(was, versions={**kept, **mine}), d, kind)
+        storage.use_bundled(group, key, bundled_root or CATALOGUE)
 
 
 def read_document(path: str, kind: str) -> dict:
     """An authored definition with sibling evidence, before semantic checks."""
     with open(path) as f:
         d = names.definition(json.load(f))
-    return proofs.attach(d, names.kind(kind), os.path.dirname(path))
+    folder = os.path.dirname(path)
+    return proofs.attach(d, names.kind(kind), folder, _own(folder, kind))
 
 
 def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
@@ -1755,19 +2028,22 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
         if kind == "benchmark":
             d = _with_agents(d, os.path.dirname(path))
     except (OSError, ValueError, TypeError, AttributeError) as e:
-        return None, [f"{kind} {key}: {e}"]
+        return None, [f"{said(kind)} {key}: {e}"]
     try:
         found = problems(dict(d, _here=os.path.dirname(path)) if isinstance(d, dict) else d, kind)
     except Exception as e:                       # a field of the wrong type the checks do not expect: left out, said
         found = [f"malformed ({type(e).__name__}: {e}); a field holds a value of the wrong type"]
-    bad = [f"{kind} {key}: {p}" for p in found]
+    bad = [f"{said(kind)} {key}: {p}" for p in found]
     if isinstance(d, dict) and d.get("key") != key:
-        bad.append(f"{kind} {key}: key {d.get('key')!r} is not its folder's name")
+        bad.append(f"{said(kind)} {key}: key {d.get('key')!r} is not its folder's name")
     if kind == "agent" and isinstance(d, dict) and "driver" in (d.get("start") or {}):
-        bad.append(f"{kind} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
+        bad.append(f"{said(kind)} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
     if bad:
         return None, bad
+    notes = warnings(d, kind)
     d = dict(d, _here=os.path.dirname(path), _kind=kind)
+    if notes:                                    # carried by each of its versions: ``nullius standard check`` says them once
+        d["_warnings"] = [f"{said(kind)} {key}: {p}" for p in notes]
     if kind == "benchmark":
         d["_origin"] = _entry_origin(os.path.dirname(path))
     if kind == "agent":                          # where it comes from: the user's catalogue, or the bundle
@@ -1793,7 +2069,7 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
     back to the bundled definition.
     A loaded definition carries ``_here``, its folder, and ``_kind``, and is
     resolved (:func:`resolve`) to its default version, or, with ``every``, to
-    each of its versions in turn - a benchmark as an agent or a capability."""
+    each of its versions in turn - a benchmark as an agent or a Module."""
     kind = names.kind(kind)
     name = KINDS[kind]["file"]
     selected = storage.folders(KINDS[names.kind(kind)]["dir"], CATALOGUE, root)
@@ -1802,7 +2078,7 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
         path = definition_path(folder, kind)
         if not os.path.isfile(path):
             if kind != "benchmark":  # a Harbor-only benchmark needs no standard definition
-                bad.append(f"{kind} {n}: missing {name}")
+                bad.append(f"{said(kind)} {n}: missing {name}")
             continue
         d, why = _read(path, kind, n)
         bad += why
@@ -1897,6 +2173,18 @@ def skills_shown(port: str, record: Optional[dict]) -> List[str]:
     return list(port_skills(port)) if on_current_kit(port, record) else []
 
 
+def _served_as(w: str, spec) -> List[str]:
+    """An official judge's or simulated user's ``served_as``: {provider: the name that provider serves it as}."""
+    sa = spec.get("served_as") if isinstance(spec, dict) else None
+    if sa is None:
+        return []
+    from nullius.providers import PROVIDERS
+    if not isinstance(sa, dict) or not sa or any(p not in PROVIDERS or not _MODEL_NAME.match(str(m))
+                                                  for p, m in sa.items()):
+        return [f"{w}.served_as: {{provider: the name it serves the model as}}"]
+    return []
+
+
 def _skills(d: dict) -> List[str]:
     """A kit's ``basic`` and ``skills``, a benchmark's ``needs_skills``."""
     bad = []
@@ -1925,28 +2213,50 @@ def _skills(d: dict) -> List[str]:
     return bad
 
 
+def said(kind: str) -> str:
+    """A kind as a message names it."""
+    return "Module" if kind == "module" else kind
+
+
 def definition_path(folder: str, kind: str) -> str:
     kind = names.kind(kind)
     path = os.path.join(folder, KINDS[kind]["file"])
     legacy = os.path.join(folder, "feature.json")
-    return legacy if kind == "capability" and not os.path.exists(path) and os.path.isfile(legacy) else path
+    return legacy if kind == "module" and not os.path.exists(path) and os.path.isfile(legacy) else path
 
 
 def path_of(d: dict) -> str:
     return definition_path(d["_here"], d["_kind"])
 
 
+def _slot(folder: str) -> Optional[str]:
+    """``group/key`` for an entry folder of the bundled or the user catalogue."""
+    parent, key = os.path.split(os.path.realpath(folder))
+    base, group = os.path.split(parent)
+    group = "modules" if group in storage.LEGACY else group
+    if group in {spec["dir"] for spec in KINDS.values()} and base in {os.path.realpath(r) for r in storage.roots(CATALOGUE)}:
+        return f"{group}/{key}"
+    return None
+
+
 @contextlib.contextmanager
-def _locked(path: str):
-    """One writer of a definition file at a time, across processes."""
+def _lock(name: str):
     where = os.path.join(paths.cache_dir(), "locks")
     os.makedirs(where, exist_ok=True)
-    with ondisk.locked(os.path.join(where, hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:24])):
+    with ondisk.locked(os.path.join(where, hashlib.sha256(name.encode()).hexdigest()[:24])):
         yield
 
 
+def _locked(path: str):
+    """One writer of an entry at a time, across processes: of its definition,
+    its proofs, its copy and the copy's removal. A catalogue entry is one
+    whichever folder holds it; any other is its file."""
+    return _lock(_slot(os.path.dirname(path)) or os.path.realpath(path))
+
+
 def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
-    """Write only generated evidence to the entry's sibling ``proofs.json``.
+    """Write only generated evidence to the entry's sibling ``proofs.json``;
+    a bundled entry's to the user's proofs of it, its version alone.
 
     ``change``: what the run decided, applied to the definition as it is on
     disk now, under a lock - not to the copy loaded when a long run started,
@@ -1956,17 +2266,13 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
     Without it, save the caller's evidence for its version. Authored fields
     are never written, including legacy embedded evidence; the sibling then
     supersedes that evidence. A deleted or replaced definition is refused."""
-    # Explicit fixture roots remain local. Only a loaded bundled entry needs
-    # copying; helpers and model files beside its definition must follow it.
-    folder = d["_here"]
-    bundled = os.path.join(CATALOGUE, KINDS[d["_kind"]]["dir"], d["key"])
-    if os.path.realpath(folder) == os.path.realpath(bundled):
-        d["_here"] = writable_dir(d["_kind"], d["key"])
-    storage.ensure_writable(d["_here"], CATALOGUE)
+    user = _own(d["_here"], d["_kind"])           # explicit fixture roots remain local
     path = path_of(d)
     with _locked(path):
         current = read_document(path, d["_kind"])
-        if not isinstance(current, dict) or current.get("key") != d["key"] or current.get("schema") != KINDS[d["_kind"]]["schema"]:
+        selected = user and entry_dir(d["_kind"], d["key"])    # a copy made since hides the bundled entry
+        if (not isinstance(current, dict) or current.get("key") != d["key"] or current.get("schema") != KINDS[d["_kind"]]["schema"]
+                or (selected and os.path.realpath(selected) != os.path.realpath(d["_here"]))):
             raise ValueError("the definition changed identity while its proof ran")
         version = d.get("_version", str((d.get("upstream") or {}).get("version") or ""))
         resolved = resolve(current, version)
@@ -1978,10 +2284,15 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
         else:
             work = {"offers": d.get("offers") or [], "proven": d.get("proven") or {}}
         evidence = proofs.document(current, d["_kind"])
+        if user:
+            evidence["versions"] = dict((proofs.own(current, d["_kind"], user) or {}).get("versions") or {})
         fields = ("proven",) if d["_kind"] == "benchmark" or "versions" in current else proofs.FIELDS
         evidence["versions"][version] = {f: work[f] for f in fields}
-        proofs.validate(evidence, current, d["_kind"])
-        proofs.write(d["_here"], evidence)
+        if user:
+            proofs.write_own(user, evidence, current, d["_kind"])
+        else:
+            proofs.validate(evidence, current, d["_kind"])
+            proofs.write(d["_here"], evidence)
         d["proven"] = work["proven"]
         if d["_kind"] != "benchmark":
             d["offers"] = ([p for p in ports.PORTS if p in d["proven"]]

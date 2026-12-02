@@ -19,8 +19,8 @@ HERE = Path(__file__).resolve().parent
 class Table(unittest.TestCase):
     def test_every_variable_the_application_reads_is_in_the_table(self):
         # the programs the standard starts - a benchmark's driver, an agent, a
-        # capability, a conformance kit - read their own environment, not Nullius's
-        own = lambda p: not any(part in ("agents", "capabilities", "kits") for part in p.parts) and not (
+        # Module, a conformance kit - read their own environment, not Nullius's
+        own = lambda p: not any(part in ("agents", "modules", "kits") for part in p.parts) and not (
             "benchmarks" in p.parts and p.name != "__init__.py")
         src = (HERE.parent / "app.py").read_text() + "".join(p.read_text() for p in list((HERE.parent / "nullius").rglob("*.py")) + list((HERE.parent / "web").glob("*.py")) if p.name != "settings.py" and own(p))
         import re
@@ -35,6 +35,7 @@ class Table(unittest.TestCase):
         read -= {"DOCKER_CONFIG"}                                         # docker's own: where it keeps a login (sandbox.py reads the username)
         read -= {"DOCKER_HOST", "DOCKER_CONTEXT"}                         # docker's own: when set, container.py leaves the current context to them
         read -= {"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}          # the user's session: where systemd-run finds its manager (constraints.session)
+        read -= {"NULLIUS_SERVER", "NULLIUS_TOKEN"}                       # the client's, on another machine: the server it asks and its token (client.py)
         missing = sorted(v for v in read if v not in settings.BY_NAME and v not in settings.STARTUP)
         self.assertEqual(missing, [], f"read by the application but neither on the page nor a named start-up option: {missing}")
         self.assertEqual(sorted(set(settings.BY_NAME) & set(settings.STARTUP)), [])

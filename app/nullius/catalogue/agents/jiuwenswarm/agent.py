@@ -52,6 +52,8 @@ HOME = os.environ.get("HOME") or os.path.expanduser("~")
 JHOME = os.path.join(HOME, ".jiuwenswarm")
 CONFIG = os.path.join(JHOME, "config")
 READY_SECONDS = 240
+# its web search and page fetch: the tools as the model sees them, and the MCP ones its config.yaml lists
+WEB_TOOLS = ("free_search", "paid_search", "fetch_webpage", "mcp_free_search", "mcp_paid_search", "mcp_fetch_webpage")
 
 
 def say(*a):
@@ -127,6 +129,28 @@ def reasoning_level():
         data = yaml.safe_load(f) or {}
     model = ((data.get("models") or {}).get("defaults") or [{}])[0]
     model.setdefault("model_config_obj", {})["reasoning_level"] = level
+    with open(path + ".part", "w") as f:
+        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+    os.replace(path + ".part", path)
+
+
+def web_tools():
+    """The run's web tools (the option web_tools, NULLIUS_WEB_TOOLS): ``off`` denies JiuwenSwarm's own web search
+    and page fetch tools in its ``permissions.tools``, and turns on the guard that enforces them; default leaves
+    both as it ships."""
+    if os.environ.get("NULLIUS_WEB_TOOLS") != "off":
+        return
+    import yaml
+    path = os.path.join(CONFIG, "config.yaml")
+    with open(path) as f:
+        data = yaml.safe_load(f) or {}
+    # its permission guard, off as it ships, enforces the denials: on with its own extra rules off, so every
+    # other tool stays as its defaults allow it
+    guard = data.setdefault("permissions", {})
+    guard["enabled"], guard["package_builtin_rules"] = True, False
+    tools = guard.setdefault("tools", {})
+    for name in WEB_TOOLS:
+        tools[name] = "deny"
     with open(path + ".part", "w") as f:
         yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
     os.replace(path + ".part", path)
@@ -301,6 +325,7 @@ def run(runtime_socket, cli_prompt=None):
             return 1
         memory_off()
     reasoning_level()
+    web_tools()
     ports = free_ports(4)
     write_env(ports)
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",

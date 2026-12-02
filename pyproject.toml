@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nullius-eval"
-version = "0.2.0"
-description = "An evaluation framework for AI agents. Bring any benchmark, agent or capability, run it on your machines, and inspect the evidence behind every score. Bring anything, run it, prove it."
+version = "0.3.0"
+description = "An evaluation framework for AI agents. Bring any benchmark, agent or Module, run it on your machines, and inspect the evidence behind every score. Bring anything, run it, prove it."
 readme = "app/packaging/PYPI.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -38,7 +38,7 @@ managed = false
 include-package-data = false
 packages = [
   "nullius", "nullius.catalogue", "nullius.compare", "nullius.harbor",
-  "nullius.importers", "nullius.judge", "nullius.recipes", "nullius.runs",
+  "nullius.importers", "nullius.judge", "nullius.leaderboard", "nullius.recipes", "nullius.runs",
   "nullius.standard", "nullius.standard.backends", "nullius.standard.calls",
   "nullius.standard.contract", "nullius.standard.pages", "nullius.standard.proofs",
   "nullius.standard.protocols", "nullius.standard.requirements", "nullius.standard.runner",
@@ -53,7 +53,8 @@ _nullius_app = "app"
 dependencies = {file = ["app/requirements.txt"]}
 
 [tool.setuptools.package-data]
-"nullius.catalogue" = ["agents/*/*.json", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "capabilities/*/*.json", "capabilities/*/*.py"]
+"nullius.catalogue" = ["agents/*/*.json", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "modules/*/*.json", "modules/*/*.py"]
 "nullius.standard" = ["kits/*/*.json", "kits/*/*.py", "kits/*/*.Dockerfile", "kits/*/*.txt"]
 "nullius.judge" = ["floors.json"]
-_nullius_app = ["templates/**/*.html", "templates/*.svg", "static/**/*.css", "static/**/*.js", "static/**/*.svg", "static/**/*.png", "static/**/*.json", "static/**/*.woff2", "static/**/*.ttf", "static/**/*.txt", "static/**/*.md", "requirements.txt", ".env.example"]
+"nullius.leaderboard" = ["definitions.json"]
+_nullius_app = ["templates/**/*.html", "templates/*.svg", "static/**/*.css", "static/**/*.js", "static/**/*.svg", "static/**/*.png", "static/**/*.ico", "static/**/*.json", "static/**/*.woff2", "static/**/*.ttf", "static/**/*.txt", "static/**/*.md", "requirements.txt", ".env.example"]

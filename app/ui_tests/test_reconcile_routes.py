@@ -30,6 +30,7 @@ class ReconcilePage(unittest.TestCase):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.stack.enter_context(patch.object(store, "home", return_value=self.tmp.name + "/data"))
         self.job = write_job(self.tmp.name, "r-agent", "my-agent", {
             "solved": 1, "failed": 0, "setup": "EnvironmentSetupError", "limited": "ApiRateLimitError", "odd": "SomethingNobodyKnowsError", "weak": 0})
         self.nop = write_job(self.tmp.name, "r-nop", "nop", {"a": 0})
@@ -94,12 +95,12 @@ class ReconcilePage(unittest.TestCase):
             self.assertIn(said, text, said)
         # the suggestion is experimental and the recorded outcome is what it was
         suggested = re.search(r'<table class="grid" id="reconcile-suggested">.*?</table>', html, re.S).group(0)
-        self.assertIn("Setup error", text_of(suggested)); self.assertIn("the recorded outcome stays Unknown", text_of(suggested)); self.assertIn("experimental", text_of(suggested))
+        self.assertIn("Setup error", text_of(suggested)); self.assertIn("recorded outcome: Unknown", text_of(suggested)); self.assertIn("experimental", text_of(suggested))
         self.assertEqual([(t.trial_name, t.outcome, t.reward) for t in self.job.trials], before)
         self.assertIn('href="/trial/r-agent/odd__x"', self.get("/job/r-agent")); self.assertEqual(self.job.counts["unknown"], 1)   # the job page still counts it unknown
         # the join is stated on the page, non-correspondence included
-        self.assertIn("no correspondence — not comparable", text); self.assertIn("agent_error · verifier_disagrees · task_ambiguous", text)
-        self.assertIn("never a reclassification", text); self.assertIn("The recorded outcome never changes", text)
+        self.assertIn("no correspondence: not comparable", text); self.assertIn("agent_error · verifier_disagrees · task_ambiguous", text)
+        self.assertIn("These are suggestions; the recorded outcome remains Unknown", text); self.assertIn("The recorded outcome never changes", text)
 
     def test_an_earlier_vocabulary_is_badged_against_the_current_version_not_a_literal(self):
         self.seed()
@@ -121,6 +122,9 @@ class ReconcilePage(unittest.TestCase):
         self.assertEqual(len(self.rows(html, "reconcile-gated-rows")), 4)
         html = self.get("/job/r-agent/reconcile?threshold=nonsense")
         self.assertIn('value="0.50"', html); self.assertNotIn("default 0.50", html)
+        with patch.object(web.shared, "WS_HOME", self.tmp.name + "/home"):               # another workspace's record: Apply stays in it
+            html = self.get(f"/job/r-agent/reconcile?workspace={self.ws.name}")
+        self.assertIn(f'name="workspace" value="{self.ws.name}"', re.search(r'<form[^>]*id="reconcile-threshold".*?</form>', html, re.S).group(0))
 
     def test_a_control_run_does_not_apply_and_an_unknown_job_is_404(self):
         html = self.get("/job/r-nop/reconcile")

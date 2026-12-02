@@ -3,13 +3,15 @@
     PYTHONPATH=app python3 -m nullius.compare.cli <root> <job a> <job b> [<job c>...]
     PYTHONPATH=app python3 -m nullius.compare.cli <root> <job a> <job b> --matched
     PYTHONPATH=app python3 -m nullius.compare.cli <root> <job a> <job b> --json
+    PYTHONPATH=app python3 -m nullius.compare.cli <root> <job a> <job b> --exclude flawed
 
 ``<root>`` is what the other CLIs take: a Harbor job directory, a parent of
 several, or an imported tree; ``parse.load_all`` walks it. The jobs are
 resolved and the cohort built by ``nullius.compare.comparison`` so ``--matched`` keeps exactly the
 trials the page keeps (the intersection of exact dataset/task identifiers,
 every recorded attempt), and the totals printed per column are the ``Job``
-properties the page's summary table reads over that cohort.
+properties the page's summary table reads over that cohort. ``--exclude`` sets aside the trials the page's
+Exclude does (``flags.flag_filter``).
 
 The task rows below the totals are the page's. A development build (source or unknown runtime) is
 compared when named, with a note on stderr.
@@ -25,8 +27,8 @@ import os
 import sys
 from datetime import datetime
 
-from nullius.compare import comparison
-from nullius.runs import parse
+from nullius.compare import comparison, flags
+from nullius.runs import failure_analysis, parse
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 3
@@ -34,9 +36,10 @@ EXIT_FAILED = 4
 
 EPILOG = """\
 examples:
-  PYTHONPATH=app python3 -m nullius.compare.cli jobs 2026-09-12__22-53-55 2026-09-13__09-10-11
-  PYTHONPATH=app python3 -m nullius.compare.cli jobs 2026-09-12__22-53-55 2026-09-13__09-10-11 --matched
-  PYTHONPATH=app python3 -m nullius.compare.cli jobs 2026-09-12__22-53-55 2026-09-13__09-10-11 --json
+  nullius compare jobs 2026-09-12__22-53-55 2026-09-13__09-10-11
+  nullius compare jobs 2026-09-12__22-53-55 2026-09-13__09-10-11 --matched
+  nullius compare jobs 2026-09-12__22-53-55 2026-09-13__09-10-11 --json
+  nullius compare jobs 2026-09-12__22-53-55 2026-09-13__09-10-11 --exclude flawed
 
 exit codes:
   0  done
@@ -90,7 +93,8 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         "n_infra": job.n_infra,
-        "n_regressions": job.n_regressions,
+        # None, not 0, where the benchmark reads no held tests
+        "n_regressions": job.n_regressions if job.reports_regressions else None,
         "total_input_tokens": job.total_input_tokens,
         "fresh_input_tokens": job.total_input_tokens - job.total_cache_tokens,
         "total_cache_tokens": job.total_cache_tokens,
@@ -99,7 +103,8 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "total_cost_usd": job.total_cost_usd,
     }
     if cohort == "whole":
-        # No truthful wall-clock interval exists for a subset of parallel trials.
+        # A subset of parallel trials has no planned trial count, nor a truthful wall-clock interval.
+        doc["mean_score_planned"] = job.mean_score_planned
         doc["duration_min"] = job.duration_min
     return doc
 
@@ -113,10 +118,10 @@ def column(job: parse.Job, cohort: str) -> dict:
     }
 
 
-def document(view: comparison.Comparison) -> dict:
+def document(view: comparison.Comparison, filters: dict | None = None) -> dict:
     """The comparison as the page renders it: the columns with their totals
-    over the cohort, and the task rows."""
-    return {
+    over the cohort, and the task rows; with ``filters`` (``flags.flag_filter``), what they set aside."""
+    doc = {
         "cohort": view.cohort,
         "runs": [column(job, view.cohort) for job in view.jobs],
         "shared_tasks": view.shared_tasks,
@@ -133,6 +138,13 @@ def document(view: comparison.Comparison) -> dict:
             "scores": [t.score if t else None for t in row.trials],
         } for row in view.tasks],
     }
+    if filters:
+        doc["flags"] = {"exclude": filters["on"], "flagged": filters["flagged"],
+                        "set_aside": sorted(key[1] for key in filters["set_aside"]),
+                        "set_aside_trials": list(view.set_aside_trials),
+                        "set_aside_tasks": list(view.set_aside_tasks),
+                        "differ": filters["differ"], "unreadable": filters["unreadable"]}
+    return doc
 
 
 def _cell(key: str, value) -> str:
@@ -146,13 +158,11 @@ def _cell(key: str, value) -> str:
         return f"{value:.2f}"
     if key == "duration_min":
         return f"{value:.0f}m"
-    if key in ("n_infra", "n_regressions") and not value:
-        return "—"
     return str(value)
 
 
-def _print(view: comparison.Comparison) -> None:
-    doc = document(view)
+def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
+    doc = document(view, filters)
     columns = doc["runs"]
     width = max(12, *(len(c["job_id"]) for c in columns))
     print(f"{view.cohort} runs: " + " vs ".join(c["job_id"] for c in columns))
@@ -161,6 +171,16 @@ def _print(view: comparison.Comparison) -> None:
               + ", ".join(str(n) for n in view.excluded_trials)
               + (" · repeated attempts " + ", ".join(str(n) for n in view.repeated_trials)
                  if any(view.repeated_trials) else ""))
+    if filters:
+        gone, differ = view.set_aside_tasks, filters["differ"]
+        print(f"  filtered ({', '.join(filters['on'])}): "
+              + (", ".join(str(n) for n in gone) + " tasks set aside, by column" if len(set(gone)) > 1
+                 else f"{gone[0]} task{'' if gone[0] == 1 else 's'} set aside in every column")
+              + " · trials set aside " + ", ".join(str(n) for n in view.set_aside_trials))
+        if differ:
+            print(f"  note: flags differ on {len(differ)} task{'' if len(differ) == 1 else 's'}: " + ", ".join(differ))
+        if filters["unreadable"]:
+            print("  note: flags unreadable: " + ", ".join(filters["unreadable"]))
     if not view.datasets_match:
         print("  note: the runs record different datasets; task rows are kept apart by dataset")
     if not view.datasets_known:
@@ -173,6 +193,8 @@ def _print(view: comparison.Comparison) -> None:
             if all(c["totals"]["mean_score"] is None for c in columns):
                 continue
             rows.append((label, [_cell(key, c["totals"][key]) for c in columns]))
+            if any(c["totals"].get("mean_score_planned") is not None for c in columns):
+                rows.append(("Mean over planned", [_cell(key, c["totals"]["mean_score_planned"]) for c in columns]))
             by = next((c["totals"]["parts_by"] for c in columns if c["totals"]["parts_by"]), "")
             groups = dict.fromkeys(g["group"] for c in columns for g in c["totals"]["score_by_group"])
             for g in groups:
@@ -212,7 +234,7 @@ def _emit(doc) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        prog="python3 -m nullius.compare.cli", description=__doc__.splitlines()[0],
+        prog="nullius compare", description=__doc__.splitlines()[0],
         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", metavar="ROOT", help="the root the jobs are under")
     ap.add_argument("job_ids", metavar="JOB_ID", nargs="+",
@@ -220,6 +242,9 @@ def main(argv=None) -> int:
     ap.add_argument("--matched", action="store_true",
                     help="the matched cohort: only the tasks every run attempted, by exact "
                          "dataset and task id (the page's cohort=matched); whole runs otherwise")
+    ap.add_argument("--exclude", action="append", default=[], choices=failure_analysis.KINDS, metavar="KIND",
+                    help="set aside, in every column, the trials of the tasks a person flagged KIND (flawed or "
+                         "ambiguous) in any of these runs that the flag covers, as the page's Exclude does; repeatable")
     ap.add_argument("--json", action="store_true",
                     help="one JSON document: the columns with their totals and the task rows")
     args = ap.parse_args(argv)
@@ -245,11 +270,13 @@ def main(argv=None) -> int:
             return EXIT_FAILED
     selected = comparison.resolve([comparison.RunRef("", job_id).value for job_id in ids],
                                   {"": jobs}, {"": args.root})
-    view = comparison.build(selected, "matched" if args.matched else "whole")
+    filters = flags.flag_filter(selected, args.exclude) if args.exclude else None
+    view = comparison.build(selected, "matched" if args.matched else "whole",
+                            filters["trials"] if filters else ())
     if args.json:
-        _emit(document(view))
+        _emit(document(view, filters))
     else:
-        _print(view)
+        _print(view, filters)
     return EXIT_OK
 
 

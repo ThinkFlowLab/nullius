@@ -115,14 +115,14 @@ class Fits(unittest.TestCase):
         self.assertEqual(t["osworld1"]["osworld1:openai-cua"], [])
         self.assertEqual(t["osworld2"]["osworld1:openai-cua"], ["OpenAI CUA belongs to OSWorld1"])
         self.assertEqual(t["gsm8k"]["osworld2:muse-spark"], ["Muse Spark belongs to OSWorld2"])
-        self.assertNotIn("osworld1:openai-cua", t.get("locomo", {}))       # a capability benchmark takes none
+        self.assertNotIn("osworld1:openai-cua", t.get("locomo", {}))       # a Module benchmark takes none
 
     def test_one_entry_list_whose_fits_are_the_builders(self):
         # recipe.entries: the Agents page's list and the builder's Agent step grid; its fits are the builder payload's
         every = definitions.load("benchmark", every=True)[0]
         c = recipe.choices()
-        fits, offered = c["fits"], {o["key"] for o in c["agents"] + c["capabilities"]}     # the builder never offers an example
-        for kind in ("agent", "capability"):
+        fits, offered = c["fits"], {o["key"] for o in c["agents"] + c["modules"]}     # the builder never offers an example
+        for kind in ("agent", "module"):
             for b in (x for x in every if x["family"] == kind):
                 ref = definitions.ref_of(b) if "_version" in b else b["key"]
                 with self.subTest(ref):
@@ -223,6 +223,23 @@ class Records(unittest.TestCase):
         self.assertEqual(definitions.setup(bench(), "model", "vendor/any", "openrouter")[0]["asked"], "MiniMax-M3")
         other, _ = definitions.setup(bench("gsm8k"), "original", "gpt-4o-mini", "openrouter")
         self.assertNotIn("agent", other)                    # a benchmark without agents of its own: nothing changes
+
+    def test_an_agent_with_vendor_tools_refuses_a_model_its_name_proves_is_anothers(self):
+        def why(model, provider, agent="claude_cuabash"):
+            return definitions.setup(bench("mypcbench"), "model", model, provider, agent)[1]
+        self.assertIn("only Anthropic models know", why("meta/muse-spark-1.3-contributor", "openrouter"))
+        self.assertIn("on OpenAI is not one", why("gpt-5.5", "openai"))
+        self.assertIn("only OpenAI models know", why("claude-sonnet-4-6", "anthropic", "openai_cuabash"))
+        self.assertEqual([why("anthropic/claude-sonnet-4.6", "openrouter"), why("claude-sonnet-4-6", "anthropic"),
+                          why("my-model", "custom"), why("meta/muse-spark-1.3-contributor", "openrouter", "qwen_cuabash")],
+                         ["", "", "", ""])                  # a name of your own server, or an agent with no vendor, proves nothing
+
+    def test_an_agent_refuses_a_model_family_its_code_does_not_fit(self):
+        def why(model, agent="mem0"):
+            return definitions.setup(bench("triggerbench"), "model", model, "openai", agent)[1]
+        self.assertEqual(why("gpt-5.6-luna"), "Mem0's code sends what gpt-5 models refuse: gpt-5.6-luna is one")
+        self.assertIn("o3 models refuse", why("openai/o3-mini"))     # OpenRouter's vendor prefix aside
+        self.assertEqual([why("gpt-4.1-mini"), why("gpt-5.6-luna", "blended_close")], ["", ""])
 
 
 if __name__ == "__main__":

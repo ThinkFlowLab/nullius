@@ -4,11 +4,14 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from nullius import migrate, paths, settings
+from nullius.standard.contract import definitions
+from nullius.standard.runner import sets
 
 
 class Migration(unittest.TestCase):
@@ -79,6 +82,26 @@ class Migration(unittest.TestCase):
         self.assertTrue(Path(paths.workspaces_dir(), "one/judgements/one.json").is_file())
         self.assertEqual(settings.in_file(paths.settings_file())["RUNS_DIR"], str(self.checkout / "runs"))
         self.assertTrue((workspace / "workspace.json").exists())
+
+    def test_task_sets_and_the_lists_of_one_made_before_survive_migration(self):
+        source = self.checkout / "app/nullius/catalogue"
+        bench = {"key": "fakebench", "datasets": [{"id": "all"}]}
+        entry = sets.create(bench, "dev", dataset="all", units=["good"], root=str(source))
+        # a set made before sets were frozen holds a second list
+        entry["revisions"].append({"revision": 2, "date": "2026-11-18T10:00:00Z", "note": "one more", "units": ["good", "model"],
+                                   "hash": sets.content_hash("fakebench", "all", ["good", "model"])})
+        sets.write(entry, root=str(source))
+        entry = sets.load("fakebench", "dev", str(source))
+        original = Path(sets.path_of("fakebench", "dev", str(source))).read_bytes()
+        code, output = self.run_cli()
+        self.assertEqual(code, 0, output)
+        self.assertIn("catalogue_entries: 1", output)
+        self.assertFalse(self.profile.exists())
+        self.assertEqual(self.run_cli("--apply")[0], 0)
+        self.assertEqual(sets.load("fakebench", "dev"), entry)
+        dest = Path(sets.path_of("fakebench", "dev"))
+        self.assertEqual(dest.read_bytes(), original)
+        self.assertEqual(Path(sets.path_of("fakebench", "dev", str(source))).read_bytes(), original)
 
     def test_licences_are_opt_in_and_copied_privately(self):
         secret = self.root / "legacy-secrets/bench"
@@ -230,6 +253,35 @@ class Migration(unittest.TestCase):
             self.assertTrue((dest / name).is_dir())
             self.assertEqual(list((dest / name).iterdir()), [])
         self.assertIn("directories_to_create: 0", self.run_cli("--apply")[1])
+
+    def test_shipped_modules_under_their_earlier_folder_are_no_overrides_until_edited(self):
+        shipped = Path(definitions.CATALOGUE) / "modules"
+        ignore = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(shipped, self.bundled / "modules", ignore=ignore)
+        shutil.copytree(shipped, self.checkout / "app/nullius/catalogue/capabilities", ignore=ignore)
+        self.assertIn("catalogue_entries: 0", self.run_cli()[1])
+        edited = self.checkout / "app/nullius/catalogue/capabilities/keyword-memory/capability.json"
+        edited.write_text(edited.read_text().replace("Example memory", "My memory"))
+        self.assertIn("catalogue_entries: 1", self.run_cli()[1])
+
+    def test_a_module_already_in_the_profile_under_another_folder_name_is_never_doubled(self):
+        (self.entry(name="kw", kind="capabilities") / "capability.json").write_text('{"label":"theirs"}')
+        held = self.entry(Path(paths.catalogue_dir()), name="kw", kind="modules")
+        (held / "capability.json").write_text('{"label":"mine"}')
+        code, output = self.run_cli("--apply")
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"Destination catalogue entry differs: {held}", output)
+        self.assertFalse(Path(paths.catalogue_dir(), "capabilities").exists())
+        (held / "capability.json").write_text('{"label":"theirs"}')
+        self.assertEqual(self.run_cli("--apply")[0], 0)
+        self.assertFalse(Path(paths.catalogue_dir(), "capabilities").exists())
+        # a folder under another of its names, made between preview and apply, stops the copy
+        shutil.rmtree(held)
+        pending, _ = migrate.prepare(self.checkout)
+        (self.entry(Path(paths.catalogue_dir()), name="kw", kind="modules") / "capability.json").write_text('{"label":"new"}')
+        with self.assertRaisesRegex(ValueError, "changed since preview"):
+            migrate.apply(pending)
+        self.assertFalse(Path(paths.catalogue_dir(), "capabilities").exists())
 
     def test_catalogue_conflicts_compare_complete_inventory_and_bytes(self):
         source = self.entry()

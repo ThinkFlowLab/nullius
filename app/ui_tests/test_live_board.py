@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 from html import escape, unescape
 import shutil
@@ -71,6 +72,22 @@ def job_with_feed(root, job_id, *, feed=True, ended=False):
     return parse.parse_job(str(job_dir))
 
 
+class LiveBoardLayout(unittest.TestCase):
+    def test_seven_counts_use_one_row_only_on_wide_screens(self):
+        css = (APP_DIR / "static/runs/live-board.css").read_text()
+        selector = ".lb-stats:has(> .lb-stat:nth-child(7))"
+        wide = re.search(r"@media \(min-width: (\d+)px\)\s*\{\s*" + re.escape(selector)
+                         + r"\s*\{([^}]+)\}\s*\}", css)
+        self.assertIsNotNone(wide)
+        self.assertGreater(int(wide[1]), 1000)
+        self.assertLessEqual(int(wide[1]), 1280)
+        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 1.2fr))", wide[2])
+        self.assertNotIn(selector, css[:wide.start()] + css[wide.end():])
+        for width, columns in ((1000, 3), (640, 6)):
+            self.assertRegex(css, rf"@media \(max-width: {width}px\)\s*\{{\s*\.lb-stats\s*\{{\s*"
+                                  rf"grid-template-columns: repeat\({columns}, minmax\(0, 1fr\)\)")
+
+
 class LiveBoard(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -123,6 +140,7 @@ class LiveBoard(unittest.TestCase):
         from nullius import execution
         plan = execution.Plan(name="running-run", script="true", jobs=[{"name": "running-run"}])
         ex = execution.Execution(plan, root=str(self.root / "runs"), run=lambda *a, **k: (0, ""))
+        ex.jobs = str(self.root)                                         # the run writes the fixture's folder
         ex.state, ex.finished = "stopped", 1789773420.0                  # 2026-09-18T23:17:00Z
         with patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
             s = self.client.get("/job/running-run/live").get_json()
@@ -137,7 +155,7 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('aria-controls="view-results" aria-selected="true"', html)                 # settled: Results opens
             self.assertIn('id="view-live" aria-labelledby="tab-live" hidden', html)                   # and Live is a click away
             runs = self.client.get("/runs"); self.addCleanup(runs.close)
-            row = next(r for r in re.findall(r"<tr [^>]*>.*?</tr>", runs.get_data(as_text=True), re.S) if '/job/running-run"' in r)
+            row = next(r for r in re.findall(r"<tr [^>]*>.*?</tr>", runs.get_data(as_text=True), re.S) if '/job/running-run?' in r)
             self.assertIn(">stopped</span>", row); self.assertNotIn(">running</span>", row)
         # without the record: running
         self.assertTrue(self.client.get("/job/running-run/live").get_json()["running"])
@@ -208,7 +226,28 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('data-state="unknown"', body)                       # hidden until the first event
             self.assertNotIn("location.reload()", body)
             live = self.client.get("/job/launched-run/live"); self.addCleanup(live.close)
-            self.assertEqual(live.status_code, 404)                            # what the page polls until the feed lands
+            self.assertEqual(live.status_code, 200)
+            self.assertEqual(live.get_json(), {"state": "preparing", "running": False})
+            self.assertEqual(live.headers["Cache-Control"], "no-store")
+
+    def test_a_known_launch_can_be_polled_before_it_writes_any_job_files(self):
+        from nullius import execution
+        plan = execution.Plan(name="before-source", script="true", jobs=[{"name": "before-source"}])
+        ex = execution.Execution(plan, root=str(self.root / "before-source-record"), run=lambda *a, **k: (0, ""))
+        ex.jobs = str(self.root)
+        with patch.object(workspace, "load_jobs", return_value=[]), patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
+            for state in ("preparing", "running", "failed", "stopped", "done"):
+                with self.subTest(state=state):
+                    ex.state = state
+                    ex.finished = None if state in execution.ALIVE else 1789773420.0
+                    response = self.client.get("/job/before-source/live")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    snap = response.get_json()
+                    self.assertEqual(snap["state"], "preparing" if state in execution.ALIVE else "finished")
+                    self.assertFalse(snap["running"])
+                    self.assertNotIn("counts", snap)  # keep the live board waiting for its real feed
+            self.assertEqual(self.client.get("/job/not-launched/live").status_code, 404)
 
     def test_benchmark_ending_before_its_feed_stops_the_preparing_poll(self):
         from nullius import execution
@@ -217,6 +256,7 @@ class LiveBoard(unittest.TestCase):
         job = parse.parse_job(str(folder))
         plan = execution.Plan(name="no-feed", script="true", jobs=[{"name": "no-feed"}])
         ex = execution.Execution(plan, root=str(self.root / "runs"), run=lambda *a, **k: (0, ""))
+        ex.jobs = str(self.root)
         with patch.object(workspace, "load_jobs", return_value=[job]), patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
             for state in ("failed", "stopped", "done"):
                 with self.subTest(state=state):
@@ -268,7 +308,7 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('aria-controls="view-live" aria-selected="true"', html)   # and the view it opens on
             self.assertNotIn('id="preparing"', html)                        # not the pre-feed banner
             out = self.render(snap)
-            self.assertTrue(out["status"].startswith("preparing — image"))
+            self.assertTrue(out["status"].startswith("preparing: image"))
             self.assertIn("in this stage", out["status"])
             self.assertFalse(out["finished"]); self.assertEqual(out["tiles"].count("lb-tile"), 0)
             self.assertIn("Preparing <b>image</b>", out["flight"]); self.assertIn("Nothing is scheduled yet", out["flight"])
@@ -316,7 +356,7 @@ class LiveBoard(unittest.TestCase):
             self.assertNotIn("asks its model once", html)  # recorded usage does not establish how many calls ran
             job = self.client.get("/job/lme-arm"); self.addCleanup(job.close)
             page = job.get_data(as_text=True)
-            self.assertIn("Trajectory judge", page); self.assertIn("The outcomes are LongMemEval's own judge: official gpt-4o · evaluate_qa.py.", page)
+            self.assertIn("Trajectory judge", page); self.assertIn("LongMemEval's judge (official gpt-4o · evaluate_qa.py) sets outcomes", page)
             runs = self.client.get("/runs"); self.addCleanup(runs.close)
             listing = runs.get_data(as_text=True)
             self.assertNotIn("No nop or oracle ran", listing)                                              # a runner's controls are its own arms
@@ -345,7 +385,7 @@ class LiveBoard(unittest.TestCase):
             html = trial.get_data(as_text=True)
             self.assertEqual(trial.status_code, 200)
             self.assertIn("Sums's score", html); self.assertNotIn("Sums's judge", html)
-            self.assertIn("the mean over its 2 cases", html)
+            self.assertIn("across 2 cases; unscored parts count nothing.", html)
             table = html.split('id="runner-parts"', 1)[1].split("</table>", 1)[0]
             self.assertIn("<th>Expected</th>", table)
             rows = [" ".join(r.split()) for r in table.split("<tr>")[2:]]
@@ -387,6 +427,7 @@ class LiveBoard(unittest.TestCase):
         from nullius import execution
         plan = execution.Plan(name="old-run", script="true", jobs=[{"name": "old-run"}])
         ex = execution.Execution(plan, root=str(self.root / "logs-test"), run=lambda *a, **k: (0, ""))
+        ex.jobs = str(self.root)
         with patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
             for jobs in ([], [self.no_feed]):
                 with self.subTest(job_exists=bool(jobs)), patch.object(workspace, "load_jobs", return_value=jobs):
@@ -462,6 +503,8 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual(out["flight"].count('<tr class="lb-row lb-ended'), len(done))
         self.assertLess(out["flight"].rfind('lbp-'), out["flight"].find('lb-ended'))          # the running on top, the ended below
         self.assertIn('class="lb-open-row" href="/trial/demo-x3/', out["flight"])              # an ended trial opens its page
+        other = self.render(s, trialBase="/job/demo-x3?workspace=b")
+        self.assertRegex(other["flight"], r'href="/trial/demo-x3/[^"?]+\?workspace=b"')        # and stays in the job's workspace
         named = self.render(dict(s, trials=[dict(running[0], task="4")]), noun="task")
         self.assertIn(">Task 4<", named["flight"])                                            # a bare number reads with its noun
         self.assertIn('class="lb-tile done lbo-resolved', out["tiles"])                  # a resolved trial's tile
@@ -535,6 +578,13 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         full = self.running_with(step=120, step_limit=100)                                     # past its limit: a full bar, never more
         self.assertIn('width:100.0%', full["flight"]); self.assertIn("120 of 100", visible(full["flight"]))
 
+    def test_failed_requests_show_even_without_successful_calls_or_tokens(self):
+        out = self.running_with(calls=0, failed_requests=149, request_error="agent: HTTP 400",
+                                n_input_tokens=0, n_output_tokens=0)
+        self.assertIn("149 failed requests", visible(out["flight"]))
+        self.assertIn("Failed requests 149", visible(out["drawer"]))
+        self.assertIn("Last request error agent: HTTP 400", visible(out["drawer"]))
+
     def test_renderer_says_the_calls_with_and_without_a_cap(self):
         for fields, said in (({"calls": 41}, "41"), ({"calls": 1}, "1"), ({"calls": 0}, "0"),
                              ({"calls": 41, "calls_limit": 100}, "41 of 100"), ({"calls": 1, "calls_limit": 100}, "1 of 100")):
@@ -566,13 +616,13 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
 
     def test_renderer_reads_harbors_recorded_run(self):
         s = json.loads((FIXTURE / "harbor-oracle-x4" / "expected.json").read_text())
-        out = self.render(s)
+        out = self.render(s, results="/job/demo-x3?workspace=b&view=results")
         self.assertTrue(out["finished"]); self.assertEqual(out["status"], "")
         self.assertEqual(out["tiles"].count('class="lb-tile done lbo-resolved'), 4)
         for task in ("harbor/hello-world", "harbor/hello-alpine", "reward-kit-example", "harbor/hello-user"):
             self.assertIn(escape(task.split("/")[-1]), out["tiles"])      # no tile is blank
         self.assertIn("The feed saw 4 of 4 trials end, 4 resolved", visible(out["flight"]))
-        self.assertIn('href="?view=results"', out["flight"])              # the settled board points at Results
+        self.assertIn('href="/job/demo-x3?workspace=b&amp;view=results"', out["flight"])   # the settled board points at Results, the page's own
         self.assertIn("100", out["stats"])                                 # raw and adjusted so far, from the feed's outcomes
         self.assertNotIn("$0", self.board(out)); self.assertNotIn("tokens", out["meta"])   # the oracle reports no counters
         opened = self.render(s, selected=s["trials"][0]["trial"])
@@ -602,7 +652,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         s = json.loads((FIXTURE / "harbor-prepare-x4" / "expected-preparing.json").read_text())
         self.assertIsNone(s["counts"]["total"])
         out = self.render(s)
-        self.assertTrue(out["status"].startswith("preparing — tasks"))
+        self.assertTrue(out["status"].startswith("preparing: tasks"))
         self.assertIn("0<small>/?</small>", out["stats"]); self.assertNotIn("/0", out["stats"]); self.assertNotIn("null", out["stats"])
         self.assertIn('class="v na">—</span>', out["stats"])                  # queued: not yet known
         after = self.render(json.loads((FIXTURE / "harbor-prepare-x4" / "expected.json").read_text()))
@@ -713,6 +763,309 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual(self.render(dict(s, trials=crowd, counts=dict(s["counts"], running=20, total=20, completed=0)), showAll=True)["flight"].count('<tr class="lb-row'), 20)
         many = self.render(dict(s, trials=crowd * 4))
         self.assertTrue(many["manyTiles"])                                             # past sixty trials, smaller tiles
+
+class ARunAndItsJob(unittest.TestCase):
+    """A run is shown on the job its own folder holds: never on a job of that
+    name in another workspace, a link to its neighbour, or a newer run's."""
+
+    def setUp(self):
+        from nullius import execution
+        stack = ExitStack(); self.addCleanup(stack.close)
+        self.tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="nullius-ui-owner-")))
+        self.ex = self.run_in("runs", 1.0)
+        stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "workspaces")))
+        stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}, clear=True))
+        stack.enter_context(patch.dict(execution.EXECUTIONS, {self.ex.id: self.ex}, clear=True))
+        stack.enter_context(patch.dict(web.app.config, TESTING=True))
+        self.a = workspace.create(web.shared.WS_HOME, [self.ex.jobs], "A")
+        web.shared.open_workspace(self.a)
+        self.client = web.app.test_client()
+
+    def run_in(self, root, started):
+        from nullius import execution
+        ex = execution.Execution(execution.Plan(name="job-x", script="true", jobs=[{"name": "job-x"}], recipe={"name": root}),
+                                 root=str(self.tmp / root), run=lambda *a, **k: (0, ""))
+        ex.id, ex.started, ex.state, ex.finished = f"job-x-{root}", started, "stopped", 1789773420.0
+        job_with_feed(Path(ex.jobs), "job-x")
+        return ex
+
+    def other(self, label, link=None):
+        """Another workspace: with its own job-x, or a link to *link* under that name."""
+        root = self.tmp / label
+        job_with_feed(root, "job-x") if link is None else (root.mkdir(), (root / "job-x").symlink_to(link))
+        return workspace.create(web.shared.WS_HOME, [str(root)], label)
+
+    def shown(self, ws):
+        """(the run whose strip the job page of *ws* shows, the recipe its New run opens, the poll's ended_by)."""
+        html = self.client.get(f"/job/job-x?workspace={ws.name}").get_data(as_text=True)
+        strip = re.search(r'data-stop="/run/([^"/]+)/stop"', html)
+        self.assertEqual(bool(strip), 'id="tab-logs"' in html); self.assertEqual(bool(strip), 'id="ended-by-runner"' in html)
+        link = unescape(re.search(r'href="(/new-run\?[^"]*)"', html).group(1))
+        recipe = re.search(r'"loadRecipe":\s*\{"name":\s*"(\w+)"', self.client.get(link).get_data(as_text=True))
+        return strip and strip.group(1), recipe and recipe.group(1), self.client.get(f"/job/job-x/live?workspace={ws.name}").get_json().get("ended_by")
+
+    def test_a_job_of_that_name_elsewhere_is_not_the_run_s(self):
+        from nullius import execution
+        mine = (self.ex.id, "runs", "stopped")
+        self.assertEqual(self.shown(self.a), mine)
+        self.assertEqual(self.shown(self.other("b")), (None, None, None))
+        job_with_feed(Path(self.ex.jobs), "sibling")
+        self.assertEqual(self.shown(self.other("neighbour", Path(self.ex.jobs) / "sibling")), (None, None, None))
+        self.assertEqual(self.shown(self.other("linked", Path(self.ex.jobs) / "job-x")), mine)
+        newer = self.run_in("newer", 2.0)
+        with patch.dict(execution.EXECUTIONS, {newer.id: newer}):
+            self.assertEqual(self.shown(self.a), mine)
+            self.assertEqual(self.shown(workspace.create(web.shared.WS_HOME, [newer.jobs], "N")), (newer.id, "newer", "stopped"))
+
+    def listed(self, ws):
+        """The Runs page of *ws*, opened: (its launches' keys, the Deletes it offers, its rows' states, what its
+        links offer, its pulse)."""
+        web.shared.open_workspace(ws)
+        html = self.client.get("/runs?view=launch").get_data(as_text=True)
+        return (re.findall(r'<section class="launch" data-launch="([^"]+)"', html), re.findall(r'action="(/launch/[^"]+/delete)"', html),
+                re.findall(r'class="la-state ([^"]+)"', html), [t for t in ("continue or stop", "Recipe") if ">" + t + "</a>" in html],
+                self.client.get("/runs/pulse").get_json()["signature"])
+
+    def test_the_runs_page_lists_a_run_only_over_the_folder_it_writes(self):
+        """Another workspace's job of that name is a launch of its own: none of the run's state, links, Delete or pulse."""
+        key = f"run:{self.ex.id}"
+        delete = lambda **form: self.client.post(f"/launch/{key}/delete", data=form).status_code
+        self.ex._save()
+        b = self.other("b")
+        with patch.object(web.shared, "_require_csrf"), patch.object(web.shared, "_local_client", return_value=True):
+            self.assertEqual(self.listed(self.a)[:3], ([key], [f"/launch/{key}/delete"], ["stopped"]))
+            self.assertEqual(self.listed(b)[:4], (["inferred:job-x"], [], ["running"], []))
+            pulse = self.listed(b)[4]
+            self.ex.state = "paused"
+            self.assertEqual(self.listed(self.a)[2:4], (["not-run"], ["continue or stop", "Recipe"]))
+            self.assertEqual(self.listed(b)[1:], ([], ["running"], [], pulse))
+            self.ex.state = "stopped"
+            self.assertEqual((delete(), os.path.isdir(self.ex.dir)), (404, True))             # B is open: not its launch
+            self.assertIn(f'data-launch="{key}"', self.client.get("/launches").get_data(as_text=True))
+            self.listed(self.a)
+            self.assertEqual((delete(), os.path.isdir(self.ex.dir), os.path.isdir(b.roots[0] + "/job-x")), (302, False, True))
+
+    def test_the_job_page_offers_the_delete_of_its_own_launch_only(self):
+        """A job shown from another workspace than the open one: not the open one's launch of that name."""
+        from nullius import execution
+        newer = self.run_in("newer", 2.0)
+        spaces = [(self.a, self.ex), (workspace.create(web.shared.WS_HOME, [newer.jobs], "N"), newer)]
+        with patch.dict(execution.EXECUTIONS, {newer.id: newer}):
+            for ex in (self.ex, newer):
+                ex._save()
+            for opened, _ in spaces:
+                web.shared.open_workspace(opened)
+                for shown, ex in spaces:
+                    html = self.client.get(f"/job/job-x?workspace={shown.name}").get_data(as_text=True)
+                    self.assertIn(f'data-stop="/run/{ex.id}/stop"', html)
+                    self.assertEqual(re.findall(r'href="/runs\?[^"]*delete=run(?:%3A|:)([^"&#]+)', html), [ex.id] if shown is opened else [],
+                                     (opened.label, shown.label))
+            # A's own Delete takes A's run, not the newer one of that name
+            with patch.object(web.shared, "_require_csrf"), patch.object(web.shared, "_local_client", return_value=True):
+                self.assertEqual(self.listed(self.a)[:2], ([f"run:{self.ex.id}"], [f"/launch/run:{self.ex.id}/delete"]))
+                asked = visible(self.client.get("/runs?view=launch").get_data(as_text=True))
+                self.assertIn("workspace A", asked); self.assertNotIn("workspace N", asked)
+                self.assertEqual(self.client.post(f"/launch/run:{self.ex.id}/delete").status_code, 302)
+                self.assertEqual((os.path.isdir(self.ex.dir), os.path.isdir(newer.dir)), (False, True))
+
+    def test_two_runs_that_plan_one_job_in_one_workspace_offer_no_delete(self):
+        """Neither wrote it: the block is the first record's, whichever is the newer, and no Delete takes either."""
+        from nullius import execution
+        later = self.run_in("later", 2.0)
+        for ex in (self.ex, later):
+            ex._save(); shutil.rmtree(Path(ex.jobs) / "job-x")
+        both = workspace.create(web.shared.WS_HOME, [self.ex.jobs, later.jobs], "Both")
+        for first, second in ((self.ex, later), (later, self.ex)):
+            with self.subTest(first=first.id), patch.dict(execution.EXECUTIONS, {first.id: first, second.id: second}, clear=True), \
+                 patch.object(web.shared, "_require_csrf"), patch.object(web.shared, "_local_client", return_value=True):
+                self.assertEqual(self.listed(both)[:2], ([f"run:{first.id}"], []))
+                self.assertEqual(self.client.post(f"/launch/run:{first.id}/delete").status_code, 302)
+                self.assertEqual([os.path.isdir(e.dir) for e in (first, second)], [True, True])
+                second.state = "paused"                                  # the block is the first record's: not paused
+                self.assertEqual(self.listed(both)[3], [])               # nor a link that would open the newer of the two
+                self.assertNotIn('href="/job/job-x', self.client.get("/runs?view=launch").get_data(as_text=True))
+                second.state = "stopped"
+
+    def followed(self, ws, opened=None):
+        """Where the links of the one block of *ws*, and of its All runs, lead, followed with *opened* open (*ws* by
+        default): (the runs its job links show, the recipes its recipe links open)."""
+        web.shared.open_workspace(ws)
+        html = self.client.get("/runs?view=launch").get_data(as_text=True)
+        web.shared.open_workspace(opened or ws)
+        strips = [re.search(r'data-stop="/run/([^"/]+)/stop"', self.client.get(unescape(u)).get_data(as_text=True))
+                  for u in re.findall(r'href="(/job/job-x[^"]*)"', html)]
+        return ({s and s.group(1) for s in strips}, {self.opened(unescape(u)) for u in re.findall(r'href="(/new-run\?run=[^"]*)"', html)})
+
+    def test_a_row_not_written_yet_opens_its_own_run_not_a_newer_one_elsewhere(self):
+        from nullius import execution
+        later = self.run_in("later", 2.0)
+        for ex in (self.ex, later):
+            shutil.rmtree(Path(ex.jobs) / "job-x")
+        self.ex.state = "paused"
+        with patch.dict(execution.EXECUTIONS, {later.id: later}):
+            self.assertEqual(self.listed(self.a)[3], ["continue or stop", "Recipe"])
+            self.assertEqual(self.followed(self.a), ({self.ex.id}, {(200, "runs")}))
+
+    def test_a_runs_page_links_its_own_job_run_and_recipe_whichever_workspace_is_open(self):
+        """A's and N's paused runs each write job-x and two shards into their own folder; E holds none. Every link of
+        A's Runs page - a row, its Open, a shard, "continue or stop", the recipe, an All runs row - followed with A, N
+        or E open, opens A's job, A's run and A's recipe, written or not yet."""
+        from nullius import execution
+        from tests.test_standard_shard import write_shard
+        newer = self.run_in("newer", 2.0)
+        for ex in (self.ex, newer):
+            ex.plan.jobs += [{"name": f"job-x-s-shard-{i}of2"} for i in (1, 2)]
+            for i in (1, 2):
+                write_shard(ex.jobs, f"job-x-s-shard-{i}of2", [f"u-{i}"], i, 2, total=2, launch="job-x-s")
+            ex.state = "paused"
+        (self.tmp / "e").mkdir()
+        spaces = [self.a, workspace.create(web.shared.WS_HOME, [newer.jobs], "N"), workspace.create(web.shared.WS_HOME, [str(self.tmp / "e")], "E")]
+        with patch.dict(execution.EXECUTIONS, {newer.id: newer}):
+            for written in (True, False):
+                if not written:
+                    for ex in (self.ex, newer):
+                        shutil.rmtree(ex.jobs); os.makedirs(ex.jobs)
+                web.shared.open_workspace(self.a)
+                html = self.client.get("/runs").get_data(as_text=True)
+                self.assertEqual([t in html for t in ("continue or stop", ">Recipe</a>", 'title="job-x-s-shard-2of2">shard 2')],
+                                 [True] * 3, written)
+                self.assertEqual(len(re.findall(r'<td data-col="run"><a href="/job/job-x', html)), 3 if written else 0)
+                for opened in spaces:
+                    self.assertEqual(self.followed(self.a, opened), ({self.ex.id}, {(200, "runs")}), (written, opened.label))
+
+    def test_two_folders_of_one_job_in_one_workspace_show_the_first_and_offer_no_delete(self):
+        """The row, its link and its state are the first root's; whose launch it is cannot be told: no Delete, no recipe."""
+        from nullius import execution
+        newer = self.run_in("newer", 2.0)
+        with patch.dict(execution.EXECUTIONS, {newer.id: newer}), patch.object(web.shared, "_require_csrf"), \
+             patch.object(web.shared, "_local_client", return_value=True):
+            for first, second in ((self.ex, newer), (newer, self.ex)):
+                first._save(); second._save()
+                second.state, first.state = "failed", "stopped"
+                ws = workspace.create(web.shared.WS_HOME, [first.jobs, second.jobs], f"first {first.id}")
+                self.assertEqual(self.listed(ws)[:4], ([f"run:{first.id}"], [], ["stopped"], []))
+                self.assertEqual(self.followed(ws), ({first.id}, set()))
+                self.assertEqual(self.client.post(f"/launch/run:{first.id}/delete").status_code, 302)
+                self.assertEqual([os.path.isdir(e.dir) for e in (first, second)], [True, True])
+
+    def test_a_sibling_not_written_yet_opens_from_a_workspace_that_holds_the_written_job_alone(self):
+        self.ex.plan.jobs.append({"name": "job-y"})
+        ws = self.other("linked", Path(self.ex.jobs) / "job-x")
+        web.shared.open_workspace(ws)
+        html = self.client.get("/runs?view=launch").get_data(as_text=True)
+        links = [unescape(u) for u in re.findall(r'href="(/job/job-y[^"]*)"', html)]
+        self.assertTrue(links)
+        for u in links:
+            self.assertIn(f'data-stop="/run/{self.ex.id}/stop"', self.client.get(u).get_data(as_text=True), u)
+        # another run that plans job-y, listed first, joins the workspace by its own written job: the saved link opens neither
+        from nullius import execution
+        b = execution.Execution(execution.Plan(name="b", script="true", jobs=[{"name": "job-b"}, {"name": "job-y"}], recipe={}),
+                                root=str(self.tmp / "b"), run=lambda *a, **k: (0, ""))
+        b.id, b.started, b.state = "run-b", 2.0, "paused"
+        job_with_feed(Path(b.jobs), "job-b")
+        with patch.dict(execution.EXECUTIONS, {b.id: b, self.ex.id: self.ex}, clear=True), patch.object(web.shared, "_require_csrf"):
+            self.assertEqual(self.client.post("/use-path", data={"path": str(Path(b.jobs) / "job-b"), "into": ws.name}).status_code, 302)
+            self.assertNotIn('href="/job/job-y', self.client.get("/runs?view=launch").get_data(as_text=True))
+            for u in links:
+                r = self.client.get(u)
+                self.assertEqual((r.status_code, "data-stop=" in r.get_data(as_text=True)), (404, False), u)
+
+    def test_the_pulse_moves_with_the_run_of_each_folder_listed(self):
+        """Two folders of one name, each a root: either one's run moves the pulse, a run of that name elsewhere does not."""
+        from nullius import execution
+        second, outside = self.run_in("second", 2.0), self.run_in("outside", 3.0)
+        pulse = lambda: self.client.get("/runs/pulse").get_json()["signature"]
+        with patch.dict(execution.EXECUTIONS, {second.id: second, outside.id: outside}):
+            for n, order in enumerate(((self.ex, second), (second, self.ex))):
+                web.shared.open_workspace(workspace.create(web.shared.WS_HOME, [str(Path(e.jobs) / "job-x") for e in order], f"roots {n}"))
+                for ex, moves in ((self.ex, True), (second, True), (outside, False)):
+                    before = pulse()
+                    ex.state = "running"
+                    self.assertEqual(pulse() != before, moves, (n, ex.id))
+                    ex.state = "stopped"
+
+    def test_two_folders_of_one_job_count_and_check_as_the_first_and_list_each_as_it_is(self):
+        """An agent's and a nop's folder of one id: the launch, Compare and the workspace's counts read the first;
+        All runs reads each folder, and the pulse follows the first one's run."""
+        from nullius import execution
+        nop = self.run_in("nop", 2.0)
+        cfg = Path(nop.jobs) / "job-x" / "config.json"
+        write_json(cfg, dict(json.loads(cfg.read_text()), agents=[{"name": "nop"}]))
+        nop.state = "failed"
+        with patch.dict(execution.EXECUTIONS, {nop.id: nop}):
+            for first, second in ((self.ex, nop), (nop, self.ex)):
+                ws = workspace.create(web.shared.WS_HOME, [first.jobs, second.jobs], f"first {first.id}")
+                web.shared.open_workspace(ws)
+                html = self.client.get("/runs?view=launch").get_data(as_text=True)
+                block = html[html.index('<section class="launch"'):html.index("</section>", html.index('<section class="launch"'))]
+                check = first is nop
+                self.assertEqual(('data-control="nop"' in block, "task check" in block), (check, check), first.id)
+                self.assertEqual(sorted(re.findall(r'title="This run was (\w+) at', html)), ["failed", "stopped"])     # All runs: each its own
+                self.assertIn('data-runs="1"', html)                                    # the header: the agent's folder, wherever it is
+                with web.app.test_request_context("/"):
+                    self.assertEqual([bool(web.runs.feasibility.control_of(j)) for _, j, _, _ in web.runs.offered()], [check])
+                    web.workspaces._COUNTS.clear()
+                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": int(not check), "checks": int(check)})
+                pulse = self.client.get("/runs/pulse").get_json()["signature"]
+                first.state = "running"
+                self.assertNotEqual(self.client.get("/runs/pulse").get_json()["signature"], pulse)
+                first.state = "failed" if check else "stopped"
+
+    def test_a_row_reads_the_end_of_the_record_that_placed_it(self):
+        """Two records write one folder: the block, its row's state and its withheld Delete are the first's, whichever is newer;
+        its row opens the job with neither run's controls."""
+        from nullius import execution
+        later = self.run_in("later", 2.0)
+        shutil.rmtree(later.jobs); os.symlink(self.ex.jobs, later.jobs)
+        later.state = "failed"
+        for first, second in ((self.ex, later), (later, self.ex)):
+            with self.subTest(first=first.id), patch.dict(execution.EXECUTIONS, {first.id: first, second.id: second}, clear=True):
+                first._save(); second._save()
+                self.assertEqual(self.listed(self.a)[:3], ([f"run:{first.id}"], [], [first.state]))
+                self.assertEqual(self.followed(self.a), ({None}, set()))
+                # nor can its rerun or cap routes take the newer one: they hand the job's own run, none here, to again_offer
+                for route in ("rerun", "cap"):
+                    with patch.object(web.execute, "again_offer", return_value=None) as offer, patch.object(web.shared, "_require_csrf"), \
+                            patch.object(web.shared, "_local_client", return_value=True):
+                        self.assertEqual(self.client.post(f"/job/job-x/{route}?workspace={self.a.name}", json={}).status_code, 409)
+                        self.assertIsNone(offer.call_args.args[1], route)
+
+    def opened(self, url):
+        """(status, the recipe the builder opens at *url*)."""
+        r = self.client.get(url)
+        recipe = re.search(r'"loadRecipe":\s*\{"name":\s*"(\w+)"', r.get_data(as_text=True))
+        return r.status_code, recipe and recipe.group(1)
+
+    def test_a_job_not_written_yet_is_prepared_only_where_its_run_writes(self):
+        """Two runs plan job-x, neither wrote it: each workspace prepares its own, one that would not find it none."""
+        from nullius import execution
+        later = self.run_in("later", 2.0)
+        for ex in (self.ex, later):
+            shutil.rmtree(Path(ex.jobs) / "job-x")
+        (self.tmp / "empty").mkdir(); job_with_feed(Path(self.ex.jobs), "sibling")
+        spaces = [(self.a, self.ex), (workspace.create(web.shared.WS_HOME, [later.jobs], "L"), later),
+                  (workspace.create(web.shared.WS_HOME, [str(self.tmp / "empty")], "Empty"), None),
+                  (workspace.create(web.shared.WS_HOME, [str(Path(self.ex.jobs) / "sibling")], "Sibling"), None),
+                  (self.other("linked", Path(self.ex.jobs) / "job-x"), self.ex)]
+        for runs in ({}, {later.id: later}):                   # A's run alone, then the later one too
+            for ws, ex in spaces:
+                with self.subTest(ws.label, later=bool(runs)), patch.dict(execution.EXECUTIONS, runs):
+                    ex = ex if runs or ex is self.ex else None
+                    r = self.client.get(f"/job/job-x?workspace={ws.name}")
+                    strip = re.search(r'data-stop="/run/([^"/]+)/stop"', r.get_data(as_text=True))
+                    self.assertEqual((r.status_code, strip and strip.group(1)), (200, ex.id) if ex else (404, None))
+                    for ask in ("like", "run"):
+                        self.assertEqual(self.opened(f"/new-run?{ask}=job-x&workspace={ws.name}"),
+                                         (200, os.path.basename(ex.root)) if ex else (404, None), ask)
+
+    def test_a_bare_run_link_opens_the_run_of_that_name(self):
+        """/new-run with no workspace named: ?run= opens the open workspace's run first, then any of that name."""
+        for ws in (self.a, self.other("empty", self.tmp / "nowhere"), self.other("imported")):
+            web.shared.open_workspace(ws)
+            self.assertEqual(self.opened("/new-run?run=job-x"), (200, "runs"), ws.label)
+            # ?like= stays in the open workspace: its run, no job, or the job's own record
+            self.assertEqual(self.opened("/new-run?like=job-x"), {"A": (200, "runs"), "empty": (404, None), "imported": (200, None)}[ws.label])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,7 @@ def check(url):
                 nav = page.locator('.md-nav--primary')
                 if width == 1440:
                     rail = page.locator('.md-sidebar--primary .md-sidebar__scrollwrap')
-                    for title in ('Supported capabilities', 'Supported agents', 'Supported benchmarks'):
+                    for title in ('Supported Modules', 'Supported agents', 'Supported benchmarks'):
                         link = nav.get_by_role('link', name=title, exact=True)
                         link.scroll_into_view_if_needed()
                         before = rail.evaluate('(el) => el.scrollTop')

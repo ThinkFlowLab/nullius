@@ -16,7 +16,7 @@ writes into the benchmark version's ``proven`` in ``proofs.json``:
 - ``leak``: after ``setup``, the reference is not already there to read. For
   each unit the driver sets a workspace up, the oracle is run on a copy of
   it, and what the oracle gives - its answer, and the lines it writes into
-  files - is looked for in the prompt (a capability benchmark's: its recall
+  files - is looked for in the prompt (a Module benchmark's: its recall
   questions, since the sessions it adds are meant to hold the evidence) and
   in every file setup wrote. A text shorter than ``SHORT`` characters (a
   number, a name) is not looked for - it would be found by chance - and the
@@ -75,6 +75,8 @@ class _Driver:
         self.up = install.upstream(bench)
         self.data = install.dataset(bench, ds, self.up)
         install.driver_packages(bench)                  # its driver.install, once: start() then finds it
+        self.files = {"NULLIUS_FILE_" + n.upper(): install.download(bench["files"][n]["url"], bench["files"][n]["sha256"])
+                      for n in definitions.option_needs(bench, self.options)["files"]}     # as a run gives its driver
         self.bench, self.ds, self.work = bench, ds, work
         self.licences = licences if licences is not None else run.Licences(bench)
 
@@ -86,7 +88,7 @@ class _Driver:
         env = run.base_env(home, {**extra, **credentials, "NULLIUS_UPSTREAM": self.up or "", "NULLIUS_DATASET": self.data or "",
                                   "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": run.driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                                   "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
-                                  **run.option_env(self.options)})
+                                  **run.option_env(self.options), **self.files})
         return jsonl.Proc(cmd, self.bench["_here"], env, os.path.join(self.work, f"driver-{n}.log")).start()
 
 
@@ -145,11 +147,24 @@ def _flat(text: str) -> str:
     return " ".join(str(text).split())
 
 
+def _each(answer, asked: dict) -> Optional[dict]:
+    """An answer per recalled question, by its id, when the oracle gave one so; else None."""
+    try:
+        got = json.loads(answer) if isinstance(answer, str) else None
+    except ValueError:
+        return None
+    if not isinstance(got, dict) or not got or not set(got) <= set(asked):
+        return None
+    return {q: str(a) for q, a in got.items()}
+
+
 def leak_check(driver: _Driver, units: List[str], family: str, in_prompt: str = "") -> dict:
     """For each unit: set up, run the oracle on a copy, and look for what it
     gave in what setup had already shown. ``in_prompt``: the benchmark's
     reason a prompt may name its own answer (``controls.oracle.in_prompt``); such a unit is counted and
-    named, not failed. Found in a file setup wrote, it is always a leak."""
+    named, not failed. Found in a file setup wrote, it is always a leak. A
+    capability's oracle that answers each recalled question by its id (a JSON
+    object) has each answer looked for in its own question."""
     p = driver.start(0)
     looked, short, nothing, leaks, failed, bad, named = 0, 0, 0, [], [], set(), []
     try:
@@ -167,15 +182,15 @@ def leak_check(driver: _Driver, units: List[str], family: str, in_prompt: str = 
                 bad.add(unit)
                 continue
             after = _files(b)
-            if family == "capability":
-                shown = " ".join(q.get("question", "") for q in (s.get("memory") or {}).get("recall") or [])
-            else:
-                shown = s.get("prompt") or ""
-            shown = _flat(shown)
+            asked = {str(q.get("id")): q.get("question", "") for q in (s.get("memory") or {}).get("recall") or []}
+            shown = _flat(" ".join(asked.values()) if family == "module" else s.get("prompt") or "")
             files = _flat("\n".join(x.decode("utf-8", "replace") for x in before.values()))
             needles = []
-            if str(o.get("answer") or "").strip():
-                needles.append(("the answer", str(o["answer"])))
+            each = _each(o.get("answer"), asked) if family == "module" else None
+            if each:
+                needles += [(f"{q}'s answer", a, _flat(asked[q]), q) for q, a in each.items() if a.strip()]
+            elif str(o.get("answer") or "").strip():
+                needles.append(("the answer", str(o["answer"]), shown, unit))
             for path, new in after.items():
                 old = before.get(path)
                 if old == new:
@@ -183,10 +198,10 @@ def leak_check(driver: _Driver, units: List[str], family: str, in_prompt: str = 
                 kept = set(old.decode("utf-8", "replace").splitlines()) if old is not None else set()
                 added = "\n".join(l for l in new.decode("utf-8", "replace").splitlines() if l not in kept)
                 if added.strip():
-                    needles.append((path, added))
+                    needles.append((path, added, shown, unit))
             if not needles:
                 nothing += 1
-            for what, text in needles:
+            for what, text, shown, who in needles:
                 flat = _flat(text)
                 if len(flat) < SHORT:
                     short += 1
@@ -196,7 +211,7 @@ def leak_check(driver: _Driver, units: List[str], family: str, in_prompt: str = 
                     leaks.append(f"{unit}: {what} is already there after setup, in {'a file' if flat in files else 'the prompt'}")
                     bad.add(unit)
                 elif flat in shown:
-                    named.append(unit)
+                    named.append(who)
             shutil.rmtree(os.path.dirname(a), ignore_errors=True)
     finally:
         p.close()
@@ -264,7 +279,8 @@ def control_check(bench: dict, ds: dict, which: str, *, limit: Optional[int], jo
     ran_with = _options_of(cfg) if cfg else (options or {})
     if ran_with:
         rec["options"] = ran_with
-    judge = (cfg.get("standard") or {}).get("judge") if cfg else judge_model or (bench["score"].get("judge") or {}).get("model")
+    # the judge the job ran with, as its config records it: none for a control that asks no judge
+    judge = ((cfg or _config(job_dir) or {}).get("standard") or {}).get("judge")
     if judge:
         rec["judge"] = judge
     return rec

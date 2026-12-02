@@ -19,13 +19,15 @@ import tempfile
 from pathlib import Path
 
 from nullius import paths
+from nullius.catalogue import storage
 from nullius.standard.contract import definitions
+from nullius.standard.runner import sets as task_sets
 
 PACKAGE = Path(__file__).resolve().parents[2]
 FORMAT = 1
 _KINDS = {"benchmarks": ("benchmark.json", "standard.json"),
-          "agents": ("agent.json",), "capabilities": ("capability.json",)}
-_DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "capability.json",
+          "agents": ("agent.json",), "modules": ("capability.json",)}
+_DOCUMENTS = {"feature.json", "benchmark.json", "standard.json", "agent.json", "agents.json", "capability.json",
               "proofs.json", "upstream-settings.json", "images.json", "data-source.json"}
 _PRIVATE = {"credentials", "credentials.json", "secret", "secret.json", "secrets", "secrets.json", "settings.json",
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "node_modules", "__pycache__"}
@@ -40,9 +42,9 @@ def _safe(relative: str) -> bool:
             and p.suffix.lower() not in {".pem", ".key", ".p12", ".pfx", ".pyc"})
 
 
-def _read(root: Path, relative: str) -> tuple[bytes, int]:
+def _read(root: Path, relative: str, *, task_set: bool = False) -> tuple[bytes, int]:
     """Read a regular file below root, refusing symlinks at every segment."""
-    if not _safe(relative):
+    if not (_safe(relative) or task_set and _safe(str(Path(relative).parent))):
         raise ValueError(f"not a runner resource: {relative}")
     p = root
     for segment in Path(relative).parts:
@@ -191,7 +193,7 @@ def _cached(destination: Path, marker: str, files: dict) -> bool:
     valid = found == expected and manifest.read_text() == marker
     if valid:
         for name, value in files.items():
-            if _read(destination / "app/nullius", name) != value:
+            if _read(destination / "app/nullius", name, task_set=name.startswith("catalogue/sets/")) != value:
                 valid = False
                 break
     if not valid:
@@ -199,11 +201,27 @@ def _cached(destination: Path, marker: str, files: dict) -> bool:
     return True
 
 
-def build(cache: str, *, package: Path | None = None, catalogue: str | None = None) -> tuple[str, str]:
+def recipe_sets(recipe: dict) -> list[tuple[str, str]]:
+    """The task sets a standard recipe runs (``task_sets``) and those it begins with (``start_with``, set:NAME),
+    as (benchmark, name): what its snapshot carries."""
+    asked = (recipe or {}).get("task_sets")
+    begun = (recipe or {}).get("start_with")
+    bench = str((recipe or {}).get("benchmark") or "").partition("@")[0]
+    if not bench:
+        return []
+    refs = [ref for ref in (asked.values() if isinstance(asked, dict) else []) if isinstance(ref, str) and ref]
+    refs += [ref[4:] for ref in (begun.values() if isinstance(begun, dict) else []) if isinstance(ref, str) and ref.startswith("set:")]
+    return sorted({(bench, ref.partition("@")[0]) for ref in refs if ref})
+
+
+def build(cache: str, *, package: Path | None = None, catalogue: str | None = None,
+          sets: list[tuple[str, str]] | None = None) -> tuple[str, str]:
     """Return (content ID, snapshot root), with ``app/nullius`` below it.
 
     A user entry replaces the whole bundled entry. Nothing is created in either input tree. The staged tree is
     replaced atomically, and the address covers the exact bytes being sent.
+    ``sets``: the task sets of the user catalogue the run reads, each
+    (benchmark, name), carried at ``catalogue/sets/<benchmark>/<name>.json``.
     """
     package = Path(package) if package is not None else PACKAGE
     if package.is_symlink():
@@ -211,7 +229,7 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
     files = {}
     for relative in _python(package):
         pieces = Path(relative).parts
-        if ((len(pieces) > 2 and pieces[0] == "catalogue" and pieces[1] in _KINDS)
+        if ((len(pieces) > 2 and pieces[0] == "catalogue" and pieces[1] in (*_KINDS, *storage.LEGACY))
                 or pieces[:2] == ("standard", "kits")):
             continue
         files[relative] = _read(package, relative)
@@ -224,7 +242,7 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
     for kind in _KINDS:
         entries = {}
         for catalogue_root in (bundled, user):
-            for directory in (("features", "capabilities") if kind == "capabilities" else (kind,)):
+            for directory in (storage.LEGACY if kind == "modules" else (kind,)):
                 base = catalogue_root / directory
                 if base.is_symlink():
                     raise ValueError("catalogue folders cannot be symlinks")
@@ -239,7 +257,22 @@ def build(cache: str, *, package: Path | None = None, catalogue: str | None = No
                 contents = _entry(entry)
             except json.JSONDecodeError:
                 continue  # Unfinished JSON drafts are not runnable catalogue entries.
+            try:                      # the user's proofs of a bundled entry travel in its one document
+                own = definitions.with_own(str(entry), kind[:-1])
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue              # refused here when read, so not sent as if it ran
+            if own:
+                contents["proofs.json"] = ((json.dumps(own, indent=2) + "\n").encode(), 0o644)
             files.update({f"catalogue/{kind}/{name}/{r}": value for r, value in contents.items()})
+    for bench, name in sets or ():
+        try:
+            task_sets.check_name(name)
+        except task_sets.Refused as e:
+            raise ValueError(str(e)) from None
+        relative = f"sets/{bench}/{name}.json"
+        if not _KEY.fullmatch(bench) or "/" in name or not (user / relative).is_file():
+            raise ValueError(f"the task set {name} of {bench} is not in the catalogue")
+        files[f"catalogue/{relative}"] = _read(user, relative, task_set=True)
     kits = package / "standard" / "kits"
     if kits.is_dir():
         if kits.is_symlink():

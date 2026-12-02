@@ -16,6 +16,7 @@
     "license": "MIT"
   },
   "driver": {
+    "describe": true,
     "command": [
       "{install}/.venv/bin/python",
       "{here}/driver.py"
@@ -80,10 +81,25 @@
   ],
   "units": {
     "noun": "task",
-    "nouns": "tasks"
+    "nouns": "tasks",
+    "categories": {
+      "intent": {
+        "label": "Issue",
+        "names": {
+          "mms_issue": "MMS (picture/group messaging)",
+          "mobile_data_issue": "Mobile data/slow internet",
+          "service_issue": "No service/connection"
+        }
+      },
+      "persona": {
+        "label": "Persona",
+        "names": {"None": "No persona"}
+      }
+    }
   },
   "simulator": {
     "model": "gpt-4.1-2025-04-14",
+    "served_as": {"openrouter": "openai/gpt-4.1"},
     "says": "the customer: the upstream's own user simulator, built by its build_text_orchestrator (its guidelines and the task's scenario), its default model at its default arguments (temperature 0)"
   },
   "leaderboard": {
@@ -109,6 +125,7 @@
     "says": "the upstream's own batch runner, run_tasks, on the task: its Orchestrator holds the conversation by its rules (max steps 200 and max errors 10 unless the run sets lower or other ones, the user's stop) at the trial's seed run_tasks draws, an attempt that raises is made again (3 retries) and the last recorded INFRASTRUCTURE_ERROR, which is the unit's error, never a score; its evaluator (evaluate_simulation, ALL) scores the SimulationRun the Orchestrator returns: 0 unless the user ended it (the upstream's agent never does); else the product of the task's reward_basis - the database after the agent's calls, replayed by the upstream's environment, hashes as after the gold actions (DB), each required fact is in one of the agent's messages (COMMUNICATE), the judge finds each NL assertion met (NL_ASSERTION)",
     "judge": {
       "model": "gpt-4.1-2025-04-14",
+      "served_as": {"openrouter": "openai/gpt-4.1"},
       "says": "the upstream's NL-assertion evaluator (evaluator_nl_assertions.py, its prompt, its call and its own model name), reached through the judge's route, at temperature 0, asked only for a task whose reward_basis names NL_ASSERTION and that has assertions"
     }
   },
@@ -119,7 +136,7 @@
   },
   "setups": {
     "original": {
-      "summary": "The upstream's own agent (LLMAgent at its defaults, temperature 0) as the run's model, in the upstream's batch runner exactly as tau2 run runs it: its Orchestrator, user simulator, evaluator and judge, nothing of Nullius's in the conversation - the leaderboard's standard submission, which ranks models.",
+      "summary": "The upstream's batch runner runs its own LLMAgent at its defaults (temperature 0), using the run's model, exactly as tau2 run does.\n\nIt uses the upstream's Orchestrator, user simulator, evaluator and judge, with nothing from Nullius in the conversation.\n\nThis is the leaderboard's standard submission procedure, which ranks models.",
       "providers": {
         "openai": "",
         "openrouter": "",
@@ -320,7 +337,6 @@
       ],
       "default": "200",
       "pattern": "[1-9][0-9]?|1[0-9]{2}|200",
-      "example": "100",
       "limit": true
     },
     "max_errors": {
@@ -332,7 +348,6 @@
       ],
       "default": "10",
       "pattern": "[1-9][0-9]{0,3}",
-      "example": "5",
       "limit": true
     },
     "upstream_agent": {

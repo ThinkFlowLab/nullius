@@ -1,0 +1,70 @@
+"""The workspace Leaderboard: its page and the documents the page reads."""
+from __future__ import annotations
+
+from flask import abort, jsonify, render_template, request
+from nullius.leaderboard import labels, service, weighting
+from .core import app
+from . import shared
+
+
+def _document(deferred=False):
+    workspace = shared.STATE["workspace"]
+    try:
+        return service.document(service.qualified(shared._load_jobs()), workspace=workspace.name if workspace else "",
+                                workspace_open=workspace is not None or bool(shared.STATE["roots"]), deferred=deferred,
+                                **service.selection(request.args))
+    except ValueError as error:                                        # an unknown row or axis, another view or mode
+        abort(400, str(error))
+
+
+@app.get("/leaderboard")
+def leaderboard():
+    return render_template("leaderboard/board.html", board=_document(), families=labels.FAMILIES, unless_asked=labels.HIDDEN, functions=weighting.FUNCTIONS)
+
+
+def _change(body) -> dict:
+    """The one change a body asks, as ``service.weigh`` takes it; anything else is refused before a weight is read."""
+    if isinstance(body, dict) and len(body) == 1:
+        (key, value), = body.items()
+        if key == "function" and isinstance(value, str):
+            return {"function": value}
+        if key in ("normalize", "reset") and isinstance(value, str) and value in weighting.FUNCTIONS:
+            return {key: True, "shown": value}
+        if key == "cell" and isinstance(value, dict) and {"benchmark", "axis"} <= set(value) <= {"benchmark", "axis", "weight"}:
+            return {"cells": [(value["benchmark"], value["axis"], value.get("weight"))]}
+        if key == "axis" and isinstance(value, dict) and {"axis"} <= set(value) <= {"axis", "weight"}:
+            return {"axes": [(value["axis"], value.get("weight"))]}
+    abort(400, "One of {function}, {cell: {benchmark, axis, weight}}, {axis: {axis, weight}}, {normalize: FUNCTION}, {reset: FUNCTION}.")
+
+
+@app.post("/leaderboard/weights")
+def leaderboard_weights():
+    """One change of the saved weights, then the board the address names: ``{function}``, ``{cell: {benchmark, axis,
+    weight}}`` of the matrix or ``{axis: {axis, weight}}`` of the vector (no weight: 1), ``{normalize: FUNCTION}`` or
+    ``{reset: FUNCTION}``, the function the page showed: refused when another is active."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403, description="Weights are saved from a browser on the application host only.")
+    change = _change(request.get_json(silent=True))
+    try:
+        service.weigh(_document, **change)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(_document())
+
+
+@app.get("/api/leaderboard")
+def leaderboard_data():
+    return jsonify(_document())
+
+
+@app.get("/api/leaderboard/metrics")
+def leaderboard_metrics():
+    initial = _document()
+    if request.args.get("context") != initial["context"]:
+        return jsonify(error="The workspace or the selection changed. Reload the Leaderboard."), 409
+    completed = _document(deferred=True)
+    if completed["context"] != initial["context"]:
+        return jsonify(error="The workspace or the selection changed. Reload the Leaderboard."), 409
+    return jsonify(context=completed["context"], rows=[{"key": r["key"], **{view: r[view]["metrics"] for view in ("shared", "every") if r[view]}}
+                                                       for r in completed["rows"]])

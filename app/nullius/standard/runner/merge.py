@@ -9,15 +9,18 @@ verdicts, the earliest start and the latest end - and its ``config.json``
 the shards' with ``shard`` taken out and ``merged_from`` put in.
 
 What is merged must be one launch: the same launch id, benchmark and
-version, dataset, agent or capability and model, the same serving providers
-pinned for each model (``served_by``) and the same number of shards - else it
+version, dataset, agent or Module and model, the same serving providers
+pinned for each model (``served_by``), the same reasoning (``reasoning``) and the same number of shards - else it
 is refused, naming what differs, unless ``force``. Two trials of
 one unit are always refused, with the units named: one of them would be
 counted twice. So are shards whose lists of units (``run.units_file``) hold
 different units, or a shard of a list and one of none: the merged job
 records one list. The units are compared in any order; a list's name,
 comments, line endings and sha256 may differ from shard to shard, and the
-merged job records the first shard's list. Units no shard ran
+merged job records the first shard's list. Shards of different task sets
+(``sets``), of different revisions of one, or of a set and none, are refused
+as the other differences are, unless ``force``; the merged job keeps the
+first shard's set. Units no shard ran
 are not a refusal - a shard may be missing, or stopped early - and are said:
 the shards absent, and the units a shard planned and has no trial for. A
 trial whose record names another job, benchmark, version, control or agent
@@ -45,14 +48,15 @@ from nullius.standard.contract.names import backend as backend_name
 # What every shard of one launch shares, as (what a refusal calls it, where it is in config.json).
 SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmark")),
         ("benchmark version", ("standard", "benchmark_version")), ("dataset", ("datasets", 0, "name")),
-        ("agent or capability", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
-        ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")),
-        ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")))
+        ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
+        ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
+        ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
+        ("task set", ("standard", "task_set")))
 
 
 LISTED = 1000
 OWN = (("benchmark", ("standard", "benchmark")), ("benchmark version", ("standard", "benchmark_version")),
-       ("control", ("standard", "control", "name")), ("agent or capability", ("standard", "plugged")))
+       ("control", ("standard", "control", "name")), ("agent or Module", ("standard", "plugged")))
 
 
 class Refused(Exception):
@@ -80,9 +84,21 @@ def _at(d, path):
 
 
 def _same(cfg: dict, path) -> object:
-    """What a shard's config says at ``path`` (``SAME``); ``retries`` absent reads as none."""
+    """What a shard's config says at ``path`` (``SAME``); ``retries`` absent reads as none.
+    A task set is its name, revision, id and hash: the record's other fields follow from them."""
     got = _at(cfg, path)
+    if path == ("standard", "task_set"):
+        return (tuple(got.get(k) for k in ("name", "revision", "id", "hash"))
+                if isinstance(got, dict) else None)
     return got or 0 if path == ("standard", "retries") else got
+
+
+def _shown(cfg: dict, path) -> object:
+    got = _same(cfg, path)
+    if path == ("standard", "task_set") and got is not None:
+        name, revision, identity, digest = got
+        return f"{name}@{revision} ({str(identity)[:8]}, {str(digest)[:12]})"
+    return got
 
 
 def _listed(cfg: dict) -> Optional[tuple]:
@@ -174,7 +190,7 @@ def check(job_dirs: List[str], force: bool = False) -> dict:
     for label, path in SAME:
         seen = {json.dumps(_same(s["config"], path), sort_keys=True) for s in shards}      # a mapping by its content
         if len(seen) > 1:
-            differ.append(f"{label}: " + ", ".join(f"{s['name']} {_same(s['config'], path)!r}" for s in shards))
+            differ.append(f"{label}: " + ", ".join(f"{s['name']} {_shown(s['config'], path)!r}" for s in shards))
     if differ and not force:
         raise Refused("the shards are not of one launch - " + "; ".join(differ) + " (--force merges them anyway)")
     # every trial by its unit: two of one unit are never merged, force or not
@@ -240,7 +256,7 @@ def check(job_dirs: List[str], force: bool = False) -> dict:
         short = total - len(by_unit)
         if short > 0:
             # a shard of a list of units counts the listed ones as its whole (run.units_file)
-            listed = any(_at(s["config"], ("standard", "units_file")) for s in shards)
+            listed = any(_at(s["config"], ("standard", "units_file")) or _at(s["config"], ("standard", "task_set")) for s in shards)
             whole = f"{total} listed units" if listed else f"dataset's {total} units"
             notes.append(f"{short} of the {whole} are not in the merge")
     return {"shards": shards, "by_unit": by_unit, "notes": notes, "missing": missing, "units_total": total, "differ": differ}
@@ -260,9 +276,13 @@ def _budget(budgets: list) -> Optional[dict]:
     if not whole and not number(each):
         return None
     spent = [x.get("spent_usd") for x in budgets]
+    totals = [x["spent_total_usd"] if number(x.get("spent_total_usd")) else
+              x["spent_usd"] + (x.get("unsettled_usd") or 0) if number(x.get("spent_usd")) else None for x in budgets]
     unsettled = round(sum(x.get("unsettled_usd") or 0 for x in budgets), 6)
     return {"max_usd": round(sum(x["max_usd"] for x in budgets), 6) if whole else None,
             "spent_usd": None if any(not isinstance(v, (int, float)) for v in spent) else round(sum(spent), 6),
+            **({"spent_total_usd": sum(totals)} if all(number(v) for v in totals)
+               and any(number(x.get("spent_total_usd")) for x in budgets) else {}),
             **({"unsettled_usd": unsettled} if unsettled else {}), "stopped": whole and any(x.get("stopped") for x in budgets),
             # how many shards there were and how many stopped: each at its own share, not the launch at the sum
             **({"shards": len(budgets), "shards_stopped": sum(1 for x in budgets if x.get("stopped"))} if whole else {}),
@@ -313,11 +333,13 @@ def merge(job_dirs: List[str], out: str, force: bool = False) -> dict:
                 res = _read(os.path.join(src, "result.json"))
                 std = dict(res.get("standard") or {}, job=name, shard_job=s["name"])
                 res["standard"] = std
-                os.unlink(os.path.join(dest, "result.json"))
-                with open(os.path.join(dest, "result.json"), "w", encoding="utf-8") as f:
-                    json.dump(res, f, indent=1)
+                ondisk.write_whole(os.path.join(dest, "result.json"), json.dumps(res, indent=1))
             results.append(_read(os.path.join(out, t, "result.json")))
     summary = result_of(shards, results)
+    if summary.get("budget") and summary["budget"]["spent_usd"] is None:
+        # the shards that began a unit with no figure of what they spent, which a later run of this job names
+        known = lambda b: any(isinstance(b.get(k), (int, float)) for k in ("spent_total_usd", "spent_usd"))
+        summary["budget"]["spent_unknown"] = [s["name"] for s in shards if s["trials"] and not known(s["result"].get("budget") or {})]
     planned = summary["n_total_trials"]
     cfg = json.loads(json.dumps(shards[0]["config"]))
     cfg["job_name"] = name
