@@ -560,6 +560,29 @@ class TerminalBench(unittest.TestCase):
         self.assertIs(self.setup_of("hf-model-inference")["verify"]["keep_processes"], True)
         self.assertIs(self.setup_of("install-windows-3.11")["verify"]["keep_processes"], True)
 
+    def test_a_reward_left_by_the_agent_does_not_count(self):
+        logs = os.path.join(self.tmp, "verifier")
+        os.makedirs(logs)
+        script = os.path.join(self.tmp, "test.sh")
+        step = self.setup_of("regex-log")["verify"]
+        command = step["run"][-1].replace(step["collect"], logs).replace("/tests/test.sh", script)
+        for tests, expected in (("exit 1\n", 0.0), (f"echo 1 > {logs}/reward.txt\n", 1.0)):
+            with self.subTest(tests=tests):
+                for name in ("reward.txt", "reward.json"):
+                    with open(os.path.join(logs, name), "w") as f:
+                        f.write("1\n")
+                with open(script, "w") as f:
+                    f.write(tests)
+                checked = subprocess.run([*step["run"][:-1], command], capture_output=True, timeout=30)
+                self.assertEqual(checked.returncode, 1 if expected == 0 else 0)
+                self.assertFalse(os.path.exists(os.path.join(logs, "reward.json")))
+                request = {"op": "score", "unit": "regex-log", "dir": self.tmp,
+                           "transcript": [], "answer": "", "verified": {"dir": logs}}
+                scored = subprocess.run(["python3", os.path.join(TB, "driver.py")],
+                                        input=json.dumps(request) + "\n", capture_output=True, text=True, check=True)
+                result = json.loads(scored.stdout)
+                self.assertEqual((result["reward"], result["passed"]), (expected, bool(expected)))
+
     def test_all_tasks_have_image_pins_and_only_downloading_tasks_get_internet(self):
         data = runpy.run_path(os.path.join(TB, "driver.py"), run_name="metadata")
         self.assertEqual((len(data["ALL"]), len(data["INTERNET"]), len(data["OFFLINE"])), (89, 38, 51))

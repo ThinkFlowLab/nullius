@@ -10,6 +10,8 @@
   const button = (label, action, disabled = false, className = 'btn sm') => {
     const node = el('button', className, label);
     node.type = 'button'; node.disabled = disabled;
+    if (label === 'Previous') node.insertAdjacentHTML('afterbegin', '<svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg> ');
+    if (label === 'Next') node.insertAdjacentHTML('beforeend', ' <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>');
     node.addEventListener('click', action);
     return node;
   };
@@ -91,9 +93,9 @@
       block.append(pre);
     } else block.append(el('p', 'muted', content.label === 'Result' ? 'No result recorded for this call.' : 'No content recorded.'));
     const nav = el('nav', 'reader-content-nav'); nav.setAttribute('aria-label', 'Content pages');
-    nav.append(keyed(button('← Previous', () => change(content.key, content.chunk - 1), content.chunk === 0), 'part-previous'),
+    nav.append(keyed(button('Previous', () => change(content.key, content.chunk - 1), content.chunk === 0), 'part-previous'),
       el('span', '', `Part ${number(content.chunk + 1)} / ${number(content.chunks)} · ${number(content.start + (content.characters ? 1 : 0))}–${number(content.end)}`),
-      keyed(button('Next →', () => change(content.key, content.chunk + 1), content.chunk + 1 >= content.chunks), 'part-next'));
+      keyed(button('Next', () => change(content.key, content.chunk + 1), content.chunk + 1 >= content.chunks), 'part-next'));
     block.append(nav); host.append(block);
   }
 
@@ -149,9 +151,9 @@
       if (content.text) { const pre = el('pre', '', content.text); pre.tabIndex = 0; pre.setAttribute('aria-label', content.label); block.append(pre); }
       else block.append(el('p', 'muted', 'No content recorded.'));
       const nav = el('nav', 'reader-content-nav'); nav.setAttribute('aria-label', 'Content pages');
-      nav.append(keyed(button('← Previous', () => change({section: content.key, chunk: content.chunk - 1}), content.chunk === 0), 'part-previous'),
+      nav.append(keyed(button('Previous', () => change({section: content.key, chunk: content.chunk - 1}), content.chunk === 0), 'part-previous'),
         el('span', '', `Part ${number(content.chunk + 1)} / ${number(content.chunks)} · ${number(content.start + (content.characters ? 1 : 0))}–${number(content.end)}`),
-        keyed(button('Next →', () => change({section: content.key, chunk: content.chunk + 1}), content.chunk + 1 >= content.chunks), 'part-next'));
+        keyed(button('Next', () => change({section: content.key, chunk: content.chunk + 1}), content.chunk + 1 >= content.chunks), 'part-next'));
       block.append(nav); return block;
     };
     const renderCalls = data => {
@@ -185,7 +187,7 @@
       if (chosen.cost_usd !== null) facts.push(`$${chosen.cost_usd.toFixed(4)}${chosen.cost_from === 'estimate' ? ' estimated' : ''}`);
       info.append(el('p', '', facts.join(' · ')));
       const actions = el('div', 'reader-step-actions');
-      actions.append(keyed(button('← Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next →', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
+      actions.append(keyed(button('Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
       header.append(info, actions); selectedHost.append(header);
       const selected = chosen.content?.key, sent = [], answer = [];
       if (!chosen.sent.recorded) sent.push(el('p', chosen.sent.unreadable ? 'small bad' : 'muted', chosen.sent.note));
@@ -269,7 +271,7 @@
         if (chosen.duration !== null) facts.push(`${chosen.duration.toFixed(2)}s until the next source step`);
         info.append(el('p', '', facts.join(' · ')));
         const actions = el('div', 'reader-step-actions');
-        actions.append(keyed(button('← Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next →', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
+        actions.append(keyed(button('Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
         header.append(info, actions); selectedHost.append(header);
         renderContent(selectedHost, chosen, (section, chunk) => change({section, chunk}));
       } catch (error) {

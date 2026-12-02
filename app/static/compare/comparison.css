@@ -35,7 +35,8 @@
 .run-list [role="option"]:not([aria-disabled="true"]):hover, .run-list [aria-selected="true"] { background: var(--surface-2); }
 .run-list [aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
 .run-list [aria-disabled="true"] { opacity: .45; cursor: default; }   /* another column's run */
-.run-list [aria-checked="true"] .run-line::before { content: "✓ "; color: var(--accent); }   /* this column's run */
+.run-check { display: none; }
+.run-list [aria-checked="true"] .run-check { display: inline-block; color: var(--accent); }   /* this column's run */
 .run-sep { border-top: 1px solid var(--border-soft); margin: .25rem 0; }
 .run-sep.labelled { padding: .4rem .5rem .1rem; color: var(--text-faint); font-size: .7rem; letter-spacing: .07em; text-transform: uppercase; }
 /* a summary cell's difference from the baseline, in the row's unit */
@@ -147,8 +148,8 @@
 .fig-head .menu legend { float: none; }   /* a group of links: its name above them */
 .fig-head .icon-btn { flex: none; margin: calc((var(--tool-h) - 26px) / 2) 0 0 auto; }   /* centred on the first row */
 .ic-letter { display: inline-grid; place-items: center; font: 600 .8rem/1 var(--sans); }   /* a letter in an icon's place */
-.fig-head .tools-menu a::before { content: ""; flex: 0 0 1em; text-align: center; color: var(--accent); }   /* every item keeps the check's slot, so the names align */
-.fig-head .tools-menu a[aria-current="true"]::before { content: "✓"; }   /* the card's style or metric */
+.fig-head .tools-menu a .ic { flex: none; color: var(--accent); }   /* every item keeps the check's slot, so the names align */
+.fig-head .tools-menu a:not([aria-current="true"]) .ic { visibility: hidden; }   /* the card's style or metric */
 .fig-note { margin: 0; font-size: .84rem; color: var(--text-dim); }
 /* the flag filters: one list of flagged tasks set aside in every column */
 .compare-flags{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;margin:.6rem 0}

@@ -112,6 +112,13 @@ class Patch(unittest.TestCase):
             self.driver.score("unit", str(self.root), [], "", verified={"dir": self.driver.RESULTS})
         self.grade.assert_not_called()
 
+    def test_change_in_another_encoding_is_still_scored(self):
+        (self.repo / "edit").write_bytes(b"caf\xe9\n")
+        patch = self.capture()
+        self.assertIn(b"caf\xe9", patch.read_bytes())
+        self.driver.score("unit", str(self.root), [], "", verified={"dir": self.driver.RESULTS})
+        self.assertTrue(self.grade.call_args.args[1]["model_patch"])
+
 
 class ProCheck(unittest.TestCase):
     """SWE-bench Pro's check on a made-up task folder: its upstream's capture first, the patch in the collected
@@ -216,10 +223,3 @@ class ProCheck(unittest.TestCase):
 class MultilingualPatch(Patch):
     """The same cases over SWE-bench Multilingual's driver, with proxy handling supplied by the container backend."""
     DRIVER = BENCHMARKS / "swe-bench-multilingual/driver.py"
-
-    def test_change_in_another_encoding_is_still_scored(self):
-        (self.repo / "edit").write_bytes(b"caf\xe9\n")
-        patch = self.capture()
-        self.assertIn(b"caf\xe9", patch.read_bytes())
-        self.driver.score("unit", str(self.root), [], "", verified={"dir": self.driver.RESULTS})
-        self.assertTrue(self.grade.call_args.args[1]["model_patch"])

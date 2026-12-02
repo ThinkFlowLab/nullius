@@ -10,7 +10,7 @@
 {% block body %}
 {# The standard's agents (or Modules) as cards. docs/standard.md #}
 <div class="bench-index">
-  {% set actions %}<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog">+ Add {{ 'an agent' if kind == 'agent' else 'a Module' }}</button>{% endset %}
+  {% set actions %}<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add {{ 'an agent' if kind == 'agent' else 'a Module' }}</button>{% endset %}
   {{ page_head(plural, sub=items|length ~ ' ' ~ (many if items|length != 1 else one), actions=actions) }}
 
   {% from "catalogue/add_dialog.html" import add_dialog %}

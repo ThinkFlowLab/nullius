@@ -138,7 +138,7 @@ def _pick_card(b: dict, e: dict) -> dict:
     title += f" {version}" if version and version not in title else ""
     fid = (e["fidelity"] or {}).get("verdict")
     ticks = ([{"text": "ACP ≠ CLI", "class": "no", "title": f"ACP differs from its own CLI: {fid}"}] if fid and fid != "same" else []) \
-        + [{"text": f"{s['id']} ✗", "class": "no", "title": s["says"]} for r in needed for s in r["skills"] if not s["shown"]] \
+        + [{"text": s["id"], "icon": "x", "class": "no", "title": s["says"]} for r in needed for s in r["skills"] if not s["shown"]] \
         + ([{"text": "older kit", "class": "no", "title": "proven on an older kit: worth running again"}] if any(r["older_kit"] for r in needed) else [])
     lacks = [p.split(".", 1)[-1].rsplit("/v", 1)[0].replace("-", " ").replace("_", " ") for p in b.get("needs") or [] if p not in rows]
     note = ("Belongs to " + d["benchmark_label"]) if d.get("benchmark") else "Lacks " + (", ".join(lacks) or "a port it needs") if b.get("needs") else "Original only"

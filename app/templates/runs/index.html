@@ -33,14 +33,14 @@
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
           {%- if part == 'fold' %}
-          <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}">⚠ {{ r.note }}</span>{% endif %}</small>
+          <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ r.note }}</span>{% endif %}</small>
           {%- else %}
           <small class="mono">{{ r.job_id }}</small>{% endif %}</div>{% if part == 'fold' %}</div>{% endif %}</td>
         {%- endif %}
         {%- if kind == 'control' %}
         <td class="lh-state"><span class="la-state {{ r.state|replace(' ', '-') }}"><i aria-hidden="true"></i>{{ r.state }}</span></td>
-        <td><div class="la-verdict control-verdict {{ v.state if v else 'pending' }}"><span class="lc-mark" aria-hidden="true">{{ '✓' if v and v.state == 'ok' else ('⚠' if v and v.state == 'warn' else '○') }}</span>
-          {%- if v %}<b>{{ v.label }}</b>{% else %}<span class="faint">{{ 'must reject every task' if r.control == 'nop' else 'must pass every task' }}</span>{% endif %}</div></td>
+        <td><div class="la-verdict control-verdict {{ v.state if v else 'pending' }}"><span class="lc-mark" aria-hidden="true">{% if v and v.state == 'ok' %}<svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg>{% elif v and v.state == 'warn' %}<svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span>
+          {%- if v %}<b>{{ v.label|replace(' ✓', '')|replace(' ⚠', '') }}</b>{% else %}<span class="faint">{{ 'must reject every task' if r.control == 'nop' else 'must pass every task' }}</span>{% endif %}</div></td>
         {%- else %}
         <td class="lh-state"><span class="la-state {{ r.state|replace(' ', '-') }}"{% if r.state == 'not in this workspace' %} title="Its run ended, and Harbor's job for it is not under this workspace's roots"{% elif r.state == 'refused' %} title="Refused before it started: {{ r.why }}"{% endif %}><i aria-hidden="true"></i>{{ r.state }}</span></td>
         <td>{% if j and j.scored_only %}
@@ -49,7 +49,7 @@
           {%- elif j and j.adjusted_solve_rate is not none %}
           <div class="la-rate"><b>{{ j.adjusted_solve_rate|pct }}</b><span class="la-scale" title="Adjusted {{ j.adjusted_solve_rate|pct }} (the bar), raw {{ j.raw_solve_rate|pct }} (the tick)"><i style="width:{{ '%.1f'|format(100 * j.adjusted_solve_rate) }}%"></i><s style="left:{{ '%.1f'|format(100 * j.raw_solve_rate) }}%"></s></span></div>
           {%- else %}<div class="la-rate na"><b>—</b><span class="la-scale"></span></div>{% endif %}
-          {%- if j and j.trials and not j.scored_only and oc.unknown and oc.unknown * 4 >= j.trials|length %}<span class="la-flag" title="Trials the classifier could not give an outcome: no verifier record, no exception">⚠ {{ oc.unknown }} of {{ j.trials|length }} have no verdict</span>{% endif %}</td>
+          {%- if j and j.trials and not j.scored_only and oc.unknown and oc.unknown * 4 >= j.trials|length %}<span class="la-flag" title="Trials the classifier could not give an outcome: no verifier record, no exception"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ oc.unknown }} of {{ j.trials|length }} have no verdict</span>{% endif %}</td>
         {%- endif %}
         <td class="lh-mix">{% if j and j.trials %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{{ LABELS[k] }} {{ oc[k] }}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">{% for k in ORDER %}{% if oc[k] %}<span class="oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor %}</span>{% else %}<span class="la-mix"></span>{% endif %}</td>
         {%- if kind == 'control' %}
@@ -61,7 +61,7 @@
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more"{{ all_tries(j) if j }}>{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
-        <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open →' }}</a>{% endif %}</td>
+        <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open' }}{% if r.state != 'paused' %} <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>{% endif %}</a>{% endif %}</td>
       </tr>
 {%- endmacro %}
 
@@ -110,9 +110,9 @@
   {% set n_regr = jobs|map(attribute='n_regressions')|sum %}
   {% if n_regr %}
     <button class="chip regression-chip" data-outcome="regression"
-            title="Runs containing a patch that broke previously-passing tests">⚠ Broke tests <b>{{ n_regr }}</b></button>
+            title="Runs containing a patch that broke previously-passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Broke tests <b>{{ n_regr }}</b></button>
   {% endif %}
-  <button class="chip clear" id="clear-filter" hidden>Clear filter ×</button>
+  <button class="chip clear" id="clear-filter" hidden>Clear filter <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
 </div>
 </div>
 
@@ -235,7 +235,7 @@
          All three sort at -2 — below the agents and below a run nothing
          scored (-1) — so the columns keep the controls apart. #}
       {% set ctl_title = v.control ~ " is a Harbor control: it must be " ~ v.expected ~ " on every task: " ~ v.label ~ ". Not a score." %}
-      <td data-col="solved" data-sort="-2" class="align-right control-verdict {{ v.state }}" title="{{ ctl_title }}">{{ v.label }}</td>
+      <td data-col="solved" data-sort="-2" class="align-right control-verdict {{ v.state }}" title="{{ ctl_title }}">{{ v.label|replace(' ✓', '')|replace(' ⚠', '') }}{% if v.label.endswith('✓') %} <svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg>{% elif v.label.endswith('⚠') %} <svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>{% endif %}</td>
       <td data-col="raw" data-sort="-2" class="align-right faint" title="{{ ctl_title }}">—</td>
       <td data-col="adjusted" data-sort="-2" class="align-right faint" title="{{ ctl_title }}">—</td>
       {% elif j.scored_only %}
@@ -259,7 +259,7 @@
       {# Zero regressions is only a fact for a benchmark that checks for them.
          Where none were reported the column shows absence, not a reassuring 0. #}
       <td data-col="broke" data-sort="{{ j.n_regressions }}" class="align-right">
-        {%- if j.n_regressions %}<span class="badge danger" title="Broke previously-passing tests">⚠ {{ j.n_regressions }}</span>
+        {%- if j.n_regressions %}<span class="badge danger" title="Broke previously-passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ j.n_regressions }}</span>
         {%- elif j.reports_regressions %}<span class="faint">0</span>
         {%- else %}<span class="faint" title="This benchmark does not report previously-passing tests">—</span>{% endif -%}
       </td>

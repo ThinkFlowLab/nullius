@@ -1158,5 +1158,152 @@ class Failure(unittest.TestCase):
         self.assertIsNone(relay._code(b"not json"))
 
 
+
+
+class BackgroundResponsesTest(unittest.TestCase):
+    """The provider finishes a booked call on retrieval, possibly many times."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.seen = []
+        self.streamed = False
+        self.status = 200
+        self.reply = {"object": "response", "id": "resp-1", "status": "queued", "output": [], "usage": None}
+        owner = self
+
+        class Provider(Upstream):
+            def answer(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                owner.seen.append((self.command, self.path, self.headers.get("Authorization"), raw))
+                body = json.dumps(owner.reply).encode()
+                if owner.streamed:
+                    body = b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
+                self.reply(owner.status, body, "text/event-stream" if owner.streamed else "application/json")
+
+            do_POST = do_GET = do_DELETE = answer
+
+        self.up = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        threading.Thread(target=self.up.serve_forever, daemon=True).start()
+        self.addCleanup(self.up.server_close)
+        self.addCleanup(self.up.shutdown)
+        self.led = ledger.Ledger.create(os.path.join(self.tmp.name, "ledger.json"), 1.0)
+        self.r = relay.Relay(f"http://127.0.0.1:{self.up.server_address[1]}/v1", "provider-key",
+                             os.path.join(self.tmp.name, "records"), model="m",
+                             prices={"m": {"input": 100000, "output": 100000}},
+                             ledger=self.led.path, booking=lambda raw: 0.4).start()
+        self.addCleanup(self.r.stop)
+
+    def call(self, method="POST", path="/responses", tag="u1", body=None):
+        data = json.dumps(body or {"model": "asked", "background": True, "input": "hi"}).encode() if method == "POST" else None
+        req = urllib.request.Request(self.r.url(tag) + path, data=data, method=method)
+        try:
+            with urllib.request.urlopen(req) as got:
+                return got.status, json.loads(got.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def finish(self, status="completed", usage=True):
+        self.reply.update(status=status, usage={"input_tokens": 2, "output_tokens": 3} if usage else None)
+
+    def test_polls_settle_once_and_background_calls_reach_the_cap(self):
+        for i in range(2):
+            self.reply.update(id=f"resp-{i}", status="queued", usage=None)
+            self.assertEqual(self.call()[0], 200)
+            self.assertAlmostEqual(self.led.state()["held_usd"], 0.4)
+            self.assertEqual(self.led.state()["unsettled_usd"], 0)
+            path = f"/responses/resp-{i}"
+            self.assertEqual(self.call("GET", path)[1]["status"], "queued")
+            self.finish()
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                replies = list(pool.map(lambda _: self.call("GET", path + "?include=usage"), range(8)))
+            self.assertTrue(all(status == 200 and body == self.reply for status, body in replies))
+            self.assertEqual(self.led.state()["held_usd"], 0)
+            self.assertAlmostEqual(self.led.state()["spent_usd"], (i + 1) * 0.5)
+        charged = [c for c in self.r.calls("u1") if "cost_usd" in c]
+        self.assertEqual([c["cost_usd"] for c in charged], [0.5, 0.5])
+        self.assertTrue(all(c["model"] == "m" and c["model_asked"] == "asked" for c in charged))
+        self.assertEqual(sum((c.get("reply", {}).get("usage") or {}).get("output", 0) for c in self.r.calls("u1")), 6)
+        sent = len(self.seen)
+        self.assertEqual(self.call()[0], 402)
+        self.assertEqual(len(self.seen), sent)
+        self.assertTrue(self.led.closed())
+        self.assertEqual(self.call("GET", path)[0], 200)
+        self.assertEqual(self.call("DELETE", path)[0], 200)
+        self.assertEqual(self.seen[-1][:3], ("DELETE", "/v1" + path, "Bearer provider-key"))
+        self.assertEqual(self.led.state()["spent_usd"], 1.0)
+
+    def test_failed_poll_retains_hold_and_other_routes_cannot_claim_it(self):
+        self.call()
+        self.finish()
+        self.call("GET", "/responses/resp-1", tag="u2")
+        self.assertEqual(self.led.state()["spent_usd"], 0)
+        self.assertEqual(self.led.state()["held_usd"], 0.4)
+        self.status = 503
+        self.reply = {"error": {"message": "temporarily unavailable"}}
+        self.assertEqual(self.call("GET", "/responses/resp-1")[0], 503)
+        self.assertEqual(self.led.state()["held_usd"], 0.4)
+        self.status = 200
+        self.reply = {"object": "response", "id": "resp-1", "output": []}
+        self.finish("incomplete")
+        self.call("GET", "/responses/resp-1")
+        self.assertEqual(self.led.state()["spent_usd"], 0.5)
+
+    def test_terminal_failure_without_usage_keeps_conservative_unsettled_cost(self):
+        for status in ("failed", "cancelled", "completed"):
+            with self.subTest(status=status):
+                self.reply.update(id=status, status="queued", usage=None)
+                self.call()
+                self.finish(status, usage=False)
+                for _ in range(2):
+                    self.call("GET", "/responses/" + status)
+                self.assertEqual(self.led.state()["held_usd"], 0)
+                if status != "completed":
+                    # Give the next case room without changing the existing holds.
+                    self.led.reopen(3.0)
+        self.assertAlmostEqual(self.led.state()["unsettled_usd"], 1.2)
+        self.assertEqual(self.led.state()["spent_usd"], 0)
+
+    def test_immediate_completion_is_not_billed_again_on_poll(self):
+        self.finish()
+        self.call()
+        self.call("GET", "/responses/resp-1")
+        self.assertEqual(self.led.state()["spent_usd"], 0.5)
+        self.assertEqual(len([c for c in self.r.calls("u1") if "cost_usd" in c]), 1)
+
+    def test_cancel_is_forwarded_after_cap_closes_and_settles_usage(self):
+        self.call()
+        self.led.reserve(2.0)  # closes admission, but the outstanding call can be cancelled
+        self.finish("cancelled")
+        self.assertEqual(self.call("POST", "/responses/resp-1/cancel", body={})[0], 200)
+        self.assertEqual(self.seen[-1][:2], ("POST", "/v1/responses/resp-1/cancel"))
+        self.assertEqual(self.led.state()["spent_usd"], 0.5)
+        self.assertEqual(self.led.state()["held_usd"], 0)
+
+    def test_settlement_failure_is_retried_without_duplicate_cost(self):
+        self.call()
+        self.finish()
+        with mock.patch.object(self.r.ledger, "settle", side_effect=ledger.Unavailable("try later")):
+            self.call("GET", "/responses/resp-1")
+        self.assertEqual(self.led.state()["held_usd"], 0.4)
+        self.call("GET", "/responses/resp-1")
+        self.assertEqual(self.led.state()["held_usd"], 0)
+        self.assertEqual(self.led.state()["spent_usd"], 0.5)
+        self.assertEqual(len([c for c in self.r.calls("u1") if "cost_usd" in c]), 1)
+
+    def test_streamed_poll_and_uncapped_calls_also_record_usage_once(self):
+        self.r.ledger = None
+        self.call()
+        self.finish()
+        self.streamed = True
+        for _ in range(2):
+            with urllib.request.urlopen(self.r.url("u1") + "/responses/resp-1?stream=true") as got:
+                self.assertIn(b"response.completed", got.read())
+        calls = self.r.calls("u1")
+        self.assertEqual([c["cost_usd"] for c in calls if "cost_usd" in c], [0.5])
+        self.assertEqual(job._usage_total(calls)["output"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
