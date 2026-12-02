@@ -18,6 +18,17 @@ from nullius.leaderboard import service
 
 
 class RecordedIdentity(unittest.TestCase):
+    def test_a_judge_on_its_own_provider_is_part_of_what_tells_runs_apart(self):
+        from types import SimpleNamespace
+        from nullius.leaderboard import board
+        cfg = lambda **own: {"standard": {"benchmark": "b", "provider": "openai", "kind": "agent", **own}, "agents": [{"model_name": "m"}]}
+        own, plain = parse.identity_of(cfg(judge_provider="openrouter"), {}), parse.identity_of(cfg(), {})
+        self.assertEqual((own["role_providers"], "role_providers" in plain), ({"judge": "openrouter"}, False))
+        row = lambda identity: board.row_identity(SimpleNamespace(identity=identity, agent_name="a", agent_version="", model_name="m",
+                                                                  reasoning_effort=None, launch={}))
+        self.assertNotEqual(board.key_for(row(own)), board.key_for(row(plain)))
+        self.assertNotIn("role_providers", row(plain))          # a run from before keeps its row
+
     def test_new_standard_runs_record_the_resolved_source_pin(self):
         for key in ("gaia", "osworld1"):
             bench = definitions.get("benchmark", key)
