@@ -77,7 +77,7 @@ import stat
 import time
 from typing import Callable, Dict, List, Optional
 
-from nullius import ondisk
+from nullius import ondisk, progress
 from nullius.harbor import feed as live_feed
 from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
@@ -647,7 +647,41 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     r.ready()                                # refused here, the job reads as it did: nothing has moved
     p.emit("plan", stages="units")           # a later run of the job: its units said after the first's
     r.n_units = len(work)
-    p.emit("units", "start", n=len(work), of=len(trials) + len(empty), noun=r.bench["units"]["nouns"])
+    # Keep selections before execution. A killed run may leave no result for any of them.
+    start = (cfg["standard"].get("start_with") or {}).get("units")
+    asked = {t for x in old.get("reruns") or [] if isinstance(x, dict) for t in x.get("trials") or []}
+    checkpoint = os.path.join(job_dir, ".work", "progress.json")
+    counted = set(trials) | set(picked) | asked
+    try:
+        with open(checkpoint, encoding="utf-8", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
+            saved = json.load(f) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else {}
+        if isinstance(saved, dict):
+            counted.update(saved.get("trials") or [])
+    except (OSError, ValueError):
+        pass
+    counted.update(name for name, info in empty.items() if info["folder"] or start is None or info["unit"] in start)
+    if os.path.lexists(checkpoint) and stat.S_ISDIR(os.lstat(checkpoint).st_mode):
+        os.replace(checkpoint, checkpoint + f".{time.time_ns()}")
+    ondisk.write_whole(checkpoint, json.dumps({"trials": sorted(counted)}))
+
+    def snapshot(results):
+        counts = dict.fromkeys(("done", "passed", "failed", "scored", "errors"), 0)
+        for res in results.values():
+            was = said(res)
+            outcome = ("errors" if "error" in was else "scored" if r.bench["score"]["kind"] != "pass"
+                       else "passed" if was.get("reward") == 1.0 else "failed")
+            counts["done"] += 1
+            counts[outcome] += 1
+        return dict(snapshot=True, n=len(counted), **counts)
+
+    seconds = 0                              # the Units seconds of the job's runs since its last first run
+    for e in progress.read(job_dir):
+        if e.get("stage") == "units" and e.get("state") == "start" and e.get("job") is not None and not e.get("snapshot"):
+            seconds = 0
+        elif e.get("stage") == "units" and e.get("state") == "done":
+            seconds += e.get("seconds") or 0
+    p.emit("units", "start", job=r.name, of=len(trials) + len(empty), noun=r.bench["units"]["nouns"], previous_seconds=seconds,
+           **snapshot({name: res for name, res in trials.items() if name not in picked}))
     path = os.path.join(job_dir, live_feed.FEED)
     r.feed = live_feed.Writer(path, r.name)
     r.feed.seq = _last_seq(path)
@@ -730,6 +764,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         kept = os.lstat(result) if os.path.lexists(result) else None       # its permissions, as the run left them
         ondisk.write_whole(result, json.dumps(out, indent=1),
                            mode=stat.S_IMODE(kept.st_mode) if kept and stat.S_ISREG(kept.st_mode) else None)
+        p.emit("units", "progress", **snapshot(now))
 
     ended, budget, u0 = r.run_units(work, write, first)
     if r.permanent_failure:

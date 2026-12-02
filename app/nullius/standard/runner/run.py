@@ -1393,13 +1393,14 @@ class Run:
             why = self.boat.starts(len(begin) * self.repeat)
             if why:
                 self.say(why)
-        p.emit("units", "start", n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
+        p.emit("units", "start", job=self.name, n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
                **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
         # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
         # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run.
         work_dir = os.path.join(self.job_dir, ".work")
-        earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir) if re.fullmatch(r"rerun-[1-9][0-9]*", n)]
+        earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir)
+                   if n == "progress.json" or re.fullmatch(r"rerun-[1-9][0-9]*", n)]
         retried = os.path.join(self.job_dir, "retried")
         if os.path.lexists(retried):
             earlier.append(retried)
