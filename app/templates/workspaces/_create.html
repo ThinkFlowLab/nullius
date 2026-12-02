@@ -1,0 +1,15 @@
+<dialog class="std-how workspace-create" id="workspace-create" aria-labelledby="workspace-create-title">
+  <form method="post" action="{{ url_for('workspace_create') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="std-how-head">
+      <h2 id="workspace-create-title">New workspace</h2>
+      <button type="button" class="icon-btn" data-workspace-cancel aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <label for="workspace-create-name">Name</label>
+    <input id="workspace-create-name" name="name" type="text" autocomplete="off" autofocus>
+    <div class="workspace-create-actions">
+      <button type="submit" class="btn sm">Create</button>
+      <button type="button" class="btn sm ghost" data-workspace-cancel>Cancel</button>
+    </div>
+  </form>
+</dialog>

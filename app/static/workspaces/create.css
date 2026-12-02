@@ -1,0 +1,3 @@
+dialog.std-how.workspace-create { width: min(360px, calc(100vw - 32px)); }
+.workspace-create form { display: grid; gap: 12px; }
+.workspace-create-actions { display: grid; grid-template-columns: repeat(2, 1fr); justify-self: end; gap: 8px; margin-top: 8px; }

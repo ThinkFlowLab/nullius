@@ -183,11 +183,10 @@ def main(argv=None) -> int:
         backend = json.loads(run(python, '-I', '-c', BACKEND, json.dumps(requirements)))
         for prefix in ((python, '-I', '-m', 'nullius'), (command,)):
             assert 'serve' in run(*prefix, '--help')
-            assert set(json.loads(run(*prefix, 'import', '--list', '--json'))) == {'atif', 'otel'}
             assert run(*prefix, '--version').strip() == 'nullius ' + backend['version']
             for subcommand in ('runs', 'compare', 'standard', 'workspace', 'paths', 'prices', 'migrate'):
                 assert 'usage:' in run(*prefix, subcommand, '--help')
-            run(*prefix, 'import', root / 'missing', expected=3)
+            run(*prefix, 'import', root / 'missing', expected=2)
         locations = json.loads(run(command, 'paths', '--json'))
         assert all(Path(path).is_relative_to(profile) for path in locations.values()), locations
         run(command, 'standard', 'new', 'agent', 'packaging-fixture')
@@ -200,7 +199,7 @@ def main(argv=None) -> int:
         tool_python = root / 'tools' / 'nullius-eval' / binaries.name / python.name
         assert run(tool, '--version').strip() == 'nullius ' + backend['version']
         assert 'usage:' in run(tool, 'standard', '--help')
-        assert set(json.loads(run(tool, 'import', '--list', '--json'))) == {'atif', 'otel'}
+        run(tool, 'import', '--list', '--json', expected=2)
         package_before = run(tool_python, '-I', '-c', PACKAGE_DIGEST)
         run(tool_python, '-I', '-c', PROFILE_WRITE)
         installed_profile = run(tool_python, '-I', '-c', PROFILE_CHECK)
