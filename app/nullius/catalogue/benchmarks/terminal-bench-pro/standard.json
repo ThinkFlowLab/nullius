@@ -31,9 +31,9 @@
     },
     {
       "id": "full",
-      "label": "All 198 tasks",
-      "summary": "195 of them need the authors' registry and end in setup errors without it.",
-      "units": 198,
+      "label": "All 200 tasks",
+      "summary": "197 of them need the authors' registry and end in setup errors without it.",
+      "units": 200,
       "environment": "task"
     }
   ],
