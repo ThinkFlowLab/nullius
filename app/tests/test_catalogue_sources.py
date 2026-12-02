@@ -48,6 +48,26 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual((row["from"], row["name"], row["pin"]), ("Hugging Face", "org/data", "0123456"))
         self.assertEqual(row["href"], f"https://huggingface.co/datasets/org/data/tree/{COMMIT}")
 
+    def test_a_dataset_the_driver_fetches_from_another_github_repository_names_it_not_the_upstream(self):
+        d = catalog.Dataset(key="main", title="Main")
+        with tempfile.TemporaryDirectory() as here:
+            std = {"_here": here, "upstream": {"repository": "https://github.com/org/harness", "tested": COMMIT},
+                   "datasets": [{"id": "main", "units": 3}]}
+            with open(os.path.join(here, "data-source.json"), "w") as f:
+                json.dump({"repository": "https://github.com/org/tasks", "revision": "f" * 40}, f)
+            (row,) = sources.of(d, ["standard"], std)
+        self.assertEqual((row["from"], row["name"], row["pin"]), ("GitHub", "org/tasks", "fffffff"))
+        self.assertEqual(row["href"], "https://github.com/org/tasks/tree/" + "f" * 40)
+
+    def test_a_file_at_an_address_outside_hugging_face_names_that_address_not_the_upstream(self):
+        d = catalog.Dataset(key="main", title="Main")
+        url = "https://files.example.org/evals/test_set.csv"
+        std = {"upstream": {"repository": "https://github.com/org/evals", "tested": COMMIT},
+               "datasets": [{"id": "main", "url": url, "sha256": "c" * 64, "bytes": 2_000_000}]}
+        (row,) = sources.of(d, ["standard"], std)
+        self.assertEqual((row["from"], row["name"], row["href"], row["pin"]), ("Download", "files.example.org", url, ""))
+        self.assertEqual(row["files"], [{"name": "test_set.csv", "size": "2 MB", "checked": True}])
+
     def test_a_driver_that_downloads_from_two_repositories_names_each_datasets_own(self):
         lite, full = catalog.Dataset(key="qa-lite", title="Lite"), catalog.Dataset(key="qa-full", title="Full")
         other = "f" * 40
