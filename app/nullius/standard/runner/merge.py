@@ -276,9 +276,13 @@ def _budget(budgets: list) -> Optional[dict]:
     if not whole and not number(each):
         return None
     spent = [x.get("spent_usd") for x in budgets]
+    totals = [x["spent_total_usd"] if number(x.get("spent_total_usd")) else
+              x["spent_usd"] + (x.get("unsettled_usd") or 0) if number(x.get("spent_usd")) else None for x in budgets]
     unsettled = round(sum(x.get("unsettled_usd") or 0 for x in budgets), 6)
     return {"max_usd": round(sum(x["max_usd"] for x in budgets), 6) if whole else None,
             "spent_usd": None if any(not isinstance(v, (int, float)) for v in spent) else round(sum(spent), 6),
+            **({"spent_total_usd": sum(totals)} if all(number(v) for v in totals)
+               and any(number(x.get("spent_total_usd")) for x in budgets) else {}),
             **({"unsettled_usd": unsettled} if unsettled else {}), "stopped": whole and any(x.get("stopped") for x in budgets),
             # how many shards there were and how many stopped: each at its own share, not the launch at the sum
             **({"shards": len(budgets), "shards_stopped": sum(1 for x in budgets if x.get("stopped"))} if whole else {}),
@@ -329,11 +333,13 @@ def merge(job_dirs: List[str], out: str, force: bool = False) -> dict:
                 res = _read(os.path.join(src, "result.json"))
                 std = dict(res.get("standard") or {}, job=name, shard_job=s["name"])
                 res["standard"] = std
-                os.unlink(os.path.join(dest, "result.json"))
-                with open(os.path.join(dest, "result.json"), "w", encoding="utf-8") as f:
-                    json.dump(res, f, indent=1)
+                ondisk.write_whole(os.path.join(dest, "result.json"), json.dumps(res, indent=1))
             results.append(_read(os.path.join(out, t, "result.json")))
     summary = result_of(shards, results)
+    if summary.get("budget") and summary["budget"]["spent_usd"] is None:
+        # the shards that began a unit with no figure of what they spent, which a later run of this job names
+        known = lambda b: any(isinstance(b.get(k), (int, float)) for k in ("spent_total_usd", "spent_usd"))
+        summary["budget"]["spent_unknown"] = [s["name"] for s in shards if s["trials"] and not known(s["result"].get("budget") or {})]
     planned = summary["n_total_trials"]
     cfg = json.loads(json.dumps(shards[0]["config"]))
     cfg["job_name"] = name

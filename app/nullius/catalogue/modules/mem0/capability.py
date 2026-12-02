@@ -12,7 +12,9 @@ LLM reranker. Every model call goes to ``OPENAI_BASE_URL``, the run's relay.
 ``add {session}``     - the session's turns as Mem0 messages (a role other than
                         user or assistant is a user turn naming its speaker),
                         added for one user, the session's id and date as metadata,
-                        the date also as ``timestamp``
+                        the date also as ``timestamp``: the Observation Date Mem0's
+                        extraction resolves "yesterday" from, in the observation-date
+                        version (2.2.1 ignores it and uses the day of the run)
 ``recall {question}`` - ``{memory}``: what Mem0's search returns, best first,
                         each memory headed by its session's date
 

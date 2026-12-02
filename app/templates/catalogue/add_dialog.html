@@ -14,15 +14,14 @@
     <div class="std-add-fields">
       <label for="std-add-kind">Add<select id="std-add-kind">{% for key in prompts %}<option value="{{ key }}"{% if key == kind %} selected{% endif %}>{{ key|capitalize }}</option>{% endfor %}</select></label>
       <label for="std-add-name">Name<input type="text" id="std-add-name" autocomplete="off" required></label>
-      <label for="std-add-source" class="wide">Source <small>a link: its git repository, its Hugging Face page, its package, or any other</small><input type="text" id="std-add-source" autocomplete="off" spellcheck="false" required></label>
-      <label for="std-add-remark" class="wide">Remark <small>optional: anything the assistant should know; it reads what it is from the source</small><textarea id="std-add-remark" rows="3"></textarea></label>
+      <label for="std-add-source" class="wide"><span>Source <small>a link: its git repository, its Hugging Face page, its package, or any other</small></span><input type="text" id="std-add-source" autocomplete="off" spellcheck="false" required></label>
+      <label for="std-add-remark" class="wide"><span>Remark <small>optional: anything the assistant should know; it reads what it is from the source</small></span><textarea id="std-add-remark" rows="2"></textarea></label>
     </div>
     <div class="std-code std-prompt">
       <div class="std-code-head"><span>prompt</span><button type="button" class="std-copy" id="std-add-copy" disabled>Copy</button></div>
       <pre><code id="std-add-prompt" aria-live="polite"></code></pre>
     </div>
     {% for key, prompt in prompts.items() %}<template data-add-kind="{{ key }}">{{ prompt }}</template>{% endfor %}
-    <p class="std-add-hint" id="std-add-hint">Fill in the name and the source to copy it.</p>
   </section>
 
   <section id="std-pane-hand" role="tabpanel" aria-labelledby="std-tab-hand" class="std-pane" hidden>

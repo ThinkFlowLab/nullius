@@ -78,11 +78,13 @@ class Variants(unittest.TestCase):
             upstream = set(re.findall(r'^    "([a-z0-9_-]+)": (?:RetrievalVariant|all_tools_variant)\(', f.read(), re.M))
         with open(os.path.join(BENCH["_here"], definitions.SETTINGS_FILE)) as f:
             rows = json.load(f)
-        recorded = {r["setting"].split()[-1] for r in rows if r["setting"].startswith("--retrieval-config ")}
+        named = {r["setting"].split()[-1]: r["nullius"] for r in rows if r["setting"].startswith("--retrieval-config ")}
+        recorded = {v for v, n in named.items() if n != "option:retrieval"}      # left out
         offered = set(BENCH["options"]["retrieval"]["values"])
         self.assertEqual(len(upstream), 20)
         self.assertEqual(offered | recorded, upstream)
         self.assertFalse(offered & recorded)
+        self.assertLessEqual(set(named) - recorded, offered)     # a row marked offered names an offered value
 
 
 class Fake(BaseHTTPRequestHandler):

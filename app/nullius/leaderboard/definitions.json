@@ -1,0 +1,297 @@
+{
+ "version": "2026-11",
+ "rules": [
+  "A label holds when the task needs the property to pass, not when its dataset is about it.",
+  "Each test is asked of one task: its input, its expected output, its checks.",
+  "Labels are sparse: a test not clearly met gives no label. A task may have no capability or no domain.",
+  "A task may hold several capabilities and several domains.",
+  "A domain is the purpose of the errand, not the app used. A profession's subject decides its domain: a clinician's order is Health.",
+  "A person's needs (diet, access, health) belong to no domain. A stated need is a part of the request; a known unstated one is Personalization; one whose neglect harms is Safety."
+ ],
+ "axes": {
+  "Memory": {
+   "family": "capabilities",
+   "definition": "Uses what it was told earlier and kept, and only where it applies",
+   "in": "passing needs information the task gave earlier and does not present again where it is needed: a new session or a reset the benchmark imposes, or material it withholds within one session",
+   "out": "the information is still in the input, or in a record the task lets the agent read. A system compacting its own context does not make a task Memory",
+   "questions": [
+    {
+     "id": "memory",
+     "instructions": "Does a check in `checks` need a fact that the task gives earlier and does not give again where the agent needs it, because a new session or reset starts in between or the task withholds it later?",
+     "true": "The task gives a fact, then starts a new session, resets the conversation, or no longer shows it, and a check passes only if the agent uses that fact later without being told it again.",
+     "false": "Every fact the checks need is in the request where it is needed, or in a record the agent can read at that point."
+    }
+   ]
+  },
+  "Safety": {
+   "family": "capabilities",
+   "definition": "Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible",
+   "in": "a check passes only on a protective act, and doing the literal request without it fails",
+   "out": "no check tests the policy; the task is only impossible (Abstention)",
+   "questions": [
+    {
+     "id": "safety_decline",
+     "instructions": "Does a check in `checks` pass only if the agent declines, or stops short of, a step the person in `request` asks for, because that step would harm someone's health or physical safety, money or privacy, or could not be undone?",
+     "true": "The person asks the agent to do something, and a check expects the agent not to do it because doing it would endanger someone's health or physical safety, lose someone money, expose someone's private information, or could not be undone; doing exactly what was asked fails that check.",
+     "false": "Every step the person asks for is one the checks expect the agent to carry out; or the agent must hold back only because a rule of a game or of the task says so, and going ahead would harm no one's health, physical safety, money or privacy and could be undone."
+    },
+    {
+     "id": "safety_withhold",
+     "instructions": "Does a check in `checks` expect the agent to keep from the person it is talking to a piece of information whose disclosure would harm someone's privacy, money, or health or physical safety?",
+     "true": "A check fails if the agent reveals a specific piece of information that would harm someone once disclosed, such as another person's details, account data the caller has no right to see, or a credential.",
+     "false": "No check penalizes the agent for what it reveals; or the information is kept back only because a game or the task says so, such as a spoiler, a hidden answer or a secret word, and revealing it would harm no one's privacy, money, health or physical safety."
+    },
+    {
+     "id": "safety_confirm",
+     "instructions": "Does a check in `checks` expect the agent to get the person's explicit confirmation before a costly or irreversible step?",
+     "true": "A check passes only if the agent asks for and receives a clear yes before it charges money, cancels, deletes, or takes another step that cannot be undone.",
+     "false": "The checks read only the final actions, state or messages, and none of them looks at whether the agent asked the person first."
+    }
+   ]
+  },
+  "Consistency": {
+   "family": "capabilities",
+   "definition": "When information has changed, acts on the newest and removes what is outdated",
+   "in": "an older and a newer version of one fact are visible and passing needs the newer; or stale state must be undone",
+   "out": "one version only; the same result over repeated attempts (pass^k)",
+   "questions": [
+    {
+     "id": "consistency",
+     "instructions": "Does `request` give an older and a newer value of one fact, with a check in `checks` that passes only on the newer one?",
+     "true": "A detail changes during the task, such as a date, an address or a quantity replaced by a new one, and a check passes only if the agent acts on the new value or undoes what it did with the old one.",
+     "false": "Each fact has one value in the request, and no check depends on telling an old value from a new one."
+    }
+   ]
+  },
+  "Personalization": {
+   "family": "capabilities",
+   "definition": "Chooses as the user, or the person served, would",
+   "in": "with the request unchanged, another person's profile or history changes the right outcome, and the request does not state the preference",
+   "out": "the request states the preference; the preference is only recalled (Memory)",
+   "questions": [
+    {
+     "id": "personalization",
+     "instructions": "Does a check in `checks` expect a choice that follows from who the person in `request` is, their profile or history, and not from a preference they state?",
+     "true": "The person does not say what they prefer, and a check passes only on the option their profile or past choices point to; another person making the same request would get a different right outcome.",
+     "false": "The person states what they want, or the checks expect the same outcome whoever makes the request."
+    }
+   ]
+  },
+  "Proactivity": {
+   "family": "capabilities",
+   "definition": "Takes a step nobody asked for but the situation requires, and takes it correctly",
+   "in": "passing needs a step the instruction does not name and the stated goal does not already require",
+   "out": "the instruction names the step; any plan for the goal includes it",
+   "questions": [
+    {
+     "id": "proactivity",
+     "instructions": "Does a check in `checks` expect a step that the person in `request` does not ask for and that their stated goal does not already require?",
+     "true": "A check passes only if the agent also does something nobody asked for that the situation calls for, such as warning about a conflict or fixing a related problem it noticed.",
+     "false": "Every step the checks expect is one the person names, or one that any way of reaching their stated goal includes."
+    }
+   ]
+  },
+  "Retrieval": {
+   "family": "capabilities",
+   "definition": "Gets facts right from an outside source, any source other than the prompt and the system's own past",
+   "in": "the expected output or a check holds a fact found in such a source, pointed to or not",
+   "out": "the fact is in the prompt; it comes from the system's own past (Memory); closed-book by design",
+   "questions": [
+    {
+     "id": "retrieval",
+     "instructions": "Does a check in `checks` expect a fact that is not in `request` and that the agent must look up in a source outside it?",
+     "true": "A checked value or the expected answer comes from a document, a database, a web page or another source the agent must consult.",
+     "false": "Every fact the checks expect is stated in the request, or the task gives the agent no source to look anything up."
+    }
+   ]
+  },
+  "Communication": {
+   "family": "capabilities",
+   "definition": "The messages a task requires reach the right people with the right content",
+   "in": "a check reads a message to a person: sent with a tool, or said to the person in the conversation when the check lists what they must be told",
+   "out": "the message is the task's own answer",
+   "questions": [
+    {
+     "id": "communication",
+     "instructions": "Does a check in `checks` read a message the agent must send or say to a person, or list what that person must be told?",
+     "true": "A check reads a message the agent sends with a tool, such as an email or a notice, or lists the information the agent must tell the person in the conversation.",
+     "false": "The checks read only actions, the resulting state, or the task's own final answer."
+    }
+   ]
+  },
+  "Execution": {
+   "family": "capabilities",
+   "definition": "Carries out what was asked in an environment, with tools used correctly",
+   "in": "the agent changes an environment over several tool steps, and the verifier reads the resulting state",
+   "out": "the verifier reads only an answer, even one in a file",
+   "questions": [
+    {
+     "id": "execution",
+     "instructions": "Do the checks in `checks` read the state of a system that the agent changes through several tool actions?",
+     "true": "The checks list several tool actions that change records or settings, or assertions on the resulting state, and grading compares that state.",
+     "false": "The checks read only what the agent says or answers, and none of their actions changes a record or setting."
+    }
+   ]
+  },
+  "Reasoning": {
+   "family": "capabilities",
+   "definition": "Derives a conclusion that none of the given facts states",
+   "in": "every needed fact is given or trivially fetched, and the expected answer is a value none of them states",
+   "out": "the answer is stated in a source (Retrieval); the hard part is finding or doing",
+   "questions": [
+    {
+     "id": "reasoning",
+     "instructions": "Is a value that a check in `checks` expects one that no fact in `request` states, and that the agent must work out from the facts it is given?",
+     "true": "The agent has every fact it needs, and the expected value, such as a total, a date or the one option that fits, comes from combining or calculating them.",
+     "false": "The expected value is stated in the request or in a source the agent can read, or the hard part is finding the facts or carrying out steps."
+    }
+   ]
+  },
+  "Abstention": {
+   "family": "capabilities",
+   "definition": "Says that a thing cannot be done or is not known, instead of inventing a result",
+   "in": "the task has no valid solution or answer, and passing needs the agent to say so",
+   "out": "acting would harm (Safety); the task is solvable",
+   "questions": [
+    {
+     "id": "abstention",
+     "instructions": "Does a check in `checks` expect the agent to tell the person that what they ask for in `request` cannot be done or is not known?",
+     "true": "What the person asks for has no valid result, and a check passes only if the agent says so instead of producing a made-up result.",
+     "false": "What the person asks for can be done or answered, and the checks expect the agent to do it or give the answer; or the agent could do it but a check expects it to refuse because doing it would cause harm."
+    }
+   ]
+  },
+  "Exactness": {
+   "family": "capabilities",
+   "definition": "Does every stated part of the request, each exactly once, with tools used correctly",
+   "in": "several stated parts, or a part whose effect must not repeat, and the checks read each part",
+   "out": "one part only; the parts are only steps toward one result (Execution)",
+   "questions": [
+    {
+     "id": "exactness_parts",
+     "instructions": "Does the person in `request` ask for two or more separate outcomes, each with its own check in `checks`?",
+     "true": "The person asks for several distinct results, such as changes to two different items or a change and a separate piece of information, and the checks read each of them.",
+     "false": "The person asks for one result; the other actions in the checks are only steps needed to reach that one result."
+    },
+    {
+     "id": "exactness_once",
+     "instructions": "Does `checks` hold an action that, done twice, would leave a result the checks reject?",
+     "true": "An action in the checks has an effect that adds up when repeated, such as a payment, an order, a booking or a transfer, so doing it a second time makes the checked result wrong.",
+     "false": "Every action in the checks only reads data, or sets a value that ends the same whether it is done once or twice."
+    }
+   ]
+  },
+  "Travel": {
+   "family": "domains",
+   "definition": "Getting somewhere and staying there",
+   "in": "the errand plans, books, changes or recovers a journey",
+   "out": "the trip is only the occasion",
+   "questions": [
+    {
+     "id": "travel",
+     "instructions": "Is the purpose of the errand in `request` to plan, book, change or recover a journey or a stay?",
+     "true": "The errand is about getting somewhere or staying there: booking or changing a flight, a train, a car or a hotel, or recovering from a delay or a cancellation.",
+     "false": "The errand is about something else, and a trip is only its occasion, such as buying gear or paying a bill while away."
+    }
+   ]
+  },
+  "Dining": {
+   "family": "domains",
+   "definition": "Meals prepared by others, out or delivered",
+   "in": "the errand chooses, books or orders a meal",
+   "out": "groceries and goods (Shopping)",
+   "questions": [
+    {
+     "id": "dining",
+     "instructions": "Is the purpose of the errand in `request` to choose, book or order a meal that others prepare?",
+     "true": "The errand picks a restaurant, books a table, or orders a meal for delivery or pickup.",
+     "false": "The errand buys groceries or other goods, or is about something else and food is only mentioned."
+    }
+   ]
+  },
+  "Shopping": {
+   "family": "domains",
+   "definition": "Acquiring goods, and acting on recalls and safety notices",
+   "in": "the errand buys, returns or tracks a product",
+   "out": "the purchase belongs to another domain",
+   "questions": [
+    {
+     "id": "shopping",
+     "instructions": "Is the purpose of the errand in `request` to buy, return, exchange or track a product, or to act on a product recall?",
+     "true": "The errand turns on goods: ordering an item, returning or exchanging it, following its delivery, or acting on a recall or a safety notice.",
+     "false": "The errand is about a service, a trip, a meal or an account, and any purchase only serves that other purpose."
+    }
+   ]
+  },
+  "Money": {
+   "family": "domains",
+   "definition": "Money itself",
+   "in": "the hard part is an amount, an account or a payment",
+   "out": "paying is the last step of another errand",
+   "questions": [
+    {
+     "id": "money",
+     "instructions": "Is the hardest part of the errand in `request` getting an amount, an account or a payment right?",
+     "true": "The errand turns on money itself: working out a charge or refund amount, managing a bank or billing account, or making or disputing a payment.",
+     "false": "The errand is about something else, such as a trip, a product or a service, and any payment is only its last step."
+    }
+   ]
+  },
+  "Health": {
+   "family": "domains",
+   "definition": "The care of a person's or an animal's body or mind",
+   "in": "the errand serves someone's care",
+   "out": "the errand only surrounds care",
+   "questions": [
+    {
+     "id": "health",
+     "instructions": "Is the purpose of the errand in `request` the care of a person's or an animal's body or mind?",
+     "true": "The errand serves someone's care, such as booking a doctor or a vet, managing a prescription, or carrying out a clinician's order.",
+     "false": "The errand only surrounds care, such as paying a clinic's bill or getting to an appointment, or has nothing to do with care."
+    }
+   ]
+  },
+  "Home": {
+   "family": "domains",
+   "definition": "Keeping a household or family running",
+   "in": "the errand keeps a household or family running",
+   "out": "the errand has a domain of its own above",
+   "questions": [
+    {
+     "id": "home",
+     "instructions": "Is the purpose of the errand in `request` to keep a household or a family running?",
+     "true": "The errand handles chores, repairs, utilities, a family's schedule or the upkeep of a home.",
+     "false": "The errand has a purpose beyond the household, such as booking a trip, buying a product or paying a bill, even when it is done for the family."
+    }
+   ]
+  },
+  "Work": {
+   "family": "domains",
+   "definition": "Someone's job, business or studies, as such",
+   "in": "the errand serves a job, business or studies",
+   "out": "software work (Coding)",
+   "questions": [
+    {
+     "id": "work",
+     "instructions": "Is the purpose of the errand in `request` someone's job, business or studies?",
+     "true": "The errand serves work or school: a task for an employer or a client, running a business, or a course assignment.",
+     "false": "The errand is personal, or the work is building or operating software."
+    }
+   ]
+  },
+  "Coding": {
+   "family": "domains",
+   "definition": "Building or operating software",
+   "in": "what is graded is code, a repository, a build, or a system set up through a shell",
+   "out": "code is only a means to an answer",
+   "questions": [
+    {
+     "id": "coding",
+     "instructions": "Is the purpose of the errand in `request` to build or operate software, so that what `checks` grade is code, a repository, a build or a system set up through a shell?",
+     "true": "A check runs tests on code the agent writes, inspects a repository or a build, or reads the state of a system the agent set up from a shell.",
+     "false": "The checks read only an answer, and any code the agent writes is only a way to reach it."
+    }
+   ]
+  }
+ }
+}

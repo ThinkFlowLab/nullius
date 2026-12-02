@@ -11,21 +11,15 @@
 #nullius-builder .nb-errorlist { background: var(--nb-soft); border-left: 2px solid var(--bad); padding: 12px 15px; margin-bottom: 16px; border-radius: 0 6px 6px 0; }
 #nullius-builder .nb-errorlist button { color: var(--bad); background: none; border: none; padding: 4px 0; text-align: left; display: block; font-size: 12px; }
 #nullius-builder .nb-saved { width: min(640px, calc(100vw - 32px)); max-height: min(70vh, 640px); }
+#nullius-builder .tasks-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+#nullius-builder .tasks-dialog .tasks-browse { padding: 0; border: 0; background: none; }
+#nullius-builder .tasks-dialog details.tasks-paste { border-top: 0; margin-top: 0; padding-top: 0; }
+#nullius-builder .tasks-dialog-acts { display: flex; justify-content: flex-end; margin-top: 20px; }
 #nullius-builder .std-yoursets { margin-top: 10px; }
 #nullius-builder .nb-dialoghead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #nullius-builder .nb-dialoghead h2 { margin: 0; }
 #nullius-builder .nb-dialogclose { flex: none; display: grid; place-items: center; padding: 0; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--nb-muted); font-size: 20px; line-height: 1; cursor: pointer; }
 #nullius-builder .nb-dialogclose:hover { background: var(--nb-soft); color: var(--nb-text); }
-/* a message: a toast at the bottom right, its bar counting down the seconds it stays; paused while pointed at */
-#nullius-builder .nb-toast { position: fixed; inset: auto 16px 16px auto; margin: 0; z-index: 50; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 32px)); padding: 12px 10px 14px 16px; border: 1px solid var(--nb-line); border-radius: 10px; background: var(--nb-surface); color: var(--nb-text); font-size: 13px; box-shadow: 0 12px 32px #0005; overflow: hidden; }
-#nullius-builder .nb-toast:not(:popover-open) { display: none; }
-#nullius-builder .nb-toast[hidden] { display: none; }
-#nullius-builder .nb-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#nullius-builder .nb-toast-close { flex: none; display: grid; place-items: center; padding: 0; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--nb-muted); font-size: 18px; line-height: 1; cursor: pointer; }
-#nullius-builder .nb-toast-close:hover { background: var(--nb-soft); color: var(--nb-text); }
-#nullius-builder .nb-toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--nb-blue); transform-origin: left; animation: nb-toast-time 5s linear forwards; }
-#nullius-builder .nb-toast:hover .nb-toast-bar, #nullius-builder .nb-toast:focus-within .nb-toast-bar { animation-play-state: paused; }
-@keyframes nb-toast-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 #nullius-builder .nb-savedrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
 #nullius-builder .nb-savedrow > span { min-width: 0; overflow-wrap: anywhere; }
 #nullius-builder .nb-savedrow small { display: block; }
@@ -36,7 +30,6 @@
 @media(max-width:520px) { #nullius-builder .nb-errorlist { padding: 10px; } #nullius-builder .nb-field input { font-size: 16px; } }
 
 #nullius-builder h3 { text-transform: none; letter-spacing: -.1px; }
-#nullius-builder #nb-status:empty { min-height: 0; margin: 0; }
 
 #nullius-builder h2 { scroll-margin-top: 90px; }
 
@@ -152,14 +145,14 @@
 #nullius-builder .nb-tile[hidden] { display: none; }
 #nullius-builder .nb-tile:hover:not([disabled]) { border-color: var(--nb-muted); }
 #nullius-builder .nb-tile:focus-visible { outline: 2px solid var(--nb-blue); outline-offset: 2px; box-shadow: none; }
-#nullius-builder .nb-tile[aria-pressed=true] { border-color: var(--nb-blue); background: var(--nb-tint); }
+#nullius-builder .nb-tile:is([aria-pressed=true], [aria-checked=true]) { border-color: var(--nb-blue); background: var(--nb-tint); }
 #nullius-builder .nb-tile-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 #nullius-builder .nb-tile-head .nb-mark { flex: none; width: 26px; height: 26px; display: grid; place-items: center; color: var(--nb-blue); font-size: 15px; font-weight: 500; }
 #nullius-builder .nb-tile-head .nb-mark svg { width: var(--ic-lg); height: var(--ic-lg); }   /* the marks; an icon here is .ic-lg */
 #nullius-builder .nb-nullius-mark { width: 26px; height: 26px; color: var(--nb-text); }
-#nullius-builder .nb-tile-head strong { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nullius-builder .nb-tile-head strong { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 #nullius-builder .nb-tile-check { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: var(--nb-bg); }
-#nullius-builder .nb-tile[aria-pressed=true] .nb-tile-check { background: var(--nb-blue); }
+#nullius-builder .nb-tile:is([aria-pressed=true], [aria-checked=true]) .nb-tile-check { background: var(--nb-blue); }
 #nullius-builder .nb-tile-line { font-size: 12.5px; line-height: 1.5; color: var(--nb-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #nullius-builder .nb-tile-note { font-size: 11.5px; color: var(--nb-warn); }
 #nullius-builder .nb-tile-foot { margin-top: auto; padding-top: 9px; border-top: 1px solid var(--nb-line); display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; font-size: 11.5px; color: var(--nb-muted); }
@@ -202,7 +195,6 @@
 #nullius-builder .nb-prereq-fix { display: block; margin-top: 4px; font: 12px/1.6 var(--mono); background: var(--nb-soft); border: 1px solid var(--nb-line); border-radius: 5px; padding: 4px 8px; overflow-wrap: anywhere; }
 #nullius-builder .nb-tile-foot:has(> .nb-hoststate:empty:only-child) { display: none; }
 #nullius-builder .nb-pick-grid + .nb-field { margin-top: 18px; }
-#nullius-builder .nb-tile-head strong { white-space: normal; overflow-wrap: anywhere; }
 
 /* Dataset counts and proof badges occupy separate, consistent rows. */
 #nullius-builder .std-optgrid:has(> [data-std-dataset]) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }

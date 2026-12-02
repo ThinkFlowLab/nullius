@@ -270,6 +270,41 @@ __FAMILY__
         out = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(out, [["#nb-add", "#nb-add-custom-agent"], [{"key": "second"}], ["b.B"], ["oracle", "custom-0"]])
 
+    def test_a_segmented_control_answers_the_arrows_as_a_radio_group(self):
+        """The page's own keydown handler and keepFocus on a stand-in Version kind whose click draws it again and hands the
+        keyboard on, as Repository's does: an arrow chooses the next segment that can be chosen, around the ends, and keeps
+        the keyboard; another key, one with Alt, or one outside a segment does nothing."""
+        page = PAGE.read_text(encoding="utf-8")
+        keys = re.search(r"^  root\.addEventListener\('keydown',event=>\{const on=event\.target\.closest\('\[role=radio\]'\).*$", page, re.M)
+        program = r"""
+globalThis.CSS = {escape: s => s}; globalThis.document = {activeElement: null};
+const keepFocus = require(__PAGE__).keepFocus, got = [];
+let keydown = () => {}, off = [];
+const root = {addEventListener: (type, f) => { if (type === 'keydown') keydown = f; }};
+const form = {els: [], contains(e) { return this.els.includes(e); }, querySelector(s) { return this.els.find(e => s === `BUTTON[data-harbor-ref-kind="${e.name}"]`) || null; }};
+const $ = s => s === '#nb-form' ? form : null, field = {name: 'field', closest: () => null, focus() { document.activeElement = this; }};
+const group = {querySelectorAll: s => form.els.filter(e => !(e.disabled && s.includes(':not(:disabled)')))};
+// the segments drawn with `chosen` checked: a segment off cannot be chosen, unless it is the one chosen
+const draw = chosen => { form.els = ['branch', 'tag', 'commit'].map(name => ({name, tagName: 'BUTTON', id: '', disabled: name !== chosen && off.includes(name),
+  attributes: [{name: 'data-harbor-ref-kind', value: name}], matches: () => false, closest(s) { return s === '[role=radio]' ? this : group; },
+  focus() { if (!this.disabled) document.activeElement = this; }, click() { got.push('chose ' + name); draw(name); field.focus(); }})); };
+__KEYS__
+const press = (key, more = {}) => { const e = {key, target: document.activeElement, prevented: false, preventDefault() { this.prevented = true; }, ...more};
+  keydown(e); got.push(key + (more.altKey ? ' with Alt' : '') + ': ' + document.activeElement.name + (e.prevented ? '' : ', not taken')); };
+const from = (chosen, ...keys) => { draw(chosen); form.els.find(e => e.name === chosen).focus(); keys.forEach(k => press(k)); };
+from('branch', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown');
+off = ['tag']; from('branch', 'ArrowRight', 'ArrowLeft');
+off = ['branch', 'tag']; from('commit', 'ArrowRight');
+press('Enter'); press('ArrowLeft', {altKey: true}); field.focus(); press('ArrowRight');
+process.stdout.write(JSON.stringify(got));
+""".replace("__PAGE__", json.dumps(str(PAGE))).replace("__KEYS__", keys.group(0) if keys else "")
+        out = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
+        self.assertEqual(out, ["chose tag", "ArrowRight: tag", "chose commit", "ArrowRight: commit", "chose branch", "ArrowRight: branch",
+                               "chose commit", "ArrowLeft: commit", "chose tag", "ArrowUp: tag", "chose commit", "ArrowDown: commit",
+                               "chose commit", "ArrowRight: commit", "chose branch", "ArrowLeft: branch",   # Tag off: passed over
+                               "ArrowRight: commit",                                                      # the only one: stays
+                               "Enter: commit, not taken", "ArrowLeft with Alt: commit, not taken", "ArrowRight: field, not taken"])
+
 
     def test_saving_closes_an_open_start_over_question(self):
         """Save swaps in its own copy of the draft, so a Yes left open would clear the saved recipe's successor."""

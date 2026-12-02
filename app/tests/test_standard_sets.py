@@ -28,7 +28,7 @@ from nullius.harbor import feed
 from nullius.standard import cli
 from nullius.standard.contract import definitions
 from nullius.standard.requirements import install
-from nullius.standard.runner import job, merge, run, sets, shard
+from nullius.standard.runner import job, merge, rerun, run, sets, shard
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "standard", "catalogue")
 NOP = {"nop": {"source": "nullius", "from": "nothing said"}}
@@ -146,6 +146,10 @@ for line in sys.stdin:
         self.assertEqual(score["reward"], 1)
         self.assertEqual(read(os.path.join(folder, "config.json"))["standard"]["task_set"]["questions"], q)
         self.assertEqual(sets.from_job(self.b, folder)["questions"], q)
+        # run again in its job: asked the job's questions, not its conversation's every one
+        with mock.patch.object(rerun, "resolve", return_value=(self.b, definitions.control(self.b, "nop"))):
+            rerun.rerun(folder, ["good__u0000"], say=lambda s: None)
+        self.assertEqual(read(os.path.join(folder, "good__u0000", "verifier", "score.json"))["reward"], 1)
 
     def test_invalid_question_membership_never_saves(self):
         for questions in ([], {"all": {"good": []}}, {"all": {"good": ["unknown"]}},

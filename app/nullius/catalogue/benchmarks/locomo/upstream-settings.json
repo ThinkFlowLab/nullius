@@ -46,7 +46,7 @@
   {"entry": "task_eval/evaluate_qa.py", "setting": "--rag-mode", "values": "dialog, observation, summary", "default": "(none)",
    "nullius": "option:retrieval"},
   {"entry": "task_eval/evaluate_qa.py", "setting": "--rag-mode (a memory under test)", "values": "dialog, observation, summary", "default": "dialog",
-   "nullius": "option:rag_mode"},
+   "nullius": "option:retrieval"},
   {"entry": "task_eval/evaluate_qa.py", "setting": "--retriever", "values": "dragon, contriever, dpr, openai", "default": "contriever",
    "nullius": "option:retriever"},
   {"entry": "task_eval/evaluate_qa.py", "setting": "--top-k", "values": "an integer", "default": "5",

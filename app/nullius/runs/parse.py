@@ -8,6 +8,7 @@ and redact on the way in.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import stat
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from nullius.runs import verifier
 from nullius.runs import classify
@@ -32,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "26"
+SCHEMA = "30"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -66,6 +68,44 @@ def _retried_cost(trial_dir: str, n: int) -> float | None:
                        .get("cost_usd")]
              if isinstance(c, (int, float)) and not isinstance(c, bool)]
     return sum(costs) if costs else None
+
+
+def _rerun_mark(res: dict) -> dict:
+    """``standard.rerun`` of a standard trial's result, read leniently: the try a person asked for, its time and
+    reason as text; {} otherwise."""
+    std = res.get("standard") if isinstance(res.get("standard"), dict) else {}
+    mark = std.get("rerun")
+    if not isinstance(mark, dict):
+        return {}
+    return {"by": str(mark.get("by") or "hand"), "at": str(mark.get("at") or ""), "reason": redact(str(mark.get("reason") or "")),
+            "replaced": mark.get("replaced") if isinstance(mark.get("replaced"), dict) else {}}
+
+
+def _reruns(res: dict) -> list:
+    """A job's ``reruns`` (``standard/runner/rerun.py``), each read leniently: what a page lists of each re-run."""
+    rows = res.get("reruns")
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    said = lambda v: {str(k): x for k, x in v.items() if isinstance(x, (str, int, float))} if isinstance(v, dict) else {}
+    out = []
+    for r in rows if isinstance(rows, list) else ():
+        if not isinstance(r, dict):
+            continue
+        replaced = [x for x in r.get("replaced") or [] if isinstance(x, dict)] if isinstance(r.get("replaced"), list) else []
+        begun = [x for x in r.get("begun") or [] if isinstance(x, dict)] if isinstance(r.get("begun"), list) else []
+        empty = [str(t) for t in r.get("no_result") or [] if isinstance(t, str)] if isinstance(r.get("no_result"), list) else []
+        out.append({"at": str(r.get("at") or ""), "finished_at": str(r.get("finished_at") or ""),
+                    "reason": redact(str(r.get("reason") or "")),
+                    "trials": [str(t) for t in r.get("trials") or [] if isinstance(t, str)] if isinstance(r.get("trials"), list) else [],
+                    "replaced": [{"trial": str(x.get("trial") or ""), "unit": str(x.get("unit") or ""), "try": num(x.get("try")),
+                                  "was": said(x.get("was")), "now": said(x.get("now"))} for x in replaced],
+                    # the tasks it began, planned and never begun before; the trials it took that had no result
+                    **({"begun": [{"trial": str(x.get("trial") or ""), "unit": str(x.get("unit") or ""), "now": said(x.get("now"))}
+                                  for x in begun]} if begun else {}),
+                    **({"no_result": empty} if empty else {}),
+                    # its trials' costs, kept when its ledger could not be read at its end, are not what it spent
+                    "max_usd": num(r.get("max_usd")), "spent_usd": None if r.get("spent_from") == "trials" else num(r.get("spent_usd")),
+                    "stopped": r.get("stopped") is True})
+    return out
 
 
 def _retries_of(res: dict) -> int:
@@ -306,6 +346,10 @@ class Trial:
     # `standard.retries`). 0 when it did not, or does not say: Harbor retries
     # under the trial's own name and keeps no count in it.
     n_retries: int = 0
+    # A try a person asked for after the run ended (``standard.rerun``: by
+    # "hand", ``at``, ``reason``, the result it ``replaced``); {} for every
+    # other try.
+    rerun: dict = field(default_factory=dict)
     # What the tries before this one cost, summed: kept in the job's
     # `retried/` (`tries`), never a trial of their own, but paid for all the
     # same, so the job's cost counts them (`Job.total_cost_usd`). None when
@@ -343,6 +387,14 @@ class Trial:
     # `done`, `fail`, `steps`, `time`, `calls` or `end`, or the benchmark's own
     # word for it; "" when it says none.
     ended_by: str = ""
+    # The unit a standard trial ran, as its benchmark names it (`standard.unit`): its task
+    # name turns a `/` into `-`, so two units can share one name. None when the trial records none or an empty one.
+    unit: str | None = None
+    # The benchmark and its version as the trial's own record says them (`standard.benchmark`,
+    # `standard.benchmark_version`): a merged job's own may be another's. "" when it records none, or one
+    # redaction would change: two redacted names read alike.
+    benchmark: str = ""
+    benchmark_version: str = ""
 
     @property
     def ended_label(self) -> str:
@@ -481,6 +533,16 @@ class Job:
     # The task set a Nullius standard job ran (config ``standard.task_set``): its name, its label (its name for a
     # job from before labels) and id, its benchmark, and ``units``, its number of ids. {} for every other job.
     task_set: dict = field(default_factory=dict)
+    # A Nullius standard job planned on a whole and started on some of it (config ``standard.start_with``): how the
+    # start was named, ``by`` count, file, set or ids (named one by one), and ``name`` (the file's, the set's label,
+    # "the tasks chosen" for ids; "" for a count),
+    # and ``units``, the start's number of units. {} for every other job: the plan is then the job's from the start.
+    start_with: dict = field(default_factory=dict)
+    # Each time chosen trials of a Nullius standard job were run again in it (``result.json`` ``reruns``,
+    # ``standard/runner/rerun.py``): {at, reason, trials, replaced [{trial, unit, try, was, now}], begun [{trial, unit,
+    # now}] and no_result [trial] when it had any, max_usd, spent_usd, stopped}, oldest first. [] for a job never
+    # run again.
+    reruns: list = field(default_factory=list)
     # How the job was launched, as its config.json recorded it with Harbor's
     # defaults filled in (launch_of). Empty when config.json is absent.
     launch: dict = field(default_factory=dict)
@@ -497,6 +559,9 @@ class Job:
     # pinned and who served, the limits and the caps. A fact the job does not record is not a key. {} for
     # every other job.
     identity: dict = field(default_factory=dict)
+    # A merge forced over jobs that differed or held foreign trials (`standard.merged_despite`): the job's
+    # dataset is not surely each trial's.
+    forced_merge: bool = False
 
     @property
     def agent_label(self) -> str:
@@ -521,6 +586,13 @@ class Job:
         """How many trials the run set out to do — Harbor's own count when it
         recorded one, else the task count from the config."""
         return self.n_total_trials or self.n_tasks
+
+    @property
+    def n_tasks_run(self) -> int:
+        """How many of the job's tasks have an attempt that ended: of ``n_tasks`` planned, for a job started on
+        some of its plan (``start_with``) the tasks run so far."""
+        return len({re.sub(r"(__u\d+)r\d+$", r"\1", t.trial_name) if self.standard else t.task_name
+                    for t in self.trials})
 
     @property
     def is_running(self) -> bool:
@@ -714,9 +786,53 @@ class Job:
         eligible = [t for t in self.trials if not t.is_infra]
         return (self.n_resolved / len(eligible)) if eligible else None
 
+    def task_id(self, trial) -> tuple | None:
+        """A task wherever it ran: the benchmark and version the trial records, the job's dataset and the trial's raw unit.
+        None when any is missing, or the dataset is not surely the trial's (another benchmark's job, a forced
+        merge): its identity is unresolved and it matches nothing."""
+        key = (trial.benchmark, trial.benchmark_version, self.dataset, trial.unit)
+        if not all(key[:3]) or trial.unit is None or self.forced_merge or trial.benchmark != self.identity.get("benchmark"):
+            return None
+        return key
+
     @property
     def n_infra(self) -> int:
         return sum(1 for t in self.trials if t.is_infra)
+
+
+class TaskRef(NamedTuple):
+    """A trial's task, as Compare, feasibility and the task flags all key it (``task_ref``)."""
+    key: object     # across runs: ``Job.task_id``; an unresolved standard trial's names its own job; else the task_base
+    name: str       # as its job shows it: a standard trial's raw unit, else its task_base
+    local: object   # within its job, where its flag is (``local_task``)
+    shared: bool    # another job's trial can carry this key
+
+
+def local_task(trial):
+    """The trial's task within its job: its raw unit, as a tuple no task name equals, else its ``task_base``."""
+    return trial.task_base if trial.unit is None else (trial.unit,)
+
+
+def task_ref(job, trial) -> TaskRef:
+    """The trial's task. A standard trial (its job's header says so, or its own record: a unit, a benchmark) matches
+    another run's on its exact identity alone; unresolved, its key holds its job, and equals no other job's key and
+    no resolved one. Any other trial keeps its ``task_base``."""
+    local = local_task(trial)
+    if not (job.standard or trial.unit is not None or trial.benchmark):
+        return TaskRef(local, local, local, True)
+    exact = job.task_id(trial)
+    return TaskRef(exact or (None, job.dir, job.job_id, local), trial.unit or trial.task_base, local, exact is not None)
+
+
+def task_selector(key) -> str:
+    """A key of tasks (``TaskRef.key``, a Compare row's) as a URL carries it."""
+    return hashlib.sha256(repr(key).encode()).hexdigest()[:16]
+
+
+def shared_tasks(jobs) -> set:
+    """The tasks every job ran, by ``Job.task_id``: a trial whose identity is unresolved is in none."""
+    sets = [{job.task_id(t) for t in job.trials} - {None} for job in jobs]
+    return set.intersection(*sets) if sets else set()
 
 
 def is_preparing_job_dir(path: str) -> bool:
@@ -909,12 +1025,16 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         has_trace=os.path.isfile(trace_path),
         n_rate_limited_retries=count_rate_limits(os.path.join(trial_dir, "agent", "gateway.log")),
         n_retries=_retries_of(res),
+        rerun=_rerun_mark(res),
         retried_cost_usd=_retried_cost(trial_dir, _retries_of(res)),
         env_type=((res.get("config") or {}).get("environment") or {}).get("type", ""),
         started_at=_iso(res.get("started_at")),
         finished_at=_iso(res.get("finished_at")),
         phases=phases,
         ended_by=_ended_by(res, trial_dir),
+        unit=unit if isinstance(std := res.get("standard"), dict) and isinstance(unit := std.get("unit"), str) and unit else None,
+        benchmark=b if isinstance(std, dict) and isinstance(b := std.get("benchmark"), str) and redact(b) == b else "",
+        benchmark_version=v if isinstance(std, dict) and isinstance(v := std.get("benchmark_version"), str) and redact(v) == v else "",
     )
 
 
@@ -1255,8 +1375,17 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
                      "id": str(ts.get("id") or ""), "benchmark": str(std.get("benchmark") or ""),
                      "units": len(ts["units"]) if isinstance(ts.get("units"), list) else 0}
                     if isinstance(ts.get("name"), str) and ts["name"] else {})
+    sw = std.get("start_with") if isinstance(std.get("start_with"), dict) else {}
+    if isinstance(sw.get("units"), list):
+        src = sw.get("units_file") if isinstance(sw.get("units_file"), dict) else sw.get("task_set") if isinstance(sw.get("task_set"), dict) else {}
+        by = "file" if sw.get("units_file") else "set" if sw.get("task_set") else "count" if "count" in sw else "ids"
+        job.start_with = {"by": by, "units": len(sw["units"]),
+                          "name": (str(src.get("label") or src.get("name") or "") if by == "set" else "the tasks chosen" if by == "ids"
+                                   else str(src.get("name") or ""))}
     job.budget = _budget(res.get("budget"))
     job.identity = identity_of(cfg, res, job.agent_version)
+    job.forced_merge = bool(std.get("merged_despite"))
+    job.reruns = _reruns(res)
     job.standard = bool(std)
     setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
     was = (std.get("benchmark_options") or {}).get("agent") if isinstance(std.get("benchmark_options"), dict) else None

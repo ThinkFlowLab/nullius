@@ -102,12 +102,13 @@
     const del = t.closest('#HOSTS [data-host-delete]');
     if (del) change(del.closest('[data-machine]'), null, del.closest('.host-delete').querySelector('[data-host-said]'));
   });
-  // Enter in an edit field saves; Escape closes a row's panel
+  // Enter in an edit field saves; Escape closes a row's panel, and not Settings over a page
   document.addEventListener('keydown', event => {
     const row = event.target.closest?.('#HOSTS [data-machine]');
     if (!row) return;
     if (event.key === 'Enter' && event.target.closest('[data-host-edit] input')) { event.preventDefault(); row.querySelector('[data-host-save]').click(); }
     if (event.key === 'Escape' && opened[row.dataset.machine]) {
+      event.preventDefault();
       const name = opened[row.dataset.machine]; open(row, null); row.querySelector(`[data-open="${name}"]`)?.focus();
     }
   });

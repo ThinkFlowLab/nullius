@@ -309,7 +309,7 @@ class Routes(unittest.TestCase):
         self.assertIn('id="tab-judgement" role="tab" type="button" data-tab="judgement"', html); self.assertIn(">Decision model judge</button>", html)
         self.assertIn('id="tab-llm-judge"', html); self.assertIn(">LLM judge</button>", html)
         self.assertIn('id="judgement"', html); self.assertIn('id="llm-judgement"', html)
-        self.assertIn("LLM judge not configured: needs a model", html)                     # the OpenRouter key is set, the model is not
+        self.assertIn("LLM judge not configured (needs a model)", html)                     # the OpenRouter key is set, the model is not
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-route-test", "LLM_JUDGE_MODEL": "vendor/m"}):
             html = self.get_ok("/trial/active-run/task-001").get_data(as_text=True)
         self.assertIn('<input type="hidden" name="lane" value="llm">', html)

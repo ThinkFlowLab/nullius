@@ -412,8 +412,8 @@ commands share the user storage shown by `nullius paths`.
 
 The user catalogue overlays bundled entries by whole folder: a key in
 `benchmarks/`, `agents/` or `modules/` replaces that complete entry, without
-mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy and its
-local proof records; saved runs and credentials remain.
+mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy;
+its local proof records, saved runs and credentials remain. Proofs the bundled entry cannot take keep the copy: the page names their versions and file.
 
 ### A benchmark
 
@@ -509,7 +509,8 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `limit` | `true`: a bound of the upstream's own (steps, errors) |
 | `step` | `where`: where the work runs, such as the VMs' provider, asked on Where, one value as fixed; `dataset`: what its datasets need, asked on Dataset for the datasets it applies to |
 | `by` | Its default under each value of another option, e.g. each OSWorld agent's own steps |
-| `yours` | With `by`: default value for an external agent or Module |
+| `yours` | An agent's or a Module's default, when it differs from the setups'; with `by`, the default an external one shows |
+| `only` | `{value: [setups]}`: a value those setups alone take; another participant given it is refused |
 | `setups` | `["original"]`, `["original", "model"]`: a setting of the paper's pipeline. Without it the option is the port's (`["yours"]`); `["agent"]`: an agent's run alone, never a Module's or a control's |
 
 - **Temperature** in GSM8K and HumanEval's Original setups: a non-negative decimal, or `default` for the provider's own (`--bench-option temperature=0.5`).
@@ -652,6 +653,7 @@ already accepts arbitrary models needs only the `original` method.
 | Recorded | `standard.setup` in the config and each trial: its name, the model `asked` and `sent`, `comparable_with_paper`, and the benchmark's own agent that ran (`agent`), whose key is also the job's agent (`agent_info.name`) |
 | Attempts | `cli run --attempts K` runs each unit K times; `result.json` carries [`pass_hat_k`](field-guide.md#attempts) |
 | Retries | `cli run --retries N` runs a failed attempt again: [which failures](cli/run.md#retries) |
+| Run again by hand | `cli rerun JOB_DIR` runs chosen or unfinished tasks of an ended job again in it ([Run tasks again](cli/rerun.md)) |
 
 ### A benchmark's own agents
 
@@ -752,7 +754,8 @@ What passed is recorded per dataset in the version's [proofs](#what-is-proven); 
 ## What is proven
 
 Definitions describe what runs; their sibling `proofs.json` records what passed.
-Proof runs update only that file. Each file names its `kind` and `key`, uses
+Proof runs update only that file; for a bundled entry, a file of the same shape
+in the user data directory's `proofs/`, whose versions replace the bundled ones; one the bundle does not declare stays there, unread. Each file names its `kind` and `key`, uses
 schema `nullius.proofs/v1`, and holds a `versions` map: the declared version,
 or `""` when the definition has no `upstream.version`. Each version holds its
 `proven`; a single-version agent or Module also keeps its generated `offers`

@@ -50,7 +50,7 @@ class AgentGrid(unittest.TestCase):
         for c in cards.values():                                                            # origin, protocol, source: filters
             self.assertNotIn("origin-tag", c); self.assertNotIn("std-tag", c)
         html, mem = self.grid("longmemeval")
-        self.assertIn("mem0", mem)
+        self.assertIn("mem0@2.2.1", mem)                                                # each version its card
         self.assertNotIn("keyword-memory", html)                                          # an example, there to read, never to choose
         for k, c in cards.items():
             if k.startswith("osworld"):
