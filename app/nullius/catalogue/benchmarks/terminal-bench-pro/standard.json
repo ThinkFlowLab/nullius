@@ -1,0 +1,89 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "terminal-bench-pro",
+  "label": "Terminal-Bench Pro",
+  "summary": "Each task is its own container, built from the task's Dockerfile as published; the agent works in it, and the task's own tests run there once it has ended.",
+  "family": "agent",
+  "needs": [
+    "agent.workspace/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/alibaba/terminal-bench-pro",
+    "tag": "v1.0",
+    "tested": "321216e78aa4c824f7877f45e3414ea235d7dd5c",
+    "tested_date": "2026-01-06",
+    "license": "Apache-2.0"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ]
+  },
+  "datasets": [
+    {
+      "id": "small",
+      "label": "One task that builds fast",
+      "units": 1,
+      "environment": "task",
+      "subset_of": "full"
+    },
+    {
+      "id": "full",
+      "label": "All 198 tasks",
+      "units": 198,
+      "environment": "task"
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks",
+    "categories": {
+      "difficulty": {
+        "label": "Difficulty",
+        "names": {
+          "easy": "Easy",
+          "medium": "Medium",
+          "hard": "Hard"
+        }
+      },
+      "category": {
+        "label": "Category",
+        "names": {
+          "data-processing": "Data processing",
+          "debugging": "Debugging",
+          "games": "Games",
+          "machine-learning": "Machine learning",
+          "scientific-computing": "Scientific computing",
+          "security": "Security",
+          "software-engineering": "Software engineering",
+          "system-administration": "System administration"
+        }
+      }
+    }
+  },
+  "environments": {
+    "task": {
+      "summary": "The task's own image, built from its environment folder at the pinned commit - its own FROM, as published - with the agent added at run time.",
+      "image": "own"
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the task's tests run on its container as its image left it."
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The task's solution/solve.sh, the authors' reference solution, run in the task's container."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the task's own tests/test.sh, run in its container after the agent ends, writes reward 1"
+  },
+  "limits": {
+    "turn_seconds": 3600
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "key": "terminal-bench-pro",
+  "title": "Terminal-Bench Pro",
+  "category": "Terminal",
+  "domain": "Terminal tasks in a container, in eight balanced categories.",
+  "scoring": "Test script",
+  "harness": [
+    "standard",
+    "harbor"
+  ],
+  "origin": "official",
+  "published": {
+    "agent": "claude-code",
+    "says": "Claude Code, the agent the authors' README command runs. Their leaderboard also ranks Codex CLI and iFlow CLI."
+  },
+  "good_to_know": [
+    "Every task gives the agent 3,600 seconds."
+  ],
+  "upstream_limitations": [
+    "All but three tasks build on images from the authors' registry, skylensage-registry.cn-hangzhou.cr.aliyuncs.com. It did not answer during validation (upstream issue 10): those tasks end in setup errors. The one-task dataset does not need it.",
+    "A local run is not a leaderboard entry: results go to the authors by email, and they alone run the 200 private tasks.",
+    "The authors replaced apache-log-security-analyzer after release v1.0, for quality issues.",
+    "Most tests download package lists and uv within their time limit, 360 seconds for 165 tasks: on a slow connection they can time out."
+  ],
+  "limitations": [
+    "optimize-product-search-query and retrieve-vault-root-token are left out: their image starts a service from its ENTRYPOINT, which Nullius replaces and Harbor keeps.",
+    "Nullius gives public internet access to 23 tasks, those whose reference solution downloads something, during the agent or reference solution. The other 175 keep only their model route; Harbor gives it to every task.",
+    "On Nullius, the tests get internet access after the agent ends. What the agent left running is stopped first, except in the 10 tasks whose tests need it."
+  ],
+  "datasets": [
+    {
+      "key": "terminal-bench-pro",
+      "title": "Terminal-Bench Pro public set",
+      "tasks": 200,
+      "official": "https://github.com/alibaba/terminal-bench-pro",
+      "registry": "terminal-bench-pro@1.0",
+      "hub": "",
+      "verifier": "Each task's own test script, run after the agent stops.",
+      "source": "Harbor registry",
+      "notes": "The 200 public tasks of release v1.0."
+    }
+  ],
+  "report": {
+    "sources": [
+      "terminal-bench-pro",
+      "terminal-bench-pro/terminal-bench-pro"
+    ]
+  },
+  "citation": "@misc{wang2025letflowagenticcrafting,\n      title={Let It Flow: Agentic Crafting on Rock and Roll, Building the ROME Model within an Open Agentic Learning Ecosystem}, \n      author={Weixun Wang and XiaoXiao Xu and Xander Xu and others},\n      year={2025},\n      eprint={2512.24873},\n      archivePrefix={arXiv},\n      primaryClass={cs.AI},\n      url={https://arxiv.org/abs/2512.24873}, \n}",
+  "citation_source": "https://github.com/alibaba/terminal-bench-pro",
+  "evidence": [
+    {
+      "label": "Why",
+      "path": "why"
+    },
+    {
+      "label": "Timed out",
+      "path": "timed_out",
+      "unless": [
+        "no"
+      ]
+    },
+    {
+      "label": "Test output",
+      "path": "output"
+    }
+  ]
+}
