@@ -332,9 +332,12 @@ class Recipe(unittest.TestCase):
         r.update(**kw)
         return recipe.compile(r)
 
-    def test_a_setup_and_a_judge_need_a_provider_that_serves_chat(self):
+    def test_a_setup_and_a_judge_need_a_provider_that_serves_what_they_speak(self):
         said = [e["message"] for e in self.compiled(others=["original"], provider="anthropic", model="claude-x")["errors"]]
         self.assertIn("Anthropic does not serve what LoCoMo 3eb6f2c original speaks: choose another provider.", said)
+        said = [e["message"] for e in self.compiled(others=["original"], benchmark="clawmark", datasets=["no_accounts"],
+                                                    provider="anthropic", model="claude-x")["errors"]]    # its setup speaks messages
+        self.assertFalse([m for m in said if "does not serve" in m], said)
         said = [e["message"] for e in self.compiled(others=["nop"], benchmark="longmemeval", datasets=["longmemeval_s"], provider="anthropic")["errors"]]
         self.assertIn("Anthropic does not serve what LongMemEval's judge speaks: choose another provider.", said)
 

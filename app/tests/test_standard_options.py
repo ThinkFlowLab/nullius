@@ -74,6 +74,13 @@ class Problems(unittest.TestCase):
         pattern = {"summary": "s", "pattern": "^[0-9]+$", "default": "40", "writes": {"40": "x"}}
         self.assertTrue(definitions.problems(agent(options={"effort": pattern}), "agent"))
 
+    def test_names_name_some_of_its_values_each_its_own(self):
+        self.assertEqual(definitions.problems(agent(options={"effort": dict(EFFORT, names={"high": "High"})}), "agent"), [])
+        for names in ({"max": "Max"}, {"high": ""}, {"high": "Same", "low": "Same"}, ["high"]):
+            with self.subTest(names=names):
+                self.assertIn("options.effort.names: a name for some of its values, each its own",
+                              definitions.problems(agent(options={"effort": dict(EFFORT, names=names)}), "agent"))
+
     def test_a_name_and_a_summary(self):
         bad = definitions.problems(agent(options={"Effort": dict(EFFORT), "effort": dict(EFFORT, summary="")}), "agent")
         self.assertIn("options: 'Effort' is not a name (lower case letters and _)", bad)

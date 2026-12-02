@@ -234,7 +234,7 @@ def cmd_list(a):
         print(("Modules" if kind == "module" else definitions.KINDS[kind]["dir"]) + ":")
         for d in got[kind]:
             side = d.get("needs") if kind == "benchmark" else d.get("offers")
-            print(f"  {d.get('_ref') or d['key']:<18} {('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'nothing proven yet'}"
+            print(f"  {d.get('_ref') or d['key']:<18} {'Original only' if kind == 'benchmark' and not side else ('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'nothing proven yet'}"
                   + (f" · {definitions.origin_of(d).capitalize()}" if kind != "module" else ""))
             up = d.get("upstream") or {}
             if up.get("repository"):
@@ -310,7 +310,7 @@ def cmd_fit(a):
     b = definitions.get("benchmark", a.benchmark)
     if not b:
         sys.exit(f"no benchmark {a.benchmark!r}")
-    print(f"{b['label']} ({definitions.said(b['family'])} benchmark) needs: " + ", ".join(b["needs"]))
+    print(f"{b['label']} ({definitions.said(b['family'])} benchmark) needs: " + (", ".join(b["needs"]) or "no port: it runs only as its Original setup"))
     for p in b["needs"]:
         print(f"  {p}: {ports.PORTS[p]['summary']}")
         have = definitions.port_skills(p)
