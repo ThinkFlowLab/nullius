@@ -156,6 +156,13 @@
     }
   },
   "only_for": [
-    "swe-bench-verified"
+    "swe-bench-verified",
+    "swe-bench-multilingual"
+  ],
+  "prepare_image": [
+    "{install}/.venv/bin/python",
+    "{here}/run.py",
+    "image",
+    "{image}"
   ]
 }

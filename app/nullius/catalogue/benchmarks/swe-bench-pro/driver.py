@@ -137,6 +137,8 @@ def setup(unit, dir):
     check = (f"{capture()}; cp {CAPTURED} {LOGS}/model.patch; rm -f -- {LOGS}/reward.txt {LOGS}/reward.json; "
              "exec bash /tests/test.sh")
     return {"prompt": prompt, "environment": "task", "image": image,
+            "env": {"MSWEA_MINI_CONFIG_PATH": "/tmp/nullius-mini-config/mini_toolcall.yaml"},
+            "mount": {"v2/tooling/configs": "/tmp/nullius-mini-config"},
             **({"agent_seconds": int(agent)} if agent else {}),              # the task's own budget, not the run's
             "verify": {"copy": {f"{TASKS}/{unit}/tests": "/tests"}, "run": ["bash", "-c", check], "collect": LOGS,
                        "seconds": verifier.get("timeout_sec") or 3000,

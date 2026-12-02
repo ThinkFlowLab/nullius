@@ -2649,6 +2649,8 @@ class Run:
                       **getattr(box, "agent_proxy", {})}
             path = ":".join(([box.env["PATH"]] if "PATH" in box.env else []) + [box.path]
                             + install.bin_dirs(self.inst) + [d + "/bin" for _, d in box.runtimes.values()])
+            inside["NULLIUS_TASK_PATH"] = ":".join(p for p in (box.env.get("PATH"), box.path) if p)
+            inside["IS_SANDBOX"] = "1"  # Harbor's marker: root agents are inside a task sandbox.
             argv = box.exec_argv(container.in_runtime(cmd, box.runtimes), inside, path, interactive=interactive)
             return argv, container.program_env(inside)
         if self.backend == "local":
@@ -2774,6 +2776,8 @@ class Run:
         box = None
         try:
             image = self.own_image(spec)
+            if self.other["_kind"] == "agent" and self.other.get("prepare_image"):
+                image = self.prepare_agent_image(image, setup, os.path.dirname(home))
             cfg = container.image_config(image)
             volumes = {container.within(self.up or self.bench["_here"], src): inside for src, inside in (setup.get("mount") or {}).items()}
             mounted, runtimes = [], {}
@@ -2799,6 +2803,34 @@ class Run:
         except _Ended:
             box.stop()
             raise
+
+    def prepare_agent_image(self, image: str, setup: dict, trial: str) -> str:
+        """Build the agent's upstream Dockerfile before starting an own-image unit."""
+        out = os.path.join(trial, "agent")
+        os.makedirs(out, exist_ok=True)
+        command = install.words(self.other["prepare_image"],
+                                {"here": self.other["_here"], "install": self.inst, "image": image})
+        # Only the task's configuration, not the run's model environment or credentials.
+        env = {"PATH": os.defpath, **{k: v for k, v in setup.get("env", {}).items() if k != "PATH"}}
+        try:
+            result = run_group(command, 60, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, stopped=self.cancellation)
+            with open(os.path.join(out, "prepare-image.txt"), "w") as f:
+                f.write(result.stderr)
+            if result.returncode:
+                raise container.Unavailable(f"agent image configuration exited {result.returncode}: {result.stderr[-1000:]}")
+            if not result.stdout.strip():
+                return image
+            # Use the existing content-addressed image builder and retain its exact input.
+            with tempfile.TemporaryDirectory() as root:
+                context = os.path.join(root, "image")
+                os.mkdir(context)
+                for folder in (context, out):
+                    with open(os.path.join(folder, "Dockerfile"), "w") as f:
+                        f.write(result.stdout)
+                return container.own_image(self.other, {"build": "image"}, root, out)
+        except subprocess.TimeoutExpired as e:
+            raise container.Unavailable("agent image configuration timed out") from e
 
     @staticmethod
     def box_changes(box) -> Optional[str]:

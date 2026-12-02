@@ -108,6 +108,8 @@ class Setup(unittest.TestCase):
                             {"PATH": "/host/bin", "HOME": "/run/home", "OPENAI_BASE_URL": "http://relay/v1"},
                             "/testbed", "/run/home", box=b)
         self.assertIn("PATH=/task/bin:/image/bin", argv)
+        self.assertEqual(env["NULLIUS_TASK_PATH"], "/task/bin:/image/bin")
+        self.assertEqual(env["IS_SANDBOX"], "1")
         self.assertEqual(env["CONDA_DEFAULT_ENV"], "testbed")
         self.assertEqual(env["HOME"], "/run/home")
         self.assertEqual(env["OPENAI_BASE_URL"], "http://relay/v1")
@@ -222,7 +224,7 @@ class Runtime(unittest.TestCase):
         b = container.Box("job", "u0001", "img", workdir="/app", runtimes={})
         argv, env = r.place(None, ["sh", "x"], {"HOME": "/h", "NULLIUS_RELAY_KEY": "placeholder", "PATH": "/p"}, "/app", "/h", box=b)
         self.assertEqual(argv[:2], ["podman", "exec"])
-        self.assertEqual([argv[i + 1] for i, w in enumerate(argv) if w == "-e"][1:], ["HOME=/h", "NULLIUS_RELAY_KEY"])
+        self.assertEqual([argv[i + 1] for i, w in enumerate(argv) if w == "-e"][1:], ["HOME=/h", "IS_SANDBOX", "NULLIUS_RELAY_KEY", "NULLIUS_TASK_PATH"])
         self.assertEqual((env.get("HOME"), env["NULLIUS_RELAY_KEY"]), (os.environ.get("HOME"), "placeholder"))
 
 def _docker_ready() -> str:

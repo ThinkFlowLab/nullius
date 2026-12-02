@@ -50,7 +50,8 @@ EVAL_SECONDS = 1800                      # the harness's own --timeout default f
 SOLVE_SECONDS = 300
 RESULTS = "/tmp/nullius-swebench-verifier"
 # What the images keep under root's home, where the tests find it: an agent's home is the run's, not root's.
-AGENT_ENV = {"GOPATH": "/root/go", "GOCACHE": "/root/.cache/go-build", "COREPACK_HOME": "/root/.cache/node/corepack"}
+AGENT_ENV = {"MSWEA_MINI_CONFIG_PATH": "swebench.yaml",
+             "SWE_AGENT_CONFIG_PATH": "config/benchmarks/anthropic_filemap_multilingual.yaml", "GOPATH": "/root/go", "GOCACHE": "/root/.cache/go-build", "COREPACK_HOME": "/root/.cache/node/corepack"}
 # The check's proxy as the JVM takes one: its proxy properties, and Maven's resolver told to read them.
 JVM_PROXY = ('if [ -n "${HTTPS_PROXY:-}" ]; then p="${HTTPS_PROXY#*://}"; p="${p%/}"; '
              'export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }'
