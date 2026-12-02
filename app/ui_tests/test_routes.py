@@ -403,6 +403,38 @@ class Routes(unittest.TestCase):
         self.assertTrue(any(call.args[0] is self.foreign and call.args[1] == self.foreign.job_roots
                             for call in self.load_jobs.call_args_list))
 
+    def test_job_score_mode_work_is_bounded_and_fresh_on_each_render(self):
+        job = copy.deepcopy(self.active_job)
+        getter = parse.Job.scored_only.fget
+        calls = []
+
+        def counted(value):
+            calls.append(value.job_id)
+            return getter(value)
+
+        with patch.object(web.shared, "_jobs_for_request", return_value=[job]), \
+                patch.object(parse.Job, "scored_only", property(counted)):
+            counts = []
+            for size in (1, 24):
+                job.trials = [copy.deepcopy(self.active_job.trials[0]) for _ in range(size)]
+                for i, trial in enumerate(job.trials):
+                    trial.trial_name = f"task-{i:03d}"
+                    trial.task_name = f"terminal-bench/task-{i:03d}"
+                calls.clear()
+                self.get_ok("/job/active-run")
+                counts.append(len(calls))
+            self.assertEqual(counts[0], counts[1])
+            for trial in job.trials:
+                trial.reward = None
+                trial.score = 0.75
+                trial.outcome = "scored"
+            html = self.get_ok("/job/active-run").get_data(as_text=True)
+            self.assertIn('>0.75</b>', html)
+            job.trials[0].reward = 1
+            job.trials[0].outcome = "resolved"
+            html = self.get_ok("/job/active-run").get_data(as_text=True)
+            self.assertIn('class="badge trial-score"', html)
+
     def test_a_rewardkit_verifier_scores_on_the_job_page(self):
         """Harbor's real liveboard-oracle-x4 tree: reward-kit-example's verifier
         writes verifier/reward.json and no reward.txt. The page reads the run

@@ -1,0 +1,8 @@
+{# Local ids keep server and dynamically drawn icons on the same cached sprite. #}
+{% set sprite = icon_sprite() %}
+{% set asset = url_for('icon_asset', version=sprite.version) %}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+{%- for id, box in sprite.symbols %}
+<symbol id="{{ id }}" viewBox="{{ box }}"><use href="{{ asset }}#{{ id }}"/></symbol>
+{%- endfor %}
+</defs></svg>

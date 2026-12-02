@@ -317,6 +317,7 @@ def _install_words(o: dict) -> list:
     return out
 
 
+@definitions.reading()
 def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False, own: bool = False) -> dict:
     """The agents (or Modules) as the Agents page and the builder's Agent step list them, each with its ports
     and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family, default versions), and
@@ -356,17 +357,27 @@ def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False
     return {"entries": out, "problems": bad}
 
 
-def choices() -> dict:
+@definitions.reading()
+def choices(*, benchmark_keys=None) -> dict:
     """What the page offers - choices and the reasons a pair does not fit,
     never a command."""
-    d = _all()
+    d = _all() if benchmark_keys is None or benchmark_keys else {k: [] for k in ("benchmark", "agent", "module")}
     # one entry per benchmark, its default version, which lists the others (``versions``); the fits cover every version
     defaults = [b for b in d["benchmark"] if b.get("_version") == b.get("_default")]
+    benches = d["benchmark"]
+    if benchmark_keys is not None:
+        # Recipes reads only saved benchmarks. Keep the usual default for incomplete
+        # or removed recipes: the browser's fromJSON starts with createStandard.
+        keys = set(benchmark_keys)
+        if keys and defaults:
+            keys.add(defaults[0]["key"])
+        defaults = [b for b in defaults if b["key"] in keys]
+        benches = [b for b in benches if b["key"] in keys]
     return {"benchmarks": [_with_versions(b) for b in defaults],
             # an example (the example memory) is there to read or copy, never to choose
             "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
             "modules": [_other_page(o) for o in d["module"] if not o.get("example")],
-            "fits": match.table(d["benchmark"], d["agent"], d["module"]),
+            "fits": match.table(benches, d["agent"], d["module"]),
             "ports": {p: s["summary"] for p, s in ports.PORTS.items()},
             "providers": list(PROVIDERS)}
 

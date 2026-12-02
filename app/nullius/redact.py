@@ -52,6 +52,13 @@ _USERINFO = re.compile(r"(?<=://)([^/\s:@\[\]]+):([^/\s@\[\]]+)@")
 _REPLACEMENT = "[REDACTED]"
 
 
+# Necessary substrings of every pattern above, deliberately broader than a
+# match. Keep Unicode on the regex path: IGNORECASE also matches e.g. dotless i
+# and long s. The ASCII check avoids changing those existing decisions.
+_HINTS = ("sk-", "gh", "github_pat_", "hf_", "akia", "aiza", "xox", "://", "bearer",
+          "api", "access", "authorization", "password", "secret", "token")
+
+
 def redact(text: str | None) -> str:
     """Return *text* with anything credential-shaped replaced.
 
@@ -61,6 +68,10 @@ def redact(text: str | None) -> str:
     """
     if not text:
         return ""
+    if text.isascii():
+        lower = text.lower()
+        if not any(hint in lower for hint in _HINTS):
+            return text
     out = _PATTERNS[0].sub(_REPLACEMENT, text)
     out = _BARE.sub(_REPLACEMENT, out)
     out = _USERINFO.sub(lambda m: m.group(0) if m.group(2) == _REPLACEMENT else f"{m.group(1)}:{_REPLACEMENT}@", out)

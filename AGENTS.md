@@ -177,5 +177,6 @@ Short and plain: issues, pull requests, their comments, docs.
 | Fixing flagged tasks into a new dataset version | `/fix-flawed-tasks` |
 | A benchmark's Leaderboard labels | `/label-benchmark` |
 | Stale docs | `/docs-drift` |
+| Page loading time | `/page-performance` |
 | The website; a release | `app/site/README.md`; `app/packaging/README.md` |
 | This machine | `.claude/environment.local.md`, if present |

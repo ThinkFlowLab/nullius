@@ -11,6 +11,7 @@ import json
 import math
 
 from nullius.redact import redact
+from .trajectory import search_text
 
 PAGE_SIZE = 12
 CHUNK_SIZE = 6000
@@ -96,11 +97,12 @@ def page(traj, *, query="", kind="all", page=1, position=None, step=None,
         has_errors = any(c.get("failure") for c in item.tool_calls)
         if not {"all": True, "messages": has_message, "tools": has_tools, "errors": has_errors}[kind]:
             continue
-        texts = [str(item.step_id), _text(item.source), _text(item.message)]
-        for call in item.tool_calls:
-            texts.extend(_text(call.get(k)) for k in ("tool_call_id", "name", "arguments", "observation", "failure"))
-        if needle and not any(needle in text.casefold() for text in texts):
-            continue
+        if needle:
+            texts = [str(item.step_id), _text(item.source), search_text(item.message)]
+            for call in item.tool_calls:
+                texts.extend(search_text(call.get(k)) for k in ("tool_call_id", "name", "arguments", "observation", "failure"))
+            if not any(needle in text.casefold() for text in texts):
+                continue
         matching.append(i)
     result["matches"] = len(matching)
     result["pages"] = max(1, math.ceil(len(matching) / PAGE_SIZE))

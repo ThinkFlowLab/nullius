@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from copy import deepcopy
 from nullius.recipes.launch import payload
 from nullius.catalogue import catalog
 APP = Path(__file__).resolve().parents[1]
@@ -30,6 +31,16 @@ class ReferenceRecipes(unittest.TestCase):
     """
 
     FIXTURES = APP / 'tests' / 'fixtures' / 'recipes'
+
+    def test_launch_choices_do_not_expose_mutable_catalogue_fields(self):
+        cat = catalog.load()
+        before = deepcopy(cat.benchmarks)
+        choices = payload(cat, [], standard_benchmarks=set())
+        for benchmark in choices["benchmarks"]:
+            benchmark["harness"].append("changed")
+            benchmark["timeouts"]["changed"] = 1
+            benchmark["published"]["changed"] = True
+        self.assertEqual(cat.benchmarks, before)
 
     @classmethod
     def setUpClass(cls):

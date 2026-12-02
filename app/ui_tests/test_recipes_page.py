@@ -92,8 +92,10 @@ class MissingParts(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_HOME": self.tmp}))
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
 
-    def described(self):
-        r = web.app.test_client().get("/recipes"); self.addCleanup(r.close)
+    def described(self, *, full=False):
+        original = web.builder._builder_data
+        with patch.object(web.builder, "_builder_data", side_effect=lambda **kw: original(**({} if full else kw))):
+            r = web.app.test_client().get("/recipes"); self.addCleanup(r.close)
         data = json.loads(r.get_data(as_text=True).split('<script id="rcp-data" type="application/json">')[1].split("</script>")[0])
         program = ("const D=" + json.dumps(data) + ";const C=require(" + json.dumps(str(STATIC / "command-builder-core.js")) + ")(D.schema);"
                    "const P=require(" + json.dumps(str(STATIC / "recipes.js")) + ");const out={};"
@@ -116,6 +118,18 @@ class MissingParts(unittest.TestCase):
         self.assertEqual(out["gone benchmark"]["cells"][0], "no-such-bench")
         self.assertTrue(out["gone runner"]["said"].startswith("Runner: "))
         self.assertEqual(out["copy"], ["a (copy)", "a (copy 2)"])
+        self.assertEqual(out, self.described(full=True))
+
+    def test_scoped_choices_keep_standard_versions_defaults_and_provider_warnings(self):
+        from nullius.standard.contract import definitions
+        for key in ("gaia", "locomo"):
+            bench = definitions.get("benchmark", key)
+            refs = [key] + [f"{key}@{v}" for v in bench.get("_versions", [])]
+            for ref in refs:
+                store.save({"version": 1, "harness": "standard", "name": "s", "title": ref,
+                            "benchmark": ref, "others": ["original"], "provider": "openai"})
+        store.save({"version": 1, "harness": "standard", "name": "empty", "title": "incomplete"})
+        self.assertEqual(self.described(), self.described(full=True))
 
 
 if __name__ == "__main__":

@@ -163,12 +163,14 @@ def recipes_page():
     recipe: a Harbor one in the recipe core, a standard one by the compile of its Review step, done here."""
     items = recipe_store.listing()
     compiled = {x["id"]: _standard_compile(x["recipe"]) for x in items if x["recipe"].get("harness") == standard_recipe.HARNESS}
-    return render_template("builder/recipes.html", recipes=items, compiled=compiled, builder_data=_builder_data())
+    return render_template("builder/recipes.html", recipes=items, compiled=compiled, builder_data=_builder_data(recipes=items))
 
 
-def _builder_data() -> dict:
+def _builder_data(*, recipes=None) -> dict:
     """What the recipe core reads (command-builder-core.js): the vocabulary, this machine and Settings."""
-    data = command_builder.payload(catalog.load(), shared._load_jobs())
+    keys = None if recipes is None else {str(x["recipe"].get("benchmark") or "").split("@", 1)[0]
+                                        for x in recipes if x["recipe"].get("harness") == standard_recipe.HARNESS}
+    data = command_builder.payload(catalog.load(), shared._load_jobs(), standard_benchmarks=keys)
     # Execution sets these credential variables from Settings.
     data["credentialVars"] = {"key": "API_TOKEN", "url": "API_URL"}
     # Where a recipe can run: this machine, or the hosts named in Settings.
@@ -186,6 +188,11 @@ def _builder_data() -> dict:
                            # the agent keys Settings holds, by name only
                            "agent_keys": sorted(settings.agent_key_values(os.environ))}
     data["agentNeeds"] = AGENT_NEEDS
+    data["csrf"] = shared._csrf_token()
+    data["local"] = shared._local_client()
+    data["recipesWhy"] = WRITE_HERE
+    if recipes is not None:
+        return data  # Review is compiled above; this page has no Where-step controls.
     # The standard's Where step: why its container backend cannot run on this machine (None: it can); and, per
     # benchmark, the licences its store holds (nullius.secrets) - set, when, until when; never a value.
     # what this machine lacks of each benchmark's host requirements: {benchmark: {requirement: [reasons]}}
@@ -201,9 +208,6 @@ def _builder_data() -> dict:
                             "boatSizes": [{"key": k, "label": z["label"], "spec": boat.spec(k), "memory_gb": z.get("memory_gb"),
                                            "why": types.get(k)} for k, z in boat.SIZES.items() if not types or k in types],
                             "boatSlots": account.get("slots"), "boatKey": bool(boat.key()), "licences": _licence_states(), "host": host}
-    data["csrf"] = shared._csrf_token()
-    data["local"] = shared._local_client()
-    data["recipesWhy"] = WRITE_HERE
     return data
 
 

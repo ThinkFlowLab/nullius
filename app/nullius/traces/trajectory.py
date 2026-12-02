@@ -23,8 +23,12 @@ of them, and such a tool's category comes from what its name says it does:
 from __future__ import annotations
 
 import json
+import os
 import re
-from collections import Counter
+import sys
+import threading
+from copy import deepcopy
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -84,6 +88,26 @@ def categorize(function_name: str, servers=()) -> str:
         if pat.search(tool[1] if tool else function_name or ""):
             return name
     return "other"
+
+
+class _RedactedText(str):
+    """Immutable parser output; replacing or transforming it loses this marker."""
+
+    __slots__ = ()
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def _redacted(text):
+    return _RedactedText(redact(text))
+
+
+def search_text(value):
+    """Reuse parser-sanitized text; caller-supplied values still need redaction."""
+    if isinstance(value, _RedactedText):
+        return value
+    return redact(str(value)) if value is not None else ""
 
 
 @dataclass
@@ -415,10 +439,10 @@ def _extract_observation(step: dict, call_id: str) -> str:
                     if isinstance(c, dict) and "text" in c:
                         texts.append(c["text"])
                 if texts:
-                    return redact("\n".join(texts))
+                    return _redacted("\n".join(texts))
             except Exception:
                 pass
-            return redact(str(content))
+            return _redacted(str(content))
     return ""
 
 
@@ -444,13 +468,94 @@ def message_text(message) -> str:
     return "\n".join(out)
 
 
-def load(path: str) -> Trajectory:
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, json.JSONDecodeError) as exc:
-        return Trajectory(0, [], Counter(), 0, "", {}, error=str(exc))
+# Retained parsed objects only; temporary parsing data and caller copies are
+# outside this budget. Oversized captures still load, without being retained.
+_PARSED = OrderedDict()
+_PARSED_MAX = 8
+_PARSED_BYTES = 64 * 1024 * 1024
+_PARSED_LOCK = threading.Lock()
+# Bounded locks serialize readers of the same path without holding the cache
+# lock during I/O or redaction. Hash collisions may also serialize two paths.
+_READ_LOCKS = tuple(threading.Lock() for _ in range(16))
 
+
+def _signature(st):
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _retained_size(value):
+    """Count the parsed graph once per object, stopping when it cannot fit."""
+    seen, pending, total = set(), [value], 0
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        total += sys.getsizeof(item)
+        if total > _PARSED_BYTES:
+            return total
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+        elif isinstance(item, (Trajectory, Step, CacheAccounting)):
+            pending.append(vars(item))
+    return total
+
+
+def load(path: str) -> Trajectory:
+    """Read current evidence, reusing stable parses with caller-owned data.
+
+    Every read opens the file, including cache hits, so deletion or loss of
+    access cannot reveal an older cached capture. Replacements, rewrites and
+    appends invalidate it. Files changing during parsing, read failures and
+    graphs too deep to copy are not retained; the next read tries again.
+    """
+    path = os.fspath(path)
+    # Keep '..' for the filesystem to resolve after any symlink, as open does.
+    if not os.path.isabs(path):
+        path = os.path.join(os.getcwd(), path)
+    with _READ_LOCKS[hash(path) % len(_READ_LOCKS)]:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                before = _signature(os.fstat(fh.fileno()))
+                with _PARSED_LOCK:
+                    held = _PARSED.get(path)
+                    if held and held[0] == before:
+                        _PARSED.move_to_end(path)
+                    else:
+                        _PARSED.pop(path, None)
+                        held = None
+                if held:
+                    try:
+                        return deepcopy(held[1])
+                    except RecursionError:
+                        with _PARSED_LOCK:
+                            _PARSED.pop(path, None)
+                data = json.load(fh)
+                after = _signature(os.fstat(fh.fileno()))
+            got = _parse(data)
+            if before == after == _signature(os.stat(path)) and before[2] <= _PARSED_BYTES:
+                size = _retained_size(got)
+                if size <= _PARSED_BYTES:
+                    try:
+                        copied = deepcopy(got)
+                    except RecursionError:
+                        return got
+                    with _PARSED_LOCK:
+                        _PARSED[path] = (before, got, size)
+                        while len(_PARSED) > _PARSED_MAX or sum(v[2] for v in _PARSED.values()) > _PARSED_BYTES:
+                            _PARSED.popitem(last=False)
+                    return copied
+            return got
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            with _PARSED_LOCK:
+                _PARSED.pop(path, None)
+            return Trajectory(0, [], Counter(), 0, "", {}, error=str(exc))
+
+
+def _parse(data) -> Trajectory:
     steps_out: list[Step] = []
     category_freq: Counter = Counter()
     name_freq: dict = {}
@@ -495,7 +600,7 @@ def load(path: str) -> Trajectory:
                 "ns": _tool_ns(raw),
                 "category": cat,
                 "target": redact(target_of(args)),
-                "arguments": redact(json.dumps(args, ensure_ascii=False)),
+                "arguments": _redacted(json.dumps(args, ensure_ascii=False)),
                 "observation": observation,
                 # Size of what came back — the closest thing to "work done" this
                 # schema offers, since the timestamps are not per-step.
@@ -521,7 +626,7 @@ def load(path: str) -> Trajectory:
                     if path and path not in files_touched:
                         files_touched.append(path)
 
-        msg = redact(message_text(raw.get("message")))
+        msg = _redacted(message_text(raw.get("message")))
         src = raw.get("source", "")
         if src == "agent" and msg and msg != "(tool use)":
             last_agent_message = msg

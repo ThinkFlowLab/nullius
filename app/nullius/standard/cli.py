@@ -228,6 +228,7 @@ def cmd_pins(a):
     return code
 
 
+@definitions.reading()
 def cmd_list(a):
     got, bad = _all()
     for kind in definitions.KINDS:
@@ -306,6 +307,7 @@ def cmd_check(a):
     return 1 if bad else 0
 
 
+@definitions.reading()
 def cmd_fit(a):
     b = definitions.get("benchmark", a.benchmark)
     if not b:

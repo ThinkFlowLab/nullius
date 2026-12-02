@@ -38,6 +38,60 @@ class TaskSlot(unittest.TestCase):
         trial = NS(task_base="fix-bug", trial_name="fix-bug__1", key="fix-bug__1", has_trajectory=True)
         return NS(job_id=job_id, uid="uid-" + job_id, dir="/jobs/" + job_id, dataset=dataset, dataset_path=path, trials=[trial]), trial
 
+    def test_display_reuses_records_without_sharing_mutable_answers(self):
+        job, trial = self.job("run-1", "tasks")
+        web.judge.judge_task(job, trial, None)
+        with web.app.test_request_context(), patch.object(store, "load", wraps=store.load) as read:
+            record = web.judge.task_record(job, trial)
+            record["answers"]["instruction_quality"]["legend"].append("changed")
+            self.assertEqual(web.judge.task_quality_of(job, trial)["legend"], ["bad", "ok", "good"])
+            web.judge.task_summary(job)
+            self.assertEqual(read.call_count, 1)
+            self.instruction = "A different instruction"
+            self.assertIsNone(web.judge.task_record(job, trial))
+            self.assertEqual(read.call_count, 2)
+
+    def test_display_reuse_keeps_job_workspace_and_store_contexts_separate(self):
+        a, ta = self.job("run-a", "tasks")
+        b, tb = self.job("run-b", "tasks")
+        with web.app.test_request_context(), patch.object(store, "load", wraps=store.load) as read:
+            self.assertIsNone(web.judge.task_record(a, ta))
+            self.assertIsNone(web.judge.task_record(b, tb))
+            self.assertEqual(read.call_count, 2)
+            with patch.object(web.judge, "ws_dir", return_value=self.home + "/other-workspace"):
+                self.assertIsNone(web.judge.task_record(a, ta))
+            with patch.object(store, "home", return_value=self.home + "/other-store"):
+                self.assertIsNone(web.judge.task_record(a, ta))
+            self.assertEqual(read.call_count, 4)
+            self.assertIsNone(web.judge.task_record(a, ta))
+            self.assertEqual(read.call_count, 4)
+
+    def test_next_request_sees_create_edit_corruption_and_removal(self):
+        job, trial = self.job("run-1", "tasks")
+        def read():
+            with web.app.test_request_context():
+                return web.judge.task_record(job, trial)
+        self.assertIsNone(read())
+        web.judge.judge_task(job, trial, None)
+        self.assertEqual(read()["judge"]["model"], "m")
+        path = Path(store._paths(self.home, web.judge.task_key(job), web.judge.task_slot(trial), store.TASKS)[0])
+        path.write_text(path.read_text().replace('"m"', '"n"'))
+        self.assertEqual(read()["judge"]["model"], "n")
+        path.write_text("{")
+        self.assertIsNone(read())
+        path.unlink()
+        self.assertIsNone(read())
+
+    def test_write_requests_and_background_reads_do_not_reuse_missing_records(self):
+        for method in (None, "POST"):
+            job, trial = self.job("run-" + str(method), "tasks-" + str(method))
+            with ExitStack() as stack:
+                if method:
+                    stack.enter_context(web.app.test_request_context(method=method))
+                self.assertIsNone(web.judge.task_record(job, trial))
+                web.judge.judge_task(job, trial, None)
+                self.assertEqual(web.judge.task_quality_of(job, trial)["score"], 2)
+
     def test_a_changed_instruction_is_judged_again(self):
         job, trial = self.job("run-1", "tasks")
         web.judge.judge_task(job, trial, None)
