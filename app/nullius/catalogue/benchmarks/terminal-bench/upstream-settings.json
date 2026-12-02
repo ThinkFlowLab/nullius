@@ -30,7 +30,7 @@
   {"entry": "task.toml", "setting": "environment.gpus", "values": "0 for every task", "default": "0",
    "nullius": "fixed:0 - no task asks for one"},
   {"entry": "task.toml", "setting": "environment.allow_internet", "values": "true for every task", "default": "true",
-   "nullius": "fixed:false for the agent - its only way out is its model, through the relay; the tests get a network after it ends; said in the limitations"},
+   "nullius": "fixed:per-task - public internet for the 38 tasks in the driver's INTERNET list during the agent or reference solution; the other 51 keep only their model route; the tests get a network after it ends"},
   {"entry": "harbor run", "setting": "--override-cpus/-memory/-storage/-gpus, -e (docker, daytona, modal ...)", "values": "", "default": "none, docker",
    "nullius": "not offered - where and on what the container runs, not what is measured; the standard's backends are local and docker"}
 ]
