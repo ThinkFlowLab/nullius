@@ -78,10 +78,6 @@
         "langchain-core==0.3.86",
         "langchain-openai==0.3.35",
         "cryptography==50.0.2"
-      ],
-      "npm": [
-        "@openai/codex@0.160.1",
-        "@anthropic-ai/claude-code@2.1.331"
       ]
     }
   },

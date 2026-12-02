@@ -519,8 +519,9 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
 # Its ``past-bench evolve`` on one family, in its local runtime, with one of its
 # agents (agents.json): Hermes+, Hermes, nanobot and ZeroClaw on this driver's
 # install (their dependencies, their code loaded from agents/ by the upstream's
-# adapters), Codex and Claude Code at the versions the catalogue pins
-# (driver.install.npm), Agent Zero on an install of its own (agent-zero.txt).
+# adapters), Codex and Claude Code at the versions the catalogue pins (their
+# start.driver.npm) and Agent Zero (agent-zero.txt) on installs of their own,
+# made by the first run that uses them, so only those runs need Node or the 2 GB.
 INSTALL = Path(os.path.abspath(sys.executable)).parents[2]      # {install}/.venv/bin/python, its link kept
 ORIGINAL: Dict[str, Path] = {}
 PIP_AGENTS = ("hermes", "hermes-plus", "nanobot", "zeroclaw", "agent_zero")     # install_policy: pip in configs/agents.yaml
@@ -590,15 +591,16 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
     (state / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
     slots = {"model": model, "key": key, "base_url": base_url, "state": str(state),
              "base": base_url.rstrip("/").removesuffix("/v1")}
-    for name, text in (agent.get("files") or {}).items():
-        path = state / name
+    for rel, text in (agent.get("files") or {}).items():
+        path = state / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text.format(**slots), encoding="utf-8")
     # no provider key of this machine's reaches the runner or its CLIs: the relay's placeholder only
     env = {k: v for k, v in os.environ.items()
            if not k.endswith(("_API_KEY", "_AUTH_TOKEN")) and k not in ("OPENAI_BASE_URL", "ANTHROPIC_BASE_URL")}
     env.update({k: v.format(**slots) for k, v in (agent.get("env") or {}).items()})
-    env["PATH"] = os.pathsep.join([str(INSTALL / "node_modules" / ".bin"), env.get("PATH", "")])
+    if agent.get("npm"):
+        env["PATH"] = os.pathsep.join([cli_bin(name, agent["npm"], state), env.get("PATH", "")])
     # the script as its package's module, as the upstream's `past-bench` console script runs it
     module = ".".join(Path(agent["script"]).relative_to("src").with_suffix("").parts)
     python, root = Path(sys.executable), UPSTREAM
@@ -644,6 +646,36 @@ def bootstrapped(name: str, cache: Path, python: Path) -> None:
     (cache / f"{name}.ready").write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
 
 
+def installed_once(where: Path, steps: List[List[str]], log: Path, what: str, env=None) -> None:
+    """``steps`` run once into ``where``, under its lock, ``.done`` written when they all pass."""
+    import fcntl
+    import subprocess
+    if (where / ".done").is_file():
+        return
+    where.mkdir(parents=True, exist_ok=True)
+    with open(where / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if (where / ".done").is_file():
+            return
+        with open(log, "w", encoding="utf-8") as out:
+            for cmd in steps:
+                if subprocess.run(cmd, env=env, stdout=out, stderr=subprocess.STDOUT).returncode != 0:
+                    tail = log.read_text(encoding="utf-8", errors="replace")[-800:]
+                    raise RuntimeError(f"{what}'s install failed: {tail}")
+        (where / ".done").write_text("", encoding="utf-8")
+
+
+def cli_bin(name: str, packages: List[str], state: Path) -> str:
+    """Where the agent's CLI is, installed at its pinned version beside the driver's install."""
+    where = INSTALL / f"cli-{name}"
+    if not (where / ".done").is_file() and not shutil.which("npm"):
+        raise RuntimeError(f"npm is not on this machine: install Node.js 22 here to run {name}, "
+                           "or run on the container backend")
+    installed_once(where, [["npm", "install", "--no-audit", "--no-fund", "--prefix", str(where)] + list(packages)],
+                   state / f"{name}-install.log", name)
+    return str(where / "node_modules" / ".bin")
+
+
 AGENT_ZERO = "agent-zero"
 EMBEDDING = "sentence-transformers/all-MiniLM-L6-v2"     # the adapter's embedding_model
 
@@ -653,28 +685,15 @@ def agent_zero_python(state: Path) -> Path:
     its core, resolved): its browser-use pins openai 1.x, which Hermes and nanobot refuse,
     so it cannot share this driver's. Made once, beside the driver's, with its embedding
     model fetched so a run needs no network for it."""
-    import fcntl
-    import subprocess
     where = INSTALL / AGENT_ZERO
     python = where / ".venv" / "bin" / "python"
-    if (where / ".done").is_file():
-        return python
-    where.mkdir(exist_ok=True)
-    with open(where / ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if not (where / ".done").is_file():
-            steps = [["uv", "venv", "--quiet", "--clear", "--python-preference", "only-managed", "--python", "3.11", str(where / ".venv")],
-                     ["uv", "pip", "install", "--quiet", "--python", str(python), "--index-url", "https://pypi.org/simple",
-                      "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match",
-                      "-r", str(HERE / "agent-zero.txt")],
-                     [str(python), "-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[1])", EMBEDDING]]
-            env = dict(os.environ, HF_HUB_CACHE=str(where / "hf"))
-            with open(state / "agent-zero-install.log", "w", encoding="utf-8") as log:
-                for cmd in steps:
-                    if subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT).returncode != 0:
-                        tail = (state / "agent-zero-install.log").read_text(encoding="utf-8", errors="replace")[-800:]
-                        raise RuntimeError(f"Agent Zero's install failed: {tail}")
-            (where / ".done").write_text("", encoding="utf-8")
+    installed_once(where, [
+        ["uv", "venv", "--quiet", "--clear", "--python-preference", "only-managed", "--python", "3.11", str(where / ".venv")],
+        ["uv", "pip", "install", "--quiet", "--python", str(python), "--index-url", "https://pypi.org/simple",
+         "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match",
+         "-r", str(HERE / "agent-zero.txt")],
+        [str(python), "-c", "import sys\nfrom huggingface_hub import snapshot_download\nsnapshot_download(sys.argv[1])", EMBEDDING]],
+        state / "agent-zero-install.log", "Agent Zero", env=dict(os.environ, HF_HUB_CACHE=str(where / "hf")))
     return python
 
 

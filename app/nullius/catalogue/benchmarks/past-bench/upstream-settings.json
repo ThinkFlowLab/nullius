@@ -235,7 +235,7 @@
     "setting": "CODEX_VERSION, CLAUDE_CODE_VERSION",
     "values": "npm versions",
     "default": "latest",
-    "nullius": "fixed:0.160.1, 2.1.331 - the versions the catalogue's Codex and Claude Code pin, installed with the driver"
+    "nullius": "fixed:0.160.1, 2.1.331 - the versions the catalogue's Codex and Claude Code pin, installed on the first run that uses them"
   },
   {
     "entry": "README.md (agent comparison) and scripts/run_hermes_plus_mechanisms_full.sh",

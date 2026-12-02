@@ -1,5 +1,5 @@
 {
-  "about": "The upstream's agents the Original setup runs: Hermes+, the paper's own, as its agent comparison runs it (HERMES_PLUS_MECHANISMS=all, --sandbox --sandbox-tools --compare-no-persistence, MiniMax-M2.7), installed from agents/hermes-plus with the driver; Hermes, nanobot and ZeroClaw as the README's fixed-model agent comparison runs them (the same flags, MiniMax-M2.7), their dependencies installed with the driver and their code loaded from agents/ by the upstream's adapters; Agent Zero as its README command runs it (no sandbox, no persistence backend), in an environment of its own (agent-zero.txt) because its browser-use pins openai 1.x, which Hermes and nanobot refuse, on a copy of the upstream per unit because its adapter writes into agents/agent-zero; and those of its configs/agents.yaml that are also catalogue agents, Codex and Claude Code, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (@openai/codex 0.160.1, @anthropic-ai/claude-code 2.1.331), not the runtime image's unpinned latest. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
+  "about": "The upstream's agents the Original setup runs: Hermes+, the paper's own, as its agent comparison runs it (HERMES_PLUS_MECHANISMS=all, --sandbox --sandbox-tools --compare-no-persistence, MiniMax-M2.7), installed from agents/hermes-plus with the driver; Hermes, nanobot and ZeroClaw as the README's fixed-model agent comparison runs them (the same flags, MiniMax-M2.7), their dependencies installed with the driver and their code loaded from agents/ by the upstream's adapters; Agent Zero as its README command runs it (no sandbox, no persistence backend), in an environment of its own (agent-zero.txt) because its browser-use pins openai 1.x, which Hermes and nanobot refuse, on a copy of the upstream per unit because its adapter writes into agents/agent-zero; and those of its configs/agents.yaml that are also catalogue agents, Codex and Claude Code, each through its own adapter (src/past_bench/runtime/adapters/cli_agent.py) in its runner's local runtime, as `past-bench evolve --family <ability/family>` runs it. The CLIs are the versions the catalogue pins (npm), not the runtime image's unpinned latest, installed on the first run that uses them. argv and env are what the driver passes besides the family, config.yaml (the judge on its relay route, the local runtime), --judge-model, --trace-dir and a free --port-offset; files, what it writes into the unit's folder first. Codex's built-in OpenAI provider does not follow OPENAI_BASE_URL, so its CODEX_HOME holds one provider, the relay, and nothing else of Codex's settings. {model} is the model asked, {base_url} the unit's relay (ending /v1), {base} the same without /v1 (Claude Code adds /v1/messages), {key} the relay's placeholder, {state} the unit's folder outside the workspace. models are the ones each agent's registry entry defaults to.",
   "agents": {
     "hermes-plus": {
       "key": "hermes-plus",
@@ -180,7 +180,10 @@
           },
           "files": {
             "codex/config.toml": "model_provider = \"relay\"\n\n[model_providers.relay]\nname = \"Nullius relay\"\nbase_url = \"{base_url}\"\nenv_key = \"OPENAI_API_KEY\"\nwire_api = \"responses\"\n"
-          }
+          },
+          "npm": [
+            "@openai/codex@0.160.1"
+          ]
         }
       }
     },
@@ -207,6 +210,9 @@
             "{key}",
             "--base-url",
             "{base}"
+          ],
+          "npm": [
+            "@anthropic-ai/claude-code@2.1.331"
           ]
         }
       }
