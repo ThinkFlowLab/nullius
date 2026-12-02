@@ -185,12 +185,14 @@
   function createStandard(benchmark = '', other = '') {
     const st = standard(), b = (benchmark && standardBase({benchmark})) || st.benchmarks[0];
     const r = {version: 1, harness: 'standard', name: 'standard-experiment', title: 'Standard experiment', benchmark: '', datasets: [], others: [],
-      model_choice: 'any', provider: firstAvailable(providersOf({}), 'openai'), model: bareModel(schema.defaultModel || ''), limit: '', concurrency: '', unsandboxed: false, where: 'local',
+      model_choice: 'any', provider: '', model: bareModel(schema.defaultModel || ''), limit: '', concurrency: '', unsandboxed: false, where: 'local',
       backend: 'local', options: {}};
     // a version's ref (key@version) opens that version
     const ref = b && (b.versions || []).some(v => v.ref === benchmark) ? benchmark : b && b.key;
     unpicked.add(r);
-    return b ? setStandardBenchmark(r, ref, other) : r;
+    if (b) setStandardBenchmark(r, ref, other);
+    if (!r.provider) r.provider = firstAvailable(providersOf({}), 'openai');     // none set serves it
+    return r;
   }
   // Keep only options and values the benchmark accepts.
   const ownOptions = (b, opts) => Object.fromEntries(Object.entries(opts || {}).filter(([k, v]) => {
@@ -415,9 +417,15 @@
   const available = () => ((schema.credentials || {}).available || []).filter(p => PROVIDERS.includes(kindOf(p)));
   const firstAvailable = (offered, otherwise) => available().find(p => offered.includes(p)) || otherwise;
   // A new standard recipe's provider until the person chooses one: the first set that serves its benchmark and
-  // participants, again as they change. A choice, or a recipe read back, keeps its own.
+  // participants, chosen again only when a change leaves it unset or unable to serve them. A choice, or a recipe
+  // read back, keeps its own.
   const unpicked = new WeakSet();
-  const keepDefaultProvider = r => { if (unpicked.has(r)) r.provider = firstAvailable(providersOf(r), r.provider); return r; };
+  function keepDefaultProvider(r) {
+    if (!unpicked.has(r)) return r;
+    const offered = providersOf(r), have = available().filter(c => offered.includes(kindOf(c)));
+    if (have.length && !have.includes(choiceOf(r))) { setChoice(r, have[0]); unpicked.add(r); }
+    return r;
+  }
   // What each part of a run that calls the model speaks: a Harbor run and a benchmark's judge chat, its own
   // scripts their setup's apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
   function consumersOf(r) {

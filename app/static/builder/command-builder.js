@@ -484,9 +484,7 @@
   // keeps it, shown as nothing chosen, until another is chosen.
   const providerField = (rec, offered) => {
     const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = C.choiceOf(rec);
-    const shown = have.length ? have : offered, none = !shown.includes(current);
-    return `<label class="nb-field">Provider<select data-field="provider">${none ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : ''}`
-      + shown.map(p => `<option value="${esc(p)}" ${p === current ? 'selected' : ''}>${esc(C.labelOf(p))}</option>`).join('') + '</select></label>';
+    return select('Provider', 'provider', current, (have.length ? have : offered).map(p => [p, C.labelOf(p)]), 'Choose a provider');
   };
   // Show only a missing-provider blocker; configured credentials need no confirmation line.
   const keyLine = rec => {
@@ -1097,7 +1095,8 @@
   const atMost = (el, value) => el.max !== '' && value !== '' && Number(value) > Number(el.max) ? Number(el.max) : value;
   // after: what sits on the input's line, after it (a model's reasoning)
   const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false,after=''}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${after?`<span class="nb-model-line">${input}${after}</span>`:input}${hint?`<small>${hint}</small>`:''}</label>`; };
-  const select = (label,key,value,options) => `<label class="nb-field">${label}<select data-field="${key}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+  // placeholder: shown while value is none of the options
+  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}">${placeholder&&!options.some(([v])=>v===value)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
   function customRows(agent = '') {

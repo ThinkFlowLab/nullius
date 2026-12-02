@@ -155,6 +155,17 @@ class ProviderFromSettings(CompilerCase):
         chosen, *providers = self.on(['openai', 'anthropic'], standard)
         self.assertTrue(chosen[0].startswith('claude-code'), chosen)
         self.assertEqual(providers, ['anthropic', 'openai', 'anthropic', 'openai', 'openai'])
+        # one that still serves is kept; a switch drops an OpenRouter pin; a named endpoint alone is chosen with its id
+        cases = ("const k=C.standardOthers(C.createStandard('terminal-bench')).find(o=>o.key.startsWith('claude-code')).key;"
+                 "const r=C.createStandard('terminal-bench',k);const out=[r.provider];C.toggleParticipant(r,'codex@2.2.2');C.toggleParticipant(r,k);out.push(r.provider);"
+                 "C.toggleParticipant(r,k);C.toggleParticipant(r,'codex@2.2.2');out.push(r.provider,C.chosenOf(r).length);process.stdout.write(JSON.stringify(out))")
+        self.assertEqual(self.on(['anthropic', 'custom'], cases), ['anthropic', 'custom', 'custom', 1])
+        pinned = ("const k=C.standardOthers(C.createStandard('terminal-bench')).find(o=>o.key.startsWith('claude-code')).key;"
+                  "const r=C.createStandard('terminal-bench','codex@2.2.2');const was=r.provider;r.served_by={model:['x']};"
+                  "C.toggleParticipant(r,'codex@2.2.2');C.toggleParticipant(r,k);process.stdout.write(JSON.stringify([was,r.provider,r.served_by||null]))")
+        self.assertEqual(self.on(['openrouter', 'anthropic'], pinned), ['openrouter', 'anthropic', None])
+        alone = "const r=C.createStandard('terminal-bench');process.stdout.write(JSON.stringify([C.choiceOf(r),C.providerBlocker(r)]))"
+        self.assertEqual(self.on(['custom:GPU'], alone, endpoints={'GPU': 'GPU box'}), ['custom:GPU', ''])
 
     def test_run_waits_for_a_provider_that_is_set_and_never_switches_one(self):
         state = ("const r=C.create();r.agents=['tau3-llm-agent'];" + PIN.replace('%', '%%') + "r.model='x';r.provider=%s;const back=C.fromJSON(JSON.stringify(r));"
