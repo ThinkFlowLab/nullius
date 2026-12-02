@@ -2,7 +2,7 @@
 {% from '_page.html' import page_head %}
 {% from "catalogue/use_bundle.html" import use_bundle %}
 {% set plural = 'Agents' if kind == 'agent' else 'Modules' %}
-{% block title %}{{ title }} — Nullius{% endblock %}
+{% block title %}{{ title }} · Nullius{% endblock %}
 {% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ 'agents' if kind == 'agent' else 'Modules' }}</a> / {{ e.d.key }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
@@ -81,7 +81,7 @@
         {% if e.options %}
         <h3 class="std-subhead">Options</h3>
         <ul class="std-optlist">
-          {% for x in e.options %}<li><code>{{ x.name }}</code> <span class="std-tag">{{ x.default }} (its default)</span>{% if x['values'] %}<small>takes {{ x['values']|join(', ') }}</small>{% elif x.example %}<small>e.g. <code>{{ x.example }}</code></small>{% endif %}<small title="{{ x.summary }}">{{ x.summary.split(':')[0].split(';')[0].split('.')[0] }}.</small></li>{% endfor %}
+          {% for x in e.options %}<li><code>{{ x.name }}</code> <span class="std-tag">{{ x.names.get(x.default, x.default) }} (its default)</span>{% if x['values'] %}<small>takes {% for v in x['values'] %}{{ x.names.get(v, v) }}{{ ', ' if not loop.last }}{% endfor %}</small>{% elif x.example %}<small>e.g. <code>{{ x.example }}</code></small>{% endif %}<small title="{{ x.summary }}">{{ x.summary.split(':')[0].split(';')[0].split('.')[0] }}.</small></li>{% endfor %}
         </ul>
         {% endif %}
       </div>

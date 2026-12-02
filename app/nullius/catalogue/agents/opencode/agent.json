@@ -67,6 +67,7 @@
         "off"
       ],
       "default": "default",
+      "names": {"default": "On", "off": "Off"},
       "writes": {
         "default": "allow",
         "off": "deny"

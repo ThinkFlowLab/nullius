@@ -63,11 +63,11 @@ window.LeaderboardMotion = (() => {
     old.forEach(n=>{n.querySelectorAll?.('*').forEach(x=>cancel(x));cancel(n);n.remove();});
   }
   function morph(live,next) {
-    const focus=document.activeElement,axis=focus?.dataset?.axis;
+    const focus=document.activeElement,axis=focus?.dataset?.axisName;
     children(live,next);
     if(focus!==document.activeElement){
       if(focus.isConnected)focus.focus({preventScroll:true});
-      else if(axis)live.querySelector(`text[data-axis="${axis}"]`)?.focus({preventScroll:true});
+      else if(axis)live.querySelector(`text[data-axis-name="${axis}"]`)?.focus({preventScroll:true});
     }
   }
   function reveal(plot,kind) {

@@ -8,7 +8,8 @@ nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--
     [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
     [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
-    [--attempts K] [--retries N] [--remove-images] [--judge-model M] [--simulator-model M] [--name NAME] [--jobs DIR] [--provider P]
+    [--attempts K] [--retries N] [--remove-images] [--judge-model M] [--simulator-model M] [--name NAME] [--jobs DIR] [--provider P] \
+    [--judge-provider P] [--simulator-provider P]
 ```
 
 ```bash title="Examples"
@@ -27,6 +28,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `<other>` | `KEY` or `KEY@VERSION`; `nop` or `oracle`; `original` or `model` |
 | `--model` | None for a control; `original` defaults to the paper's first |
 | `--provider` | `anthropic`, `custom`, `openai` or `openrouter` |
+| `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`; `custom:ID` for a named endpoint. It must serve chat. A pin (`--served-by`) on a model both providers are asked is refused |
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
 | `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
 | `--set NAME` | Only the units of a [task set](task-sets.md), in its dataset |
@@ -51,13 +53,13 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--simulator-model` | Instead of the official simulated user |
 | `--name` | The job's name |
 | `--jobs` | Where jobs are written (default `jobs_standard/` relative to the current directory) |
-| `--from-run` | Started by Nullius: `OPENAI_API_KEY` and `OPENAI_BASE_URL` only, saved settings unread |
+| `--from-run` | Started by Nullius: `OPENAI_API_KEY` and `OPENAI_BASE_URL` only, and a role's own `NULLIUS_JUDGE_API_KEY`, `NULLIUS_JUDGE_BASE_URL` (`SIMULATOR` alike); saved settings unread |
 | `--shard I/N`, `--launch` | One shard of a launch: [Shard and merge](shard-and-merge.md) |
 
 | Rule | Detail |
 | --- | --- |
 | The pair must fit | Else refused, naming the missing port |
-| The model | Refused when the provider's model list lacks it |
+| The model | Refused when its provider's model list lacks it |
 | Keys | Environment, then user `settings.json`; the agent never gets one |
 | A data provider's token | `HF_TOKEN` from the environment, then Settings → Data providers, for a benchmark that declares Hugging Face; only its driver gets it. Not with `--from-run` |
 | A control | No `--model`, no `--unsandboxed`; only a judge is called |
@@ -141,7 +143,8 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | Rate limit | After the [pause](../standard.md#a-run) |
 | Provider, network or setup error; agent crash; setup timeout | Yes |
 | Run or check out of time | Only if the provider was refusing the calls |
-| Wrong key, spent credit, an agent's first call over the model's context window | No; three in a row stop the run |
+| Wrong key, spent credit, unavailable model, unsupported tools | No; the first stops the run |
+| An agent's first call over the model's context window | No; three in a row stop the run |
 | A setup this machine lacks, a missing secret, a cap reached, Stop, a unit a guard asked to stop, a full context window, failed task | No |
 
 `conform` and `prove` retry a rate limit once. Chosen tasks of an ended job run again by hand: [Run tasks again](rerun.md).
@@ -203,13 +206,13 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 | A slug | As the model's page on OpenRouter names its provider: `deepinfra`, or a provider and its variant, a quantisation (`deepinfra/fp8`), a speed (`deepinfra/turbo`) or a region (`google-vertex/us-central1`). Several are tried in their order, and no other provider answers |
 | Without `MODEL=` | The run's model. With it, any model the run calls: its judge, its simulated user, an option's embeddings |
 | What is sent | `provider: {"order": [...], "allow_fallbacks": false}` on every request sent as that model, on every route, in place of the agent's own routing field. |
-| Refused before any unit | A provider other than `openrouter`; a model the run does not call; a slug that is empty, malformed or given twice; a model named twice |
+| Refused before any unit | A model whose provider is not `openrouter`; a model the run does not call; a slug that is empty, malformed or given twice; a model named twice |
 | No provider can serve it | OpenRouter answers 404 (no endpoint found) and nothing else is tried; the call fails as any refused call does |
 | The record | `config.json`: `standard.served_by`, the slugs by model. Each call in `agent/calls.jsonl`: `request.routing`, `request.routing_asked` when the agent sent its own, `reply.served_by`, `reply.end` and `reply.error` ([Who served a call](../standard.md#a-run)) |
 | Who served the run | Each trial's `result.json`, `standard.served`, and the job's `result.json`, `served`: the answered calls of every route (the agent's, the judge's, the simulated user's, the benchmark's own relay's) by serving provider, those that named none, and for each pinned model `held`: `true` when every answered call names a provider that reads as a pinned slug, `unknown` when one names none or another name, `null` with no answered call. The tokens and the cost stay the agent's own calls' |
 | What `held` reads | The provider's name alone: a reply names no endpoint variant, and `held` for `deepinfra/fp8` is true for any endpoint of `deepinfra`. A reply gives the provider's display name. Where that name is not the slug once lowercased, `held` reads `unknown` though the provider served the call (`Google` for `google-vertex`, `SambaNova` for `sambanova-turbo`) |
 | Shards | `merge` refuses shards whose pins differ, unless `--force`; a model pinned differently in the merged shards reads `held: unknown` |
-| The builder | *Model* step, **Served by** after each model field, on OpenRouter alone: the recipe's `served_by`, by field (`model`, `simulator`, `judge`), compiled into `--served-by` for each job that calls that model. |
+| The builder | *Model* step, **Served by** on each role's line whose provider is OpenRouter: the recipe's `served_by`, by field (`model`, `simulator`, `judge`), compiled into `--served-by` for each job that calls that model. |
 
 ## Reasoning
 

@@ -70,7 +70,9 @@ is fast-forward only, so rerunning an older release cannot rewind the site.
 The branch must already exist, initialized at a published release commit.
 Set the same site URL in host `SITE_URL` and repository `DOCS_SITE_URL`. The `documentation site` workflow is only a check of the build, run by
 hand from the Actions tab on any branch: it runs the same build and fails on
-a broken link, asset, anchor or search target. Locally: `bash app/site/host-build.sh`.
+a broken link, asset, anchor or search target. The `tests` workflow also builds
+the site for documentation changes, full checks and nightly runs. Locally:
+`bash app/site/host-build.sh`.
 
 `host-build.sh` is the build, for the host and the check alike: it installs
 `requirements.txt`, builds for `SITE_URL`, checks, then lays the site out

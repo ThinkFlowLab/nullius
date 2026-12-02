@@ -1,0 +1,53 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "mypcbench",
+  "versions": {
+    "937ec49": {
+      "proven": {
+        "final": {
+          "units": {
+            "units": 184,
+            "passed": "184 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "options": {
+              "max_steps": "100",
+              "pause": "1.0",
+              "vm_provider": "docker"
+            },
+            "judge": "gpt-5.4-mini",
+            "limit": 2
+          }
+        },
+        "legacy": {
+          "units": {
+            "units": 184,
+            "passed": "184 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "options": {
+              "max_steps": "100",
+              "pause": "1.0",
+              "vm_provider": "docker"
+            },
+            "judge": "gpt-5.4-mini",
+            "limit": 2
+          }
+        }
+      }
+    }
+  }
+}

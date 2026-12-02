@@ -67,6 +67,9 @@ class Upstream(BaseHTTPRequestHandler):
         mode = body.get("mode")
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
+        elif mode == "unsupported-native-tools":
+            self.reply(400, json.dumps({"error": {"message": "Invalid Anthropic Messages API request",
+                       "metadata": {"raw": [{"path": ["tools", 0, "type"], "message": "Unknown server-tool shorthand"}]}}}).encode(), "application/json")
         elif mode == "401":
             self.reply(401, b'{"error":{"message":"Incorrect API key"}}', "application/json")
         elif mode == "no-usage":
@@ -285,6 +288,22 @@ class RelayTest(unittest.TestCase):
         exc, said = relay.failure(self.relay.calls("u4"))
         self.assertEqual(classify.from_verdict(exc, None), classify.RATE_LIMITED)
         self.assertIn("Rate limit", said)
+
+    def test_nested_tool_validation_failure_marks_a_permanent_refusal(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        r = relay.Relay(self.relay.base, "k", folder).start()
+        self.addCleanup(r.stop)
+        req = urllib.request.Request(r.url("u0-simulator") + "/messages", data=json.dumps(
+            {"model": "m", "mode": "unsupported-native-tools"}).encode(), headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(req)
+        self.assertEqual(caught.exception.code, 400)
+        self.assertTrue(r.calls("u0-simulator")[0]["permanent"])
+        kind, reason = relay.fatal(folder)
+        self.assertEqual(kind, "ApiError")
+        self.assertIn("u0-simulator", reason)
+        self.assertNotIn("metadata", reason)
 
     def test_a_refused_key_is_infrastructure(self):
         self.post("u5", "/chat/completions", {"model": "m", "mode": "401"})
@@ -692,6 +711,30 @@ class ServeTest(unittest.TestCase):
                 p.kill()
             p.stdout.close()
 
+    def test_serve_sends_a_roles_calls_to_its_own_provider_with_the_key_from_its_own_file(self):
+        import signal
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "judge-key"), "w") as f:
+            f.write("sk-judge\n")
+        p = self.serve("sk-from-file", "--route", "u1-judge=the-judge",
+                       "--upstream", f"judge=http://127.0.0.1:{self.up.server_address[1]}/judge/v1",
+                       "--upstream-key-file", "judge=" + os.path.join(d, "judge-key"))
+        try:
+            where = json.loads(p.stdout.readline())["listening"]
+            for tag, path, key in (("u1", "/v1/chat/completions", "Bearer sk-from-file"),
+                                   ("u1-judge", "/judge/v1/chat/completions", "Bearer sk-judge")):
+                req = urllib.request.Request(f"{where}/{tag}/v1/chat/completions", data=b'{"model":"asked"}',
+                                             headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req).read()
+                self.assertEqual(Upstream.seen[-1][:2], (path, key))
+            p.send_signal(signal.SIGTERM)
+            self.assertEqual(p.wait(timeout=10), 0)
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+
     def test_serve_books_its_calls_in_the_runs_ledger(self):
         """A docker unit's relay: the ledger is a file it is given, shared with every other relay of the job."""
         import signal
@@ -909,6 +952,27 @@ class PassThroughTest(unittest.TestCase):
         sent = {k.lower(): v for k, v in KeptAlive.seen[-1][1].items()}
         self.assertEqual(sent["authorization"], "Bearer sk-real")
         self.assertFalse({"x-api-key", "anthropic-version"} & set(sent))
+
+    def test_a_roles_routes_call_its_own_provider_with_its_own_key(self):
+        other = ThreadingHTTPServer(("127.0.0.1", 0), KeptAlive)
+        other.daemon_threads = True
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        self.addCleanup(other.shutdown)
+        r = self.relay(model="claude-x", key_header="x-api-key",
+                       upstreams={"judge": (f"http://127.0.0.1:{other.server_address[1]}/judge/v1", "sk-judge")})
+        r.url("u-judge", model="judge-x")
+        r.url("u-simulator", model="user-x")
+        for tag, path in (("u", "/messages"), ("u-judge", "/chat/completions"), ("u-simulator", "/chat/completions")):
+            self.assertEqual(self.post(r, tag, path, {"model": "any", "max_tokens": 5, "messages": []})[0], 200)
+        (agent, a_head, _), (judge, j_head, j_body), (user, u_head, _) = KeptAlive.seen
+        self.assertEqual((agent, a_head.get("x-api-key")), ("/v1/messages", "sk-real"))
+        self.assertEqual((judge, j_head.get("Authorization"), j_body["model"]), ("/judge/v1/chat/completions", "Bearer sk-judge", "judge-x"))
+        self.assertEqual((user, u_head.get("Authorization")), ("/v1/chat/completions", "Bearer sk-real"))   # no provider of its own: the agent's
+        self.assertEqual((r.pool.opened, r.upstreams["judge"].pool.opened), (1, 1))
+        self.assertNotIn("sk-judge", r._said(OSError("refused with sk-judge")))
+        # a tag that merely ends in -judge, not one the run pinned, never reaches the judge's provider or key
+        self.post(r, "x-judge", "/messages", {"model": "any", "max_tokens": 5, "messages": []})
+        self.assertEqual((KeptAlive.seen[-1][0], KeptAlive.seen[-1][1].get("x-api-key")), ("/v1/messages", "sk-real"))
 
     def test_anthropic_messages_take_the_key_as_x_api_key_and_their_usage_is_read(self):
         r = self.relay(model="claude-x", key_header="x-api-key")

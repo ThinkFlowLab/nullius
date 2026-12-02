@@ -1,0 +1,40 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "terminal-bench-pro",
+  "versions": {
+    "": {
+      "proven": {
+        "small": {
+          "units": {
+            "units": 1,
+            "passed": "1 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 1,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "1/1",
+            "note": "1 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/1",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 1
+          },
+          "oracle": {
+            "passed": "1/1",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 1
+          }
+        }
+      }
+    }
+  }
+}

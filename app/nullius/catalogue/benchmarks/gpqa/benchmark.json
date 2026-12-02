@@ -1,0 +1,91 @@
+{
+  "key": "gpqa",
+  "title": "GPQA",
+  "category": "Science",
+  "domain": "Graduate-level multiple-choice questions in biology, physics and chemistry, written by domain experts.",
+  "scoring": "Answer accuracy",
+  "harness": [
+    "standard",
+    "harbor"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Leaderboards report Diamond. The authors recommend Main as the primary set. Extended holds every question, and each smaller set is part of the larger one.",
+    "An answer counts only with its letter in parentheses, as in 'The correct answer is (B)': a bare letter is a miss, and the first such phrase in the reply is the one read. Random guessing scores 25%.",
+    "Do not post its questions or answers in plain text online. The authors ask this of everyone and ship the data under a password, so the task list shows no question text.",
+    "Like the paper runs on OpenRouter only: OpenAI has retired the paper's GPT-4 and GPT-3.5-turbo-16k.",
+    "On Harbor the tasks are numbered 0 to 197, the choices are shuffled another way and the agent writes its letter to a file, so its trials do not pair by name with Nullius's."
+  ],
+  "upstream_limitations": [
+    "The authors' script never asks the 70th question of a file and counts it wrong: Original tops out at 197 of 198 on Diamond. An agent is asked every question.",
+    "The script sends a temperature and a limit of 1,000 output tokens. A model that refuses either cannot run, and a reasoning model can spend the 1,000 tokens before it answers.",
+    "The few-shot prompts show five examples with their answers: two are Diamond and Main questions, three are Extended questions.",
+    "One Extended question is over 12,000 tokens long, more than GPT-4's window of 8,191.",
+    "The open-book baselines need the Bing Search API, which Microsoft retired, and the paper's Llama-2-70B-chat rows have no code in the repository: neither can run."
+  ],
+  "limitations": [
+    "When a call fails six times in a row, the authors' script ends with no accuracy. Here that question is an error and the others are scored.",
+    "The answer-only baselines, which train a classifier on the choices, are not offered."
+  ],
+  "datasets": [
+    {
+      "key": "gpqa-diamond",
+      "title": "GPQA Diamond",
+      "tasks": 198,
+      "official": "https://github.com/idavidrein/gpqa",
+      "source": "Harbor hub",
+      "registry": "gpqa-diamond/gpqa-diamond",
+      "hub": "gpqa-diamond/gpqa-diamond",
+      "verifier": "On Nullius, the authors' parse_sampled_answer reads the letter in the last message. On Harbor, the task's test reads the letter the agent wrote to /app/answer.txt.",
+      "notes": "The authors' highest-quality set: both experts agree and at most one of three non-experts is right. CC BY 4.0."
+    },
+    {
+      "key": "gpqa-main",
+      "title": "GPQA Main",
+      "tasks": 448,
+      "official": "https://github.com/idavidrein/gpqa",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The authors' parse_sampled_answer reads the letter in the last message; it must be the correct choice's.",
+      "notes": "The authors' primary set: at least one of two experts agrees and at most two of three non-experts are right. CC BY 4.0."
+    },
+    {
+      "key": "gpqa-extended",
+      "title": "GPQA Extended",
+      "tasks": 546,
+      "official": "https://github.com/idavidrein/gpqa",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The authors' parse_sampled_answer reads the letter in the last message; it must be the correct choice's.",
+      "notes": "Every published question. CC BY 4.0."
+    }
+  ],
+  "report": {
+    "sources": [
+      "gpqa-diamond"
+    ]
+  },
+  "task_count": 546,
+  "citation": "@inproceedings{rein2024gpqa,\n      title={{GPQA}: A Graduate-Level Google-Proof Q\\&A Benchmark},\n      author={David Rein and Betty Li Hou and Asa Cooper Stickland and Jackson Petty and Richard Yuanzhe Pang and Julien Dirani and Julian Michael and Samuel R. Bowman},\n      booktitle={First Conference on Language Modeling},\n      year={2024},\n      url={https://openreview.net/forum?id=Ti67584b98}\n}",
+  "citation_source": "https://github.com/idavidrein/gpqa",
+  "evidence": [
+    {
+      "label": "Not asked",
+      "path": "not_asked"
+    },
+    {
+      "label": "Extracted answer",
+      "path": "extracted"
+    },
+    {
+      "label": "Expected answer",
+      "path": "expected"
+    },
+    {
+      "label": "Reply",
+      "path": "answer"
+    }
+  ]
+}

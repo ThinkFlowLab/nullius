@@ -1,0 +1,91 @@
+{
+  "key": "swe-bench-pro",
+  "title": "SWE-bench Pro",
+  "category": "Coding",
+  "domain": "Software engineering: change a real repository as a pull request describes, so its hidden tests pass.",
+  "scoring": "Tests",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Agents work with no internet and their web tools off, as the authors' locked protocol requires. Its commands use high reasoning effort: set the same to compare.",
+    "Each task gives the agent 50 minutes. A task cut there is still scored on what the agent changed, except with mini-swe-agent.",
+    "V2 scores do not compare with v1 numbers: 89 tasks were dropped, 529 statements rewritten and the tests revised.",
+    "Harbor's hub (scale-ai/swe-bench-pro) and registry (swebenchpro@1.0) hold the 731 v1 tasks; V2 on Harbor needs flags the builder cannot pass.",
+    "Each task's container gets 1 CPU and 4 GB of memory. The images are 0.5 to 6.5 GB each to download, 544 GB for all 642, and more once unpacked."
+  ],
+  "upstream_limitations": [
+    "The images are linux/amd64 only.",
+    "The authors flag one timing-sensitive test, in ansible 40ade1f8, a HARD-51 task.",
+    "The authors' capture of the agent's diff compares the repository with HEAD: it misses what an agent commits and includes files an image left untracked."
+  ],
+  "limitations": [
+    "The tests run in the container the agent worked in. The authors' authoritative score re-grades the agent's diff on a fresh image; Nullius keeps the diff as verifier/model.patch and does not re-grade.",
+    "mini-swe-agent runs mini's own config with no cost limit, where the protocol's file adds high effort, a named model class and its own error template; a task cut at 50 minutes is its timeout and not scored, where the protocol grades its diff.",
+    "The tests reach the internet through an HTTP and HTTPS proxy to public addresses, where the protocol gives them open access.",
+    "Tasks of element-web, navidrome, openlibrary, teleport, tutanota, vuls and webclients have not been run through Nullius."
+  ],
+  "datasets": [
+    {
+      "key": "swe-bench-pro-v2",
+      "title": "V2",
+      "tasks": 642,
+      "official": "https://github.com/scaleapi/SWE-bench_Pro-os",
+      "registry": "",
+      "hub": "",
+      "verifier": "The task's own tests, run after the agent stops: every fail-to-pass and pass-to-pass test must pass.",
+      "notes": "The validated public split, the authors' default: 642 tasks from 11 repositories.",
+      "source": "GitHub"
+    },
+    {
+      "key": "swe-bench-pro-hard51",
+      "title": "HARD-51",
+      "tasks": 51,
+      "official": "https://github.com/scaleapi/SWE-bench_Pro-os",
+      "registry": "",
+      "hub": "",
+      "verifier": "The task's own tests, run after the agent stops: every fail-to-pass and pass-to-pass test must pass.",
+      "notes": "The V2 tasks that at least two of five model families failed under the authors' protocol, minus three later found ambiguous: 51 tasks.",
+      "source": "GitHub"
+    }
+  ],
+  "task_count": 642,
+  "records": [
+    {
+      "label": "Captured diff",
+      "path": "verifier/model.patch"
+    },
+    {
+      "label": "Test results",
+      "path": "verifier/output.json"
+    },
+    {
+      "label": "Test command output",
+      "path": "verifier/run-script-stdout.txt"
+    },
+    {
+      "label": "Test command errors",
+      "path": "verifier/run-script-stderr.txt"
+    }
+  ],
+  "citation": "@article{deng2025swebenchpro,\n  title={SWE-Bench Pro: Can AI Agents Solve Long-Horizon Software Engineering Tasks?},\n  author={Deng, Xiang and Da, Jeff and Pan, Edwin and Sun, Yannis Yiming and Wu, Chen Bo Calvin and Bhutani, Sanyam and others},\n  journal={arXiv preprint arXiv:2509.16941},\n  year={2025}\n}",
+  "citation_source": "https://github.com/scaleapi/SWE-bench_Pro-os/blob/v2.0.0/v2/README.md",
+  "evidence": [
+    {
+      "label": "Why",
+      "path": "why"
+    },
+    {
+      "label": "Timed out",
+      "path": "timed_out",
+      "unless": [
+        "no"
+      ]
+    },
+    {
+      "label": "Test output",
+      "path": "output"
+    }
+  ]
+}

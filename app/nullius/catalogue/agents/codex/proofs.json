@@ -3,6 +3,42 @@
   "kind": "agent",
   "key": "codex",
   "versions": {
+    "2.12.1": {
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "2.12.1",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "2.12.1",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "2.12.1",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "fidelity": {
+          "verdict": "same",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "2.12.1",
+          "passes": 2,
+          "differs": []
+        }
+      }
+    },
     "2.2.2": {
       "proven": {
         "agent.task/v1": {

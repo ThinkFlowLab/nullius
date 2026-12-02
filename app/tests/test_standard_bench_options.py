@@ -265,6 +265,24 @@ class UpstreamBranch(unittest.TestCase):
         self.assertEqual(definitions.version_label({"upstream": dict(ok, tag="v1.0"), "_version": "v1.0"}), "v1.0")
         self.assertEqual(definitions.version_label({"upstream": ok, "_version": "x"}), "x")
 
+    def test_display_labels_distinguish_pins_without_changing_their_refs(self):
+        up = {"repository": "https://github.com/o/r", "branch": "main", "license": "MIT"}
+        d = {"key": "bench", "schema": "nullius.benchmark/v1", "upstream": up,
+             "default": "current", "versions": {
+                 "current": {"upstream": {"label": "Current", "tested": "a" * 40}},
+                 "paper": {"upstream": {"label": "Paper release", "tested": "b" * 40}}}}
+        current, paper = definitions.resolve(d), definitions.resolve(d, "paper")
+        self.assertEqual(current["_labels"], {"current": "Current (aaaaaaa)", "paper": "Paper release (bbbbbbb)"})
+        self.assertEqual(paper["_ref"], "bench@paper")
+        self.assertEqual(paper["upstream"]["branch"], "main")
+        self.assertEqual(recipe.procedure_label(dict(current, label="Bench")), "Bench · Current")
+        self.assertEqual(recipe.procedure_label(dict(paper, label="Bench")), "Bench · Paper release")
+        self.assertEqual(definitions._upstream(paper["upstream"]), [])
+        for label in ("", "  ", 3):
+            self.assertIn("upstream.label: a non-empty display label",
+                          definitions._upstream(dict(paper["upstream"], label=label)))
+            self.assertEqual(definitions.version_label(dict(paper, upstream=dict(paper["upstream"], label=label))), "main (bbbbbbb)")
+
 
 class MachineDocker(unittest.TestCase):
     """OSWorld1's VMs run in Docker on the machine its driver runs on: whoever runs its tasks, a setup or the
@@ -292,12 +310,12 @@ class MachineDocker(unittest.TestCase):
                 self.assertTrue(prerequisites.ready([{"rows": prerequisites.check_here([], setups, which=lambda p: "/usr/bin/" + p)}]))
 
     def test_an_agents_run_is_asked_the_tick_alone_since_no_container_starts_the_vms(self):
-        out = recipe.compile(self.a_recipe(["codex"], model_choice="any", model="vendor/m", unsandboxed=False))
+        out = recipe.compile(self.a_recipe(["codex@2.2.2"], model_choice="any", model="vendor/m", unsandboxed=False))
         said = [e for e in out["errors"] if "not sandboxed" in e["message"]]
         self.assertEqual(len(said), 1, out["errors"])
         self.assertNotIn("choose Docker", said[0]["message"])
         self.assertEqual(said[0].get("field"), "unsandboxed")        # said under the box that resolves it
-        self.assertEqual(recipe.compile(self.a_recipe(["codex"], model_choice="any", model="vendor/m", unsandboxed=True))["errors"], [])
+        self.assertEqual(recipe.compile(self.a_recipe(["codex@2.2.2"], model_choice="any", model="vendor/m", unsandboxed=True))["errors"], [])
 
     def test_the_null_control_is_refused_as_it_starts_on_a_machine_without_docker(self):
         b = definitions.get("benchmark", "osworld1")

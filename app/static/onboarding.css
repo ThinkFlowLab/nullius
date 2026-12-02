@@ -51,7 +51,6 @@ body.onb-open .shell { margin-right: 310px; }
 .onb-subs li.done .onb-tick { background: var(--ok); border-color: var(--ok); color: var(--surface); }
 .onb-subs li.next button { font-weight: 500; }
 .onb-opt { font-size: .7rem; color: var(--text-faint); font-weight: 400; }
-.onb-hint { font-size: .76rem; color: var(--text-faint); border-top: 1px solid var(--border-soft); padding-top: .6rem; }
 .onb-restart { border: 0; background: none; color: var(--text-faint); font-size: .76rem; cursor: pointer; text-decoration: underline; padding: 0; align-self: flex-start; }
 
 .onb-todo { outline: 2px solid var(--accent) !important; outline-offset: 3px; border-radius: 6px; animation: onb-pulse 1.6s ease-in-out infinite; }

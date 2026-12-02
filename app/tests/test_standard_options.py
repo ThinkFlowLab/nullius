@@ -74,6 +74,13 @@ class Problems(unittest.TestCase):
         pattern = {"summary": "s", "pattern": "^[0-9]+$", "default": "40", "writes": {"40": "x"}}
         self.assertTrue(definitions.problems(agent(options={"effort": pattern}), "agent"))
 
+    def test_names_name_some_of_its_values_each_its_own(self):
+        self.assertEqual(definitions.problems(agent(options={"effort": dict(EFFORT, names={"high": "High"})}), "agent"), [])
+        for names in ({"max": "Max"}, {"high": ""}, {"high": "Same", "low": "Same"}, ["high"]):
+            with self.subTest(names=names):
+                self.assertIn("options.effort.names: a name for some of its values, each its own",
+                              definitions.problems(agent(options={"effort": dict(EFFORT, names=names)}), "agent"))
+
     def test_a_name_and_a_summary(self):
         bad = definitions.problems(agent(options={"Effort": dict(EFFORT), "effort": dict(EFFORT, summary="")}), "agent")
         self.assertIn("options: 'Effort' is not a name (lower case letters and _)", bad)
@@ -149,10 +156,13 @@ class Writes(unittest.TestCase):
                 self.assertEqual(json.loads(text)["deny"] if deny is not None else text, deny if deny is not None else '{"deny": [low]}')
 
     def test_each_bundled_web_switch_keeps_its_file_valid_and_turns_the_tools_off(self):
-        """Claude Code, Codex and OpenCode: what `web_tools` writes into each one's settings, as the vendor reads it."""
+        """What `web_tools` writes into each one's settings, as the vendor reads it."""
         files = {"claude-code": (".claude/settings.json", json.loads, lambda d: d["permissions"]["deny"], [], ["WebSearch", "WebFetch"]),
                  "codex": (".codex/config.toml", tomllib.loads, lambda d: d.get("web_search"), None, "disabled"),
-                 "opencode": (".config/opencode/opencode.json", json.loads, lambda d: d["permission"]["webfetch"], "allow", "deny")}
+                 "opencode": (".config/opencode/opencode.json", json.loads, lambda d: d["permission"]["webfetch"], "allow", "deny"),
+                 "kilo-code": (".config/kilo/kilo.json", json.loads,
+                               lambda d: [d["permission"].get(k) for k in ("webfetch", "websearch")],
+                               [None, None], ["deny", "deny"])}
         for key, (path, parse, switch, on, off) in files.items():
             for value, expected in (("default", on), ("off", off)):
                 with self.subTest(agent=key, value=value):
@@ -161,6 +171,22 @@ class Writes(unittest.TestCase):
                     run.agent_env(definitions.get("agent", key, definitions.CATALOGUE), "/inst", home, "http://relay/u/v1", "m-1", {"web_tools": value})
                     with open(os.path.join(home, path)) as f:
                         self.assertEqual(switch(parse(f.read())), expected)
+
+    def test_kilo_options_keep_main_and_small_models_on_the_relay(self):
+        d = definitions.get("agent", "kilo-code", definitions.CATALOGUE)
+        for effort in d["options"]["reasoning_effort"]["values"]:
+            for web in ("default", "off"):
+                with self.subTest(effort=effort, web=web), tempfile.TemporaryDirectory() as home:
+                    env = run.agent_env(d, "/inst", home, "http://relay/u/v1", "m-1",
+                                        {"reasoning_effort": effort, "web_tools": web})
+                    with open(env["KILO_CONFIG"]) as f:
+                        cfg = json.load(f)
+                    self.assertEqual(cfg["enabled_providers"], ["nullius"])
+                    self.assertEqual((cfg["model"], cfg["small_model"]), ("nullius/m-1", "nullius/m-1"))
+                    provider = cfg["provider"]["nullius"]
+                    self.assertEqual(provider["options"], {"baseURL": "http://relay/u/v1", "apiKey": run.relay.PLACEHOLDER_KEY})
+                    self.assertEqual(provider["models"]["m-1"]["options"],
+                                     {} if effort == "default" else {"reasoningEffort": effort})
 
 
 class ABenchmarksOwn(unittest.TestCase):
@@ -274,7 +300,7 @@ class Builder(unittest.TestCase):
 
     def test_the_page_is_offered_each_option(self):
         page = recipe._other_page(self.defs()["agent"][0])
-        self.assertEqual(page["options"], {"effort": {"summary": EFFORT["summary"], "default": "medium", "values": ["low", "medium", "high"]}})
+        self.assertEqual(page["options"], {"effort": {"label": "Effort", "summary": EFFORT["summary"], "default": "medium", "values": ["low", "medium", "high"]}})
 
     def test_a_chosen_option_reaches_the_command_and_the_review(self):
         out = recipe.compile(self.recipe(options={"effort": "high"}), self.defs())

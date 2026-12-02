@@ -1,0 +1,62 @@
+{
+  "key": "mypcbench",
+  "title": "MyPCBench",
+  "category": "Computer use",
+  "domain": "Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail and files whose records refer to each other.",
+  "scoring": "Rubric judge",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "A pass is every rubric met, the paper's Perfect rate; the mean reward is its rubric score.",
+    "Claude runs on OpenRouter; GPT needs an OpenAI key; Qwen runs on OpenRouter or your model server.",
+    "The judge is Gemini 3.1 Flash Lite Preview, one call per rubric with every screenshot: the run's provider must serve it, or choose another judge model.",
+    "Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB.",
+    "For the original published harness, rubrics and VM, select Paper release. The default uses August rubrics; legacy includes July fixes. Selecting Paper baseline VM alone changes only the image."
+  ],
+  "upstream_limitations": [
+    "A judge call that fails counts its rubric as not met.",
+    "The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider."
+  ],
+  "limitations": [],
+  "datasets": [
+    {
+      "key": "mypcbench",
+      "title": "MyPCBench, final tasks",
+      "tasks": 184,
+      "official": "https://github.com/ljang0/MyPCBench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "judge_results.py: one judge call per rubric over the whole trajectory.",
+      "notes": "184 tasks, 1,129 rubrics. MIT."
+    }
+  ],
+  "citation": "@misc{jang2026mypcbenchbenchmarkpersonallyintelligent,\n      title={MyPCBench: A Benchmark for Personally Intelligent Computer-Use Agents},\n      author={Lawrence Keunho Jang and Andrew Keunwoo Jang and Jing Yu Koh and Ruslan Salakhutdinov},\n      year={2026},\n      eprint={2606.16748},\n      archivePrefix={arXiv},\n      primaryClass={cs.LG},\n      url={https://arxiv.org/abs/2606.16748},\n}",
+  "citation_source": "https://arxiv.org/abs/2606.16748",
+  "evidence": [],
+  "versions": {
+    "paper-release": {
+      "good_to_know": [
+        "A pass is every rubric met, the paper's Perfect rate; the mean reward is its rubric score.",
+        "Claude runs on OpenRouter; GPT needs an OpenAI key; Qwen runs on OpenRouter or your model server.",
+        "The judge is Gemini 3.1 Flash Lite Preview, one call per rubric with every screenshot: the run's provider must serve it, or choose another judge model.",
+        "Each task's VM takes 4 cores and 8 GB of memory and needs /dev/kvm. The current image is 5 GB to download; the paper baseline is 6 GB.",
+        "The June 14 release pins the original harness and 1,191 rubric items with the archived paper VM. GPT-5.6 models were added to the published results later; use GPT-5.5 or GPT-5.4 mini for the paper's GPT configuration."
+      ],
+      "limitations": [],
+      "datasets": {
+        "mypcbench": {
+          "tasks": 184,
+          "notes": "184 tasks, 1,191 rubrics. Original June 2026 release. MIT."
+        }
+      },
+      "upstream_limitations": [
+        "A judge call that fails counts its rubric as not met.",
+        "The VM's chat apps send chat_template_kwargs, which direct OpenAI rejects; chat contacts do not reply through that provider.",
+        "The paper does not identify its exact run commit or release its evaluation trajectories; this version preserves the original public release, not verified reproduction of its scores."
+      ]
+    }
+  }
+}

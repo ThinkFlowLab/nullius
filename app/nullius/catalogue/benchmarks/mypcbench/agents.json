@@ -1,0 +1,89 @@
+{
+  "about": "The upstream's agents (run_mypcbench.py --agent_type). env points each one's model client at the unit's relay: {base_url} ends in /v1, {base} is the same without it, {key} the relay's placeholder.",
+  "agents": {
+    "claude-cuabash": {
+      "key": "claude-cuabash",
+      "label": "Claude",
+      "summary": "Claude's computer, bash and editor tools, over Anthropic's Messages API",
+      "vendors": [
+        "anthropic"
+      ],
+      "models": [
+        "claude-opus-4-6",
+        "claude-sonnet-4-6"
+      ],
+      "start": {
+        "driver": {
+          "agent": "claude_cuabash",
+          "script": "agent-harness/run_mypcbench.py",
+          "env": {
+            "ANTHROPIC_BASE_URL": "{base}",
+            "ANTHROPIC_API_KEY": "{key}"
+          }
+        }
+      }
+    },
+    "openai-cuabash": {
+      "key": "openai-cuabash",
+      "label": "GPT",
+      "summary": "OpenAI's computer and shell tools, over the Responses API",
+      "vendors": [
+        "openai"
+      ],
+      "models": [
+        "gpt-5.6-sol",
+        "gpt-5.6-luna",
+        "gpt-5.5",
+        "gpt-5.4-mini"
+      ],
+      "start": {
+        "driver": {
+          "agent": "openai_cuabash",
+          "script": "agent-harness/run_mypcbench.py",
+          "env": {
+            "OPENAI_BASE_URL": "{base_url}",
+            "OPENAI_API_KEY": "{key}"
+          }
+        }
+      }
+    },
+    "qwen-cuabash": {
+      "key": "qwen-cuabash",
+      "label": "Qwen",
+      "summary": "OSWorld's Qwen agent with bash, over Chat Completions",
+      "models": [
+        "Qwen/Qwen3.5-35B-A3B",
+        "Qwen/Qwen3.5-9B"
+      ],
+      "start": {
+        "driver": {
+          "agent": "qwen_cuabash",
+          "script": "agent-harness/run_mypcbench.py",
+          "env": {
+            "OPENAI_BASE_URL": "{base_url}",
+            "OPENAI_API_KEY": "{key}"
+          }
+        }
+      }
+    },
+    "qwen-cua": {
+      "key": "qwen-cua",
+      "label": "Qwen, computer only",
+      "summary": "The Qwen agent without bash, the paper's ablation",
+      "models": [
+        "Qwen/Qwen3.5-35B-A3B",
+        "Qwen/Qwen3.5-9B"
+      ],
+      "start": {
+        "driver": {
+          "agent": "qwen_cua",
+          "script": "agent-harness/run_mypcbench.py",
+          "env": {
+            "OPENAI_BASE_URL": "{base_url}",
+            "OPENAI_API_KEY": "{key}"
+          }
+        }
+      }
+    }
+  }
+}

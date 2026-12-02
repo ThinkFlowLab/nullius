@@ -3,7 +3,7 @@
 {% from 'traces/_attempts.html' import attempt_count %}
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
-{% block title %}{{ job.job_id }} — Nullius{% endblock %}
+{% block title %}{{ job.job_id }} · Nullius{% endblock %}
 {% block crumb %}/ {{ job.job_id }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/live-board.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the dialogs' frame #}
@@ -19,6 +19,7 @@
 {%- for k, v in (facts.benchmark_options or {}).items() if v is not none %}{% set _ = benchmark_rows.append((names.benchmark_options[k], fact_value(v))) %}{% endfor %}
 {%- for k, v in (facts.agent_options or {}).items() if v is not none %}{% set _ = agent_rows.append((names.agent_options[k], fact_value(v))) %}{% endfor %}
 {%- if facts.provider %}{% set _ = agent_rows.append(('Provider', facts.provider|provider)) %}{% endif %}
+{%- for role, name in [('judge', 'Judge provider'), ('simulator', 'User simulator provider')] if (facts.role_providers or {})[role] %}{% set _ = agent_rows.append((name, facts.role_providers[role]|provider)) %}{% endfor %}
 {%- if facts.served_by %}{% set requested %}{% for m, slugs in facts.served_by.items() %}{% if not loop.first %} · {% endif %}{% if facts.served_by|length > 1 %}{{ m }}: {% endif %}{{ slugs|join(', ') }}{% endfor %}{% endset %}{% set _ = agent_rows.append(('Requested', requested)) %}{% endif %}
 {%- if facts.served and (facts.served.calls or facts.served.unnamed) %}{% set answered %}{% for name, n in facts.served.calls.items() %}{% if not loop.first %}, {% endif %}{{ name }} · {{ calls(n) }}{% endfor %}{% if facts.served.unnamed %}{% if facts.served.calls %}, {% endif %}unnamed · {{ calls(facts.served.unnamed) }}{% endif %}{% endset %}{% set _ = agent_rows.append(('Answered by', answered)) %}{% endif %}
 {%- for key, name in [('concurrency', 'Concurrent'), ('repeat', 'Attempts'), ('retries', 'Retries'), ('max_turns', 'Turns'), ('max_calls', 'Model calls')] if key in lim %}{% set _ = limit_rows.append((name, lim[key])) %}{% endfor %}
@@ -86,7 +87,7 @@
    else. There is no result record and no feed to fold yet, so this page
    waits for the feed and opens Live when it appears. #}
 <div class="alert warn" id="preparing" data-live="{{ url_for('job_live', job_id=job.job_id) }}">
-  <strong>Preparing</strong> — this run was launched and {% if job.runner %}{{ job.runner }}{% if job.runner_commit %} <span class="mono">{{ job.runner_commit }}</span>{% endif %}{% else %}harbor{% if job.harbor_label %} {{ job.harbor_label }}{% endif %}{% endif %} has written its configuration; no trial has started yet.
+  <strong>Preparing</strong>: this run was launched and {% if job.runner %}{{ job.runner }}{% if job.runner_commit %} <span class="mono">{{ job.runner_commit }}</span>{% endif %}{% else %}harbor{% if job.harbor_label %} {{ job.harbor_label }}{% endif %}{% endif %} has written its configuration; no trial has started yet.
   The live board appears here as soon as the first event lands.
 </div>
 {% elif (job.is_running or job.is_preparing) and ended %}
@@ -99,7 +100,7 @@
 </div>
 {% elif job.is_running and not view %}
 <div class="alert warn">
-  <strong>This run is still going</strong> — {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
+  <strong>This run is still going</strong>: {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
   {{ job.n_pending_trials }} pending. Every number on this page is partial.
 </div>
 {% endif %}
@@ -117,7 +118,7 @@
 {% endif %}
 
 {% if live_board and live_board.error %}
-<div class="alert warn"><strong>The live feed could not be read</strong> — <span class="mono">{{ live_board.error }}</span>. The sections below come from the trial results and are unaffected.</div>
+<div class="alert warn"><strong>The live feed could not be read</strong>: <span class="mono">{{ live_board.error }}</span>. The sections below come from the trial results and are unaffected.</div>
 {% endif %}
 {% if view %}
 <div class="view-tabs" role="tablist" aria-label="Views of this run">
@@ -138,7 +139,7 @@
 <div role="tabpanel" id="view-results" aria-labelledby="tab-results"{% if view != 'results' %} hidden{% endif %}>
 {% if job.is_running and not ended %}
 <div class="alert warn">
-  <strong>Results as of this page's load</strong> — the run is still going: {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
+  <strong>Results as of this page's load</strong>: the run is still going: {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
   {{ job.n_pending_trials }} pending. Every number here is partial; Live follows it as it goes.
 </div>
 {% endif %}
@@ -188,7 +189,7 @@
 {% if job.n_regressions %}
 <div class="alert error">
   <strong>{{ job.n_regressions }} trial{{ '' if job.n_regressions == 1 else 's' }} broke previously-passing tests.</strong>
-  A patch that fails {{ vocab.held_term or vocab.held or 'the regression guard' }} is worse than one that changes nothing — it introduced a regression.
+  A patch that fails {{ vocab.held_term or vocab.held or 'the regression guard' }} is worse than one that changes nothing; it introduced a regression.
 </div>
 {% endif %}
 
@@ -213,7 +214,7 @@
         {% if job.mean_score_planned is not none %}<dt>planned</dt><dd id="planned-mean" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0">{{ '%.2f'|format(job.mean_score_planned) }}</dd>{% endif %}
         {% set also = job.complement %}{% if also %}<dt><span id="complement-help" class="def" tabindex="0" data-tip="{{ also.why or 'A judge model read each answer against its reference' }}: {{ (also.score * 100)|round|int }}% of the {{ also.n }} answers right. Experiment, not the benchmark's official score.">{{ also.label }}</span></dt><dd id="complement-score">{{ '%.2f'|format(also.score) }}</dd>{% endif %}
         {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the mean is over the tasks run so far">{{ job.n_tasks_run }} of {{ job.n_tasks }}</dd>{% endif %}
-        <dt>infra</dt><dd{% if job.n_infra %} class="warn"{% endif %} data-tip="Trials that never got a fair attempt — rate limits, API errors, setup failures and spending caps">{{ job.n_infra }}</dd>
+        <dt>infra</dt><dd{% if job.n_infra %} class="warn"{% endif %} data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra }}</dd>
       </dl>
     </div>
   </div>
@@ -239,7 +240,7 @@
       <b>{{ job.n_resolved }}/{{ ran }}</b>
     </div>
     {% else %}
-    <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict — nothing was scored">—</div>
+    <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict; nothing was scored">—</div>
     {% endif %}
     {% if filtered %}{% set fv = filtered.view %}
     <form method="get" class="filtered" id="filtered-score" aria-label="Exclude flagged tasks">
@@ -261,7 +262,7 @@
       <dl>
         {% if not job.has_verdict or job.raw_solve_rate != job.adjusted_solve_rate %}<dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="Harbor's mean: resolved over every trial, infra included">{{ job.raw_solve_rate|pct }}</dd>{% endif %}
         {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the rates are over the tasks run so far">{{ job.n_tasks_run }} of {{ job.n_tasks }}</dd>{% endif %}
-        {% if job.n_infra %}<dt>infra</dt><dd class="warn" data-tip="Trials that never got a fair attempt — rate limits, API errors, setup failures and spending caps">{{ job.n_infra }}</dd>{% endif %}
+        {% if job.n_infra %}<dt>infra</dt><dd class="warn" data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra }}</dd>{% endif %}
         {% if job.n_regressions %}<dt>broke tests</dt><dd class="bad" data-tip="Trials whose patch broke tests that passed before it">{{ job.n_regressions }}</dd>{% endif %}
       </dl>
       {% if pass_k %}
@@ -288,7 +289,7 @@
     </div>
     <div class="run-outcome-filters" role="group" aria-label="Filter trials by outcome">
     {% for k in ORDER %}{% if oc[k] %}{% set h = 45 + 30 * ((nlines.get(k) or 1) - 1) %}
-      <a class="row lg fx hl oc-{{ k }}" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}"{% if h != 45 %} style="height:{{ h }}px"{% endif %}
+      <a class="row lg fx hl oc-{{ k }}" data-o="{{ k }}" href="{{ url_for('job', job_id=job.job_id, outcome=k) }}"{% if h != 45 %} style="min-height:{{ h }}px"{% endif %}
          data-tip="{{ DESCRIPTIONS[k] }}"><i class="sw"></i><b>{{ oc[k] }}</b><span>{{ LABELS[k] }}{% if k in INFRA %}<span class="infra">infra</span>{% endif %}</span></a>
     {% endif %}{% endfor %}
     </div>
@@ -304,8 +305,7 @@
         {% if judgement.truncation and judgement.truncation.truncated %}<span class="def" tabindex="0" data-tip="The trial state given to the judge was cut in {{ judgement.truncation.truncated }} of {{ judgement.truncation.records }} records: {% for kind, k in judgement.truncation.kinds.items() %}{{ kind }}: {{ k.truncated }} of {{ k.calls }} call{{ '' if k.calls == 1 else 's' }} cut to {{ judgement.truncation.limit }} characters (largest {{ k.max_chars }}){{ '; ' if not loop.last }}{% endfor %}{% if judgement.truncation.untyped %}; {{ judgement.truncation.untyped }} earlier record{{ '' if judgement.truncation.untyped == 1 else 's' }} cut, state kind not recorded{% endif %}">state truncated <b>{{ judgement.truncation.truncated }}/{{ judgement.truncation.records }}</b></span>{% endif %}
         {% if judgement.judged %}<a class="xl" href="{{ url_for('reconcile_page', job_id=job.job_id) }}" data-tip="Trial by trial: the recorded outcome, the judge's cause, its confidence and status, with the confidence gate applied">Classifier vs judge →</a>{% endif %}
       </span></div>
-    {% if job.runner %}<p class="small muted runner-judge" id="runner-judge">The outcomes are {{ job.runner }}'s own judge{% if job.runner_judge %}: {{ job.runner_judge }}{% endif %}.
-      This one is Nullius's, asked on a click: it reads each conversation for a cause and flags, and changes no outcome.</p>{% endif %}
+    {% if job.runner %}<p class="small muted runner-judge" id="runner-judge">{{ job.runner }}'s judge{% if job.runner_judge %} ({{ job.runner_judge }}){% endif %} sets outcomes; Nullius judges causes and flags without changing them.</p>{% endif %}
     <div class="jcols">
       {% if lanes %}
       <figure class="lanes" aria-label="Recorded outcome against the judge's reading">
@@ -532,7 +532,7 @@
             <span class="sqs" aria-hidden="true">{{ square(t) }}</span><span class="oc-word{{ ' sr' if plain else '' }}">{{ t.outcome_label }}</span></span>
           {%- if t.score is not none and not (job.scored_only or t.outcome == 'scored') %} <span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}
           {%- set stop = ending(t) %}{% if stop %} <span class="stop-reason">{{ stop }}</span>{% endif %}
-          {%- if t.n_rate_limited_retries %} <span class="badge rate-limits" title="{{ t.n_rate_limited_retries }} rate-limited call{{ '' if t.n_rate_limited_retries == 1 else 's' }} retried by the agent's SDK (agent/gateway.log) — the run survived them, so the outcome does not show them">429 ×{{ t.n_rate_limited_retries }}</span>{% endif -%}
+          {%- if t.n_rate_limited_retries %} <span class="badge rate-limits" title="{{ t.n_rate_limited_retries }} rate-limited call{{ '' if t.n_rate_limited_retries == 1 else 's' }} retried by the agent's SDK (agent/gateway.log); the run survived them, so the outcome does not show them">429 ×{{ t.n_rate_limited_retries }}</span>{% endif -%}
           {%- if t.exception_type %}
           {%- if t.exception_message %}<details class="exd"><summary><span class="tw"></span>{{ t.exception_type }}</summary><code>{{ t.exception_message }}</code></details>
           {%- else %}<span class="exn">{{ t.exception_type }}</span>{% endif %}{% endif %}</td>

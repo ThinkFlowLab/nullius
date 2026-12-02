@@ -87,7 +87,7 @@ class StandardWhere(CompilerCase):
         self.assertNotIn("cannot run in a Boat VM", nop["osworld1 boat"])
         self.assertNotIn("cannot run in a Boat VM", nop["osworld2 boat"])
         # an agent's run still asks the yes to running as you: its process is on the machine, only the desktop in a VM
-        agent = self.draw(None, "r.others=[C.standardOthers(r).find(o=>!o.setup&&!o.control&&!o.why.length).key];")["osworld1 local"]
+        agent = self.draw(None, "r.others=[(C.standardOthers(r).find(o=>!o.setup&&!o.control&&!o.why.length)||{key:'original'}).key];")["osworld1 local"]
         self.assertIn("data-std-unsandboxed", agent)
         self.assertNotRegex(agent, r"data-std-unsandboxed[^>]*checked")             # never ticked for the person
         self.assertIn('class="nb-field nb-consent"><span><input type="checkbox" data-field="unsandboxed"', agent)   # its error is said under it
@@ -109,15 +109,20 @@ class StandardWhere(CompilerCase):
         for name, html in missing.items():
             with self.subTest(name):
                 self.assertTrue(html.startswith("<div"), html)                                   # drawn, not a ReferenceError
-                if name.split()[0] in ("osworld1", "osworld2"):     # its units boot VMs on the machine: no container to offer
+                if name.split()[0] in ("mypcbench", "osworld1", "osworld2"):     # its units boot VMs on the machine: no container to offer
                     self.assertNotIn("data-std-backend", html)
                     continue
                 tile = re.search(r'<button [^>]*data-std-backend="container"[^>]*>', html).group(0)
                 self.assertIn('title="Not on this machine: docker is not installed"', tile)
                 self.assertEqual(html.count("Not on this machine"), 1)
                 offered = re.search(r'<button [^>]*data-std-backend="container"[^>]*>', here[name]).group(0)
+                if name.split()[0] == "clawmark":                   # its Original starts the task's containers itself
+                    self.assertIn("Docker cannot be provided in a container", offered)
+                    continue
                 if name.split()[0] == "medagentbench":              # its Original starts a server in Docker, out of a container's reach
                     self.assertIn("Docker for the FHIR server cannot be provided in a container", offered)
+                    continue
+                if name.split()[0] == "claw-eval":                  # its Original starts the sandbox with the machine's Docker
                     continue
                 self.assertNotIn("disabled", offered)
 
@@ -134,7 +139,7 @@ class StandardWhere(CompilerCase):
         tip = lambda html: re.search(r'<button [^>]*data-std-backend="container"[^>]*title="([^"]*)"', html).group(1)
         agent, setup = self.draw(None, "r.others=[C.standard().agents[0].key];"), self.draw(None)
         for name, html in agent.items():
-            if name.split()[0] in ("osworld1", "osworld2"):     # no container offered: its units boot VMs on the machine
+            if name.split()[0] in ("mypcbench", "osworld1", "osworld2"):     # no container offered: its units boot VMs on the machine
                 continue
             with self.subTest(name):
                 proxy = name.split()[0] in networked

@@ -67,7 +67,7 @@
 .lb-winners th { text-align: left; font: 400 11.5px var(--sans); color: var(--text-dim); padding: 4px 14px 4px 0; border-bottom: 1px solid var(--lb-hair); white-space: nowrap; }
 .lb-winners td { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--lb-hair); white-space: nowrap; }
 .lb-winners .num { text-align: right; font: 12px var(--mono); }
-.lb-winners .task { font: 12px var(--mono); max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
+.lb-winners .task { font: 12px var(--mono); max-width: 22rem; white-space: normal; overflow-wrap: anywhere; }
 .lb-win { font-weight: 500; font-family: var(--mono); }
 .lb-open { color: var(--patch_failed_tests); }
 .lb-note { margin: 6px 0 0; font-size: 12px; color: var(--text-faint); }

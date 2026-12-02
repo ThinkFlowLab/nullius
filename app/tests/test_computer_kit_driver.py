@@ -160,7 +160,7 @@ class Definition(unittest.TestCase):
     def test_the_pipe_from_the_kits_folder_joins_stdio_to_the_socket(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
             path = os.path.join(tmp, "s")
-            server = port.Server(port.Bridge(FakeDesktop("d", {}), 1, 0, (1920, 1080), driver.FOLDER), path)
+            server = port.Server(port.Bridge(FakeDesktop("d", {}), 1, 0, desktop.SCREEN, driver.FOLDER), path)
             try:
                 p = subprocess.run([sys.executable, os.path.join(KIT, "pipe.py"), path], capture_output=True, timeout=30,
                                    input=(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n").encode())
@@ -180,9 +180,10 @@ class FakeDesktop:
     def __init__(self, name, values):
         self.name, self.values, self.actions, self.log, self.removed = name, values, [], [], False
         labels = values.get("labels") or []
-        boxes = {label: [100 + 300 * i, 100, 300 + 300 * i, 200] for i, label in enumerate(labels)}
-        boxes.update(field=[600, 500, 1200, 560], handle=[200, 500, 260, 560], zone=[1300, 400, 1700, 700],
-                     list=[600, 300, 1300, 800])
+        boxes = {label: [100 + 300 * (i % 3), 100 + 200 * (i // 3), 300 + 300 * (i % 3), 200 + 200 * (i // 3)]
+                 for i, label in enumerate(labels)}
+        boxes.update(field=[600, 500, 1200, 560], handle=[200, 500, 260, 560], zone=[900, 200, 1200, 450],
+                     list=[300, 120, 1100, 650])
         self.boxes = boxes
         self.log.append({"kind": "ready", "t": time.monotonic(), "boxes": boxes})
         FakeDesktop.made.append(self)
@@ -506,8 +507,8 @@ def _alive(pid):
 
 
 def _png(text, scale, above=(), at=None):
-    """A screen of 1920 by 1080 with ``text`` drawn as the fixture draws it, as PNG bytes (filter 0)."""
-    w, h = 1920, 1080
+    """A screen of the kit's size with ``text`` drawn as the fixture draws it, as PNG bytes (filter 0)."""
+    w, h = desktop.SCREEN
     cols, rows, cells = driver.fixture.pixels(text)
     x, y = at or (w // 2, h // 2)
     x0, y0 = x - cols * scale // 2, y - rows * scale // 2
@@ -1082,13 +1083,13 @@ class Fake(FakeDesktop):
 
     def start_fixture(self, values):
         self.values = values
-        self.boxes = {label: [100 + 300 * i, 100, 300 + 300 * i, 200]
+        self.boxes = {label: [100 + 300 * (i % 3), 100 + 200 * (i // 3), 300 + 300 * (i % 3), 200 + 200 * (i // 3)]
                       for i, label in enumerate(values.get("labels") or [])}
         if values.get("at"):                                 # one button, around the point the values name
             x, y = int(values["at"][0] * desktop.SCREEN[0]), int(values["at"][1] * desktop.SCREEN[1])
             self.boxes = {label: [x - 120, y - 45, x + 120, y + 45] for label in values["labels"]}
-        self.boxes.update(field=[600, 500, 1200, 560], handle=[200, 500, 260, 560], zone=[1300, 400, 1700, 700],
-                          list=[600, 300, 1300, 800])
+        self.boxes.update(field=[600, 500, 1200, 560], handle=[200, 500, 260, 560], zone=[900, 200, 1200, 450],
+                          list=[300, 120, 1100, 650])
         self.log.append({"kind": "ready", "t": time.monotonic(), "boxes": dict(self.boxes)})
 
     def capture(self):
@@ -1336,6 +1337,13 @@ class DockerKit(unittest.TestCase):
             with self.subTest(unit=unit, control="oracle"):
                 ws, _ = self.unit(unit)
                 answer = driver.oracle(unit, ws)["answer"]
+                u = driver.OPEN[unit]
+                ready = next(e for e in u.events() if e["kind"] == "ready")
+                width, height = desktop.SCREEN
+                self.assertEqual(ready["size"], [width, height])
+                self.assertEqual(struct.unpack(">II", u.desktop.capture()[16:24]), (width, height))
+                for label, (x0, y0, x1, y1) in ready["boxes"].items():
+                    self.assertTrue(0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height, (unit, label, ready["boxes"]))
                 got = driver.score(unit, ws, [], answer)
                 self.assertTrue(got["passed"], got)
             with self.subTest(unit=unit, control="nop"):

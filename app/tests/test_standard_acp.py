@@ -39,6 +39,7 @@ class LastMessage(unittest.TestCase):
 
     def test_same_message_id_joins_chunks_across_metadata_and_thoughts(self):
         evs = [ev("agent_message_chunk", "lan", messageId="answer"), ev("session_info_update"),
+               ev("config_option_update"),
                ev("agent_thought_chunk", "thinking", messageId="thought"), ev("usage_update"),
                ev("agent_message_chunk", "tern", messageId="answer")]
         self.assertEqual(acp.last_message(evs), "lantern")
@@ -61,6 +62,8 @@ class LastMessage(unittest.TestCase):
         evs = [ev("user_message_chunk", "q"), ev("tool_call"), ev("agent_message_chunk", "lan"), ev("agent_message_chunk", "tern"),
                ev("usage_update"), ev("session_info_update"), ev("current_mode_update")]
         self.assertEqual(acp.last_message(evs), "lantern")
+        # Hermes sends its model and permission options after the answer.
+        self.assertEqual(acp.last_message(evs + [ev("config_option_update")]), "lantern")
         self.assertEqual(acp.last_message([ev("user_message_chunk", "q"), ev("tool_call")]), "")
 
 

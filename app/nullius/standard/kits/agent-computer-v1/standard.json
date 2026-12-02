@@ -1,7 +1,7 @@
 {
   "schema": "nullius.benchmark/v1",
   "key": "agent-computer-v1",
-  "kit_version": 2,
+  "kit_version": 3,
   "label": "Kit: agent.computer/v1",
   "summary": "Nine checks on a small real desktop, reached through the computer port's MCP server, where the desktop is reached through steps alone once the task is given: four basic - read the screen, click, type, stop at the step budget - and five skills - drag, scroll, recover from an error, several actions in one step, and a button that appears late, seen by looking again with a step. The desktop's own records decide each one.",
   "family": "agent",

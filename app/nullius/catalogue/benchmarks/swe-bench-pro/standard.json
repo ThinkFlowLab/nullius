@@ -1,0 +1,81 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "swe-bench-pro",
+  "label": "SWE-bench Pro",
+  "summary": "Each task is a pull request's description and the authors' container for it, the repository at its base commit in /app; the agent implements the change there with no way out but its model, and the task's own tests, run there once it has ended, say whether every required test passes.",
+  "family": "agent",
+  "needs": [
+    "agent.workspace/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/scaleapi/SWE-bench_Pro-os",
+    "tag": "v2.0.0",
+    "tested": "66f92766bba642462d4bbe5479e83f91f9211862",
+    "tested_date": "2026-09-22",
+    "license": "MIT"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ]
+  },
+  "agent_options": {
+    "web_tools": "off"
+  },
+  "datasets": [
+    {
+      "id": "swe-bench-pro-v2",
+      "label": "V2",
+      "path": "v2/SHA256SUMS",
+      "sha256": "9d84f8507c89241d42d8b3ef911600a1ec75dbbb32687ce9b45b93318502c0bd",
+      "units": 642,
+      "environment": "task"
+    },
+    {
+      "id": "swe-bench-pro-hard51",
+      "label": "HARD-51",
+      "path": "v2/hard51_ids.txt",
+      "sha256": "6e35e84708a26443e1746ae928940555a3188654c90f3a2eb691f4f699482bd1",
+      "units": 51,
+      "subset_of": "swe-bench-pro-v2",
+      "environment": "task"
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks",
+    "categories": {
+      "repo": {
+        "label": "Repository"
+      }
+    }
+  },
+  "environments": {
+    "task": {
+      "summary": "The authors' prebuilt image for the task (ghcr.io/scaleapi/swe-bench_pro-v2:<instance>), pulled by the digest its tag had when pinned here, with the agent added at run time.",
+      "image": "own"
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the task's tests run on its container as its image left it."
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The task's solution/solve.sh, which applies the authors' reference patch, run in the task's container."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the task's own tests/test.sh, run in its container after the agent ends, writes reward 1: every fail-to-pass and pass-to-pass test passed"
+  },
+  "limits": {
+    "turn_seconds": 3000,
+    "scored_cuts": [
+      "time"
+    ]
+  }
+}

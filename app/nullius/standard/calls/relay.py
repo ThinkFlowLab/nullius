@@ -71,7 +71,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional
 
-from nullius import prices as price_list
+from nullius import ondisk, prices as price_list
 from nullius.redact import redact
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 
@@ -97,6 +97,7 @@ _STALE = (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError,
 ANTHROPIC_VERSION = "2023-06-01"
 CONTEXT_ERROR = "ContextWindowExceededError"
 STOP = "stop"
+FATAL = "fatal.json"
 OVERFLOW = "context window"
 COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses)$")
 _WHOLE = ((b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82", "image/png"), (b"\xff\xd8\xff", b"\xff\xd9", "image/jpeg"),
@@ -765,6 +766,29 @@ class _Pool:
             c.close()
 
 
+# The routes a provider of their own may answer, by the suffix of their tag (``<tag>-judge``): the run's judge and its user simulator.
+ROLES = ("judge", "simulator")
+
+
+def role_of(tag: str) -> str:
+    """The role a route's tag carries (``u0042-judge``: judge), or "" for any other: the agent's, a Module's."""
+    role = tag.rpartition("-")[2] if "-" in tag else ""
+    return role if role in ROLES else ""
+
+
+class _Upstream:
+    """A provider the relay sends calls to: its endpoint, its key, its kept connections, and
+    whether it routes a model to several serving providers and says who served it (OpenRouter)."""
+
+    def __init__(self, base: str, key: str, timeout: float, routed: Optional[bool] = None, facts: Optional[bool] = None):
+        self.base, self.key = base.rstrip("/"), key
+        host = (urllib.parse.urlsplit(base).hostname or "").lower()
+        openrouter = host == "openrouter.ai" or host.endswith(".openrouter.ai")
+        self.routed = openrouter if routed is None else bool(routed)
+        self.facts = openrouter if facts is None else bool(facts)
+        self.pool = _Pool(self.base, timeout)
+
+
 class Relay:
     def __init__(self, base: str, key: str, record_dir: str, prices: Optional[Dict[str, dict]] = None,
                  model: Optional[str] = None, side_models=(), key_header: str = "authorization", fields: bool = False,
@@ -772,7 +796,8 @@ class Relay:
                  facts: Optional[bool] = None, timeout: float = TIMEOUT, max_calls: Optional[int] = None,
                  exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
                  reasoning: Optional[Dict[str, str]] = None, routed: Optional[bool] = None,
-                 booking: Optional[Callable[[bytes], Optional[float]]] = None):
+                 booking: Optional[Callable[[bytes], Optional[float]]] = None,
+                 upstreams: Optional[Dict[str, tuple]] = None):
         """``base``: the provider's endpoint (``https://api.openai.com/v1``).
         ``model``: when given, every call is sent as this model, whatever the
         caller named - the run's model is the recipe's, not the agent's. A
@@ -804,22 +829,28 @@ class Relay:
         ``routed``: ``base`` routes a model to several serving providers, by default when it is OpenRouter's.
         ``booking``: what a capped call is booked at, by the bytes it sends, in
         place of the ledger's estimate (:func:`ledgers.bound`): the most it can
-        cost, held whole until its reply; None, a call it cannot bound, refused unsent."""
+        cost, held whole until its reply; None, a call it cannot bound, refused unsent.
+        ``upstreams``: by role (:data:`ROLES`), ``(base, key)`` of the provider that role's routes
+        call instead of ``base``, with a bearer key; a role not given calls ``base``."""
         self.fields = fields
         self.booking = booking
         self.max_calls = max_calls
         if exchanges not in exchange_store.MODES:
             raise ValueError(f"exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
-        self.exchanges = (exchange_store.Store(record_dir, exchanges, exchanges_max_mb, (key, (key or "").strip()))
+        self.upstream = _Upstream(base, key, timeout, routed, facts)
+        self.upstreams = {role: _Upstream(b, k, timeout) for role, (b, k) in (upstreams or {}).items()}
+        bad = [r for r in self.upstreams if r not in ROLES]
+        if bad:
+            raise ValueError(f"upstreams {', '.join(bad)}: a role is one of {', '.join(ROLES)}")
+        # every key this relay holds, cut out of whatever it records or says
+        self.secrets = tuple(x for u in (self.upstream, *self.upstreams.values()) for x in (u.key, (u.key or "").strip()))
+        self.exchanges = (exchange_store.Store(record_dir, exchanges, exchanges_max_mb, self.secrets)
                           if exchanges != "off" else None)
         self.numbered: Dict[str, int] = {}       # the calls each agent route was sent, for the record's n
         self.answered: Dict[str, int] = {}       # the calls each agent route had answered, for max_calls
         self.serving = {m: list(s) for m, s in (serving or {}).items()}
         self.reasoning = dict(reasoning or {})
-        host = (urllib.parse.urlsplit(base).hostname or "").lower()
-        openrouter = host == "openrouter.ai" or host.endswith(".openrouter.ai")
-        self.routed = openrouter if routed is None else bool(routed)
-        self.facts = openrouter if facts is None else bool(facts)
+        self.routed, self.facts = self.upstream.routed, self.upstream.facts
         self.ledger = ledgers.Ledger(ledger) if ledger else None
         # False for the benchmark's own relay: its calls (an option's embeddings) are no one unit's, so only the run's cap holds them
         self.unit_caps = unit_caps
@@ -831,7 +862,7 @@ class Relay:
         self.models: Dict[str, str] = {}
         self.embedding_models: Dict[str, str] = {}
         self.lock = threading.Lock()
-        self.pool = _Pool(self.base, timeout)
+        self.pool = self.upstream.pool
         self.server: Optional[ThreadingHTTPServer] = None
         os.makedirs(record_dir, exist_ok=True)
 
@@ -879,13 +910,19 @@ class Relay:
         quotes a header value it refuses (a key with a stray CR, a BOM), so
         the key itself is cut out of the text whatever else it says."""
         text = f"{type(e).__name__}: {e}"
-        for k in exchange_store.secret_keys((self.key, self.key.strip())):
+        for k in exchange_store.secret_keys(self.secrets):
             text = text.replace(k, "[REDACTED]")
         return redact(text)[:200]
 
+    def _up(self, tag: str) -> _Upstream:
+        """The provider a route's calls go to: its role's own (``upstreams``) on a route the run pinned for it, else
+        ``base``: a tag merely ending in -judge reaches no role's key."""
+        return self.upstreams.get(role_of(tag)) if tag in self.models and role_of(tag) in self.upstreams else self.upstream
+
     def _headers(self, caller, tag: str = "", facts: bool = False) -> Dict[str, str]:
         """The headers sent on: the key as ``key_header`` says on the agent's own routes; a route pinned
-        to a model of the benchmark's (a judge, a simulator, embeddings) speaks chat, so a bearer header.
+        to a model of the benchmark's (a judge, a simulator, embeddings) speaks chat, so a bearer header;
+        a role's own provider's key on its routes.
         ``facts``: a pinned Chat Completions or Responses request to
         OpenRouter, sent asking for its routing facts whatever the caller
         said of them."""
@@ -894,15 +931,17 @@ class Relay:
             out = {k: v for k, v in out.items() if k.lower() != "x-openrouter-metadata"}
             out["X-OpenRouter-Metadata"] = "enabled"
         has = {k.lower() for k in out}           # a name in any case is the same header: never send it twice
-        x_api_key = self.key_header == "x-api-key" and tag not in self.models and tag not in self.embedding_models
+        up = self._up(tag)
+        x_api_key = (up is self.upstream and self.key_header == "x-api-key" and tag not in self.models
+                     and tag not in self.embedding_models)
         for name, value in (("Content-Type", "application/json"), ("Accept", "*/*")) + \
                 (("anthropic-version", ANTHROPIC_VERSION),) * x_api_key:
             if name.lower() not in has:
                 out[name] = value
         if x_api_key:
-            out["x-api-key"] = self.key
+            out["x-api-key"] = up.key
         else:
-            out["Authorization"] = "Bearer " + self.key
+            out["Authorization"] = "Bearer " + up.key
         return out
 
     def _asked(self) -> bool:
@@ -928,6 +967,8 @@ class Relay:
             with self.lock:
                 number = self.numbered[tag] = self.numbered.get(tag, 0) + 1
         asked = req.get("model") if isinstance(req, dict) else None
+        up = self._up(tag)
+        pool = self.pool if up is self.upstream else up.pool
         side = False
         routing_asked, pinned = None, None
         dumped = False                           # raw is json.dumps(req): what the store splits into parts
@@ -948,7 +989,7 @@ class Relay:
                 routing_asked = req.get("provider")
                 req["provider"] = routing(pinned)
             if isinstance(req.get("model"), str) and self.reasoning.get(req["model"]):
-                think(req, rest, self.reasoning[req["model"]], self.routed)
+                think(req, rest, self.reasoning[req["model"]], up.routed)
             raw, dumped = json.dumps(req).encode(), True
         if not side and not self.models.get(tag) and self._asked():
             h.send_error(400, "the unit was asked to stop")
@@ -984,9 +1025,9 @@ class Relay:
         cut_off = None
         try:
             # a Responses reply names its provider in the routing facts alone; a Messages reply names it of itself
-            facts = bool(pinned) and self.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
+            facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts)
-            conn, r = self.pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
+            conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
         except Exception as e:
             status, kind = 502, "application/json"
@@ -1019,9 +1060,9 @@ class Relay:
                 rec["side"] = True
             if isinstance(req, dict) and req.get("provider") is not None:
                 # the routing as sent, and the caller's own the pin replaced: recorded copies, cleaned
-                rec["request"]["routing"] = _clean(req["provider"], (self.key, self.key.strip()))
+                rec["request"]["routing"] = _clean(req["provider"], self.secrets)
                 if pinned and routing_asked is not None:
-                    rec["request"]["routing_asked"] = _clean(routing_asked, (self.key, self.key.strip()))
+                    rec["request"]["routing_asked"] = _clean(routing_asked, self.secrets)
             if self.fields and isinstance(req, dict) and req:
                 rec["fields"] = request_fields(req)
             cost = None
@@ -1031,7 +1072,7 @@ class Relay:
                         self.answered[tag] = self.answered.get(tag, 0) + 1
                 rec["reply"] = read_reply(rest, body, streamed)
                 try:
-                    rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), (self.key, self.key.strip())).items()
+                    rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), self.secrets).items()
                                          if k not in rec["reply"]})
                 except Exception:
                     pass
@@ -1046,6 +1087,8 @@ class Relay:
                     rec["error_code"] = code
                 if wait is not None:
                     rec["retry_after"] = wait    # the provider's word on when to call again (pace)
+            if rec.get("model") and permanent(dict(rec, error=body[:100000].decode("utf-8", "replace"))):
+                rec["permanent"] = True          # validation details can be nested in provider metadata
             sent = _images(req) if status in (400, 413, 422) else []
             if sent:
                 rec["images"] = sent
@@ -1071,6 +1114,12 @@ class Relay:
                 if not side and not self.models.get(tag) and overflowed(rec):
                     with open(os.path.join(self.dir, STOP), "a") as f:
                         f.write(OVERFLOW + "\n")
+                if rec.get("model") and permanent(rec) and not os.path.exists(os.path.join(self.dir, FATAL)):
+                    # The runner reads this also when the relay lives in a container.
+                    # Keep provider text in the call record, never in the public stop reason.
+                    kind = failure([rec], words=False)[0]
+                    why = f"{tag}: the model endpoint rejected a required request (HTTP {status}, {kind}); check the model, credentials and API/tool support"
+                    ondisk.write_whole(os.path.join(self.dir, FATAL), json.dumps([kind, why]))
             if number is not None:               # the exchange whole, after its record: it never raises
                 self.exchanges.write(tag, number, t0, rest, req if dumped else None, raw,
                                      {k: v for k, v in sent_headers.items() if not _CREDENTIAL.search(k)}, status, streamed, body)
@@ -1106,7 +1155,7 @@ class Relay:
             record(body)                         # before the caller has the reply, so a reader after it finds the call
             if conn is not None:                 # read whole: back to the pool before the caller can make its next call
                 if whole:
-                    self.pool.give(conn, r)
+                    pool.give(conn, r)
                 else:
                     conn.close()
                 conn = None
@@ -1118,7 +1167,7 @@ class Relay:
                 pass
         if conn is not None:
             if whole:
-                self.pool.give(conn, r)
+                pool.give(conn, r)
             else:
                 conn.close()
 
@@ -1214,7 +1263,8 @@ class Relay:
         if self.server:
             self.server.shutdown()
             self.server.server_close()
-        self.pool.close()
+        for p in (self.pool, *(u.pool for u in self.upstreams.values())):
+            p.close()
 
 
 def agent_route(tag: str) -> bool:
@@ -1251,6 +1301,34 @@ def asked(record_dir: str) -> Optional[str]:
 # what a unit whose agent reached the run's cap on model calls carries (``max_calls``): an agent error, counted
 # against the agent (runs.classify)
 CALLS_ERROR = "UnitCallCapError"
+
+
+def permanent(call: dict) -> bool:
+    """Failures retrying cannot repair. Ordinary 400s can be corrected by an agent;
+    only explicit model/tool compatibility refusals stop the run. Rate limits,
+    context overflow, malformed conversations and server failures remain retryable."""
+    if call.get("refused") or _free(str(call.get("path") or "")):
+        return False
+    if call.get("permanent") is True:
+        return True
+    status, said = call.get("status"), str(call.get("error") or "")
+    if status in (401, 403, 402) or (status == 429 and call.get("error_code") == "insufficient_quota"):
+        return True
+    if status == 404 and "model" in said.lower():
+        return True
+    return status in (400, 422) and bool(_NO_MODEL.search(said) or re.search(
+        r"unknown server-tool shorthand|(?:unsupported|not supported|does not support)[^\n]{0,100}(?:computer.use|tool.type|tool_choice)|"
+        r"(?:computer.use|tool.type|tool_choice)[^\n]{0,100}(?:unsupported|not supported|does not support)", said, re.I))
+
+
+def fatal(record_dir: str) -> Optional[tuple]:
+    """The relay's permanent refusal, if fully written."""
+    try:
+        with open(os.path.join(record_dir, FATAL)) as f:
+            value = json.load(f)
+        return tuple(value) if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value) else None
+    except (OSError, ValueError):
+        return None
 
 
 def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optional[tuple]:
@@ -1316,9 +1394,10 @@ def serve(argv=None) -> int:
     """``python3 -m nullius.standard.calls.relay serve --listen HOST:PORT --base URL
     --record DIR --key-file PATH [--model M] [--route TAG=MODEL ...] [--side-model M ...] [--key-header NAME]
     [--public URL] [--prices JSON] [--ledger FILE] [--served-by MODEL=SLUG[,SLUG...] ...] [--reasoning MODEL=LEVEL ...]
-    [--exchanges whole|text|off] [--exchanges-max-mb N]``.
+    [--exchanges whole|text|off] [--exchanges-max-mb N] [--upstream ROLE=URL --upstream-key-file ROLE=PATH ...]``.
 
     ``--base``: provider endpoint. ``--route``: send a tag as another model. ``--public``: address returned by ``url``.
+    ``--upstream``: a role's own provider (``upstreams``), its key in ``--upstream-key-file``.
     The real key is read from ``--key-file`` and nowhere else: an argument or
     an environment variable is visible to anyone who lists processes or
     inspects a container. One JSON line, ``{"listening": "http://host:port"}``, says it
@@ -1352,14 +1431,18 @@ def serve(argv=None) -> int:
                          "the pictures' bytes (text), or not (off, the default)")
     ap.add_argument("--exchanges-max-mb", type=int, default=exchange_store.MAX_MB, metavar="N",
                     help=f"the most MB a unit's exchanges take: past it a call's line says cut (default {exchange_store.MAX_MB})")
+    ap.add_argument("--upstream", action="append", default=[], metavar="ROLE=URL",
+                    help=f"the provider a role's routes call instead of --base: ROLE one of {', '.join(ROLES)}")
+    ap.add_argument("--upstream-key-file", action="append", default=[], metavar="ROLE=PATH",
+                    help="the file that holds that provider's key")
     a = ap.parse_args(argv)
     if a.exchanges_max_mb < 1:
         print(json.dumps({"error": f"--exchanges-max-mb {a.exchanges_max_mb}: a whole number of MB, at least 1"}), flush=True)
         return 2
     serving, bad = parse_served_by(a.served_by, "")
     if serving and not bad:
-        host = (urllib.parse.urlsplit(a.base).hostname or "").lower()
-        if not (a.routing or host == "openrouter.ai" or host.endswith(".openrouter.ai")):
+        hosts = [(urllib.parse.urlsplit(u).hostname or "").lower() for u in [a.base, *(u.partition("=")[2] for u in a.upstream)]]
+        if not (a.routing or any(h == "openrouter.ai" or h.endswith(".openrouter.ai") for h in hosts)):
             bad.append(f"{a.base} routes no model to several serving providers (OpenRouter's does; --routing says another does)")
         sent = {a.model} | {r.partition("=")[2] for r in a.route} | {(s.partition("=")[2] or s) for s in a.side_model}
         stray = [m for m in serving if a.model and m not in sent]
@@ -1381,10 +1464,28 @@ def serve(argv=None) -> int:
     if not key:
         print(json.dumps({"error": f"--key-file {a.key_file} contains no key"}), flush=True)
         return 2
+    bases = dict(u.partition("=")[::2] for u in a.upstream)
+    files = dict(u.partition("=")[::2] for u in a.upstream_key_file)
+    if sorted(bases) != sorted(files) or any(r not in ROLES or not bases[r] for r in bases):
+        print(json.dumps({"error": f"--upstream ROLE=URL and --upstream-key-file ROLE=PATH, each ROLE one of {', '.join(ROLES)}, "
+                                   "given together"}), flush=True)
+        return 2
+    upstreams = {}
+    for role, path in files.items():
+        try:
+            with open(path) as f:
+                upstreams[role] = (bases[role], f.read().strip())
+        except OSError as e:
+            print(json.dumps({"error": f"cannot read --upstream-key-file {role}: {e}"}), flush=True)
+            return 2
+        if not upstreams[role][1]:
+            print(json.dumps({"error": f"--upstream-key-file {role} contains no key"}), flush=True)
+            return 2
     host, _, port = a.listen.rpartition(":")
     r = Relay(a.base, key, a.record, prices=json.loads(a.prices) if a.prices else None, model=a.model,
               side_models=a.side_model, key_header=a.key_header, ledger=a.ledger, serving=serving, reasoning=reasoning,
-              routed=True if a.routing else None, timeout=a.timeout, max_calls=a.max_calls, exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb)
+              routed=True if a.routing else None, timeout=a.timeout, max_calls=a.max_calls, exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
+              upstreams=upstreams)
     for route in a.route:
         tag, _, model = route.partition("=")
         if not _TAG.match(tag) or not model:

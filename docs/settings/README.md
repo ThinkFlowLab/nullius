@@ -81,6 +81,7 @@ credential values. Linux defaults:
 | Hugging Face token | `~/.config/nullius/secrets/data-provider-huggingface/` |
 | Model prices | `~/.config/nullius/prices.json`; your own, `prices-own.json` beside it |
 | User catalogue | `~/.local/share/nullius/catalogue/` |
+| Your proofs of bundled entries | `~/.local/share/nullius/proofs/` |
 | Workspaces | `~/.local/share/nullius/workspaces/` |
 | Runs started from Review | `~/.local/share/nullius/runs/` |
 | Saved recipes | `~/.local/share/nullius/recipes/` |
@@ -98,7 +99,7 @@ Personal settings and catalogue additions survive package upgrades. A user
 catalogue folder replaces the entire bundled folder of the same kind and key;
 files are never mixed between them. Standard commands that edit a bundled
 definition first copy that entry to the user catalogue. On a customized benchmark,
-agent or Module page, **Use bundled entry** removes that copy and its local
+agent or Module page, **Use bundled entry** removes that copy and keeps its local
 proof records. Saved runs, results and credentials stay unchanged.
 
 ## Migrate an existing checkout

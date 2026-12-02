@@ -24,16 +24,11 @@
 {# The four charts, their legends, and the paragraph that stops them being
    misread as an accounting of the run.
 
-   `empty_note` explains why the current page has nothing to plot.
-
-   `tail` closes the paragraph that says summed span time is not wall clock. The
-   trial page points from there at the Time breakdown strip below it; a page
-   without that strip must not claim one. #}
-{% macro charts_panel(charts, chart_filter, filt, url, empty_note="", tail="") %}
+   `empty_note` explains why the current page has nothing to plot. #}
+{% macro charts_panel(charts, chart_filter, filt, url, empty_note="") %}
 {% set box = charts.box %}
 <div class="panel">
-  <h3 style="margin-top:0">Distributions
-    <span class="muted" style="font-weight:400">· the shape of the calls, not the timeline</span></h3>
+  <h3 style="margin-top:0">Distributions</h3>
   {% if charts.has_spans %}
   <div class="charts">
     {% for c in charts.items %}
@@ -44,7 +39,7 @@
           <span class="ch-unit">{{ c.head.unit }}{% if c.head.lo_ns is not none %} {{ c.head.lo_ns|nsround }}–{{ c.head.hi_ns|nsround }}{% endif %}</span></span>
         {% endif %}
       </figcaption>
-      <div class="chart-plot" role="group" aria-label="{{ c.title }} — {{ c.subtitle }}">
+      <div class="chart-plot" role="group" aria-label="{{ c.title }}: {{ c.subtitle }}">
         <div class="ch-area">
           {# Stretched to the column (`none`): `non-scaling-stroke` keeps every line one weight
              however wide that is, and the bars and labels are page elements, so nothing distorts. #}
@@ -117,7 +112,7 @@
         {% for k in c.kinds %}
         <a class="chip k-{{ k.kind }}{% if k.off %} off{% endif %}"
            href="{{ url(filt, chart_filter.toggled(c.key, k.kind)) }}#chart-{{ c.key }}"
-           title="{{ 'Draw' if k.off else 'Leave out' }} the {{ k.n }} {{ k.kind }} span{{ '' if k.n == 1 else 's' }} in this chart — the trace itself is untouched">{{ k.kind }} <b>{{ k.n }}</b></a>
+           title="{{ 'Draw' if k.off else 'Leave out' }} the {{ k.n }} {{ k.kind }} span{{ '' if k.n == 1 else 's' }} in this chart; the trace itself is untouched">{{ k.kind }} <b>{{ k.n }}</b></a>
         {% endfor %}
         {% if c.hidden_kinds %}
         <a class="chip clear" href="{{ url(filt, chart_filter.cleared(c.key)) }}#chart-{{ c.key }}"
@@ -132,8 +127,7 @@
     </figure>
     {% endfor %}
   </div>
-  <p class="muted small chart-foot">These durations are how long each call lasted, not moments in the run.
-    The {{ charts.summed_ns|nsdur }} they add up to is <b>not</b> wall clock: calls overlap and leave gaps. {{ tail }}
+  <p class="muted small chart-foot">Call durations, not a timeline. Their sum ({{ charts.summed_ns|nsdur }}) is not wall time: calls overlap and leave gaps.
     {% if charts.note %}{{ charts.note }}{% endif %}
     {% if chart_filter.active %}
     <a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again ×</a>
@@ -156,9 +150,8 @@
   {% else %}
   <p class="muted" style="margin:0">
     {% if empty_note %}{{ empty_note }}
-    {% elif charts.total %}None of the {{ charts.total }} span{{ '' if charts.total == 1 else 's' }}
-    in this view is a call with a known duration — there is nothing to plot.
-    {% else %}Every span is filtered out — nothing left to plot.{% endif %}</p>
+    {% elif charts.total %}No calls have known durations.
+    {% else %}Every span is filtered out; nothing to plot.{% endif %}</p>
   {% endif %}
 </div>
 {% endmacro %}
