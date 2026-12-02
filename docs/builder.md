@@ -56,10 +56,9 @@ A provider is *set* when Settings holds its key, or the base URL of a custom pro
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
-| One | That provider, nothing to choose | Open |
-| Several | A choice among them | Open |
+| One or more | A list of those alone; a new recipe starts on the first that fits | Open |
 | None | Every provider that fits | Disabled until a provider is configured |
-| A recipe naming one that is not set | Kept, marked *not set in Settings* | Disabled until another is chosen |
+| A recipe naming one that is not set | Kept, the list showing none chosen | Disabled until another is chosen |
 
 A recipe of controls alone needs no key unless the benchmark uses a judge or embedding model.
 
