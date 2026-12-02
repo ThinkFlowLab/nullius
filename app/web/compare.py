@@ -177,6 +177,8 @@ def summary_rows(jobs, baseline=True):
         scored.append(row("score_" + re.sub(r"\W+", "_", str(g).lower()), f"{by.capitalize()} {g}", ["—" if m is None else f"{m:.2f}" for m in means], means, "higher",
                           f"The mean score of the parts with {by} {g}", unit=SCORE))
     cached = [_ratio(j.total_cache_tokens, j.total_input_tokens) for j in jobs]
+    # a count only where the benchmark reads held tests, as the Runs page shows it
+    broke = [j.n_regressions if j.reports_regressions else None for j in jobs]
     return [
         *group("Outcomes", [row("trials", "Trials", [len(j.trials) for j in jobs], unit=COUNT, values=[len(j.trials) for j in jobs])]),
         *group("Score", scored),
@@ -188,11 +190,11 @@ def summary_rows(jobs, baseline=True):
             row("adjusted_rate", "Adjusted rate", [filters._pct(j.adjusted_solve_rate) for j in jobs],
                 [j.adjusted_solve_rate for j in jobs], "higher",
                 "Solved ÷ trials that actually ran", unit=POINTS),
-            row("infra_errors", "Infra errors", [j.n_infra or "—" for j in jobs],
+            row("infra_errors", "Infra errors", [j.n_infra for j in jobs],
                 [j.n_infra for j in jobs], "lower",
                 "Trials that never got a fair attempt", unit=COUNT),
-            row("broke_tests", "Broke tests", [j.n_regressions or "—" for j in jobs],
-                [j.n_regressions for j in jobs], "lower",
+            row("broke_tests", "Broke tests", ["—" if n is None else n for n in broke],
+                broke, "lower",
                 "Patches that broke previously-passing tests", unit=COUNT),
         ]),
         *group("Tokens", [
@@ -204,15 +206,15 @@ def summary_rows(jobs, baseline=True):
             row("fresh_prompt", "Fresh prompt",
                 tok([j.total_input_tokens - j.total_cache_tokens for j in jobs]),
                 [(j.total_input_tokens - j.total_cache_tokens) or None for j in jobs], "lower",
-                "Prompt tokens NOT served from cache — the expensive part", unit=filters._tokens),
+                "Prompt tokens NOT served from cache; the expensive part", unit=filters._tokens),
             # Ranked on the ratio, not the absolute: a bigger cached count only
             # means a bigger prompt. The share of the prompt reused is the claim.
             row("cached", "Cached", tok([j.total_cache_tokens for j in jobs]),
                 cached, "higher",
-                "Prompt tokens served from cache — ranked by share of the prompt, not the raw count",
+                "Prompt tokens served from cache; ranked by share of the prompt, not the raw count",
                 unit=filters._tokens, values=[j.total_cache_tokens or None for j in jobs]),
             row("cached_ratio", "Cached ratio", [filters._pct(c) for c in cached], cached, "higher",
-                "Cached ÷ prompt size — higher means less of the prompt was re-sent", unit=POINTS),
+                "Cached ÷ prompt size; higher means less of the prompt was re-sent", unit=POINTS),
             row("output_tokens", "Output tokens", tok([j.total_output_tokens for j in jobs]),
                 [j.total_output_tokens or None for j in jobs], "lower", unit=filters._tokens),
         ]),
@@ -284,12 +286,12 @@ def compare_detail(row, jobs):
         check_rows.append(
             field(vocab.gained, [fmt_tests(t, "f2p_pass", "f2p_fail") for t in row],
                   [t.f2p_fail if t else None for t in row], "lower",
-                  "Checks the attempt had to make pass — fewer failures is better"))
+                  "Checks the attempt had to make pass; fewer failures is better"))
     if vocab.held:
         check_rows.append(
             field(vocab.held, [fmt_tests(t, "p2p_pass", "p2p_fail") for t in row],
                   [t.p2p_fail if t else None for t in row], "lower",
-                  "Tests that had to keep passing — failures here are regressions"))
+                  "Tests that had to keep passing; failures here are regressions"))
 
     rows = [
         field("Outcome", [t.outcome_label if t else "—" for t in row],
@@ -306,9 +308,9 @@ def compare_detail(row, jobs):
              [phase_total(t) for t in row], "lower",
              "Container build / verifier run"),
         field("Trace steps", [_dash(s.get("steps")) for s in stats],
-             hint="Trajectory steps — not ranked, fewer isn't inherently better"),
+             hint="Trajectory steps; not ranked, fewer isn't inherently better"),
         field("Tool calls", [_dash(s.get("calls")) for s in stats],
-             hint="Real calls; writer placeholders excluded — not ranked"),
+             hint="Real calls; writer placeholders excluded; not ranked"),
         field("Failed calls", [_dash(s.get("failed")) for s in stats],
              [s.get("failed") for s in stats], "lower",
              "Tool calls that returned an error"),
@@ -317,29 +319,29 @@ def compare_detail(row, jobs):
         field("First edit", [fmt_first_edit(s) for s in stats],
              hint="Which tool call first changed a file, and how far into the run"),
         field("Edit → test cycles", [_dash(s["beh"].edit_test_cycles) if s.get("beh") else "—" for s in stats],
-             hint="Times an edit was followed by running something — the iterate loop"),
+             hint="Times an edit was followed by running something; the iterate loop"),
         field("Redundant reads", [_dash(s["beh"].n_redundant_reads) if s.get("beh") else "—" for s in stats],
              [s["beh"].n_redundant_reads if s.get("beh") else None for s in stats], "lower",
-             "Re-fetches of a target already read or searched — paid for twice"),
+             "Re-fetches of a target already read or searched; paid for twice"),
         field("Retried failed calls", [_dash(s["beh"].n_repeated_failed_calls) if s.get("beh") else "—" for s in stats],
              [s["beh"].n_repeated_failed_calls if s.get("beh") else None for s in stats], "lower",
-             "Calls repeating something that had already failed — flailing"),
+             "Calls repeating something that had already failed; flailing"),
         field("Exploration per edit", [_dash(s["beh"].exploration_per_edit) if s.get("beh") else "—" for s in stats],
-             hint="(search + read) ÷ edits — not ranked, more isn't inherently worse"),
+             hint="(search + read) ÷ edits; not ranked, more isn't inherently worse"),
         field("Prompt size", [filters._tokens(t.n_input_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [(t.n_input_tokens or None) if t else None for t in row], "lower",
              "Total prompt tokens sent, cached ones included"),
         field("Fresh prompt",
              [filters._tokens(t.n_input_tokens - t.n_cache_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [((t.n_input_tokens - t.n_cache_tokens) or None) if t else None for t in row],
-             "lower", "Prompt tokens NOT served from cache — the expensive part"),
+             "lower", "Prompt tokens NOT served from cache; the expensive part"),
         field("Cached", [filters._tokens(t.n_cache_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [_ratio(t.n_cache_tokens, t.n_input_tokens) if t else None for t in row], "higher",
-             "Prompt tokens served from cache — ranked by share of the prompt, not the raw count"),
+             "Prompt tokens served from cache; ranked by share of the prompt, not the raw count"),
         field("Cached ratio",
              [filters._pct(_ratio(t.n_cache_tokens, t.n_input_tokens)) if t else "—" for t in row],
              [_ratio(t.n_cache_tokens, t.n_input_tokens) if t else None for t in row], "higher",
-             "Cached ÷ prompt size — higher means less of the prompt was re-sent"),
+             "Cached ÷ prompt size; higher means less of the prompt was re-sent"),
         field("Output tokens", [filters._tokens(t.n_output_tokens, k) if t else "—" for t, k in zip(row, kinds)],
              [(t.n_output_tokens or None) if t else None for t in row], "lower",
              "Completion tokens"),
@@ -628,7 +630,7 @@ def _columns_requested():
         selected = comparison.resolve([ref.value for ref in refs if ref.job_id],
                                       {name: [job for _, job, _, _ in rs] for name, rs in runs.items()}, labels)
         g.flag_filter = _flag_filter(selected)
-        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["set_aside"])
+        view = comparison.build(selected, request.args.get("cohort", "whole"), g.flag_filter["trials"])
     except ValueError as exc:
         abort(400, description=str(exc))
     place = {s.ref: k for k, s in enumerate(view.selected)}
@@ -661,7 +663,7 @@ def trace_panel(t, chart_filter=None):
         return {"trace": None, "charts": None, "absent": "Didn't include this task."}
     if not t.has_trace:
         return {"trace": None, "charts": None,
-                "absent": "No trace was captured for this trial — the agent emitted no spans."}
+                "absent": "No trace was captured for this trial: the agent emitted no spans."}
     tr = trace.load(t.trace_path)
     if tr.error:
         return {"trace": tr, "charts": None, "absent": f"Trace unreadable: {tr.error}"}
@@ -677,7 +679,10 @@ def compare_task(task):
     if not view.selected:
         return redirect(url_for("compare", pick=[c["ref"].value for c in columns], cohort=view.cohort, view=_view()))
     dataset = request.args.get("dataset")
-    matches = [row for row in view.tasks if row.task == task and (dataset is None or row.dataset == dataset)]
+    # the row its link names (`TaskRow.selector`), or none; a link without one, as older links are, the one row of that name
+    selector = request.args.get("row")
+    matches = [row for row in view.tasks if row.selector == selector] if selector is not None else [
+        row for row in view.tasks if task in row.names and (dataset is None or row.dataset == dataset)]
     if len(matches) != 1:
         if len(matches) > 1:
             flash("That task name occurs in different datasets. Choose its dataset row first.", "error")
@@ -705,8 +710,8 @@ def compare_task(task):
         if group and group.n > 1:
             others = [q for q in chosen_query if q.rsplit("/", 1)[0] != selection.value]
             links = [{"trial": x, "current": x.trial_name == t.trial_name,
-                      "href": url_for("compare_task", task=task, pick=picks, cohort=view.cohort, view=_view(),
-                                      dataset=row.dataset, attempt=others + [f"{selection.value}/{x.trial_name}"],
+                      "href": url_for("compare_task", task=row.base, row=row.selector, pick=picks, cohort=view.cohort,
+                                      view=_view(), dataset=row.dataset, attempt=others + [f"{selection.value}/{x.trial_name}"],
                                       **cfilt.query)}
                      for x in group.trials]
         panels.append({"job": job, "selection": selection, "trial": t,
@@ -714,7 +719,7 @@ def compare_task(task):
                        "traj": traj if traj and not traj.error else None,
                        **trace_panel(t, cfilt)})
     return render_template(
-        "compare/compare_task.html", task=task, dataset=row.dataset, panels=panels,
+        "compare/compare_task.html", task=row.task, row=row, dataset=row.dataset, panels=panels,
         comparison=view, picks=picks, cohort=view.cohort, view=_view(), chosen=chosen_query,
         chart_filter=cfilt, no_filter=trace.Filter(),
     )
@@ -735,39 +740,6 @@ def _keep_flag_filters(endpoint, values):
 
 
 def _flag_filter(selected) -> dict:
-    """The flag filters of a comparison: one list of tasks set aside in every column, the union of the runs'
-    accepted flags of the kinds switched on, keyed as the comparison keys a task (`comparison.task_key`). A flag
-    counts only on the task version it names, and a task is set aside only when every column holding it ran the
-    same version; otherwise it stays, and is named in `differ` with the tasks the runs flag differently.
-    `flagged` counts each kind over all runs, for the switches; `unreadable` names runs whose file is broken."""
-    from nullius.compare import comparison
-    on = [k for k in failure_analysis.KINDS if request.args.get(k) == "1"]
-    runs, unreadable = [], []                 # per run: {task key: version}, {task key: kind}
-    for selection in selected:
-        job = selection.job
-        try:
-            analysis = failure_analysis.load(job.dir)
-        except failure_analysis.FailureAnalysisError:
-            analysis = failure_analysis.Analysis()
-            unreadable.append(job.job_id)
-        versions = failure_analysis.task_versions(job, analysis.flags) if analysis.flags else {}
-        tasks = {t.task_base for t in job.trials}
-        kinds = {comparison.task_key(selection, task): kind for kind in failure_analysis.KINDS
-                 for task in analysis.set_aside([kind], versions) & tasks}
-        runs.append((selection, tasks, kinds))
-    flagged_keys = set().union(*(kinds for _, _, kinds in runs))
-    # the versions every column holding a flagged task ran, read once per run for those tasks
-    ran = {}
-    for selection, tasks, _ in runs:
-        names = {key[1] for key in flagged_keys if key[1] in tasks and comparison.task_key(selection, key[1]) == key}
-        for task, version in failure_analysis.task_versions(selection.job, names).items():
-            ran.setdefault(comparison.task_key(selection, task), set()).add(version)
-    holders = {key: [r for r in runs if key[1] in r[1] and comparison.task_key(r[0], key[1]) == key]
-               for key in flagged_keys}
-    differ = sorted(key[1] for key in flagged_keys
-                    if len(ran.get(key, set())) > 1 or len({kinds.get(key) for _, _, kinds in holders[key]}) > 1)
-    set_aside = frozenset(key for key in flagged_keys if len(ran.get(key, set())) <= 1
-                          and any(kinds.get(key) in on for _, _, kinds in holders[key]))
-    return {"on": on, "flagged": {k: sum(1 for key in flagged_keys if any(kinds.get(key) == k for _, _, kinds in runs))
-                                  for k in failure_analysis.KINDS},
-            "set_aside": set_aside, "differ": differ, "unreadable": unreadable}
+    """The flag filters of a comparison (``flags.flag_filter``), of the kinds this URL switches on."""
+    from nullius.compare import flags
+    return flags.flag_filter(selected, [k for k in failure_analysis.KINDS if request.args.get(k) == "1"])

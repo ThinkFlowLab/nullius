@@ -859,6 +859,31 @@ class Wires(Bare):
         closer.join(2)
         self.assertFalse(closer.is_alive(), "the close waited for a write in progress")
 
+    def test_flush_waits_for_the_last_reply_but_has_a_deadline(self):
+        entered, release, flushed = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class Delayed(FakeConnection):
+            def sendall(self, data):
+                entered.set()
+                release.wait(5)
+                super().sendall(data)
+
+        wire = self.wire(Delayed())
+        wire.send({"result": "done"})
+        self.assertTrue(entered.wait(2))
+        wire.flush(0)  # an unread reply must not hold shutdown indefinitely
+        def finish():
+            wire.flush(2)
+            flushed.set()
+        worker = threading.Thread(target=finish, daemon=True)
+        worker.start()
+        self.assertFalse(flushed.wait(0.05))
+        release.set()
+        self.assertTrue(flushed.wait(2))
+        self.assertEqual(wire.out_bytes, 0)
+        worker.join(2)
+
     def test_answers_left_unread_past_the_bound_close_the_connection(self):
         release = threading.Event()
         self.addCleanup(release.set)

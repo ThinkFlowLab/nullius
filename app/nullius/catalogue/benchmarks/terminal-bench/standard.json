@@ -24,12 +24,14 @@
     {
       "id": "small",
       "label": "Eight tasks that build fast",
+      "subset_of": "full",
       "units": 8,
       "environment": "task"
     },
     {
       "id": "offline",
       "label": "Every task whose reference solution downloads nothing",
+      "subset_of": "full",
       "units": 51,
       "environment": "task"
     },

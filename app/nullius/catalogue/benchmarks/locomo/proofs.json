@@ -33,7 +33,7 @@
             },
             "units": 10,
             "options": {
-              "rag_mode": "dialog"
+              "retrieval": "dialog"
             }
           },
           "oracle": {
@@ -44,7 +44,7 @@
             },
             "units": 10,
             "options": {
-              "rag_mode": "dialog"
+              "retrieval": "dialog"
             }
           }
         }
@@ -80,7 +80,7 @@
             },
             "units": 10,
             "options": {
-              "rag_mode": "dialog"
+              "retrieval": "dialog"
             }
           },
           "oracle": {
@@ -91,7 +91,7 @@
             },
             "units": 10,
             "options": {
-              "rag_mode": "dialog"
+              "retrieval": "dialog"
             }
           }
         }

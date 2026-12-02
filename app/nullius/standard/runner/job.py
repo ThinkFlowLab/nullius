@@ -232,17 +232,12 @@ def _version(bench: dict) -> dict:
 
 
 def _write(path: str, text: str) -> None:
-    """A trial file written as a new regular file: whatever is at the path -
+    """A trial file written whole (``ondisk.write_whole``) as a new regular file: whatever is at the path -
     a link the agent planted in a folder it could write, above all - is
     replaced, never written through (verifier/score.json -> ~/.bashrc)."""
-    if os.path.islink(path) or (os.path.lexists(path) and not os.path.isfile(path)):
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)                      # a rename replaces anything else, never a folder
+    ondisk.write_whole(path, text, mode=0o644)
 
 
 def mean_score(results: List[dict]):
@@ -612,7 +607,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  options: Optional[dict] = None, launch: str = "", shard: Optional[dict] = None, repeat: int = 1,
                  retries: int = 0, bench_options: Optional[dict] = None,
                  simulator: str = "", prices: Optional[dict] = None, units_file: Optional[dict] = None,
-                 task_set: Optional[dict] = None,
+                 task_set: Optional[dict] = None, start_with: Optional[dict] = None,
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
                  exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None):
@@ -625,7 +620,9 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     sha256 and its units, said only for such a run. ``task_set``: the task
     set a run's units came from (``sets.record``): its id, name, revision,
     hash and units, and what ``set import`` rebuilds the entry from, said
-    only for such a run. ``repeat``: how
+    only for such a run. ``start_with``: a run started on some of its plan
+    (``run.Run.start_record``): how the start was named and its units, said only
+    for such a run; ``units`` is then the whole plan's. ``repeat``: how
     many times each unit was run, each an attempt, said only when more than
     once; ``retries``: how many times an attempt could be tried again after a
     failure a further try might mend (``retries.retryable``), always said.
@@ -658,6 +655,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),
                                 **({"task_set": task_set} if task_set else {}),
+                                **({"start_with": start_with} if start_with else {}),
                                 **({"repeat": repeat} if repeat > 1 else {}), "retries": retries, **({"prices": prices} if prices else {}),
                                 **({"constraints": constraints} if constraints else {}),
                                 **({"timeouts": timeouts} if timeouts else {}), **({"max_turns": max_turns} if max_turns else {}),

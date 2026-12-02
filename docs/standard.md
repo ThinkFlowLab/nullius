@@ -141,8 +141,10 @@ record); verifier/reward.txt and score.json
 | The exchange record (`--exchanges`) | Each call of a unit's agent, kept whole and unredacted by its relay ([Run a benchmark](cli/run.md#the-exchange-record)) |
 | Job name | One run at a time per job name: another is refused before it writes anything. A later run under the same name moves each trial's earlier record aside to the trial's `.work/earlier.<ns>` |
 | Backends (`--backend`) | `local`: processes on this machine. `container`: each unit's agent or Module in a container, its relay beside it, on Docker, else Podman 4.7 or later. Podman needs no Docker API socket and no `containers.conf` change. `docker` is accepted as an alias for `container`. For agent and Module runs the driver stays on the machine; Original setups instead containerize the driver and its answerer; in a container a check that runs what the agent left (the workspace kit's test) runs it in a throwaway, network-less container of the unit's image, and no check reads through a link the agent planted; `config.json` records the backend and the image. `boat`: each unit's agent or Module in a boat.dev VM of its own ([The boat backend](#the-boat-backend)) |
-| Progress | One line per stage on stderr and in `progress.jsonl`: `[nullius] stage=install agent=codex@2.2.2 state=done seconds=41 at=...` (`start`, `done`, `cached`, `failed`; a download's bytes every 5 s) for the base image, an environment, the upstream, a dataset, `driver.install` and the agent; then `stage=units n=10`, `stage=unit i=3 of=10 unit=... outcome=passed`, `stage=done`; `stage=refused` alone for a run refused first. From `stage=units` the job also writes `events.jsonl`, Harbor's live feed, with `trial.progress`: each running unit's steps, model calls, tokens and cost |
+| Progress | One line per stage on stderr and in `progress.jsonl`: `[nullius] stage=install agent=codex@2.2.2 state=done seconds=41 at=...` (`start`, `done`, `cached`, `failed`; a download's bytes every 5 s) for the base image, an environment, the upstream, a dataset, `driver.install` and the agent; then `stage=units n=10`, `stage=unit i=3 of=10 unit=... outcome=passed`, `stage=done`; `stage=refused` alone for a run refused first. From `stage=units` the job also writes `events.jsonl`, Harbor's live feed, with `trial.progress`: each running unit's steps, model calls, failed requests, tokens and cost |
 | Outcomes | A last model call that got a 429 is `rate_limited`, a refused key an API error, both outside the agent's rate, unless the unit passed; a unit asked to stop keeps the score its driver gave despite the agent's own last 429; the agent's own last call over the model's context window is `ContextWindowExceededError`, the agent's; an agent past its limit for the unit, every turn included, is the agent's timeout ([time limits](cli/run.md#time-limits)), unless the benchmark [scores the cut](cli/run.md#a-unit-cut-at-a-limit). `"kind": "score"` leaves a score and no pass |
+| Compatibility | Before the units, each role's captured request (`preflight`) is sent once through the relay; a refusal refuses the run. Billed, under the cap; a pass is kept an hour |
+| Permanent provider refusals | Stop the run; the unit is an infra error, not a failed task. Rate limits and server errors are retried |
 | Rate limits | After a `rate_limited` end no unit starts for 60 s, or the provider's `Retry-After`, doubling to 300 s while units keep ending so |
 | The relay | Headers pass through except the credentials, replaced by the relay's key; `agent/calls.jsonl` names them, never their values. A 429 reaches the agent as it came, never retried. Every call goes as the run's model, the one asked recorded as `model_asked`, except `model.side_models`, sent as asked and recorded `side`. Provider `anthropic` serves `messages` only ([protocols](settings/model-providers.md#protocols)) |
 | Constraints (`--constraint KEY=VALUE`) | What the machine allows Nullius, from Settings ([constraints](settings/run-hosts.md#constraints)): flags on every container the run starts on the machine, on either backend; a systemd scope for each process the run starts there (its drivers, and its agents and Modules on the local backend); the most units at a time; the CPU affinity; the driver's `CUDA_VISIBLE_DEVICES`. The local backend refuses a cap that no scope holds. `config.json` records the values under `standard.constraints` |
@@ -410,8 +412,8 @@ commands share the user storage shown by `nullius paths`.
 
 The user catalogue overlays bundled entries by whole folder: a key in
 `benchmarks/`, `agents/` or `modules/` replaces that complete entry, without
-mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy and its
-local proof records; saved runs and credentials remain.
+mixing files. Editing a bundled entry copies it into the user catalogue. **Use bundled entry** on its page removes the user copy;
+its local proof records, saved runs and credentials remain. Proofs the bundled entry cannot take keep the copy: the page names their versions and file.
 
 ### A benchmark
 
@@ -429,6 +431,7 @@ local proof records; saved runs and credentials remain.
 | Op | Sent | Replies |
 | --- | --- | --- |
 | `units` | `dataset`, `setup` | Every unit id |
+| `preflight` | `participant`, `setup`, `model`, `roles`; with `driver.preflight` | `{requests: [{role, path, body, headers?}]}`: each role's first request from the upstream's own client, captured offline. A role left out is Not checked |
 | `describe` | `dataset`, with `driver.describe` | `{units: {ID: {title, text, categories: {FIELD: VALUE}}}}`, from the dataset's files alone, for [listings](cli/task-sets.md) |
 | `setup` | `unit`, `dir`; `attempt` with `limits.attempts`; `participant` (`agent`, `capability` or `control`) with `driver.participant` | `{prompt}`, any `mcp` servers, `environment`, an own image's `image`, `prepare`, `mount`, `internet` and `verify`, and `agent_seconds`, the unit's own agent timeout (up to 6 hours, instead of `limits.turn_seconds`); `progress`, a file in the trial the driver rewrites: `{steps, steps_limit, ended}` |
 | `turn` | The transcript so far; `simulator: {model, base_url, key}` when there is one; `judge` for an upstream that grades as the conversation ends; `attempt` with `limits.attempts` | The next message, `{done: true}`, or `restart` |
@@ -437,7 +440,7 @@ local proof records; saved runs and credentials remain.
 | `score` | `unit, dir, transcript, answer`, `setup`, `verified` for an own image, `judge: {model, base_url, key}` when judged | `{reward, detail}`, and `passed` when the benchmark passes or fails; `parts: {n, by, parts}` when the reward is a mean over several parts (a conversation's questions); the job's mean weighs it by `n` and breaks it down by `by`; `complement: {label, score, n, why}`, an experiment judge's score beside the reward, weighed by `n`, `why` the sentence its tooltip opens with; `stopped`, the reason of a stop asked while the unit ran, kept as `verifier_result.stopped`; `detail` holds benchmark-specific evidence, redacted for display; `detail.steps`, `detail.steps_limit` and `detail.ended`, the benchmark's own count of steps, its limit and its end |
 | `oracle` | `{unit, dir}` | `{answer}`, the reference; a workspace benchmark also writes it into `dir` |
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
-| `task_given` | `{unit, dir}`, with `driver.task_given`, just before an agent is sent its task: its first prompt, or its command | `{}` once the benchmark's side has taken it; a failure ends the unit before the task is sent |
+| `task_given` | `{unit, dir}`, plus `simulator: {model, base_url, key}` when declared, with `driver.task_given`, just before an agent is sent its task: its first prompt, or its command | `{}` once the benchmark's side has taken it; a failure ends the unit before the task is sent |
 
 An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierError: `, `CancelledError: ` or `CauseUnknownError: ` keeps that kind.
 
@@ -446,7 +449,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `gated` | `true` for a benchmark whose tasks are gated: a unit's failing model endpoint (the agent's, the judge's, the simulated user's) is kept as its status and class, never the provider's words |
 | `score.judge` | `{model, says, retired?, served_as?}`: the official judge. Its route (`<unit>-judge`) is asked as that model, recorded beside the unit's calls, never as the agent's. `cli run --judge-model` asks another. `retired: true`: no default; an agent's run without `--judge-model` is refused, a control's gets no judge. `served_as`: `{provider: name}` where a provider lists the model under another name |
 | `score.experiment_judge` | `{label, model, says}`: a judge beside the score, never in its place, on a benchmark with no official one. Runs only on `--judge-model`, on the same route; `model` is the one its source used, never a default |
-| `simulator` | `{model, says, served_as?}`, only with `agent.conversation/v1`: the user's model, on `<unit>-simulator`. The conversation opens with a `turn` on an empty transcript, its message after `setup`'s prompt and a blank line. A control never asks it. `cli run --simulator-model` asks another |
+| `simulator` | `{model, says, served_as?}`, with `agent.conversation/v1` or `agent.computer/v1`: the simulated people's model, on `<unit>-simulator`. A conversation opens with a `turn` on an empty transcript, its message after `setup`'s prompt and a blank line; a desktop gets the route in `task_given`. A control never asks it. `cli run --simulator-model` asks another |
 | `leaderboard` | `{says, simulator?, judge?, bench_options?, repeat?}`: what the upstream's leaderboard fixes besides the ranked model, from its own submission rules - the user simulator's and judge's models, the benchmark's options it sets and the fewest attempts per unit. The builder then offers **Like the leaderboard** |
 | `agent_options` | `{option: value}`: what every agent that has the option runs with on this benchmark, as its rules require (`web_tools: off`). A run giving another value is refused; the builder shows it fixed. An agent without the option runs as it is |
 | `limits.turns` | At most this many agent turns in a conversation (default 20; `cli run --max-turns` forces another) |
@@ -457,6 +460,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `driver.participant` | `true`: `setup` is also sent `participant`, the kind of what runs the unit, for a driver that starts something only an agent uses |
 | `driver.unit_end` | `true`: the driver is sent `end` (`unit`, `dir`) once each unit an agent ran has ended, scored or not, so that what its setup started for the agent ends with the unit. A control's or a setup's unit gets none |
 | `driver.questions` | `true`, with `describe`: each unit may list `questions: [{id, text}]`. A task set can select these; the driver receives `NULLIUS_TASK_QUESTIONS`, a JSON mapping from unit id to selected question ids, and refuses unknown or excluded questions before running. Units absent from the mapping keep all their questions. |
+| `driver.preflight` | `true`: the driver answers `preflight`; a failed capture refuses the run |
 | `driver.describe` | `true`: the driver answers `describe`; without it a listing gives ids alone |
 | `driver.list_command` | A start of the driver for listings alone, needing only the standard library and the dataset's files; `{here}` its one slot |
 | `driver.task_given` | `true`: the driver is sent `task_given` before each agent is given its task, and the task waits for its answer: [the computer port](ports/agent-computer-v1.md#the-window-before-the-task) closes its window before the task there. A control's or a setup's unit gets none |
@@ -464,6 +468,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `limits.retries` | The upstream's own retries of a failed unit (0 to 9): a run's `--retries` when none is given |
 | `limits.scored_cuts` | The cuts after which an agent's unit is still scored: `time`, `calls`, `end` ([a unit cut at a limit](cli/run.md#a-unit-cut-at-a-limit)) |
 | `units.redistribute` | `false` when the data may not be redistributed: `cli prove` then records no unit id |
+| `units.public_ids` | With `redistribute: false`: the path in the upstream repository where it publishes the unit ids. `labels.json` may then name units; the data stays unshared |
 | `units.categories` | `{FIELD: {label, names: {VALUE: name}}}`: how `describe`'s categories read on a listing; `--category` still takes the value |
 
 !!! note "Call the upstream, never copy it"
@@ -505,7 +510,8 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `limit` | `true`: a bound of the upstream's own (steps, errors) |
 | `step` | `where`: where the work runs, such as the VMs' provider, asked on Where, one value as fixed; `dataset`: what its datasets need, asked on Dataset for the datasets it applies to |
 | `by` | Its default under each value of another option, e.g. each OSWorld agent's own steps |
-| `yours` | With `by`: default value for an external agent or Module |
+| `yours` | An agent's or a Module's default, when it differs from the setups'; with `by`, the default an external one shows |
+| `only` | `{value: [setups]}`: a value those setups alone take; another participant given it is refused |
 | `setups` | `["original"]`, `["original", "model"]`: a setting of the paper's pipeline. Without it the option is the port's (`["yours"]`); `["agent"]`: an agent's run alone, never a Module's or a control's |
 
 - **Temperature** in GSM8K and HumanEval's Original setups: a non-negative decimal, or `default` for the provider's own (`--bench-option temperature=0.5`).
@@ -556,6 +562,7 @@ An agent or a Module may keep several versions in its one file: an older release
 | In jobs | `…__KEY-VERSION__…` in the name; `standard.benchmark_version` and `standard.benchmark_ref` in `config.json` |
 | A fork is a version | `versions.<name>.upstream = {repository, tag, tested}`, never a patch of ours; cloned at its commit (`upstreams/<key>/<commit>/`), its datasets checked by their own `sha256`; a private repository uses the machine's git credentials. It proves its own controls (`cli prove KEY@NAME`) |
 | A release is the default | An earlier untagged pin stays as a version with `upstream.branch` (`main`): shown as `main (044bc33)` |
+| Display name | `upstream.label`: a version's name on pages; the key stays |
 | Its page | `benchmark.json` `versions.<name>`: whole `good_to_know`, `upstream_limitations`, `limitations`, and `datasets.<key>` `tasks`, `notes`, `verifier`; the page and builder switch all of it with the version |
 
 ### Options
@@ -647,6 +654,7 @@ already accepts arbitrary models needs only the `original` method.
 | Recorded | `standard.setup` in the config and each trial: its name, the model `asked` and `sent`, `comparable_with_paper`, and the benchmark's own agent that ran (`agent`), whose key is also the job's agent (`agent_info.name`) |
 | Attempts | `cli run --attempts K` runs each unit K times; `result.json` carries [`pass_hat_k`](field-guide.md#attempts) |
 | Retries | `cli run --retries N` runs a failed attempt again: [which failures](cli/run.md#retries) |
+| Run again by hand | `cli rerun JOB_DIR` runs chosen or unfinished tasks of an ended job again in it ([Run tasks again](cli/rerun.md)) |
 
 ### A benchmark's own agents
 
@@ -672,6 +680,8 @@ it is published with. It speaks no port, so it has no `offers` or `proven`.
 | Derived, never written | Where it comes from (`from`: `benchmark`; a catalogue agent's is `bundled` or `yours`) and `only_for`, its benchmark. A written `only_for` names that benchmark alone |
 | `options.agent` | `standard.json` writes its `label`, `summary` and `setups`; the loader rebuilds `values` (each entry's `start.driver.agent`, in order), `names`, `about` and `default` (the first) |
 | Checked | Each entry's `models` are among `setups.original.models`; each upstream name once |
+| `vendors` | The vendors whose built-in tools it sends: another vendor's model is refused |
+| `refuses` | Optional. Starts of model names its code's requests do not fit (`gpt-5`: `max_tokens`): such a model is refused, OpenRouter's vendor prefix aside |
 | Offered | On the Agents page and in the builder, for its benchmark only |
 | Run | As the Original setup, its upstream name as the agent option: `nullius standard run osworld1 original --bench-option agent=openai_cua`. Its jobs name it by its key (`openai-cua`) |
 
@@ -746,7 +756,8 @@ What passed is recorded per dataset in the version's [proofs](#what-is-proven); 
 ## What is proven
 
 Definitions describe what runs; their sibling `proofs.json` records what passed.
-Proof runs update only that file. Each file names its `kind` and `key`, uses
+Proof runs update only that file; for a bundled entry, a file of the same shape
+in the user data directory's `proofs/`, whose versions replace the bundled ones; one the bundle does not declare stays there, unread. Each file names its `kind` and `key`, uses
 schema `nullius.proofs/v1`, and holds a `versions` map: the declared version,
 or `""` when the definition has no `upstream.version`. Each version holds its
 `proven`; a single-version agent or Module also keeps its generated `offers`

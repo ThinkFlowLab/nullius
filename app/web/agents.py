@@ -78,6 +78,11 @@ def _runs_on(e: dict) -> list:
     return [{"text": f["label"], "value": f["key"]} for f in e["fits"] if not f["why"]]
 
 
+def benchmark_agent_label(d: dict) -> str:
+    """The source shown on a benchmark agent's catalogue and builder cards."""
+    return f"Benchmark agent · {d['benchmark_label']}" if d.get("benchmark") else ""
+
+
 def _card(kind: str, e: dict) -> dict:
     """An agent's or a Module's card on its list (templates/_cards.html). A benchmark's own agent's
     opens its benchmark's page and shows its published models in place of ports, installs and versions."""
@@ -88,7 +93,7 @@ def _card(kind: str, e: dict) -> dict:
         return {"href": url_for("benchmark_page", key=d["benchmark"]), "id": d["_ref"].replace(":", "-"),
                 "search": " ".join([d["label"], d["key"], d["benchmark_label"], e["protocol"], d.get("summary", "")]),
                 "protocol": e["protocol"], "origin": origin_tags(d), "icon": agent_mark_url(d["key"]), "title": d["label"], "summary": d.get("summary"),
-                "from": {"text": d["benchmark_label"], "value": "benchmark"}, "benchmark": d["benchmark_label"],
+                "from": {"text": d["benchmark_label"], "value": "benchmark"}, "benchmark": benchmark_agent_label(d),
                 "uses": "Computer use" if computer else None, "models": ", ".join(d.get("models") or []),
                 "runs_on": _runs_on(e), "unless": {"origin": "runs_on"}, "hide": ["ports", "runs", "installs"]}
     version, n = (d.get("upstream") or {}).get("version"), len(d.get("_versions") or ())

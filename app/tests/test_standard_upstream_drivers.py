@@ -47,6 +47,10 @@ def bench(**driver) -> dict:
 
 
 class Schema(unittest.TestCase):
+    def test_preflight_is_an_explicit_driver_capability(self):
+        self.assertEqual(definitions.problems(bench(preflight=True), "benchmark"), [])
+        self.assertTrue(any("driver.preflight" in e for e in definitions.problems(bench(preflight="yes"), "benchmark")))
+
     def test_a_driver_install_is_checked_as_an_install_is(self):
         b = bench(command=["{install}/.venv/bin/python", "{here}/driver.py"],
                   install={"python": "3.12", "pip": ["openai==1.35.1"],

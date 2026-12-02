@@ -17,8 +17,11 @@ Mem0's memory layer: an LLM extracts facts from conversations, recalled by hybri
 <table>
 <thead><tr><th rowspan="2">Version</th><th rowspan="2">Upstream</th><th colspan="1" class="group">Ports</th></tr><tr><th>Memory</th></tr></thead>
 <tbody>
-<tr><td><code>mem0</code></td><td><code>2.2.1</code></td><td><span class="mark">✓</span></td></tr>
+<tr><td><code>mem0@observation-date</code></td><td><code>observation-date</code></td><td><span class="mark">✓</span></td></tr>
+<tr><td><code>mem0@2.2.1</code> (default)</td><td><code>2.2.1</code></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>
+
+- `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 
 ## Options
 
@@ -36,5 +39,6 @@ Mem0's memory layer: an LLM extracts facts from conversations, recalled by hybri
 <table>
 <thead><tr><th rowspan="2"></th><th colspan="1" class="group"><a href="../../benchmarks/supported/locomo.md">LoCoMo</a></th><th colspan="1" class="group"><a href="../../benchmarks/supported/longmemeval.md">LongMemEval</a></th></tr><tr><th>Memory</th><th>Memory</th></tr></thead>
 <tbody>
-<tr><td><code>mem0</code></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
+<tr><td><code>mem0@observation-date</code></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
+<tr><td><code>mem0@2.2.1</code></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>

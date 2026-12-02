@@ -59,6 +59,54 @@ class FlagTasks(unittest.TestCase):
         self.assertEqual(groups, {"t1": "nobody", "t2": "split"})
         self.assertIn("different versions: t4", out)
 
+    def test_spot_keeps_two_units_of_one_name_apart_and_names_each_by_its_unit(self):
+        run = job(self.root / "units", "run-u", {"u1": (1, "c"), "u2": (0, "c")})
+        for trial, unit in (("u1__1", "group/1"), ("u2__1", "group-1")):       # two units, one display name
+            f = run / trial / "result.json"
+            f.write_text(json.dumps(dict(json.loads(f.read_text()), task_name="bench/group-1", standard={"unit": unit})))
+        self.run_script("spot", run, "--out", self.work, "--only", "nobody,always")
+        self.assertEqual({c["task"]: c["group"] for c in json.loads((self.work / "cases.json").read_text())},
+                         {"group/1": "always", "group-1": "nobody"})
+
+    def test_a_proposal_for_a_unit_imports_onto_that_unit_never_one_of_its_name(self):
+        from types import SimpleNamespace
+        from tests.test_attempts import TaskIdentity
+        written = lambda name, units: Path(TaskIdentity.written(SimpleNamespace(tmp=str(self.root / "std")), name, units))
+        both, alias = written("both", [("group/1", 1.0), ("group-1", 0.0)]), written("alias", [("group/1", 1.0)])
+        self.run_script("spot", both, alias, "--out", self.work, "--only", "nobody")
+        (self.votes / "a.json").write_text(json.dumps([vote("group-1", "flawed")]))
+        (self.votes / "b.json").write_text(json.dumps([vote("group-1", "flawed")]))
+        self.run_script("merge", self.work / "cases.json", "--votes", self.votes, "--material", self.material, "--out", self.work)
+        proposed = json.loads((self.work / "flag-tasks.json").read_text())["flags"]
+        self.assertEqual([(f["task"], f["identity"]) for f in proposed], [("group-1", ["b", "1", "set", "group-1"])])
+        for name in ("alias", "both"):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                flags_cli.main(["import", str(self.root / "std"), name, "--from", str(self.work / "flag-tasks.json")])
+        self.assertEqual(fa.load(str(alias)).flags, {})                         # group/1 is shown as group-1: not it
+        self.assertEqual({k: f.unit for k, f in fa.load(str(both)).flags.items()}, {"group-1": True})
+
+    def test_a_proposal_keeps_its_attempts_checksum_and_none_is_made_for_an_unresolved_task(self):
+        from types import SimpleNamespace
+        from tests.test_attempts import TaskIdentity
+        std = SimpleNamespace(tmp=str(self.root / "std"))
+        edit = lambda where, name, change: TaskIdentity.edit(std, where, name, change)
+        source = edit(TaskIdentity.written(std, "source", [("x", 0.0), ("group-1", 0.0)]), "source-u0/result.json",
+                      lambda res: res.update(task_checksum="A"))
+        edit(source, "source-u1/result.json", lambda res: res["standard"].pop("benchmark_version"))   # no exact task
+        later = edit(TaskIdentity.written(std, "later", [("x", 0.0), ("group/1", 1.0)]), "later-u0/result.json",
+                     lambda res: res.update(task_checksum="B"))
+        self.run_script("spot", source, "--out", self.work, "--only", "nobody")
+        for reader in "ab":
+            (self.votes / f"{reader}.json").write_text(json.dumps([vote("x", "flawed"), vote("group-1", "flawed")]))
+        out = self.run_script("merge", self.work / "cases.json", "--votes", self.votes, "--material", self.material, "--out", self.work)
+        proposed = json.loads((self.work / "flag-tasks.json").read_text())["flags"]
+        self.assertEqual([(f["task"], f["task_version"]) for f in proposed], [("x", "A")])
+        self.assertIn("1 votes or flags not counted", out)
+        self.assertIn("group-1: flawed not proposed", (self.work / "report.md").read_text())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            flags_cli.main(["import", std.tmp, "later", "--from", str(self.work / "flag-tasks.json")])
+        self.assertEqual((fa.load(later).flags, err.getvalue()), ({}, "not in the job: x\n"))   # later ran x at B
+
     def test_spot_leaves_out_infrastructure_errors_and_refuses_a_control_run(self):
         f = self.runs[0] / "t2__1" / "result.json"
         f.write_text(json.dumps(dict(json.loads(f.read_text()), exception_info={
@@ -114,6 +162,13 @@ class FlagTasks(unittest.TestCase):
         flag = fa.load(str(self.runs[0])).flags["t1"]
         self.assertEqual((code, flag.kind, flag.status, flag.task_version, flag.by),
                          (0, "flawed", "pending", "c1", "flag-tasks"))
+        # the proposal keeps the checksum its attempts recorded: not one for a run where the task changed
+        proposed = json.loads((self.work / "flag-tasks.json").read_text())["flags"]
+        self.assertEqual([(f["task"], f["task_version"], "identity" in f) for f in proposed], [("t1", "c1", False)])
+        later = job(self.root / "jobs", "run-later", {"t1": (1, "new")})
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            flags_cli.main(["import", str(self.root / "jobs"), "run-later", "--from", str(self.work / "flag-tasks.json")])
+        self.assertEqual((fa.load(str(later)).flags, err.getvalue()), ({}, "not in the job: t1\n"))
 
 
 if __name__ == "__main__":

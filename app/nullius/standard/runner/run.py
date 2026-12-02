@@ -125,10 +125,24 @@ _PROBED = threading.Lock()                # a run's first unit, claimed once (Ru
 
 HELD: dict = {}
 LIVE: dict = {}
+JOB_LOCK = "rerun.lock"                   # shared by an ordinary run and a re-run, including name reuse
 
 
 class Refused(Exception):
     """The run cannot start: the pair does not fit, or a setting is missing."""
+
+
+def hold_job(job_dir: str):
+    """Hold the job through validation and execution; closing the file releases it. Another caller is refused."""
+    os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
+    held = open(os.path.join(job_dir, ".work", JOB_LOCK), "a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        held.close()
+        raise Refused(f"another run under the job name {os.path.basename(job_dir)} is running: "
+                      "start this one once it ends, or under another name") from None
+    return held
 
 
 class BenchmarkRefused(Refused):
@@ -504,7 +518,8 @@ class Ticker:
     read stays; a record line not yet ended is read once it is. A unit's last counts are queued as it stops
     being watched (:meth:`drop`). Its end waits at most one tick for them."""
 
-    def __init__(self, feed, every: Optional[float] = None):
+    def __init__(self, feed, every: Optional[float] = None, on_failure=None, failure_records=()):
+        self.on_failure, self.failure_records = on_failure, failure_records
         self.feed, self.every = feed, TICK_SECONDS if every is None else every
         self.units: Dict[str, dict] = {}          # by trial name: what is read of it, and what was last sent
         self.pending: List[tuple] = []
@@ -553,6 +568,10 @@ class Ticker:
         done.wait(self.every)
 
     def tick(self) -> None:
+        for folder in self.failure_records:
+            failed = relay.fatal(folder)
+            if failed and self.on_failure is not None:
+                self.on_failure(failed)
         with self.lock:
             units = list(self.units.items())
             pending, self.pending = self.pending, []
@@ -567,8 +586,10 @@ class Ticker:
     def _read(self, name: str, u: dict) -> None:
         self._steps(u)
         self._calls(u)
+        self._failures(u)
         n, steps = u["counts"], u["steps"] or (None, None)
         values = {"step": steps[0], "step_limit": steps[1],
+                  **({"failed_requests": u["failed_requests"], "request_error": u["request_error"]} if u.get("failed_requests") else {}),
                   **({"calls": n["calls"], "calls_limit": u["calls_limit"], "n_input_tokens": n["input"],
                       "n_cache_tokens": n["cached"], "n_output_tokens": n["output"], "cost_usd": n["cost"]} if n else {})}
         if all(v is None for v in values.values()) or values == u["sent"]:
@@ -578,6 +599,43 @@ class Ticker:
         except Exception:                        # noqa: BLE001 - a count the board misses is no unit's error
             return
         u["sent"] = values
+
+    def _failures(self, u: dict) -> None:
+        """Every route of this unit, including its judge and simulated user."""
+        if u["record"] is None:
+            return
+        folder = os.path.dirname(u["record"])
+        failed = relay.fatal(folder)
+        if failed and self.on_failure is not None:
+            self.on_failure(failed)
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        positions = u.setdefault("error_positions", {})
+        for name in sorted(names):
+            if not name.endswith(".jsonl"):
+                continue
+            try:
+                with open(os.path.join(folder, name), "rb") as f:
+                    f.seek(positions.get(name, 0))
+                    got = f.read()
+            except OSError:
+                continue
+            end = got.rfind(b"\n") + 1
+            positions[name] = positions.get(name, 0) + end
+            for line in got[:end].splitlines():
+                try:
+                    c = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(c, dict) or not c.get("model") or relay._free(str(c.get("path") or "")):
+                    continue
+                if isinstance(c.get("status"), int) and c["status"] >= 400:
+                    u["failed_requests"] = u.get("failed_requests", 0) + 1
+                    # Public progress never contains provider text (it may quote a gated task).
+                    role = name[:-6].split("-", 1)[-1] if "-" in name else "agent"
+                    u["request_error"] = f"{role}: HTTP {c['status']}"
 
     @staticmethod
     def _steps(u: dict) -> None:
@@ -725,6 +783,7 @@ class Run:
     timeouts: Dict[str, float] = {}           # the run's own time limits by phase (__init__)
     forced_turns: Optional[int] = None
     max_calls: Optional[int] = None           # the run's cap on a unit's agent's model calls (__init__)
+    _tries: Dict[str, int] = {}               # by trial, the try a re-run by hand begins it with (``rerun``); none in a run
     exchanges: str = "off"                    # whether a unit's relay keeps its agent's calls whole (__init__: whole by default)
     exchanges_max_mb: int = exchange_store.MAX_MB
     def __init__(self, bench: dict, other: dict, *, model: str, provider: str, dataset: Optional[str] = None,
@@ -737,7 +796,7 @@ class Run:
                  licences: Optional[Licences] = None, bench_options: Optional[dict] = None, which=shutil.which,
                  remove_images: bool = False, prices: Optional[dict] = None, max_usd: Optional[float] = None,
                  max_usd_per_unit: Optional[float] = None, prices_unreachable: Optional[str] = None,
-                 units_file: Optional[dict] = None, task_set: Optional[dict] = None,
+                 units_file: Optional[dict] = None, task_set: Optional[dict] = None, start_with: Optional[dict] = None,
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None, boat_size: str = boat.SIZE,
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
@@ -766,6 +825,15 @@ class Run:
         ``task_set``: a task set's record (``sets.record``): its units run as
         a file's would, and the job's config keeps the record. Refused beside
         ``units_file``.
+        ``start_with``: the tasks of the plan the run starts with (``run --start-with``):
+        ``{"count": N}``, the plan's first N units; ``{"units_file": ...}`` or
+        ``{"task_set": ..., "dataset": D}``, the plan's units the file or the set
+        lists. The plan is the whole (the dataset, the file, the set, the shard and
+        the limit, as without it): the job records it, its feed queues each of its
+        trials, and only the start's begin, each with all its attempts; the rest
+        stand planned with no attempt, for ``rerun`` to run in the job later.
+        Refused before any unit starts for a start that names a unit outside the
+        plan, more units than it holds, or a set of another dataset.
         ``repeat``: each unit run that many times (a conformance check run for
         confidence, ``conform``), each run a trial of its own tagged
         ``u0042r2``; once by default, tagged ``u0042``. Each is an
@@ -1018,6 +1086,17 @@ class Run:
             raise Refused("a run takes its units from a file or from a task set, not both")
         self.units_file = units_file
         self.task_set = task_set
+        if start_with is not None:
+            n = start_with.get("count", 1)
+            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                raise Refused(f"--start-with {n!r}: a whole number of units, at least 1")
+            if shard and shard[1] > 1:
+                raise Refused("--start-with and --shard: a run started on some of its plan is run on one machine")
+            given = start_with.get("task_set") and start_with.get("dataset")
+            if given and given != self.ds["id"]:
+                raise Refused(f"--start-with: the task set {start_with['task_set']['name']} is cut from the dataset "
+                              f"{given}, and the run plans {self.ds['id']}")
+        self.start_with = start_with
         if (task_set or {}).get("questions") and not (bench.get("driver") or {}).get("questions"):
             raise Refused(f"{bench['key']} does not offer the task set's question selection")
         self.repeat = max(1, int(repeat or 1))
@@ -1087,6 +1166,23 @@ class Run:
         self.local = threading.local()
         self.drivers: List[jsonl.Proc] = []
         self._stopped = threading.Event()
+        self._fatal_event = threading.Event()
+        self.permanent_failure = None
+
+    @property
+    def cancellation(self):
+        from ..protocols.cancellation import Either
+        event = getattr(self, "_fatal_event", None)
+        return Either(self._stopped, event) if event is not None else self._stopped
+
+    def fail_provider(self, failure):
+        """End protocol waits and stop queued units on a permanent relay refusal."""
+        with self._said:
+            if self.permanent_failure is None:
+                self.permanent_failure = failure
+                self.say("stopping: " + failure[1])
+            self._fatal_event.set()
+            self._halt.set()
 
     def question_env(self) -> dict:
         """The selected questions of this job's dataset, for local or container drivers."""
@@ -1111,7 +1207,7 @@ class Run:
                          if s.get("to") == "driver" and s.get("kind") == "file"
                          for h in [self.licences.get(s["name"])] if h] + list(self.file_env.values())
                 d = self.setup_driver.start(env, cwd, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"),
-                                            files=files, stopped=self._stopped,
+                                            files=files, stopped=self.cancellation,
                                             servers=[s["name"] for s in definitions.secrets_of(self.bench)
                                                      if s.get("to") == "driver" and s.get("kind") == "server"])
                 self.local.driver = d
@@ -1134,18 +1230,19 @@ class Run:
             cwd = os.path.join(self.job_dir, ".work", "driver")
             os.makedirs(cwd, exist_ok=True)
             cmd, env = limits.wrap(cmd, env, getattr(self, "scope_limits", {}))
-            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self._stopped).start()
+            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self.cancellation).start()
             self.local.driver = d
             self.drivers.append(d)
         return d
 
     def start(self) -> str:
-        lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
-        try:
-            return self._start(lck, mine)
-        finally:
-            if LIVE.get(lck) is mine:
-                del LIVE[lck]
+        with hold_job(self.job_dir):
+            lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
+            try:
+                return self._start(lck, mine)
+            finally:
+                if LIVE.get(lck) is mine:
+                    del LIVE[lck]
 
     def _start(self, lck, mine) -> str:
         t0 = time.time()
@@ -1165,7 +1262,7 @@ class Run:
                                       + (["upstream"] if install.upstream_dir(self.bench) else [])
                                       + (["dataset"] if self.ds.get("url") else [])
                                       + (["driver"] if install.driver_dir(self.bench) else [])
-                                      + ([] if control or self.upstream else ["install"]) + ["units"]))
+                                      + ([] if control or self.upstream else ["install"]) + (["compatibility"] if self.base else []) + ["units"]))
         if (self.max_usd is not None or self.unit_max_usd is not None) and self.base:
             # one ledger for the job, in a folder of its own: all a unit's relay container is given of the job besides its record
             self.ledger = ledgers.Ledger.create(os.path.join(self.job_dir, ".work", "ledger", "ledger.json"), self.max_usd, self.unit_max_usd)
@@ -1176,9 +1273,19 @@ class Run:
                 with p.stage("models", start="checking the provider’s model list"):
                     self.known_models()
             self.ready()
-        except Refused as e:
-            # said in the job, which holds nothing else: the runs list reads why there (progress.refusal)
-            p.emit("refused", detail=str(e))
+            if self.base:
+                with p.stage("compatibility", start="checking captured upstream requests"):
+                    self.compatibility()
+        except BaseException as e:
+            if isinstance(e, Refused):
+                # The launch page reads the refusal even before a unit exists.
+                p.emit("refused", detail=str(e))
+            for driver in self.drivers:
+                driver.close()
+            if self.bench_relay is not None:
+                self.bench_relay.stop()
+            if self.backend == "container" or self.relay_container:
+                container.sweep(self.name)
             raise
         try:
             units = self.driver().request("units", dataset=self.ds["id"], timeout=300,
@@ -1222,6 +1329,9 @@ class Run:
             wanted = set(listed)
             mine = [(i, u) for i, u in mine if u in wanted]
         mine = mine[: self.limit] if self.limit else mine
+        start = None
+        if not why and self.start_with is not None:
+            start, why = self.start_of_plan([u for _, u in mine])
         if why:
             # what the run holds is let go as when its driver cannot list the units: on the container
             # backend that includes the containers its driver or its doors started
@@ -1243,13 +1353,31 @@ class Run:
             p.emit("refused", detail=why)
             raise Refused(why)
         units = [u for _, u in mine]
-        self.n_units = len(units)
+        begin = units if start is None else start
+        self.n_units = len(begin)
         if getattr(self, "boat", None) is not None:
-            why = self.boat.starts(len(units) * self.repeat)
+            why = self.boat.starts(len(begin) * self.repeat)
             if why:
                 self.say(why)
-        p.emit("units", "start", n=len(units) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
+        p.emit("units", "start", n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
+               **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
+        # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
+        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run.
+        work_dir = os.path.join(self.job_dir, ".work")
+        earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir) if re.fullmatch(r"rerun-[1-9][0-9]*", n)]
+        retried = os.path.join(self.job_dir, "retried")
+        if os.path.lexists(retried):
+            earlier.append(retried)
+        if earlier:
+            kept = os.path.join(work_dir, f"earlier-reruns.{time.time_ns()}")
+            os.mkdir(kept)
+            for path in earlier:
+                os.replace(path, os.path.join(kept, os.path.basename(path)))
+            for name in ("config.json", "result.json"):
+                path = os.path.join(self.job_dir, name)
+                if os.path.isfile(path):
+                    shutil.copy2(path, os.path.join(kept, name))
         job.write_config(self.job_dir, job=self.name, bench=self.bench, other=self.other, model=self.model,
                          provider=self.provider, dataset=self.ds["id"], units=units, concurrency=self.concurrency,
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
@@ -1259,19 +1387,109 @@ class Run:
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,
+                         start_with=self.start_record(start) if start is not None else None,
                          repeat=self.repeat, retries=self.retries, prices=self.prices_record(), constraints=self.constraints, served_by=self.serving, reasoning=self.reasoning,
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "")
         # every unit once, then every unit again: a repeat cut short still has each unit's first run
         work = [(i, u, r) for r in range(1, self.repeat + 1) for i, u in mine]
-        self.n_units = len(work)                 # what the progress counts: every run of every unit
+        # started on some of the plan: the plan's every trial queued, the start's begun; the rest stand planned for a re-run
+        begun = set(start or ())
+        first = work if start is None else [(i, u, r) for i, u, r in work if u in begun]
+        self.n_units = len(first)                # what the progress counts: every run of every unit
         self.feed = live_feed.Writer(os.path.join(self.job_dir, live_feed.FEED), self.name)
         self.feed.emit("job.start", n_total=len(work), n_concurrent=self.concurrency, agents=[job.agent_name(self.other)], tasks=units,
                        **({"budget": {k: v for k, v in (("max_usd", self.max_usd), ("unit_max_usd", self.unit_max_usd)) if v is not None}}
                           if self.ledger is not None else {}))   # the live board says the cap
         for pos, (i, u, r) in enumerate(work):
             self.feed.emit("trial.queued", self.trial_name(i, u, r), agent=job.agent_name(self.other), position=pos)
+        results, budget, u0 = self.run_units(first, lambda results, budget: job.write_result(
+            self.job_dir, self.name, t0, time.time(), results, len(work), budget=budget,
+            served=job.served(self.benchmark_calls(), getattr(self, "serving", None))))
+        # the units' stage says why it ended early: a line of its own would be a stage that never starts
+        p.emit("units", "done", seconds=round(time.time() - u0, 1),
+               **({"detail": f"stopped at the spending cap of {ledgers.usd(budget['max_usd'])} USD: "
+                             f"{len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run"} if budget and budget["stopped"] else {}))
+        self.n_verdicts, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
+        if budget and budget["stopped"]:
+            spent = "" if budget["spent_usd"] is None else f" ({ledgers.usd(budget['spent_usd'])} spent)"
+            self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD"
+                     f"{spent}: {len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run")
+        elif budget and budget["spent_usd"] is None:
+            pass                                 # its ledger could not be read: what it spent is unknown, said below
+        elif budget and budget["max_usd"] is not None:
+            self.say(f"spent {ledgers.usd(budget['spent_usd'])} of the {ledgers.usd(budget['max_usd'])} USD cap")
+        elif budget:
+            self.say(f"spent {ledgers.usd(budget['spent_usd'])} USD")
+        if unread := self.unread_said(budget):
+            self.say(unread)
+        if budget and budget.get("over_unit"):
+            self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
+                     f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
+        if self.permanent_failure:
+            self.say("stopped: " + self.permanent_failure[1])
+        elif self.halted:
+            self.say(self.halt_said(len(first) - len(results)))
+        rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
+        if self.bench["score"]["kind"] == "pass":
+            ok = sum(1 for w in rewards if w.get("reward") == 1.0)
+            p.emit("done", n=len(results), passed=ok, seconds=round(time.time() - t0, 1))
+            self.say(f"done: {self.counted(results)}, {ok} passed")
+        else:
+            scores = [w["score"] for w in rewards if "score" in w]
+            mean = job.mean_score(results)
+            p.emit("done", n=len(results), scored=len(scores), mean=round(mean, 3) if mean is not None else None,
+                   seconds=round(time.time() - t0, 1))
+            self.say(f"done: {self.counted(results)}, {len(scores)} scored"
+                     + (f", mean {mean:.3f}" if mean is not None else ""))
+        if start is not None:
+            words, ran = self.bench["units"], len({(x.get("standard") or {}).get("unit") for x in results})
+            self.say(f"{ran} of {len(units)} planned {words['noun'] if len(units) == 1 else words['nouns']} run"
+                     + (f"; the rest in this job: nullius standard rerun {self.job_dir} --unfinished (or --next N, --set NAME)"
+                        if len(begin) < len(units) else ""))
+        return self.job_dir
+
+    def start_of_plan(self, plan: List[str]) -> tuple:
+        """(the units of ``plan`` the run begins with, in the plan's order; why it is refused, or "")."""
+        given, words = self.start_with or {}, self.bench["units"]
+        many = lambda n: words["noun"] if n == 1 else words["nouns"]
+        if "count" in given:
+            n = given["count"]
+            if n > len(plan):
+                return None, (f"--start-with {n}: more {words['nouns']} than the plan holds, {len(plan)} "
+                              f"{many(len(plan))} of {self.ds['id']}")
+            return plan[:n], ""
+        source = given.get("units_file") or given.get("task_set") or ({"units": given["ids"]} if "ids" in given else {})
+        named = (f"set:{source['name']}" if given.get("task_set") else ("ids:" + ",".join(given["ids"][:3]) + (",..." if len(given["ids"]) > 3 else "")) if "ids" in given
+                 else source.get("name", ""))
+        held = set(plan)
+        outside = [u for u in source.get("units") or [] if u not in held]
+        if outside:
+            return None, (f"--start-with {named} names {len(outside)} {many(len(outside))} outside the plan of "
+                          f"{len(plan)} {many(len(plan))}: " + ", ".join(outside[:5]) + (", ..." if len(outside) > 5 else ""))
+        wanted = set(source.get("units") or [])
+        return [u for u in plan if u in wanted], ""
+
+    def start_record(self, start: List[str]) -> dict:
+        """What the job's config keeps of the tasks it started with (``standard.start_with``): how it was named -
+        a count, a file (its name, sha256 and units) or a task set (``sets.record``); ids named on the command
+        line, nothing more - and its units, in the plan's order."""
+        given = self.start_with or {}
+        how = ({"count": given["count"]} if "count" in given else {"units_file": given["units_file"]} if given.get("units_file")
+               else {"task_set": given["task_set"]} if given.get("task_set") else {})
+        return dict(how, units=list(start))
+
+    def run_units(self, work: list, write: Callable[[List[dict], Optional[dict]], None], first=None) -> tuple:
+        """The units of ``work`` ((i, unit, r) each), as many at once as the
+        concurrency, then each attempt's retries (``run_again``). Whatever
+        ends them - their end, a Stop, an error - what the run holds is let
+        go, the spending cap's record is read, ``write`` is given the
+        attempts that ended (each its last try) and that record, and the feed
+        says the job's end. ``first``: how each item begins, given the item
+        and the unit's own run: the unit run (by default), or a further try
+        of a trial already in the job (``try_again``, a re-run by hand).
+        Returns (the attempts that ended, the cap's record, when they began)."""
         results = []
         u0 = time.time()
         self._halt, self._refused, self.halted = threading.Event(), [], None
@@ -1280,7 +1498,8 @@ class Run:
         self.loopback = None
         self.pace = pacing.Pace(self._stopped, self._halt)
         self._running = 0
-        self.ticker = Ticker(self.feed)          # each running unit's steps and calls, told to the live board
+        self.ticker = Ticker(self.feed, on_failure=self.fail_provider,
+                             failure_records=[self.bench_relay.dir] if self.bench_relay is not None else [])
         again: Dict[str, dict] = {}              # an attempt's last try, by its trial's name, when it was retried
 
         def work_unit(iur):
@@ -1309,7 +1528,7 @@ class Run:
             if (self.backend == "container" or self.relay_container) and self.base and container.on_loopback(self.base):
                 self.loopback = container.Loopback(self.base, image=self.image, job=self.name).start()
             for iur in work:
-                futures.append(pool.submit(work_unit, iur))
+                futures.append(pool.submit(work_unit, iur) if first is None else pool.submit(first, iur, work_unit))
             pending = set(futures)
             while pending:
                 # timed: Python runs signal handlers only in this thread, and Stop's SIGTERM can reach another thread
@@ -1344,44 +1563,25 @@ class Run:
                 self.loopback.stop()
             budget = self.budget([self.attempt_name(u, r) for n, (_, u, r) in enumerate(work) if n >= len(begun) or not begun[n]])
             self.capped = bool(budget and budget["stopped"])
-            job.write_result(self.job_dir, self.name, t0, time.time(), results, len(work), budget=budget,
-                             served=job.served(self.benchmark_calls(), getattr(self, "serving", None)))
+            write(results, budget)
             errored = sum(1 for x in results if x.get("exception_info"))
             self.feed.emit("job.end", n_completed=len(results) - errored, n_errored=errored, n_cancelled=len(work) - len(results))
-        # the units' stage says why it ended early: a line of its own would be a stage that never starts
-        p.emit("units", "done", seconds=round(time.time() - u0, 1),
-               **({"detail": f"stopped at the spending cap of {ledgers.usd(budget['max_usd'])} USD: "
-                             f"{len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run"} if budget and budget["stopped"] else {}))
-        self.n_verdicts, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
-        if budget and budget["stopped"]:
-            spent = "unknown" if budget["spent_usd"] is None else ledgers.usd(budget["spent_usd"])
-            self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD "
-                     f"({spent} spent): {len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run")
-        elif budget and budget["max_usd"] is not None:
-            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} of the {ledgers.usd(budget['max_usd'])} USD cap")
-        elif budget:
-            self.say(f"spent {ledgers.usd(budget['spent_usd'] or 0)} USD")
-        if budget and budget.get("over_unit"):
-            self.say(f"{len(budget['over_unit'])} of the {self.bench['units']['nouns']} reached the cap of "
-                     f"{ledgers.usd(budget['unit_max_usd'])} USD each and were cut off there")
-        if self.halted:
-            why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
-                   else "the endpoint refused")
-            self.say(f"stopped: {why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: "
-                     f"{redact(str(self.halted[1]))[:200]}); the {len(work) - len(results)} units not begun were not run")
-        rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
-        if self.bench["score"]["kind"] == "pass":
-            ok = sum(1 for w in rewards if w.get("reward") == 1.0)
-            p.emit("done", n=len(results), passed=ok, seconds=round(time.time() - t0, 1))
-            self.say(f"done: {self.counted(results)}, {ok} passed")
-        else:
-            scores = [w["score"] for w in rewards if "score" in w]
-            mean = job.mean_score(results)
-            p.emit("done", n=len(results), scored=len(scores), mean=round(mean, 3) if mean is not None else None,
-                   seconds=round(time.time() - t0, 1))
-            self.say(f"done: {self.counted(results)}, {len(scores)} scored"
-                     + (f", mean {mean:.3f}" if mean is not None else ""))
-        return self.job_dir
+        return results, budget, u0
+
+    def halt_said(self, not_begun: int) -> str:
+        """The line that says why a halted run (``halted``) began no more units, a re-run's too."""
+        why = ("the agent's first call was longer than the model's context window in" if self.halted[0] == relay.CONTEXT_ERROR
+               else "the endpoint refused")
+        said = (self.halted[1] if self.halted[0] is ledgers.Unavailable
+                else f"{why} {REFUSED_IN_A_ROW} units in a row ({self.halted[0]}: {redact(str(self.halted[1]))[:200]})")
+        return f"stopped: {said}; the {not_begun} units not begun were not run"
+
+    def unread_said(self, budget: Optional[dict]) -> Optional[str]:
+        """The line that says what a run spent is unknown, its ledger unread at its end (``budget``, a re-run's
+        too); None when it was read, or the run's halt names the ledger already (``halt_said``)."""
+        if not budget or budget["spent_usd"] is not None or (self.halted and self.halted[0] is ledgers.Unavailable):
+            return None
+        return f"what this run spent is unknown: {self.unread}"
 
     def counted(self, results: List[dict]) -> str:
         """What ended, as the run's last line says it: ``3 problems``, and
@@ -1458,7 +1658,7 @@ class Run:
                 return
             self.progress.emit("units", "progress", detail=f"trying {len(todo)} again: retry {retry} of {self.retries}")
             self.say(f"trying again: {len(todo)}, retry {retry} of {self.retries}")
-            tries = {pool.submit(self.try_again, name, by_name[name], retry, work_unit): name for name in todo}
+            tries = {pool.submit(self.try_again, name, by_name[name], self._tries.get(name, 0) + retry, work_unit): name for name in todo}
             pending = set(tries)
             while pending:
                 # Poll so this thread can handle Stop.
@@ -1506,7 +1706,25 @@ class Run:
                     os.rmdir(os.path.dirname(keep))
                 except OSError:
                     pass
+                self._back(name, iur[1], here)
         return res
+
+    def _back(self, name: str, unit: str, here: str) -> None:
+        """The try before, back in its place: said on the feed as its end once more (``back``), so the live
+        board's card reads it, and not a try that never ended."""
+        if self.feed is None:
+            return
+        try:
+            with open(os.path.join(here, "result.json"), encoding="utf-8") as f:
+                res = json.load(f)
+        except (OSError, ValueError):
+            return
+        ei = res.get("exception_info") or {}
+        exc = (str(ei["exception_type"]), str(ei.get("exception_message") or "")) if ei.get("exception_type") else None
+        self.feed.emit("trial.end", name, task=unit, agent=self.other["key"], back=True,
+                       **job.feed_outcome(self.bench["score"]["kind"], (res.get("verifier_result") or {}).get("rewards") or {}, exc),
+                       **{k: v for k, v in (res.get("agent_result") or {}).items() if k in FEED_TOTALS},
+                       durations=job.feed_durations(res))
 
     def ready(self) -> None:
         """What the run needs before its first unit, each a stage said as it
@@ -1646,14 +1864,15 @@ class Run:
             return True
         return False
 
-    def task_given(self, unit: str, ws: str) -> None:
+    def task_given(self, unit: str, ws: str, rl=None, tag: str = "") -> None:
         """A driver that asks for it (``driver.task_given``) is told, and has answered, before the agent is sent its
         task: its first prompt, or its command, which holds it. A computer port closes its window before the task
         there. A failure ends the unit as its environment's, the task never sent."""
         if self.other.get("_kind") != "agent" or not (self.bench.get("driver") or {}).get("task_given"):
             return
         try:
-            self.driver().request("task_given", unit=unit, dir=ws, timeout=END_SECONDS)
+            self.driver().request("task_given", unit=unit, dir=ws, timeout=END_SECONDS,
+                                  **(self.simulator(rl, tag) if rl is not None else {}))
         except jsonl.Failed as e:
             raise _Ended("EnvironmentSetupError", f"the benchmark was not told that the task is given: {e}",
                          retryable=not isinstance(e, jsonl.NoReply))
@@ -1701,9 +1920,17 @@ class Run:
     def _unit(self, i: int, unit: str, r: int = 1, retry: int = 0) -> Optional[dict]:
         if self._stopped.is_set() or (getattr(self, "_halt", None) is not None and self._halt.is_set()):
             return None                          # the endpoint refused the run: nothing more is begun
-        if getattr(self, "ledger", None) is not None and self.ledger.closed():
-            self._halt.set()                     # the spending cap refused a call: every later one is refused too
-            return None
+        if getattr(self, "ledger", None) is not None:
+            try:
+                closed = self.ledger.state()["closed"]
+            except ledgers.Unavailable as e:     # read again in vain: no call it guards would be sent, and the run fails
+                with self._said:
+                    if self.halted is None:
+                        self.halted = (ledgers.Unavailable, ledgers.unread(e, self.ledger.path))
+                closed = True
+            if closed:
+                self._halt.set()                 # the spending cap refused a call: every later one is refused too
+                return None
         tag = self.tag_of(i, r)
         self.local.attempt = r
         trial = os.path.join(self.job_dir, self.trial_name(i, unit, r))
@@ -1731,6 +1958,7 @@ class Run:
         rl, environment, box, changes = None, None, None, None
         image, finished = None, False            # its own image; whether it ended, or was broken off (a Stop)
         retry_ok = True                          # whether its failure is one a further try may mend
+        again = retry - self._tries.get(name, 0)  # the run's own retry this try is: its tries before the run counted out
         try:
             try:
                 # a setup's unit needs none: the upstream's answerer reads its data itself. The unit is set up
@@ -1804,6 +2032,10 @@ class Run:
                     produce = (p0, p1 if p1 is not None else time.time())
                     if box is not None:          # what the agent (or the control) left in the container, before the check
                         changes = self.box_changes(box)
+            fatal = relay.fatal(rl.dir) if rl is not None else None
+            if fatal:
+                self.fail_provider(fatal)
+                raise _Ended(*fatal, trajectory=traj, retryable=False)
             cut = self.cap_reached(rl, tag)
             if cut and not (cut[0] == relay.CALLS_ERROR and clock.get("cut")):
                 # cut off at a spending cap: nothing of it is checked, and its judge is asked nothing; at the cap on
@@ -1886,6 +2118,14 @@ class Run:
             late = [c for c in self.bench_relay.calls(self.embeddings_tag()) if c.get("refused") == "cap" and c.get("t0", 0) >= t0]
             if late:
                 exc, score = (ledgers.ERROR, late[0].get("error") or ""), None
+        fatal = relay.fatal(rl.dir) if rl is not None else None
+        if not fatal and getattr(self, "bench_relay", None) is not None:
+            fatal = relay.fatal(self.bench_relay.dir)
+        if fatal:
+            self.fail_provider(fatal)
+            exc, score, retry_ok = fatal, None, False
+        elif getattr(self, "permanent_failure", None) and exc:
+            exc, score, retry_ok = (CANCELLED, "stopped after a permanent provider refusal: " + self.permanent_failure[1]), None, False
         if self._stopped.is_set() and score is None:
             # the Stop ended its agent, its relay or its containers under it: what it then failed with is
             # the Stop's doing, not the agent's nor the environment's
@@ -1908,7 +2148,7 @@ class Run:
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
         verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"
         self.say(f"  {unit}: {verdict}")
-        self.said_unit(unit, score, exc, retry)
+        self.said_unit(unit, score, exc, again)
         if self.feed is not None:
             self.feed.emit("trial.end", name, task=unit, agent=self.other["key"],
                            **job.feed_outcome(self.bench["score"]["kind"], score, exc),
@@ -1930,7 +2170,7 @@ class Run:
         self._counted[name] = tag
         if image:
             self._held_images[name] = image
-        if not (retry < self.retries and self.retry_if(res) and not self._stopped.is_set()
+        if not (again < self.retries and self.retry_if(res) and not self._stopped.is_set()
                 and not (getattr(self, "_halt", None) is not None and self._halt.is_set()) and not self.cap_spent(i, r)):
             self.let_go(name)                    # its rate limit's end stays: the next unit's pause reads it (``paced``)
         return res
@@ -1964,16 +2204,20 @@ class Run:
         stopped the run, the units it cut off and those never begun. With a
         cap per unit, that cap and the units that reached it
         (``unit_max_usd``, ``over_unit``); ``max_usd`` is then None when the
-        run itself had none. None for a run without a cap."""
+        run itself had none. None for a run without a cap. A ledger that
+        cannot be read: spent None (``unread`` says why), and the cap stopped
+        the run only if it cut a unit off before."""
         if getattr(self, "ledger", None) is None:
             return None
+        self.unread = None
         try:
             got = self.ledger.state()
-        except ledgers.Unavailable:
-            got = {"spent_usd": None, "unsettled_usd": 0.0, "held_usd": 0.0, "closed": True}
+        except ledgers.Unavailable as e:
+            got = {"spent_usd": None, "unsettled_usd": 0.0, "held_usd": 0.0, "closed": False}
+            self.unread = ledgers.unread(e, self.ledger.path)
         unsettled = round(got["unsettled_usd"] + got["held_usd"], 6)
-        stopped = bool(got["closed"]) and self.max_usd is not None     # only the run's cap stops a run
         cut = getattr(self, "_cut", [])
+        stopped = (bool(got["closed"]) or bool(cut)) and self.max_usd is not None     # only the run's cap stops a run
         return {"max_usd": self.max_usd, "spent_usd": None if got["spent_usd"] is None else round(got["spent_usd"], 6),
                 **({"unsettled_usd": unsettled} if unsettled else {}), "stopped": stopped,
                 "cut_off": list(dict.fromkeys(cut)), "not_run": list(dict.fromkeys(not_run)) if stopped else [],
@@ -2116,14 +2360,51 @@ class Run:
         return led.path if led is not None else None
 
     def benchmark_calls(self) -> List[dict]:
-        """The calls of the benchmark's own relay (an option's embeddings or reranking), every route of it."""
-        folder = os.path.join(self.job_dir, ".work", "relay-benchmark")
+        """Preflight and benchmark calls (embeddings or reranking), outside the agent's task usage."""
         calls = []
-        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-            if name.endswith(".jsonl"):
-                with open(os.path.join(folder, name)) as f:
-                    calls += [json.loads(line) for line in f if line.strip()]
+        for kind in ("relay-benchmark", "relay-preflight"):
+            folder = os.path.join(self.job_dir, ".work", kind)
+            for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                if name.endswith(".jsonl"):
+                    with open(os.path.join(folder, name)) as f:
+                        calls += [json.loads(line) for line in f if line.strip()]
         return calls
+
+    def compatibility(self) -> None:
+        """Check only requests the integration can capture before its task starts.
+        Every remaining role is explicitly unchecked; model-list lookup is not a
+        claim of protocol, native-tool or image support."""
+        from ..calls import preflight
+        models = {role: model for role, model in (("agent", self.model if self.other["_kind"] != "control" else None),
+                  ("judge", self.judge_model), ("simulator", self.simulator_model),
+                  ("embeddings", self.embed_model), ("reranker", self.rerank_model)) if model}
+        for model in self.models_called():
+            if model not in models.values():
+                models[f"side-{len(models)}"] = model
+        requests = []
+        if (self.bench.get("driver") or {}).get("preflight"):
+            try:
+                captured = self.driver().request("preflight", participant="setup" if self.upstream else self.other["_kind"],
+                                                 setup=self.other["key"], model=self.asked, roles=list(models), timeout=300)
+                requests = captured.get("requests", [])
+            except jsonl.Failed as e:
+                raise Refused(f"compatibility request capture failed: {e}") from e
+        try:
+            results = preflight.check(requests, models, base=self.base, key=self.key, key_header=self.key_header,
+                                      folder=os.path.join(self.job_dir, ".work", "relay-preflight"),
+                                      identity=[self.bench, self.other, self.bench_options, self.options],
+                                      serving=self.serving, reasoning=self.reasoning, prices=self.prices,
+                                      ledger=self.ledger_file(), timeout=min(self.call_seconds, 60))
+        except preflight.Rejected as e:
+            raise Refused(str(e)) from e
+        for role, model in models.items():
+            state = results.get(role)
+            self.say(f"compatibility: {role} ({model}): " + (state if state else "not checked; no upstream request capture"))
+        checked = [role for role in models if role in results]
+        unchecked = [role for role in models if role not in results]
+        detail = "; ".join((["Checked: " + ", ".join(checked)] if checked else []) +
+                           (["Not checked: " + ", ".join(unchecked) + " (no upstream request capture)"] if unchecked else []))
+        self.progress.emit("compatibility", detail=detail)
 
     def known_models(self) -> None:
         """Refused before anything is installed when the provider lists its
@@ -2370,7 +2651,7 @@ class Run:
         plan = setup.get("memory") or {}
         requests = 1 if self.other["_kind"] == "agent" else max(1, len(plan.get("add") or []) + len(plan.get("recall") or []))
         try:
-            with self.boat.unit(trial, ws, home, stopped=self._stopped, inst=self.inst, here=self.other.get("_here"),
+            with self.boat.unit(trial, ws, home, stopped=self.cancellation, inst=self.inst, here=self.other.get("_here"),
                                 seconds=self.agent_limit(setup) * requests):
                 yield
         except boat.Unavailable as e:
@@ -2698,7 +2979,7 @@ class Run:
         if self.backend == "local":              # inside a container, its own PATH finds it
             cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
         cmd, env = self.place(rl, cmd, env, ws, home, box=box)
-        c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self._stopped)
+        c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self.cancellation)
         events: List[dict] = []
         kinds, cut = self.scored_cuts(), None
         record = getattr(rl, "dir", None)
@@ -2728,7 +3009,7 @@ class Run:
                 # a conversation's turns carry its simulated user's route and its judge's (each when it has one)
                 sim = dict(self.simulator(rl, tag), **self.judge(rl, tag)) if "agent.conversation/v1" in self.bench["needs"] else {}
                 opened = True
-                if self.simulator_model:
+                if self.simulator_model and "agent.conversation/v1" in self.bench["needs"]:
                     # The simulated user speaks first: the first turn, asked with nothing said yet,
                     # follows setup's prompt (what the agent is told before anyone speaks).
                     first = self.driver().request("turn", unit=unit, dir=ws, transcript=[], timeout=600, **sim, **self.attempt_kw())
@@ -2736,7 +3017,7 @@ class Run:
                     if opened:
                         prompt = prompt + "\n\n" + first["message"]
                 if opened:
-                    self.task_given(unit, ws)    # before the first prompt: the window from the session's start closes
+                    self.task_given(unit, ws, rl, tag)    # before the first prompt: the window from the session's start closes
                 if watch is not None:
                     watch.start()
                 for _ in range(self.max_turns if opened else 0):
@@ -2795,12 +3076,12 @@ class Run:
     def _command_agent(self, a, env, ws, home, setup, transcript, log, tag, unit, rl, box=None):
         cmd = install.words(a["start"]["command"], {"here": a["_here"], "install": self.inst, "prompt": setup["prompt"]})
         cmd, env = self.place(rl, cmd, env, ws, home, interactive=False, box=box)
-        self.task_given(unit, ws)                # its command holds its task: its session starts with no window
+        self.task_given(unit, ws, rl, tag)                # its command holds its task: its session starts with no window
         transcript.append({"role": "user", "text": setup["prompt"]})
         t = time.time()
         try:
             with open(log, "a") as err:
-                r = run_group(cmd, self.agent_limit(setup), stopped=self._stopped, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                r = run_group(cmd, self.agent_limit(setup), stopped=self.cancellation, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=err, text=True)
         except subprocess.TimeoutExpired:
             raise _Ended("AgentTimeoutError", f"the agent did not end in {int(self.agent_limit(setup))} s")
@@ -2820,7 +3101,7 @@ class Run:
         cmd, env = self.place(rl, cmd, env, f["_here"], home)
         cwd = os.path.join(os.path.dirname(ws), ".work", "capability")     # the unit's, never the catalogue folder
         os.makedirs(cwd, exist_ok=True)
-        proc = jsonl.Proc(cmd, cwd, env, os.path.join(os.path.dirname(ws), "agent", "capability.log"), stopped=self._stopped)
+        proc = jsonl.Proc(cmd, cwd, env, os.path.join(os.path.dirname(ws), "agent", "capability.log"), stopped=self.cancellation)
         os.makedirs(os.path.join(os.path.dirname(ws), "agent"), exist_ok=True)
         exchanges: List[dict] = []
         # each add and each recall its own limit: a memory adds a unit's sessions one by one, each its own model calls,
@@ -2916,10 +3197,11 @@ def run(bench: dict, other: dict, **kw) -> str:
 
 
 def run_and_report(bench: dict, other: dict, **kw) -> tuple:
-    """(job directory, whether it failed): it stopped on a refusing endpoint,
-    or units ran and none reached a verdict - what the CLI's exit status says.
+    """(job directory, whether it failed): it stopped on a refusing endpoint or
+    a spending cap's ledger it could not read, or units ran and none reached a
+    verdict - what the CLI's exit status says.
     A run its spending cap stopped ended as it was asked to: no failure,
     whatever it reached."""
     r = Run(bench, other, **kw)
     job_dir = r.start()
-    return job_dir, bool(r.halted) or (r.n_ended > 0 and r.n_verdicts == 0 and not r.capped)
+    return job_dir, bool(r.halted or r.permanent_failure) or (r.n_ended > 0 and r.n_verdicts == 0 and not r.capped)

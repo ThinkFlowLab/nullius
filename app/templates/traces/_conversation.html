@@ -31,9 +31,9 @@
       <div class="reader-rows"></div>
       <nav class="reader-pages" aria-label="Conversation index pages"><button type="button" class="btn sm" data-page="previous" aria-label="Previous page"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><span></span><button type="button" class="btn sm" data-page="next" aria-label="Next page"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></nav>
     </aside>
-    <div class="reader-selected" tabindex="-1"><p class="muted">Select a step to inspect its recorded evidence.</p></div>
+    <div class="reader-selected" tabindex="-1"><p class="muted">Select a step.</p></div>
   </div>
-  <p class="muted small reader-footnote">Step numbers and tool-call IDs come from the source. “Errors” uses the reader’s tool-failure signals; it does not change the trial’s verdict. Content is redacted before search and paging.</p>
+  <p class="muted small reader-footnote">Tool errors do not change the verdict. Content is redacted before search and paging.</p>
   <noscript><p class="alert">Enable JavaScript to use the paged conversation reader. The trial summary remains available above.</p></noscript>
   {% endif %}
 </section>

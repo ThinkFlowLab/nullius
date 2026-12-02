@@ -153,8 +153,9 @@ def _record(ex, merged=(), have=()) -> tuple:
 
 def _every() -> tuple:
     """Every launch Nullius made, newest first: every run record, grouped as
-    the Runs page groups them, each record's jobs read without their trials,
-    and a merge of them written beside them. Returns (job id -> job, launches).
+    the Runs page groups them, each record holding the jobs of its own folder
+    (``launches.group``'s ``folders``), read without their trials, and a merge
+    of them written beside them. Returns (job folder -> job, launches).
     Kept while the records' states and their folders' heads are unchanged and
     every job had ended (``workspace.heads``)."""
     recs = list(execution.EXECUTIONS.values())
@@ -165,7 +166,7 @@ def _every() -> tuple:
     named = {str(x.get("name")) for e in recs for x in e.plan.jobs}
     jobs = [parse.parse_job(d, trials=False) for d in parse.find_job_dirs([e.jobs for e in recs if os.path.isdir(e.jobs)])]
     jobs = [j for j in jobs if j.job_id in named or named & set(getattr(j, "merged_from", []))]
-    every = {j.job_id: j for j in jobs}, launches.group(jobs, {e.id: _record(e) for e in recs})
+    every = {j.dir: j for j in jobs}, launches.group(jobs, {e.id: _record(e) for e in recs}, folders={e.id: e.jobs for e in recs})
     if all(j.state == "finished" for j in jobs):
         _EVERY["last"] = (key, every)
     else:
@@ -174,6 +175,32 @@ def _every() -> tuple:
 
 
 _EVERY: dict = {}       # "last": (key, _every()) of the last call that found every job ended
+
+
+def _by_folder(g, by_dir) -> tuple:
+    """A launch of ``_every``: its jobs by id (``by_dir``, ``_every``'s), and a
+    job id's run, the one that writes that very folder (``Launch.dirs``); a
+    merge beside its shards: their run."""
+    writers = shared._writers()
+    jobs = {i: by_dir[g.dirs[i]] for i in g.job_ids}
+
+    def owner(i):
+        ex = execution.writing(writers.get(i, ()), i, g.dirs[i])
+        if ex is None and i in jobs:
+            ex = next(filter(None, (execution.writing(writers.get(m, ()), m, g.dirs[m])
+                                    for m in getattr(jobs[i], "merged_from", []) if m != i and m in g.dirs)), None)
+        return ex
+    return jobs, owner
+
+
+def _launch_in_every(key) -> tuple:
+    """The launch *key* of ``_every`` and its runs (``_runs_of``), each job's the one that writes its folder; 404 when
+    there is no such launch."""
+    by_dir, every = _every()
+    g = next((g for g in every if g.key == key), None)
+    if g is None:
+        abort(404)
+    return g, _runs_of(g, _by_folder(g, by_dir)[1])
 
 
 def _tally(g, by_id, owner=None) -> dict:
@@ -466,7 +493,7 @@ def _readable(roots, shown=lambda root: root):
 def _refused_message(refused):
     """One line per refused root, the root in monospace like `_bad_paths_message`."""
     return Markup("<br>".join(
-        f'Not imported: <span class="mono">{escape(redact(root))}</span> — {escape(why)}'
+        f'Not imported: <span class="mono">{escape(redact(root))}</span>: {escape(why)}'
         for root, why in refused))
 
 
@@ -550,7 +577,7 @@ def upload():
         if typed:
             shared.set_source(typed)
         else:
-            flash("No files received — nothing to scan.", "error")
+            flash("No files received; nothing to scan.", "error")
         return redirect(url_for("index"))
 
     tmp = tempfile.mkdtemp(prefix="nullius_jobs_")
@@ -563,7 +590,7 @@ def upload():
         f.save(dest)
         saved += 1
     if not saved:
-        flash("Upload failed — no files could be saved.", "error")
+        flash("Upload failed; no files could be saved.", "error")
         return redirect(url_for("index"))
 
     # Scan uploaded folders without also scanning tmp, which would import them twice.
@@ -612,7 +639,11 @@ def job(job_id):
             return render_template("runs/preparing.html", job_id=job_id, ex=ex, csrf=shared._csrf_token(), own=own, deletable=_deletable(job_id, ex))
         abort(404)
     from . import judge
+    from . import execute
     board = _live_board_state(j)
+    again = ex.again_of(job_id) if ex is not None else None
+    j, running_again = _until_again(j, (again or {}).get("trials") or [])
+    waiting = waiting_of(j, (again or {}).get("trials") or [])
     analysis, versions = _analysis_of(j)
     return render_template("runs/job.html", job=j, live_board=board, view=_view_of(board, j, ex),
                            execution=ex, csrf=shared._csrf_token(), set_link=_set_link(j), set_saving=_set_saving(j),
@@ -620,6 +651,8 @@ def job(job_id):
                            control=feasibility.summary_of(j), ended=ended, own=own, deletable=_deletable(job_id, ex),
                            trial_rows=attempts.grouped(j), pass_k=attempts.for_job(j),
                            filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
+                           again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
+                           waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
                            names=_identity_names(j.identity))
 
 
@@ -627,23 +660,33 @@ def _analysis_of(j):
     """The job's failure analysis and the current version of each flagged task; (None, {}) when its file cannot
     be read."""
     try:
-        analysis = failure_analysis.load(j.dir)
+        analysis = failure_analysis.for_job(j, failure_analysis.load(j.dir))    # its flags by the job's tasks
     except failure_analysis.FailureAnalysisError:
         return None, {}
-    return analysis, failure_analysis.task_versions(j, analysis.flags)    # read for flagged tasks only
+    return analysis, failure_analysis.flag_versions(j, analysis.flags)    # read for flagged tasks only
 
 
 def _marks_of(analysis, versions):
     """What the trial table marks: each flagged task (its kind, category, whether it is pending, or names another
-    version of the task) and each labelled trial."""
+    version of the task), each labelled trial, `covered`: how many of the trials given, attempts of one task, its
+    flag covers (`failure_analysis.applies`), and `left_out`: the kind of the counting flag that covers them all."""
     if analysis is None:
-        return {"flags": {}, "labels": {}}
+        return {"flags": {}, "labels": {}, "task_of": failure_analysis.task_of, "left_out": lambda trials: None,
+                "covered": lambda trials: 0}
     flags = {}
     for task, f in analysis.flags.items():
         other = f.task_version is not None and versions.get(task) != f.task_version
-        flags[task] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted", "other": other,
-                       "counts": f.status == "accepted" and not other}
-    return {"flags": flags, "labels": analysis.labels}
+        flags[task] = {"kind": f.kind, "category": f.category, "pending": f.status != "accepted", "other": other}
+
+    def covered(trials):
+        f = analysis.flags.get(failure_analysis.task_of(trials[0]))
+        return sum(failure_analysis.applies(f, t) for t in trials) if f else 0
+
+    def left_out(trials):
+        f = analysis.flags.get(failure_analysis.task_of(trials[0]))
+        return f.kind if f and f.status == "accepted" and covered(trials) == len(trials) else None
+    return {"flags": flags, "labels": analysis.labels, "task_of": failure_analysis.task_of, "left_out": left_out,
+            "covered": covered}
 
 
 def _filtered_of(j, analysis, versions):
@@ -681,6 +724,59 @@ def _identity_names(identity: dict) -> dict:
     return {"benchmark": standard_definitions.title(bench) if bench else " ".join(w for w in (key, version) if w),
             "benchmark_options": labels(bench, identity.get("benchmark_options") or {}),
             "agent_options": labels(other, identity.get("agent_options") or {})}
+
+
+def waiting_of(j, running=()) -> list:
+    """The tasks a standard job planned that have no result (``rerun.unfinished``), each {trial, trials, unit, folder,
+    running, outcome}: one row per unit, with its planned attempts in ``trials`` and its first in ``trial``.
+    Never begun, or begun and ended with none (``folder``); ``running``, one of the trials
+    ``running`` names, those a re-run under way runs. ``outcome``: ``not_run`` for a task never begun of a job
+    started on some of its plan (``start_with``), ``no_result`` otherwise. Its feed is read only for a job with
+    fewer trials than it planned: [] for every other job."""
+    if not j.standard or len(j.trials) >= j.n_planned:
+        return []
+    from nullius.standard.runner import rerun
+    waiting = {}
+    for name, x in rerun.unfinished(j.dir).items():
+        row = waiting.setdefault(x["unit"], dict(x, trial=name, trials=[], running=False,
+                                               outcome="not_run" if j.start_with else "no_result"))
+        row["trials"].append(name)
+        row["running"] |= name in running
+        if x["folder"]:
+            row.update(folder=x["folder"], outcome="no_result")
+    return list(waiting.values())
+
+
+def plan_sets(j, waiting: list) -> list:
+    """The task sets of the job's benchmark and dataset (of a set of several, its list of that dataset) that name
+    planned tasks with no result: [{name, trials, tasks}], ``name`` the set's label, ``trials`` those of ``waiting``
+    (:func:`waiting_of`) the set names and no re-run is running. What the job page's "Run a set" offers; [] when
+    no set names one."""
+    if not waiting:
+        return []
+    try:
+        with open(os.path.join(j.dir, "config.json"), encoding="utf-8") as f:
+            cfg = json.load(f)
+        bench = (cfg.get("standard") or {}).get("benchmark")
+        dataset = str(((cfg.get("datasets") or [{}])[0] or {}).get("name") or "").partition("/")[2]
+    except (OSError, ValueError, AttributeError):
+        return []
+    if not isinstance(bench, str) or not bench:
+        return []
+    try:
+        entries, _ = task_sets.entries(bench)
+    except task_sets.Refused:
+        return []
+    out = []
+    for e in entries:
+        if dataset not in task_sets.datasets_of(e):
+            continue
+        wanted = set(task_sets.parts(e)[dataset])
+        trials = [w["trial"] for w in waiting if w["unit"] in wanted and not w["running"]]
+        if trials:
+            out.append({"name": task_sets.label_of(e), "trials": trials,
+                        "tasks": len({w["unit"] for w in waiting if w["trial"] in trials})})
+    return out
 
 
 def _set_link(j) -> dict:
@@ -742,6 +838,26 @@ def job_task_set(job_id):
         return redirect(back)
     flash(f"Saved the task set {entry['label']}: {len(got['units'])} {'task' if len(got['units']) == 1 else 'tasks'}.", "ok")
     return redirect(url_for("benchmark_tasks", key=bench["key"], dataset=entry["dataset"], set=entry["name"]))
+
+
+def _until_again(j, names):
+    """The job as its page shows it while the trials ``names`` run again: a trial whose new try has not ended
+    has no result in its folder yet, and its last try kept in ``retried/`` stands in its place until it has.
+    (the job, the names of the trials shown by an earlier try)."""
+    have = {t.trial_name for t in j.trials}
+    earlier = []
+    for name in names:
+        if name in have:
+            continue
+        kept = os.path.join(j.dir, "retried")
+        tries = [int(k.rpartition(".try-")[2]) for k in (os.listdir(kept) if os.path.isdir(kept) else ())
+                 if k.startswith(name + ".try-") and k.rpartition(".try-")[2].isdigit()]
+        t = parse.parse_trial(j.job_id, os.path.join(kept, f"{name}.try-{max(tries)}")) if tries else None
+        if t is not None:
+            earlier.append(replace(t, trial_name=name))
+    if not earlier:
+        return j, set()
+    return replace(j, trials=sorted(j.trials + earlier, key=lambda t: t.trial_name)), {t.trial_name for t in earlier}
 
 
 def _runs_of(g, owner=None, twice=()) -> list:
@@ -820,24 +936,22 @@ def _held_launches() -> tuple:
     """Every launch Nullius made (``_every``) as the Launches page lists it:
     [(launch, its runs, the workspaces with a root in their folders)];
     ``held``: a record's real folder -> ``workspace.holding`` of it; and
-    ``_every``'s job id -> job. The Workspaces page counts each workspace's
+    ``_every``'s job folder -> job. The Workspaces page counts each workspace's
     launches from it."""
     recs = sorted(execution.EXECUTIONS.values(), key=lambda e: e.started)
     held = workspace.holding_all(shared.WS_HOME, {os.path.realpath(e.dir) for e in recs})
-    owner = execution.owners()
-    by_id, every = _every()
-    for j in by_id.values():                                                # a merge beside its shards: their run's
-        owner.setdefault(j.job_id, next((owner[m] for m in getattr(j, "merged_from", []) if m in owner), None))
+    by_dir, every = _every()
     rows = [(g, runs, list({w.name: w for e in runs for w, _ in held.get(os.path.realpath(e.dir), [])}.values()))
-            for g in every for runs in [_runs_of(g, owner.get)]]
-    return rows, held, by_id
+            for g in every for runs in [_runs_of(g, _by_folder(g, by_dir)[1])]]
+    return rows, held, by_dir
 
 
-def _inventory(g, runs, wss, by_id) -> dict:
+def _inventory(g, runs, wss, by_dir) -> dict:
     """One launch as a row of the Launches page (``_held_launches``' row); what
     its Delete would take is asked only when it opens (``launch_ask``)."""
+    by_id, owner = _by_folder(g, by_dir)
     return {"launch": g, "runs": runs, "why": _undeletable(runs), "shards": len(runs), "state": _most_telling(map(_run_state, runs)),
-            **_tally(g, by_id), "machines": list(dict.fromkeys(e.plan.host.label if e.plan.host else "this machine" for e in runs)),
+            **_tally(g, by_id, owner), "machines": list(dict.fromkeys(e.plan.host.label if e.plan.host else "this machine" for e in runs)),
             "bytes": sum(map(execution.run_size, runs)), "workspaces": wss,
             # the agents its jobs recorded, and those its records name for jobs not written yet
             "agents": sorted({by_id[i].agent_label for i in g.job_ids if by_id[i].agent_label} | {str(x["agent"]) for e in runs for x in e.plan.jobs if x.get("agent")})}
@@ -848,8 +962,8 @@ def launches_page():
     """Every launch Nullius made, in a workspace or not. ``?ws=<name>``: the
     Workspaces filter starts on that workspace alone."""
     wss = workspace.list_all(shared.WS_HOME)
-    held_rows, _, by_id = _held_launches()
-    rows = [_inventory(g, runs, holders, by_id) for g, runs, holders in held_rows]
+    held_rows, _, by_dir = _held_launches()
+    rows = [_inventory(g, runs, holders, by_dir) for g, runs, holders in held_rows]
     std = standard_definitions.load("benchmark")[0]
     for r in rows:
         r["bench"], r["datasets"] = _catalogued(r["runs"][0].plan.recipe if r["runs"] else {}, r["launch"].dataset, std)
@@ -866,10 +980,7 @@ def launches_page():
 def launch_ask(key):
     """What the Launches page's Delete asks of a launch, in the dialog: the
     Runs page's question, worked out only now; 409 when it cannot be deleted."""
-    g = next((g for g in _every()[1] if g.key == key), None)
-    if g is None:
-        abort(404)
-    runs = _runs_of(g)
+    g, runs = _launch_in_every(key)
     gone = _deletion(runs)
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
@@ -880,12 +991,18 @@ def launch_ask(key):
 
 def _key_here(key) -> str:
     """The key the open workspace's Runs page gives the launch *key* of the
-    Launches page: its block keys a launch by the records launched there."""
+    Launches page: its own record's block, else the block holding its jobs in
+    their own folders (a job of that name in another folder is another run's),
+    else *key*."""
     g = next((g for g in _every()[1] if g.key == key), None)
     if g is None or shared.STATE["workspace"] is None:
         return key
-    ids = set(g.job_ids + g.pending)
-    return next((h.key for h in _grouped()[3] if ids & set(h.job_ids + h.pending)), key)
+    _, have, _, grouped, _, _ = _grouped()
+    if any(h.key == key for h in grouped):
+        return key
+    real = {os.path.realpath(d) for d in g.dirs.values()}
+    ids = {i for i in g.job_ids + g.pending if i in have and os.path.realpath(have[i]) in real}
+    return next((h.key for h in grouped if ids & set(h.job_ids + h.pending)), key)
 
 
 @app.route("/launch/<key>/open")
@@ -901,12 +1018,12 @@ def launch_add(key):
     shared._require_csrf()
     if not shared._local_client():
         abort(403)
-    g = next((g for g in _every()[1] if g.key == key), None)
+    g, runs = _launch_in_every(key)
     name = request.form.get("workspace", "")
     ws = workspace.load(shared.WS_HOME, name) if name else None
-    if g is None or (name and ws is None):
+    if name and ws is None:
         abort(404)
-    roots = [e.jobs for e in _runs_of(g) if os.path.isdir(e.jobs)]
+    roots = [e.jobs for e in runs if os.path.isdir(e.jobs)]
     if roots:
         if ws:
             shared.adopt_roots(roots, into=ws.name)
@@ -930,11 +1047,14 @@ def launch_delete(key):
     if shared.STATE["workspace"] is None and not every:
         abort(404)
     back = url_for("launches_page") if every else url_for("index", view="launch")
-    grouped, here, twice = (_every()[1], {}, ()) if every else _grouped()[3:]
-    g = next((g for g in grouped if g.key == key), None)
-    if g is None:
-        abort(404)
-    runs = _runs_of(g, None if every else here.get, twice)
+    if every:
+        g, runs = _launch_in_every(key)
+    else:
+        grouped, here, twice = _grouped()[3:]
+        g = next((g for g in grouped if g.key == key), None)
+        if g is None:
+            abort(404)
+        runs = _runs_of(g, here.get, twice)
     if not runs:
         flash(f"{g.title} has runs that Nullius did not start: it cannot be deleted here.", "error")
         return redirect(back)
@@ -981,7 +1101,33 @@ def _live_board_state(j):
     # "running" here means "show the board and keep polling": the preparation
     # window and the starting state are on the board too, so it is every
     # state but finished — and unknown, an empty feed, which has nothing to show.
-    return {"running": snap["state"] in ("preparing", "starting", "running"), "initial": snap}
+    return {"running": snap["state"] in ("preparing", "starting", "running"), "initial": _with_this_run(j, snap)}
+
+
+def _with_this_run(j, snap: dict) -> dict:
+    """The board's snapshot, with ``this_run`` while a standard job started on some of its plan runs: the trials
+    of that run, the units its config began with or those the latest later start names, or the trial IDs chosen
+    for that later start where this application started it. The board counts the planned trials outside it as not
+    run, not queued. The snapshot as it was otherwise."""
+    if not j.standard or snap.get("state") not in ("starting", "running"):
+        return snap
+    from nullius.standard.runner import rerun
+    try:
+        starts = [e.data for e in live.read_events(live.feed_path(j.dir)).events if e.event == "job.start"]
+        with open(os.path.join(j.dir, "config.json"), encoding="utf-8") as f:
+            began = ((json.load(f).get("standard") or {}).get("start_with") or {}).get("units")
+    except (OSError, ValueError, AttributeError):
+        return snap
+    units = starts[-1].get("tasks") if len(starts) > 1 else began
+    plan = rerun.planned(j.dir) if isinstance(units, list) else None
+    if not plan:
+        return snap
+    ex = shared.run_for(j.job_id, j) if len(starts) > 1 else None
+    chosen = ex.again_of(j.job_id) if ex is not None else None
+    if chosen is not None:                   # the attempts chosen, not every attempt of their tasks
+        return dict(snap, this_run=list(dict.fromkeys(chosen["trials"])))
+    wanted = set(units)
+    return dict(snap, this_run=[name for name, unit in plan if unit in wanted])
 
 
 @app.route("/job/<job_id>/live")
@@ -994,16 +1140,22 @@ def job_live(job_id):
     Folding a few thousand lines is cheap enough to do every second.
     """
     j = shared._job_for_request(job_id)
-    if not j:
-        abort(404)
-    if not live.has_feed(j.dir):
-        ended = shared.ended_for(job_id, j)
+    if not j or not live.has_feed(j.dir):
+        ex = shared.run_on_page(job_id, j)
+        ended = ex.job_state(job_id) if ex is not None else None
+        if not ended and ex is not None and ex.state not in execution.ALIVE:
+            ended = (ex.state, ex.finished)
         if ended:
             # The preparing page must settle even if the runner never wrote a feed.
-            response = jsonify({"state": "finished", "running": False, "ended_by": ended[0]})
-            response.headers["Cache-Control"] = "no-store"
-            return response
-        abort(404)
+            pending = {"state": "finished", "running": False, "ended_by": ended[0]}
+        elif ex is not None or (j is not None and j.is_preparing):
+            # A known launch may still be fetching its source, before any job files exist.
+            pending = {"state": "preparing", "running": False}
+        else:
+            abort(404)
+        response = jsonify(pending)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     try:
         snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True)
     except live.FeedError as e:
@@ -1011,6 +1163,6 @@ def job_live(job_id):
         response.status_code = 422
         response.headers["Cache-Control"] = "no-store"
         return response
-    response = jsonify(snap)
+    response = jsonify(_with_this_run(j, snap))
     response.headers["Cache-Control"] = "no-store"
     return response

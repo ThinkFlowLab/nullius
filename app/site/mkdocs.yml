@@ -111,6 +111,7 @@ nav:
           - Replay a model call: cli/replay.md
           - Shard and merge: cli/shard-and-merge.md
           - Task sets: cli/task-sets.md
+          - Run tasks again: cli/rerun.md
           - Pages from a shell: cli/pages.md
           - Exit codes and output: cli/exit-codes.md
       - Settings:
@@ -135,6 +136,7 @@ nav:
       - Metrics:
           - Metric field guide: field-guide.md
       - Release notes:
+          - Next: releases/next.md
           - v0.3.0: releases/v0.3.0.md
           - v0.2.0: releases/v0.2.0.md
           - v0.1.1: releases/v0.1.1.md
