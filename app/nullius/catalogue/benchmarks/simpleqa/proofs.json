@@ -1,0 +1,45 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "simpleqa",
+  "versions": {
+    "": {
+      "proven": {
+        "simpleqa": {
+          "units": {
+            "units": 4326,
+            "passed": "4326 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 20,
+            "looked_for": 13,
+            "short": 7,
+            "passed": "20/20",
+            "note": "7 reference(s) under 12 characters not looked for: too short to tell a leak from chance",
+            "limit": 20
+          },
+          "nop": {
+            "passed": "0/20",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.02
+            },
+            "units": 20,
+            "judge": "gpt-4.1-2025-04-14",
+            "limit": 20
+          },
+          "oracle": {
+            "passed": "20/20",
+            "value": 1.0,
+            "expect": {
+              "at_least": 0.95
+            },
+            "units": 20,
+            "judge": "gpt-4.1-2025-04-14",
+            "limit": 20
+          }
+        }
+      }
+    }
+  }
+}

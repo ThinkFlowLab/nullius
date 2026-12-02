@@ -1,0 +1,81 @@
+{
+  "key": "simpleqa",
+  "title": "SimpleQA",
+  "category": "Factuality",
+  "domain": "Short fact-seeking questions, each with a single answer, collected to be hard for GPT-4.",
+  "scoring": "GPT-4.1 judge",
+  "harness": [
+    "standard",
+    "harbor"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "The rate is the share of questions graded correct. Incorrect and not attempted both count as a miss; each trial keeps its grade.",
+    "The grader runs at temperature 0.5, the upstream's setting: the same answer can get another grade on another run.",
+    "Agents run with their web tools off: the upstream asks a model with no tools.",
+    "Like the paper offers the upstream's OpenAI models that the provider lists under their own ID. Another model, or one the provider names differently, runs as Any of your choice, asked as the listed model you choose.",
+    "On Harbor the tasks have internet access and their own script grades with gpt-5-mini by default. Compare Harbor scores with Harbor scores only."
+  ],
+  "upstream_limitations": [
+    "The grade is the first capital A, B or C in the judge's reply. A judge that writes the word instead is misread: NOT_ATTEMPTED counts as correct, CORRECT and INCORRECT as not attempted.",
+    "A judge call the provider refuses as a bad request raises no error: the answer is graded not attempted.",
+    "The authors estimate that about 3% of the reference answers are wrong or ambiguous.",
+    "The README's SimpleQA numbers were graded by GPT-4o. The code has graded with GPT-4.1 since May 2025, so a run does not compare with them."
+  ],
+  "limitations": [
+    "A job reports the correct rate alone: the upstream's incorrect and not attempted rates, its accuracy given attempted and its F1 are not computed.",
+    "A limit takes the first questions of the file. The upstream's --examples draws a seeded random sample.",
+    "The upstream's three Claude models are not offered: they are asked through Anthropic's API while the grader is asked through OpenAI's, and a run has one provider."
+  ],
+  "datasets": [
+    {
+      "key": "simpleqa",
+      "title": "SimpleQA",
+      "tasks": 4326,
+      "official": "https://github.com/openai/simple-evals",
+      "source": "Harbor hub",
+      "registry": "openai/simpleqa",
+      "hub": "openai/simpleqa",
+      "verifier": "SimpleQA's grader prompt, answered by a judge model: correct, incorrect or not attempted. Nullius runs the upstream's own grader; Harbor's tasks run a script of their own.",
+      "notes": "4,326 questions. MIT License."
+    }
+  ],
+  "timeouts": {
+    "env_setup": 300,
+    "agent_setup": 360,
+    "agent_run": 3000,
+    "verify": 600
+  },
+  "report": {
+    "sources": [
+      "simpleqa",
+      "openai/simpleqa"
+    ]
+  },
+  "citation": "@misc{wei2024measuringshortformfactualitylarge,\n      title={Measuring short-form factuality in large language models}, \n      author={Jason Wei and Nguyen Karina and Hyung Won Chung and Yunxin Joy Jiao and Spencer Papay and Amelia Glaese and John Schulman and William Fedus},\n      year={2024},\n      eprint={2411.04368},\n      archivePrefix={arXiv},\n      primaryClass={cs.CL},\n      url={https://arxiv.org/abs/2411.04368}, \n}",
+  "citation_source": "https://arxiv.org/abs/2411.04368",
+  "evidence": [
+    {
+      "label": "Grade",
+      "path": "grade",
+      "values": {
+        "CORRECT": "Correct",
+        "INCORRECT": "Incorrect",
+        "NOT_ATTEMPTED": "Not attempted"
+      }
+    },
+    {
+      "label": "Answer",
+      "path": "answer",
+      "reply": true
+    },
+    {
+      "label": "Expected answer",
+      "path": "expected"
+    },
+    {
+      "label": "Judge said",
+      "path": "judge_said"
+    }
+  ]
+}

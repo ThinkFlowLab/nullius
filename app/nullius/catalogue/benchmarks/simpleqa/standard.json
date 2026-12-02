@@ -1,0 +1,212 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "simpleqa",
+  "label": "SimpleQA",
+  "summary": "Each question is a short fact-seeking question with one answer, given alone as the prompt; the agent's last message is graded correct, incorrect or not attempted by SimpleQA's own grader, a judge model, and only correct passes.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/openai/simple-evals",
+    "tested": "652c89d0ca9df547706735883097e9537d40dc47",
+    "tested_date": "2026-04-22",
+    "license": "MIT"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "openai==2.32.0",
+        "pandas==3.0.2",
+        "numpy==2.4.4",
+        "jinja2==3.1.6",
+        "requests==2.33.1",
+        "tqdm==4.67.3"
+      ]
+    },
+    "preflight": true
+  },
+  "datasets": [
+    {
+      "id": "simpleqa",
+      "label": "SimpleQA",
+      "url": "https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv",
+      "sha256": "feee3f7e7db3617e94e8fcf1977b756ec420ef8568f4e0fcbbe0e92e9d5fc032",
+      "bytes": 2012910,
+      "units": 4326
+    }
+  ],
+  "units": {
+    "noun": "question",
+    "nouns": "questions",
+    "categories": {
+      "topic": {
+        "label": "Topic"
+      },
+      "answer_type": {
+        "label": "Answer type"
+      }
+    }
+  },
+  "agent_options": {
+    "web_tools": "off"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs and the answer is empty. The grader is still asked, and grades the empty answer. It is a model sampled at temperature 0.5, so it may pass one by mistake now and then.",
+      "expect": {
+        "at_most": 0.02
+      }
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The test set's answer field, the authors' gold target, given to the grader as the answer. The grader is a model sampled at temperature 0.5, so it may reject one now and then.",
+      "expect": {
+        "at_least": 0.95
+      }
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "SimpleQA's own grader grades the last message CORRECT: the upstream's SimpleQAEval, run on the one question with the answer as its sampler, fills its GRADER_TEMPLATE with the question, the gold target and the answer, asks the judge through its own ChatCompletionSampler, and reads the first A, B or C of the reply as CORRECT, INCORRECT or NOT_ATTEMPTED; INCORRECT and NOT_ATTEMPTED both score 0",
+    "judge": {
+      "model": "gpt-4.1-2025-04-14",
+      "served_as": {
+        "openrouter": "openai/gpt-4.1"
+      },
+      "says": "the upstream's grader, as simple_evals.py builds it (grading_sampler): its system message, 2,048 output tokens and the sampler's default temperature, 0.5"
+    }
+  },
+  "limits": {
+    "turn_seconds": 600
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's runner, simple_evals.py, asks one of its own models each question alone, in one call with no tools, as its command with --model NAME --eval simpleqa does. The model's row of its table sets all it is asked with: the sampler, the model ID, the system message, the temperature, the output limit and the reasoning effort.\n\nThe upstream names no default model: without --model it runs every row. Nullius offers gpt-4.1 first, the model it grades with.\n\nThe same grader scores the reply.",
+      "models": [
+        "o3",
+        "o3-temp-1",
+        "o3_high",
+        "o3_low",
+        "o4-mini",
+        "o4-mini_high",
+        "o4-mini_low",
+        "o1-pro",
+        "o1",
+        "o1_high",
+        "o1_low",
+        "o1-preview",
+        "o1-mini",
+        "o3-mini",
+        "o3-mini_high",
+        "o3-mini_low",
+        "gpt-4.1",
+        "gpt-4.1-temp-1",
+        "gpt-4.1-mini",
+        "gpt-4.1-nano",
+        "gpt-4o",
+        "gpt-4o-2024-11-20",
+        "gpt-4o-2024-08-06",
+        "gpt-4o-2024-08-06-temp-1",
+        "gpt-4o-2024-05-13",
+        "gpt-4o-mini",
+        "gpt-4.5-preview",
+        "gpt-4-turbo-2024-04-09",
+        "gpt-4-0613",
+        "gpt-3.5-turbo-0125",
+        "gpt-3.5-turbo-0125-temp-1",
+        "chatgpt-4o-latest",
+        "gpt-4-turbo-2024-04-09_chatgpt"
+      ],
+      "default": "gpt-4.1",
+      "served_as": {
+        "o3": "o3-2025-04-16",
+        "o3-temp-1": "o3-2025-04-16",
+        "o3_high": "o3-2025-04-16",
+        "o3_low": "o3-2025-04-16",
+        "o4-mini": "o4-mini-2025-04-16",
+        "o4-mini_high": "o4-mini-2025-04-16",
+        "o4-mini_low": "o4-mini-2025-04-16",
+        "o1_high": "o1",
+        "o1_low": "o1",
+        "o3-mini_high": "o3-mini",
+        "o3-mini_low": "o3-mini",
+        "gpt-4.1": "gpt-4.1-2025-04-14",
+        "gpt-4.1-temp-1": "gpt-4.1-2025-04-14",
+        "gpt-4.1-mini": "gpt-4.1-mini-2025-04-14",
+        "gpt-4.1-nano": "gpt-4.1-nano-2025-04-14",
+        "gpt-4o-2024-08-06-temp-1": "gpt-4o-2024-08-06",
+        "gpt-4o-mini": "gpt-4o-mini-2024-07-18",
+        "gpt-4.5-preview": "gpt-4.5-preview-2025-02-27",
+        "gpt-3.5-turbo-0125-temp-1": "gpt-3.5-turbo-0125",
+        "gpt-4-turbo-2024-04-09_chatgpt": "gpt-4-turbo-2024-04-09"
+      },
+      "providers": {
+        "openai": "",
+        "openrouter": "openai/",
+        "custom": ""
+      },
+      "turn_seconds": 600,
+      "paper": "the SimpleQA column of the results table in the upstream's README",
+      "comparable": false
+    },
+    "model": {
+      "summary": "The same call with any model in a listed model's place: the row chosen under Asked as builds the sampler and its settings, and the relay sends the model chosen.",
+      "runs_as": "gpt-4.1"
+    }
+  },
+  "options": {
+    "asked_as": {
+      "label": "Asked as",
+      "summary": "For a model of your choice: the listed model whose sampler and settings ask it, gpt-4.1's by default. A model that refuses a temperature or an output limit needs a reasoning model's, such as o3's. A listed model is always asked as itself.",
+      "values": [
+        "default",
+        "o3",
+        "o3-temp-1",
+        "o3_high",
+        "o3_low",
+        "o4-mini",
+        "o4-mini_high",
+        "o4-mini_low",
+        "o1-pro",
+        "o1",
+        "o1_high",
+        "o1_low",
+        "o1-preview",
+        "o1-mini",
+        "o3-mini",
+        "o3-mini_high",
+        "o3-mini_low",
+        "gpt-4.1",
+        "gpt-4.1-temp-1",
+        "gpt-4.1-mini",
+        "gpt-4.1-nano",
+        "gpt-4o",
+        "gpt-4o-2024-11-20",
+        "gpt-4o-2024-08-06",
+        "gpt-4o-2024-08-06-temp-1",
+        "gpt-4o-2024-05-13",
+        "gpt-4o-mini",
+        "gpt-4.5-preview",
+        "gpt-4-turbo-2024-04-09",
+        "gpt-4-0613",
+        "gpt-3.5-turbo-0125",
+        "gpt-3.5-turbo-0125-temp-1",
+        "chatgpt-4o-latest",
+        "gpt-4-turbo-2024-04-09_chatgpt"
+      ],
+      "default": "default",
+      "setups": [
+        "original",
+        "model"
+      ]
+    }
+  }
+}
