@@ -20,6 +20,7 @@ class Models(unittest.TestCase):
                                        opener=fetch, include_embeddings=True)
         self.assertEqual([r['id'] for r in result], ['embed', 'chat'])
         self.assertEqual(seen, [('https://openrouter.ai/api/v1/models', 'Bearer synthetic-key'),
+                                ('https://openrouter.ai/api/v1/models?output_modalities=decisions', 'Bearer synthetic-key'),
                                 ('https://openrouter.ai/api/v1/embeddings/models', 'Bearer synthetic-key')])
         seen.clear()
         providers.list_models('openai', {'OPENAI_API_KEY': 'synthetic-key'}, opener=fetch, include_embeddings=True)
@@ -36,6 +37,38 @@ class Models(unittest.TestCase):
             with self.subTest(failure=type(failure)), self.assertRaisesRegex(
                     ValueError, '^Model list unavailable. Enter a model ID manually.$'):
                 providers.list_models('openrouter', {}, opener=fetch, include_embeddings=True)
+
+    def test_decision_models_are_listed_and_accepted_by_run_preflight(self):
+        from nullius.standard.runner.run import Run, Refused
+        def get(url, headers, opener=None):
+            rows = [{'id': 'typesafe/jev-router'}]
+            if url.endswith('?output_modalities=decisions'):
+                rows = [{'id': 'typesafe/jev-1.14', 'name': 'Jev 1.14',
+                         'architecture': {'output_modalities': ['decisions']}},
+                        {'id': 'typesafe/jev-router'}]
+            return json.dumps({'data': rows}).encode()
+        r = SimpleNamespace(base='https://openrouter.ai/api/v1', provider='openrouter', provider_env={},
+                            models_called=lambda: ['typesafe/jev-1.14'])
+        with mock.patch.object(providers, '_get', side_effect=get):
+            self.assertEqual(providers.list_models('openrouter', {}), [
+                {'id': 'typesafe/jev-1.14', 'name': 'Jev 1.14'},
+                {'id': 'typesafe/jev-router', 'name': 'typesafe/jev-router'}])
+            Run.known_models(r)
+            r.models_called = lambda: ['typesafe/jev-typo']
+            with self.assertRaisesRegex(Refused, 'lists no model typesafe/jev-typo'):
+                Run.known_models(r)
+
+    def test_failed_decision_catalogue_does_not_return_a_partial_list(self):
+        for failure in (OSError('private details'), b'not JSON', b'{"data": {}}'):
+            def fetch(req, timeout):
+                if req.full_url.endswith('?output_modalities=decisions'):
+                    if isinstance(failure, Exception):
+                        raise failure
+                    return io.BytesIO(failure)
+                return io.BytesIO(b'{"data": [{"id": "typesafe/jev-router"}]}')
+            with self.subTest(failure=type(failure)), self.assertRaisesRegex(
+                    ValueError, '^Model list unavailable. Enter a model ID manually.$'):
+                providers.list_models('openrouter', {}, opener=fetch)
 
     def test_run_preflight_accepts_embeddings_but_still_refuses_unknown_models(self):
         from nullius.standard.runner.run import Run, Refused
@@ -60,7 +93,10 @@ class Models(unittest.TestCase):
                 return io.BytesIO(json.dumps({'data': [{'id': 'openai/demo', 'name': 'Demo'}, {'id': 'invalid space'}, None]}).encode())
             result = providers.list_models(provider, {key_name: 'synthetic-key', 'MODEL_API_URL': base}, opener=fetch)
             self.assertEqual(result, [{'id': 'openai/demo', 'name': 'Demo'}])
-            self.assertEqual(seen, [(base + '/models', 'Bearer synthetic-key', 12)])
+            expected = [(base + '/models', 'Bearer synthetic-key', 12)]
+            if provider == 'openrouter':
+                expected.append((base + '/models?output_modalities=decisions', 'Bearer synthetic-key', 12))
+            self.assertEqual(seen, expected)
 
     def test_a_named_endpoint_is_asked_at_its_url_with_its_key(self):
         seen = []
