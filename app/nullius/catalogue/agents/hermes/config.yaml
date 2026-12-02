@@ -1,0 +1,10 @@
+model:
+  default: "{model}"
+  provider: custom
+  base_url: "{base_url}"
+  api_key: "{key}"
+  api_mode: chat_completions
+{opt_supports_vision}
+agent:
+  reasoning_effort: "{opt_reasoning_effort}"
+  disabled_toolsets: [{opt_web_tools}]

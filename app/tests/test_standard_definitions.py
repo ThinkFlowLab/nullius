@@ -74,7 +74,9 @@ class Problems(unittest.TestCase):
 
     def test_install_commands_are_plain_words_naming_only_the_install(self):
         cmds = [["uv", "pip", "install", "--python", "{install}/.venv/bin/python", "{install}/src/svc[geo,web]"],
-                ["{install}/runtime/bin/python", "{install}/src/install.py"]]
+                ["{install}/runtime/bin/python", "{install}/src/install.py"],
+                ["/usr/lib/apt/apt-helper", "download-file", "https://example.org/lib_1.0~24.04.1_amd64.deb",
+                 "{install}/lib.deb", "SHA256:" + "a" * 64]]
         ok = dict(AGENT, install={"pip": ["agent==1.0"], "commands": cmds})
         self.assertEqual(definitions.problems(ok, "agent"), [])
         self.bad(ok, "agent", lambda d: d["install"].update(commands=[]), "install.commands: a list of commands")

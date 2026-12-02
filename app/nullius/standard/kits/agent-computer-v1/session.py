@@ -20,7 +20,7 @@ import sys
 import time
 
 DISPLAY = ":0"
-SCREEN = "1920x1080x24"
+SCREEN = "1280x720x24"
 WINDOW_MANAGER = "matchbox-window-manager"
 UID = 1000
 HOME = "/home/user"
@@ -64,9 +64,10 @@ REPEAT_DELAY_MS = 65535
 
 def server_argv():
     """The X server's command: the screen, its cookie file, no TCP, access control left on, and every
-    keyboard's repeat delayed as long as XKB allows (the core switch below misses the input-test device)."""
+    keyboard's repeat delayed as long as XKB allows (the core switch below misses the input-test device).
+    No reset when repeat_off's client leaves before the window manager joins."""
     return ["Xvfb", DISPLAY, "-screen", "0", SCREEN, "-auth", SERVER_AUTH, "-nolisten", "tcp", "-extension", "GLX",
-            "-ardelay", str(REPEAT_DELAY_MS), "-arinterval", str(REPEAT_DELAY_MS)]
+            "-noreset", "-ardelay", str(REPEAT_DELAY_MS), "-arinterval", str(REPEAT_DELAY_MS)]
 
 
 def wait_for(what, ok, seconds=30.0):

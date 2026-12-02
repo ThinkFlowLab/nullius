@@ -1,0 +1,113 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "gpqa",
+  "versions": {
+    "": {
+      "proven": {
+        "gpqa-diamond": {
+          "units": {
+            "units": 198,
+            "passed": "198 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 198,
+            "looked_for": 198,
+            "short": 0,
+            "passed": "198/198"
+          },
+          "nop": {
+            "passed": "0/198",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 198,
+            "options": {
+              "seed": "0"
+            }
+          },
+          "oracle": {
+            "passed": "198/198",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 198,
+            "options": {
+              "seed": "0"
+            }
+          }
+        },
+        "gpqa-main": {
+          "units": {
+            "units": 448,
+            "passed": "448 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 448,
+            "looked_for": 448,
+            "short": 0,
+            "passed": "448/448"
+          },
+          "nop": {
+            "passed": "0/448",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 448,
+            "options": {
+              "seed": "0"
+            }
+          },
+          "oracle": {
+            "passed": "448/448",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 448,
+            "options": {
+              "seed": "0"
+            }
+          }
+        },
+        "gpqa-extended": {
+          "units": {
+            "units": 546,
+            "passed": "546 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 546,
+            "looked_for": 546,
+            "short": 0,
+            "passed": "546/546"
+          },
+          "nop": {
+            "passed": "0/546",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 546,
+            "options": {
+              "seed": "0"
+            }
+          },
+          "oracle": {
+            "passed": "546/546",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 546,
+            "options": {
+              "seed": "0"
+            }
+          }
+        }
+      }
+    }
+  }
+}
