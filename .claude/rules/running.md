@@ -9,7 +9,7 @@ setup.
 - **Harbor** runs through `uvx` with a pinned PyPI release or locally built repository commit. A Harbor run needs `docker ps` to answer.
 - **The standard** runs from the current checkout or installed package; a host gets the running backend and effective catalogue, source edits and user entries included, never configuration or credentials. Several
   machines run one shard each.
-- **Keys**: a run gets only its provider's key and endpoint; logs are
+- **Keys**: a run gets only its providers' keys and endpoints (the agent's, a judge's or simulator's own); logs are
   redacted. The standard's agents and upstream scripts get only the relay's
   word, never a key.
 - What a recipe needs of each machine is asked before Run and again as it

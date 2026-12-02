@@ -118,7 +118,7 @@
     // Labels and help stay together on the left; compact fields sit on the right.
     // Benchmark option controls already sit below their section heading.
     document.querySelectorAll('label.nb-field:not(.ui-field-row):not(.std-optselect)').forEach(label => {
-      if (![...label.children].some(n => n.matches('select,input:not([type=checkbox]):not([type=radio]),textarea,.nb-model-control,.nb-model-line'))) return;
+      if (![...label.children].some(n => n.matches('select,input:not([type=checkbox]):not([type=radio]),textarea,.nb-model-control'))) return;
       const copy = document.createElement('span'); copy.className = 'ui-field-copy';
       [...label.childNodes].filter(n => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.ELEMENT_NODE && n.matches('small')).forEach(n => copy.append(n));
       label.prepend(copy); label.classList.add('ui-field-row');

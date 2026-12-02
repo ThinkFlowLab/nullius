@@ -134,6 +134,24 @@ class Problems(unittest.TestCase):
     def test_unknown_port_is_named_and_one_of_the_other_family_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["needs"].append("agent.telepathy/v1"), "'agent.telepathy/v1' is not a port")
         self.bad(BENCH, "benchmark", lambda d: d["needs"].append("cap.memory/v1"), "not the agent")
+        self.bad(BENCH, "benchmark", lambda d: d.update(needs=[]), "needs: at least one port, or an original setup")
+        alone = dict(BENCH, needs=[], setups={"original": {"summary": "Its own agent.", "providers": {"openrouter": ""}}})
+        self.assertEqual(definitions.problems(alone, "benchmark"), [])
+        self.assertEqual(match.fit(alone, loaded(AGENT, "agent")), ["Toy runs only as its Original setup"])
+        self.assertEqual(match.fit(alone, {"_kind": "upstream", "key": "original"}), [])
+
+    def test_an_original_setup_says_what_it_speaks(self):
+        from nullius.standard.runner import run
+        bench = dict(BENCH, setups={"original": {"summary": "Its own agent.", "providers": {"anthropic": ""}}})
+        orig, _ = definitions.setup(bench, "original", "m", "anthropic")
+        with self.assertRaises(run.Refused):                    # chat by default, which Anthropic does not serve
+            run.key_header("anthropic", orig, {})
+        bench["setups"]["original"]["apis"] = ["messages", "chat"]
+        self.assertEqual(definitions.problems(bench, "benchmark"), [])
+        orig, _ = definitions.setup(bench, "original", "m", "anthropic")
+        self.assertEqual(run.key_header("anthropic", orig, {}), "x-api-key")
+        self.bad(BENCH, "benchmark", lambda d: d.update(setups={"original": {"summary": "x", "providers": {"openrouter": ""}, "apis": ["fax"]}}),
+                 "setups.original.apis: some of")
 
     def test_shell_in_a_command_is_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["driver"].update(command=["sh", "-c", "rm -rf ~"]), "is not a plain word")
