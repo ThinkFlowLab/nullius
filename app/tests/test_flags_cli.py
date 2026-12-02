@@ -97,6 +97,23 @@ class Flags(unittest.TestCase):
         self.assertEqual(fa.load(str(c)).flags, {})
         self.assertEqual(self.cli("copy", "run-a", "run-a")[0], 2)
 
+    def test_a_copy_leaves_an_accepted_flag_that_still_covers_an_attempt(self):
+        target = job(self.root, "run-t", {"x": (0, "A")})                      # two attempts at x: A failed, B passed
+        body = json.loads((target / "x__1" / "result.json").read_text())
+        (target / "x__2").mkdir()
+        (target / "x__2" / "result.json").write_text(json.dumps(dict(body, trial_name="x__2", task_checksum="B")))
+        fa.update(str(target), lambda a: a.set_flag("x", "flawed", "c", by="Ann", task_version="A"))
+        job(self.root, "run-s", {"x": (0, "B")})
+        self.cli("set", "run-s", "x", "--kind", "flawed", "--category", "c")
+        self.assertEqual(self.cli("copy", "run-s", "run-t")[1:], ("copied to run-t, pending: 0\n", "kept, already accepted: x\n"))
+        flag = fa.load(str(target)).flags["x"]
+        self.assertEqual((flag.status, flag.task_version), ("accepted", "A"))
+        # no attempt ran A any more: the accepted flag covers nothing, and the proposal takes its place
+        (target / "x__1" / "result.json").write_text(json.dumps(dict(body, task_checksum="C")))
+        self.assertEqual(self.cli("copy", "run-s", "run-t")[1:], ("copied to run-t, pending: 1\n", ""))
+        flag = fa.load(str(target)).flags["x"]
+        self.assertEqual((flag.status, flag.task_version), ("pending", "B"))
+
     def test_accept_takes_a_task_or_all_pending(self):
         self.assertEqual(self.cli("accept", "run-a")[0], 2)
         self.assertEqual(self.cli("accept", "run-a", "task-1", "--all-pending")[0], 2)
@@ -111,7 +128,8 @@ class Flags(unittest.TestCase):
     def test_a_bad_import_file_writes_nothing(self):
         src = self.root / "bad.json"
         for body, code in (("{not json", 4), (json.dumps({"flags": "x"}), 4), (json.dumps(["x"]), 4),
-                           (json.dumps([{"kind": "flawed", "category": "x"}]), 4)):
+                           (json.dumps([{"kind": "flawed", "category": "x"}]), 4),
+                           (json.dumps([{"task": "task-1", "kind": "flawed", "category": "x", "task_version": ["c1"]}]), 4)):
             src.write_text(body)
             self.assertEqual(self.cli("import", "run-a", "--from", str(src))[0], code, body)
         self.assertEqual(self.cli("import", "run-a", "--from", str(self.root / "none.json"))[0], 3)

@@ -925,7 +925,13 @@ class Wire:
                 break
             with self.lock:
                 self.out_bytes -= len(data)
+                self.ready.notify_all()
         self.close()
+
+    def flush(self, seconds):
+        """Wait at most seconds for queued answers, including a write in progress."""
+        with self.ready:
+            self.ready.wait_for(lambda: self.closed or not self.out_bytes, timeout=max(0, seconds))
 
     def opened(self):
         with self.lock:
@@ -980,7 +986,7 @@ class Server:
         self.log_lock, self.lock = threading.Lock(), threading.Lock()
         self.closing, self.wires = False, set()
 
-    def close(self):
+    def close(self, flush_seconds=0):
         with self.lock:
             self.closing = True
             wires = list(self.wires)
@@ -988,7 +994,10 @@ class Server:
             self.listener.shutdown(socket.SHUT_RDWR)
         with contextlib.suppress(OSError):
             self.listener.close()
+        until = time.monotonic() + flush_seconds
         for wire in wires:
+            if flush_seconds:
+                wire.flush(until - time.monotonic())
             wire.close()
         with contextlib.suppress(OSError):
             os.unlink(self.path)

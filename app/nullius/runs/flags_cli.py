@@ -69,7 +69,7 @@ def _list(job, args) -> int:
                           "flags": {k: fa.record(v) for k, v in sorted(a.flags.items())}}, indent=1, ensure_ascii=False))
         return EXIT_OK
     tasks = {key: task for task, (key, flag) in fa.slots(job, a.flags).items() if flag}    # each flag's own task
-    versions = fa.task_versions(job, tasks.values())
+    versions = fa.flag_versions(job, fa.for_job(job, a).flags)
     rows = []
     for task, f in sorted(a.flags.items()):
         inert = f.task_version is not None and versions.get(tasks.get(task, task)) != f.task_version
@@ -83,10 +83,12 @@ def _list(job, args) -> int:
     return EXIT_OK
 
 
-def _report(verb, done, unknown=(), skipped=()):
+def _report(verb, done, unknown=(), skipped=(), wider=()):
     print(f"{verb} {len(done)}")
     for name in unknown:
         print(f"not in the job: {name}", file=sys.stderr)
+    for name in wider:
+        print(f"would also cover another version: {name}", file=sys.stderr)
     for name in skipped:
         print(f"kept, already accepted: {name}", file=sys.stderr)
 
@@ -116,6 +118,8 @@ def run(args) -> int:
             _task(job, args.task)
             return EXIT_NOT_FOUND
         key, flag = fa.slots(job, saved).get(task, (args.task, None))    # where the task's flag is saved, and the flag
+        if args.action == "remove" and flag is None and args.task in saved:    # no task's own: removed as it was saved
+            task, key = None, args.task
         args.task = args.task if task is None else fa.name_of(task)
 
     if args.action == "set":
@@ -138,9 +142,11 @@ def run(args) -> int:
             return EXIT_NOT_FOUND
 
         def accept(a):
-            # a pending flag under a name two tasks share is on neither: it waits
-            unsure = {t.task_base for t in job.trials} - {k for k, held in fa.slots(job, a.flags).values() if held}
-            names = sorted(t for t, f in a.flags.items() if f.status == "pending" and t not in unsure) if args.all_pending else [key]
+            # a pending flag under a name two tasks share is on neither, a unit's whose trials are gone on none: it waits
+            held = {k for k, flag in fa.slots(job, a.flags).values() if flag}
+            unsure = {t.task_base for t in job.trials} - held
+            names = sorted(t for t, f in a.flags.items() if f.status == "pending" and t not in unsure
+                           and (not f.unit or t in held)) if args.all_pending else [key]
             for name in names:
                 a.accept(name, by=by)
             return names
@@ -162,8 +168,7 @@ def run(args) -> int:
             print(f"{job.job_id} ran {job.dataset}, {target.job_id} ran {target.dataset}: not copied", file=sys.stderr)
             return EXIT_INVALID
         source = fa.load(job.dir)
-        copied, unknown, skipped = fa.update(target.dir, lambda a: fa.copy_flags(source, a, job, target, by=by))
-        _report(f"copied to {target.job_id}, pending:", copied, unknown, skipped)
+        _report(f"copied to {target.job_id}, pending:", *fa.update(target.dir, lambda a: fa.copy_flags(source, a, job, target, by=by)))
     elif args.action == "import":
         try:
             with open(args.from_file, encoding="utf-8") as fh:
@@ -179,26 +184,34 @@ def run(args) -> int:
             print(f"{args.from_file} holds no list of flags", file=sys.stderr)
             return EXIT_INVALID
         source = "import:" + os.path.basename(args.from_file)
-        added, unknown, skipped = fa.update(job.dir, lambda a: fa.import_flags(
-            a, job, records, source=source, by=args.by or by, prefix=args.prefix))
-        _report("imported, pending:", added, unknown, skipped)
+        _report("imported, pending:", *fa.update(job.dir, lambda a: fa.import_flags(
+            a, job, records, source=source, by=args.by or by, prefix=args.prefix)))
     elif args.action == "feasibility":
         report = feasibility.report(job, jobs)
         if not report.executed:
             print(f"no nop or oracle control found for {job.job_id}", file=sys.stderr)
             return EXIT_NOT_FOUND
-        versions = fa.task_versions(job)
-        controls = [j for c in report.executed for j in jobs if j.job_id == c.job_id and j is not job]
-        other = {t for cj in controls for t, v in fa.task_versions(cj).items() if versions.get(t) not in (None, v)}
-        for t in sorted(map(fa.name_of, other)):
-            print(f"control ran another version: {t}", file=sys.stderr)
-        mine = fa.across(job)                # a row is this job's task when the job ran that exact task
-        rows = [r for r in report.rows if r.verdict in FEASIBILITY and mine.get(r.key, r.key) not in other]
-        records = [{"task": mine[r.key], "kind": "flawed", "category": FEASIBILITY[r.verdict], "evidence": r.why}
-                   for r in rows if r.key in mine]
-        added, unknown, skipped = fa.update(job.dir, lambda a: fa.import_flags(
-            a, job, records, source="import:feasibility", by=by, tasks={task: task for task in mine.values()}))
-        _report("imported, pending:", added, [r.task_base for r in rows if r.key not in mine] + unknown, skipped)
+        controls = {j.job_id: {t.trial_name: t for t in j.trials}
+                    for c in report.executed for j in jobs if j.job_id == c.job_id and j is not job}
+        mine, ran = fa.across(job), fa.identities(job)    # a row is this job's task when the job ran that exact task
+        other = set()                        # rows a control's own trial ran at another version than this job's
+        checksum = {}                        # each row's version: the one its controls' own trials recorded
+        for r in report.rows:
+            here = {fa.version_of(t) for t in ran[mine[r.key]][r.key]} - {None} if r.key in mine else set()
+            sides = (controls.get(s.job_id, {}).get(s.trial_name) for s in (r.nop, r.oracle))
+            sides = {fa.version_of(t) for t in sides if t is not None} - {None}
+            if len(sides) > 1 or here and sides - here:
+                other.add(r.key)
+                print(("controls ran different versions: " if len(sides) > 1 else "control ran another version: ") + r.task_base,
+                      file=sys.stderr)
+            elif sides:                      # known: the import refuses it where no trial here recorded it
+                checksum[r.key] = sides.pop()
+        rows = [r for r in report.rows if r.verdict in FEASIBILITY and r.key not in other]
+        records = [{"task": r.task_base, "identity": r.key, "kind": "flawed", "category": FEASIBILITY[r.verdict],
+                    "evidence": r.why, "task_version": checksum.get(r.key)} for r in rows if r.key in mine]
+        added, unknown, skipped, wider = fa.update(job.dir, lambda a: fa.import_flags(
+            a, job, records, source="import:feasibility", by=by))
+        _report("imported, pending:", added, [r.task_base for r in rows if r.key not in mine] + unknown, skipped, wider)
     return EXIT_OK
 
 

@@ -1,8 +1,9 @@
-"""Leaderboard pages, CLI parity, scoring writes and deferred response isolation."""
-from contextlib import ExitStack, redirect_stdout
+"""Leaderboard pages, the command beside them, what is left of saved Scoring weights and deferred response isolation."""
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,8 +12,10 @@ from unittest.mock import patch
 from .test_routes import web
 from tests.test_comparison import job, trial
 from nullius import cli
+from nullius import paths
 from nullius.runs import parse
-from nullius.leaderboard import configuration
+from nullius.leaderboard import labels, service
+from nullius.standard.contract import definitions
 
 
 class LeaderboardRoutes(unittest.TestCase):
@@ -25,14 +28,42 @@ class LeaderboardRoutes(unittest.TestCase):
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.jobs = []
         self.stack.enter_context(patch.object(web.shared, "_load_jobs", side_effect=lambda: self.jobs))
+        # GAIA's tasks labelled Retrieval, tau3-bench's banking ones Retrieval and Money: no entry ships labels
+        rules = {"gaia": [{"axes": ["Retrieval"]}], "tau3-bench": [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Money"]},
+                                                                    {"dataset": "retail", "axes": ["Shopping"]}, {"dataset": "airline", "axes": ["Travel"]}]}
+        by_key = lambda benchmarks, key: [b for b in benchmarks if b["key"] == key]
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
+            key: labels.check({"schema": 1, "labels": rules.get(key, [])}, by_key(benchmarks, key)) for key in {b["key"] for b in benchmarks}}))
         self.client = web.app.test_client()
 
+    def run_of(self, agent, name, outcomes, benchmark="gaia", dataset="gaia-validation", folder="/unused", **fields):
+        """A finished standard run: a trial per unit, each recording its benchmark and version."""
+        own = {"benchmark": benchmark, "benchmark_version": definitions.version_identity(definitions.get("benchmark", benchmark))}
+        got = replace(job([trial(f"{benchmark}/{unit}", outcome, unit=unit, trial_name=f"{name}-{unit}", **own, **fields) for unit, outcome in outcomes.items()],
+                          dataset=dataset, agent=agent, job_id=name), dir=f"{folder}/{name}")
+        got.identity = dict(own, agent=agent, agent_version=definitions.get("agent", agent)["_version"], model="model")
+        self.jobs.append(got)
+        return got
+
+    def text(self, *words):
+        """What the command prints for these runs."""
+        output = io.StringIO()
+        with patch.object(parse, "load_all", return_value=self.jobs), redirect_stdout(output):
+            self.assertEqual(cli.main(["leaderboard", self.folder, *words]), 0)
+        return output.getvalue()
+
     def test_empty_pages_keep_catalogue_axes_and_four_blocks(self):
+        # no mode in the address is the setting's, rendered at once: the page's script writes it into the address
+        with patch.dict(os.environ, LEADERBOARD_UNCHECKED_LABELS="include"):
+            asked = self.client.get("/leaderboard?tasks=every")
+        self.assertEqual(asked.status_code, 200)
+        self.assertIn('value="include" aria-pressed="true"', asked.get_data(as_text=True))
         response = self.client.get("/leaderboard")
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
+        self.assertIn('value="omit" aria-pressed="true"', html)
         self.assertIn("No workspace open", html)
-        for name in configuration.AXES:
+        for name in labels.AXES:
             self.assertIn(name, html)
         positions = [html.index(f'id="{key}"') for key in ("leaderboard-table", "leaderboard-efficiency", "leaderboard-strips", "leaderboard-radars")]
         self.assertEqual(positions, sorted(positions))
@@ -44,148 +75,242 @@ class LeaderboardRoutes(unittest.TestCase):
             self.assertEqual(sizes(str(web.app.jinja_env.get_template("_tables.html").module.pager("any"))), ["10", "25", "100", "All"])
         self.assertIn("OpenAI", html)
         self.assertIn("2.2.2", html)
-        for route in ("/scoring",):
-            response = self.client.get(route, follow_redirects=True)
-            self.assertEqual(response.status_code, 200)
-            self.assertIn("Scoring settings", response.get_data(as_text=True))
+        for gone in ("/scoring", "/api/scoring", "/api/leaderboard/comparison"):
+            self.assertEqual(self.client.get(gone).status_code, 404, gone)
 
-    def test_api_and_cli_use_same_profile_scores_without_eager_trace_loads(self):
-        run = job([trial("a"), trial("b", "agent_error")], dataset="gaia/gaia-validation", agent="codex")
-        from nullius.standard.contract import definitions
-        from nullius.standard.runner import job as recorded_job
-        run.identity = parse.identity_of({"standard": {"benchmark": "gaia", "plugged": "codex", **recorded_job._version(definitions.get("benchmark", "gaia"))}, "agents": [{"name": "codex", "model_name": "model"}]}, {}, "2.2.2")
-        self.jobs.append(run)
+    def test_page_and_command_agree_whatever_is_asked_without_eager_trace_loads(self):
+        self.run_of("codex", "one", {"a": "resolved", "b": "agent_error", "c": "resolved"})
+        self.run_of("goose", "two", {"a": "resolved", "b": "resolved"})
+        self.run_of("codex", "bank", {"x": "resolved"}, "tau3-bench", "banking_knowledge")
         with patch("nullius.traces.trajectory.load") as load:
             response = self.client.get("/api/leaderboard")
             self.assertEqual(response.status_code, 200)
             document = response.get_json()
             load.assert_not_called()
-        row = next(r for r in document["rows"] if r["has_runs"])
-        self.assertEqual(row["axes"]["Retrieval"]["score"], .5)
-        gaia = next(e for e in row["axes"]["Retrieval"]["entries"] if e.get("benchmark") == "gaia")
-        self.assertEqual((len(gaia["version"]), gaia["version_label"]), (40, gaia["version"][:7]))   # a pin reads short
-        output = io.StringIO()
-        with patch.object(parse, "load_all", return_value=self.jobs), redirect_stdout(output):
-            self.assertEqual(cli.main(["leaderboard", self.folder, "--json"]), 0)
-        command = json.loads(output.getvalue())
-        self.assertEqual(command["rows"], document["rows"])
+        rows = {r["agent"]: r for r in document["rows"] if r["has_runs"]}
+        cell = rows["codex"]["shared"]["axes"]["Retrieval"]
+        self.assertEqual((document["n"]["Retrieval"], cell["n"], cell["resolved"], rows["codex"]["every"]["axes"]["Retrieval"]["n"]), (2, 2, .5, 4))
+        self.assertEqual((rows["goose"]["rank"]["capabilities"], rows["codex"]["rank"]["capabilities"]), (1, 2))
+        # Money is shared by nobody: no task, no rate, and no rank in its family
+        self.assertEqual((document["n"]["Money"], rows["codex"]["shared"]["axes"]["Money"]["resolved"], rows["codex"]["rank"]["domains"]), (0, None, None))
+        gaia, = cell["benchmarks"]
+        self.assertEqual(len(gaia["version"]), 40)
+        key = rows["codex"]["key"]
+        for query, words in (({}, []), ({"row": key}, ["--row", key]), ({"tasks": "every"}, ["--every-task"]),
+                             ({"hide_axis": "Retrieval", "show_axis": "Coding"}, ["--hide-axis", "Retrieval", "--show-axis", "Coding"]),
+                             ({"hide_run": "one", "hide_version": "tau3-bench@" + rows["codex"]["every"]["axes"]["Money"]["benchmarks"][0]["version"]},
+                              ["--hide-run", "one", "--hide-version", "tau3-bench@" + rows["codex"]["every"]["axes"]["Money"]["benchmarks"][0]["version"]]),
+                             ({"unchecked": "include"}, ["--unchecked-labels", "include"])):
+            page = self.client.get("/api/leaderboard", query_string=query).get_json()
+            output = io.StringIO()
+            with patch.object(parse, "load_all", return_value=self.jobs), redirect_stdout(output):
+                self.assertEqual(cli.main(["leaderboard", self.folder, "--json", *words]), 0)
+            command = json.loads(output.getvalue())
+            for part in ("rows", "tasks", "unchecked", "cohort", "axes", "n", "n_overall", "warnings", "versions", "selected"):
+                self.assertEqual(command[part], page[part], (query, part))
+        # the cohort is applied before scoring, and the address carries everything asked
+        alone = self.client.get("/api/leaderboard", query_string={"row": key}).get_json()
+        self.assertEqual((alone["n"]["Retrieval"], alone["n"]["Money"], alone["cohort"]), (4, 1, [key]))
+        # an empty ``row=`` is a cohort of none, not the default: nothing shared, nobody ranked
+        empty = self.client.get("/api/leaderboard?row=").get_json()
+        self.assertEqual((empty["cohort"], empty["n"]["Retrieval"], [r["rank"]["capabilities"] for r in empty["rows"] if r["rank"]["capabilities"]]), ([], 0, []))
+        less = self.client.get("/api/leaderboard", query_string={"hide_axis": "Retrieval", "row": key}).get_json()
+        overall = lambda doc: next(r for r in doc["rows"] if r["key"] == key)["shared"]["overall"]["capabilities"]
+        self.assertEqual((overall(alone)["n"], overall(less)["n"]), (4, 0))
+        for query in ({"row": "nobody"}, {"tasks": "all"}, {"hide_axis": "Speed"}, {"unchecked": "sometimes"}):
+            self.assertEqual(self.client.get("/api/leaderboard", query_string=query).status_code, 400, query)
+            self.assertEqual(self.client.get("/leaderboard", query_string=query).status_code, 400, query)
         response = self.client.get("/api/leaderboard/metrics", query_string={"context": "old-workspace"})
         self.assertEqual(response.status_code, 409)
+        asked = self.client.get("/api/leaderboard/metrics", query_string={"context": alone["context"], "row": key})
+        self.assertEqual((asked.status_code, sorted(asked.get_json()["rows"][0])), (200, ["every", "key", "shared"]))
 
     def test_runs_of_one_name_in_two_folders_stay_apart_on_the_page_as_in_the_command(self):
-        from dataclasses import replace
-        from nullius.standard.contract import definitions
-        for folder, benchmark, dataset, cost in (("/one", "gaia", "gaia/gaia-validation", 1.0), ("/two", "tau3-bench", "tau3-bench/banking_knowledge", 3.0)):
-            run = replace(job([trial("0", cost_usd=cost)], dataset=dataset, agent="codex", job_id="same"), dir=folder + "/same")
-            run.identity = {"agent": "codex", "agent_version": "2.2.2", "benchmark": benchmark,
-                            "benchmark_version": definitions.version_identity(definitions.get("benchmark", benchmark))}
-            self.jobs.append(run)
+        self.run_of("codex", "same", {"0": "resolved"}, folder="/one", cost_usd=1.0)
+        self.run_of("codex", "same", {"0": "resolved"}, "tau3-bench", "banking_knowledge", folder="/two", cost_usd=3.0)
+        document = self.client.get("/api/leaderboard").get_json()
+        row = next(r for r in document["rows"] if r["has_runs"])
+        self.assertEqual(row["shared"]["metrics"]["capabilities"]["cost"], {"value": 2.0, "count": 2})          # both trials, each once
+        # a name two folders hold opens the first of them: each is named by its folder, without a link
+        self.assertEqual([(r["id"], r["url"]) for r in document["runs"]], [("/one/same", ""), ("/two/same", "")])
+        self.jobs[:] = [self.run_of("codex", "first", {"0": "resolved"}), self.run_of("goose", "second", {"0": "agent_error"})]
+        with patch.object(web.shared, "_jobs_for_request", side_effect=lambda: self.jobs), patch.object(web.runs, "render_template", return_value="") as opened:
+            for run in self.client.get("/api/leaderboard").get_json()["runs"]:
+                self.assertEqual(self.client.get(run["url"]).status_code, 200)
+                self.assertEqual(opened.call_args.kwargs["job"].job_id, run["id"])
+
+    def test_an_axis_names_the_runs_its_own_tasks_come_from_on_the_page_as_in_the_command(self):
+        self.run_of("codex", "bank", {"x": "resolved"}, "tau3-bench", "banking_knowledge")
+        self.run_of("codex", "shop", {"y": "resolved"}, "tau3-bench", "retail")
         row = next(r for r in self.client.get("/api/leaderboard").get_json()["rows"] if r["has_runs"])
-        self.assertEqual(row["metrics"]["cost"], {"value": 2.0, "count": 2})          # both trials, each once
-        links = [link for e in row["axes"]["Retrieval"]["entries"] for link in e["links"]]
-        self.assertEqual([(link["id"], link["url"]) for link in links], [("/one/same", "/job/same"), ("/two/same", "/job/same")])
+        self.assertEqual({axis: row["shared"]["axes"][axis]["benchmarks"][0]["runs"] for axis in ("Money", "Retrieval", "Shopping")},
+                         {"Money": ["bank"], "Retrieval": ["bank"], "Shopping": ["shop"]})
+        text = self.text()
+        self.assertEqual((text.count("1 tasks · runs bank\n"), text.count("1 tasks · runs shop\n"), text.count("runs bank, shop")), (2, 1, 0))
 
-    def test_new_unknown_dataset_is_rejected_but_saved_removed_part_can_be_edited(self):
-        self.client.get("/scoring")
-        with self.client.session_transaction() as session:
-            headers = {"X-CSRF-Token": session["csrf"], "Origin": "http://localhost"}
-        doc = self.client.get("/api/scoring").get_json()["settings"]
-        self.assertEqual(self.client.post("/api/scoring", json=doc, headers=headers).status_code, 200)
-        before = configuration.location().read_bytes()
-        pinned = doc["axes"]["Retrieval"]["entries"][0]["version"]
-        doc["axes"]["Retrieval"]["entries"][0]["version"] = "invented-version"
-        self.assertEqual(self.client.post("/api/scoring", json=doc, headers=headers).status_code, 400)
-        self.assertEqual(configuration.location().read_bytes(), before)
-        doc["axes"]["Retrieval"]["entries"][0]["version"] = pinned
-        doc["axes"]["Retrieval"]["entries"][0]["dataset"] = "not-a-real-dataset"
-        self.assertEqual(self.client.post("/api/scoring", json=doc, headers=headers).status_code, 400)
-        self.assertEqual(configuration.location().read_bytes(), before)
-        configuration.location().write_text(json.dumps(doc))  # a reference removed from the catalogue
-        doc["axes"]["Money"]["weight"] = 1
-        self.assertEqual(self.client.post("/api/scoring", json=doc, headers=headers).status_code, 200)
-        doc["axes"]["Retrieval"]["entries"][0]["dataset"] = "another-invention"
-        self.assertEqual(self.client.post("/api/scoring", json=doc, headers=headers).status_code, 400)
+    def test_an_axis_says_what_it_is_on_the_page_as_in_the_command(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        page, text = self.client.get("/api/leaderboard").get_json()["about"], self.text()
+        self.assertEqual(json.loads(self.text("--json"))["about"], page)
+        self.assertEqual(page["Retrieval"], {"definition": labels.DEFINITIONS["Retrieval"]})
+        self.assertEqual(text.count(f"Retrieval: {labels.DEFINITIONS['Retrieval']}\n"), 1)
 
-    def test_osworld_parts_read_only_matching_task_names(self):
-        # task names as a run records them: <benchmark>/<unit>
-        self.jobs.append(job([trial("osworld1/os__one", "scored", score=1), trial("osworld1/libreoffice_writer__two", "scored", score=.5),
-                              trial("osworld1/chrome__three", "scored", score=0)], dataset="osworld1/test_nogdrive", agent="codex"))
-        self.jobs[0].identity = {"benchmark": "osworld1", "benchmark_version": "desktop-env-v1.0.3", "agent": "codex", "agent_version": "2.2.2"}
-        from nullius.leaderboard import service
-        benchmarks = service.catalogue()[1]
-        settings = configuration.defaults(benchmarks)
-        self.assertEqual(settings["axes"]["Home"]["entries"], [])          # starts with no benchmark
-        version = next(e["version"] for e in settings["axes"]["Execution"]["entries"] if e["benchmark"] == "osworld1")
-        office = {"benchmark": "osworld1", "dataset": "office", "version": version, "metric": "Score", "weight": 1}
-        settings["axes"]["Work"]["entries"] = [office]
-        settings["axes"]["Home"]["entries"] = [dict(office, dataset="os")]
-        configuration.save(configuration.location(), settings, benchmarks)
-        doc = self.client.get("/api/leaderboard").get_json()
-        row = next(r for r in doc["rows"] if r["has_runs"])
-        self.assertEqual(row["axes"]["Home"]["score"], 1)
-        self.assertEqual(row["axes"]["Work"]["score"], .5)
-        choices = next(b for b in service.options(service.catalogue()[1]) if b["key"] == "osworld1")["datasets"]
-        self.assertIn({"id": "os", "label": "OS tasks"}, choices)
-        self.assertIn({"id": "office", "label": "Office tasks"}, choices)
+    def test_the_command_says_why_a_run_scores_nothing(self):
+        self.run_of("codex", "one", {"a": "resolved"}).identity.pop("benchmark_version")
+        self.assertIn("  Warning: one: benchmark version not recorded\n", self.text())
 
-    def test_scoring_validates_atomic_documents_and_protects_writes(self):
-        self.client.get("/scoring")
+    def test_the_command_gives_each_axis_its_pass3_and_each_family_its_means_per_attempt(self):
+        for name, dataset, outcome in (("bank", "banking_knowledge", "resolved"), ("air", "airline", "agent_error")):
+            run = self.run_of("codex", name, {"x": outcome}, "tau3-bench", dataset, cost_usd=1.0 if outcome == "resolved" else 10.0)
+            run.trials += [replace(run.trials[0], trial_name=f"{name}-x-{i}") for i in (2, 3)]
+        lines = self.text().splitlines()
+        said = lambda start: next(line for line in lines if line.startswith(start))
+        self.assertTrue(said("  Money: ").endswith("· pass^3 100% of 1 tasks"), said("  Money: "))
+        self.assertTrue(said("  Travel: ").endswith("· pass^3 0% of 1 tasks"), said("  Travel: "))
+        # a task attempted three times at $1 costs $1 per attempt, and each family counts its own attempts
+        self.assertEqual((said("  Capabilities cost"), said("  Domains cost")),
+                         ("  Capabilities cost per attempt: 1.0 (3 observed)", "  Domains cost per attempt: 5.5 (6 observed)"))
+        self.assertIn("time or cost per attempt", self.client.get("/leaderboard").get_data(as_text=True))
+
+    def weigh(self, body, **query):
+        """One change of the weights as the page saves it."""
+        self.client.get("/leaderboard").close()
         with self.client.session_transaction() as session:
             token = session["csrf"]
-        document = self.client.get("/api/scoring").get_json()["settings"]
-        headers = {"X-CSRF-Token": token, "Origin": "http://localhost"}
-        document["axes"]["Retrieval"]["entries"][0]["weight"] = 3
-        response = self.client.post("/api/scoring", json=document, headers=headers)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()["message"], "Scoring saved")
-        before = configuration.location().read_bytes()
-        document["axes"]["Retrieval"]["weight"] = -1
-        self.assertEqual(self.client.post("/api/scoring", json=document, headers=headers).status_code, 400)
-        self.assertEqual(configuration.location().read_bytes(), before)
-        nested = self.client.post("/api/scoring", data="[" * 100000 + "]" * 100000, headers=headers | {"Content-Type": "application/json"})
-        self.assertEqual((nested.status_code, "error" in nested.get_json()), (400, True))
-        self.assertEqual(configuration.location().read_bytes(), before)
-        self.assertEqual(self.client.post("/api/scoring", json=document).status_code, 403)
-        self.assertEqual(self.client.post("/api/scoring", json=document, headers=headers, environ_base={"REMOTE_ADDR": "192.0.2.2"}).status_code, 403)
-        # a HEAD reads: it never takes the write's place
-        document["axes"]["Retrieval"]["weight"] = .77
-        self.assertEqual(self.client.head("/api/scoring", json=document, headers=headers).status_code, 200)
-        self.assertEqual(configuration.location().read_bytes(), before)
-        configuration.location().write_text("{")
-        for path in ("/leaderboard", "/scoring"):
-            self.assertIn("defaults are active", self.client.get(path).get_data(as_text=True))
-        self.assertEqual(configuration.location().read_text(), "{")
-        configuration.location().unlink()
-        configuration.location().mkdir()                               # not a file at all: the same defaults, no error
-        for path in ("/leaderboard", "/scoring", "/api/scoring", "/api/leaderboard"):
-            self.assertEqual(self.client.get(path).status_code, 200, path)
+        return self.client.post("/leaderboard/weights", json=body, query_string=query, headers={"X-CSRF-Token": token})
 
-    def test_edit_reset_and_conflicting_writes_keep_complete_documents(self):
-        self.client.get("/scoring")
-        with self.client.session_transaction() as session:
-            headers = {"X-CSRF-Token": session["csrf"], "Origin": "http://localhost"}
-        initial = self.client.get("/api/scoring").get_json()
-        import copy
-        doc = copy.deepcopy(initial["settings"])
-        legacy = copy.deepcopy(doc) | {"custom": []}
-        refused = self.client.post("/api/scoring", json=legacy, headers=headers | {"If-Match": initial["revision"]})
-        self.assertEqual(refused.status_code, 400)                    # custom benchmarks are gone
-        doc["axes"]["Safety"]["weight"] = .5
-        result = self.client.post("/api/scoring", json=doc, headers=headers | {"If-Match": initial["revision"]})
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.get_json()["settings"]["axes"]["Safety"]["weight"], .5)
-        before = configuration.location().read_bytes()
-        conflict = self.client.post("/api/scoring", json={"reset": True}, headers=headers | {"If-Match": initial["revision"]})
-        self.assertEqual(conflict.status_code, 409)
-        self.assertEqual(configuration.location().read_bytes(), before)
-        with patch("nullius.ondisk.write_whole", side_effect=OSError("private path")):
-            failed = self.client.post("/api/scoring", json={"reset": True}, headers=headers)
-        self.assertEqual(failed.status_code, 503)
-        self.assertNotIn("private path", failed.get_data(as_text=True))
-        self.assertEqual(configuration.location().read_bytes(), before)
-        reset = self.client.post("/api/scoring", json={"reset": True}, headers=headers)
-        self.assertEqual(reset.status_code, 200)
-        self.assertEqual(reset.get_json()["settings"], initial["settings"])
+    def test_page_and_command_agree_on_the_function_and_every_number_under_it(self):
+        self.run_of("codex", "one", {"a": "resolved", "b": "agent_error", "c": "resolved"})
+        self.run_of("codex", "bank", {"x": "agent_error"}, "tau3-bench", "banking_knowledge")
+        self.assertEqual(self.client.post("/leaderboard/weights", json={"function": "matrix"}).status_code, 403)
+        self.assertEqual(self.weigh({"cell": {"benchmark": "gaia", "axis": "Speed", "weight": 1}}).status_code, 400)
+        self.assertEqual(self.weigh({"function": "other"}).status_code, 400)
+        board = lambda **query: self.client.get("/api/leaderboard", query_string=query).get_json()
+        self.assertEqual(board()["function"], "counts")
+        # every cell is 1 at first; three of four Retrieval tasks are GAIA's: 2 of 3 resolved there, 0 of 1 at the bank
+        self.assertEqual(self.weigh({"function": "matrix"}).get_json()["weights"]["benchmarks"][0]["cells"]["Retrieval"], {"weight": 1})
+        self.assertEqual(self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": .25}}).status_code, 200)
+        self.assertEqual(self.weigh({"axis": {"axis": "Retrieval", "weight": 3}}).status_code, 200)
+        retrieval = {"counts": 1 / 2, "vector": 1 / 2, "matrix": (.25 * 2 / 3) / 1.25}
+        for function in ("counts", "vector", "matrix"):
+            # one function set by the command, the others by the page
+            self.text("--function", function) if function == "vector" else self.weigh({"function": function})
+            for query, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"hide_axis": "Money"}, ["--hide-axis", "Money"])):
+                page, command = board(**query), json.loads(self.text("--json", *words))
+                self.assertEqual((command["function"], command["rows"], command["weights"]), (function, page["rows"], page["weights"]), (function, query))
+                row = next(r for r in page["rows"] if r["has_runs"])
+                self.assertAlmostEqual(row[page["tasks"]]["axes"]["Retrieval"]["resolved"], retrieval[function], msg=(function, query))
+        # the command saves what the page does: Normalize, a weight of the matrix and of the vector, Reset and the function
+        self.text("--normalize-weights")
+        cells = lambda: {b["key"]: b["cells"]["Retrieval"]["weight"] for b in board()["weights"]["benchmarks"]}
+        self.assertEqual(cells(), {"gaia": .2, "tau3-bench": .8})
+        self.assertEqual(self.weigh({"normalize": "matrix"}).status_code, 200)
+        self.assertEqual(cells(), {"gaia": .2, "tau3-bench": .8})
+        self.text("--weight", "tau3-bench:Retrieval=2")
+        self.assertEqual(cells(), {"gaia": .2, "tau3-bench": 2})
+        self.assertEqual(self.weigh({"reset": "matrix"}).get_json()["function"], "matrix")
+        self.assertEqual((cells(), board()["weights"]["vector"]["Retrieval"]), ({"gaia": 1, "tau3-bench": 1}, 3))    # the matrix's, not the vector's
+        self.text("--function", "vector", "--axis-weight", "Retrieval=2", "--axis-weight", "Memory=")
+        self.assertEqual((board()["function"], board()["weights"]["vector"]["Retrieval"], board()["weights"]["vector"]["Memory"]), ("vector", 2, 1))
+        self.assertEqual(self.weigh({"axis": {"axis": "Retrieval"}}).get_json()["weights"]["vector"]["Retrieval"], 1)
+        self.text("--function", "counts")
+        self.assertEqual(board()["function"], "counts")
+
+    def test_a_refused_change_of_the_weights_saves_nothing(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        self.weigh({"function": "matrix"})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}})
+        saved = lambda: self.client.get("/api/leaderboard").get_json()["weights"]["benchmarks"][0]["cells"]["Retrieval"]["weight"]
+        # a board the address or the command does not name: refused before Reset, or anything, is saved
+        self.assertEqual(self.weigh({"reset": "matrix"}, row="stale").status_code, 400)
+        with patch.object(parse, "load_all", return_value=self.jobs):
+            self.assertEqual(cli.main(["leaderboard", self.folder, "--row", "unknown-row", "--reset-weights"]), 2)
+        self.assertEqual(saved(), 3)
+        # what is not one change, spelled as the route says: never read as a cell with no weight
+        for body in ({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weights": 5}}, {"cell": {"benchmark": "gaia"}}, {"cell": []}, {"function": True},
+                     {"axis": {"weight": 2}}, {"axis": {"axis": "Retrieval", "weights": 2}}, {"on": True},
+                     {"reset": False}, {"reset": True}, {"normalize": "other"}, {"reset": True, "function": "matrix"}, {"other": 1}, {}, [], 5):
+            self.assertEqual(self.weigh(body).status_code, 400, body)
+        self.assertEqual(saved(), 3)
+        # Reset and Normalize of a function no longer active, and Reset under Counts: refused, naming the function
+        self.text("--function", "vector")
+        for body in ({"reset": "matrix"}, {"normalize": "matrix"}):
+            answer = self.weigh(body)
+            self.assertEqual((answer.status_code, answer.get_json()["error"]), (400, "The function is now Weight vector. Nothing is changed."), body)
+        with patch.object(parse, "load_all", return_value=self.jobs), redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(cli.main(["leaderboard", self.folder, "--function", "counts", "--reset-weights"]), 2)
+        self.assertEqual((said.getvalue(), saved()), ("Counts has no weights to reset. Nothing is changed.\n", 3))
+        # every weight of an axis at 0: the command names the axis it cannot score
+        self.weigh({"function": "matrix"})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 0}})
+        self.assertIn("  Not scored: Retrieval. The weights sum to 0.\n", self.text())
+
+    def test_a_weights_file_that_does_not_read_names_the_command_that_resets_it(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        path = Path(paths.config_dir()) / "leaderboard-weights.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"schema": 7}')
+        html = self.client.get("/leaderboard").get_data(as_text=True)
+        self.assertIn("To reset it: nullius leaderboard --reset-weights</p>", html)
+        self.assertIn('id="lb-weights" hidden', html)                     # counts, and no weight shown
+        answer = self.weigh({"function": "matrix"})
+        self.assertEqual((answer.status_code, "nullius leaderboard --reset-weights" in answer.get_json()["error"]), (400, True))
+        self.assertEqual(path.read_text(), '{"schema": 7}')
+        self.assertIn("Function: Counts\n", self.text("--reset-weights"))
+        self.assertNotIn("reset", self.client.get("/leaderboard").get_data(as_text=True).split("<section")[0])
+
+    def test_the_board_the_commands_text_and_its_json_say_the_function(self):
+        self.run_of("codex", "one", {"a": "resolved", "b": "agent_error"})
+        self.run_of("codex", "bank", {"x": "resolved"}, "tau3-bench", "banking_knowledge")
+        pressed = 'data-function="{}" aria-pressed="true"'
+        # Scoring is one dialog, opened from the page's title: the view, the unchecked labels and the function
+        html = self.client.get("/leaderboard").get_data(as_text=True)
+        dialog = html[html.index('<dialog class="std-how lb-scoring" id="lb-scoring"'):html.index("</dialog>")]
+        for control in ('data-set="tasks"', 'data-set="unchecked"', 'data-function="counts"', 'data-function="vector"', 'data-function="matrix"',
+                        'data-weights-do="normalize"', 'data-weights-do="reset"', 'id="lb-weights"'):
+            self.assertEqual((control in dialog, control in html.replace(dialog, "")), (True, False), control)
+        self.assertIn(">Counts</button>", dialog)
+        self.assertIn(">Weight vector</button>", dialog)
+        self.assertIn(">Weight matrix</button>", dialog)
+        says = '<span class="small muted" id="lb-weights-on">{}</span>'
+        notes = {"vector": "Overall: the weighted average of the axes", "matrix": "Overall: the average of the weighted axes"}
+        self.assertIn(pressed.format("counts"), html)
+        self.assertIn('id="lb-weights-on" hidden', html)
+        self.assertIn("Function: Counts\n", self.text())
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Money", "weight": 2}})
+        self.weigh({"axis": {"axis": "Retrieval", "weight": 4}})
+        for function, note in notes.items():
+            self.weigh({"function": function})
+            html = self.client.get("/leaderboard").get_data(as_text=True)
+            self.assertIn(pressed.format(function), html)
+            self.assertIn(says.format(note), html)
+            self.assertEqual(html.count('aria-pressed="true"', html.index('aria-label="Function"'), html.index('id="lb-weights"')), 1)
+        text = self.text("--function", "vector")
+        self.assertIn("Function: Weight vector · Overall: the weighted average of the axes\n", text)
+        self.assertIn("  Capabilities: ", text)
+        self.assertIn("Retrieval 4 · ", text)
+        self.assertNotIn("GAIA 3", text)
+        text = self.text("--function", "matrix")
+        self.assertIn("Function: Weight matrix · Overall: the average of the weighted axes\n", text)
+        self.assertIn("  Retrieval: GAIA 3 · τ³-bench 1\n", text)
+        self.assertIn("  Not applied: GAIA Money 2. No compared task of the benchmark has the label.\n", text)
+        document = json.loads(self.text("--json"))
+        self.assertEqual((document["function"], document["weights"]["name"], document["weights"]["unused"]),
+                         ("matrix", "Weight matrix", [{"benchmark": "gaia", "name": "GAIA", "axis": "Money", "weight": 2}]))
+
+    def test_saved_scoring_weights_are_said_and_the_file_is_never_touched(self):
+        self.run_of("codex", "one", {"a": "resolved"})
+        self.assertEqual(self.client.get("/api/leaderboard").get_json()["notice"], "")
+        saved = Path(paths.config_dir()) / "scoring.json"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text("{")                                          # whatever it holds: nothing reads it
+        before = saved.stat().st_mtime_ns
+        html = self.client.get("/leaderboard").get_data(as_text=True)
+        self.assertEqual(html.count(service.NOTICE), 1)
+        document = self.client.get("/api/leaderboard").get_json()
+        self.assertEqual((document["notice"], next(r for r in document["rows"] if r["has_runs"])["shared"]["axes"]["Retrieval"]["resolved"]), (service.NOTICE, 1))
+        self.assertEqual((saved.read_text(), saved.stat().st_mtime_ns), ("{", before))
 
 
 if __name__ == "__main__":

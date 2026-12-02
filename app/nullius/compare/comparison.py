@@ -156,6 +156,7 @@ class Comparison:
     datasets_known: bool
     pass_k: tuple[dict | None, ...] = ()
     set_aside_trials: tuple[int, ...] = ()   # trials of flagged tasks left out of each column
+    set_aside_tasks: tuple[int, ...] = ()    # tasks of each column's cohort whose every trial the flags left out
 
     @property
     def references(self) -> list[str]:
@@ -169,13 +170,14 @@ class Comparison:
 def task_key(selection: SelectedRun, trial: Trial) -> tuple:
     """A task's identity across columns: its recorded dataset and its name. Missing dataset identities cannot
     prove that identical short names refer to the same task; a per-column sentinel keeps their rows apart.
-    A standard trial adds its own key (``parse.task_ref``): its exact identity, else one of its job alone."""
+    A standard trial adds its own key (``parse.task_ref``): its exact identity, else one of its column alone, also
+    when two workspaces hold its job."""
     ref = parse.task_ref(selection.job, trial)
     return (selection.job.dataset or f"[unidentified:{selection.value}]", ref.name,
-            None if ref.key == ref.name else (ref.key, ref.shared))
+            None if ref.key == ref.name else (ref.key, True) if ref.shared else (ref.key, False, selection.value))
 
 
-def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: frozenset = frozenset()) -> Comparison:
+def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: Sequence[frozenset] = ()) -> Comparison:
     """Build a whole-run or exact shared-task view without changing any Job.
 
     Matching uses the dataset string as recorded, without alias/path guessing.
@@ -186,8 +188,10 @@ def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: fro
     differ.
     Unknown outcomes remain in the adjusted-rate denominator because Job owns
     the arithmetic. A cohort cannot manufacture a new wall-clock run interval.
-    *set_aside*: ``task_key`` keys whose trials leave every column, after
-    the cohort: the flagged tasks of the page's filters, the same for all runs.
+    *set_aside*: per column, the names of the trials that leave it: those
+    the flags of the page's filters cover. A task is shared while a trial of
+    it is left in every column; a column sets a task aside when the flags take
+    its cohort's last trial of it.
     """
     if cohort not in {"whole", "matched"}:
         raise ValueError("Choose whole runs or matched tasks as the comparison cohort.")
@@ -197,24 +201,32 @@ def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: fro
 
     key = task_key
     # an unresolved standard trial is in no common set, also of one run: its key is its own job's
-    sets = [{k for k in (key(selection, trial) for trial in selection.job.trials) if k[2] is None or k[2][1]}
-            for selection in selected]
-    common = set.intersection(*sets) if sets else set()
+    def shared(left):
+        sets = [{k for k in (key(selection, trial) for trial in selection.job.trials if left(column, trial))
+                 if k[2] is None or k[2][1]} for column, selection in enumerate(selected)]
+        return set.intersection(*sets) if sets else set()
+
+    stays = lambda column, trial: not set_aside or trial.trial_name not in set_aside[column]
+    before, common = shared(lambda column, trial: True), shared(stays)
     # each task's attempts, one list per run, the tasks in the order they appear
-    jobs, excluded, repeated, aside, by_task = [], [], [], [], {}
+    jobs, excluded, repeated, aside, gone, by_task, kept = [], [], [], [], [], {}, []
     for column, selection in enumerate(selected):
         original = selection.job
         cohort_trials = [trial for trial in original.trials
-                         if cohort == "whole" or key(selection, trial) in common]
-        trials = [trial for trial in cohort_trials if key(selection, trial) not in set_aside]
-        aside.append(len(cohort_trials) - len(trials))
+                         if cohort == "whole" or key(selection, trial) in before]
+        left = [trial for trial in cohort_trials if stays(column, trial)]
+        aside.append(len(cohort_trials) - len(left))
+        gone.append(len({key(selection, trial) for trial in cohort_trials} - {key(selection, trial) for trial in left}))
+        # a task whose trials another column's flag set aside is shared no more: its trial stays in whole runs only
+        trials = [trial for trial in left if cohort == "whole" or key(selection, trial) in common]
         # Aggregate properties derive from trials; copied clocks are suppressed
         # for matched views because their interval still belongs to the full run.
         view = replace(original, trials=trials,
-                       **({"started_at": None, "finished_at": None} if cohort == "matched" or set_aside else {}))
+                       **({"started_at": None, "finished_at": None} if cohort == "matched" or any(set_aside) else {}))
         jobs.append(view)
-        excluded.append(len(original.trials) - len(cohort_trials))
-        repeated.append(len(trials) - len({key(selection, trial) for trial in trials}))
+        excluded.append(len(original.trials) - len(trials) - aside[-1])
+        kept.append({key(selection, trial) for trial in trials})
+        repeated.append(len(trials) - len(kept[-1]))
         for trial in trials:
             by_task.setdefault(key(selection, trial), [[] for _ in selected])[column].append(trial)
 
@@ -230,8 +242,9 @@ def build(selected: Sequence[SelectedRun], cohort: str = "whole", set_aside: fro
     # pass@k from the rows' own tasks, so the summary and the table count alike
     pass_k = tuple(None if scored_only[column] else task_attempts.for_tasks(row.tried[column].trials for row in rows if row.tried[column])
                    for column in range(len(selected)))
-    return Comparison(selected, cohort, tuple(jobs), tuple(rows), len(common - set_aside),
-                      tuple(excluded), tuple(repeated), datasets_match, known, pass_k, tuple(aside))
+    return Comparison(selected, cohort, tuple(jobs), tuple(rows), len(common.intersection(*kept)),
+                      tuple(excluded), tuple(repeated), datasets_match, known, pass_k, tuple(aside),
+                      tuple(gone))
 
 
 

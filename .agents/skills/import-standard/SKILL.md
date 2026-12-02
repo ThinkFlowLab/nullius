@@ -74,8 +74,9 @@ interpreter: it copies a bundled entry's whole folder to the user catalogue
 and returns the writable path. For a new key, create the returned directory,
 or let `cli new` create it. A user folder replaces the bundled folder **in
 full**, even if incomplete: keep its JSON, drivers, wrappers, model templates
-and other resources together. `new version`, `conform` and `prove` write user
-copies too. Never edit `site-packages`.
+and other resources together. `new version` writes a user copy too; `conform`
+and `prove` copy nothing: a bundled entry's proofs go to `paths.proofs_dir()`.
+Never edit `site-packages`.
 
 Default to a personal import in `paths.catalogue_dir()` (Linux default:
 `~/.local/share/nullius/catalogue/`), in `benchmarks/KEY`, `agents/KEY` or
@@ -401,6 +402,9 @@ question tool. No account of what was read: a `checked:` list at most.
 
 Every change is local first. Pull requests, issues and anything upstream are
 asked about once it works, never by default.
+
+A benchmark that fits: hand over to `/label-benchmark` for its Leaderboard
+labels, unless the user declines.
 
 ## Catalogue presentation
 
