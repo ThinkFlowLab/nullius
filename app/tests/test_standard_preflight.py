@@ -67,6 +67,17 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(result, {"agent": "checked", "judge": "checked"})
         self.assertEqual([body["model"] for _, _, body in Upstream.seen], ["a", "j"])
 
+    def test_a_role_on_its_own_provider_is_checked_there_with_its_key(self):
+        judge = dict(self.request, role="judge")
+        own = {"judge": (self.kw["base"].replace("/v1", "/judge/v1"), "judge-secret")}
+        result = preflight.check([self.request, judge], {"agent": "a", "judge": "j"}, **self.kw, upstreams=own)
+        self.assertEqual(result, {"agent": "checked", "judge": "checked"})
+        self.assertEqual([(path, auth) for path, auth, _ in Upstream.seen],
+                         [("/v1/chat/completions", "Bearer secret"), ("/judge/v1/chat/completions", "Bearer judge-secret")])
+        # its pass is its provider's: the judge on another is checked again
+        again = preflight.check([judge], {"judge": "j"}, **self.kw)
+        self.assertEqual((again, Upstream.seen[-1][1]), ({"judge": "checked"}, "Bearer secret"))
+
     def test_missing_capture_is_not_a_pass_and_wrong_paths_are_not_sent(self):
         self.assertEqual(preflight.check([], {"agent": "m"}, **self.kw), {})
         for path in ("https://elsewhere/v1/messages", "/v1/models", "/v1/messages/../models"):

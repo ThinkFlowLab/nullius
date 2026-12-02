@@ -112,6 +112,14 @@ class Problems(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(BENCH, score={"kind": "pass", "says": "s", "judge": {"model": "gpt-4o", "says": "the paper's"}}), "benchmark"), [])
         self.bad(BENCH, "benchmark", lambda d: d.update(score={"kind": "pass", "says": "s", "judge": {"model": "gpt 4o"}}), "score.judge")
 
+    def test_a_dataset_may_name_its_own_judge(self):
+        score = {"kind": "pass", "says": "s", "judge": {"model": "gpt-4o", "says": "the paper's"}}
+        own = {"model": "claude-opus-4.6", "says": "this split's"}
+        d = dict(BENCH, score=score, datasets=[dict(BENCH["datasets"][0], judge=own), {"id": "rest", "units": 1}])
+        self.assertEqual(definitions.problems(d, "benchmark"), [])
+        self.assertEqual([definitions.judge_of(d, x)["model"] for x in d["datasets"]], ["claude-opus-4.6", "gpt-4o"])
+        self.bad(BENCH, "benchmark", lambda d: d["datasets"][0].update(judge=own), "datasets[0].judge")
+
     def test_an_example_is_marked_true_or_false_on_an_agent_or_a_feature(self):
         self.assertEqual(definitions.problems(dict(AGENT, example=True), "agent"), [])
         self.bad(AGENT, "agent", lambda d: d.update(example="yes"), "example: true or false")

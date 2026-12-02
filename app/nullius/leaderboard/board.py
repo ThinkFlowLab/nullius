@@ -34,7 +34,9 @@ def row_identity(job):
     return {"agent": agent, "version": version or identity.get("agent_version", job.agent_version),
             "model": identity.get("model", job.model_name), "effort": job.reasoning_effort,
             "provider": identity.get("provider"), "options": identity.get("agent_options"),
-            "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits}
+            "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits,
+            # a judge or user simulator on a provider of its own is another row; a run without one keeps its key
+            **({"role_providers": identity["role_providers"]} if identity.get("role_providers") else {})}
 
 
 def key_for(identity):
