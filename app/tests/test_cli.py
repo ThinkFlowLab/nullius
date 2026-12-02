@@ -163,6 +163,7 @@ class JobShow(Scratch):
         self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"]), (0.5, 0.375, {}))
         # Every earlier field keeps the parsed value, including each trial's details.
         job = parse.load_all([self.tmp])[0]
+        self.assertEqual(doc["score_summary"], job.score_summary)
         before = asdict(job)
         del before["identity"]
         before.update(runs_cli.job_row(job), harbor_label=job.harbor_label)
@@ -170,7 +171,7 @@ class JobShow(Scratch):
             raw.update(outcome_label=trial.outcome_label, ended_label=trial.ended_label, is_infra=trial.is_infra,
                        is_regression=trial.is_regression, has_trace=trial.has_trace)
         before = json.loads(json.dumps(before, default=lambda value: value.isoformat()))
-        apart = {"identity", "mean_score", "mean_score_planned", "complement"}  # each checked above
+        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement"}  # each checked above
         self.assertEqual({k: v for k, v in doc.items() if k not in apart}, {k: v for k, v in before.items() if k not in apart})
         self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n",
                       self.sh("runs.cli", "show", self.tmp, "scored").stdout)
