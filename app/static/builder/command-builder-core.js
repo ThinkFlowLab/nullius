@@ -71,7 +71,7 @@
     if (!r.others.length && !ownAgentsOf(b).length && (b.setups || []).some(s => s.key === 'original')) r.others = ['original'];
     delete r.other;
     if (r.options) delete r.options[key];
-    return r;
+    return keepDefaultProvider(r);
   }
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
@@ -185,11 +185,14 @@
   function createStandard(benchmark = '', other = '') {
     const st = standard(), b = (benchmark && standardBase({benchmark})) || st.benchmarks[0];
     const r = {version: 1, harness: 'standard', name: 'standard-experiment', title: 'Standard experiment', benchmark: '', datasets: [], others: [],
-      model_choice: 'any', provider: firstAvailable(providersOf({}), 'openai'), model: bareModel(schema.defaultModel || ''), limit: '', concurrency: '', unsandboxed: false, where: 'local',
+      model_choice: 'any', provider: '', model: bareModel(schema.defaultModel || ''), limit: '', concurrency: '', unsandboxed: false, where: 'local',
       backend: 'local', options: {}};
     // a version's ref (key@version) opens that version
     const ref = b && (b.versions || []).some(v => v.ref === benchmark) ? benchmark : b && b.key;
-    return b ? setStandardBenchmark(r, ref, other) : r;
+    unpicked.add(r);
+    if (b) setStandardBenchmark(r, ref, other);
+    if (!r.provider) r.provider = firstAvailable(providersOf({}), 'openai');     // none set serves it
+    return r;
   }
   // Keep only options and values the benchmark accepts.
   const ownOptions = (b, opts) => Object.fromEntries(Object.entries(opts || {}).filter(([k, v]) => {
@@ -218,7 +221,7 @@
     if (r.bench_options) r.bench_options = ownOptions(b, r.bench_options);
     if (r.bench_options && ownAgentsOf(b).length) delete r.bench_options.agent;     // each own agent is its own choice
     if (was !== b || r.name === 'standard-experiment') { r.name = b.key + '-experiment'; r.title = b.label + ' experiment'; }
-    return r;
+    return keepDefaultProvider(r);
   }
   // A benchmark whose lists name the list they are cut from (``subset_of``): the dataset a list is drawn under, its
   // own id for one cut from none. A choice of another list of that dataset takes the place of the one chosen, its task
@@ -273,6 +276,7 @@
   // A saved standard recipe read back: known fields only, each of its type.
   function standardFromJSON(raw, notes) {
     const r = createStandard(typeof raw.benchmark === 'string' ? raw.benchmark : '');
+    unpicked.delete(r);
     for (const key of ['name', 'title', 'model', 'where', 'model_choice']) if (typeof raw[key] === 'string') r[key] = raw[key];
     const sets = Array.isArray(raw.datasets) ? raw.datasets.filter(k => typeof k === 'string') : typeof raw.dataset === 'string' && raw.dataset ? [raw.dataset] : null;
     // The builder chooses one list per dataset family; report any saved choices it drops.
@@ -413,6 +417,16 @@
   const needsOf = c => endpointOf(c) ? 'MODEL_' + endpointOf(c) + '_API_URL' : PROVIDER_NEEDS[c] || PROVIDER_NEEDS.custom;
   const available = () => ((schema.credentials || {}).available || []).filter(p => PROVIDERS.includes(kindOf(p)));
   const firstAvailable = (offered, otherwise) => available().find(p => offered.includes(p)) || otherwise;
+  // A new standard recipe's provider until the person chooses one: the first set that serves its benchmark and
+  // participants, chosen again only when a change leaves it unset or unable to serve them. A choice, or a recipe
+  // read back, keeps its own.
+  const unpicked = new WeakSet();
+  function keepDefaultProvider(r) {
+    if (!unpicked.has(r)) return r;
+    const offered = providersOf(r), have = available().filter(c => offered.includes(kindOf(c)));
+    if (have.length && !have.includes(choiceOf(r))) { setChoice(r, have[0]); unpicked.add(r); }
+    return r;
+  }
   // What each part of a run that calls the model speaks: a Harbor run chats, a benchmark's own scripts their setup's
   // apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part. A judge
   // speaks chat too, on its own provider or, Same as agent, on the agent's (blockedRole).
@@ -437,7 +451,7 @@
   // The Model step's choice into the recipe: its provider, and for a named endpoint its id.
   // a provider that routes no model to several takes no Served by: a pin made for OpenRouter is dropped with it
   function setChoice(r, c) {
-    r.provider = kindOf(c); keepEndpoint(r, {endpoint: endpointOf(c)});
+    unpicked.delete(r); r.provider = kindOf(c); keepEndpoint(r, {endpoint: endpointOf(c)});
     for (const role of SERVED_ROLES) if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
   }
   // A judge's or user simulator's own provider (recipe.py: judge_provider, simulator_provider), a choice as the Model
