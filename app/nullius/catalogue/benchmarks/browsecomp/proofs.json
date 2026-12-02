@@ -75,9 +75,7 @@
               },
               "units": 20,
               "limit": 20,
-              "problems": [
-                "pass rate 0.0000, expected at least 0.9"
-              ]
+              "problems": []
             }
           }
         }

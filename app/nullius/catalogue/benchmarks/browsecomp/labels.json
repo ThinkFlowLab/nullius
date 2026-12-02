@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "labels": [
+    {
+      "dataset": "test",
+      "axes": [
+        "Retrieval"
+      ]
+    }
+  ]
+}
