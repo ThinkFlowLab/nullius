@@ -1,0 +1,104 @@
+{
+  "key": "swe-bench-multilingual",
+  "title": "SWE-bench Multilingual",
+  "category": "Coding",
+  "domain": "Software engineering: fix a real GitHub issue in one of nine programming languages so the failing tests pass.",
+  "scoring": "Tests",
+  "harness": [
+    "standard",
+    "harbor"
+  ],
+  "origin": "official",
+  "published": {
+    "agent": "mini-swe-agent",
+    "says": "mini-SWE-agent, the SWE-bench authors' own agent, which their Multilingual leaderboard runs every model with and Harbor registers; a model of your choice runs it."
+  },
+  "good_to_know": [
+    "The 300 images are 186 GB to download, 0.2 to 2.5 GB each."
+  ],
+  "upstream_limitations": [
+    "Some tests download their test runner at every run: Maven's in apache/druid, Gradle itself in reactivex__rxjava-7597, which fails on a slow connection whatever the patch."
+  ],
+  "limitations": [
+    "On Nullius, the agent works in the instance's own container and the tests run there after it. Test files are reset first, so editing them does not help.",
+    "On Nullius, the agent can reach only its model. The tests get internet access after the agent ends.",
+    "mini-SWE-agent runs here with its general prompt and no step or cost limit of its own. The leaderboard runs it with its SWE-bench prompt, 250 steps, 3 USD per instance and internet access.",
+    "On Nullius, the recorded patch is all that differs from the base commit, including what the image's build left there: an agent that changes nothing can still show a patch.",
+    "SWE-agent, the paper's agent, is not offered: its tools need Python in the instance's image, and only the 42 C and C++ images install it."
+  ],
+  "datasets": [
+    {
+      "key": "swe-bench-multilingual",
+      "title": "SWE-bench Multilingual",
+      "tasks": 300,
+      "official": "https://github.com/SWE-bench/SWE-bench",
+      "registry": "swebench_multilingual@1.0",
+      "hub": "",
+      "verifier": "The failing tests must pass and the passing ones keep passing.",
+      "notes": "300 tasks from 41 repositories in C, C++, Go, Java, JavaScript, TypeScript, PHP, Ruby and Rust.",
+      "source": "Harbor registry"
+    }
+  ],
+  "report": {
+    "sources": [
+      "swebench_multilingual",
+      "swebench-multilingual",
+      "swe-bench-multilingual"
+    ],
+    "file": "verifier/report.json",
+    "required": true,
+    "under_task": true,
+    "succeeded": "resolved",
+    "produced": "patch_exists",
+    "produced_unless": "patch_is_None",
+    "usable": "patch_successfully_applied",
+    "gained": {
+      "pass": [
+        "tests_status.FAIL_TO_PASS.success"
+      ],
+      "fail": [
+        "tests_status.FAIL_TO_PASS.failure"
+      ]
+    },
+    "held": {
+      "pass": [
+        "tests_status.PASS_TO_PASS.success"
+      ],
+      "fail": [
+        "tests_status.PASS_TO_PASS.failure",
+        "tests_status.PASS_TO_FAIL.success",
+        "tests_status.PASS_TO_FAIL.failure",
+        "tests_status.FAIL_TO_FAIL.success",
+        "tests_status.FAIL_TO_FAIL.failure"
+      ]
+    },
+    "words": {
+      "gained": "Fail → Pass",
+      "gained_abbr": "F→P",
+      "gained_term": "FAIL_TO_PASS",
+      "held": "Pass → Pass",
+      "held_abbr": "P→P",
+      "held_term": "PASS_TO_PASS",
+      "has_patch": true
+    }
+  },
+  "citation": "@misc{yang2025swesmith,\n    title={SWE-smith: Scaling Data for Software Engineering Agents},\n    author={John Yang and Kilian Lieret and Carlos E. Jimenez and Alexander Wettig and Kabir Khandpur and Yanzhe Zhang and Binyuan Hui and Ofir Press and Ludwig Schmidt and Diyi Yang},\n    year={2025},\n    eprint={2504.21798},\n    archivePrefix={arXiv},\n    primaryClass={cs.SE},\n    url={https://arxiv.org/abs/2504.21798},\n}",
+  "citation_source": "https://github.com/SWE-bench/SWE-bench",
+  "evidence": [
+    {
+      "label": "Why",
+      "path": "why"
+    },
+    {
+      "label": "Infrastructure failure",
+      "path": "infra_failure"
+    },
+    {
+      "label": "Timed out",
+      "path": "timed_out",
+      "unless": [
+        "no"
+      ]
+    }
+  ]
+}
