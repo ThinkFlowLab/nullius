@@ -38,8 +38,10 @@
   const providers = root && (window.NulliusServingProviders = servingProviders(nulliusFetch, csrf));
   const cache = new Map(); let active = null, serial = 0, choosing = false;
   const severalOf = input => input.dataset.pickerSeveral === 'true';
+  // in the builder, the provider of the field's own role (data-model-provider), else the recipe's
+  const providerOf = input => input.dataset.modelProvider || root?.dataset.modelProvider;
   const placeOf = input => {
-    if (root) return {url: '/new-run/models', provider: root.dataset.modelProvider};
+    if (root) return {url: '/new-run/models', provider: providerOf(input)};
     return sourceOf([input.closest('[data-judge-card]'), input.closest('form')].map(at => at?.querySelector(input.dataset.modelPicker)).find(Boolean)?.selectedOptions[0]);
   };
   function close() {
@@ -131,7 +133,7 @@
     // a press in the menu leaves the keyboard in the field
     for (const press of ['pointerdown', 'mousedown']) menu.addEventListener(press, e => e.preventDefault());
     document.body.append(menu);
-    const state = {input, menu, wrap: input.parentElement, several, provider: root?.dataset.modelProvider, model: input.dataset.servedModel || '', query: all ? '' : input.value, result: null, items: [], index: -1};
+    const state = {input, menu, wrap: input.parentElement, several, provider: providerOf(input), model: input.dataset.servedModel || '', query: all ? '' : input.value, result: null, items: [], index: -1};
     active = state; input.setAttribute('aria-expanded', 'true'); paint();
     if (menu.showPopover) menu.showPopover();
     if (several) {
@@ -148,7 +150,7 @@
     if (active === state) paint();
   }
   function scan() {
-    if (active && (!active.input.isConnected || active.input.closest('[hidden]') || active.provider !== root?.dataset.modelProvider)) close();
+    if (active && (!active.input.isConnected || active.input.closest('[hidden]') || active.provider !== providerOf(active.input))) close();
     // the model a Served by lists the providers of has moved (the server named the one the run sends): its rows follow
     else if (active && active.several && active.model !== (active.input.dataset.servedModel || '')) void open(active.input, !active.query);
     (root || document).querySelectorAll(root ? 'input[list="nb-models"], input[list="nb-served"]' : 'input[data-model-picker]:not([role])').forEach(input => {
