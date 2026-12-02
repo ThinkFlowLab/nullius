@@ -20,10 +20,11 @@ setup  - the task's instruction as the prompt; its own image (``image``: its
          (``internet``), and its check (``verify``: tests/ copied to /tests
          and test.sh run in the task's container once the agent has ended and
          what it left running is stopped - kept, for the tasks whose tests
-         talk to a service it was asked to leave running - with the way out
-         it downloads its test runner over, its results collected from
-         /logs/verifier). The tests reach the container only then; nothing is
-         written into the workspace.
+         count on a service its work leaves running - a reward left where
+         test.sh writes its own deleted first, as Harbor's verifier does,
+         with the way out it downloads its test runner over, its results
+         collected from /logs/verifier). The tests reach the container only
+         then; nothing is written into the workspace.
 score  - the reward test.sh wrote, read from what the check collected
 oracle - the reference control: solution/ copied to /solution and solve.sh
          run in the task's container, as the agent would have worked
@@ -60,16 +61,25 @@ INTERNET = {
     "setup-ubuntu-vm-ssh-key-auth", "train-python-code-skipgram-embeddings",
 }
 
-# Tasks whose tests talk to a service the agent was asked to start and leave running (a web server, an
-# SSH daemon, a virtual machine), from reading each tests/ folder: what the agent left running is kept
-# for their check. Every other task's check runs with nothing of the agent's still running.
+# Tasks whose tests count on a service the agent's work leaves running, as Harbor leaves everything running for
+# every task: from reading each tests/ folder and each solve.sh, then from running the reference solution of
+# those that leave something up. Most are asked to start it (a web server, an SSH daemon, a virtual machine).
+# Two only look as if their tests started it themselves: secure-postgres-schema-migration's start PostgreSQL
+# only when its socket file is missing, and a server the run stopped leaves that file; implement-idcard-flask-api's
+# start the server with the tests' own Python, which has no Flask. What the agent left running is kept for their
+# check. Every other task's check runs with nothing of the agent's still running.
 KEEP_PROCESSES = {
     "boot-debian-qemu-with-ssh-check", "build-grpc-user-profile-service", "build-nginx-1-24-production-server",
     "build-prime-factorization-http-api", "configure-apache-analytics-virtualhost",
     "configure-apache-logging-and-rate-limit", "configure-localhost-ssh-key-login",
-    "find-invalid-blockchain-transactions", "setup-mlflow-sqlite-server", "setup-ubuntu-vm-ssh-key-auth",
+    "find-invalid-blockchain-transactions", "implement-idcard-flask-api", "secure-postgres-schema-migration",
+    "setup-mlflow-sqlite-server", "setup-ubuntu-vm-ssh-key-auth",
 }
 LOGS = "/logs/verifier"
+
+# Harbor deletes the reward files before it runs a task's tests (its verifier's _remove_reward_files), so a
+# reward written before them never counts when test.sh ends without writing its own. The check does the same.
+CHECK = ["bash", "-c", f"rm -f -- {LOGS}/reward.txt {LOGS}/reward.json; exec bash /tests/test.sh"]
 
 
 def tasks():
@@ -125,7 +135,7 @@ def setup(unit, dir):
     return {"prompt": prompt, "environment": "task", "image": image,
             **({"internet": True} if unit in INTERNET else {}),
             **({"agent_seconds": agent} if agent else {}),                # the task's own agent timeout, not the run's
-            "verify": {"copy": {f"{unit}/tests": "/tests"}, "run": ["bash", "/tests/test.sh"], "collect": LOGS,
+            "verify": {"copy": {f"{unit}/tests": "/tests"}, "run": CHECK, "collect": LOGS,
                        "seconds": (t.get("verifier") or {}).get("timeout_sec") or 600, "network": True,
                        **({"keep_processes": True} if unit in KEEP_PROCESSES else {})}}
 

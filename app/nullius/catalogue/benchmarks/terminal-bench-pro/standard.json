@@ -32,6 +32,7 @@
     {
       "id": "full",
       "label": "All 198 tasks",
+      "summary": "195 of them need the authors' registry and end in setup errors without it.",
       "units": 198,
       "environment": "task"
     }

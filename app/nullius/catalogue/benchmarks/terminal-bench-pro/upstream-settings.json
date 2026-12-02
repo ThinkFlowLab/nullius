@@ -42,7 +42,7 @@
   {"entry": "task.toml", "setting": "environment.gpus", "values": "0, or unset", "default": "0",
    "nullius": "fixed:0 - no task asks for one"},
   {"entry": "task.toml", "setting": "environment.network_mode (allow_internet in older Harbor releases)", "values": "no task sets it", "default": "public (Harbor's)",
-   "nullius": "fixed:per task - the internet for the 23 tasks whose reference solution downloads something, the model route alone for the others, as the Terminal-Bench 2.0 entry does; the tests get a network after the agent ends; said in the limitations"},
+   "nullius": "fixed:per task - the internet for the 23 tasks whose reference solution downloads something, the model route alone for the others; the tests get a network after the agent ends; said in the limitations"},
   {"entry": "task.toml", "setting": "metadata (difficulty, category, tags, time estimates, author)", "values": "per task", "default": "per task",
    "nullius": "fixed:difficulty and category - a listing's categories; the rest is not read"},
   {"entry": "environment/Dockerfile", "setting": "FROM", "values": "two images of the authors' registry (197 tasks), python:3.11-slim, python:3.13-slim", "default": "per task",

@@ -20,12 +20,14 @@
     "All but three tasks build on images from the authors' registry, skylensage-registry.cn-hangzhou.cr.aliyuncs.com. It did not answer during validation (upstream issue 10): those tasks end in setup errors. The one-task dataset does not need it.",
     "A local run is not a leaderboard entry: results go to the authors by email, and they alone run the 200 private tasks.",
     "The authors replaced apache-log-security-analyzer after release v1.0, for quality issues.",
-    "Most tests download package lists and uv within their time limit, 360 seconds for 165 tasks: on a slow connection they can time out."
+    "Most tests download package lists and uv within their time limit, 360 seconds for 164 tasks: on a slow connection they can time out."
   ],
   "limitations": [
     "optimize-product-search-query and retrieve-vault-root-token are left out: their image starts a service from its ENTRYPOINT, which Nullius replaces and Harbor keeps.",
     "Nullius gives public internet access to 23 tasks, those whose reference solution downloads something, during the agent or reference solution. The other 175 keep only their model route; Harbor gives it to every task.",
-    "On Nullius, the tests get internet access after the agent ends. What the agent left running is stopped first, except in the 10 tasks whose tests need it."
+    "On Nullius, the tests get internet access after the agent ends. What the agent left running is stopped first, except in the 12 tasks whose tests need it.",
+    "fix-jni-unsatisfiedlinkerror-path cannot pass on Nullius: its tests download a Maven plugin, and Maven ignores the proxy variables that are the tests' only way out.",
+    "The 195 tasks that build on the authors' registry have not been run through Nullius."
   ],
   "datasets": [
     {
