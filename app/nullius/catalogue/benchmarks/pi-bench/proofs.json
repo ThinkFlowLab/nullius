@@ -1,0 +1,107 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "pi-bench",
+  "versions": {
+    "": {
+      "proven": {
+        "pi-bench": {
+          "units": {
+            "units": 5,
+            "passed": "5 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/5",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 5,
+            "source": "nullius",
+            "judge": "gpt-5.4"
+          }
+        },
+        "pi-bench-researcher": {
+          "units": {
+            "units": 1,
+            "passed": "1 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/1",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 1,
+            "source": "nullius",
+            "judge": "gpt-5.4"
+          }
+        },
+        "pi-bench-marketer": {
+          "units": {
+            "units": 1,
+            "passed": "1 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/1",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 1,
+            "source": "nullius",
+            "judge": "gpt-5.4"
+          }
+        },
+        "pi-bench-pharmacist": {
+          "units": {
+            "units": 1,
+            "passed": "1 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/1",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 1,
+            "source": "nullius",
+            "judge": "gpt-5.4"
+          }
+        },
+        "pi-bench-law-trainee": {
+          "units": {
+            "units": 1,
+            "passed": "1 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/1",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 1,
+            "source": "nullius",
+            "judge": "gpt-5.4"
+          }
+        },
+        "pi-bench-financier": {
+          "units": {
+            "units": 1,
+            "passed": "1 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/1",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 1,
+            "source": "nullius",
+            "judge": "gpt-5.4"
+          }
+        }
+      }
+    }
+  }
+}
