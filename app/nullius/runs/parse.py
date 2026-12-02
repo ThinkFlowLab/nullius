@@ -104,6 +104,7 @@ def _reruns(res: dict) -> list:
                     **({"no_result": empty} if empty else {}),
                     # its trials' costs, kept when its ledger could not be read at its end, are not what it spent
                     "max_usd": num(r.get("max_usd")), "spent_usd": None if r.get("spent_from") == "trials" else num(r.get("spent_usd")),
+                    "unsettled_usd": num(r.get("unsettled_usd")),
                     "stopped": r.get("stopped") is True})
     return out
 
@@ -540,7 +541,7 @@ class Job:
     start_with: dict = field(default_factory=dict)
     # Each time chosen trials of a Nullius standard job were run again in it (``result.json`` ``reruns``,
     # ``standard/runner/rerun.py``): {at, reason, trials, replaced [{trial, unit, try, was, now}], begun [{trial, unit,
-    # now}] and no_result [trial] when it had any, max_usd, spent_usd, stopped}, oldest first. [] for a job never
+    # now}] and no_result [trial] when it had any, max_usd, spent_usd, unsettled_usd, stopped}, oldest first. [] for a job never
     # run again.
     reruns: list = field(default_factory=list)
     # How the job was launched, as its config.json recorded it with Harbor's
