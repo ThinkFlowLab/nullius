@@ -176,5 +176,6 @@ Short and plain: issues, pull requests, their comments, docs.
 | Tasks that may be flawed or ambiguous | `/flag-tasks` |
 | A benchmark's Leaderboard labels | `/label-benchmark` |
 | Stale docs | `/docs-drift` |
+| Page loading time | `/page-performance` |
 | The website; a release | `app/site/README.md`; `app/packaging/README.md` |
 | This machine | `.claude/environment.local.md`, if present |

@@ -94,6 +94,8 @@ each named ``<benchmark>:<key>``, and the loader rebuilds the benchmark's
 from __future__ import annotations
 
 import contextlib
+from contextvars import ContextVar
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -109,6 +111,32 @@ from . import names, proofs
 STANDARD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # the standard's folder, which holds this one
 CATALOGUE = os.path.join(os.path.dirname(STANDARD), "catalogue")
 KITS = os.path.join(STANDARD, "kits")
+
+_READS: ContextVar[Optional[dict]] = ContextVar("definition_reads", default=None)
+
+
+@contextlib.contextmanager
+def reading():
+    """Reuse loads during one read-only operation; callers still own their data.
+
+    Each scope starts fresh and restores its enclosing scope, even on failure.
+    Do not span writes or run execution: files and evidence are read again by
+    the next operation. No Flask dependency, so shell callers can use it too.
+    """
+    token = _READS.set({})
+    try:
+        yield
+    finally:
+        _READS.reset(token)
+
+
+def _read_once(key: tuple, read: Callable):
+    cache = _READS.get()
+    if cache is None:
+        return read()
+    if key not in cache:
+        cache[key] = read()
+    return deepcopy(cache[key])
 
 KINDS = {
     "benchmark": {"schema": "nullius.benchmark/v1", "dir": "benchmarks", "file": "standard.json"},
@@ -2115,6 +2143,12 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
     resolved (:func:`resolve`) to its default version, or, with ``every``, to
     each of its versions in turn - a benchmark as an agent or a Module."""
     kind = names.kind(kind)
+    return _read_once(("load", kind, os.fspath(root) if root is not None else None,
+                       every, os.getcwd(), CATALOGUE, paths.catalogue_dir(), paths.proofs_dir()),
+                      lambda: _load(kind, root, every))
+
+
+def _load(kind: str, root: Optional[str], every: bool) -> Tuple[List[dict], List[str]]:
     name = KINDS[kind]["file"]
     selected = storage.folders(KINDS[names.kind(kind)]["dir"], CATALOGUE, root)
     out, bad = [], []
@@ -2149,6 +2183,10 @@ def get(kind: str, ref: str, root: Optional[str] = None) -> Optional[dict]:
 
 def kits() -> List[dict]:
     """The conformance kits: benchmarks kept in this package, one per port."""
+    return _read_once(("kits", KITS, CATALOGUE, paths.catalogue_dir(), paths.proofs_dir()), _kits)
+
+
+def _kits() -> List[dict]:
     out = []
     for n in sorted(os.listdir(KITS)):
         path = os.path.join(KITS, n, "standard.json")
@@ -2162,7 +2200,10 @@ def kits() -> List[dict]:
 
 def kit(port: str) -> Optional[dict]:
     name = (ports.PORTS.get(names.port(port)) or {}).get("kit")
-    return next((k for k in kits() if k["key"] == name), None) if name else None
+    if not name:
+        return None
+    return _read_once(("kit", name, KITS, CATALOGUE, paths.catalogue_dir(), paths.proofs_dir()),
+                      lambda: next((k for k in kits() if k["key"] == name), None))
 
 
 # A kit is made stronger under the same port - more checks of the same

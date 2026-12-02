@@ -32,6 +32,7 @@ from . import execute
 from .filters import agent_mark_url
 
 
+@definitions.reading()
 def _page(kind: str):
     example = os.path.join(definitions.CATALOGUE, "modules", "keyword-memory") if kind == "module" else None
     found = standard_recipe.entries(kind, own=True)

@@ -37,7 +37,7 @@
 <body{% if embedded %} class="settings-embedded"{% endif %}>
 <script src="{{ url_for('static', filename='notifications.js') }}"></script>
 <a class="skip-link" href="#main-content">Skip to content</a>
-{% include "_icons.svg" %}
+{% include "_icon_refs.html" %}
 
 <div class="shell">
   {% set ep = request.endpoint or '' %}

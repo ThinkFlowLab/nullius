@@ -75,6 +75,32 @@ class Tabs(unittest.TestCase):
                 self.assertIn(f'href="/{route}/{entry["key"]}"', tree)
             self.assertIn('class="tree-caret"', tree)
 
+    def test_catalogue_reads_refresh_after_requests_and_render_failures(self):
+        root = self.tmp / "catalogue"
+        shutil.copytree(ROOT, root)
+        path = root / "agents/fake/agent.json"
+        body = json.loads(path.read_text())
+        with patch.object(definitions, "load", lambda kind, root=None, every=False: _LOAD(kind, str(self.tmp / "catalogue"), every)):
+            self.get("/agents")
+            body["label"] = "Changed between requests"
+            path.write_text(json.dumps(body))
+            self.assertIn(body["label"], self.get("/agents").get_data(as_text=True))
+            with patch.object(web.agents, "render_template", side_effect=RuntimeError("render failed")):
+                with self.assertRaisesRegex(RuntimeError, "render failed"):
+                    self.client.get("/agents")
+            body["label"] = "Recovered after failure"
+            path.write_text(json.dumps(body))
+            # Also check an unscoped caller: failed rendering must leave no cache behind.
+            self.assertEqual(definitions.load("agent")[0][0]["label"], body["label"])
+            self.assertIn(body["label"], self.get("/agents").get_data(as_text=True))
+
+    def test_catalogue_pages_match_uncached_reads(self):
+        for route in ("/agents", "/agents/fake", "/new-run", "/recipes", "/settings"):
+            with self.subTest(route=route):
+                cached = self.get(route).data
+                with patch.object(definitions, "_read_once", side_effect=lambda key, read: read()):
+                    self.assertEqual(self.get(route).data, cached)
+
     def test_active_catalogue_tree_is_open_before_javascript(self):
         for url, tree in (("/kits/agent-task-v1", "kits"), ("/agents/fake", "agent"), ("/modules/fakemem", "module")):
             with self.subTest(url=url):

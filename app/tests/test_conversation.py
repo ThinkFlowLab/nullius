@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from collections import Counter
+from unittest.mock import patch
 
 from nullius.traces import trace, trajectory
 from nullius.traces.spans import Span
@@ -24,6 +25,39 @@ class ConversationPages(unittest.TestCase):
         self.assertLess(len(json.dumps(data)), 11000)
         self.assertNotIn("message-99", json.dumps(data))
 
+    def test_no_search_only_redacts_the_visible_page_and_selected_content(self):
+        steps = [trajectory.Step(i, "agent", "", f"message-{i} " + "x" * 1000,
+                 [{"name": "Read", "arguments": "{}", "observation": f"result-{i} " + "y" * 1000}])
+                 for i in range(100)]
+        tr = capture(steps)
+        for query in ("", "  "):
+            for page_number in (1, 2, 9):
+                with self.subTest(query=query, page=page_number):
+                    with patch.object(conversation, "redact", wraps=conversation.redact) as redact:
+                        result = conversation.page(tr, query=query, page=page_number)
+                    visible = {r["position"] for r in result["rows"]}
+                    inspected = [c.args[0] for c in redact.call_args_list]
+                    self.assertEqual(result["matches"], 100)
+                    for i, step in enumerate(steps):
+                        if i not in visible:
+                            self.assertNotIn(step.message, inspected)
+                            self.assertNotIn(step.tool_calls[0]["observation"], inspected)
+                    self.assertIn(steps[result["selected"]["position"]].message, inspected)
+
+    def test_search_uses_redacted_text_in_hidden_messages_and_tool_results(self):
+        steps = [trajectory.Step(i, "agent", "", "ordinary") for i in range(20)]
+        steps[-1].message = "late message sk-secret123456789"
+        steps[-1].tool_calls = [{"name": "Read", "arguments": "{}",
+                                "observation": "late result token=abcdefghijk"}]
+        tr = capture(steps)
+        for query in ("late message", "late result"):
+            result = conversation.page(tr, query=query)
+            self.assertEqual(result["selected"]["position"], 19)
+            self.assertNotIn("secret123456789", json.dumps(result))
+            self.assertNotIn("abcdefghijk", json.dumps(result))
+        for query in ("secret123456789", "abcdefghijk"):
+            self.assertEqual(conversation.page(tr, query=query)["matches"], 0)
+
     def test_search_reads_beyond_index_preview_and_first_content_chunk(self):
         tr = capture([trajectory.Step(4, "agent", "", "head " + "x" * 20000 + "needle")])
         data = conversation.page(tr, query="NEEDLE")
@@ -32,6 +66,49 @@ class ConversationPages(unittest.TestCase):
         end = conversation.page(tr, query="needle", chunk=999)["selected"]["content"]
         self.assertTrue(end["text"].endswith("needle"))
         self.assertEqual(end["chunk"], end["chunks"] - 1)
+
+    def test_search_reuses_loaded_text_but_redacts_replacements_and_metadata(self):
+        raw = {"steps": [{"step_id": 9, "source": "token=sourcecredential", "message":
+            "Straße message sk-secret123456789", "tool_calls": [{"tool_call_id": "token=idcredential",
+            "function_name": "Read", "arguments": {"token": "argumentcredential"}}],
+            "observation": {"results": [{"source_call_id": "token=idcredential",
+                "content": "result password=observationcredential"}]}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "trajectory.json")
+            with open(path, "w") as handle:
+                json.dump(raw, handle)
+            trajectory.load(path)
+            tr = trajectory.load(path)  # exercise the cache's defensive copy
+            bodies = [tr.steps[0].message, tr.steps[0].tool_calls[0]["arguments"],
+                      tr.steps[0].tool_calls[0]["observation"]]
+            with patch.object(trajectory, "redact", wraps=trajectory.redact) as redact:
+                self.assertEqual(conversation.page(tr, query="absent")["matches"], 0)
+            inspected = [c.args[0] for c in redact.call_args_list]
+            for body in bodies:
+                self.assertNotIn(body, inspected)
+            for query in ("STRASSE", "result", "[REDACTED]"):
+                self.assertEqual(conversation.page(tr, query=query)["matches"], 1)
+            for secret in ("sourcecredential", "idcredential", "secret123456789",
+                           "argumentcredential", "observationcredential"):
+                self.assertEqual(conversation.page(tr, query=secret)["matches"], 0)
+            # String operations and field replacement cannot inherit trust.
+            tr.steps[0].message += " password=replacementcredential"
+            tr.steps[0].tool_calls[0]["arguments"] = "token=replacementcredential"
+            tr.steps[0].tool_calls[0]["observation"] = "secret=replacementcredential"
+            self.assertEqual(conversation.page(tr, query="replacementcredential")["matches"], 0)
+            self.assertNotIn("replacementcredential", json.dumps(conversation.page(tr)))
+            self.assertNotIn("replacementcredential", trajectory.load(path).steps[0].message)
+
+    def test_search_refreshes_after_a_loaded_source_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "trajectory.json")
+            for message in ("original", "updated token=hiddencredential"):
+                with open(path, "w") as handle:
+                    json.dump({"steps": [{"message": message}]}, handle)
+                tr = trajectory.load(path)
+                self.assertEqual(conversation.page(tr, query=message.split()[0])["matches"], 1)
+            self.assertEqual(conversation.page(tr, query="original")["matches"], 0)
+            self.assertEqual(conversation.page(tr, query="hiddencredential")["matches"], 0)
 
     def test_gappy_and_duplicate_step_ids_keep_source_order_and_identity(self):
         tr = capture([trajectory.Step(sid, "agent", "", str(i)) for i, sid in enumerate([1, 42, 42, 900])])

@@ -4,12 +4,13 @@ identity (`nullius.judge.store`). Advisory beside the recorded evidence,
 never in its place."""
 from __future__ import annotations
 
+from copy import deepcopy
 import functools
 import hashlib
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from flask import abort, jsonify, redirect, request, url_for
+from flask import has_request_context, abort, jsonify, redirect, request, url_for
 from nullius.judge import batch, client, lanes, questions as Q, state as judge_state, store
 from nullius.runs import feasibility
 from nullius.traces import trajectory
@@ -655,8 +656,14 @@ def task_slot(trial) -> str:
 
 
 def task_record(job, trial) -> dict | None:
-    rec = store.load(store.home(), task_key(job), task_slot(trial), lane=store.TASKS, old=old_of(job))
-    return rec if store.is_current(rec) else None
+    """One read per task slot on a display request; writes and background work read afresh."""
+    home, dataset, slot = store.home(), task_key(job), task_slot(trial)
+    memo = shared.request_memo("task_records") if has_request_context() and request.method in ("GET", "HEAD") else {}
+    identity = (home, ws_dir(), job.dir, job.uid, job.job_id, dataset, slot)
+    if identity not in memo:
+        rec = store.load(home, dataset, slot, lane=store.TASKS, old=old_of(job))
+        memo[identity] = rec if store.is_current(rec) else None
+    return deepcopy(memo[identity])
 
 
 @app.template_global()

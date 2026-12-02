@@ -8,6 +8,7 @@ import socket
 from flask import abort, flash, jsonify, redirect, render_template, request, url_for
 from nullius import access, constraints, execution, hosts, paths, prerequisites, prices, providers, sandbox, secrets, settings
 from nullius.standard.backends import boat, container
+from nullius.standard.contract import definitions
 from nullius.standard.pages import recipe as standard_recipe
 from nullius.judge import client, store as judge_store
 
@@ -16,6 +17,7 @@ from . import shared
 
 
 @app.route("/settings")
+@definitions.reading()
 def settings_page():
     """Every variable the application reads, its state and where it comes
     from; a secret by presence only."""

@@ -8,7 +8,7 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/live-board.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the dialogs' frame #}
 <link rel="stylesheet" href="{{ url_for('static', filename='runs/board.css') }}">{% endblock %}
-{% block body %}{% set oc = job.counts %}
+{% block body %}{% set oc = job.counts %}{% set scored_only = job.scored_only %}
 
 {#- What tells this run from another, as its records say it (job.identity), as (name, value) rows of the card each
     belongs to; a fact not recorded has no row. The caps stay under Run totals. -#}
@@ -203,7 +203,7 @@
     <div class="hero{{ ' long' if (control.n_behaved ~ '/' ~ control.n)|length > 4 }}">{{ control.n_behaved }}<small>/{{ control.n }}</small></div>
     <div class="hk"><dl><dt>raw rate</dt><dd>—</dd><dt>adjusted rate</dt><dd>—</dd></dl></div>
   </div>
-  {% elif job.scored_only %}
+  {% elif scored_only %}
   {#- a benchmark that gives a score and no pass or fail: the mean score is the headline, and the rates are shown as absence #}
   <div class="blk b-rate" id="run-hero">
     <div class="lab"><span class="def" data-tip="This benchmark gives each trial a score and no pass or fail, so there is no solve rate: the mean score{% if job.n_scored_parts %}, over every one of the {{ job.n_scored_parts }} scored{% endif %}, stands here.">Mean score</span></div>
@@ -398,7 +398,7 @@
     <div class="kv" data-tip="Best score per unit, averaged within each group, then over {{ scores.groups }} groups"><span class="k">Grouped best of {{ scores.attempts }}</span><span class="v">{{ '%.4f'|format(scores.grouped_best) }}</span></div>
     {% endif %}
     {% endif %}
-    {% if job.mean_score is not none %}<div class="kv" data-tip="{% if job.n_scored_parts %}The mean score over every one of the {{ job.n_scored_parts }} scored, whichever trial it is under{% else %}The mean of each item's graded score (an F1, partial credit){% endif %}{% if not job.scored_only %}; the rates count an item resolved at its benchmark's pass mark{% endif %}"><span class="k">Mean score</span><span class="v">{{ '%.2f'|format(job.mean_score) }}</span></div>{% endif %}
+    {% if job.mean_score is not none %}<div class="kv" data-tip="{% if job.n_scored_parts %}The mean score over every one of the {{ job.n_scored_parts }} scored, whichever trial it is under{% else %}The mean of each item's graded score (an F1, partial credit){% endif %}{% if not scored_only %}; the rates count an item resolved at its benchmark's pass mark{% endif %}"><span class="k">Mean score</span><span class="v">{{ '%.2f'|format(job.mean_score) }}</span></div>{% endif %}
     {% if job.mean_score_planned is not none %}<div class="kv" id="planned-mean-total" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0"><span class="k">Mean over planned</span><span class="v">{{ '%.2f'|format(job.mean_score_planned) }}</span></div>{% endif %}
     {% for g in job.score_by_group %}<div class="kv by-group" data-tip="The mean score of the {{ g.n }} scored with {{ job.parts_by }} {{ g.group }}"><span class="k">{{ job.parts_by|capitalize }} {{ g.group }}</span><span class="v">{{ '%.2f'|format(g.mean) }} <small class="faint">{{ g.n }}</small></span></div>{% endfor %}
     {% if job.duration_min %}<div class="kv" data-tip="{{ 'Start to finish of each of its runs, added' if job.reruns else 'Start to finish, the whole run' }}"><span class="k">Duration</span><span class="v">{{ job|run_min|runtime }}</span></div>{% endif %}
@@ -536,11 +536,11 @@
           {%- if again_now %} <span class="badge again-now" title="Running again: its earlier result stands until the new one lands">running again</span>{% endif %}</td>
         <td class="outcome">{% set plain = t.outcome in ('resolved', 'scored') %}{# one form for every trial: its number, its square, and its outcome in words unless it passed or was scored #}
           <span class="group-pass">
-            {%- if t.score is not none and (job.scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</b>
-            {%- elif job.scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">—</b>
+            {%- if t.score is not none and (scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</b>
+            {%- elif scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">—</b>
             {%- else %}<b>{{ 1 if t.outcome == 'resolved' else 0 }}/1</b>{% endif -%}
             <span class="sqs" aria-hidden="true">{{ square(t) }}</span><span class="oc-word{{ ' sr' if plain else '' }}">{{ t.outcome_label }}</span></span>
-          {%- if t.score is not none and not (job.scored_only or t.outcome == 'scored') %} <span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}
+          {%- if t.score is not none and not (scored_only or t.outcome == 'scored') %} <span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}
           {%- set stop = ending(t) %}{% if stop %} <span class="stop-reason">{{ stop }}</span>{% endif %}
           {%- if t.n_rate_limited_retries %} <span class="badge rate-limits" title="{{ t.n_rate_limited_retries }} rate-limited call{{ '' if t.n_rate_limited_retries == 1 else 's' }} retried by the agent's SDK (agent/gateway.log); the run survived them, so the outcome does not show them">429 ×{{ t.n_rate_limited_retries }}</span>{% endif -%}
           {%- if t.exception_type %}

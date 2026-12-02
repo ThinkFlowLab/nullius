@@ -1,4 +1,4 @@
-{#- The interface's icons, included by base.html: one symbol each, referenced by <use href="#i-NAME">.
+{#- The interface's icons, served by web/icons.py: one symbol each; base.html keeps local <use href="#i-NAME"> references.
     Stroked in the item's colour (`.ic` in style.css), most with a tone under the strokes: the same colour at
     --ic-duo's opacity. A redrawn symbol holds three drawings, one per
     displayed size, each on its own grid and never scaled: a 16-grid and a 24-grid with a 1 px stroke, a 32-grid

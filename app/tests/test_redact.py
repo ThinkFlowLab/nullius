@@ -67,6 +67,31 @@ class PrefixedNamesAndBareTokens(unittest.TestCase):
                 self.assertEqual(redact(want), want)
 
 
+class LargeMessages(unittest.TestCase):
+    def test_credentials_anywhere_in_long_messages_still_go(self):
+        cases = PrefixedNamesAndBareTokens.DECISIONS + (
+            ("sk-abcdefghijk", MARK),
+            ("AIza" + "a" * 30, MARK),
+            ("xoxb-" + "a" * 20, MARK),
+            ("Bearer abcdefghijkl", "Bearer " + MARK),
+            ("github_pat_" + "a" * 20, MARK),
+            ("APIKEY=abcdefghijk", "APIKEY=" + MARK),
+            ("access-key=abcdefghijk", "access-key=" + MARK),
+            ("PASSWORD=abcdefghijk", "PASSWORD=" + MARK),
+            ("ſecret=abcdefghijk", "ſecret=" + MARK),
+            ("apı_key=abcdefghijk", "apı_key=" + MARK),
+        )
+        padding = "ordinary content 0123456789 " * 800
+        for text, expected in cases:
+            for left, right in (("", padding), (padding, padding), (padding, "")):
+                with self.subTest(text=text, position=(bool(left), bool(right))):
+                    self.assertEqual(redact(left + text + " " + right), left + expected + " " + right)
+
+    def test_long_clean_ascii_and_unicode_survive(self):
+        for text in ("ordinary content 0123456789 " * 800, "résultat sans identifiant " * 800):
+            self.assertEqual(redact(text), text)
+
+
 class EndpointUrls(unittest.TestCase):
     """Plain model endpoints and documentation URLs remain readable. Credentials
     embedded in URL paths or queries are redacted at token boundaries."""

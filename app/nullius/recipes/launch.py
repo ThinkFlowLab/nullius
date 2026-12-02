@@ -9,7 +9,7 @@ Every name here has to match what Harbor accepts - an agent's import path, the
 ``--ak`` a parameter is sent as - and this repository has no Harbor source to
 check them against.
 """
-from dataclasses import asdict
+from copy import deepcopy
 
 # `kind` groups the builder's agent list: the reference agent a benchmark
 # brings and the controls that bracket it.
@@ -53,7 +53,7 @@ LAUNCH = {
 }
 
 
-def payload(cat, jobs):
+def payload(cat, jobs, *, standard_benchmarks=None):
     from nullius import providers
     from nullius.standard.pages import recipe as standard
     models = sorted({j.model_name for j in jobs if j.model_name})
@@ -68,9 +68,13 @@ def payload(cat, jobs):
         # the providers a run is sent to, from the registry
         "providers": providers.run_choices(),
         # the standard's benchmarks, agents and Modules, and why a pair does not fit (standard/pages/recipe.py, choices)
-        "standard": standard.choices(),
-        "parameters": PARAMETERS, "benchmarks": [asdict(b) | {"label": b.label} for b in cat.benchmarks],
-        "datasets": [asdict(d) | LAUNCH.get(d.key, {}) for d in cat.datasets],
+        "standard": standard.choices(benchmark_keys=standard_benchmarks),
+        # Only launch facts: catalogue prose, citations and evidence are read on its own pages.
+        "parameters": PARAMETERS,
+        "benchmarks": [deepcopy({k: getattr(b, k) for k in ("key", "title", "label", "harness", "timeouts", "published", "task_count")})
+                       for b in cat.benchmarks],
+        "datasets": [{k: getattr(d, k) for k in ("key", "title", "benchmark", "tasks", "registry", "hub")} | LAUNCH.get(d.key, {})
+                     for d in cat.datasets],
         "models": models, "defaultModel": latest,
         "seenLocal": sorted({j.dataset_path for j in jobs if j.dataset_path}),
         "seenRegistry": sorted({j.dataset for j in jobs if "@" in j.dataset}),
