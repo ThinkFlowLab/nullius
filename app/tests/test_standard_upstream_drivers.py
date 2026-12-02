@@ -155,6 +155,103 @@ def _driver(test, b, up, data, cwd=None, **more) -> jsonl.Proc:
     return p
 
 
+class BrowseComp(unittest.TestCase):
+    """On one made-up row, encrypted as the test set is, with the upstream's own derive_key: the score is the
+    upstream's own loop's at each version, so a grader that writes "correct: yes" counts for nothing at the
+    pin and passes at the fork; and a listing gives the topic alone."""
+
+    ROW = {"problem": "A made-up question?", "answer": "a made-up answer", "problem_topic": "Other", "canary": "a made-up canary"}
+    VERDICT = "extracted_final_answer: a made-up answer\n\nreasoning: they match\n\ncorrect: yes\n\nconfidence: 100"
+    # simple_evals.py writes its gpt-4.1 row and its grading sampler alike; its o1 row
+    CHAT = ("chat_completion_sampler",
+            "m.ChatCompletionSampler(model='gpt-4.1-2025-04-14', system_message=m.OPENAI_SYSTEM_MESSAGE_API, max_tokens=2048)")
+    O1 = ("o_chat_completion_sampler", "m.OChatCompletionSampler(model='o1')")
+    # The upstream itself, by the driver's interpreter. "file": the row encrypted and written as the test set
+    # is. "prompt": its QUERY_TEMPLATE. "loop": BrowseCompEval.__call__ on the row, its samplers on loopback.
+    THEIRS = """
+import base64, importlib, json, os, sys
+up = os.path.normpath(os.environ["NULLIUS_UPSTREAM"])
+sys.path.append(os.path.dirname(up))
+load = lambda name: importlib.import_module(os.path.basename(up) + "." + name)
+out, sys.stdout, args = sys.stdout, sys.stderr, json.loads(sys.argv[1])
+ev = load("browsecomp_eval")
+def sampler(module, expression, base):
+    os.environ["OPENAI_BASE_URL"], os.environ["OPENAI_API_KEY"] = base, "k"
+    return eval(expression, {"m": load("sampler." + module)})
+if args["do"] == "file":
+    def encrypted(text, password):
+        data = text.encode()
+        return base64.b64encode(bytes(a ^ b for a, b in zip(data, ev.derive_key(password, len(data))))).decode()
+    row = dict(args["row"], **{k: encrypted(args["row"][k], args["row"]["canary"]) for k in ("problem", "answer")})
+    ev.pandas.DataFrame([row]).to_csv(args["path"], index=False)
+    said = args["path"]
+elif args["do"] == "prompt":
+    said = ev.QUERY_TEMPLATE.format(Question=args["question"])
+else:
+    row = [r.to_dict() for _, r in ev.pandas.read_csv(args["path"]).iterrows()][0]
+    loop = ev.BrowseCompEval.__new__(ev.BrowseCompEval)
+    loop.examples = [row]
+    loop.grader_model = sampler(*args["grader"], args["judge"])
+    said = float(loop(sampler(*args["answerer"], args["model"])).score)
+print(json.dumps(said), file=out)
+"""
+
+    def setUp(self):
+        self.versions = [_installed("browsecomp"), _installed("browsecomp@grading-fix")]
+        if not all(self.versions):
+            self.skipTest("BrowseComp's upstreams and driver environment are not installed (cli prove browsecomp, then browsecomp@grading-fix)")
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.data = self.theirs(0, do="file", row=self.ROW, path=os.path.join(self.tmp, "made-up.csv"))
+
+    def theirs(self, version, **args):
+        _, up, drv = self.versions[version]
+        return _upstream_says(drv, up, self.THEIRS, args)
+
+    def test_a_grader_that_says_yes_counts_for_nothing_at_the_pin_and_passes_at_the_fork(self):
+        judged, judge = _fake_model(self, self.VERDICT)
+        asked, model = _fake_model(self, "a made-up answer")
+        said = []
+        for n, (b, up, _) in enumerate(self.versions):
+            p = _driver(self, b, up, self.data)
+            answer = p.request("answer", unit="0001", dir=self.tmp, setup="original", model="gpt-4.1", base_url=model, key="k")["answer"]
+            got = p.request("score", unit="0001", dir=self.tmp, transcript=[], answer=answer, setup="original",
+                            judge={"model": "gpt-4.1-2025-04-14", "base_url": judge, "key": "k"})
+            said.append((got["reward"], got["passed"], got["detail"]["upstream"]))
+            self.assertEqual(got["reward"], self.theirs(n, do="loop", path=self.data, answerer=self.CHAT, model=model, grader=self.CHAT, judge=judge))
+            self.assertEqual(judged[-2], judged[-1])                  # the grader's request is the one the upstream's own loop sends
+        self.assertEqual(said, [(0.0, False, {"is_correct": False, "is_incorrect": False}),       # neither: the whole verdict line is no "yes"
+                                (1.0, True, {"is_correct": True, "is_incorrect": False})])
+        self.assertEqual({k: v for k, v in judged[0].items() if k != "messages"},
+                         {"model": "gpt-4.1-2025-04-14", "temperature": 0.5, "max_tokens": 2048})
+        self.assertEqual(judged[0]["messages"][0], {"role": "system", "content": "You are a helpful assistant."})
+        self.assertEqual(asked[0]["messages"][-1]["content"], self.theirs(0, do="prompt", question=self.ROW["problem"]))
+
+    def test_a_reply_with_no_content_is_graded_as_the_upstreams_loop_grades_it(self):
+        """The o-series sampler returns it unchecked, and the loop hands None to its grader."""
+        judged, judge = _fake_model(self, self.VERDICT.replace("yes", "no"))
+        _, model = _fake_model(self, None)
+        b, up, _ = self.versions[1]
+        p = _driver(self, b, up, self.data)
+        answer = p.request("answer", unit="0001", dir=self.tmp, setup="original", model="o1", base_url=model, key="k")["answer"]
+        self.assertEqual(answer, "None")
+        got = p.request("score", unit="0001", dir=self.tmp, transcript=[], answer=answer, setup="original",
+                        judge={"model": "gpt-4.1-2025-04-14", "base_url": judge, "key": "k"})
+        self.assertEqual(got["reward"], self.theirs(1, do="loop", path=self.data, answerer=self.O1, model=model, grader=self.CHAT, judge=judge))
+        self.assertEqual(judged[0], judged[1])
+        self.assertIn("\n\n[response]: None\n\n", judged[1]["messages"][1]["content"])
+        self.assertEqual(got["detail"]["upstream"], {"is_correct": False, "is_incorrect": True})
+
+    def test_a_listing_gives_the_topic_and_no_text(self):
+        b, up, _ = self.versions[0]
+        p = _driver(self, b, up, self.data)
+        self.assertEqual(p.request("units", dataset="test")["units"], ["0001"])
+        self.assertEqual(p.request("describe", dataset="test"), {"units": {"0001": {"categories": {"topic": "Other"}}}})
+        self.assertEqual(p.request("setup", unit="0001", dir=self.tmp),
+                         {"prompt": self.theirs(0, do="prompt", question=self.ROW["problem"]), "environment": "web"})
+        self.assertEqual(p.request("oracle", unit="0001", dir=self.tmp), {"answer": self.ROW["answer"]})
+
+
 class Gsm8k(unittest.TestCase):
     ANSWERS = ["so #### 18", "#### 1,234", "#### -3.50", "no marker 18", "#### 18 and #### 19", "", "####18"]
 

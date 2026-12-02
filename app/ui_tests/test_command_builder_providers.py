@@ -183,7 +183,7 @@ class ProviderFromSettings(CompilerCase):
         self.assertEqual(self.on(['custom'], state % "'custom'", model_key=False)[1:3], ['', []])
         # Claude Code speaks Anthropic Messages, a judge chat: Anthropic serves the agent, and Run waits for a judge's
         # provider that serves chat, then for its key
-        judged = ("const b=C.standard().benchmarks.find(x=>x.judge&&!x.simulator);const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard(b.key,k);r.model='x';"
+        judged = ("const b=C.standard().benchmarks.find(x=>x.key==='healthagentbench');const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard(b.key,k);r.model='x';"
                   "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
                   "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
