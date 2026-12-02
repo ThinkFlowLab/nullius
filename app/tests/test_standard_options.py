@@ -281,7 +281,7 @@ class Builder(unittest.TestCase):
 
     def test_the_page_is_offered_each_option(self):
         page = recipe._other_page(self.defs()["agent"][0])
-        self.assertEqual(page["options"], {"effort": {"summary": EFFORT["summary"], "default": "medium", "values": ["low", "medium", "high"]}})
+        self.assertEqual(page["options"], {"effort": {"label": "Effort", "summary": EFFORT["summary"], "default": "medium", "values": ["low", "medium", "high"]}})
 
     def test_a_chosen_option_reaches_the_command_and_the_review(self):
         out = recipe.compile(self.recipe(options={"effort": "high"}), self.defs())
