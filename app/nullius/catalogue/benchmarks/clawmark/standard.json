@@ -82,7 +82,8 @@
       "id": "no_accounts",
       "label": "No accounts",
       "summary": "The 3 tasks that need no Notion or Google account.",
-      "units": 3
+      "units": 3,
+      "environment": "no-accounts"
     },
     {
       "id": "no_google",
@@ -123,7 +124,8 @@
       "id": "eda",
       "label": "EDA",
       "summary": "The upstream's tasks/eda.",
-      "units": 1
+      "units": 1,
+      "environment": "no-accounts"
     },
     {
       "id": "executive_assistant",
@@ -194,6 +196,11 @@
     "nouns": "tasks"
   },
   "environments": {
+    "no-accounts": {
+      "summary": "No account: the task's own mail and calendar servers.",
+      "dockerfile": "env/accounts.Dockerfile",
+      "local_ok": true
+    },
     "notion": {
       "summary": "A Notion workspace.",
       "dockerfile": "env/accounts.Dockerfile",
