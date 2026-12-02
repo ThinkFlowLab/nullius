@@ -200,13 +200,21 @@ class ProgressRecords(unittest.TestCase):
         outside = self.tmp / "outside.json"
         outside.write_text(json.dumps({"trials": ["external-marker"]}))
         checkpoint = path / ".work/progress.json"
-        for make in (lambda: checkpoint.symlink_to(outside), lambda: os.mkfifo(checkpoint)):
+
+        def directory(content=None):
+            checkpoint.mkdir()
+            if content:
+                (checkpoint / "keep.txt").write_text(content)
+        for make in (lambda: checkpoint.symlink_to(outside), lambda: os.mkfifo(checkpoint),
+                     directory, lambda: directory("existing evidence")):
             make()
             self.again(path, ["wrong"])
             self.assertNotIn("external-marker", json.loads(checkpoint.read_text())["trials"])
             self.assertEqual(progress.fold(progress.read(str(path)))["units"]["n"], 3)
             self.assertEqual(json.loads(outside.read_text()), {"trials": ["external-marker"]})
             checkpoint.unlink()
+        self.assertEqual(len(list(checkpoint.parent.glob("progress.json.*"))), 2)
+        self.assertEqual([p.read_text() for p in checkpoint.parent.glob("progress.json.*/keep.txt")], ["existing evidence"])
 
     @staticmethod
     def kill(path, root):

@@ -594,6 +594,8 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     except (OSError, ValueError):
         pass
     counted.update(name for name, info in empty.items() if info["folder"] or start is None or info["unit"] in start)
+    if os.path.lexists(checkpoint) and stat.S_ISDIR(os.lstat(checkpoint).st_mode):
+        os.replace(checkpoint, checkpoint + f".{time.time_ns()}")
     ondisk.write_whole(checkpoint, json.dumps({"trials": sorted(counted)}))
 
     def snapshot(results):
