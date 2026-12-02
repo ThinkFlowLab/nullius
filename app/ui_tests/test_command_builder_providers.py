@@ -167,8 +167,22 @@ class ProviderFromSettings(CompilerCase):
                   "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
                   "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
-                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', 'anthropic'])
+                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
+        # a user simulator left on the agent's provider speaks chat there too; a control never asks it
+        sim = ("const r=C.createStandard('tau3-bench','claude-code');r.model='x';C.setChoice(r,'anthropic');%s"
+               "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');"),
+                         ['Anthropic does not serve what the user simulator speaks. Choose a provider for the user simulator on the Model step.', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "C.setRoleChoice(r,'judge','openrouter');C.setRoleChoice(r,'simulator','openrouter');"),
+                         ['', 'anthropic'])
+        controls = ("const r=C.createStandard('tau3-bench','nop');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'simulator','openai');"
+                    "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['openrouter'], controls), '')
+        # a role keeps its own provider when the agent's changes, the agent's included
+        kept = ("const r=C.createStandard('tau3-bench','codex');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
+                "C.setChoice(r,'openai');C.setChoice(r,'openrouter');process.stdout.write(JSON.stringify(r.judge_provider||''))")
+        self.assertEqual(self.on(['openrouter', 'openai'], kept), 'openai')
         self.assertEqual(self.on(['anthropic'], judged % "'openrouter'")[1:],
                          ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
                           'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter'])

@@ -512,7 +512,7 @@
   // Show only a missing-provider blocker; configured credentials need no confirmation line.
   const keyLine = rec => {
     const blocked = C.providerBlocker(rec), at = name => button('Settings', `data-href="/settings#${name}"`, 'nb-inlinebutton');
-    if (blocked) return note('Not set in Settings', esc(blocked) + ' ' + at(C.needsOf(C.blockedProvider(rec))));
+    if (blocked) return note('Not set in Settings', esc(blocked) + (C.blockedProvider(rec) ? ' ' + at(C.needsOf(C.blockedProvider(rec))) : ''));
     return '';
   };
   // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the

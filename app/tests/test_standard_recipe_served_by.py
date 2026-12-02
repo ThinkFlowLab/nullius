@@ -91,6 +91,16 @@ class TheRecipe(unittest.TestCase):
                 bad = recipe.compile(a_recipe(**{**r, **kw}), d)
                 self.assertTrue(any(said in e["message"] for e in bad["errors"]), bad["errors"])
 
+    def test_a_user_simulator_left_on_the_agents_provider_must_speak_chat_there(self):
+        """Claude Code on Anthropic with the judge moved to OpenRouter: τ³-bench's user simulator, still on Anthropic,
+        speaks chat, which Anthropic does not serve."""
+        sets = definitions.find(definitions.load("benchmark")[0], "tau3-bench")["datasets"]
+        r = a_recipe(benchmark="tau3-bench", dataset=sets[0]["id"], other="claude-code", provider="anthropic",
+                     model="claude-sonnet-4-6", judge_provider="openrouter")
+        said = lambda out: [e["message"] for e in out["errors"] if "user simulator speaks" in e["message"]]
+        self.assertTrue(said(recipe.compile(r)))
+        self.assertEqual(said(recipe.compile(dict(r, simulator_provider="openrouter"))), [])
+
     def test_a_pin_is_refused_as_the_option_is(self):
         for kw, said in (({"provider": "openai", "model": "gpt-5-mini", "served_by": {"model": ["deepinfra"]}}, "needs OpenRouter"),
                          ({"served_by": {"model": ["bad slug"]}}, "not a serving provider's slug"),

@@ -915,8 +915,9 @@ class Relay:
         return redact(text)[:200]
 
     def _up(self, tag: str) -> _Upstream:
-        """The provider a route's calls go to: its role's own (``upstreams``), else ``base``."""
-        return self.upstreams.get(role_of(tag)) or self.upstream
+        """The provider a route's calls go to: its role's own (``upstreams``) on a route the run pinned for it, else
+        ``base``: a tag merely ending in -judge reaches no role's key."""
+        return self.upstreams.get(role_of(tag)) if tag in self.models and role_of(tag) in self.upstreams else self.upstream
 
     def _headers(self, caller, tag: str = "", facts: bool = False) -> Dict[str, str]:
         """The headers sent on: the key as ``key_header`` says on the agent's own routes; a route pinned

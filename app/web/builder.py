@@ -288,7 +288,7 @@ def prerequisites_of(body: dict):
         machines = list(pool.map(machine, wheres))
     # a notice, not a refusal: a provider's last test in Settings failed (providers.test), the agent's and each role's own
     tests, notes = providers.tests(), []
-    for choice in dict.fromkeys([str(body.get("provider") or ""), *(str(recipe.get(r + "_provider") or "") for r in ("judge", "simulator"))]):
+    for choice in dict.fromkeys([str(body.get("provider") or ""), *(out["roles"].values() if runner == "standard" else ())]):
         last = tests.get(choice) if choice else None
         if isinstance(last, dict) and not last.get("ok"):
             notes.append(f"{providers.label(choice)} failed its last test in Settings: {providers.said(last)}")

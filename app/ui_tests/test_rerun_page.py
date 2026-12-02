@@ -71,11 +71,11 @@ class RerunPage(unittest.TestCase):
         self.held = None
         self.stack.enter_context(patch.object(execution.Execution, "holds", lambda ex, job_id: self.held))
 
-    def run_of(self, name="r1", host=None, state="done", **std):
+    def run_of(self, name="r1", host=None, state="done", recipe=None, roles=None, **std):
         d = self.tmp / "runs" / name
         standard_job(d / "jobs" / name, name, **std)
         plan = execution.Plan(name=name, script="", runner="standard", host=hosts.parse(host) if host else None, model="m-1",
-                              key_var="OPENAI_API_KEY", url_var="", recipe={"provider": "openai"},
+                              key_var="OPENAI_API_KEY", url_var="", recipe=recipe or {"provider": "openai"}, roles=roles or {},
                               parts=[{"id": "fake", "label": "Fake", "script": "true"}], jobs=[{"name": name, "agent": "fake"}])
         (d / "run.json").write_text(json.dumps({"id": f"{name}-1", "plan": plan.to_dict(), "state": state, "step": "run",
                                                 "ends": {"fake": {"rc": 0, "at": 1_760_000_060.0, "label": "Fake"}}}))
@@ -141,6 +141,15 @@ class RerunPage(unittest.TestCase):
         with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
             r = self.post("r1", {"trials": [trial_name(0)]})
         self.assertEqual(r.status_code, 400); self.assertIn("OPENAI_API_KEY", r.json["error"])
+        self.assertEqual(self.asked, [])
+
+    def test_a_judge_on_its_own_provider_needs_its_key_to_run_again(self):
+        d = self.run_of(recipe={"provider": "openai", "judge_provider": "openrouter"},
+                        roles={"judge": {"key_var": "OPENROUTER_API_KEY", "url_var": "", "base_url": "https://openrouter.ai/api/v1"}})
+        self.open(d.parent)
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}):
+            r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual(r.status_code, 400); self.assertIn("OPENROUTER_API_KEY", r.json["error"])
         self.assertEqual(self.asked, [])
 
     def test_a_job_on_a_host_goes_back_there_and_a_host_without_it_is_refused(self):

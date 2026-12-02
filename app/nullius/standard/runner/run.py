@@ -2425,7 +2425,8 @@ class Run:
                                       folder=os.path.join(self.job_dir, ".work", "relay-preflight"),
                                       identity=[self.bench, self.other, self.bench_options, self.options],
                                       serving=self.serving, reasoning=self.reasoning, prices=self.prices,
-                                      ledger=self.ledger_file(), timeout=min(self.call_seconds, 60))
+                                      ledger=self.ledger_file(), timeout=min(self.call_seconds, 60),
+                                      upstreams=getattr(self, "upstreams", {}))
         except preflight.Rejected as e:
             raise Refused(str(e)) from e
         for role, model in models.items():

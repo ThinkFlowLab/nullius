@@ -970,6 +970,9 @@ class PassThroughTest(unittest.TestCase):
         self.assertEqual((user, u_head.get("Authorization")), ("/v1/chat/completions", "Bearer sk-real"))   # no provider of its own: the agent's
         self.assertEqual((r.pool.opened, r.upstreams["judge"].pool.opened), (1, 1))
         self.assertNotIn("sk-judge", r._said(OSError("refused with sk-judge")))
+        # a tag that merely ends in -judge, not one the run pinned, never reaches the judge's provider or key
+        self.post(r, "x-judge", "/messages", {"model": "any", "max_tokens": 5, "messages": []})
+        self.assertEqual((KeptAlive.seen[-1][0], KeptAlive.seen[-1][1].get("x-api-key")), ("/v1/messages", "sk-real"))
 
     def test_anthropic_messages_take_the_key_as_x_api_key_and_their_usage_is_read(self):
         r = self.relay(model="claude-x", key_header="x-api-key")

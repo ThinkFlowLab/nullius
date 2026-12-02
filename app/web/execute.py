@@ -323,6 +323,8 @@ def job_rerun(job_id):
         return jsonify(ok=False, error=said[0].upper() + said[1:]), 409
     recipe = ex.plan.recipe or {}
     missing = "" if ex.plan.keyless else provider_problem(recipe.get("provider") or "openai", recipe.get("endpoint"))
+    for role in () if ex.plan.keyless else (ex.plan.roles or {}):         # each role's own provider, as Run asked
+        missing = missing or provider_problem(*providers.split(str(recipe.get(role + "_provider") or "")))
     if missing:
         return jsonify(ok=False, error=missing), 400
     gone = ex.holds(job_id)

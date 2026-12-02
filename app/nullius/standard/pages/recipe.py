@@ -778,7 +778,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     judges = bool((b.get("score") or {}).get("judge") or (judge_model and (b.get("score") or {}).get("experiment_judge")))
     for role_, used_ in (("judge", judges), ("simulator", bool(b.get("simulator")) and any(not p["control"] for p in picks))):
         on_ = prov(role_)
-        if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]) and (role_ == "judge" or role_ in role_choice):
+        if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]):
             add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
     model = str(recipe.get("model") or "").strip()
     if not _MODEL.match(model) and (needs_model or model):

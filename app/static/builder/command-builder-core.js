@@ -428,7 +428,6 @@
   // a provider that routes no model to several takes no Served by: a pin made for OpenRouter is dropped with it
   function setChoice(r, c) {
     r.provider = kindOf(c); keepEndpoint(r, {endpoint: endpointOf(c)});
-    for (const role of ['judge', 'simulator']) setRoleChoice(r, role, r[role + '_provider'] || '');
     for (const role of SERVED_ROLES) if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
   }
   // A judge's or user simulator's own provider (recipe.py: judge_provider, simulator_provider), a choice as the Model
@@ -442,21 +441,27 @@
     if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
     return r;
   }
-  // The role Run waits for, or '': one on its own provider not set here, or a judge on the agent's that serves no chat
-  // (recipe.py says the same).
-  const unserved = r => !ownRole(r, 'judge') && judgesRun(r) && PROVIDERS.includes(r.provider) && !serving(r.provider, ['chat']);
-  const blockedRole = r => !isStandard(r) || standardKeyless(r) ? '' : unserved(r) ? 'judge'
-    : schema.credentials && reasoningRoles(r).find(x => ownRole(r, x) && !available().includes(roleChoiceOf(r, x))) || '';
-  // The provider Run waits for: the agent's, else that role's.
-  const blockedProvider = r => agentBlocker(r) || !blockedRole(r) ? choiceOf(r) : roleChoiceOf(r, blockedRole(r));
+  // The judge and user simulator a run calls: a control never asks the simulator (recipe.py, roles).
+  const rolesRun = r => {
+    const b = standardBench(r);
+    return [...(judgesRun(r) ? ['judge'] : []), ...(b && b.simulator && chosenOf(r).some(k => !(b.controls || []).some(c => c.key === k)) ? ['simulator'] : [])];
+  };
+  // The role Run waits for, or '': one on the agent's provider that serves no chat, or one on its own provider not
+  // set here (recipe.py says the same).
+  const unserved = r => PROVIDERS.includes(r.provider) && !serving(r.provider, ['chat']) && rolesRun(r).find(x => !ownRole(r, x)) || '';
+  const blockedRole = r => !isStandard(r) || standardKeyless(r) ? '' : unserved(r)
+    || schema.credentials && rolesRun(r).find(x => ownRole(r, x) && !available().includes(roleChoiceOf(r, x))) || '';
+  // The provider whose key Run waits for: the agent's, else that role's; none when a provider serves no chat.
+  const blockedProvider = r => agentBlocker(r) || !blockedRole(r) ? choiceOf(r) : unserved(r) ? '' : roleChoiceOf(r, blockedRole(r));
   // Why Run cannot start this recipe here, or '': one of its providers is not one of those. A recipe naming one keeps
   // it, said, until another is chosen - never switched behind the person's back. The server refuses the same
   // (web/execute.py, providers_problem).
   function providerBlocker(r) {
     const role = agentBlocker(r) ? '' : blockedRole(r), c = role && roleChoiceOf(r, role);
     if (!role) return agentBlocker(r);
-    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the judge speaks. Choose a provider for the judge on the Model step.';
-    return 'The ' + (role === 'judge' ? 'judge' : 'user simulator') + ' runs on ' + labelOf(c) + ', and ' + needsOf(c)
+    const name = role === 'judge' ? 'judge' : 'user simulator';
+    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + ' on the Model step.';
+    return 'The ' + name + ' runs on ' + labelOf(c) + ', and ' + needsOf(c)
       + ' is not set in Settings. Choose another provider for it on the Model step, or set it in Settings.';
   }
   function agentBlocker(r) {
