@@ -26,7 +26,7 @@ Then [read its results](results.md).
 | Runner | **Nullius**, [the standard](standard.md#from-the-app), or **Harbor** with its pin ([Which Harbor](#which-harbor)). Only when both are supported. Default: Nullius |
 | Dataset | One or more; each dataset with each agent is a job of its own. Each runs all its tasks or one [task set](cli/task-sets.md), its benchmark's own lists (`subset_of`) included. **Start with**: all of it, or the tasks ticked, the rest left for the job's page ([`--start-with`](cli/run.md#plan-the-whole-start-with-some-of-it)). A benchmark option its datasets need is asked here, for the datasets it applies to. |
 | Agent (*Memory* on a memory benchmark) | The selected version's procedure is the first card, on by default; agents, memory Modules and checks run beside it, a job each, and it comes back when nothing is left. The procedure's own settings (LoCoMo's retrieval) are in its tab while it runs. A benchmark with [agents of its own](standard.md#a-benchmarks-own-agents) (OSWorld's) lists them first; several may be chosen, a job each. |
-| Model | **Like the paper** keeps what the paper fixed: the model picker shows only documented paper models when the benchmark lists them, and the user simulator and judge are their official models. A benchmark that lists no paper models but has an official simulator or judge leaves the model to you. **Like the leaderboard**, on a benchmark that declares its leaderboard's rules, leaves the model to you and fixes what the leaderboard does: its user simulator and judge, the options it sets and at least its attempts per unit. **Any of your choice** opens the provider's full list and lets the simulator and judge be changed. Nothing fixed by the paper: the paper choice is disabled. **Served by**, on OpenRouter, chooses the serving providers that may answer that model, tried in their order and no other ([Run a benchmark](cli/run.md#serving-providers)). Empty: any of them. **Reasoning**, beside each model, offers the levels that model offers; greyed when the agent or the benchmark sets its own ([Run a benchmark](cli/run.md#reasoning)). |
+| Model | **Like the paper** keeps what the paper fixed: the model picker shows only documented paper models when the benchmark lists them, and the user simulator and judge are their official models. A benchmark that lists no paper models but has an official simulator or judge leaves the model to you. **Like the leaderboard**, on a benchmark that declares its leaderboard's rules, leaves the model to you and fixes what the leaderboard does: its user simulator and judge, the options it sets and at least its attempts per unit. **Any of your choice** opens the provider's full list and lets the simulator and judge be changed. Nothing fixed by the paper: the paper choice is disabled. One line per role: the agent, the user simulator, the judge, each with its **Provider**; the simulator's and the judge's are **Same as agent** by default. **Served by**, on a line on OpenRouter, chooses the serving providers that may answer that model, tried in their order and no other ([Run a benchmark](cli/run.md#serving-providers)). Empty: any of them. **Reasoning**, beside each model, offers the levels that model offers; greyed when the agent or the benchmark sets its own ([Run a benchmark](cli/run.md#reasoning)). |
 | Limits | Task limit (empty is every task), a task-name glob, concurrency, attempts per unit (each one scored), retries after an error (never after a failed task), timeouts in minutes. On the Nullius runner, a [spending cap](cli/run.md#a-spending-cap) for the run and one per unit, turns per conversation for a benchmark that holds conversations, a [cap on model calls](cli/run.md#a-cap-on-model-calls) per unit, what each trial keeps of its model calls ([`--exchanges`](cli/run.md#the-exchange-record)), [time limits](cli/run.md#time-limits) per phase in minutes, forced on every participant (empty: the benchmark's or agent's own value, else Nullius's default), then the benchmark's own bounds; a [list of units](cli/run.md#a-list-of-units) is set only on the command line |
 | Where | **Hosts**: this machine or Settings hosts. **Sandboxes**: Boat VMs, within the account’s sizes and capacity. Choose isolation where available; VM benchmarks keep their own VM provider |
 | Review | One row per decision and the prerequisites. **Run** |
@@ -48,18 +48,17 @@ Checked on each machine when Review opens, on *Check again*, and as the run star
 | A benchmark option's machine setup | Its programs | The chosen value; the install commands are shown |
 | `harbor` on PATH | `command -v` | A Harbor recipe without a pin |
 
-If the recipe's provider failed its last [test in Settings](settings/model-providers.md#test-a-provider), Review shows a notice. Run still starts.
+If one of the recipe's providers failed its last [test in Settings](settings/model-providers.md#test-a-provider), Review shows a notice. Run still starts.
 
 ### Which providers
 
-A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe.
+A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
-| One | That provider, nothing to choose | Open |
-| Several | A choice among them | Open |
+| One or more | A list of those alone; a new recipe starts on the first that fits | Open |
 | None | Every provider that fits | Disabled until a provider is configured |
-| A recipe naming one that is not set | Kept, marked *not set in Settings* | Disabled until another is chosen |
+| A recipe naming one that is not set | Kept, the list showing none chosen | Disabled until another is chosen |
 
 A recipe of controls alone needs no key unless the benchmark uses a judge or embedding model.
 
@@ -73,7 +72,7 @@ A recipe of controls alone needs no key unless the benchmark uses a judge or emb
 Renaming a custom endpoint keeps its recipes. A recipe without an `endpoint` uses the one at
 `MODEL_API_URL`. If an endpoint was removed, choose another to enable Run.
 
-The Model step searches the selected provider's catalogue.
+Each line's model field searches its provider's catalogue.
 Keys stay on the Nullius host. Choose a result to use its exact model ID, or
 enter an ID manually if the catalogue is unavailable. An Original setup with
 a declared model list keeps those published choices.
