@@ -1,0 +1,164 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "gpqa",
+  "label": "GPQA",
+  "summary": "Each question is a graduate-level multiple-choice science question, asked with the authors' zero-shot prompt; their parser reads the letter in the last message, which must be the correct choice's.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/idavidrein/gpqa",
+    "tested": "56686c06f5e19865c153de0fdb11be3890014df7",
+    "tested_date": "2024-09-30",
+    "license": "MIT"
+  },
+  "driver": {
+    "describe": true,
+    "preflight": true,
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.9",
+      "pip": [
+        "fire==0.5.0",
+        "pandas==1.5.2",
+        "numpy==1.26.2",
+        "tqdm==4.66.1",
+        "openai==1.3.5",
+        "anthropic==0.7.3",
+        "python-dotenv==1.0.0",
+        "bs4==0.0.1",
+        "beautifulsoup4==4.12.2",
+        "requests==2.31.0",
+        "httpx==0.25.2",
+        "pydantic==2.5.2"
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "id": "gpqa-diamond",
+      "label": "GPQA Diamond",
+      "summary": "Both experts agree and at most one of three non-experts is right. The set leaderboards report.",
+      "path": "dataset.zip",
+      "sha256": "461ae7329f15a3e35f8184d2dac24b990f34fdf12f366ca4062d8e6638cd08dc",
+      "units": 198
+    },
+    {
+      "id": "gpqa-main",
+      "label": "GPQA Main",
+      "summary": "At least one of two experts agrees and at most two of three non-experts are right. The authors' primary set.",
+      "path": "dataset.zip",
+      "sha256": "461ae7329f15a3e35f8184d2dac24b990f34fdf12f366ca4062d8e6638cd08dc",
+      "units": 448
+    },
+    {
+      "id": "gpqa-extended",
+      "label": "GPQA Extended",
+      "summary": "Every published question.",
+      "path": "dataset.zip",
+      "sha256": "461ae7329f15a3e35f8184d2dac24b990f34fdf12f366ca4062d8e6638cd08dc",
+      "units": 546
+    }
+  ],
+  "units": {
+    "noun": "question",
+    "nouns": "questions",
+    "categories": {
+      "domain": {
+        "label": "Domain"
+      },
+      "subdomain": {
+        "label": "Subdomain"
+      },
+      "difficulty": {
+        "label": "Writer's difficulty estimate"
+      }
+    },
+    "redistribute": false
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the answer is empty."
+    },
+    "oracle": {
+      "source": "nullius",
+      "from": "Nullius, from the authors' answers: the letter the correct choice gets in their loader's shuffle, written as the prompt asks for it ('The correct answer is (<letter>)')."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the authors' parse_sampled_answer (baselines/run_baseline.py) reads a letter in parentheses from the last message, and it is the correct choice's letter in the order their loader shuffled the choices into"
+  },
+  "limits": {
+    "turn_seconds": 3600
+  },
+  "setups": {
+    "original": {
+      "summary": "The authors' AnswerPredictor (baselines/run_baseline.py) asks each question as its main() does: its prompt for the chosen method, its system message, temperature 0 and 1,000 output tokens on chat completions, five retries of a failed call. As in main(), the 70th question of the file is not asked and counts as wrong.\n\nIts own parse_sampled_answer reads the letter from the reply.\n\nIts code accepts only the model names it lists: the paper's GPT-4 and GPT-3.5-turbo-16k run under their own names, any other model under GPT-4's.",
+      "models": [
+        "gpt-4",
+        "gpt-3.5-turbo-16k-0613"
+      ],
+      "default": "gpt-4",
+      "served_as": {
+        "gpt-3.5-turbo-16k-0613": "gpt-3.5-turbo-16k"
+      },
+      "providers": {
+        "openrouter": "openai/"
+      },
+      "paper": "Tables 5 and 6: each prompting method's accuracy on the extended, main and diamond sets"
+    },
+    "model": {
+      "summary": "The same pipeline with any model in the answerer's place: the authors' code is told gpt-4, a name it accepts, and the relay sends the model chosen. Its scores compare with other runs of this setup, not with the paper.",
+      "runs_as": "gpt-4"
+    }
+  },
+  "options": {
+    "prompt_type": {
+      "label": "Prompt",
+      "summary": "The authors' prompting method for their own answerer. Zero-shot is their script's default.",
+      "values": [
+        "zero_shot",
+        "5_shot",
+        "zero_shot_chain_of_thought",
+        "chain_of_thought",
+        "self_consistency"
+      ],
+      "default": "zero_shot",
+      "names": {
+        "zero_shot": "Zero-shot",
+        "5_shot": "Few-shot",
+        "zero_shot_chain_of_thought": "Zero-shot chain of thought",
+        "chain_of_thought": "Few-shot chain of thought",
+        "self_consistency": "Self-consistency"
+      },
+      "about": {
+        "zero_shot": "The question, its four choices and the answer format. One call.",
+        "5_shot": "Five example questions with their answers, then the question. One call.",
+        "zero_shot_chain_of_thought": "A first call reasons step by step; a second reads the answer from that reasoning. Two calls.",
+        "chain_of_thought": "The five examples with their writers' explanations, then the question. One call.",
+        "self_consistency": "The few-shot chain-of-thought prompt 20 times at temperature 0.7; the most common letter is the answer. 20 calls. Not in the paper's tables."
+      },
+      "setups": [
+        "original",
+        "model"
+      ]
+    },
+    "seed": {
+      "label": "Choice order seed",
+      "summary": "Seed of the shuffle that orders each question's four choices. 0 is the authors' default.",
+      "pattern": "(?:0|[1-9][0-9]{0,8})",
+      "default": "0",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ]
+    }
+  }
+}
