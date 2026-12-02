@@ -1502,7 +1502,7 @@ a.chip { text-decoration: none; }
 @media (prefers-reduced-motion: no-preference) {
   .shell { transition: grid-template-columns .16s ease; }
 }
-.ic { width: var(--ic-sm); height: var(--ic-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ic { vertical-align: middle; width: var(--ic-sm); height: var(--ic-sm); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* A symbol drawn per size shows its 16-grid drawing unless the icon is sized --ic-lg or --ic-xl: each such rule picks its drawing. */
 .ic-lg { width: var(--ic-lg); height: var(--ic-lg); --ic-d16: none; --ic-d24: inline; --ic-d32: none; }
 .ic-xl { width: var(--ic-xl); height: var(--ic-xl); --ic-d16: none; --ic-d24: none; --ic-d32: inline; }

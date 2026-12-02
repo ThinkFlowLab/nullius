@@ -373,8 +373,8 @@ a.std-need { font-size: .78rem; color: var(--text-dim); text-decoration: underli
 
 /* Check details sit in their own card below the kit definition. */
 .kit-checks h2 { font-size: 16px; }
-.kit-check { padding: 14px 0; border-top: 1px solid var(--border); }
-.kit-check-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+:is(.kit-check, .kit-shared-source) { padding: 14px 0; border-top: 1px solid var(--border); }
+.kit-check-heading { display: grid; grid-template-columns: 16px minmax(0, 1fr) 10ch 8ch; align-items: center; gap: 8px; }
 .kit-check-name { margin: 0; font-size: 15px; text-transform: none; letter-spacing: normal; }
 .kit-check-heading code { color: var(--muted); font-size: 12px; }
 .kit-check p { margin: 6px 0 0; overflow-wrap: anywhere; }
@@ -382,6 +382,14 @@ a.std-need { font-size: .78rem; color: var(--text-dim); text-decoration: underli
 .kit-check-heading { cursor: pointer; list-style: none; }
 .kit-check-heading::-webkit-details-marker { display: none; }
 .kit-check-source { margin-top: 16px; min-width: 0; }
+.kit-shared-source { margin-top: 0; }
+
+.kit-check-heading .std-tag { justify-self: start; }
+@media (max-width: 560px) {
+  .kit-check-heading { grid-template-columns: 16px minmax(0, 1fr) max-content; }
+  .kit-check-name { grid-column: 2 / -1; }
+  .kit-check-heading code { grid-column: 2; }
+}
 .kit-check-source h3, .kit-check-source h4 { margin: 12px 0 6px; font-size: 13px; text-transform: none; letter-spacing: normal; }
 .kit-check-source small { font-weight: normal; color: var(--text-dim); }
 .kit-check-source pre { max-height: 420px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -290,3 +290,5 @@
 #nullius-builder .std-exchanges-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 0; border-bottom: 1px solid var(--nb-line); }
 #nullius-builder .std-exchanges { display: flex; flex-wrap: wrap; gap: 8px; }
 #nullius-builder .std-exchanges .std-val { flex: 0 0 auto; min-width: max-content; padding: 6px 11px; }
+
+#nullius-builder .nb-step-actions { display: flex; align-items: stretch; gap: 7px; }

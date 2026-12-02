@@ -6,13 +6,12 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='settings/settings.css') }}">{% endblock %}
 {% block body %}
 {#- A section per thing a run needs - the model providers, the judge, the hosts - and the file they
-    are kept in, one at a time from the menu beside them; the strip above says what a run can use today.
+    are kept in, one at a time from the menu beside them.
     The menu's entries are links to the sections, so without a script every section shows. -#}
 {% set by = {} %}{% set held = [] %}
 {% for group, rows in groups %}{% for r in rows %}{% set _ = by.update({r.name: r}) %}{% if r.source != 'unset' %}{% set _ = held.append(r.name) %}{% endif %}{% endfor %}{% endfor %}
 {% set marks = url_for('static', filename='brand/marks.svg') %}
 {% set hosts_row = by.get('HOSTS') %}
-{% set chosen = (hosts_row.shown.split(',') | map('trim') | select | list) if hosts_row else [] %}
 {#- mode, in a provider's editor: 'plain' is edited in place (a name, an endpoint's URL); 'key' is written,
     never shown, and replaced; 'optional-key' may also be removed. Elsewhere, Replace and Remove. -#}
 {% macro field(r, label, writable, options=none, mode='', placeholder='', tip='', picker='') %}
@@ -45,17 +44,6 @@
 
 <div class="settings-page st-page">
 {{ page_head('Settings') }}
-<div class="st-ready" role="group" aria-label="What a run can use">
-  <span class="st-ready-t">Ready to run</span>
-  {% set ns = namespace(custom=false) %}
-  {% for c in provider_cards if not c.preset and c.ready %}{% set ns.custom = true %}{% endfor %}
-  {% for c in provider_cards if c.preset and c.run %}
-  <a href="#{{ c.fields[0][0].name }}" class="st-ready-i{{ ' on' if c.ready }}"><span aria-hidden="true">{% if c.ready %}<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span> {{ c.title }}<span class="sr">{{ ': set' if c.ready else ': not set' }}</span></a>
-  {% endfor %}
-  <a href="#providers" class="st-ready-i{{ ' on' if ns.custom }}"><span aria-hidden="true">{% if ns.custom %}<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span> Custom<span class="sr">{{ ': set' if ns.custom else ': not set' }}</span></a>
-  {% for jj, name in [(judges[0], 'Decision model'), (judges[1], 'LLM')] %}<a href="#judge" class="st-ready-i{{ ' on' if jj }}"><span aria-hidden="true">{% if jj %}<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% else %}<svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg>{% endif %}</span> {{ name }}<span class="sr">{{ ': set' if jj else ': not set' }}</span></a>{% endfor %}
-  {% for item in chosen %}<a href="#HOSTS" class="st-ready-i on"><span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> <span class="mono">{{ item.split('=', 1)[0] if '=' in item.split('@', 1)[0] else item.split(':/')[0].split(':~')[0] }}</span></a>{% else %}<a href="#HOSTS" class="st-ready-i"><span aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#i-empty"/></svg></span> no host</a>{% endfor %}
-</div>
 {% if not writable %}
 <div class="harbor-state harbor-state-network"><strong>Read-only from here.</strong> Settings are written from a browser on the application host only.</div>
 {% endif %}
