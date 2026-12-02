@@ -1458,6 +1458,8 @@ class Run:
             self.say(f"spent {ledgers.usd(budget['spent_usd'])} of the {ledgers.usd(budget['max_usd'])} USD cap")
         elif budget:
             self.say(f"spent {ledgers.usd(budget['spent_usd'])} USD")
+        if budget and budget.get("unsettled_usd"):
+            self.say(f"{ledgers.usd(budget['unsettled_usd'])} USD stays booked for calls whose cost was never reported")
         if unread := self.unread_said(budget):
             self.say(unread)
         if budget and budget.get("over_unit"):

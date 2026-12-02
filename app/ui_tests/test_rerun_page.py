@@ -494,6 +494,18 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertNotIn("$0.20", later)
         self.assertTrue(later.endswith("1 task Spending cap for the whole run $1.00 · $0.35 spent"), later)
 
+    def test_the_later_run_row_names_booked_calls_beside_reported_spend(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 0.4, "spent_usd": 0.1, "stopped": False,
+                        "cut_off": [], "not_run": [], "spent_total_usd": 0.35, "closed": False},
+                    reruns=[{"at": "2026-11-20T20:41:00+00:00", "ledger_run": 1,
+                             "trials": [trial_name(1)], "replaced": [], "max_usd": 0.4,
+                             "spent_usd": 0.05, "unsettled_usd": 0.2}])
+        self.open(d.parent)
+        later = text(self.page("/job/r1?view=results"), r'<details id="reruns" open>.*?</details>')
+        self.assertIn("1 task · $0.05 spent · $0.20 booked", later)
+        self.assertTrue(later.endswith("Spending cap for the whole run $0.40 · $0.35 spent"), later)
+
     def test_an_older_job_with_caps_of_its_own_runs_shows_what_every_run_spent(self):
         d = self.run_of()
         self.capped(d, {"max_usd": 0.5, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": []},

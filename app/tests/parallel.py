@@ -7,8 +7,9 @@
 The same tests `unittest discover -s <dir> -t app` runs, in about half the
 time on four cores: each module is its own `python -m unittest` from `app/`,
 so a module that patches a global patches only its own process. Prints the
-output of every module that failed and exits 1 if any did. Standard library
-only.
+output of every module that failed and the ten slowest modules, and exits 1
+if any failed. Module elapsed times overlap because modules run in parallel.
+Standard library only.
 
 The Docker tier builds and runs containers with `--docker`; CI runs it nightly.
 """
@@ -46,22 +47,26 @@ def modules(start: str) -> list:
 
 
 def run(name: str):
-    t = time.time()
+    t = time.perf_counter()
     p = subprocess.run([sys.executable, "-m", "unittest", name], cwd=APP, capture_output=True, text=True)
-    return name, p.returncode, p.stderr, time.time() - t
+    return name, p.returncode, p.stderr, time.perf_counter() - t
 
 
 def _suite(argv, selected=None) -> int:
     start = os.path.abspath(argv[0] if argv else os.path.join(APP, "tests"))
     names = modules(start) if selected is None else selected
-    t = time.time()
+    t = time.perf_counter()
     with ThreadPoolExecutor(max_workers=max(2, os.cpu_count() or 2) * 2) as pool:
         results = list(pool.map(run, names))
     failed = [r for r in results if r[1] != 0]
     for name, _, err, _ in failed:
         print(f"== {name}\n{err}")
+    if results:
+        print("Slowest modules (elapsed time; parallel runs overlap):")
+        for name, code, _, elapsed in sorted(results, key=lambda r: (-r[3], r[0]))[:10]:
+            print(f"  {elapsed:7.2f} s  {name}" + (" [failed]" if code else ""))
     tests = sum(int(line.split()[1]) for _, _, err, _ in results for line in err.splitlines() if line.startswith("Ran "))
-    print(f"{tests} tests in {len(names)} modules, {time.time() - t:.0f} s: "
+    print(f"{tests} tests in {len(names)} modules, {time.perf_counter() - t:.0f} s: "
           + (f"{len(failed)} module(s) failed" if failed else "OK"))
     return 1 if failed else 0
 
