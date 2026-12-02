@@ -1,0 +1,245 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "browsecomp",
+  "label": "BrowseComp",
+  "summary": "Each question asks for a fact that takes long web searches to find; the upstream's grader model compares the final answer with the reference.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1",
+    "agent.search/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/openai/simple-evals",
+    "tested": "652c89d0ca9df547706735883097e9537d40dc47",
+    "tested_date": "2026-04-22",
+    "license": "MIT"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "openai==2.32.0",
+        "pandas==3.0.2",
+        "numpy==2.4.4",
+        "jinja2==3.1.6",
+        "requests==2.33.1",
+        "tqdm==4.67.3"
+      ]
+    },
+    "preflight": true
+  },
+  "datasets": [
+    {
+      "id": "test",
+      "label": "Test set",
+      "url": "https://openaipublic.blob.core.windows.net/simple-evals/browse_comp_test_set.csv",
+      "sha256": "7b24471cd5b3eb2a46830a14802b5c029ea62f488ff75a0f88af7923d1454abf",
+      "bytes": 1196283,
+      "units": 1266,
+      "environment": "web"
+    }
+  ],
+  "units": {
+    "noun": "question",
+    "nouns": "questions",
+    "categories": {
+      "topic": {
+        "label": "Topic"
+      }
+    }
+  },
+  "environments": {
+    "web": {
+      "summary": "The base image, with the public web.",
+      "dockerfile": "env/web.Dockerfile",
+      "local_ok": true,
+      "network": {
+        "access": "public",
+        "probe": "https://en.wikipedia.org/"
+      }
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the answer is empty."
+    },
+    "oracle": {
+      "source": "nullius",
+      "from": "Nullius, from the authors' answers: the row's answer, given as the whole reply. The bound allows the judge, a model, a few rejections.",
+      "expect": {
+        "at_least": 0.9
+      }
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the score the upstream's own loop gives the answer, asking its grader template through its grading sampler on the judge's route. As published, the loop compares the grader's verdict line ('correct: yes') with 'yes', so no answer passes",
+    "judge": {
+      "model": "gpt-4.1-2025-04-14",
+      "served_as": {
+        "openrouter": "openai/gpt-4.1"
+      },
+      "says": "simple_evals.py's grading sampler: ChatCompletionSampler with the system message 'You are a helpful assistant.', temperature 0.5 and 2048 output tokens"
+    }
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's runner, simple_evals.py, asks one of its own models each question followed by its answer format, in one call with no tools, as its command with --model NAME --eval browsecomp does. The model's row of its table sets all it is asked with: the sampler, the model ID, the system message, the temperature, the output limit and the reasoning effort.\n\nThe upstream names no default model: without --model it runs every row. Nullius offers gpt-4.1 first, the model it grades with.\n\nThe same grader scores the reply.",
+      "models": [
+        "o3",
+        "o3-temp-1",
+        "o3_high",
+        "o3_low",
+        "o4-mini",
+        "o4-mini_high",
+        "o4-mini_low",
+        "o1-pro",
+        "o1",
+        "o1_high",
+        "o1_low",
+        "o1-preview",
+        "o1-mini",
+        "o3-mini",
+        "o3-mini_high",
+        "o3-mini_low",
+        "gpt-4.1",
+        "gpt-4.1-temp-1",
+        "gpt-4.1-mini",
+        "gpt-4.1-nano",
+        "gpt-4o",
+        "gpt-4o-2024-11-20",
+        "gpt-4o-2024-08-06",
+        "gpt-4o-2024-08-06-temp-1",
+        "gpt-4o-2024-05-13",
+        "gpt-4o-mini",
+        "gpt-4.5-preview",
+        "gpt-4-turbo-2024-04-09",
+        "gpt-4-0613",
+        "gpt-3.5-turbo-0125",
+        "gpt-3.5-turbo-0125-temp-1",
+        "chatgpt-4o-latest",
+        "gpt-4-turbo-2024-04-09_chatgpt"
+      ],
+      "default": "gpt-4.1",
+      "served_as": {
+        "o3": "o3-2025-04-16",
+        "o3-temp-1": "o3-2025-04-16",
+        "o3_high": "o3-2025-04-16",
+        "o3_low": "o3-2025-04-16",
+        "o4-mini": "o4-mini-2025-04-16",
+        "o4-mini_high": "o4-mini-2025-04-16",
+        "o4-mini_low": "o4-mini-2025-04-16",
+        "o1_high": "o1",
+        "o1_low": "o1",
+        "o3-mini_high": "o3-mini",
+        "o3-mini_low": "o3-mini",
+        "gpt-4.1": "gpt-4.1-2025-04-14",
+        "gpt-4.1-temp-1": "gpt-4.1-2025-04-14",
+        "gpt-4.1-mini": "gpt-4.1-mini-2025-04-14",
+        "gpt-4.1-nano": "gpt-4.1-nano-2025-04-14",
+        "gpt-4o-2024-08-06-temp-1": "gpt-4o-2024-08-06",
+        "gpt-4o-mini": "gpt-4o-mini-2024-07-18",
+        "gpt-4.5-preview": "gpt-4.5-preview-2025-02-27",
+        "gpt-3.5-turbo-0125-temp-1": "gpt-3.5-turbo-0125",
+        "gpt-4-turbo-2024-04-09_chatgpt": "gpt-4-turbo-2024-04-09"
+      },
+      "providers": {
+        "openai": "",
+        "openrouter": "openai/",
+        "custom": ""
+      },
+      "paper": "Table 3, the rows without browsing: GPT-4o, GPT-4.5 and o1",
+      "comparable": false
+    },
+    "model": {
+      "summary": "The same call with any model in a listed model's place: the row chosen under Asked as builds the sampler and its settings, and the relay sends the model chosen.",
+      "runs_as": "gpt-4.1"
+    }
+  },
+  "options": {
+    "asked_as": {
+      "label": "Asked as",
+      "summary": "For a model of your choice: the listed model whose sampler and settings ask it, gpt-4.1's by default. A model that refuses a temperature or an output limit needs a reasoning model's, such as o3's. A listed model is always asked as itself.",
+      "values": [
+        "default",
+        "o3",
+        "o3-temp-1",
+        "o3_high",
+        "o3_low",
+        "o4-mini",
+        "o4-mini_high",
+        "o4-mini_low",
+        "o1-pro",
+        "o1",
+        "o1_high",
+        "o1_low",
+        "o1-preview",
+        "o1-mini",
+        "o3-mini",
+        "o3-mini_high",
+        "o3-mini_low",
+        "gpt-4.1",
+        "gpt-4.1-temp-1",
+        "gpt-4.1-mini",
+        "gpt-4.1-nano",
+        "gpt-4o",
+        "gpt-4o-2024-11-20",
+        "gpt-4o-2024-08-06",
+        "gpt-4o-2024-08-06-temp-1",
+        "gpt-4o-2024-05-13",
+        "gpt-4o-mini",
+        "gpt-4.5-preview",
+        "gpt-4-turbo-2024-04-09",
+        "gpt-4-0613",
+        "gpt-3.5-turbo-0125",
+        "gpt-3.5-turbo-0125-temp-1",
+        "chatgpt-4o-latest",
+        "gpt-4-turbo-2024-04-09_chatgpt"
+      ],
+      "default": "default",
+      "setups": [
+        "original",
+        "model"
+      ]
+    }
+  },
+  "default": "652c89d",
+  "versions": {
+    "652c89d": {
+      "upstream": {
+        "branch": "main",
+        "label": "Current"
+      }
+    },
+    "grading-fix": {
+      "upstream": {
+        "repository": "https://github.com/aitianshi/simple-evals",
+        "branch": "grading-fix",
+        "tested": "68306099dd14137299776044d099bc7194196433",
+        "tested_date": "2026-12-01",
+        "origin": "experiment",
+        "fixes": [
+          "An answer the grader calls correct counts as correct, with simple-evals' open pull request #93 (https://github.com/openai/simple-evals/pull/93): grade_sample returns the grader's yes or no, where it returned the whole verdict line."
+        ],
+        "label": "Grading fix"
+      },
+      "score": {
+        "kind": "pass",
+        "says": "the score the upstream's own loop gives the answer: 1 when its grader, asked its grader template through its grading sampler on the judge's route, writes 'correct: yes'",
+        "judge": {
+          "model": "gpt-4.1-2025-04-14",
+          "served_as": {
+            "openrouter": "openai/gpt-4.1"
+          },
+          "says": "simple_evals.py's grading sampler: ChatCompletionSampler with the system message 'You are a helpful assistant.', temperature 0.5 and 2048 output tokens"
+        }
+      }
+    }
+  }
+}
