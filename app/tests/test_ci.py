@@ -1,5 +1,7 @@
 """CI selection cannot hide changed code, deleted files or a failed diff."""
 import json
+import io
+from contextlib import redirect_stdout
 import os
 from pathlib import Path
 import subprocess
@@ -111,6 +113,30 @@ class GitChanges(unittest.TestCase):
             self.assertEqual(set(paths), {'app/nullius/old.py', 'app/nullius/deleted.py',
                                          'docs/moved file.md', 'docs/last.md'})
             self.assertEqual(ci.select(paths), ci.FULL)
+
+
+class Timings(unittest.TestCase):
+    def test_slowest_ten_are_reported_and_failure_is_preserved(self):
+        names = [f'tests.module_{i:02}' for i in range(12)]
+        def result(name):
+            index = names.index(name)
+            return name, int(index == 10), 'Ran 2 tests\n', float(index)
+        output = io.StringIO()
+        with patch.object(parallel, 'run', side_effect=result), redirect_stdout(output):
+            code = parallel.main([], selected=names)
+        self.assertEqual(code, 1)
+        timings = [line for line in output.getvalue().splitlines() if ' s  tests.module_' in line]
+        self.assertEqual(len(timings), 10)
+        self.assertEqual([line.split()[2] for line in timings], names[:1:-1])
+        self.assertIn('[failed]', timings[1])
+        self.assertIn('24 tests in 12 modules', output.getvalue())
+
+    def test_success_and_empty_selection_keep_their_exit_status(self):
+        for names in ([], ['tests.quick']):
+            output = io.StringIO()
+            with patch.object(parallel, 'run', return_value=('tests.quick', 0, 'Ran 1 test\n', 0.125)), redirect_stdout(output):
+                self.assertEqual(parallel.main([], selected=names), 0)
+            self.assertEqual('0.12 s  tests.quick' in output.getvalue(), bool(names))
 
 
 if __name__ == '__main__':
