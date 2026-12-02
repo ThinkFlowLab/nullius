@@ -81,7 +81,7 @@ def setup(unit, dir):
                f"git diff --cached --binary --no-ext-diff --no-textconv {shlex.quote(r['base_commit'])} -- "
                f"> {RESULTS}/model.patch && exec /bin/bash /eval.sh")
     return {"prompt": r["problem_statement"], "environment": "task", "image": {"pull": IMAGES[unit]}, "workdir": WORKDIR,
-            "env": {"PATH": "/opt/miniconda3/envs/testbed/bin:/opt/miniconda3/condabin",
+            "env": {"MSWEA_MINI_CONFIG_PATH": "swebench.yaml", "PATH": "/opt/miniconda3/envs/testbed/bin:/opt/miniconda3/condabin",
                     "CONDA_DEFAULT_ENV": "testbed", "CONDA_PREFIX": "/opt/miniconda3/envs/testbed",
                     "CONDA_SHLVL": "1", "CONDA_EXE": "/opt/miniconda3/bin/conda",
                     "CONDA_PYTHON_EXE": "/opt/miniconda3/bin/python", "_CE_CONDA": "", "_CE_M": "",

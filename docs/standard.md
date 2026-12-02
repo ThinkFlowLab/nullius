@@ -529,6 +529,14 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 
 Follow [Add an agent manually](agents/add-manually.md).
 
+Agent `prepare_image` optionally names a command with `{here}`, `{install}` and
+`{image}` slots. It runs on the host with the task's environment, without model
+credentials, and prints its upstream Dockerfile (empty output keeps the task image).
+The runner builds it before starting an own-image agent container; failure refuses
+the unit. The recipe and build log stay under `agent/` in the trial.
+A benchmark selects an agent's published config through its setup `env`; config
+files from its pinned upstream can be supplied through `mount`.
+
 Agent `prepare` runs as root in own-image containers only. Requested public
 access ends and leftover processes stop before startup; failure refuses the unit.
 

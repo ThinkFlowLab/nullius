@@ -64,7 +64,9 @@ class Patch(unittest.TestCase):
         return subprocess.check_output(["git", "-C", str(self.repo), *args], text=True)
 
     def capture(self, env=None):
-        step = self.driver.setup("unit", str(self.root))["verify"]
+        setup = self.driver.setup("unit", str(self.root))
+        self.assertEqual(container.task_env_problems(setup.get("env", {})), [])
+        step = setup["verify"]
         command = step["run"][-1].replace("/eval.sh", str(self.eval))
         subprocess.run([*step["run"][:-1], command], check=True, capture_output=True, env=env)
         self.assertEqual(step["collect"], self.driver.RESULTS)
@@ -168,7 +170,9 @@ class ProCheck(unittest.TestCase):
     def check(self, tests):
         """The check's command run here, with ``tests`` as the task's test.sh: its exit code."""
         self.tests.write_text(tests)
-        step = self.driver.setup("unit", str(self.root))["verify"]
+        setup = self.driver.setup("unit", str(self.root))
+        self.assertEqual(container.task_env_problems(setup.get("env", {})), [])
+        step = setup["verify"]
         self.assertEqual(step["collect"], str(self.logs))
         subprocess.run(step["capture"]["run"], check=True, capture_output=True)
         self.git("reset", "--hard", "HEAD")

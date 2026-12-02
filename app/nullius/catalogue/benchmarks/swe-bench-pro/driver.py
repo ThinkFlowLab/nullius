@@ -152,10 +152,13 @@ def setup(unit, dir):
     apply = (f"cp {CAPTURED} {LOGS}/model.patch; "
              f"if [ -s {CAPTURED} ]; then cp {CAPTURED} /tmp/replay.patch; {replay()}; fi; {check}")
     return {"prompt": prompt, "environment": "task", "image": image,
+            "env": {"MSWEA_MINI_CONFIG_PATH": "/tmp/nullius-mini-config/mini_toolcall.yaml"},
+            "mount": {"v2/tooling/configs": "/tmp/nullius-mini-config"},
             **({"agent_seconds": int(agent)} if agent else {}),
             "verify": {**common, "run": ["bash", "-c", apply],
                        "capture": {"run": ["bash", "-c", capture()], "collect": os.path.dirname(CAPTURED), "seconds": 300},
                        "in_place": {**common, "run": ["bash", "-c", check]}}}
+
 
 
 def score(unit, dir, transcript, answer, verified=None):

@@ -1891,6 +1891,8 @@ def problems(d: dict, kind: str) -> List[str]:
     elif kind == "agent" and "driver" in (d.get("start") or {}):
         bad += _driver_agent(d)
     elif kind == "agent":
+        if "prepare_image" in d:
+            bad += _command("prepare_image", d["prepare_image"], {"here", "install", "image"})
         if "prepare" in d:
             bad += ["prepare." + p for p in step_problems(d["prepare"], collect=False)]
             if isinstance(d["prepare"], dict):

@@ -21,11 +21,14 @@ import tempfile
 task = sys.argv[1]
 out = os.path.join(tempfile.mkdtemp(prefix="mini-"), "trajectory.json")
 mini = os.path.join(os.path.dirname(sys.executable), "mini")
-# the run's reasoning effort, mini's own model.model_kwargs.reasoning_effort; -c replaces mini's config list, so its
-# own mini.yaml is named first (drop_params kept). default: none, as mini sends on its own.
+# Load the benchmark's published config before transport and explicit run options.
+config = ["-c", os.environ.get("MSWEA_MINI_CONFIG_PATH", "mini.yaml")]
 effort = os.environ.get("NULLIUS_REASONING_EFFORT", "default")
-config = ["-c", "mini.yaml", "-c", f"model.model_kwargs.reasoning_effort={effort}"] if effort not in ("", "default") else []
-rc = subprocess.run([mini, "--task", task, "--yolo", "--exit-immediately", "--cost-limit", "0", "--output", out, *config],
+if effort not in ("", "default"):
+    config += ["-c", f"model.model_kwargs.reasoning_effort={effort}"]
+rc = subprocess.run([mini, "--task", task, "--yolo", "--exit-immediately",
+                     "--environment-class", "local", "--model", os.environ["MSWEA_MODEL_NAME"],
+                     "--output", out, *config],
                     stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr).returncode
 try:
     with open(out) as f:
