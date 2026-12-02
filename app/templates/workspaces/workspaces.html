@@ -25,7 +25,7 @@
 {% macro opened(ws) %}{{ ws.opened[:19]|replace('-', '')|replace(':', '')|replace('T', '') or 0 }}{% endmacro %}
 
 {% block body %}
-{% set actions %}<a class="btn sm" href="{{ url_for('import_page', new=1) }}"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New workspace</a>{% endset %}
+{% set actions %}<button class="btn sm" type="button" data-workspace-new aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New workspace</button>{% endset %}
 {{ page_head('Workspaces', actions=actions) }}
 
 {% if workspaces %}

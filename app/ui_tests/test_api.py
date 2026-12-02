@@ -459,7 +459,7 @@ class SettingsTokens(Case):
 
     def setUp(self):
         super().setUp()
-        page = self.client.get("/settings"); self.addCleanup(page.close)
+        page = self.client.get("/settings?embedded=1"); self.addCleanup(page.close)
         self.html = page.get_data(as_text=True)
         with self.client.session_transaction() as s:
             self.headers = {"Origin": "http://localhost", "X-CSRF-Token": s["csrf"]}
@@ -477,7 +477,7 @@ class SettingsTokens(Case):
         for secret in (self.reader, self.runner, self.reader.split("_", 2)[2], self.runner_record["sha256"]):
             self.assertNotIn(secret, self.html)
         self.assertIn("data-api-add", self.html)
-        far = self.client.get("/settings", environ_base={"REMOTE_ADDR": "10.0.0.7"}); self.addCleanup(far.close)
+        far = self.client.get("/settings?embedded=1", environ_base={"REMOTE_ADDR": "10.0.0.7"}); self.addCleanup(far.close)
         self.assertNotIn("data-api-add", far.get_data(as_text=True))                       # read-only from another machine: no form, no routes
         self.assertNotIn("data-revoke", far.get_data(as_text=True))
 
@@ -488,7 +488,7 @@ class SettingsTokens(Case):
         self.assertEqual([t["name"] for t in r.json["tokens"]], ["reader", "runner", "laptop"])
         self.assertNotIn(r.json["value"], json.dumps(r.json["tokens"]))
         self.assertEqual(self.get("", token=r.json["value"]).json["token"]["name"], "laptop")
-        page = self.client.get("/settings"); self.addCleanup(page.close)
+        page = self.client.get("/settings?embedded=1"); self.addCleanup(page.close)
         self.assertNotIn(r.json["value"], page.get_data(as_text=True))                     # the page after it holds the name only
         never = self.form("/settings/api/create", {"name": "forever"})
         self.assertEqual((never.json["token"]["scope"], never.json["token"]["expires"]), ("read", None))

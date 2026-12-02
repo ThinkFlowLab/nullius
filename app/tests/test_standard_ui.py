@@ -159,7 +159,10 @@ class AgentPage(unittest.TestCase):
     def test_each_proof_carries_its_kit_and_an_older_kit_says_so(self):
         a = dict(definitions.load("agent", FIX)[0][0])
         a["proven"] = dict(a.get("proven") or {}, **{"agent.tools/v1": {"passed": "2/2", "on": "2026-01-02", "model": "m"}})
-        page = recipe._other_page(a)                                   # the tools kit is at v2
+        current = definitions.kit
+        with patch.object(definitions, "kit", side_effect=lambda port:
+                          dict(current(port), kit_version=2) if port == "agent.tools/v1" else current(port)):
+            page = recipe._other_page(a)
         self.assertEqual(page["proven"]["agent.tools/v1"]["kit"], 1)
         self.assertEqual(page["proven"]["agent.tools/v1"]["older"], "proven on kit v1; kit v2 is current")
 

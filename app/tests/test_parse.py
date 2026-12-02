@@ -557,7 +557,7 @@ class LaunchRecord(unittest.TestCase):
         self.assertEqual(launch["environment"], "daytona")
 
     def test_an_imported_run_and_no_config_have_no_launch(self):
-        self.assertEqual(parse.launch_of({"command": "python -m nullius.importers.cli traces-export/ -o jobs_imported"}), {})
+        self.assertEqual(parse.launch_of({"command": "python -m unrelated.command data/"}), {})
         self.assertEqual(parse.launch_of({}), {})
 
     def test_the_parsed_job_carries_it(self):

@@ -115,17 +115,15 @@ class Tabs(unittest.TestCase):
         from html import unescape
         page = self.get("/kits").get_data(as_text=True)
         self.assertIn('<input type="search" data-search placeholder="Name, port, check"', page)       # the search and the family filter
-        self.assertIn('<div class="filter-pills" role="group" aria-label="Family" data-pills="family">', page)   # the family's pills, no button
-        self.assertIn('<button type="button" class="filter-pill" data-value="capability" aria-pressed="false">Modules</button>', page)
-        self.assertNotIn('data-filter-menu', page)
-        self.assertNotIn('data-tools-btn="filter"', page)
+        self.assertIn('data-filter-menu="family"', page)
+        self.assertIn('<input type="checkbox" data-value="capability" checked> Modules', page)
         self.assertIn('data-keys="agent-task-v1" data-f-family="agent&#10;"', page)
         self.assertIn('<p class="empty-note" data-empty="kits" hidden>No kits match.</p>', page)
         memory = page[page.index('data-keys="cap-memory-v1"'):]
         self.assertIn('data-f-family="capability&#10;"', memory[:memory.index(">")])    # the filter's value stays
-        self.assertRegex(memory[:1500], r">Module</span>")
-        self.assertIn('<dl class="bench-stats"><div><dt>Checks</dt><dd>3</dd></div></dl>', page)
-        self.assertNotIn('bench-card-title"><span', page)                                       # kits have no icon
+        self.assertNotIn(">Module</span>", memory.split("</article>")[0])
+        self.assertIn('<dl class="bench-stats"><div><dt>Checks</dt><dd>3</dd></div>', page)
+        self.assertIn('bench-card-title"><span', page)
         self.assertEqual(re.findall(r'data-sort-col value="(\w*)"', page), ["", "title", "port", "checks"])
         for port, info in ports.PORTS.items():
             if not info["kit"]:
@@ -163,7 +161,7 @@ class Tabs(unittest.TestCase):
         card = html[html.index('id="fake"'):]
         self.assertIn('href="/agents/fake"', card)
         self.assertIn("<dt>Ports proven</dt><dd>2/7</dd>", card)                      # task and workspace, of the seven agent ports
-        self.assertIn("<dt>Benchmarks it runs</dt><dd>1/1</dd>", card)
+        self.assertIn("<dt>Benchmarks</dt><dd>1/1</dd>", card)
         self.assertNotIn("agent.task/v1", card[card.index(">"):card.index("</article>")])   # the detail is on its page
         self.assertEqual(self.get("/agents/nope").status_code, 404)
 
@@ -205,7 +203,7 @@ class Tabs(unittest.TestCase):
         # the count the card shows and the filter read one record
         card = html[html.index('id="codex"'):]
         n = card[:card.index(">")].split('data-f-runs_on="', 1)[1].split('"', 1)[0].count("&#10;")
-        self.assertIn(f"<dt>Benchmarks it runs</dt><dd>{n}/", card)
+        self.assertIn(f"<dt>Benchmarks</dt><dd>{n}/", card)
 
     def test_agents_modules_and_kits_are_cards_by_default_and_a_table_on_request(self):
         for url in ("/agents", "/modules", "/kits"):
@@ -227,8 +225,8 @@ class Tabs(unittest.TestCase):
         self.assertNotIn('data-col="kind"', html)                                           # no agent has a kind: no column
         kits = self.get("/kits?view=table").get_data(as_text=True)
         self.assertEqual(re.findall(r'<th data-col="(\w+)"', kits), ["title", "family", "port", "checks", "version"])
-        self.assertIn('data-pills="family"', kits)
-        self.assertNotIn('class="row-name"><span', kits)                                     # kits have no icon
+        self.assertIn('data-filter-menu="family"', kits)
+        self.assertIn('class="row-name"><span', kits)
 
     def test_the_add_dialog_builds_a_prompt_and_keeps_the_steps_by_hand_for_each_kind(self):
         for url, a, skill, words in (
@@ -366,10 +364,25 @@ class Tabs(unittest.TestCase):
         self.versioned()
         html = self.get("/agents").get_data(as_text=True)
         self.assertEqual(html.count('id="fake"'), 1)
+        self.assertNotIn('Fake agent 1.0</a>', html)
+        self.assertNotIn('Fake agent 1.0</span>', html)
         self.assertIn('data-f-origin="official&#10;experiment&#10;"', html)
         self.assertIn('data-filter-menu="origin"', html)
-        self.assertIn('Fake agent</a> 1.0</span>', html)                                     # its default version beside its name
-        self.assertIn("v1.0 · 2 versions", self.get("/agents?view=table").get_data(as_text=True))
+        self.assertIn('data-agent-version="fake"', html)                                     # versions are separate from the name
+        table = self.get("/agents?view=table&v:fake=2.0").get_data(as_text=True)
+        row = table[table.index('<tr id="fake"'):].split('</tr>')[0]
+        self.assertEqual(row.count('data-agent-version="fake"'), 1)
+        self.assertIn('data-sort="2.0"', row)
+        self.assertIn('data-short-label="v2.0" selected', row)
+        self.assertIn('href="/agents/fake?v=2.0"', row)
+        self.assertIn('0/7', row)
+        self.assertNotIn('2 versions', row)
+        changed = self.get("/agents?v:fake=2.0").get_data(as_text=True)
+        card = changed[changed.index('id="fake"'):].split('</article>')[0]
+        self.assertIn('href="/agents/fake?v=2.0"', card)
+        self.assertIn('<dd>0/7</dd>', card)
+        self.assertIn('data-short-label="v2.0" selected', card)
+        self.assertEqual(self.get("/agents?v:fake=missing").status_code, 404)
         html = self.get("/agents/fake").get_data(as_text=True)                          # the default
         self.assertIn('<nav class="std-versions"', html)
         self.assertIn('href="/agents/fake?v=1.0" aria-current="page"><b>1.0</b><small>2/7 proven · default <span class="origin-tag official">Official</span></small>', html)
@@ -552,7 +565,7 @@ class StandardPieces(unittest.TestCase):
                                                       {"field": "tools[Bash]", "acp": ["sha256:a"], "cli": ["sha256:b"]}]}})
         html = self.get("/agents/fake").get_data(as_text=True)
         self.assertIn("ACP ≠ its own CLI: differs", html)
-        self.assertIn("differs in thinking.display, tools[Bash].", html)                 # the fields cli fidelity names, not their records
+        self.assertIn("<li><code>thinking.display</code></li><li><code>tools[Bash]</code></li>", html)                 # the fields cli fidelity names, not their records
 
     SKILLS = {"agent.tools/v1": {"on": "2026-10-12", "passed": "2/2", "kit_version": 2, "repeat": 3,
                                  "skills": {"decoys": {"passed": "1/3", "ok": False}, "chain": {"passed": "3/3", "ok": True},
@@ -561,10 +574,10 @@ class StandardPieces(unittest.TestCase):
     def test_an_agents_page_shows_each_skill_of_a_port_under_it(self):
         self.fixture(offers=["agent.tools/v1"], proven=self.SKILLS)
         html = self.get("/agents/fake").get_data(as_text=True)
-        line = re.search(r'<small class="std-skills">(.*?)</small>', html, re.S).group(1)
-        self.assertTrue(line.startswith("Skills: "))
-        self.assertIn('<span class="std-fidelity no" title="decoys · 1/3">chooses the right tool among similar ones <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span>', line)   # its id and count in the title
-        self.assertIn('<span class="std-fidelity ok" title="chain · 3/3">feeds one tool&#39;s answer into the next, three times over <svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>', line)
+        line = re.search(r'<details class="std-skills-list">(.*?)</details>', html, re.S).group(1)
+        self.assertIn('<summary>Skills <span class="muted small">1/3</span></summary>', line)
+        self.assertIn('<li class="std-fidelity no" title="decoys · 1/3">chooses the right tool among similar ones <svg class="ic" aria-label="Not proven"><use href="#i-x"/></svg></li>', line)   # its id and count in the title
+        self.assertIn('<li class="std-fidelity ok" title="chain · 3/3">feeds one tool&#39;s answer into the next, three times over <svg class="ic" aria-label="Passed"><use href="#i-check"/></svg></li>', line)
 
     def test_the_builder_gets_the_skills_and_a_benchmark_needing_one_says_who_lacks_it(self):
         self.fixture(offers=["agent.tools/v1"], proven=self.SKILLS)

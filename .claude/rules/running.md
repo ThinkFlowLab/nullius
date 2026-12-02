@@ -42,8 +42,7 @@ Conflicts stop migration before copying.
 Links within the copied contents are refused.
 
 Result roots open as a workspace under the user data directory's `workspaces/`
-(`WORKSPACES_DIR` overrides it); ATIF and OpenTelemetry roots are converted into
-its `imported/`. Review runs go under the user data directory's `runs/`
+(`WORKSPACES_DIR` overrides it). Review runs go under the user data directory's `runs/`
 (`RUNS_DIR`). Direct standard CLI jobs default to `jobs_standard/` in the
 invoking directory. User catalogue entries overlay bundled entries by whole
 folder; editing a bundled definition first copies it into user storage.

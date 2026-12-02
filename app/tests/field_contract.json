@@ -365,7 +365,6 @@
   ]
  },
  "conversation": {},
- "harnesses": {},
  "parse": {
   "Job": [
    "adjusted_solve_rate",

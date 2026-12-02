@@ -279,25 +279,19 @@ def pieces() -> Figure:
 
 def path_open() -> Figure:
     f = Figure('path-open', 640, 432, 'Path 1: open results that exist',
-               'Roots given to the runs pages are recognised, converted when foreign, parsed into the '
-               'workspace cache, and the pages read that cache back.')
-    you, web, imp, par, ws = 80, 200, 320, 440, 560
-    for cx in (you, web, imp, par, ws):
+               'Job roots are parsed into the workspace cache, and the pages read that cache back.')
+    you, web, par, ws = 80, 240, 400, 560
+    for cx in (you, web, par, ws):
         f.lifeline(cx, 72, 384)
-    f.activation(web, 104, 200)
-    f.activation(imp, 144, 200)
-    f.activation(par, 224, 280)
-    f.activation(web, 224, 360)
-    f.message(you, web - 4, 112, '/IMPORT · ROOTS')
-    f.message(web + 4, imp - 4, 152, 'RECOGNISED?')
-    f.message(imp + 4, ws, 192, 'INTO IMPORTED/', 'dashed', at=380)
-    f.message(web + 4, par - 4, 232, 'PARSE EACH JOB', at=260)
-    f.message(par + 4, ws, 272, 'PARSE CACHE', 'dashed')
-    f.message(you, web - 4, 312, '/RUNS /JOB /TRIAL')
+    f.activation(web, 104, 360)
+    f.activation(par, 144, 200)
+    f.message(you, web - 4, 112, 'OPEN WORKSPACE')
+    f.message(web + 4, par - 4, 152, 'PARSE EACH JOB')
+    f.message(par + 4, ws, 192, 'PARSE CACHE', 'dashed')
+    f.message(you, web - 4, 272, '/RUNS /JOB /TRIAL')
     f.message(web + 4, ws, 352, 'READ · RE-PARSE')
     f.actor(you, 24, 'You', kind='input')
     f.actor(web, 24, 'Runs pages', 'web/runs')
-    f.actor(imp, 24, 'Importers', 'nullius/importers')
     f.actor(par, 24, 'Parser', 'parse, classify')
     f.actor(ws, 24, 'Workspace', 'workspaces/<name>/', kind='store')
     f.legend(408, [('arrow', 'Call'), ('dashed', 'Write')])

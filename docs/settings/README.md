@@ -58,6 +58,8 @@ and job roots also have command-line options. The app does not load `app/.env`.
 
 ## Save
 
+Provider and existing agent-key edits save with **Done**; a new custom key saves with **Add key**.
+
 | Rule | |
 | --- | --- |
 | Writes | The user configuration directory's `settings.json`, mode 0600, including saved provider credentials |

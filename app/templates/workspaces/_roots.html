@@ -1,7 +1,6 @@
 {#- The Roots dialog of a workspace (`workspace_roots`), fetched when it opens: each root's Unlink asked here, its Delete asked of the server. #}
 {% from '_tables.html' import greyed %}
-<div class="std-how-head"><h2 id="ws-dialog-h"{% if clash %} title="{{ ws.name }}"{% endif %}>Roots of {{ ws.label }}</h2>
-  <a class="btn sm" href="{{ url_for('import_page', into=ws.name) }}"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Add a root</a></div>
+<div class="std-how-head"><h2 id="ws-dialog-h"{% if clash %} title="{{ ws.name }}"{% endif %}>Roots of {{ ws.label }}</h2></div>
 <ul class="ws-root-list">
   {% for r in rs %}
   <li data-holder><span class="mono">{{ r.path }}</span>

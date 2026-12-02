@@ -1,4 +1,4 @@
-"""The tools kit, version 2: its MCP server speaks JSON-RPC and answers each
+"""The tools kit: its MCP server speaks JSON-RPC and answers each
 tool from the unit's seed, and each check is scored from the server's own call
 log and the final message - passed only with both. Kit versions are recorded
 with a proof, and a proof on an older kit is said to be one."""
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from nullius.standard.contract import definitions
 from nullius.standard.protocols import jsonl
@@ -254,6 +255,13 @@ class Driver(unittest.TestCase):
 
 
 class KitVersions(unittest.TestCase):
+
+    def setUp(self):
+        current = definitions.kit
+        mocked = patch.object(definitions, "kit", side_effect=lambda port:
+                              dict(current(port), kit_version=2) if port == "agent.tools/v1" else current(port))
+        mocked.start()
+        self.addCleanup(mocked.stop)
 
     def test_a_bad_kit_version_is_refused(self):
         k = definitions.kit("agent.task/v1")

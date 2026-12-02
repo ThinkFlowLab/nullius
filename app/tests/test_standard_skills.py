@@ -10,6 +10,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from nullius.standard.contract import definitions, match
 from nullius.standard.pages import recipe
@@ -77,6 +78,9 @@ class Shown(unittest.TestCase):
         self.assertEqual(definitions.port_skills("agent.task/v1"), {})              # a kit without skills
 
     def test_a_proof_says_which_skills_it_showed_and_one_from_before_skills_reads_as_all_basic(self):
+        mocked = patch.object(definitions, "kit", return_value=dict(definitions.kit(TOOLS), kit_version=2))
+        mocked.start()
+        self.addCleanup(mocked.stop)
         rec = {"passed": "2/2", "kit_version": 2, "skills": {"decoys": {"passed": "0/3", "ok": False}, "chain": {"passed": "3/3", "ok": True}}}
         self.assertEqual(definitions.skills_shown(TOOLS, rec), ["chain"])
         old = {"passed": "5/5", "kit_version": 2}                         # every check passed, all of them basic then

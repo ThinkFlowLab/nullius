@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from flask import abort, flash, redirect, render_template, request, url_for
+from markupsafe import Markup
 from nullius import execution, paths, providers
 from nullius.catalogue import catalog, storage
 from nullius.standard.contract import definitions, ports
@@ -29,16 +30,30 @@ from nullius.standard.pages import recipe as standard_recipe
 from .core import app
 from . import shared
 from . import execute
-from .filters import agent_mark_url
+from .filters import agent_mark_url, module_mark_url, kit_icon
 
 
 @definitions.reading()
 def _page(kind: str):
-    example = os.path.join(definitions.CATALOGUE, "modules", "keyword-memory") if kind == "module" else None
-    found = standard_recipe.entries(kind, own=True)
+    found = standard_recipe.entries(kind, own=True, every=True)
+    versions = {}
+    selected = []
+    for e in found["entries"]:
+        d = e["d"]
+        if d.get("from") == "benchmark":
+            selected.append(e)
+        else:
+            versions.setdefault(d["key"], []).append(e)
+    for key, entries in versions.items():
+        wanted = request.args.get("v:" + key, entries[0]["d"]["_default"])
+        chosen = next((e for e in entries if e["d"]["_version"] == wanted), None)
+        if chosen is None:
+            abort(404)
+        selected.append(chosen)
+    found["entries"] = sorted(selected, key=lambda e: e["d"]["label"].casefold())
     return render_template("agents/standard.html", kind=kind, how=howto.steps(kind), prompts=howto.prompts(),
-                           catalogue_dir=paths.catalogue_dir(), example_dir=example, problems=found["problems"],
-                           items=[_card(kind, e) for e in found["entries"]], choices=_choices(kind, found["entries"]), only=ONLY.get(kind, {}))
+                           catalogue_dir=paths.catalogue_dir(), problems=found["problems"],
+                           items=[_card(kind, e, versions.get(e["d"]["key"], [])) for e in found["entries"]], choices=_choices(kind, found["entries"]), only=ONLY.get(kind, {}))
 
 
 def _choices(kind: str, entries: list) -> dict:
@@ -84,9 +99,9 @@ def benchmark_agent_label(d: dict) -> str:
     return f"Benchmark agent · {d['benchmark_label']}" if d.get("benchmark") else ""
 
 
-def _card(kind: str, e: dict) -> dict:
+def _card(kind: str, e: dict, versions=()) -> dict:
     """An agent's or a Module's card on its list (templates/_cards.html). A benchmark's own agent's
-    opens its benchmark's page and shows its published models in place of ports, installs and versions."""
+    opens its benchmark's page and shows its published models in place of ports and versions."""
     d = e["d"]
     if d.get("from") == "benchmark":
         computer = any(p.startswith("agent.computer/") for b in definitions.load("benchmark")[0]
@@ -96,20 +111,19 @@ def _card(kind: str, e: dict) -> dict:
                 "protocol": e["protocol"], "origin": origin_tags(d), "icon": agent_mark_url(d["key"]), "title": d["label"], "summary": d.get("summary"),
                 "from": {"text": d["benchmark_label"], "value": "benchmark"}, "benchmark": benchmark_agent_label(d),
                 "uses": "Computer use" if computer else None, "models": ", ".join(d.get("models") or []),
-                "runs_on": _runs_on(e), "unless": {"origin": "runs_on"}, "hide": ["ports", "runs", "installs"]}
-    version, n = (d.get("upstream") or {}).get("version"), len(d.get("_versions") or ())
-    return {"href": url_for("agent_page" if kind == "agent" else "feature_page", key=d["key"]), "id": d["key"],
+                "runs_on": _runs_on(e), "unless": {"origin": "runs_on"}, "hide": ["ports", "runs", "version_control"]}
+    version_control = Markup(render_template("agents/_version.html", d=d, versions=versions))
+    return {"href": url_for("agent_page" if kind == "agent" else "feature_page", key=d["key"], **({"v": d["_version"]} if len(versions) > 1 else {})), "id": d["key"],
             "search": " ".join([d["label"], d["key"], d.get("kind", ""), e["protocol"], d.get("summary", "")]),
             "kind": d.get("kind") if kind == "module" else None, "protocol": e["protocol"],
             "origin": origin_tags(d) if kind == "agent" else None,
             "example": {"text": "example", "title": "Nullius's own, to read or copy - not an agent to compare"} if d.get("example") else None,
-            "version": ("v" + str(version) if version else "") + (f" · {n} versions" if n > 1 else ""),
-            "icon": agent_mark_url(d["key"]) if kind == "agent" else None, "title": {"text": d["label"], "after": str(version or "")},
+            "version_control": {"text": version_control, "value": d.get("_version", "")} if version_control else None,
+            "icon": agent_mark_url(d["key"]) if kind == "agent" else module_mark_url(d["key"]), "title": d["label"],
             "summary": d.get("summary"), "from": {"text": definitions.FROM[d["from"]], "value": d["from"]} if d.get("from") else None,
             "proves": [{"text": p["label"], "value": p["port"]} for p in e["ports"] if p["state"] == "proven"],
             "ports": "{}/{}".format(sum(p["state"] == "proven" for p in e["ports"]), len(e["ports"])),
-            "runs": "{}/{}".format(sum(not f["why"] for f in e["fits"]), len(e["fits"])), "runs_on": _runs_on(e),
-            "installs": "yes" if e["install"] else "no"}
+            "runs": "{}/{}".format(sum(not f["why"] for f in e["fits"]), len(e["fits"])), "runs_on": _runs_on(e)}
 
 
 def _entry(kind: str, key: str):
@@ -218,7 +232,7 @@ def _kit_card(e: dict) -> dict:
     """A kit's card on its list (templates/_cards.html)."""
     d = e["d"]
     checks = d.get("check_details", {})
-    return {"href": url_for("kit_page", key=d["key"]), "keys": d["key"],
+    return {"href": url_for("kit_page", key=d["key"]), "keys": d["key"], "icon": kit_icon(d["key"]),
             "search": " ".join([e["label"], e["port"], d["summary"], *checks, *(str(v) for c in checks.values() for v in c.values())]),
             "family": {"text": "Module", "value": "capability"} if d["family"] == "module" else d["family"], "version": f"v{e['version']}", "title": e["label"], "port": e["port"],
             "checks": sum(x["units"] for x in d["datasets"])}

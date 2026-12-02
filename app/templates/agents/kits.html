@@ -10,7 +10,8 @@
 {% set d = entry.d %}
 <div class="std-index">
   {% set tags %}<code class="std-tag">{{ entry.port }}</code><span class="std-tag">v{{ entry.version }}</span><span class="std-tag">{{ d.datasets|sum(attribute='units') }} checks</span>{% endset %}
-  {{ page_head(entry.label ~ ' kit', sub=tags) }}
+  {% set mark %}<span class="std-mark"><svg class="ic agent-logo" aria-hidden="true"><use href="{{ kit_icon(d.key) }}"/></svg></span>{% endset %}
+  {{ page_head(entry.label ~ ' kit', sub=tags, mark=mark) }}
   <section class="std-card">
   <p class="std-summary">{{ d.summary }}</p>
   <section class="std-source"><h2>Pass criteria</h2><p>{{ d.score.says }}.</p><p>Every basic check must pass to prove this port.</p></section>
@@ -41,10 +42,10 @@
 {% else %}
 <div class="bench-index">
   {{ page_head('Kits', sub=items|length ~ ' conformance kits') }}
-  {#- A card's fields (web/agents.py `_kit_card`); the family's pills filter them. #}
-  {% set cols = [dict(key='title', label='Name', card='title'), dict(key='family', label='Family', card='tag', class='std-tag', filter='pills'),
+  {#- A card's fields (web/agents.py `_kit_card`); the family dropdown filters them. #}
+  {% set cols = [dict(key='icon', label='Icon', card='icon', table=false, class='std-mark small'), dict(key='title', label='Name', card='title'), dict(key='family', label='Family', filter='dropdown'),
                  dict(key='port', label='Port', card='text', style='code'), dict(key='checks', label='Checks', card='stat', type='num'),
-                 dict(key='version', label='Version', card='meta')] %}
+                 dict(key='version', label='Version', card='stat', class='mono small')] %}
   {{ cards('kits', cols, items, search='Name, port, check', choices={'family': [('agent', 'Agents'), ('capability', 'Modules')]}, sort=['title', 'port', 'checks'], empty='No kits match.', noun='kits', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}
 </div>
 {% endif %}

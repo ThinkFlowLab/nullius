@@ -45,7 +45,7 @@ One JSON request per line on stdin, one reply per line on stdout, logs only on s
 | `add` | Stores `session.text`, or text built from `session.turns` | `{}` |
 | `recall` | Searches `question`, as of `date` when given, formats the records as text | `{"memory": "..."}` |
 
-Examples: `app/nullius/catalogue/modules/mem0/capability.py` calls an upstream memory library; `app/nullius/catalogue/modules/keyword-memory/capability.py` is the protocol alone, BM25 over sessions.
+Example: `app/nullius/catalogue/modules/mem0/capability.py` calls an upstream memory library.
 
 ## Declare dependencies
 

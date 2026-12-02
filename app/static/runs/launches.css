@@ -1,9 +1,5 @@
 /* The Runs page: runs grouped by the launch that made them. A launch is one block - its task checks, its agents
    on one 0-100% scale, raw as a tick on the adjusted bar - and the flat table is the second view. */
-.runs-glance { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 1rem; font-size: 13px; color: var(--text-dim); }
-.runs-glance b { color: var(--text); font-weight: 500; }
-.runs-glance .st-paused b, .runs-glance .st-stopping b { color: var(--patch_failed_tests); }
-.runs-glance .st-stopped b, .runs-glance .st-failed b, .runs-glance .st-not b { color: var(--bad); }
 
 /* The view toggle leads the outcome chips' row; the chips wrap beside it, so it never moves as they change. */
 .runs-filters { display: flex; align-items: flex-start; gap: .45rem .9rem; margin-bottom: 1.5rem; }
@@ -80,6 +76,7 @@ dialog.std-how.launch-delete { width: min(520px, calc(100vw - 32px)); }
 @media (max-width: 900px) { .launch-agents .lh-more { display: none; } }
 @media (max-width: 640px) {
   .launch-agents .lh-state, .launch-agents .lh-mix { display: none; }
+  .launch-agents .la-who { min-width: 170px; }
   .launch-when, .lc-verdict { margin-left: 0; }
   .la-rate { min-width: 120px; grid-template-columns: 2.8em minmax(50px, 1fr); }
 }

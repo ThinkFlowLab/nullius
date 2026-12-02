@@ -133,6 +133,30 @@ def recorded(trial_dir: str) -> int:
     return len(_record(trial_dir, route_tag(trial_dir, exchanges.tags(folder))))
 
 
+def prompt_series(trial_dir: str) -> list[dict]:
+    """Recorded input per successful agent model call, in start order, without loading message bodies.
+
+    Relay input already includes cache reads and writes. Missing usage is omitted;
+    side calls and free requests are not steps of the agent's prompt growth.
+    """
+    tag = route_tag(trial_dir, exchanges.tags(store_folder(trial_dir)))
+    records = sorted(_record(trial_dir, tag), key=lambda r: _number(r.get("t0")) or 0.0)
+    series, number = [], 0
+    for rec in records:
+        if rec.get("status") != 200 or not rec.get("model") or rec.get("side") or relay._free(str(rec.get("path") or "")):
+            continue
+        number += 1
+        reply = rec.get("reply")
+        usage = reply.get("usage") if isinstance(reply, dict) else None
+        if not isinstance(usage, dict) or type(usage.get("input")) is not int or usage["input"] < 0:
+            continue
+        sent = usage["input"]
+        cached = min(sent, max(0, usage.get("cached", 0))) if type(usage.get("cached")) is int else 0
+        output = max(0, usage["output"]) if type(usage.get("output")) is int else 0
+        series.append({"step_id": number, "sent": sent, "cached": cached, "new": sent - cached, "completion": output})
+    return series
+
+
 def signature(trial_dir: str, trajectory_path: str = "") -> tuple:
     """What a view is read from, by size and time: a view kept for it holds while this is the same."""
     folder = store_folder(trial_dir)

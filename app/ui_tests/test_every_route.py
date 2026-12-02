@@ -193,6 +193,8 @@ class EveryRoute(unittest.TestCase):
                     url = f"{url}?span={self.values['span']}"
                 if raw in HARBOR_QUERY:
                     url = f"{url}?{HARBOR_QUERY[raw]}"
+                if raw == "/settings":
+                    url += "?embedded=1"
                 if raw == "/api/leaderboard/metrics":
                     context = self.get("/api/leaderboard").get_json()["context"]
                     url = f"{url}?context={context}"

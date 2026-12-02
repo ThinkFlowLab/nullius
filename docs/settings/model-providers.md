@@ -44,7 +44,7 @@ model: **Served by** on the builder's Model step, or
 
 ## Configure a provider
 
-1. **Settings → Model providers → + Add**: choose a preset or **Custom**, then enter its key or base.
+1. **Settings → Model providers → + Add**: choose a preset or **Custom**, then enter its key or base. Click **Done** to save.
 2. **Remove** clears the provider's key, or a custom provider's base and key. A value set in the process environment is removed there.
 3. In the builder's Model step, choose the provider, then search its model list or enter an exact model ID. See [model selection](../builder.md#which-providers).
 
@@ -59,10 +59,12 @@ never a chat or completion request:
 | Anthropic | `GET /v1/models?limit=1000` with `x-api-key` and `anthropic-version` |
 | OpenRouter | `GET /api/v1/models` without the key (the list is public), then `GET /api/v1/key` with the key |
 | Custom | `GET <base>/models` with the key, then the same request with a wrong key |
-| TypeSafe | No test |
+| TypeSafe | `GET /v1/models` with the key |
 
 If a custom provider also answers the
 wrong key, or has no key, the card says **does not check keys**.
+A custom provider at OpenRouter’s base uses its key-information endpoint too.
+A custom server without model listing reports **key not verified**; this does not establish that its key is invalid.
 
 Review shows a notice when the recipe's provider failed its last
 test, and Run still starts.

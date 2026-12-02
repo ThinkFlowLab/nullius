@@ -17,7 +17,7 @@ class Toasts(unittest.TestCase):
         self.client = web.app.test_client()
 
     def page(self, url):
-        r = self.client.get(url); self.addCleanup(r.close)
+        r = self.client.get(url, follow_redirects=True); self.addCleanup(r.close)
         return r.get_data(as_text=True)
 
     def test_a_notice_is_a_toast_once_on_any_page(self):

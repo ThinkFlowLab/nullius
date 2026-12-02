@@ -555,7 +555,7 @@ def list_reasoning(provider: str, model: str, *, opener=None) -> Optional[dict]:
     return _levels(found) if found else None
 
 
-# Settings' Test, for each run provider (TypeSafe has no free request): only requests that cost nothing. A
+# Settings' Test: only requests that cost nothing. A
 # model list everywhere; OpenRouter's is public, so its key is asked at its own key-information endpoint.
 _TESTS_LOCK = threading.Lock()
 
@@ -577,21 +577,27 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
     ValueError, before any request, when the provider has no test or its settings are incomplete."""
     env = os.environ if env is None else env
     provider, endpoint = split(choice)
-    if provider not in PROVIDERS:
+    if provider not in (*PRESETS, "custom"):
         raise ValueError("This provider has no test.")
     rec = record(choice, env)
     if rec["preset"] and not env.get(rec["key"]):
         raise ValueError("Add the provider key in Settings.")
     base, key, headers = _where(provider, endpoint, env)
+    openrouter = base == PRESETS["openrouter"]["base"]
     models = base + "/models" + ("?limit=1000" if provider == "anthropic" else "")
     out = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reached": False, "key": "not tested",
            "models": None, "ms": 0, "error": ""}
     start = clock()
     try:
         # OpenRouter's model list is public: its key goes to its key endpoint only
-        out["models"] = len(_models(_get(models, {} if provider == "openrouter" else headers, opener)))
+        content = _get(models, {} if openrouter else headers, opener)
+        listing = json.loads(content)
+        if isinstance(listing, dict) and isinstance(listing.get("models"), list):
+            listing = {"data": [{"id": row.get("name", "")} for row in listing["models"] if isinstance(row, dict)]}
+            content = json.dumps(listing).encode()
+        out["models"] = len(_models(content))
         out["reached"] = True
-        if provider == "openrouter":
+        if openrouter:
             _get(base + "/key", headers, opener)
             out["key"] = "accepted"
         elif provider != "custom":
@@ -600,7 +606,7 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
             out["key"] = "not checked"
         else:
             try:
-                _get(models, auth("chat", "nullius-wrong-" + secrets.token_hex(8)), opener)
+                _get(models, {**headers, **auth("messages" if "x-api-key" in headers else "chat", "nullius-wrong-" + secrets.token_hex(8))}, opener)
                 out["key"] = "not checked"
             except urllib.error.HTTPError as e:
                 e.close()
@@ -612,6 +618,8 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
         out["reached"] = True
         if e.code in (401, 403):
             out["key"] = "refused"
+        elif provider == "custom" and e.code in (404, 405):
+            out["note"] = "Model listing unavailable; key not verified"
         else:
             out["error"] = f"HTTP {e.code}"
     except urllib.error.URLError as e:
@@ -659,7 +667,9 @@ _KEY_SAID = {"refused": "key refused", "not checked": "does not check keys", "no
 def said(result: dict) -> str:
     """A test in one line: what failed, or the key, the model count and the time it took; then when."""
     when = str(result.get("at", "")).replace("T", " ")[:16] + " UTC"
-    if result.get("error"):
+    if result.get("note"):
+        head = result["note"]
+    elif result.get("error"):
         head = ("" if result.get("reached") else "Not reached: ") + result["error"]
     elif result.get("key") == "refused":
         head = "Key refused"

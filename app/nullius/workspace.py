@@ -6,7 +6,7 @@ and so the expensive part — parsing a 375-trial job, converting a foreign
 run tree — happens once per change rather than once per page.
 
     <home>/<name>/workspace.json   name, label, roots, created, opened, closed
-    <home>/<name>/imported/        foreign run trees converted to job dirs
+    <home>/<name>/imported/        previously converted job directories
     <home>/<name>/jobs/<id>.json   a parsed Job, keyed by the job dir's signature
     <home>/<name>/jobs/counts.json its runs and checks, while its jobs had all ended
 
@@ -97,7 +97,7 @@ class Workspace:
     created: str
     opened: str
     dir: str
-    job_roots: list = field(default_factory=list)   # after imports: what parse walks
+    job_roots: list = field(default_factory=list)   # job directories the parser walks
     closed: bool = False                            # closed by the user: a restart leaves it closed
 
     @property

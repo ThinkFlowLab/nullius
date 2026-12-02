@@ -23,7 +23,7 @@ class OutOfDate(unittest.TestCase):
         self.client = web.app.test_client()
 
     def token(self):
-        self.client.get("/settings").close()
+        self.client.get("/settings?embedded=1").close()
         with self.client.session_transaction() as s:
             return s["csrf"]
 
@@ -82,11 +82,11 @@ class OutOfDate(unittest.TestCase):
             self.assertIsNone(r.headers.get(REASON))
 
     def test_every_response_names_the_interface_its_page_was_rendered_with(self):
-        page = self.client.get("/settings"); self.addCleanup(page.close)
+        page = self.client.get("/settings?embedded=1"); self.addCleanup(page.close)
         served = page.headers["X-Nullius-Interface"]
         self.assertIn(f'<meta name="nullius-interface" content="{served}">', page.get_data(as_text=True))
         with patch.object(web.shared, "INTERFACE", "upgraded"):
-            later = self.client.get("/settings"); self.addCleanup(later.close)
+            later = self.client.get("/settings?embedded=1"); self.addCleanup(later.close)
         self.assertEqual(later.headers["X-Nullius-Interface"], "upgraded")
 
     def test_the_digest_covers_templates_static_files_and_web_routes(self):

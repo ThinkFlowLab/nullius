@@ -198,8 +198,8 @@
 
 /* Dataset counts and proof badges occupy separate, consistent rows. */
 #nullius-builder .std-optgrid:has(> [data-std-dataset]) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
-#nullius-builder [data-std-dataset] .nb-tile-foot { display: grid; grid-template-columns: max-content max-content; align-items: start; gap: 8px; }
-#nullius-builder [data-std-dataset] .nb-tile-foot > span:first-child:not([class]) { grid-column: 1 / -1; margin: 0 0 2px; }
+#nullius-builder [data-std-dataset] .nb-tile-foot { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+#nullius-builder [data-std-dataset] .nb-tile-foot > span:first-child:not([class]) { flex-basis: 100%; margin: 0 0 2px; }
 #nullius-builder [data-std-dataset] .std-ctl { justify-self: start; flex-wrap: nowrap; white-space: nowrap; }
 #nullius-builder .std-ctls { display: grid; justify-items: start; gap: 5px; min-width: 0; }
 

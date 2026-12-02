@@ -17,6 +17,8 @@ ICON_KWARG = ("templates/**/*.html", r"\bicon=(?!true\b|false\b)([^,)\s]+)")   #
 # Each place that builds a symbol id from a value: (file, the expression after "#i-") -> where its values are
 # written, as (files, pattern, inner pattern). A pattern captures an argument as written; it must be a quoted name.
 SINKS = {
+    ("web/filters.py", '"'): [("web/filters.py", r"KIT_ICONS = \{(.*?)\}", r':\s*("[a-z0-9-]+")'),
+                              ("web/filters.py", r'KIT_ICONS.get\(key, ("[a-z0-9-]+")\)')],
     ("templates/base.html", "icon"): [("templates/base.html", r"for kind, label, list_ep, entry_ep, icon in \[(.*?)\] %\}", r",\s*([^,()]+)\)")],
     ("templates/_cards.html", "f.icon"): [ICON_KWARG],
     ("templates/_cards.html", "v.icon"): [("web/builder.py", r'"icon": ("x")')],

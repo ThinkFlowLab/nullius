@@ -147,6 +147,11 @@ window.NulliusTable = {
       // only that flip is undone, so a position its caller set is kept
       if (flipped) { menu.style.left = menu.style.right = ''; flipped = false; }
       if (open && menu.getBoundingClientRect().left < 0) { Object.assign(menu.style, {left: '0', right: 'auto'}); flipped = true; }
+      // A flipped menu can still cross the other edge when its button sits near the middle.
+      if (open) {
+        const excess = menu.getBoundingClientRect().right - (window.innerWidth - 8);
+        if (excess > 0) { Object.assign(menu.style, {left: `${menu.offsetLeft - excess}px`, right: 'auto'}); flipped = true; }
+      }
       if (open) menu.querySelector('input:not(:disabled), button, a[href]')?.focus();
     });
     document.addEventListener('click', e => { if (!menu.hidden && away(e.target)) close(); });

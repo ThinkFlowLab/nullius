@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import g, jsonify, render_template, request, url_for
 
-from nullius import importers as harnesses, providers
+from nullius import providers
 from nullius.judge import client as judge_client
 from nullius.runs import classify
 from nullius import workspace
@@ -27,6 +27,24 @@ def agent_mark_url(key: str) -> str:
     ``#`` when it is one; "" without a mark."""
     path, _, symbol = (AGENT_MARKS.get(key.split("@")[0]) or "").partition("#")
     return path and url_for("static", filename=path) + ("#" + symbol if symbol else "")
+
+
+KIT_ICONS = {
+    "agent-task-v1": "kit-task", "agent-workspace-v1": "folder",
+    "agent-tools-v1": "wrench", "agent-conversation-v1": "kit-conversation",
+    "agent-search-v1": "search", "agent-computer-v1": "monitor",
+    "cap-memory-v1": "database",
+}
+
+
+def kit_icon(key: str) -> str:
+    """The shared icon for a conformance kit."""
+    return "#i-" + KIT_ICONS.get(key, "kit")
+
+
+def module_mark_url(key: str) -> str:
+    """A Module's bundled upstream logo, when available."""
+    return url_for("static", filename="catalogue/modules/mem0.png") if key.split("@")[0] == "mem0" else ""
 
 
 @app.template_filter("pct")
@@ -238,6 +256,8 @@ def _inject():
         "LABELS": classify.LABELS,
         "agent_marks": AGENT_MARKS,
         "agent_mark_url": agent_mark_url,
+        "module_mark_url": module_mark_url,
+        "kit_icon": kit_icon,
         "DESCRIPTIONS": classify.DESCRIPTIONS,
         "INFRA": classify.INFRA_OUTCOMES,
         "ORDER": classify.ORDER,
@@ -253,14 +273,10 @@ def _inject():
         "nav_kits": [{"key": p["kit"], "label": p["label"]}
                      for p in ports.PORTS.values() if p.get("kit")],
         "nav_definitions": {
-            kind: sorted(({"key": d["key"], "label": definitions.title(d), "example": bool(d.get("example"))}
+            kind: sorted(({"key": d["key"], "label": d["label"], "example": bool(d.get("example"))}
                           for d in definitions.load(kind)[0]), key=lambda d: (not d["example"], d["label"].casefold()))
             for kind in ("agent", "module")
         },
-        # Readable formats for the import page. An empty list hides the note.
-        "IMPORTERS": [
-            getattr(m, "LABEL", n.upper()) for n, m in harnesses.available().items()
-        ],
         # The runs list's Columns menu; the template reads it by this name.
         "COLUMNS": shared.COLUMNS,
     }

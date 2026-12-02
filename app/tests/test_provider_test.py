@@ -36,17 +36,20 @@ class Fake:
 
 class Requests(unittest.TestCase):
     def test_each_provider_sends_only_its_free_gets(self):
-        env = {"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": KEY, "ANTHROPIC_API_KEY": KEY,
+        env = {"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": KEY, "ANTHROPIC_API_KEY": KEY, "TYPESAFE_API_KEY": KEY,
                "MODEL_GPU_API_URL": "http://gpu:8000/v1", "MODEL_GPU_API_KEY": KEY}
         expected = {
             "openrouter": [("GET", "https://openrouter.ai/api/v1/models", None, None),
                            ("GET", "https://openrouter.ai/api/v1/key", "Bearer " + KEY, None)],
+            "typesafe": [("GET", "https://api.typesafe.ai/v1/models", "Bearer " + KEY, None)],
             "openai": [("GET", "https://api.openai.com/v1/models", "Bearer " + KEY, None)],
             "anthropic": [("GET", "https://api.anthropic.com/v1/models?limit=1000", KEY, None)],
             "custom:GPU": [("GET", "http://gpu:8000/v1/models", "Bearer " + KEY, None), ("GET", "http://gpu:8000/v1/models", "wrong", None)],
         }
         for choice, sent in expected.items():
             fake = Fake({url: 200 if url.endswith(("models", "1000")) else b'{"data": {}}' for _, url, _, _ in sent}, wrong=401)
+            if choice == "typesafe":
+                fake.answers[sent[0][1]] = b'{"models": [{"name": "jev-latest"}, {"name": "jev-1.14"}]}'
             got = providers.test(choice, env, opener=fake)
             seen = [(m, u, "wrong" if a and "nullius-wrong-" in a else a, d) for m, u, a, d in fake.seen]
             self.assertEqual(seen, sent, choice)
@@ -59,10 +62,20 @@ class Requests(unittest.TestCase):
         self.assertEqual((seen[0]["X-api-key"], seen[0]["Anthropic-version"]), (KEY, "2023-06-01"))
         self.assertNotIn("Authorization", seen[0])
 
-    def test_typesafe_and_incomplete_settings_send_nothing(self):
+    def test_custom_openrouter_checks_the_key_not_its_public_list(self):
+        fake = Fake({"https://openrouter.ai/api/v1/models": MODELS,
+                     "https://openrouter.ai/api/v1/key": b'{"data": {}}'})
+        env = {"MODEL_OR_API_URL": "https://openrouter.ai/api/v1", "MODEL_OR_API_KEY": KEY}
+        got = providers.test("custom:OR", env, opener=fake)
+        self.assertEqual(got["key"], "accepted")
+        self.assertEqual([x[2] for x in fake.seen], [None, "Bearer " + KEY])
+        fake.answers["https://openrouter.ai/api/v1/key"] = 401
+        self.assertEqual(providers.test("custom:OR", env, opener=fake)["key"], "refused")
+
+    def test_incomplete_settings_send_nothing(self):
         def forbidden(*a, **kw):
             self.fail("must not fetch")
-        for choice, env in [("typesafe", {"TYPESAFE_API_KEY": KEY}), ("openai", {}), ("anthropic", {}), ("openrouter", {}),
+        for choice, env in [("typesafe", {}), ("openai", {}), ("anthropic", {}), ("openrouter", {}),
                             ("custom", {}), ("custom", {"MODEL_API_URL": "https://u:p@example.org/v1"})]:
             with self.assertRaises(ValueError, msg=choice):
                 providers.test(choice, env, opener=forbidden)
@@ -89,6 +102,25 @@ class Results(unittest.TestCase):
         for answer, want in cases.items():
             got = self.run_one(answer)
             self.assertEqual((got["ok"], got["reached"], got["key"], got["error"]), want, answer)
+
+    def test_missing_model_listing_is_inconclusive_not_a_bad_key(self):
+        for status in (404, 405):
+            got = self.run_one(status)
+            self.assertEqual((got["reached"], got["key"], providers.mark(got)), (True, "not tested", "warn"))
+            self.assertIn("key not verified", providers.said(got))
+
+    def test_native_custom_auth_is_used_for_the_wrong_key_probe(self):
+        env = {"MODEL_LAB": json.dumps({"base": "http://lab:8000/v1", "endpoints": {"chat": None, "messages": "/messages"}}),
+               "MODEL_LAB_API_KEY": KEY}
+        headers = []
+        def fetch(req, timeout):
+            headers.append(dict(req.header_items()))
+            if "nullius-wrong-" in req.get_header("X-api-key", ""):
+                raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO())
+            return io.BytesIO(MODELS)
+        got = providers.test("custom:LAB", env, opener=fetch)
+        self.assertEqual(got["key"], "accepted")
+        self.assertTrue(all("X-api-key" in h and "Authorization" not in h for h in headers))
 
     def test_a_wrong_key_also_accepted_means_the_server_checks_none(self):
         got = self.run_one(200, wrong=200)

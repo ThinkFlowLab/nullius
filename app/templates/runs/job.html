@@ -374,7 +374,7 @@
   <div class="blk b-tot">
     <div class="lab">Run totals</div>
     <div class="kv" data-tip="Recorded input + output tokens of each trial's last try; cached input is already part of input"><span class="k">Tokens</span><span class="v">{{ (job.total_input_tokens + job.total_output_tokens)|tokens(job.kind) }}</span></div>
-    <div class="sp"><details class="pop"><summary aria-label="Token split: input, cached, output"><span class="tw"></span>in · cached · out</summary>
+    <div class="sp token-split"><details class="pop"><summary aria-label="Token split: input, cached, output"><span class="tw"></span>input {{ job.total_input_tokens|tokens(job.kind) }} · cached {{ job.total_cache_tokens|tokens(job.kind) }} · output {{ job.total_output_tokens|tokens(job.kind) }}</summary>
       <div class="popm" role="group" aria-label="Token split"><span>input</span><b>{{ '{:,}'.format(job.total_input_tokens) }}</b><span>cached (part of input)</span><b>{{ '{:,}'.format(job.total_cache_tokens) }}</b><span>output</span><b>{{ '{:,}'.format(job.total_output_tokens) }}</b></div></details></div>
     <div class="kv" data-tip="{{ 'A control never calls a model, so this is a real zero' if job.is_control else 'Only recorded by agents that report it' }}"><span class="k">Cost</span><span class="v">{{ job.total_cost_usd|usd(job.kind) }}</span></div>
     {% set every = job.total_cost_all_tries_usd|usd(job.kind) %}{% if every != job.total_cost_usd|usd(job.kind) %}<div class="kv" id="cost-all-tries" data-tip="With the cost of the tries later ones replaced"><span class="k">Cost of all tries</span><span class="v">{{ every }}</span></div>{% endif %}
@@ -384,8 +384,7 @@
     {%- set not_run = waiting|rejectattr('folder')|map(attribute='unit')|list if job.reruns and job.budget.not_run else job.budget.not_run %}
     {% if not_run %}<div class="sp"><details class="pop"><summary aria-label="The units not run"><span class="tw"></span>{{ not_run|length }} not run</summary>
       <div class="popm cap-units" role="group" aria-label="The units not run">{% for u in not_run %}<span>{{ u }}</span>{% endfor %}</div></details></div>{% endif %}
-    {% elif again and again.where and job.standard %}<div class="kv" id="run-cap"><span class="k">Spending cap</span><span class="v faint">none</span></div>
-    <div class="sp cap-spent small muted" id="cap-spent"><button class="linkish" id="cap-change" type="button" aria-haspopup="dialog">Set</button></div>{% endif %}
+    {% endif %}
     {% if job.budget and job.budget.unit_max_usd %}<div class="kv" id="unit-cap" data-tip="For each {{ job.runner_items[0] if job.runner_items else 'trial' }}, its judge's calls apart: one that reaches it is cut off there and counts against the agent, and the run goes on"><span class="k">Cap per {{ job.runner_items[0] if job.runner_items else 'trial' }}</span><span class="v">{{ job.budget.unit_max_usd|cap }}</span></div>
     {% if job.budget.over_unit %}<div class="sp"><details class="pop"><summary aria-label="The units that reached it"><span class="tw"></span>{{ job.budget.over_unit|length }} reached it</summary>
       <div class="popm cap-units" role="group" aria-label="The units that reached it">{% for u in job.budget.over_unit %}<span>{{ u }}</span>{% endfor %}</div></details></div>{% endif %}{% endif %}
@@ -502,7 +501,7 @@
       {%- set gid = 'g-' ~ t.trial_name %}
       {%- set means = group.means(job.kind) %}
       <tr class="task-group" data-group="{{ gid }}"{% if marks.left_out(group.trials) %} data-task-flag="{{ marks.left_out(group.trials) }}"{% endif %} data-tokens="{{ means.tokens.mean if means.tokens else 0 }}" data-total="{{ means.dur_total.mean if means.dur_total else 0 }}" data-i="{{ loop.index0 }}">
-        <td><button class="group-toggle disclosure-chevron" type="button" aria-expanded="false" aria-label="{{ task_labels[t.trial_name] }}, {{ group.n }} attempts"><span class="task">{{ task_labels[t.trial_name] }}</span></button></td>
+        <td>{% if picking %}<input class="pick-group" type="checkbox" aria-label="Choose all attempts at {{ task_labels[t.trial_name] }}">{% endif %}<button class="group-toggle disclosure-chevron" type="button" aria-expanded="false" aria-label="{{ task_labels[t.trial_name] }}, {{ group.n }} attempts"><span class="task">{{ task_labels[t.trial_name] }}</span></button></td>
         <td><span class="group-pass"><span>{{ attempt_count(group, false) }}</span>
           <span class="sqs" aria-hidden="true">{% for a in group.trials %}{{ square(a, 'Attempt ' ~ loop.index ~ ': ') }}{% endfor %}</span>{% if group.n_infra %}<span class="faint">{{ group.n_infra }} infra</span>{% endif %}<span class="sr">{% for a in group.trials %}{{ 'Attempt ' ~ loop.index }}: {{ '%.2f'|format(a.score) if a.outcome == 'scored' and a.score is not none else a.outcome_label }}{{ ', ' if not loop.last }}{% endfor %}</span></span></td>
         {% if show_fa %}<td class="fa">{% if marks.covered(group.trials) in (0, group.n) %}{{ task_flag(t) }}{% endif %}</td>{% endif %}
@@ -642,17 +641,17 @@
     <summary><span class="tw"></span>Definitions<span class="end"><span>outcomes · rates · judge</span></span></summary>
     <dl class="gl">
       {% for k in ORDER %}{% if oc[k] %}<dt class="oc-{{ k }}"><i class="sw"></i>{{ LABELS[k] }}{% if k in INFRA %} <span class="infra">infra</span>{% endif %}</dt><dd>{{ DESCRIPTIONS[k] }}</dd>{% endif %}{% endfor %}
-      <dt class="gs">Adjusted rate</dt><dd>Solves divided by the trials that actually ran: it drops the outcomes marked <span class="infra">infra</span>, which failed before the agent could be judged. The raw rate is Harbor's mean over every trial, shown beside it only when the two differ. A run in which no trial carries a verdict shows —, never 0%.</dd>
-      {% if not control %}<dt>Solved meter</dt><dd>One unit per trial that ran, solves filled; an infra trial is a hollow unit after a gap. Past 12 trials the units become one bar. A hovered trial row lights its unit.</dd>{% endif %}
-      <dt>Tokens · Total</dt><dd>Under each trial's value a thin bar from zero, on one scale for the column: the largest trial fills its track. Total is the trial start to finish and includes overhead that Env, Agent and Verify do not.</dd>
+      <dt class="gs">Adjusted rate</dt><dd>Solves ÷ trials excluding infrastructure failures. Raw rate includes every trial. No verdict: —.</dd>
+      {% if not control %}<dt>Solved meter</dt><dd>Filled: solved. Hollow after the gap: infrastructure failure. Hover a trial to locate it.</dd>{% endif %}
+      <dt>Tokens · Total</dt><dd>Bars share a scale within each column. Total includes setup and overhead.</dd>
       {% if show_judge %}
       <dt class="gs">Marks</dt><dd><span class="mk"><i class="sw oc-agent_error"></i> solid = recorded</span><span class="mk"><svg class="key" viewBox="0 0 16 10" aria-hidden="true"><path d="M0 6H9.5"/><circle cx="12.5" cy="6" r="2.5" class="op"/></svg> hollow ring = judge reading</span><span class="mk"><svg class="key" viewBox="0 0 16 10" aria-hidden="true"><path d="M0 5H9" class="dt"/></svg> dotted = below the confidence gate</span></dd>
-      <dt><span class="adv">experimental</span></dt><dd>A judge model's reading of each transcript (cause, flags) or of each task's instruction text (Instruction). Shown beside the recorded outcomes, never replacing them; the rates count only the record.</dd>
-      <dt>Lanes</dt><dd>Each outcome row starts its own readings. A line runs <b>straight</b> into <i>agrees</i> when the recorded outcome allows the judge's cause, and <b>jogs</b> into <i>disagrees</i> when it does not. What is not a finding about the claim stays in the gutter: <i>not asked</i> (a resolved trial is never asked its cause), <i>not judged</i>, <i>below gate</i> (under {{ lanes.threshold if lanes else '0.5' }} confidence), and an Unknown outcome's reading. A cause filters to exactly its trials.</dd>
-      <dt>Tally</dt><dd>Under the lanes: the Classifier vs judge page's own counts and words. Disagree and Agree always show, over the comparable judged trials; the others only when non-zero. Each opens that page at its status.</dd>
-      <dt>Flags</dt><dd>One judgment per behaviour, asked of every judged trial. Each flag keeps a fixed number, its place in the question vocabulary. The board lists the flags raised, most raised first; each trial row keeps one slot per flag in number order, filled where the flag was raised.</dd>
+      <dt><span class="adv">experimental</span></dt><dd>Model assessments of transcripts and instructions. Rates use recorded outcomes.</dd>
+      <dt>Lanes</dt><dd>Straight: judge agrees with the recorded outcome. Bent: disagrees. Below gate: confidence under {{ lanes.threshold if lanes else '0.5' }}. Select a cause to filter trials.</dd>
+      <dt>Tally</dt><dd>Counts of agreement and disagreement. Select one to inspect its trials.</dd>
+      <dt>Flags</dt><dd>One assessment per behaviour. Filled slots indicate raised flags; slot numbers identify behaviours.</dd>
       {% endif %}
-      {% if show_ins %}<dt>Instruction</dt><dd>A judge model's score of each task's instruction text alone, once per dataset and task. An unclear instruction caps every agent on that task. Experimental.</dd>{% endif %}
+      {% if show_ins %}<dt>Instruction</dt><dd>Assessment of the task instructions, shared by its attempts. Experimental.</dd>{% endif %}
     </dl>
   </details>
 </div>

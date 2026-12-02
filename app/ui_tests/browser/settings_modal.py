@@ -67,6 +67,16 @@ class SettingsModalBrowser(unittest.TestCase):
         frame.locator('.st-index [data-section="hosts"]').click()
         return page, frame
 
+    def test_settings_entry_opens_popup_at_its_section(self):
+        page, frame = self.hosts_over_a_page()
+        # The /settings redirect is covered by the route test; request routing here does not follow redirects.
+        page.goto('http://localhost/runs?settings=1#providers')
+        expect(page.locator('#settings-modal')).to_be_visible()
+        expect(page.frame_locator('#settings-frame').locator('#providers')).to_be_visible()
+        expect(page).to_have_url('http://localhost/runs')
+        page.locator('[data-settings-close]').click()
+        expect(page.locator('#settings-modal')).to_be_hidden()
+
     def add_host_over_a_page(self):
         page, frame = self.hosts_over_a_page()
         frame.locator('#hosts [data-add-host]').click()

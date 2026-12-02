@@ -56,7 +56,7 @@
     if (toggle) {
       const card = toggle.closest('[data-key-card]');
       const open = toggle.getAttribute('aria-expanded') !== 'true';
-      if (!open && card.dataset.keyKind === 'agent' && window.nulliusSettings && !await window.nulliusSettings.flush()) return;
+      if (!open && card.dataset.keyKind === 'agent' && window.nulliusSettings && !await window.nulliusSettings.flush(card)) return;
       // A save may replace the agent card while flush resolves.
       if (!card.isConnected) { add?.focus({preventScroll: true}); return; }
       if (!open && card.dataset.keyKind === 'benchmark') card.querySelectorAll('input').forEach(input => { input.value = ''; });
@@ -70,16 +70,8 @@
     }
     if (event.target.closest('[data-key-new-cancel]')) closeNew();
     if (event.target.closest('[data-key-new-save]')) {
-      if (window.nulliusSettings && await window.nulliusSettings.flush()) add.focus({preventScroll: true});
+      if (window.nulliusSettings && await window.nulliusSettings.flush(newCard())) add.focus({preventScroll: true});
     }
-  });
-  // Add and Cancel control this draft. Moving within it must not save before Cancel runs.
-  section.addEventListener('focusout', event => {
-    const panel = event.target.closest('[data-key-new]');
-    if (!panel || panel.contains(event.relatedTarget)) return;
-    setTimeout(() => {
-      if (panel.isConnected && !panel.hidden && !panel.contains(document.activeElement)) void window.nulliusSettings?.flush();
-    }, 0);
   });
   document.addEventListener('nullius-settings-saved', () => {
     // Autosave replaces AGENT_KEYS, so initialise new nodes rather than retaining old cards.
@@ -88,12 +80,33 @@
     const empty = section.querySelector('[data-keys-empty]');
     if (empty) empty.hidden = cards().length > 0;
   });
+  const search = section.querySelector('[data-key-search]');
+  function filterKeys() {
+    const query = search.value.trim().toLowerCase();
+    cards().forEach(card => {
+      const group = card.closest('.st-key-group');
+      const label = (group?.querySelector('summary').textContent || '') + ' ' + card.querySelector('h3').textContent;
+      card.hidden = !label.toLowerCase().includes(query);
+    });
+    section.querySelectorAll('.st-key-group').forEach(group => {
+      group.hidden = ![...group.querySelectorAll('[data-key-card]')].some(card => !card.hidden);
+      if (query && !group.hidden) group.open = true;
+    });
+    section.querySelector('[data-key-no-results]').hidden = !query || cards().some(card => !card.hidden);
+  }
+  search.addEventListener('input', filterKeys);
+  document.addEventListener('nullius-settings-saved', filterKeys);
   function fromHash() {
     let id;
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
     const target = document.getElementById(id);
+    if (target?.matches('details.st-key-group')) target.open = true;
     const card = target?.closest('[data-key-card]');
-    if (card && section.contains(card)) editor(card, true, false);
+    if (card && section.contains(card)) {
+      const group = card.closest("details.st-key-group");
+      if (group) group.open = true;
+      editor(card, true, false);
+    }
   }
   window.addEventListener('hashchange', fromHash);
   initialise(); fromHash();

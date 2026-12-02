@@ -1401,7 +1401,6 @@ class WorkspacesPage(unittest.TestCase):
         self.assertEqual(self.get("/workspaces/nowhere/roots").status_code, 404)
         dialog = self.roots(self.ws)
         self.assertEqual(dialog.count(f'<input type="hidden" name="csrf" value="{self.csrf}">'), 2)         # each Unlink sends the form token
-        self.assertRegex(dialog, r'<h2 id="ws-dialog-h">Roots of witty pelican</h2>\s*<a class="btn sm" href="/import\?into=witty-pelican">')
         self.assertIn('<h2 id="ws-dialog-h">Unlink a root of witty pelican</h2>', dialog)                # the confirms name it too
         self.assertEqual(dialog.count('data-ask="ask-unlink"'), 2)
         root = self.run_dir / "jobs"
@@ -1415,13 +1414,6 @@ class WorkspacesPage(unittest.TestCase):
         self.assertIn("Also removed from sharp lemur.", ask)                                              # the other workspace that loses it
         self.assertEqual(self.get("/workspaces").get_data(as_text=True).count('<dialog class="std-how launch-delete" id="ws-dialog"'), 1)
 
-    def test_add_a_root_into_a_workspace_not_open(self):
-        other, more = self.other(), self.tmp / "more"; self._job_dir(str(more), "m-a")
-        self.assertIn('<input type="hidden" name="into" id="ws-into" value="sharp-lemur">', self.get(f"/import?into={other.name}").get_data(as_text=True))
-        r = self.client.post("/use-path", data={"csrf": self.csrf, "path": str(more), "into": other.name}, headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
-        self.assertEqual(r.headers["Location"], "/workspaces")
-        self.assertIn(str(more), workspace.load(self.home, other.name).roots)
-        self.assertNotIn(str(more), web.shared.STATE["workspace"].roots)                             # the open one untouched
 
     def test_unlink_takes_the_root_out_of_that_workspace_only(self):
         root = str(self.run_dir / "jobs")
@@ -1641,16 +1633,6 @@ class WorkspacesPage(unittest.TestCase):
         self.assertNotIn("<b>y", dialog)
         self.assertIn('title="x&#34;&gt;&lt;b&gt;y">Roots of witty pelican</h2>', dialog)
 
-    def test_into_a_workspace_that_is_gone_adds_nothing(self):
-        more = self.tmp / "more"; self._job_dir(str(more), "m-a")
-        r = self.get("/import?into=gone-now")
-        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/workspaces"))
-        for path in ("/use-path", "/upload"):
-            with self.subTest(path=path):
-                r = self.client.post(path, data={"csrf": self.csrf, "path": str(more), "into": "gone-now"}, headers={"Origin": "http://localhost"}, follow_redirects=True)
-                self.addCleanup(r.close)
-                self.assertIn('No workspace called <span class="mono">gone-now</span>: nothing added.', r.get_data(as_text=True))
-                self.assertNotIn(str(more), web.shared.STATE["workspace"].roots)
 
 
 class ExecutionPolling(unittest.TestCase):

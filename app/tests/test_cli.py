@@ -1,6 +1,6 @@
 """The CLIs, driven the way a shell drives them — `docs/cli.md` pinned.
 
-`nullius.importers.cli`, `nullius.runs.cli` and the others are run as
+`nullius.runs.cli` and the others are run as
 subprocesses (`python -m`, `PYTHONPATH=app`) for what only a real process
 shows: the help text, the exit code, what lands on stdout against stderr, and
 what the command left behind on disk. The paths that need a fake — a socket
@@ -28,7 +28,6 @@ from unittest.mock import patch
 
 from nullius import workspace, workspace_cli, paths
 from nullius.compare import cli as compare_cli
-from nullius.importers import cli as import_cli
 from nullius.runs import cli as runs_cli
 from nullius.runs import parse
 
@@ -99,7 +98,7 @@ class Scratch(unittest.TestCase):
 
 class Help(Scratch):
     def test_each_cli_has_help_with_examples_and_the_exit_codes(self):
-        for module, args in (("importers.cli", []), ("runs.cli", []), ("runs.cli", ["show"]),
+        for module, args in (("runs.cli", []), ("runs.cli", ["show"]),
                              ("compare.cli", []), ("workspace_cli", []), ("workspace_cli", ["list"])):
             with self.subTest(module=module, args=args):
                 out = self.sh(module, *args, "--help")
@@ -122,9 +121,6 @@ class ExitCodes(Scratch):
 
     def test_usage_errors_are_2_and_say_so_on_stderr(self):
         cases = [
-            ("importers.cli", ["--bogus"]),
-            ("importers.cli", []),                                  # run_dir missing
-            ("importers.cli", [str(JOBS), "--harness", "nope"]),
             ("runs.cli", []),                                       # no command
             ("runs.cli", ["list"]),                                 # no root
             ("runs.cli", ["list", "--bogus", str(JOBS)]),

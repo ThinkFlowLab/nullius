@@ -374,7 +374,7 @@ def choices(*, benchmark_keys=None) -> dict:
         defaults = [b for b in defaults if b["key"] in keys]
         benches = [b for b in benches if b["key"] in keys]
     return {"benchmarks": [_with_versions(b) for b in defaults],
-            # an example (the example memory) is there to read or copy, never to choose
+            # Entries marked as examples are not offered for runs.
             "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
             "modules": [_other_page(o) for o in d["module"] if not o.get("example")],
             "fits": match.table(benches, d["agent"], d["module"]),

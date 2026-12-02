@@ -10,8 +10,6 @@ Every Module in the catalogue, the port each has proven, and the benchmarks it f
 |---|---|---|---|---|---|
 | [Mem0](mem0.md) | `mem0@observation-date`, `mem0@2.2.1` | Mem0's memory layer: an LLM extracts facts from conversations, recalled by hybrid search, optionally reranked. | `cap.memory/v1` | PyPI | Apache-2.0 |
 
-- Examples, never offered for a run: `keyword-memory` (Example memory: Nullius's example memory, to read or copy: BM25 over whole sessions.)
-
 ### Ports
 
 | Port | Label | What it proves |
@@ -21,7 +19,6 @@ Every Module in the catalogue, the port each has proven, and the benchmarks it f
 <table>
 <thead><tr><th rowspan="2">Module</th><th colspan="1" class="group">Ports</th></tr><tr><th>Memory</th></tr></thead>
 <tbody>
-<tr><td><code>keyword-memory</code></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="mem0.md"><code>mem0@observation-date</code></a></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="mem0.md"><code>mem0@2.2.1</code></a></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>
@@ -33,7 +30,6 @@ Every Module in the catalogue, the port each has proven, and the benchmarks it f
 <table>
 <thead><tr><th rowspan="2"></th><th colspan="1" class="group"><a href="../../benchmarks/supported/locomo.md">LoCoMo</a></th><th colspan="1" class="group"><a href="../../benchmarks/supported/longmemeval.md">LongMemEval</a></th></tr><tr><th>Memory</th><th>Memory</th></tr></thead>
 <tbody>
-<tr><td><code>keyword-memory</code></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="mem0.md"><code>mem0@observation-date</code></a></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="mem0.md"><code>mem0@2.2.1</code></a></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>

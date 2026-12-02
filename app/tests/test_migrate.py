@@ -260,8 +260,8 @@ class Migration(unittest.TestCase):
         shutil.copytree(shipped, self.bundled / "modules", ignore=ignore)
         shutil.copytree(shipped, self.checkout / "app/nullius/catalogue/capabilities", ignore=ignore)
         self.assertIn("catalogue_entries: 0", self.run_cli()[1])
-        edited = self.checkout / "app/nullius/catalogue/capabilities/keyword-memory/capability.json"
-        edited.write_text(edited.read_text().replace("Example memory", "My memory"))
+        edited = self.checkout / "app/nullius/catalogue/capabilities/mem0/capability.json"
+        edited.write_text(edited.read_text().replace("Mem0", "My memory"))
         self.assertIn("catalogue_entries: 1", self.run_cli()[1])
 
     def test_a_module_already_in_the_profile_under_another_folder_name_is_never_doubled(self):

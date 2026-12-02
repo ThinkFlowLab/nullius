@@ -114,6 +114,25 @@ def history():
     return [{"req": {"model": "m", "messages": msgs, "tools": TOOLS}, "body": body} for msgs, body in zip(reqs, replies)]
 
 
+class PromptGrowth(unittest.TestCase):
+    def test_native_usage_without_trajectory_metrics_excludes_side_and_failed_calls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write_trial(folder, [
+                {"req": {"messages": []}, "body": chat_reply()},
+                {"req": {"messages": []}, "body": chat_reply(), "side": True},
+                {"req": {"messages": []}, "status": 500},
+                {"req": {"messages": []}, "body": b'{}'},
+                {"req": {"messages": []}, "path": "/messages", "body": json.dumps({"type": "message", "content": [], "usage": {
+                    "input_tokens": 30, "cache_read_input_tokens": 60,
+                    "cache_creation_input_tokens": 10, "output_tokens": 20}}).encode()},
+            ], mode=None)
+            self.assertEqual(calls.prompt_series(folder), [
+                {"step_id": 1, "sent": 100, "cached": 0, "new": 100, "completion": 10},
+                {"step_id": 3, "sent": 100, "cached": 60, "new": 40, "completion": 20},
+            ])
+            self.assertEqual(trajectory.load(os.path.join(folder, 'agent', 'trajectory.json')).token_series, [])
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="nullius-calls-")

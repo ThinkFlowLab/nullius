@@ -14,7 +14,6 @@ from markupsafe import Markup, escape
 from werkzeug.http import quote_header_value
 from nullius.traces import behavior, calls, charts, conversation, trace, trajectory
 from nullius.runs import artifacts, attempts as task_attempts, evidence, parse
-from nullius import importers as harnesses
 
 from .core import app
 from . import shared
@@ -294,18 +293,6 @@ def trace_span_data(job_id, trial_name):
     return response
 
 
-def _imported_from(job) -> str:
-    """The importer's name for a job an importer wrote (``harness`` in its ``config.json``: ATIF,
-    OpenTelemetry), else ""."""
-    try:
-        with open(os.path.join(job.dir, "config.json"), encoding="utf-8") as fh:
-            name = json.load(fh).get("harness")
-    except (OSError, ValueError, AttributeError):
-        return ""
-    module = harnesses.available().get(name) if isinstance(name, str) else None
-    return getattr(module, "LABEL", name.upper()) if module else ""
-
-
 @app.route("/trial/<job_id>/<trial_name>")
 def trial(job_id, trial_name):
     j, t = _trial_evidence(job_id, trial_name, tries=True)
@@ -370,9 +357,10 @@ def trial(job_id, trial_name):
         if notice:
             flash(notice, "error")
     return render_template(
-        "traces/trial.html", job=j, trial=t, traj=traj, loc=loc, bench_parts=bench_parts, detail=detail, evidence=rows, steps_of=steps_of,
+        "traces/trial.html", job=j, trial=t, traj=traj,
+        prompt_series=traj.token_series if ok and traj.token_series else calls.prompt_series(t.dir), loc=loc, bench_parts=bench_parts, detail=detail, evidence=rows, steps_of=steps_of,
         stop_reason=t.stop_reason if short else "",
-        trace=tr, charts=ch, viewing=viewing, imported_from=_imported_from(j),
+        trace=tr, charts=ch, viewing=viewing,
         chart_filter=cfilt, default_save_name=SAVED_TRACE_DEFAULT,
         artifacts=records, pictures=pictures, attempt=attempt, attempts=task_attempts.of(j, attempt), tries=_tries(attempt),
         n_calls=n_calls,
@@ -398,8 +386,7 @@ def trial_attempts(job_id, trial_name):
     # a task tried once has no tab that leads here; its one line still answers
     attempts = task_attempts.of(j, t) or task_attempts.Attempts((t,), j.scored_only)
     tries = {a.trial_name: _tries(a) for a in attempts.trials if a.n_retries}
-    return render_template("traces/attempts.html", job=j, trial=t, attempts=attempts, tries=tries,
-                           imported_from=_imported_from(j))
+    return render_template("traces/attempts.html", job=j, trial=t, attempts=attempts, tries=tries)
 
 
 def _judgement_panel(job, trial, lane="decision"):

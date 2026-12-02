@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 432" width="640" height="432" role="img" aria-labelledby="path-open-title path-open-desc" class="dg">
 <title id="path-open-title">Path 1: open results that exist</title>
-<desc id="path-open-desc">Roots given to the runs pages are recognised, converted when foreign, parsed into the workspace cache, and the pages read that cache back.</desc>
+<desc id="path-open-desc">Job roots are parsed into the workspace cache, and the pages read that cache back.</desc>
 <defs><marker id="path-open-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#596471" class="head"/></marker><marker id="path-open-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#36577d" class="head accent"/></marker><marker id="path-open-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#596471" stroke-width="1.2" class="arrow"/></marker></defs>
 <style>
 .dg{--p:var(--paper,#f7f8fa);--i:var(--ink,#25282e);--m:var(--muted,#596471);--a:var(--md-typeset-a-color,#36577d);--n:#fff;
@@ -36,50 +36,37 @@
 </style>
 <rect width="100%" height="100%" fill="#f7f8fa" class="paper"/>
 <line x1="80" y1="72" x2="80" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
-<line x1="200" y1="72" x2="200" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
-<line x1="320" y1="72" x2="320" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
-<line x1="440" y1="72" x2="440" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
+<line x1="240" y1="72" x2="240" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
+<line x1="400" y1="72" x2="400" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
 <line x1="560" y1="72" x2="560" y2="384" stroke="#b4b5b8" stroke-dasharray="3 3" class="life"/>
-<rect x="196" y="104" width="8" height="96" fill="#e0e1e3" stroke="#596471" class="act"/>
-<rect x="316" y="144" width="8" height="56" fill="#e0e1e3" stroke="#596471" class="act"/>
-<rect x="436" y="224" width="8" height="56" fill="#e0e1e3" stroke="#596471" class="act"/>
-<rect x="196" y="224" width="8" height="136" fill="#e0e1e3" stroke="#596471" class="act"/>
-<path d="M80,112 L196,112" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
-<path d="M204,152 L316,152" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
-<path d="M324,192 L560,192" fill="none" stroke="#596471" stroke-dasharray="5 4" marker-end="url(#path-open-arrow)" class="arrow dashed"/>
-<path d="M204,232 L436,232" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
-<path d="M444,272 L560,272" fill="none" stroke="#596471" stroke-dasharray="5 4" marker-end="url(#path-open-arrow)" class="arrow dashed"/>
-<path d="M80,312 L196,312" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
-<path d="M204,352 L560,352" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
-<rect x="96" y="92" width="84" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="138" y="102" text-anchor="middle" class="lbl">/IMPORT · ROOTS</text>
-<rect x="228" y="132" width="64" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="260" y="142" text-anchor="middle" class="lbl">RECOGNISED?</text>
-<rect x="340" y="172" width="80" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="380" y="182" text-anchor="middle" class="lbl">INTO IMPORTED/</text>
-<rect x="220" y="212" width="80" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="260" y="222" text-anchor="middle" class="lbl">PARSE EACH JOB</text>
-<rect x="470" y="252" width="64" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="502" y="262" text-anchor="middle" class="lbl">PARSE CACHE</text>
-<rect x="92" y="292" width="92" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="138" y="302" text-anchor="middle" class="lbl">/RUNS /JOB /TRIAL</text>
-<rect x="340" y="332" width="84" height="12" rx="2" fill="#f7f8fa" class="paper"/>
-<text x="382" y="342" text-anchor="middle" class="lbl">READ · RE-PARSE</text>
+<rect x="236" y="104" width="8" height="256" fill="#e0e1e3" stroke="#596471" class="act"/>
+<rect x="396" y="144" width="8" height="56" fill="#e0e1e3" stroke="#596471" class="act"/>
+<path d="M80,112 L236,112" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
+<path d="M244,152 L396,152" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
+<path d="M404,192 L560,192" fill="none" stroke="#596471" stroke-dasharray="5 4" marker-end="url(#path-open-arrow)" class="arrow dashed"/>
+<path d="M80,272 L236,272" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
+<path d="M244,352 L560,352" fill="none" stroke="#596471" marker-end="url(#path-open-arrow)" class="arrow"/>
+<rect x="118" y="92" width="80" height="12" rx="2" fill="#f7f8fa" class="paper"/>
+<text x="158" y="102" text-anchor="middle" class="lbl">OPEN WORKSPACE</text>
+<rect x="280" y="132" width="80" height="12" rx="2" fill="#f7f8fa" class="paper"/>
+<text x="320" y="142" text-anchor="middle" class="lbl">PARSE EACH JOB</text>
+<rect x="450" y="172" width="64" height="12" rx="2" fill="#f7f8fa" class="paper"/>
+<text x="482" y="182" text-anchor="middle" class="lbl">PARSE CACHE</text>
+<rect x="112" y="252" width="92" height="12" rx="2" fill="#f7f8fa" class="paper"/>
+<text x="158" y="262" text-anchor="middle" class="lbl">/RUNS /JOB /TRIAL</text>
+<rect x="360" y="332" width="84" height="12" rx="2" fill="#f7f8fa" class="paper"/>
+<text x="402" y="342" text-anchor="middle" class="lbl">READ · RE-PARSE</text>
 <rect x="20" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
 <rect x="20" y="24" width="120" height="48" rx="6" fill="#dedfe1" stroke="#596471" class="input"/>
 <text x="80" y="52" text-anchor="middle" class="name">You</text>
-<rect x="140" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
-<rect x="140" y="24" width="120" height="48" rx="6" fill="#ffffff" stroke="#25282e" class="box"/>
-<text x="200" y="46" text-anchor="middle" class="name">Runs pages</text>
-<text x="200" y="60" text-anchor="middle" class="sub">web/runs</text>
-<rect x="260" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
-<rect x="260" y="24" width="120" height="48" rx="6" fill="#ffffff" stroke="#25282e" class="box"/>
-<text x="320" y="46" text-anchor="middle" class="name">Importers</text>
-<text x="320" y="60" text-anchor="middle" class="sub">nullius/importers</text>
-<rect x="380" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
-<rect x="380" y="24" width="120" height="48" rx="6" fill="#ffffff" stroke="#25282e" class="box"/>
-<text x="440" y="46" text-anchor="middle" class="name">Parser</text>
-<text x="440" y="60" text-anchor="middle" class="sub">parse, classify</text>
+<rect x="180" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
+<rect x="180" y="24" width="120" height="48" rx="6" fill="#ffffff" stroke="#25282e" class="box"/>
+<text x="240" y="46" text-anchor="middle" class="name">Runs pages</text>
+<text x="240" y="60" text-anchor="middle" class="sub">web/runs</text>
+<rect x="340" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
+<rect x="340" y="24" width="120" height="48" rx="6" fill="#ffffff" stroke="#25282e" class="box"/>
+<text x="400" y="46" text-anchor="middle" class="name">Parser</text>
+<text x="400" y="60" text-anchor="middle" class="sub">parse, classify</text>
 <rect x="500" y="24" width="120" height="48" rx="6" fill="#f7f8fa" class="paper"/>
 <rect x="500" y="24" width="120" height="48" rx="6" fill="#e0e1e3" stroke="#596471" class="store"/>
 <text x="560" y="46" text-anchor="middle" class="name">Workspace</text>

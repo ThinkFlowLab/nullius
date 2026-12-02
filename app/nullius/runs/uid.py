@@ -32,10 +32,25 @@ import json
 import os
 import uuid
 
-from nullius import importers
+import shlex
 
 #: fixed for good: changing one changes every derived identity
 NS_JOB = uuid.UUID("6f0f3a52-5c1e-4d39-9a2b-6a4c1f0e7d21")
+
+def _recorded_source(cfg):
+    """Keep identities of previously converted jobs stable without a converter."""
+    if cfg.get("harness") == "atif":
+        try:
+            words = shlex.split(str(cfg.get("command") or ""))
+            return words[words.index("nullius.importers.cli") + 1]
+        except (ValueError, IndexError):
+            return None
+    if cfg.get("harness") == "otel":
+        datasets = cfg.get("datasets")
+        first = datasets[0] if isinstance(datasets, list) and datasets and isinstance(datasets[0], dict) else {}
+        return first.get("path") if isinstance(first.get("path"), str) else None
+    return None
+
 
 def _declared(cfg: dict):
     std = cfg.get("standard") if isinstance(cfg.get("standard"), dict) else {}
@@ -63,7 +78,7 @@ def facts(job_dir: str, cfg: dict, res: dict):
     agents = [a for a in cfg.get("agents") or [] if isinstance(a, dict)]
     if isinstance(cfg.get("harness"), str):          # an import from before nullius.source: its folder and recorded source
         return {"v": 1, "format": cfg["harness"], "folder": os.path.basename(job_dir),
-                "source": str(importers.recorded(cfg) or "")}
+                "source": str(_recorded_source(cfg) or "")}
     start = str(res["started_at"]) if res.get("started_at") else None
     if std and not res:
         return None

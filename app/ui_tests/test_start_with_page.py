@@ -154,9 +154,9 @@ const ticks = values.map(x => Object.assign(element(x.value), {value: x.value,
 const buttons = picks.map(pick => Object.assign(element('button:' + pick), {dataset: {pick}})), posted = [];
 element('form').elements = {reason: {value: ''}, max_usd: {value: ''}};
 const source = require('node:fs').readFileSync(file, 'utf8');
-new Function('$', '$$', 'rows', 'document', 'nulliusFetch', 'URL', 'location',
+new Function('groups', '$', '$$', 'rows', 'document', 'nulliusFetch', 'URL', 'location',
   source.slice(source.indexOf('  const ticks ='), source.lastIndexOf('  apply();')))(
-  element, s => s === '#trial-rows .pick-row' ? ticks : buttons, [], {createElement: () => ({})},
+  [], element, s => s === '#trial-rows .pick-row' ? ticks : buttons, [], {createElement: () => ({})},
   async (url, options) => { posted.push(JSON.parse(options.body)); return {ok: true, json: async () => ({ok: true})}; },
   URL, {href: 'http://localhost/job/r1', assign() {}});
 (async () => {
@@ -206,9 +206,9 @@ const ticks = values.map(x => Object.assign(element(x.value), {value: x.value,
   dataset: x.first ? {first: ''} : {}, getAttribute() { return 'Choose ' + x.value; }}));
 element('form').elements = {reason: {value: 'typed before'}};
 const source = require('node:fs').readFileSync(file, 'utf8');
-new Function('$', '$$', 'rows', 'document', 'nulliusFetch', 'URL', 'location',
+new Function('groups', '$', '$$', 'rows', 'document', 'nulliusFetch', 'URL', 'location',
   source.slice(source.indexOf('  const ticks ='), source.lastIndexOf('  apply();')))(
-  element, s => s === '#trial-rows .pick-row' ? ticks : [], [], {createElement: () => ({})},
+  [], element, s => s === '#trial-rows .pick-row' ? ticks : [], [], {createElement: () => ({})},
   async () => ({ok: true, json: async () => ({ok: true})}), URL, {href: 'http://localhost/job/r1', assign() {}});
 const out = [];
 for (const pick of picks) {

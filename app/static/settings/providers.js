@@ -29,8 +29,8 @@
       if (ask && mode !== 'list') { ask.hidden = true; remove.setAttribute('aria-expanded', 'false'); }
     });
   }
-  async function leave() {
-    if (window.nulliusSettings && !await window.nulliusSettings.flush()) return;
+  async function leave(done = false) {
+    if (window.nulliusSettings && !await window.nulliusSettings.flush(done ? selected : null)) return;
     mode = 'list';
     render();
     (selected && !selected.hidden ? selected.querySelector('[data-provider-edit]') : add).focus({preventScroll: true});
@@ -67,7 +67,7 @@
   add.addEventListener('click', () => {
     mode = 'catalogue'; render(); search.value = ''; search.dispatchEvent(new Event('input')); search.focus();
   });
-  back.addEventListener('click', leave);
+  back.addEventListener('click', () => void leave());
   // Remove asks first, in place: Yes saves the removal, Keep it or Escape closes the question.
   const setAsk = (card, open) => {
     const button = card.querySelector('[data-provider-remove-ask]');
@@ -95,7 +95,7 @@
     if (tester) { void test(tester); return; }
     const pick = event.target.closest('[data-provider-select], [data-provider-edit]');
     if (pick) edit(pick.dataset.providerSelect || pick.dataset.providerEdit);
-    if (event.target.closest('[data-provider-done]')) void leave();
+    if (event.target.closest('[data-provider-done]')) void leave(true);
   });
   search.addEventListener('input', () => {
     const choices = [...catalogue.querySelectorAll('[data-provider-select]')];

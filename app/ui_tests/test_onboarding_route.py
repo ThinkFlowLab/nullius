@@ -37,7 +37,7 @@ class Onboarding(unittest.TestCase):
         runs = self.get("/runs").get_data(as_text=True)
         self.assertIn('id="onb-open"', runs)                                             # the rail entry, shown once asked
         self.assertIn('data-onb="dismiss"', runs)                                        # and its ×, which removes it unfinished
-        settings = self.get("/settings").get_data(as_text=True)
+        settings = self.get("/settings?embedded=1").get_data(as_text=True)
         self.assertIn('href="#general" data-section="general"', settings)             # Settings' General tab
         self.assertIn('data-onb="replay"', settings)                                     # replays the onboarding
         self.assertIn('data-onb="restore"', settings)                                    # and brings a removed checklist back

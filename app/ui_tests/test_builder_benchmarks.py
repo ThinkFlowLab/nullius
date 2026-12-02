@@ -36,7 +36,7 @@ class BenchmarkGrid(unittest.TestCase):
         self.assertIn('data-f-evaluates="capability&#10;"', cards["locomo"])
         self.assertIn('<span class="std-tag" title="Memory Modules">Modules</span>', cards["locomo"])
         self.assertIn('<span class="std-tag">Agents</span>', cards["swe-bench-verified"])         # Harbor runs agents
-        self.assertIn('<dt>Tasks</dt><dd>1,319</dd>', cards["gsm8k"])
+        self.assertRegex(cards["gsm8k"], r'<dt>Tasks</dt><dd\b[^>]*>1,319</dd>')
         self.assertIn('<span class="cat-tag">Math</span>', cards["gsm8k"])
         self.assertIn('data-f-origin="official&#10;experiment&#10;"', cards["locomo"])              # a filter, not a tag
         self.assertNotIn('origin-tag', cards["locomo"])
@@ -54,7 +54,8 @@ class BenchmarkGrid(unittest.TestCase):
         card = re.search(r'<article class="bench-card"[^>]*id="pick-bench-osworld1"[^>]*>', html).group(0)
         tasks = json.loads(unescape(re.search(r'data-tasks="([^"]*)"', card).group(1)))
         self.assertEqual(tasks[""]["text"], "368")                                                # the default version's
-        self.assertEqual(tasks["044bc33"], {"text": "369", "label": "Tasks"})
+        self.assertEqual(tasks["044bc33"]["text"], "369")
+        self.assertEqual(tasks["044bc33"]["label"], "Tasks")
         self.assertNotIn("data-tasks", re.search(r'<article class="bench-card"[^>]*id="pick-bench-gsm8k"[^>]*>', html).group(0))
         self.assertRegex(self.get("/new-run/benchmarks?view=table"), r'<tr[^>]*id="pick-bench-osworld1"[^>]*data-tasks=')       # its row too
 

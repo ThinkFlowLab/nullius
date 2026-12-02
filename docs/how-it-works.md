@@ -6,7 +6,7 @@ The pieces of the application, its four execution paths, and what each leaves on
 
 ![The pieces of the application](diagrams/pieces.svg)
 
-`app/web/`, the Flask side, one module per capability; `app/nullius/`, the backend, one package per purpose, no Flask; `app/templates/` and `app/static/`, the interface.
+`app/web/`, the Flask side, one Python module per area; `app/nullius/`, the backend, one package per purpose, no Flask; `app/templates/` and `app/static/`, the interface.
 
 Bundled resources are read-only. User config, data and cache roots come from
 `nullius.paths` ([locations](settings/README.md#storage)); the user catalogue
@@ -18,10 +18,9 @@ overrides bundled entries by whole folder.
 
 | Step | Detail |
 | --- | --- |
-| Recognised | Nullius and Harbor jobs (one shape); ATIF trajectories; OTLP/JSON span exports |
-| Refused | Any other root, with the reason |
-| From a shell | `nullius import <tree> -o <root>` ([Import a run](cli/import.md)) |
-| Refresh | *Refresh runs* re-parses and re-converts |
+| Recognised | Nullius and Harbor jobs |
+| From a shell | `nullius serve <root>` |
+| Refresh | *Refresh runs* re-parses |
 
 ## Path 2: build a recipe and run it here
 
@@ -69,7 +68,6 @@ workspace root. `nullius paths` shows the active location.
 | `workspaces/<name>/workspace.json` | Roots, label, opened time |
 | `workspaces/<name>/jobs/<hash>.json` | Parse cache |
 | `workspaces/<name>/jobs/counts.json` | Runs and checks of a closed workspace whose jobs ended |
-| `workspaces/<name>/imported/` | Converted foreign roots |
 
 ## Page by page
 

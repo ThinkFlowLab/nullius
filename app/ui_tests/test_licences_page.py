@@ -79,7 +79,7 @@ class LicencesPanel(unittest.TestCase):
                 return LICENCES_OF(key)
         self.stack.enter_context(patch.object(standard_recipe, "licences_of", licences_of))
 
-    def page(self, path="/settings", **kwargs):
+    def page(self, path="/settings?embedded=1", **kwargs):
         r = self.client.get(path, **kwargs); self.addCleanup(r.close)
         self.assertEqual(r.status_code, 200)
         return r.get_data(as_text=True)
@@ -108,7 +108,7 @@ class LicencesPanel(unittest.TestCase):
     def test_the_panel_lists_benchmark_access_without_runtime_details(self):
         p = self.panel()
         self.assertIn('id="access-gsm8k"', p)
-        self.assertIn('<h3 class="st-key-group-title">GSM8K</h3>', p)                     # its benchmark's title, not its key
+        self.assertIn('<summary>GSM8K <span class="muted small">', p)                     # its benchmark's title, not its key
         for name in ("FAKE_TOOL_LICENSE", "FAKE_TOOL_LICENSE_FILE", "FAKE_LICENSE_SERVER", "FAKE_SCORER_TOKEN"):
             self.assertIn(f'<h3>{name}</h3>', p)
         self.assertIn("the licensed tool&#39;s licence file", p)

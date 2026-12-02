@@ -411,7 +411,7 @@ class Choices(unittest.TestCase):
         self.assertNotIn("acp", repr(c["agents"]).replace("ACP", ""))
 
     def test_an_example_is_never_offered(self):
-        # the example memory fits, listed first, and is still neither listed nor picked
+        # A fitting synthetic example is still not offered.
         mem = definitions.load("module", ROOT)[0][0]
         example = dict(mem, key="example-mem", _ref="example-mem", example=True)
         d = defs()

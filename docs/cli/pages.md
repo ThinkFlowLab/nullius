@@ -10,12 +10,11 @@ Each page's command, or why there is none.
 | `/job/<id>` | `nullius runs show <root> <id> [--json]` |
 | `/trial/<job>/<trial>` | `nullius runs show <root> <job> <trial> [--json]` |
 | A trial's Conversation, by call | `nullius runs show <root> <job> <trial> --calls` |
-| `/import`, `/use-path` | `nullius import <run tree> -o <job root> [--json]`; `--list` |
 | `/leaderboard?row=&tasks=&hide_axis=&show_axis=&hide_version=&hide_run=&unchecked=`; `&measure=mean_score` and `&family=domains` show the other of the two numbers and of the two families the command prints | `nullius leaderboard <root>... [--row KEY]... [--every-task] [--hide-axis AXIS] [--show-axis AXIS] [--hide-version BENCHMARK@VERSION] [--hide-run ID] [--unchecked-labels omit\|include] [--json]`; its *Scoring* dialog holds `row` (*Agents*), `hide_axis`, `show_axis`, `hide_version`, `hide_run`, `tasks`, `measure` and `unchecked`, and *Function*, a weight of the matrix or of the vector, *Normalize* and *Reset*: `--function counts\|vector\|matrix`, `--weight BENCHMARK:AXIS=NUMBER`, `--axis-weight AXIS=NUMBER`, `--normalize-weights`, `--reset-weights`; `nullius remote leaderboard` against a served Nullius |
 | `/compare` | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]... [--json]` |
 | `/workspaces/open/<name>` | `nullius serve <root>...`, `WORKSPACE=<name>` |
 | `/workspaces` | `nullius workspace list [--home DIR] [--json]` |
-| `/settings` | User `settings.json`, or the environment; `nullius paths` locates the file |
+| Settings popup (`/settings` opens it) | User `settings.json`, or the environment; `nullius paths` locates the file |
 | Settings, API access | `nullius access create`, `list`, `revoke` |
 | `/benchmarks` | `nullius standard list` for standard entries; Harbor entries on the page |
 | `/agents`, `/modules` | `nullius standard list` includes agents, Modules and their proven ports |
@@ -60,7 +59,6 @@ Each page's command, or why there is none.
 
 | Page | Why |
 | --- | --- |
-| `/upload` | import the directory |
 | Test a host, install a key | `ssh -o BatchMode=yes <host> true`, `ssh-copy-id` |
 | A Harbor recipe: run, follow, continue, stop | the generated script |
 

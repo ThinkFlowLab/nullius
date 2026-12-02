@@ -2,7 +2,7 @@
 
 A nop rejected on every task is the verifier working, not five failed
 verifications; an oracle passing every task is a check, not a score. The runs
-list counts the agents' trials only — header, chips, mix bar — and names each
+list counts the agents' trials only — header, chips — and names each
 control on its own line with its verdict; a control row's Solved/Raw/Adjusted
 cells carry that verdict and sort below every agent row; the job page of a
 control says the same in its header. Jobs are Harbor-shaped, written into a
@@ -123,17 +123,13 @@ class ControlsApart(unittest.TestCase):
             self.assertEqual((feasibility.summary_of(empty).state, feasibility.summary_of(empty).label), ("pending", "no trials"))
 
 
-    def test_the_header_the_chips_and_the_mix_bar_count_the_agent_only(self):
+    def test_the_header_and_the_chips_count_the_agent_only(self):
         html = self.get("/runs")
         self.assertIn('data-runs="1" data-trials="4"', html)
         self.assertEqual(self.header(html), "3 launches · 1 run · 4 trials · 2 checks")
-        self.assertIn('class="dataset-count">1 run<span class="dot">·</span>4 trials', html)
         legend = re.search(r'<div class="legend">.*?</div>', html, re.S).group(0)
         chips = dict(re.findall(r'data-outcome="([a-z_]+)"[^>]*>[^<]*<b>(\d+)</b>', legend))
         self.assertEqual(chips, {"resolved": "2", "failed_verification": "1", "rate_limited": "1"})
-        bar = re.search(r'<div class="bar">.*?</div>', html, re.S).group(0)
-        self.assertEqual(sorted(re.findall(r'style="flex:(\d+)" data-outcome="([a-z_]+)"', bar)),
-                         [("1", "failed_verification"), ("1", "rate_limited"), ("2", "resolved")])
         # each job is a launch of its own here: no start time is recorded
         for jobs, header in (([self.nop, self.oracle], "2 launches · 0 runs · 0 trials · 2 checks"),
                              ([self.nop], "1 launch · 0 runs · 0 trials · 1 check"),
