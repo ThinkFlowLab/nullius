@@ -168,14 +168,16 @@ def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tupl
 
 def provider_endpoint(provider: str, env=os.environ) -> tuple:
     """(base, key) of a run provider (``providers.PROVIDERS``), from its record: ``custom`` is the one at
-    MODEL_API_URL, which a run's launcher fills from the run's own provider (``cli.run_env``)."""
-    if provider not in providers.PROVIDERS:
+    MODEL_API_URL, which a run's launcher fills from the run's own provider (``cli.run_env``); ``custom:ID``
+    a named one, a role's (MODEL_<ID>_API_URL)."""
+    kind, endpoint = providers.split(provider)
+    if kind not in providers.PROVIDERS:
         raise Refused(f"provider {provider!r} is not one of {list(providers.PROVIDERS)}")
     rec = providers.record(provider, env)
     base = rec["base"]
-    key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if provider == "custom" else "")
+    key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")
     if not base:
-        raise Refused("MODEL_API_URL is not set in Settings")
+        raise Refused(f"{providers.endpoint_vars(endpoint)[0]} is not set in Settings")
     if not key:
         raise Refused(f"{rec['key']} is not set in Settings")
     if not key.isprintable() or any(ord(c) > 255 for c in key) or key != key.strip():
@@ -234,7 +236,7 @@ def key_header(provider: str, other: dict, env=os.environ) -> str:
     """How the agent's relay sends the key: by the protocol the agent (or Module) speaks on this
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
-    if provider not in providers.offered(apis, env):
+    if providers.split(provider)[0] not in providers.offered(apis, env):
         raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
     return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
@@ -1069,6 +1071,14 @@ class Run:
             if bad:
                 raise Refused("--served-by: " + "; ".join(bad))
             self.serving = {m: list(s) for m, s in self.serving.items()}
+            # the pin goes with the name: a model called on the agent's provider and on a role's own would take it on both
+            theirs = lambda r: None if r in asked else getattr(self, r + "_model")
+            control = other.get("_kind") == "control"
+            mine = {None if control else self.model, theirs("judge"), None if control else theirs("simulator"), self.embed_model, self.rerank_model}
+            twice = sorted(m for m in self.serving if m in mine and m in {getattr(self, r + "_model") for r in asked})
+            if twice:
+                raise Refused(f"--served-by {', '.join(twice)}: called on the agent's provider and on a role's own, so a pin "
+                              "would reach both: pin none, or give both one provider")
             own = {getattr(self, r + "_model"): p for r, p in asked.items()}
             serving = sorted({own.get(m, provider) for m in self.serving} - {"openrouter"})
             if serving:
@@ -2448,11 +2458,16 @@ class Run:
         for that role's model alone."""
         if not self.base:
             return
-        own = {getattr(self, r + "_model", None): r for r in getattr(self, "role_providers", {})}
-        asked: Dict[tuple, List[str]] = {}
-        for m in self.models_called():
-            role = own.get(m)
-            asked.setdefault((self.role_providers[role], role) if role else (self.provider, ""), []).append(m)
+        roles = getattr(self, "role_providers", {})
+        own = {getattr(self, r + "_model", None) for r in roles}
+        # the agent's provider: every model but one only a role on its own calls; a name both call is asked of both
+        control = (getattr(self, "other", None) or {}).get("_kind") == "control"
+        agents = {None if control else getattr(self, "model", None), getattr(self, "embed_model", None), getattr(self, "rerank_model", None),
+                  *(getattr(self, r + "_model", None) for r in ("judge", "simulator") if r not in roles)}
+        asked: Dict[tuple, List[str]] = {(self.provider, ""): [m for m in self.models_called() if m not in own or m in agents]}
+        for role, p in roles.items():
+            if getattr(self, role + "_model", None):
+                asked.setdefault((p, role), []).append(getattr(self, role + "_model"))
         for (provider, role), models in asked.items():
             env = self.role_env[role] if role else getattr(self, "provider_env", os.environ)
             try:

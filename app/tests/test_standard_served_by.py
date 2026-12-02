@@ -595,6 +595,22 @@ class TheRun(WithUpstream):
             with self.subTest(kw=kw), self.assertRaisesRegex(run.Refused, said):
                 self.make(bench=judged, **{**own, **kw})
 
+    def test_a_role_names_an_endpoint_by_id_and_each_provider_lists_its_own_models(self):
+        judged = dict(self.b, score=dict(self.b["score"], judge={"model": "m-1", "says": "a judge"}))
+        env = {"OPENROUTER_API_KEY": "or-test", "MODEL_LAB_API_URL": self.base, "MODEL_LAB_API_KEY": "sk-lab"}
+        r = self.make(bench=judged, env=env, judge_provider="custom:LAB")
+        # by hand, no --from-run: the named endpoint's own settings
+        self.assertEqual((r.upstreams, r.role_providers), ({"judge": (self.base, "sk-lab")}, {"judge": "custom:LAB"}))
+        self.assertEqual(cli.run_env("custom:LAB", {"NULLIUS_JUDGE_API_KEY": "k", "NULLIUS_JUDGE_BASE_URL": "u"}, "judge"),
+                         {"MODEL_LAB_API_KEY": "k", "MODEL_LAB_API_URL": "u"})
+        asked = []
+        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append(p) or [{"id": "m-1"}]):
+            r.known_models()
+        self.assertEqual(asked, ["openrouter", "custom:LAB"])                 # m-1 on both: each lists it
+        # a pin goes with the name: one called on two providers would reach both, and is refused
+        with self.assertRaisesRegex(run.Refused, "m-1: called on the agent's provider and on a role's own"):
+            self.make(bench=judged, env=env, judge_provider="custom:LAB", served_by={"m-1": ["prov-a"]})
+
     def test_the_summary_counts_every_route_of_the_unit(self):
         """A judge on the pinned model, served by another provider than the agent's: the pin does not hold."""
         r = self.make(judge_model="m-1", served_by={"m-1": ["prov-a"]})

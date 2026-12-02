@@ -494,7 +494,9 @@
   const roleProvider = (rec, role, who) => {
     const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
     const have = C.available().filter(p => offered.includes(p.split(':')[0])), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
-    const shown = (!have.length ? offered : [...have, ...(have.includes(current) || !current ? [] : [current])]).filter(p => !own || p !== agent);
+    // the recipe's own choice stays listed, and shown, when Settings has none of it (a named endpoint, say)
+    const shown = [...(!have.length ? offered : have), ...(!current || (!have.length ? offered : have).includes(current) ? [] : [current])]
+      .filter(p => !own || p !== agent);
     const name = p => !p ? 'Same as ' + who.toLowerCase().replace('module', 'Module') : have.length && !have.includes(p) ? C.labelOf(p) + ' · not set in Settings' : C.labelOf(p);
     const options = (own ? ['', ...shown] : shown).map(p => [p, name(p)]);
     if (options.length === 1 && options[0][0] === current) return `<span class="nb-fixed">${esc(options[0][1])}</span>`;

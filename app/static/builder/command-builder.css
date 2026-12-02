@@ -229,6 +229,7 @@
   #nullius-builder .std-role-name { margin-top: 12px; min-height: 0; }
   #nullius-builder .std-role-word { display: block; }
   #nullius-builder .std-role-word:empty { display: none; }
+  #nullius-builder .std-role-cell:has(> .std-served[hidden]) > .std-role-word { display: none; }
 }
 
 /* Compact settings rows use one shared control column, including paired fields. */

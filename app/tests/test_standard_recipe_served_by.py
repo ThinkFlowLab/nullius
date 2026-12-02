@@ -101,6 +101,19 @@ class TheRecipe(unittest.TestCase):
         self.assertTrue(said(recipe.compile(r)))
         self.assertEqual(said(recipe.compile(dict(r, simulator_provider="openrouter"))), [])
 
+    def test_controls_alone_run_on_their_judges_own_provider_and_a_named_endpoint_is_named(self):
+        d = defs(judged())
+        alone = recipe.compile(a_recipe(provider="openai", model="", other="", others=["nop"], judge_provider="openrouter"), d)
+        self.assertEqual((alone["errors"], alone["provider"], alone["roles"], alone["keyless"]), ([], "openrouter", {}, False))
+        self.assertIn("--provider openrouter ", alone["script"])
+        self.assertNotIn("--judge-provider", alone["script"])
+        lab = recipe.compile(a_recipe(judge_provider="custom:LAB"), d)
+        self.assertEqual((lab["errors"], lab["provider"], lab["roles"]), ([], "openrouter", {"judge": "custom:LAB"}))
+        self.assertIn("--judge-provider custom:LAB", lab["script"])
+        # a pin goes with the name: the agent's model as the judge's too, on another provider, would take it on both
+        twice = recipe.compile(a_recipe(model="openai/gpt-4o-mini", judge_model="openai/gpt-4o-mini", judge_provider="custom:LAB", served_by={"model": ["a"]}), d)
+        self.assertTrue(any("called on two providers" in e["message"] for e in twice["errors"]), twice["errors"])
+
     def test_a_pin_is_refused_as_the_option_is(self):
         for kw, said in (({"provider": "openai", "model": "gpt-5-mini", "served_by": {"model": ["deepinfra"]}}, "needs OpenRouter"),
                          ({"served_by": {"model": ["bad slug"]}}, "not a serving provider's slug"),

@@ -446,6 +446,8 @@
     const b = standardBench(r);
     return [...(judgesRun(r) ? ['judge'] : []), ...(b && b.simulator && chosenOf(r).some(k => !(b.controls || []).some(c => c.key === k)) ? ['simulator'] : [])];
   };
+  // Controls alone whose judge runs on its own provider: nothing calls the agent's, and the run is the judge's alone.
+  const agentIdle = r => { const b = standardBench(r), c = chosenOf(r); return !!b && judgesRun(r) && ownRole(r, 'judge') && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
   // The role Run waits for, or '': one on the agent's provider that serves no chat, or one on its own provider not
   // set here (recipe.py says the same).
   const unserved = r => PROVIDERS.includes(r.provider) && !serving(r.provider, ['chat']) && rolesRun(r).find(x => !ownRole(r, x)) || '';
@@ -467,6 +469,7 @@
   function agentBlocker(r) {
     if (!schema.credentials || (!isStandard(r) && !needsCredentials(r))) return '';
     if (isStandard(r) && standardKeyless(r)) return '';      // a control of an unjudged benchmark is handed no key (execution.Plan.keyless)
+    if (isStandard(r) && agentIdle(r)) return '';            // controls whose judge has its own provider: the run's one (recipe.py)
     const offered = providersOf(r), have = available().filter(p => offered.includes(kindOf(p))), p = choiceOf(r);
     const or = xs => xs.slice(0, -1).join(', ') + (xs.length > 1 ? ' or ' : '') + xs[xs.length - 1];
     if (have.includes(p)) return '';

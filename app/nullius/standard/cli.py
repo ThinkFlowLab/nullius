@@ -144,9 +144,18 @@ def run_env(provider: str, env=os.environ, role: str = "") -> dict:
     out = {k: v for k, v in env.items() if k in run.KEEP or k == boat.NAME}
     if env.get(key):
         out[providers.key_setting(provider)] = env[key]
-    if provider == "custom" and env.get(url):
-        out["MODEL_API_URL"] = env[url]
+    kind, endpoint = providers.split(provider)
+    if kind == "custom" and env.get(url):
+        out[providers.endpoint_vars(endpoint)[0]] = env[url]
     return out
+
+
+def _role_provider(value: str) -> str:
+    """A role's provider on the command line: a run provider, or ``custom:ID`` for a named endpoint
+    (MODEL_<ID>_API_URL, MODEL_<ID>_API_KEY)."""
+    if providers.split(value)[0] not in providers.PROVIDERS:
+        raise argparse.ArgumentTypeError(f"{value!r}: one of {', '.join(sorted(providers.PROVIDERS))}, or custom:ID")
+    return value
 
 
 def role_env(providers_: dict, from_run: bool, env=os.environ) -> dict:
@@ -1607,10 +1616,11 @@ def main(argv=None):
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
             if name == "run":
-                p.add_argument("--judge-provider", choices=sorted(providers.PROVIDERS),
-                               help="the judge's provider, its own key (default: --provider)")
-                p.add_argument("--simulator-provider", choices=sorted(providers.PROVIDERS),
-                               help="the user simulator's provider, its own key (default: --provider)")
+                p.add_argument("--judge-provider", type=_role_provider, metavar="PROVIDER",
+                               help="the judge's provider, its own key (default: --provider): "
+                                    f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")
+                p.add_argument("--simulator-provider", type=_role_provider, metavar="PROVIDER",
+                               help="the user simulator's provider, its own key (default: --provider); as --judge-provider")
             p.add_argument("--attempts", "--repeat", dest="repeat", type=int, default=1, metavar="K",
                            help="run each unit K times, each an attempt counted whatever its result "
                                 "(the upstream's --num-trials, pass^k); default 1")

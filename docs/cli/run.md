@@ -28,7 +28,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `<other>` | `KEY` or `KEY@VERSION`; `nop` or `oracle`; `original` or `model` |
 | `--model` | None for a control; `original` defaults to the paper's first |
 | `--provider` | `anthropic`, `custom`, `openai` or `openrouter` |
-| `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`. It must serve chat |
+| `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`; `custom:ID` for a named endpoint. It must serve chat. A pin (`--served-by`) on a model both providers are asked is refused |
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
 | `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
 | `--set NAME` | Only the units of a [task set](task-sets.md), in its dataset |

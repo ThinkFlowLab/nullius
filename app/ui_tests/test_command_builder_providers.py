@@ -179,6 +179,11 @@ class ProviderFromSettings(CompilerCase):
         controls = ("const r=C.createStandard('tau3-bench','nop');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'simulator','openai');"
                     "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
         self.assertEqual(self.on(['openrouter'], controls), '')
+        # controls alone whose judge has its own provider: the run's one, the agent's key unasked
+        idle = ("const b=C.standard().benchmarks.find(x=>x.judge&&(x.controls||[]).some(c=>c.key==='nop'));const r=C.createStandard(b.key,'nop');"
+                "C.setChoice(r,'openai');C.setRoleChoice(r,'judge','openrouter');process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['openrouter'], idle), '')
+        self.assertIn('OPENROUTER_API_KEY', self.on(['openai'], idle))
         # a role keeps its own provider when the agent's changes, the agent's included
         kept = ("const r=C.createStandard('tau3-bench','codex');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
                 "C.setChoice(r,'openai');C.setChoice(r,'openrouter');process.stdout.write(JSON.stringify(r.judge_provider||''))")

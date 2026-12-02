@@ -23,6 +23,7 @@ from nullius.standard.calls import ledger
 from nullius.standard.runner import job
 from ui_tests.test_capped_job import AGENT, BENCH
 from .test_routes import web
+from web import execute
 
 UNITS = ["t-0", "t-1", "t-2"]
 
@@ -147,10 +148,16 @@ class RerunPage(unittest.TestCase):
         d = self.run_of(recipe={"provider": "openai", "judge_provider": "openrouter"},
                         roles={"judge": {"key_var": "OPENROUTER_API_KEY", "url_var": "", "base_url": "https://openrouter.ai/api/v1"}})
         self.open(d.parent)
-        with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}):
+        compiled = {"provider": "openai", "roles": {"judge": "openrouter"}}
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}), patch.object(execute.standard_recipe, "compile", lambda r: compiled):
             r = self.post("r1", {"trials": [trial_name(0)]})
         self.assertEqual(r.status_code, 400); self.assertIn("OPENROUTER_API_KEY", r.json["error"])
-        self.assertEqual(self.asked, [])
+        # controls alone with the judge on its own provider: the run's one provider is the judge's, the agent's unasked
+        compiled = {"provider": "openrouter", "roles": {}}
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or", "OPENAI_API_KEY": ""}), \
+                patch.object(execute.standard_recipe, "compile", lambda r: compiled):
+            self.assertEqual(self.post("r1", {"trials": [trial_name(0)]}).status_code, 200)
+        self.assertEqual(len(self.asked), 1)
 
     def test_a_job_on_a_host_goes_back_there_and_a_host_without_it_is_refused(self):
         d = self.run_of(host="bench")
