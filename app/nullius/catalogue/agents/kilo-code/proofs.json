@@ -1,0 +1,153 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "agent",
+  "key": "kilo-code",
+  "versions": {
+    "7.8.40": {
+      "offers": [
+        "agent.task/v1",
+        "agent.workspace/v1",
+        "agent.tools/v1",
+        "agent.conversation/v1",
+        "agent.search/v1"
+      ],
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "7.8.40",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "7.8.40",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.tools/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "7.8.40",
+          "kit_version": 2,
+          "backend": "container",
+          "skills": {
+            "decoys": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "chain": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "retry": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "7.8.40",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.search/v1": {
+          "passed": "3/3",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "7.8.40",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "fidelity": {
+          "verdict": "differs",
+          "model": "openai/gpt-5.4-nano",
+          "provider": "openrouter",
+          "version": "7.8.40",
+          "passes": 2,
+          "differs": [
+            {
+              "field": "tools[background_process]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:984f3be5ea5046b5"
+              ]
+            },
+            {
+              "field": "tools[cancel_wakeup]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:4abecbdb10d814f9"
+              ]
+            },
+            {
+              "field": "tools[cron_create]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:b46d457f24d6295b"
+              ]
+            },
+            {
+              "field": "tools[cron_delete]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:adc1c764a030cbcc"
+              ]
+            },
+            {
+              "field": "tools[cron_list]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:6c23934a855cf5c6"
+              ]
+            },
+            {
+              "field": "tools[goal]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:8b351cdf648a1361"
+              ]
+            },
+            {
+              "field": "tools[link_pr]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:ad899b01fb11fd49"
+              ]
+            },
+            {
+              "field": "tools[schedule_wakeup]",
+              "acp": [
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:21a0302b99efe9a8"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

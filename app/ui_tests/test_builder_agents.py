@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from .test_routes import web
+from .test_routes import Elements, web
 
 
 class AgentGrid(unittest.TestCase):
@@ -39,7 +39,10 @@ class AgentGrid(unittest.TestCase):
                 _, cards = self.grid(b["key"])
                 fits = {k: v for k, v in st["fits"][b["key"]].items() if k in offered}
                 self.assertEqual({k for k in cards if k != "original"}, set(fits))
-                self.assertEqual({k for k, c in cards.items() if " disabled" in c[:c.index("</button>")]}, {k for k, v in fits.items() if v})
+                disabled = {k for k, c in cards.items()
+                            if any(tag == "button" and "data-pick" in attrs and "disabled" in attrs
+                                   for tag, attrs in Elements(c).elements)}
+                self.assertEqual(disabled, {k for k, v in fits.items() if v})
 
     def test_the_version_procedure_is_the_first_card_and_other_benchmarks_agents_are_disabled(self):
         _, cards = self.grid("gsm8k")
@@ -76,7 +79,7 @@ class AgentGrid(unittest.TestCase):
         self.assertIn('<table class="grid sortable tools snug" id="nb-agents" data-table>', html)
         self.assertNotIn("data-cards", html)
         self.assertIn('<td data-col="_pick" class="pick-col sticky-col"><input type="checkbox" data-pick="osworld1:openai-cua" aria-label="OpenAI CUA"></td>', html)
-        self.assertIn('<input type="checkbox" data-pick="goose" aria-label="Goose 1.53.0" disabled>', html)
+        self.assertIn('<input type="checkbox" data-pick="goose@1.53.0" aria-label="Goose 1.53.0" disabled>', html)
         self.assertNotIn("data-check-all", html)                                                        # one at a time: no box ticks them all
         self.assertIn('<th data-col="_pick" scope="col" class="pick-col sticky-col"><span class="sr">Chosen</span></th>', html)   # as narrow as a check column
         self.assertIn('#nb-agents > * > tr > :nth-child(2) { width: auto;', html)                        # Name takes the spare width, not the box

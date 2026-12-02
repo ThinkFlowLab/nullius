@@ -282,7 +282,8 @@ def _other_page(o: dict) -> dict:
             "proven": {p: {**{k: r.get(k) for k in ("passed", "model")}, "kit": definitions.proof_kit(r),
                            "older": definitions.older_kit(p, r), "label": ports.PORTS[p]["label"], "skills": skills_of(p, r)}
                        for p, r in (o.get("proven") or {}).items() if ports.known(p)},
-            "options": {n: {"summary": x.get("summary", ""), "default": x.get("default"),
+            "options": {n: {"label": x.get("label") or n.replace("_", " ").capitalize(),
+                            "summary": x.get("summary", ""), "default": x.get("default"),
                             **({"values": list(x["values"]), **({"names": dict(x["names"])} if x.get("names") else {})} if "values" in x
                                else {"pattern": x.get("pattern"), "example": x.get("example")})}
                         for n, x in (o.get("options") or {}).items()},

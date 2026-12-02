@@ -19,7 +19,14 @@ DRIVER = Path(APP, "nullius/catalogue/benchmarks/swe-bench-verified/driver.py")
 PRO = Path(APP, "nullius/catalogue/benchmarks/swe-bench-pro/driver.py")
 
 
+from tests import APP
+
+BENCHMARKS = Path(APP, "nullius/catalogue/benchmarks")
+
+
 class Patch(unittest.TestCase):
+    DRIVER = BENCHMARKS / "swe-bench-verified/driver.py"
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -41,7 +48,7 @@ class Patch(unittest.TestCase):
                     "swebench.harness.grading", "swebench.harness.utils")}
         modules["swebench.harness.grading"].get_eval_report = self.grade
         modules["swebench.harness.utils"].make_test_spec = lambda _: types.SimpleNamespace(eval_script="unused")
-        spec = importlib.util.spec_from_file_location("swebench_driver", DRIVER)
+        spec = importlib.util.spec_from_file_location("swebench_driver", self.DRIVER)
         self.driver = importlib.util.module_from_spec(spec)
         with mock.patch.dict(sys.modules, modules), mock.patch.object(sys, "stdin", io.StringIO()):
             spec.loader.exec_module(self.driver)
@@ -56,10 +63,10 @@ class Patch(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.repo), *args], text=True)
 
-    def capture(self):
+    def capture(self, env=None):
         step = self.driver.setup("unit", str(self.root))["verify"]
         command = step["run"][-1].replace("/eval.sh", str(self.eval))
-        subprocess.run([*step["run"][:-1], command], check=True, capture_output=True)
+        subprocess.run([*step["run"][:-1], command], check=True, capture_output=True, env=env)
         self.assertEqual(step["collect"], self.driver.RESULTS)
         return Path(self.driver.RESULTS, "model.patch")
 
@@ -186,3 +193,26 @@ class ProCheck(unittest.TestCase):
         self.assertEqual(image["pull"], "ghcr.io/example/image@sha256:" + "a" * 64)
         self.assertEqual(container.spec_problems(image), [])
         self.assertEqual(pins.target(self.driver.IMAGES["unit"])[2], "Unit-1")
+
+
+class MultilingualPatch(Patch):
+    """The same cases over SWE-bench Multilingual's driver, whose check also tells the JVM of the tests' proxy."""
+    DRIVER = BENCHMARKS / "swe-bench-multilingual/driver.py"
+
+    def test_check_tells_the_jvm_of_the_proxy_it_is_given(self):
+        self.eval.write_text('printf %s "${JAVA_TOOL_OPTIONS-unset}" > jvm\n')
+        plain = {k: v for k, v in os.environ.items() if k not in ("HTTPS_PROXY", "JAVA_TOOL_OPTIONS")}
+        self.capture(env=plain)
+        self.assertEqual((self.repo / "jvm").read_text(), "unset")
+        host, port = container.EGRESS_ALIAS, container.EGRESS_PORT
+        self.capture(env={**plain, **container.proxy_env(), "JAVA_TOOL_OPTIONS": "-Xmx1g"})
+        self.assertEqual((self.repo / "jvm").read_text(),
+                         f"-Xmx1g -Dhttp.proxyHost={host} -Dhttp.proxyPort={port} -Dhttps.proxyHost={host} -Dhttps.proxyPort={port} "
+                         "-Daether.connector.http.useSystemProperties=true")
+
+    def test_change_in_another_encoding_is_still_scored(self):
+        (self.repo / "edit").write_bytes(b"caf\xe9\n")
+        patch = self.capture()
+        self.assertIn(b"caf\xe9", patch.read_bytes())
+        self.driver.score("unit", str(self.root), [], "", verified={"dir": self.driver.RESULTS})
+        self.assertTrue(self.grade.call_args.args[1]["model_patch"])

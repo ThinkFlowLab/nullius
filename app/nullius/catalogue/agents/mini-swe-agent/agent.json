@@ -52,6 +52,7 @@
   },
   "only_for": [
     "swe-bench-verified",
+    "swe-bench-multilingual",
     "swe-bench-pro"
   ]
 }
