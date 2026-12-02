@@ -1186,6 +1186,13 @@ def _secrets(w: str, secrets, local_ok: bool, settings) -> List[str]:
     return bad
 
 
+def judge_of(bench: dict, dataset: Optional[dict] = None) -> Optional[dict]:
+    """The official judge of a benchmark scored by a model, on one of its datasets: the dataset's own
+    (``judge``), else ``score.judge``. None when no model scores it."""
+    judge = (bench.get("score") or {}).get("judge")
+    return ((dataset or {}).get("judge") or judge) if judge else None
+
+
 def environment_of(bench: dict, unit_setup: Optional[dict], dataset: Optional[dict] = None) -> Tuple[Optional[str], Optional[dict]]:
     """The environment a unit runs in: the one its setup names
     (``environment``), else its dataset's default, else none - the base image.
@@ -1274,6 +1281,10 @@ def paper_models(orig: dict) -> List[str]:
     """The original's models whose runs compare with the paper's."""
     c = orig.get("comparable", True)
     return [m for m in orig.get("models") or [] if not isinstance(c, list) or m in c]
+
+
+def _judge(j) -> bool:
+    return isinstance(j, dict) and bool(_MODEL_NAME.match(str(j.get("model", "")))) and bool(j.get("says"))
 
 
 def _leaderboard(d: dict) -> List[str]:
@@ -1819,7 +1830,7 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append("kit_version: a kit's version, a whole number from 1")
         bad += _skills(d)
         j = s.get("judge")
-        if j is not None and (not isinstance(j, dict) or not _MODEL_NAME.match(str(j.get("model", ""))) or not j.get("says")):
+        if j is not None and not _judge(j):
             bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
         elif j is not None and not isinstance(j.get("retired", False), bool):
             bad.append("score.judge.retired: true when the official judge can no longer be called")
@@ -1828,6 +1839,12 @@ def problems(d: dict, kind: str) -> List[str]:
         if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")
                               or not _MODEL_NAME.match(str(x.get("model", "")))):
             bad.append("score.experiment_judge: {label, model: the one its source used, says}, on a benchmark with no official judge")
+        for i, x in enumerate(ds if isinstance(ds, list) else []):
+            if isinstance(x, dict) and "judge" in x:
+                if j is None or not _judge(x["judge"]):
+                    bad.append(f"datasets[{i}].judge: {{model, says}}, this dataset's official judge, on a benchmark with a score.judge")
+                else:
+                    bad += _served_as(f"datasets[{i}].judge", x["judge"])
         sim = d.get("simulator")
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):

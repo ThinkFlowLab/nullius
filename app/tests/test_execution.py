@@ -440,6 +440,21 @@ class KeyCutShort(LocalHost):
                 self.assertEqual(marker.read_text().strip(), f"boat={secret}" if backend == "boat" else "boat=none")
                 self.assertNotIn(secret, "\n".join(ex.lines))
 
+    def test_a_judge_on_its_own_provider_is_handed_that_key_alone_and_never_inherits_it(self):
+        secret, other = "sk-judge-0123456789abcdef", "sk-other-0123456789abcdef"
+        for target in ("here", "host"):
+            with self.subTest(target):
+                name = f"roles-{target}"; root = self.tmp / name; marker = root / "seen"
+                parts = [{"id": "a", "label": "a", "script": f'echo "judge=${{NULLIUS_JUDGE_API_KEY:-none}} ${{NULLIUS_JUDGE_BASE_URL:-none}} '
+                                                              f'sim=${{NULLIUS_SIMULATOR_API_KEY:-none}} or=${{OPENROUTER_API_KEY:-none}}" > {marker}; echo "$NULLIUS_JUDGE_API_KEY"'}]
+                plan = execution.Plan(name=name, script="", parts=parts) if target == "here" else self.plan(parts, name)
+                plan.runner, plan.roles = "standard", {"judge": {"key_var": "OPENROUTER_API_KEY", "url_var": "", "base_url": "https://openrouter.ai/api/v1"}}
+                with patch.dict(os.environ, {"OPENROUTER_API_KEY": secret, "NULLIUS_SIMULATOR_API_KEY": other}):
+                    ex = self.wait(execution.Execution(plan, root=str(root), key=self.KEY, url=self.URL).start())
+                self.assertEqual(ex.state, "done", ex.lines)
+                self.assertEqual(marker.read_text().strip(), f"judge={secret} https://openrouter.ai/api/v1 sim=none or=none")
+                self.assertNotIn(secret, "\n".join(ex.lines))
+
     def test_a_standard_run_on_a_host_is_handed_its_benchmarks_licences_and_here_none(self):
         # on a host: the declared names that are set, one stdin line, in the part's environment and never on disk
         # but for the in-memory folder a licence file is written to, which the part's shell removes when it ends;
