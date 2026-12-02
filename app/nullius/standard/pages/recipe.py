@@ -175,7 +175,7 @@ def _bench_page(b: dict) -> dict:
             "controls": controls,
             # One Original procedure, with separate reference-participant and paper-model metadata.
             "setups": [{"key": k, "label": definitions.setup_label(b, k), "summary": x["summary"],
-                        "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"),
+                        "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": list(x.get("apis") or ["chat"]),
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) is not False, "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
                             "sent": {p: {m: pre + (x.get("served_as") or {}).get(m, m) for m in definitions.paper_models(x)}
@@ -595,7 +595,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if provider not in PROVIDERS:
         add("model", CHOOSE_PROVIDER)
     # what each part asks of the provider, as the builder reads it (command-builder-core.js, consumersOf): an agent its
-    # apis, a setup chat; a judged benchmark's judge chat
+    # apis, a setup its own (chat by default); a judged benchmark's judge chat
     for pk in picks if provider in PROVIDERS else ():
         apis = None if pk["control"] else (pk["o"].get("model") or {}).get("apis") or ["chat"]
         if apis and provider not in providers.offered(apis):
@@ -924,7 +924,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             return [STEP["agent"], "Participant", label]
         proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
         return [STEP["agent"], "Agent" if side == "agent" else "Capability", f"{o['label']} · {protocol(o)} · proven {proven}"]
-    out["review"] = [[STEP["benchmark"], "Benchmark", f"{b['label']} · needs {', '.join(b['needs'])}"],
+    out["review"] = [[STEP["benchmark"], "Benchmark", b["label"] + (f" · needs {', '.join(b['needs'])}" if b["needs"] else "")],
                      [STEP["runner"], "Runner", "Nullius"],
                      [STEP["dataset"], "Datasets" if many else "Dataset",
                       ", ".join(f"{x.get('label') or x['id']}" + (f" · {x['units']} {bench_nouns}" if x.get("units") else "") for x in dss)],

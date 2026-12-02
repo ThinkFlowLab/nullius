@@ -318,12 +318,12 @@
   const needsOf = c => endpointOf(c) ? 'MODEL_' + endpointOf(c) + '_API_URL' : PROVIDER_NEEDS[c] || PROVIDER_NEEDS.custom;
   const available = () => ((schema.credentials || {}).available || []).filter(p => PROVIDERS.includes(kindOf(p)));
   const firstAvailable = (offered, otherwise) => available().find(p => offered.includes(p)) || otherwise;
-  // What each part of a run that calls the model speaks: a Harbor run and a benchmark's own scripts or judge
-  // chat, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
+  // What each part of a run that calls the model speaks: a Harbor run and a benchmark's judge chat, its own
+  // scripts their setup's apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part.
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
     const b = standardBench(r), all = standard().agents.concat(standard().capabilities);
-    const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || {}).apis || ['chat']);
+    const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}).apis || ['chat']);
     if (b && b.judged) out.push(['chat']);
     return out.length ? out : [['chat']];
   }

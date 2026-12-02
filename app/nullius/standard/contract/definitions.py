@@ -1244,7 +1244,7 @@ def _setups(s) -> List[str]:
             bad.append(f"{w}.summary: what runs, in a sentence")
         allowed = {"summary"}
         if k == "original":
-            allowed |= {"models", "default", "served_as", "providers", "side_models", "units", "turn_seconds", "paper", "comparable", "reference_agent"}
+            allowed |= {"models", "default", "served_as", "providers", "side_models", "units", "turn_seconds", "paper", "comparable", "reference_agent", "apis"}
             if "reference_agent" in x and (not isinstance(x["reference_agent"], str) or not x["reference_agent"].strip()):
                 bad.append(f"{w}.reference_agent: the upstream agent's display name")
             models = x.get("models")
@@ -1266,8 +1266,11 @@ def _setups(s) -> List[str]:
             if not isinstance(sa, dict) or not all(m in models + side and isinstance(v, str) and _MODEL_NAME.match(v) for m, v in sa.items()):
                 bad.append(f"{w}.served_as: {{one of its models: the name the provider serves it as}}")
             pv = x.get("providers")
-            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "custom") and isinstance(v, str) for p, v in pv.items()):
-                bad.append(f"{w}.providers: {{openrouter|openai|custom: the prefix its models' names carry there}}")
+            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "custom") and isinstance(v, str) for p, v in pv.items()):
+                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|custom: the prefix its models' names carry there}}")
+            ap = x.get("apis", ["chat"])
+            if not isinstance(ap, list) or not ap or any(a not in APIS for a in ap):
+                bad.append(f"{w}.apis: some of {APIS}, what its code speaks (default chat)")
             u = x.get("units")
             if u is not None and (not isinstance(u, dict) or not all(isinstance(u.get(f), str) and u[f] for f in ("noun", "nouns"))):
                 bad.append(f"{w}.units: {{noun, nouns}}, what one of its units is")
@@ -1393,7 +1396,7 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
             return None, f"the model setup needs a model: the one to put in {orig['default']}'s place"
         asked, sent = (mine["models"][0] if mine else x["runs_as"]), model      # its own agent asks its own first model
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
-    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
+    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": list(orig.get("apis") or ["chat"])}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
             "turn_seconds": orig.get("turn_seconds"), "upstream": {}, "_kind": "upstream", "_ref": which,
             "_here": bench.get("_here", "")}, ""
@@ -1573,8 +1576,8 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append(f"family: one of {FAMILIES}")
         needs = d.get("needs")
         bad += _ports("needs", needs, d.get("family"))
-        if isinstance(needs, list) and not needs:
-            bad.append("needs: at least one port")
+        if needs == [] and "original" not in (d.get("setups") or {}):
+            bad.append("needs: at least one port, or an original setup to run as")
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)
