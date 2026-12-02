@@ -301,6 +301,19 @@ def result_of(shards: list, results: List[dict]) -> dict:
     rewards = [(r.get("verifier_result") or {}).get("rewards") or {} for r in results]
     scores = [w["score"] for w in rewards if "score" in w]
     budget = _budget([s["result"].get("budget") for s in shards])
+    if budget and all("dir" in s for s in shards):
+        # The same accounting as a shard's next run: recovered ledgers, retained bookings and later runs.
+        # Re-runs also use result_of for their trial totals, without shard directories.
+        from nullius.standard.runner import rerun
+        spent, unknown = [], []
+        for s in shards:
+            why = []
+            spent.append(rerun._spent(s["dir"], s["result"], why))
+            if why:
+                unknown.append(s["name"])
+        budget["spent_total_usd"] = sum(spent)
+        if unknown:
+            budget.update(spent_usd=None, spent_unknown=unknown)
     # ISO stamps in UTC sort as their instants
     return {"started_at": min(starts) if starts else None, "finished_at": max(ends) if ends else None,
             "n_total_trials": planned,

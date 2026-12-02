@@ -6,13 +6,7 @@
   "summary": "The AAIF's open-source agent, formerly Block's.",
   "upstream": {
     "package": "@aaif/goose-acp",
-    "version": "1.53.0",
     "license": "Apache-2.0"
-  },
-  "install": {
-    "npm": [
-      "@aaif/goose-acp@1.53.0"
-    ]
   },
   "start": {
     "acp": [
@@ -54,6 +48,34 @@
         "xhigh"
       ],
       "default": "default"
+    }
+  },
+  "default": "1.53.0",
+  "versions": {
+    "1.61.1": {
+      "install": {
+        "npm": [
+          "@aaif/goose-acp@1.61.1"
+        ]
+      },
+      "fidelity": {
+        "command": [
+          "{install}/node_modules/.bin/goose",
+          "run",
+          "--no-session",
+          "--with-builtin",
+          "developer",
+          "--text",
+          "{prompt}"
+        ]
+      }
+    },
+    "1.53.0": {
+      "install": {
+        "npm": [
+          "@aaif/goose-acp@1.53.0"
+        ]
+      }
     }
   }
 }

@@ -1104,7 +1104,7 @@ globalThis.nulliusTasks = (p, options) => { picked = options; };
   assert.deepEqual(rec.start_with.all, []);
 })().catch(e => { console.error(e); process.exitCode = 1; });
 """
-        got = subprocess.run([node, "-e", program], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+        got = subprocess.run([node, "-"], input=program, capture_output=True, text=True, timeout=10)   # stdin: the catalogue outgrows one argument
         self.assertEqual(got.returncode, 0, got.stderr)
 
     def test_the_titles_name_the_dataset_only_when_several_are_chosen(self):
@@ -1189,7 +1189,7 @@ class TheRecipeCore(BuilderCase):
                            f"const query=Object.fromEntries(new URL({json.dumps(link)},'http://localhost').searchParams);"
                            "const r=C.prefill(query);"
                            "process.stdout.write(JSON.stringify([r.benchmark,r.datasets,r.task_sets||{}]));")
-                result = subprocess.run([node, "-e", program], stdin=subprocess.DEVNULL,
+                result = subprocess.run([node, "-"], input=program,                    # stdin: the catalogue outgrows one argument
                                         check=True, capture_output=True, text=True, timeout=10)
                 self.assertEqual(json.loads(result.stdout), ["described", ["more"], task_sets])
 

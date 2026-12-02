@@ -94,6 +94,7 @@ class Calls(Case):
                 (lambda: self.nx.compare("a", "b"), "GET", "/compare", "job=a&job=b", None),
                 (lambda: self.nx.leaderboard(), "GET", "/leaderboard", "", None),
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
+                (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
                 (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], show_axes=["Coding"], hide_versions=["gaia@v1"],
                                              hide_runs=["old"], unchecked_labels="include"), "GET", "/leaderboard",
                  "row=k1&row=k2&tasks=every&hide_axis=Safety&show_axis=Coding&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
@@ -114,6 +115,7 @@ class Calls(Case):
                 (lambda: self.nx.runs(), "GET", "/runs", "", None),
                 (lambda: self.nx.run("r1"), "GET", "/runs/r1", "", None),
                 (lambda: self.nx.run("r1", since=40), "GET", "/runs/r1", "since=40", None),
+                (lambda: self.nx.run("r1", job="r1-nop"), "GET", "/runs/r1", "job=r1-nop", None),
                 (lambda: self.nx.stop("r1"), "POST", "/runs/r1/stop", "", None),
                 (lambda: self.nx.continue_("r1"), "POST", "/runs/r1/continue", "", None)):
             self.answer(method, path, {"ok": path})
@@ -260,6 +262,10 @@ class Remote(Case):
         self.assertEqual(json.loads(self.remote("job", "a", "t")[1]), {"trial": {"trial_name": "t"}})
         self.assertEqual(self.remote("compare", "a", "b", "--matched")[0], 0)
         self.assertEqual(self.last()["query"], "job=a&job=b&matched=1")
+        self.answer("GET", "/runs/r1", {"stages": {"units": {"n": 8}}})
+        code, out, err = self.remote("status", "r1", "--job", "r1-nop")
+        self.assertEqual((code, json.loads(out)["stages"]["units"]["n"], err), (0, 8, ""))
+        self.assertEqual(self.last()["query"], "job=r1-nop")
         self.answer("GET", "/leaderboard", {"rows": []})
         self.assertEqual((json.loads(self.remote("leaderboard")[1]), self.last()["query"]), ({"rows": []}, ""))
         self.remote("leaderboard", "--workspace", "nightly")
@@ -359,6 +365,8 @@ class McpTools(Case):
         # the same cohort and selection as the page and the command, applied by the server before it scores
         self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include"})
         self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include")
+        self.call("get_leaderboard", {"rows": []})
+        self.assertEqual(self.last()["query"], "row=")
 
     def test_an_argument_a_tool_does_not_take_is_refused_and_nothing_is_asked(self):
         self.answer("GET", "/leaderboard", {"rows": []})

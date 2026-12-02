@@ -141,9 +141,9 @@ class Client:
     def leaderboard(self, workspace: Optional[str] = None, *, rows=None, every_task: bool = False, hide_axes=(), show_axes=(),
                     hide_versions=(), hide_runs=(), unchecked_labels: Optional[str] = None) -> dict:
         """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``rows``: the keys of the rows
-        compared on shared tasks, every row by default; ``every_task``: the view asked, never ranked; the rest
+        compared on shared tasks, every row by default, none when empty; ``every_task``: the view asked, never ranked; the rest
         leaves an axis, a ``benchmark@version`` or a run out. ``steps`` and ``calls`` stay uncounted."""
-        return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()), tasks="every" if every_task else None,
+        return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
                             hide_axis=list(hide_axes), show_axis=list(show_axes), hide_version=list(hide_versions),
                             hide_run=list(hide_runs), unchecked=unchecked_labels)
 
@@ -194,9 +194,9 @@ class Client:
     def runs(self) -> list:
         return self.request("GET", "/runs")
 
-    def run(self, run_id: str, since: int = 0) -> dict:
+    def run(self, run_id: str, since: int = 0, job: Optional[str] = None) -> dict:
         """A run's state and stages, with its log lines from ``since`` on."""
-        return self.request("GET", self._q("runs", run_id), since=since or None)
+        return self.request("GET", self._q("runs", run_id), since=since or None, job=job)
 
     def stop(self, run_id: str) -> dict:
         return self.request("POST", self._q("runs", run_id, "stop"))
@@ -304,6 +304,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("status", help="one run: its state, stages and log")
     p.add_argument("run_id")
     p.add_argument("--since", type=int, default=0)
+    p.add_argument("--job", help="show stages and counts for this job of the run")
     for name, text in (("stop", "stop a run"), ("continue", "answer a paused run: go on")):
         p = sub.add_parser(name, help=text)
         p.add_argument("run_id")
@@ -337,7 +338,7 @@ def main(argv=None) -> int:
                    "judge": lambda: (nx.judge(a.job_id, a.trial, a.lane, a.workspace) if a.trial
                                      else nx.judge_job(a.job_id, a.lane, confirm=a.yes, workspace=a.workspace)),
                    "check": lambda: nx.check(_recipe_arg(a.recipe), a.where),
-                   "status": lambda: nx.run(a.run_id, a.since), "stop": lambda: nx.stop(a.run_id),
+                   "status": lambda: nx.run(a.run_id, a.since, job=a.job), "stop": lambda: nx.stop(a.run_id),
                    "continue": lambda: nx.continue_(a.run_id)}[a.cmd]()
     except ApiError as e:
         print(e, file=sys.stderr)

@@ -46,14 +46,80 @@
         "off"
       ],
       "default": "default",
+      "names": {"default": "On", "off": "Off"},
       "writes": {
         "default": "",
         "off": "web_search = \"disabled\""
       }
     }
   },
-  "default": "2.2.2",
+  "default": "2.12.1",
   "versions": {
+    "2.12.1": {
+      "upstream": {
+        "package": "@agentclientprotocol/codex-acp",
+        "core": "@openai/codex 0.172.0, a dependency of the adapter (^0.172.0), pinned in install"
+      },
+      "install": {
+        "npm": [
+          "@agentclientprotocol/codex-acp@2.12.1",
+          "@openai/codex@0.172.0"
+        ]
+      },
+      "env": {
+        "INITIAL_AGENT_MODE": "agent-full-access"
+      },
+      "fidelity": {
+        "command": [
+          "{install}/node_modules/.bin/codex",
+          "exec",
+          "--skip-git-repo-check",
+          "--json",
+          "--",
+          "{prompt}"
+        ]
+      },
+      "options": {
+        "reasoning_effort": {
+          "summary": "Codex reasoning effort; medium matches the adapter fallback and CLI configuration.",
+          "values": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": "medium"
+        },
+        "mcp_tool_list_changed": {
+          "label": "Follow tool list changes",
+          "summary": "Re-read MCP tools when a server changes them; off matches Codex's default (core 0.164+).",
+          "values": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "writes": {
+            "off": "false",
+            "on": "true"
+          }
+        }
+      },
+      "model": {
+        "apis": [
+          "responses"
+        ],
+        "env": {
+          "CODEX_HOME": "{home}/.codex",
+          "NULLIUS_RELAY_KEY": "{key}"
+        },
+        "files": {
+          "{home}/.codex/config.toml": "config-2.12.1.toml"
+        }
+      }
+    },
     "2.2.2": {
       "upstream": {
         "package": "@agentclientprotocol/codex-acp",

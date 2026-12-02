@@ -265,6 +265,43 @@ class Parts(Base):
         ex = self.wait(execution.Execution(execution.Plan(name="r", script="", parts=parts), root=str(self.tmp)).start())
         self.assertEqual((ex.state, ex.exit_code, ex.question), ("failed", 4, None))
 
+    def test_job_stages_count_only_its_units_and_install_after_restart(self):
+        from nullius import progress
+        names = ["nop", "oracle", "codex", "goose"]
+        plan = execution.Plan(name="four", script="", runner="standard",
+                              parts=[{"id": n, "label": n, "script": "true"} for n in names],
+                              jobs=[{"name": "four-" + n, "agent": n} for n in names])
+        ex = execution.Execution(plan, root=str(self.tmp))
+        ex.log(progress.line("plan", stages="connect,app"))
+        ex.log(progress.line("connect", "done", seconds=1))
+        ex.log(progress.line("app", "cached"))
+        # A queued job has only shared preparation, not the current part's units.
+        for name in names:
+            with self.subTest(name=name):
+                self.assertIsNone(ex.stages("four-" + name)["units"])
+                reporter = progress.Reporter(os.path.join(ex.jobs, "four-" + name))
+                events = [("plan", None, {"stages": "image,install,units"}), ("image", "cached", {})]
+                if name in ("codex", "goose"):
+                    events.append(("install", "cached", {"agent": name}))
+                events += [("units", "start", {"n": 8, "noun": "tasks"})]
+                events += [("unit", "done", {"outcome": "passed"}) for _ in range(8)]
+                for stage, state, fields in events:
+                    reporter.emit(stage, state, **fields)
+                    ex.log(progress.line(stage, state, **fields))
+                ex.ends[name] = {"rc": 0, "at": time.time(), "label": name}
+        ex.state, ex.part, ex.launched = "failed", 4, "goose"
+        ex._save()
+        back = execution.Execution(plan, root=str(self.tmp), record=json.loads(Path(ex.dir, "run.json").read_text()))
+        self.assertEqual(back.stages()["units"]["n"], 32)
+        for name in names:
+            got = back.stages("four-" + name)
+            self.assertEqual((got["units"]["n"], got["units"]["done"]), (8, 8))
+            self.assertEqual([s["label"] for s in got["stages"] if s["stage"] == "install"],
+                             ["Install " + name] if name in ("codex", "goose") else [])
+            self.assertEqual(got["stages"][-1]["state"], "done")  # another part's failure does not fail this job
+            self.assertEqual([s["key"] for s in got["stages"]][:2], ["connect", "app"])
+        self.assertIsNone(back.stages("../outside")["units"])
+
     def test_each_agent_s_job_ends_as_its_own_part_did(self):
         """An agent that finished is done though a later one failed: its page
         and its row say its own result, and the run's error names the part."""
@@ -438,6 +475,21 @@ class KeyCutShort(LocalHost):
                     ex = self.wait(execution.Execution(plan, root=str(root), key=self.KEY, url=self.URL).start())
                 self.assertEqual(ex.state, "done", ex.lines)
                 self.assertEqual(marker.read_text().strip(), f"boat={secret}" if backend == "boat" else "boat=none")
+                self.assertNotIn(secret, "\n".join(ex.lines))
+
+    def test_a_judge_on_its_own_provider_is_handed_that_key_alone_and_never_inherits_it(self):
+        secret, other = "sk-judge-0123456789abcdef", "sk-other-0123456789abcdef"
+        for target in ("here", "host"):
+            with self.subTest(target):
+                name = f"roles-{target}"; root = self.tmp / name; marker = root / "seen"
+                parts = [{"id": "a", "label": "a", "script": f'echo "judge=${{NULLIUS_JUDGE_API_KEY:-none}} ${{NULLIUS_JUDGE_BASE_URL:-none}} '
+                                                              f'sim=${{NULLIUS_SIMULATOR_API_KEY:-none}} or=${{OPENROUTER_API_KEY:-none}}" > {marker}; echo "$NULLIUS_JUDGE_API_KEY"'}]
+                plan = execution.Plan(name=name, script="", parts=parts) if target == "here" else self.plan(parts, name)
+                plan.runner, plan.roles = "standard", {"judge": {"key_var": "OPENROUTER_API_KEY", "url_var": "", "base_url": "https://openrouter.ai/api/v1"}}
+                with patch.dict(os.environ, {"OPENROUTER_API_KEY": secret, "NULLIUS_SIMULATOR_API_KEY": other}):
+                    ex = self.wait(execution.Execution(plan, root=str(root), key=self.KEY, url=self.URL).start())
+                self.assertEqual(ex.state, "done", ex.lines)
+                self.assertEqual(marker.read_text().strip(), f"judge={secret} https://openrouter.ai/api/v1 sim=none or=none")
                 self.assertNotIn(secret, "\n".join(ex.lines))
 
     def test_a_standard_run_on_a_host_is_handed_its_benchmarks_licences_and_here_none(self):

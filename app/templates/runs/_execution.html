@@ -5,9 +5,9 @@
 {# `own`: this job's own (state, finished) when the run is of several agents - an arm that
    answered everything is done though a later arm failed; the run's state is said beside it. #}
 {# `deletable`: the key of this job's launch when the Runs page offers its Delete (web/runs._deletable). #}
-{% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false) %}
+{% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none) %}
 {% set shown = own[0] if own else ex.state %}
-<section class="execution" id="execution" data-run="{{ url_for('run_status', run_id=ex.id) }}" data-stop="{{ url_for('run_stop', run_id=ex.id) }}" data-continue="{{ url_for('run_continue', run_id=ex.id) }}"
+<section class="execution" id="execution" data-run="{{ url_for('run_status', run_id=ex.id) }}" data-job="{{ job_id or '' }}" data-stop="{{ url_for('run_stop', run_id=ex.id) }}" data-continue="{{ url_for('run_continue', run_id=ex.id) }}"
          data-live="{{ 'yes' if ex.state in ('preparing', 'running') else 'no' }}" data-waiting="{{ 'yes' if waiting else 'no' }}" data-csrf="{{ csrf }}" data-own="{{ own[0] if own else '' }}">
   <div class="execution-line">
     <span class="chip {{ 'st-runs' if shown == 'done' else 'st-blocked' if shown == 'failed' else 'st-lane' }}" id="execution-state">{{ shown }}{% if not own and ex.step and ex.state in ('preparing', 'running') %} · {{ ex.step }}{% endif %}</span>
@@ -24,7 +24,7 @@
     <button type="button" class="btn sm" id="execution-continue">Continue</button>
   </div>
   {# what the run is doing: a stepper of the stages before its first unit (a check when done, its number until then), then its units (nullius/progress.py) #}
-  {% set sp = ex.stages() %}
+  {% set sp = ex.stages(job_id) %}
   <div class="execution-stages" id="execution-stages"{% if not sp.stages and not sp.units %} hidden{% endif %}>
     <ol class="xs-list" id="execution-stage-list">{% for st in sp.stages %}
       <li class="xs {{ st.state }}"{% if st.detail %} title="{{ st.detail }}"{% endif %}{% if st.state == 'running' %} aria-current="step"{% endif %}><i aria-hidden="true">{% if st.state == 'failed' %}<svg class="ic" aria-hidden="true"><use href="#i-octagon-x"/></svg>{% elif st.state not in ('done', 'cached') %}{{ loop.index }}{% endif %}</i><span class="xs-label"{% if st.full %} title="{{ st.full }}"{% endif %}>{{ st.label }}</span>
@@ -32,6 +32,10 @@
         {%- if st.state in ('running', 'failed') and st.detail and st.detail != sp.detail %}<span class="xs-detail">{{ st.detail }}</span>{% endif %}</li>{% endfor %}
     </ol>
     <div class="xs-units" id="execution-units"{% if not sp.units %} hidden{% endif %}>{% if sp.units %}{% set u = sp.units %}<progress{% if u.n is not none %} max="{{ u.n or 1 }}" value="{{ u.done }}"{% endif %}></progress><span class="small"><b>{{ u.done }} / {{ u.n if u.n is not none else '?' }}</b> {{ u.noun }}{% for k in ('passed', 'failed', 'scored', 'errors') if u[k] %} · {{ u[k] }} {{ 'error' + ('' if u[k] == 1 else 's') if k == 'errors' else k }}{% endfor %}{% if u.running %} · {{ u.running }} running{% endif %}</span>{% endif %}</div>
+    <details id="execution-environments"{% if not sp.units or not sp.units.environments %} hidden{% endif %}>
+      <summary class="small">Environments within Units</summary>
+      <ul>{% if sp.units %}{% for st in sp.units.environments %}<li title="{{ st.full or st.label }}">{{ st.label }} · {{ st.state }}{% if st.get('seconds') is not none %} · {{ st.seconds|secs }}{% endif %}{% if st.detail %} · {{ st.detail }}{% endif %}</li>{% endfor %}{% endif %}</ul>
+    </details>
     <div class="small bad" id="execution-refused"{% if sp.ended != 'refused' %} hidden{% endif %}>{% if sp.ended == 'refused' %}Refused before its first unit: {{ sp.detail }}{% endif %}</div>
   </div>
   {# a part downloading: its file, how much of it, as a bar #}
@@ -72,6 +76,13 @@
     refused.hidden = sp.ended !== 'refused'; refused.textContent = sp.ended === 'refused' ? 'Refused before its first unit: ' + sp.detail : '';
     const u = sp.units;
     units.hidden = !u;
+    const environments = document.getElementById('execution-environments'), builds = u?.environments || [];
+    environments.hidden = !builds.length;
+    environments.querySelector('ul').replaceChildren(...builds.map(st => {
+      const li = el('li', '', st.label + ' · ' + st.state + (st.seconds != null ? ' · ' + secs(st.seconds) : '') + (st.detail ? ' · ' + st.detail : ''));
+      li.title = st.full || st.label;
+      return li;
+    }));
     if (u) {
       const bar = el('progress'); if (u.n != null) { bar.max = u.n || 1; bar.value = u.done; }
       const txt = el('span', 'small'); txt.append(el('b', '', u.done + ' / ' + (u.n != null ? u.n : '?')), ' ' + u.noun);
@@ -83,7 +94,7 @@
   const tick = async () => {
     let retry = true;
     try {
-      const r = await nulliusFetch(box.dataset.run + '?since=' + since, {cache: 'no-store'}); if (!r.ok) return;
+      const r = await nulliusFetch(box.dataset.run + '?since=' + since + (box.dataset.job ? '&job=' + encodeURIComponent(box.dataset.job) : ''), {cache: 'no-store'}); if (!r.ok) return;
       const j = await r.json();
       if (j.log.length) { pre.textContent += j.log.join('\n') + '\n'; pre.scrollTop = pre.scrollHeight; since = j.lines; }
       const bar = document.getElementById('execution-progress'), p = j.progress;

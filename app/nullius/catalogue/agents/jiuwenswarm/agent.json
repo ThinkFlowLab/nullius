@@ -3,7 +3,7 @@
   "key": "jiuwenswarm",
   "label": "JiuwenSwarm",
   "company": "openJiuwen",
-  "summary": "openJiuwen's WorkSwarm agent.",
+  "summary": "openJiuwen's WorkSwarm agent, with native memory disabled.",
   "start": {
     "acp": [
       "{install}/.venv/bin/python",
@@ -44,7 +44,8 @@
         "default",
         "off"
       ],
-      "default": "default"
+      "default": "default",
+      "names": {"default": "On", "off": "Off"}
     }
   },
   "default": "0.2.8",

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from .test_routes import web
+from .test_routes import Elements, web
 
 
 class AgentGrid(unittest.TestCase):
@@ -39,7 +39,10 @@ class AgentGrid(unittest.TestCase):
                 _, cards = self.grid(b["key"])
                 fits = {k: v for k, v in st["fits"][b["key"]].items() if k in offered}
                 self.assertEqual({k for k in cards if k != "original"}, set(fits))
-                self.assertEqual({k for k, c in cards.items() if " disabled" in c[:c.index("</button>")]}, {k for k, v in fits.items() if v})
+                disabled = {k for k, c in cards.items()
+                            if any(tag == "button" and "data-pick" in attrs and "disabled" in attrs
+                                   for tag, attrs in Elements(c).elements)}
+                self.assertEqual(disabled, {k for k, v in fits.items() if v})
 
     def test_the_version_procedure_is_the_first_card_and_other_benchmarks_agents_are_disabled(self):
         _, cards = self.grid("gsm8k")
@@ -48,7 +51,7 @@ class AgentGrid(unittest.TestCase):
         _, cards = self.grid("locomo@full")
         self.assertIn(">LoCoMo · full</button>", cards["original"])                            # the version's, no commit
         for c in cards.values():                                                            # origin, protocol, source: filters
-            self.assertNotIn("origin-tag", c); self.assertNotIn("bench-harness", c); self.assertNotIn("std-tag", c)
+            self.assertNotIn("origin-tag", c); self.assertNotIn("std-tag", c)
         html, mem = self.grid("longmemeval")
         self.assertIn("mem0@2.2.1", mem)                                                # each version its card
         self.assertNotIn("keyword-memory", html)                                          # an example, there to read, never to choose
@@ -56,6 +59,16 @@ class AgentGrid(unittest.TestCase):
             if k.startswith("osworld"):
                 self.assertIn(" disabled", c)
                 self.assertRegex(c, r">Belongs to OSWorld[12]</div>")
+
+    def test_benchmark_agents_identify_their_source_on_the_card(self):
+        _, cards = self.grid("mypcbench")
+        for key in ("mypcbench:claude-cuabash", "mypcbench:openai-cuabash", "mypcbench:qwen-cuabash", "mypcbench:qwen-cua"):
+            self.assertIn('<span class="bench-harness">Benchmark agent · MyPCBench</span>', cards[key])
+        for key in ("claude-code", "codex"):
+            matches = [card for ref, card in cards.items() if ref.split("@", 1)[0] == key]
+            self.assertTrue(matches, key)
+            for card in matches:
+                self.assertNotIn("Benchmark agent", card)
 
     def test_its_table_view_picks_as_its_cards_do(self):
         cards, _ = self.grid("osworld1")
@@ -66,7 +79,7 @@ class AgentGrid(unittest.TestCase):
         self.assertIn('<table class="grid sortable tools snug" id="nb-agents" data-table>', html)
         self.assertNotIn("data-cards", html)
         self.assertIn('<td data-col="_pick" class="pick-col sticky-col"><input type="checkbox" data-pick="osworld1:openai-cua" aria-label="OpenAI CUA"></td>', html)
-        self.assertIn('<input type="checkbox" data-pick="goose" aria-label="Goose 1.53.0" disabled>', html)
+        self.assertIn('<input type="checkbox" data-pick="goose@1.53.0" aria-label="Goose 1.53.0" disabled>', html)
         self.assertNotIn("data-check-all", html)                                                        # one at a time: no box ticks them all
         self.assertIn('<th data-col="_pick" scope="col" class="pick-col sticky-col"><span class="sr">Chosen</span></th>', html)   # as narrow as a check column
         self.assertIn('#nb-agents > * > tr > :nth-child(2) { width: auto;', html)                        # Name takes the spare width, not the box

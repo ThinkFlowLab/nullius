@@ -331,6 +331,16 @@ class ServedInTheCore(CompilerCase):
         self.assertEqual(roles['openrouter'], ['model'] + (['simulator'] if simulated else []) + ['judge'])
         self.assertEqual((roles['openai'], roles['custom']), ([], []))
 
+    def test_a_role_on_its_own_provider_takes_its_own_pin_and_same_as_agent_is_none(self):
+        out = self.js('const b=C.standard().benchmarks.find(x=>x.judge);const r=C.createStandard(b.key);r.model_choice="any";'
+                      'C.setChoice(r,"openai");C.setRoleChoice(r,"judge","openrouter");const got=[C.servedRoles(r),r.judge_provider];'
+                      'C.setServed(r,"judge",["j"]);C.setChoice(r,"custom");got.push(r.served_by);'          # the agent's change leaves it
+                      'C.setRoleChoice(r,"judge","custom");got.push(r.judge_provider||null,r.served_by||null);'  # the agent's own: none
+                      'got.push(C.fromJSON(JSON.stringify({...r,judge_provider:"openrouter",simulator_provider:"nowhere"})).judge_provider);'
+                      'C.setChoice(r,"openrouter");C.setRoleChoice(r,"judge","openai");got.push(C.servedRoles(r).includes("judge"));'
+                      'process.stdout.write(JSON.stringify(got));')
+        self.assertEqual(out, [['judge'], 'openrouter', {'judge': ['j']}, None, None, 'openrouter', False])
+
     def test_an_experiment_judge_gets_its_fields_once_named(self):
         out = self.js('const b=C.standard().benchmarks.find(x=>x.experiment_judge&&!x.judge);'
                       'const r=C.createStandard(b.key);r.model_choice="any";C.setChoice(r,"openrouter");const got=[];'

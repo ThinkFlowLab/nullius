@@ -1,0 +1,75 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "swe-bench-pro",
+  "versions": {
+    "": {
+      "proven": {
+        "swe-bench-pro-hard51": {
+          "units": {
+            "units": 51,
+            "passed": "51 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "limit": 2
+          }
+        },
+        "swe-bench-pro-v2": {
+          "units": {
+            "units": 642,
+            "passed": "642 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 0,
+            "short": 0,
+            "passed": "2/2",
+            "note": "2 unit(s) whose oracle gave nothing to look for",
+            "limit": 2
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "limit": 2
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "limit": 2
+          }
+        }
+      }
+    }
+  }
+}

@@ -315,9 +315,9 @@ class Reads(Case):
         got = self.get("/catalogue").json
         g = next(b for b in got["benchmarks"] if b["key"] == "gsm8k")
         self.assertEqual((g["runners"], [d["id"] for d in g["datasets"]]), (["standard"], ["test", "platinum"]))
-        self.assertIn("goose", g["fits"])
+        self.assertIn("goose@1.53.0", g["fits"])
         self.assertEqual(next(b for b in got["benchmarks"] if b["key"] == "locomo")["family"], "capability")   # as v0.3.0 answered
-        self.assertIn("goose", [a["ref"] for a in got["agents"]])
+        self.assertIn("goose@1.53.0", [a["ref"] for a in got["agents"]])
         self.assertTrue(all(sorted(c) == ["key", "label", "offers", "ref", "summary"] for c in got["capabilities"]))
         self.assertTrue(all(sorted(c) == ["key", "label", "offers", "origin", "ref", "summary"] for c in got["agents"]))
         self.assertLessEqual({x["origin"] for x in got["benchmarks"] + got["agents"]}, set(catalog.ORIGINS))
@@ -663,6 +663,15 @@ class Runs(Case):
         self.assertIn("key=21", "\n".join(got["log"]))                           # the run had its provider's key
         self.assertNotIn("sk-testkey-0123456789", json.dumps(got))               # and its log does not
         self.assertEqual(self.get(f"/runs/{run_id}?since={got['lines']}").json["log"], [])
+        from nullius import progress
+        ex = execution.EXECUTIONS[run_id]
+        reporter = progress.Reporter(os.path.join(ex.jobs, got["job_ids"][0]))
+        reporter.emit("units", "start", n=8, noun="tasks")
+        ex.events = [progress.parse(progress.line("units", "start", n=32))]
+        scoped = self.get(f"/runs/{run_id}?job={got['job_ids'][0]}")
+        self.assertEqual(scoped.json["stages"]["units"]["n"], 8)
+        self.assertEqual(self.get(f"/runs/{run_id}").json["stages"]["units"]["n"], 32)
+        self.assertEqual(self.get(f"/runs/{run_id}?job=unknown").status_code, 404)
         self.assertEqual([x["id"] for x in self.get("/runs").json], [run_id])
         self.assertEqual(self.get("/runs/nope").status_code, 404)
         for verb in ("stop", "continue"):

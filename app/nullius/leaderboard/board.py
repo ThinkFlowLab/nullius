@@ -5,6 +5,7 @@ on shared tasks; None is every row with an evaluated task, and an unknown key is
 ``shared`` or ``every``; a row holds both. The selection: ``hide_axes``, ``show_axes`` for those hidden unless asked
 (``labels.HIDDEN``), ``hide_versions`` as ``benchmark@version``, ``hide_runs``. A hidden run or version is left out
 before anything is scored, so another run may count; a hidden axis leaves Overall. ``unchecked``: ``labels.UNCHECKED``.
+``about``: each shown axis's definition.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
@@ -17,7 +18,7 @@ import json
 from math import isfinite
 from nullius.standard.contract import definitions
 
-from . import labels as labelling, projection, weights
+from . import labels as labelling, projection, weighting, weights
 
 TASKS = ("shared", "every")
 
@@ -33,7 +34,9 @@ def row_identity(job):
     return {"agent": agent, "version": version or identity.get("agent_version", job.agent_version),
             "model": identity.get("model", job.model_name), "effort": job.reasoning_effort,
             "provider": identity.get("provider"), "options": identity.get("agent_options"),
-            "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits}
+            "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits,
+            # a judge or user simulator on a provider of its own is another row; a run without one keeps its key
+            **({"role_providers": identity["role_providers"]} if identity.get("role_providers") else {})}
 
 
 def key_for(identity):
@@ -61,8 +64,12 @@ def _pass3(estimate, name):
 
 
 def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
-          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None):
-    """Pure board projection. Inputs belong to a single workspace and profile."""
+          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
+    """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
+    (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
+    Overall, and so the ranks, follow it."""
+    if function not in weighting.FUNCTIONS:
+        raise ValueError(f"function: {' or '.join(weighting.FUNCTIONS)}")
     if tasks not in TASKS:
         raise ValueError(f"tasks: {' or '.join(TASKS)}")
     unknown = [a for a in (*hide_axes, *show_axes) if a not in labelling.AXES]
@@ -92,7 +99,9 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     kept = lambda j: j.job_id not in hide_runs and "@".join(at(j)) not in hide_versions
     trials = {}
     got = projection.project({key: [j for j in runs if kept(j)] for key, runs in grouped.items()}, benchmarks, labels,
-                             cohort=rows, axes=shown, unchecked=unchecked, listings=listings, trials=trials)
+                             cohort=rows, axes=shown, unchecked=unchecked, listings=listings, trials=trials,
+                             weights=(saved or {}) if function == "matrix" else None,
+                             vector=(vector or {}) if function == "vector" else None)
     names = {(b["key"], definitions.version_identity(b)): (b["label"], definitions.version_label(b)) for b in benchmarks}
 
     def name(benchmark, version):
@@ -100,6 +109,19 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         label, said = names.get((benchmark, version), (benchmark, ""))
         return " ".join(filter(None, (label, said or version[:7])))
 
+    # the matrix: a cell only where the view's tasks give the benchmark the axis; the vector: a weight per shown axis
+    saved, vector, held, labels_of = saved or {}, vector or {}, got["held"][tasks], {b["key"]: b["label"] for b in benchmarks}
+    cells = sorted(({"key": b, "name": labels_of.get(b, b), "cells": {a: {"weight": saved.get(b, {}).get(a, 1)} for a in shown if b in held[a]}}
+                    for b in {b for own in held.values() for b in own}), key=lambda b: (b["name"], b["key"]))
+    shown_by = {family: [a for a in names if a in shown] for family, names in labelling.FAMILIES.items()}
+    matrix = {"name": weighting.FUNCTIONS[function], "note": weighting.NOTES[function],
+              "axes": shown, "benchmarks": cells, "vector": {a: vector.get(a, 1) for a in shown},
+              # weights that sum to 0 have no share to give: the matrix's axis, the vector's Overall, is not
+              # scored, and Normalize leaves it
+              "zero": [a for a in shown if held[a] and not any(b["cells"][a]["weight"] for b in cells if a in b["cells"])] if function == "matrix"
+                      else [f"{family.capitalize()} overall" for family, names in shown_by.items() if any(held[a] for a in names) and not any(vector.get(a, 1) for a in names if held[a])] if function == "vector" else [],
+              "unused": [{"benchmark": b, "name": labels_of.get(b, b), "axis": a, "weight": own[a]}
+                         for b, own in sorted(saved.items()) for a in shown if a in own and b not in held[a]]}
     out, aside = [], {}
     for key, runs in grouped.items():
         identity, projected = identities[key], got["rows"][key]
@@ -133,8 +155,9 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
     counted = {id for r in out for id in r["runs"]}
     return {"rows": out, "tasks": tasks, "unchecked": got["unchecked"], "cohort": got["cohort"],
-            "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown],
-            **{family: [a for a in axes if a in shown] for family, axes in labelling.FAMILIES.items()},
+            "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
+            "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
+            **shown_by,
             "n": got["n"], "n_overall": {family: compared["overall"][family]["n"] if compared else 0 for family in labelling.FAMILIES},
             "warnings": got["warnings"] + [f"{name(*version)}: {len(ids)} {'run' if len(ids) == 1 else 'runs'} set aside. Hide a run to count another."
                                            for version, ids in sorted(aside.items())],

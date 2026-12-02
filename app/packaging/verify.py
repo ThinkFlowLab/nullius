@@ -43,6 +43,7 @@ for kind in definitions.KINDS:
     assert entries, kind
     assert not problems, (kind, problems)
 assert (pathlib.Path(nullius.__file__).parent / 'judge' / 'floors.json').is_file()
+assert (pathlib.Path(nullius.__file__).parent / 'leaderboard' / 'definitions.json').is_file()
 print(json.dumps({'backend': nullius.__file__, 'providers': len(providers),
                   'version': metadata['Version']}))
 '''

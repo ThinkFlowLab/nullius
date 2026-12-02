@@ -27,7 +27,7 @@
   <section class="fa-part" id="fa-flag">
     {% set every = fp.attempt and fp.attempt[2] == fp.attempt[1] %}
     <h3>{% if every %}Task flag · all {{ fp.attempt[1] }} attempts{% elif fp.attempt %}Task flag · {{ fp.attempt[2] }} of {{ fp.attempt[1] }} attempts{% else %}Task flag{% endif %}</h3>
-    <p class="small faint" id="fa-flag-scope">One flag per task in this run{% if every %}: it shows on every attempt{% elif fp.attempt %}: it shows on the attempts that ran this task version{% endif %}.</p>
+    <p class="small faint" id="fa-flag-scope">One flag per task in this run, shared by attempts of the same version.</p>
     {% set fl = fp.flag %}
     {% if fp.can_write %}
     <form method="post" action="{{ act }}" class="fa-form"><input type="hidden" name="csrf" value="{{ csrf }}">

@@ -456,8 +456,8 @@ def _checked(recipe: dict) -> tuple:
     machines = {"machines": [], "ready": False, "errors": [], "notes": []}
     provider, endpoint = recipe.get("provider"), recipe.get("endpoint")
     if not doc["errors"]:
-        missing = execute.provider_problem(provider, endpoint)
-        if missing and not standard_recipe.compile(recipe).get("keyless"):      # controls alone call no model
+        missing = execute.providers_problem(recipe, standard_recipe.compile(recipe))      # controls alone call no model
+        if missing:
             doc["errors"].append(missing)
     if not doc["errors"]:
         choice = providers.choice(str(provider or ""), str(endpoint or ""))
@@ -522,7 +522,10 @@ def _run(run_id):
 def api_run(run_id):
     """State, stages and the log lines from ``since`` on."""
     ex = _run(run_id)
-    return _json({**ex.summary(), "log": ex.tail(request.args.get("since", type=int) or 0)})
+    job_id = request.args.get("job")
+    if job_id is not None and job_id not in {str(j.get("name")) for j in ex.plan.jobs}:
+        raise _Refused(404, "no such job in this run")
+    return _json({**ex.summary(job_id), "log": ex.tail(request.args.get("since", type=int) or 0)})
 
 
 @app.route(PREFIX + "/runs/<run_id>/stop", methods=["POST"])

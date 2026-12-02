@@ -1,0 +1,10 @@
+{
+  "current": {
+    "image": "ljang/mypcbench-qemu@sha256:1648bfe424202a84a4bed1d62cb1812e3eb8113a209cf878e6846677bb5b4f60",
+    "source": "https://github.com/ljang0/MyPCBench/blob/937ec49882508223c7ea3f79ead3330c6810feb1/README.md#image"
+  },
+  "paper": {
+    "image": "ljang/mypcbench-qemu@sha256:86d4da6575ebf5adbfa3229389f341445245d6d7f2bee6340150858b9a8dbdcf",
+    "source": "https://huggingface.co/datasets/ljang0/mypcbench-qemu-baseline/blob/694c6b700b7a46a4a971eae4ea61a258f963093b/README.md"
+  }
+}

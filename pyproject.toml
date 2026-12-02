@@ -53,7 +53,8 @@ _nullius_app = "app"
 dependencies = {file = ["app/requirements.txt"]}
 
 [tool.setuptools.package-data]
-"nullius.catalogue" = ["agents/*/*.json", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "modules/*/*.json", "modules/*/*.py"]
+"nullius.catalogue" = ["agents/*/*.json", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.txt", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "modules/*/*.json", "modules/*/*.py"]
 "nullius.standard" = ["kits/*/*.json", "kits/*/*.py", "kits/*/*.Dockerfile", "kits/*/*.txt"]
 "nullius.judge" = ["floors.json"]
+"nullius.leaderboard" = ["definitions.json"]
 _nullius_app = ["templates/**/*.html", "templates/*.svg", "static/**/*.css", "static/**/*.js", "static/**/*.svg", "static/**/*.png", "static/**/*.ico", "static/**/*.json", "static/**/*.woff2", "static/**/*.ttf", "static/**/*.txt", "static/**/*.md", "requirements.txt", ".env.example"]

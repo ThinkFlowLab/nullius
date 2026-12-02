@@ -3,15 +3,349 @@
   "kind": "agent",
   "key": "claude-code",
   "versions": {
+    "2.1.333": {
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "anthropic/claude-haiku-4.5",
+          "provider": "custom",
+          "version": "2.1.333",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "anthropic/claude-haiku-4.5",
+          "provider": "custom",
+          "version": "2.1.333",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.tools/v1": {
+          "passed": "2/2",
+          "model": "anthropic/claude-haiku-4.5",
+          "provider": "custom",
+          "version": "2.1.333",
+          "kit_version": 2,
+          "backend": "container",
+          "skills": {
+            "decoys": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "chain": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "retry": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "anthropic/claude-haiku-4.5",
+          "provider": "custom",
+          "version": "2.1.333",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "fidelity": {
+          "verdict": "differs",
+          "model": "anthropic/claude-haiku-4.5",
+          "provider": "custom",
+          "version": "2.1.333",
+          "passes": 2,
+          "differs": [
+            {
+              "field": "context_management.edits",
+              "acp": [
+                "[{\"keep\": \"all\", \"type\": \"clear_thinking_20251015\"}]",
+                "\u2014"
+              ],
+              "cli": [
+                "[{\"keep\": \"all\", \"type\": \"clear_thinking_20251015\"}]"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.additionalProperties",
+              "acp": [
+                "false",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.properties.title.type",
+              "acp": [
+                "\"string\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.required",
+              "acp": [
+                "[\"title\"]",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.schema.type",
+              "acp": [
+                "\"object\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "output_config.format.type",
+              "acp": [
+                "\"json_schema\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "system",
+              "acp": [
+                "sha256:0a387dcb1a6409c3 (29299 chars)",
+                "sha256:29818b3c7dc17acf (3331 chars)",
+                "sha256:96831ce877594bfd (29299 chars)"
+              ],
+              "cli": [
+                "sha256:215ea7bb6d6454f4 (29300 chars)",
+                "sha256:fcc8da28c8c2a61f (29300 chars)"
+              ]
+            },
+            {
+              "field": "temperature",
+              "acp": [
+                "1",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "thinking.budget_tokens",
+              "acp": [
+                "31999",
+                "\u2014"
+              ],
+              "cli": [
+                "31999"
+              ]
+            },
+            {
+              "field": "thinking.display",
+              "acp": [
+                "\"updates\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\"omitted\""
+              ]
+            },
+            {
+              "field": "thinking.type",
+              "acp": [
+                "\"disabled\"",
+                "\"enabled\""
+              ],
+              "cli": [
+                "\"enabled\""
+              ]
+            },
+            {
+              "field": "tools",
+              "acp": [
+                "[\"Agent\", \"Bash\", \"Edit\", \"ListAgents\", \"Read\", \"ReportFindings\", \"ScheduleWakeup\", \"Skill\", \"ToolSearch\", \"Workflow\", \"DeferredToolPlaceholder\", \"Write\"]",
+                "[]"
+              ],
+              "cli": [
+                "[\"Agent\", \"Bash\", \"Edit\", \"ListAgents\", \"Read\", \"ReportFindings\", \"ScheduleWakeup\", \"Skill\", \"ToolSearch\", \"Workflow\", \"DeferredToolPlaceholder\", \"Write\"]"
+              ]
+            },
+            {
+              "field": "tools[Agent]",
+              "acp": [
+                "sha256:7b6fffb23fc3e413",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:7b6fffb23fc3e413"
+              ]
+            },
+            {
+              "field": "tools[Bash]",
+              "acp": [
+                "sha256:2390d7a5f11cc4c9",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:a679e215d274dbb9"
+              ]
+            },
+            {
+              "field": "tools[DeferredToolPlaceholder]",
+              "acp": [
+                "sha256:c1b7a0ad4cfef06c",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:c1b7a0ad4cfef06c"
+              ]
+            },
+            {
+              "field": "tools[Edit]",
+              "acp": [
+                "sha256:6bdcd43fc4984c13",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:6bdcd43fc4984c13"
+              ]
+            },
+            {
+              "field": "tools[ListAgents]",
+              "acp": [
+                "sha256:9ff6f34efbfdd069",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:9ff6f34efbfdd069"
+              ]
+            },
+            {
+              "field": "tools[Read]",
+              "acp": [
+                "sha256:fd681d4f249db7bb",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:fd681d4f249db7bb"
+              ]
+            },
+            {
+              "field": "tools[ReportFindings]",
+              "acp": [
+                "sha256:76d0bde7ab2e8820",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:76d0bde7ab2e8820"
+              ]
+            },
+            {
+              "field": "tools[ScheduleWakeup]",
+              "acp": [
+                "sha256:eb69c8b26b8d045a",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:eb69c8b26b8d045a"
+              ]
+            },
+            {
+              "field": "tools[Skill]",
+              "acp": [
+                "sha256:8889508ddc436b9a",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:8889508ddc436b9a"
+              ]
+            },
+            {
+              "field": "tools[ToolSearch]",
+              "acp": [
+                "sha256:bfcf9571cd422edb",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:bfcf9571cd422edb"
+              ]
+            },
+            {
+              "field": "tools[Workflow]",
+              "acp": [
+                "sha256:9ca9514b858a5c94",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:9ca9514b858a5c94"
+              ]
+            },
+            {
+              "field": "tools[Write]",
+              "acp": [
+                "sha256:30262f39b3e2dee5",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:30262f39b3e2dee5"
+              ]
+            },
+            {
+              "field": "input[0]",
+              "acp": [
+                "message/user sha256:a4c0e654d053b0de (414 chars)",
+                "message/user sha256:fc53913220a92dd2 (368 chars)"
+              ],
+              "cli": [
+                "message/user sha256:224a186f4f33136e (11813 chars)",
+                "message/user sha256:f0dcdeae4e542ee3 (11747 chars)"
+              ]
+            }
+          ]
+        },
+        "agent.computer/v1": {
+          "passed": "4/4",
+          "model": "anthropic/claude-haiku-4.5",
+          "provider": "custom",
+          "version": "2.1.333",
+          "kit_version": 3,
+          "backend": "container",
+          "skills": {
+            "drag": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "scroll": {
+              "passed": "0/1",
+              "ok": false
+            },
+            "recover": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "batch": {
+              "passed": "0/1",
+              "ok": false
+            },
+            "late": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        }
+      }
+    },
     "0.113.0": {
-      "offers": [
-        "agent.task/v1",
-        "agent.workspace/v1",
-        "agent.tools/v1",
-        "agent.conversation/v1",
-        "agent.search/v1",
-        "agent.computer/v1"
-      ],
       "proven": {
         "agent.task/v1": {
           "passed": "3/3",

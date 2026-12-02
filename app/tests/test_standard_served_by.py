@@ -576,12 +576,47 @@ class TheRun(WithUpstream):
             self.assertEqual(c["reply"]["error"], {"code": 502, "message": "Provider returned error"})
             self.assertNotIn("routing", c["request"])
 
+    def test_a_judge_on_its_own_provider_is_named_listed_and_called_there_with_its_own_key(self):
+        judged = dict(self.b, score=dict(self.b["score"], judge={"model": "gpt-4o-mini", "says": "a judge"}))
+        own = {"judge_provider": "custom", "role_env": {"judge": {"MODEL_API_URL": self.base, "MODEL_API_KEY": "sk-judge"}}}
+        r = self.make(bench=judged, served_by={"m-1": ["prov-a"]}, **own)
+        # the official judge as its own provider names it, not OpenRouter's openai/gpt-4o-mini
+        self.assertEqual((r.judge_model, r.upstreams, r.role_providers), ("gpt-4o-mini", {"judge": (self.base, "sk-judge")}, {"judge": "custom"}))
+        asked = []
+        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append((p, env.get("MODEL_API_KEY"))) or [{"id": "m-1"}, {"id": "gpt-4o-mini"}]):
+            r.known_models()
+        self.assertEqual(asked, [("openrouter", None), ("custom", "sk-judge")])
+        rl = r.unit_relay("u0", os.path.join(self.tmp, "trial"), {})
+        self.relays.append(rl)
+        post(rl.url("u0-judge", model=r.judge_model) + "/chat/completions", {"model": "asked", "messages": []})
+        self.assertEqual((self.sent()["model"], Upstream.seen[-1][1]["authorization"]), ("gpt-4o-mini", "Bearer sk-judge"))
+        for kw, said in (({"served_by": {"gpt-4o-mini": ["prov-c"]}}, "custom serves each model itself"),
+                         ({"simulator_provider": "custom"}, "has no user simulator")):
+            with self.subTest(kw=kw), self.assertRaisesRegex(run.Refused, said):
+                self.make(bench=judged, **{**own, **kw})
+
+    def test_a_role_names_an_endpoint_by_id_and_each_provider_lists_its_own_models(self):
+        judged = dict(self.b, score=dict(self.b["score"], judge={"model": "m-1", "says": "a judge"}))
+        env = {"OPENROUTER_API_KEY": "or-test", "MODEL_LAB_API_URL": self.base, "MODEL_LAB_API_KEY": "sk-lab"}
+        r = self.make(bench=judged, env=env, judge_provider="custom:LAB")
+        # by hand, no --from-run: the named endpoint's own settings
+        self.assertEqual((r.upstreams, r.role_providers), ({"judge": (self.base, "sk-lab")}, {"judge": "custom:LAB"}))
+        self.assertEqual(cli.run_env("custom:LAB", {"NULLIUS_JUDGE_API_KEY": "k", "NULLIUS_JUDGE_BASE_URL": "u"}, "judge"),
+                         {"MODEL_LAB_API_KEY": "k", "MODEL_LAB_API_URL": "u"})
+        asked = []
+        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append(p) or [{"id": "m-1"}]):
+            r.known_models()
+        self.assertEqual(asked, ["openrouter", "custom:LAB"])                 # m-1 on both: each lists it
+        # a pin goes with the name: one called on two providers would reach both, and is refused
+        with self.assertRaisesRegex(run.Refused, "m-1: called on the agent's provider and on a role's own"):
+            self.make(bench=judged, env=env, judge_provider="custom:LAB", served_by={"m-1": ["prov-a"]})
+
     def test_the_summary_counts_every_route_of_the_unit(self):
         """A judge on the pinned model, served by another provider than the agent's: the pin does not hold."""
         r = self.make(judge_model="m-1", served_by={"m-1": ["prov-a"]})
         call = lambda who: {"model": "m-1", "status": 200, "reply": {"served_by": who}}
         routes = {"u0000": [call("Prov A")], "u0000-judge": [call("Prov Z")], "u0000-simulator": [call("Prov A")]}
-        rr = mock.Mock(mcp_listeners=[], unit_image="")
+        rr = mock.Mock(mcp_listeners=[], unit_image="", dir=self.tmp)
         rr.calls.side_effect = lambda tag: routes.get(tag, [])
         driver = mock.Mock()
         driver.request.side_effect = lambda op, **kw: {} if op == "setup" else {"reward": 1}

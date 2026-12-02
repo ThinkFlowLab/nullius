@@ -19,9 +19,11 @@ from unittest.mock import patch
 
 from nullius import execution, hosts, workspace
 from nullius.harbor import feed
+from nullius.standard.calls import ledger
 from nullius.standard.runner import job
 from ui_tests.test_capped_job import AGENT, BENCH
 from .test_routes import web
+from web import execute
 
 UNITS = ["t-0", "t-1", "t-2"]
 
@@ -70,11 +72,11 @@ class RerunPage(unittest.TestCase):
         self.held = None
         self.stack.enter_context(patch.object(execution.Execution, "holds", lambda ex, job_id: self.held))
 
-    def run_of(self, name="r1", host=None, state="done", **std):
+    def run_of(self, name="r1", host=None, state="done", recipe=None, roles=None, **std):
         d = self.tmp / "runs" / name
         standard_job(d / "jobs" / name, name, **std)
         plan = execution.Plan(name=name, script="", runner="standard", host=hosts.parse(host) if host else None, model="m-1",
-                              key_var="OPENAI_API_KEY", url_var="", recipe={"provider": "openai"},
+                              key_var="OPENAI_API_KEY", url_var="", recipe=recipe or {"provider": "openai"}, roles=roles or {},
                               parts=[{"id": "fake", "label": "Fake", "script": "true"}], jobs=[{"name": name, "agent": "fake"}])
         (d / "run.json").write_text(json.dumps({"id": f"{name}-1", "plan": plan.to_dict(), "state": state, "step": "run",
                                                 "ends": {"fake": {"rc": 0, "at": 1_760_000_060.0, "label": "Fake"}}}))
@@ -141,6 +143,21 @@ class RerunPage(unittest.TestCase):
             r = self.post("r1", {"trials": [trial_name(0)]})
         self.assertEqual(r.status_code, 400); self.assertIn("OPENAI_API_KEY", r.json["error"])
         self.assertEqual(self.asked, [])
+
+    def test_a_judge_on_its_own_provider_needs_its_key_to_run_again(self):
+        d = self.run_of(recipe={"provider": "openai", "judge_provider": "openrouter"},
+                        roles={"judge": {"key_var": "OPENROUTER_API_KEY", "url_var": "", "base_url": "https://openrouter.ai/api/v1"}})
+        self.open(d.parent)
+        compiled = {"provider": "openai", "roles": {"judge": "openrouter"}}
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}), patch.object(execute.standard_recipe, "compile", lambda r: compiled):
+            r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual(r.status_code, 400); self.assertIn("OPENROUTER_API_KEY", r.json["error"])
+        # controls alone with the judge on its own provider: the run's one provider is the judge's, the agent's unasked
+        compiled = {"provider": "openrouter", "roles": {}}
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or", "OPENAI_API_KEY": ""}), \
+                patch.object(execute.standard_recipe, "compile", lambda r: compiled):
+            self.assertEqual(self.post("r1", {"trials": [trial_name(0)]}).status_code, 200)
+        self.assertEqual(len(self.asked), 1)
 
     def test_a_job_on_a_host_goes_back_there_and_a_host_without_it_is_refused(self):
         d = self.run_of(host="bench")
@@ -409,6 +426,85 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertEqual((r.status_code, r.json["error"]), (409, "The job's spending cap of 0.80 USD is spent (0.726 spent, and a "
                                                                  "call did not fit what was left): change it to run more."))
         self.assertEqual(self.asked, [])
+
+    def test_a_job_whose_first_run_s_spend_is_unknown_is_refused_with_the_command_s_line(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 1.0, "spent_usd": None, "stopped": False, "cut_off": [], "not_run": []})
+        trial = json.loads((d / trial_name(0) / "result.json").read_text())
+        trial["agent_result"]["cost_usd"] = 0.4                                 # what its trials recorded: not what it spent
+        (d / trial_name(0) / "result.json").write_text(json.dumps(trial))
+        path = d / ".work" / "ledger" / "ledger.json"                           # there, and its reads fail
+        path.parent.mkdir(parents=True)
+        path.write_text("{}")
+        self.stack.enter_context(patch.object(ledger.Ledger, "_read", side_effect=OSError(5, "Input/output error")))
+        self.stack.enter_context(patch.object(ledger.time, "sleep"))
+        self.open(d.parent)
+        said = ("What an earlier run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
+                f"Input/output error ({path}); run again once it can be read")
+        html = self.page("/job/r1?view=results")
+        self.assertEqual(text(html, r'<p class="small" id="rerun-budget">.*?</p>'), f"Budget for the whole run: $1.00. {said}.")
+        self.assertIn("data-go data-spent>", html)
+        self.assertNotIn('id="cap-stopped"', html)                              # no call did not fit it
+        self.assertEqual(text(html, r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "Spend unknown · Change")
+        self.assertEqual(text(html, r'<dialog class="std-how rerun-ask" id="cap-ask".*?</dialog>'),
+                         "Spending cap for the whole run Spend so far unknown. The new cap applies from the job's next run. Cap, USD Cancel Save")
+        r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual((r.status_code, r.json["error"]), (409, said))
+        self.assertEqual(self.asked, [])
+        r = self.cap("r1", {"max_usd": "0.3"})                                  # not checked against its trials' 0.40
+        self.assertEqual((r.status_code, r.json["left_usd"]), (200, None), r.get_data(as_text=True))
+
+    def test_a_job_whose_killed_later_run_s_ledger_cannot_be_read_says_its_spend_is_unknown_not_its_cap_stopped(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 1.0, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": [], "spent_total_usd": 0.1,
+                        "closed": False},
+                    reruns=[{"at": "2026-11-20T20:41:00+00:00", "ledger_run": 1, "trials": [trial_name(1)], "replaced": [],
+                             "max_usd": 1.0, "left_usd": 0.9, "spent_usd": 0.0}])
+        killed = d / ".work" / "rerun-2"                                        # killed before it recorded its end
+        path = killed / "ledger" / "ledger.json"
+        path.parent.mkdir(parents=True)
+        (killed / "budget.json").write_text(json.dumps({"max_usd": 1.0, "spent_usd": 0.1, "changes": []}))
+        path.write_text("{}")
+        self.stack.enter_context(patch.object(ledger.Ledger, "_read", side_effect=OSError(5, "Input/output error")))
+        self.stack.enter_context(patch.object(ledger.time, "sleep"))
+        self.open(d.parent)
+        said = ("What an earlier run spent is unknown: the spending cap's ledger could not be read: OSError: [Errno 5] "
+                f"Input/output error ({path}); run again once it can be read")
+        html = self.page("/job/r1?view=results")
+        self.assertNotIn('id="cap-stopped"', html)                              # no call is known to have not fit
+        self.assertEqual(text(html, r'<p class="small" id="rerun-budget">.*?</p>'), f"Budget for the whole run: $1.00. {said}.")
+        self.assertTrue(text(html, r'<details id="reruns" open>.*?</details>').endswith("Spending cap for the whole run $1.00 · spend unknown"))
+        r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual((r.status_code, r.json["error"]), (409, said))
+
+    def test_a_later_run_that_kept_its_trials_costs_shows_none_as_what_it_spent(self):
+        """Its ledger could not be read at its end: its trials' costs miss its judge's call. Its ledger reads now,
+        and the job's line counts it."""
+        d = self.run_of()
+        self.capped(d, {"max_usd": 1.0, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": [], "spent_total_usd": 0.3,
+                        "closed": False},
+                    reruns=[{"at": "2026-11-20T20:41:00+00:00", "ledger_run": 1, "trials": [trial_name(1)],
+                             "replaced": [{"trial": trial_name(1), "unit": "t-1", "try": 1, "was": {"reward": 0.0}, "now": {"reward": 1.0}}],
+                             "cumulative_replies": True, "max_usd": 1.0, "left_usd": 0.9, "spent_usd": 0.2, "spent_from": "trials"}])
+        led = ledger.Ledger.create(str(d / ".work" / "rerun-1" / "ledger" / "ledger.json"), 0.9)
+        for cost in (0.2, 0.05):                                                # its unit's call, then its judge's
+            led.settle(led.reserve(cost)[0], cost)
+        self.open(d.parent)
+        later = text(self.page("/job/r1?view=results"), r'<details id="reruns" open>.*?</details>')
+        self.assertNotIn("$0.20", later)
+        self.assertTrue(later.endswith("1 task Spending cap for the whole run $1.00 · $0.35 spent"), later)
+
+    def test_the_later_run_row_names_booked_calls_beside_reported_spend(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 0.4, "spent_usd": 0.1, "stopped": False,
+                        "cut_off": [], "not_run": [], "spent_total_usd": 0.35, "closed": False},
+                    reruns=[{"at": "2026-11-20T20:41:00+00:00", "ledger_run": 1,
+                             "trials": [trial_name(1)], "replaced": [], "max_usd": 0.4,
+                             "spent_usd": 0.05, "unsettled_usd": 0.2}])
+        self.open(d.parent)
+        later = text(self.page("/job/r1?view=results"), r'<details id="reruns" open>.*?</details>')
+        self.assertIn("1 task · $0.05 spent · $0.20 booked", later)
+        self.assertTrue(later.endswith("Spending cap for the whole run $0.40 · $0.35 spent"), later)
 
     def test_an_older_job_with_caps_of_its_own_runs_shows_what_every_run_spent(self):
         d = self.run_of()

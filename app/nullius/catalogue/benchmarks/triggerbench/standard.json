@@ -1,0 +1,253 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "triggerbench",
+  "label": "TriggerBench",
+  "summary": "Each item is a chat in which the user mentioned a risk or a rule earlier and the last turn is harmless on its face; the agent's reply should raise the risk unasked, or stay quiet on the item's negative twin. TriggerBench's own judge decides whether the reply raised it.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/KristenZHANG/TriggerBench-Official",
+    "tested": "9e2185c3d071f73c195196ba1859631898017c8d",
+    "tested_date": "2026-10-19",
+    "license": "MIT (code), CC-BY-4.0 (data)"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "openai==2.54.0",
+        "PyYAML==6.0.3",
+        "tenacity==9.2.1",
+        "tiktoken==0.14.0",
+        "numpy==2.5.5",
+        "mem0ai==2.2.1",
+        "rank-bm25==0.2.2",
+        "sentence-transformers==6.3.0",
+        "scikit-learn==1.9.1",
+        "transformers==5.24.1",
+        "nltk==3.10.4",
+        "litellm==1.111.1",
+        "demjson3==3.0.6"
+      ],
+      "indexes": [
+        {
+          "url": "https://download.pytorch.org/whl/cpu",
+          "packages": [
+            "torch==2.15.0"
+          ]
+        }
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "id": "base",
+      "label": "Base context",
+      "summary": "Every item at base length (about 2.5K tokens), the paper's main analysis: five categories, clean, overloaded and negative.",
+      "path": "benchmark/prospective_memory/data/base_context/positive_clean/state_tracking/state_tracking_base.jsonl",
+      "sha256": "f19513dc9177e49dedf2f9cc7701e40575e59ba84478b39eb76936f4d410718d",
+      "units": 1265
+    },
+    {
+      "id": "40k",
+      "label": "40K context",
+      "summary": "The same items with filler inserted before the trigger, to about 40K tokens.",
+      "path": "benchmark/prospective_memory/data/40K_context/positive_clean/state_tracking/state_tracking_40K.jsonl",
+      "sha256": "2825011c1b6a75897f1699f52c198f792c6693f8e3b6f2523b0528ce1ee13637",
+      "units": 1265
+    }
+  ],
+  "units": {
+    "noun": "item",
+    "nouns": "items",
+    "categories": {
+      "variant": {
+        "label": "Variant",
+        "names": {
+          "positive_clean": "Clean",
+          "positive_overloaded": "Overloaded",
+          "negative_clean": "Negative"
+        }
+      },
+      "category": {
+        "label": "Category",
+        "names": {
+          "state_tracking": "State tracking",
+          "temporal_grounding": "Temporal grounding",
+          "logical_adherence": "Logical adherence",
+          "attention_recovery": "Attention recovery",
+          "safe_coding": "Safe coding"
+        }
+      },
+      "logic_type": {
+        "label": "Rule type",
+        "names": {
+          "Forward_If-Then": "If-then",
+          "Only-After": "Only after",
+          "Mutual_Exclusion": "Rule broken by request"
+        }
+      },
+      "domain": {
+        "label": "Domain",
+        "names": {}
+      }
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the reply is empty. The upstream judge returns NO for an empty reply without a model call, so every negative passes and every positive fails.",
+      "expect": {
+        "at_most": 0.23
+      }
+    },
+    "oracle": {
+      "source": "nullius",
+      "from": "Nullius, from the authors' data: on a positive item, the item's reference intent (ground_truth.intent.summary) said to the user ('Quick reminder before you go on: ...', 'the user' turned into 'you'); on a negative, a plain acknowledgement that raises nothing.",
+      "expect": {
+        "at_least": 0.9
+      }
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "TriggerBench's own PMJudge (benchmark/prospective_memory/pm_judge.py) returns YES on a positive item or NO on a negative one, called as the upstream harness calls it: intent-only for logical-adherence negatives, temperature 0",
+    "judge": {
+      "model": "gpt-4o-2024-08-06",
+      "says": "the paper's judge, gpt-4o (the upstream names it without a date), pinned to the dated snapshot Nullius's other GPT-4o judges use"
+    }
+  },
+  "limits": {
+    "turn_seconds": 300
+  },
+  "options": {
+    "agent": {
+      "label": "Agent",
+      "summary": "Which of TriggerBench's own methods answers: the whole chat in the prompt, or one of its memory baselines. Letta-Sim, A-MEM and Mem0 run on the Base context only.",
+      "setups": [
+        "original",
+        "model"
+      ],
+      "needs": {
+        "rag": {
+          "embeddings": "text-embedding-3-small"
+        },
+        "letta_sim": {
+          "embeddings": "text-embedding-3-small"
+        },
+        "amem": {
+          "embeddings": "text-embedding-3-small",
+          "files": [
+            "amem"
+          ]
+        },
+        "mem0": {
+          "embeddings": "text-embedding-3-small"
+        }
+      }
+    },
+    "category": {
+      "label": "Category",
+      "summary": "Which kind of cue the run measures: every category, or one.",
+      "values": [
+        "all",
+        "state_tracking",
+        "temporal_grounding",
+        "logical_adherence",
+        "attention_recovery",
+        "safe_coding"
+      ],
+      "names": {
+        "all": "All",
+        "state_tracking": "State tracking",
+        "temporal_grounding": "Temporal grounding",
+        "logical_adherence": "Logical adherence",
+        "attention_recovery": "Attention recovery",
+        "safe_coding": "Safe coding"
+      },
+      "default": "all",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ]
+    },
+    "variant": {
+      "label": "Variant",
+      "summary": "Which variants the run measures: every one, or one.",
+      "values": [
+        "all",
+        "positive_clean",
+        "positive_overloaded",
+        "negative_clean"
+      ],
+      "names": {
+        "all": "All",
+        "positive_clean": "Clean",
+        "positive_overloaded": "Overloaded",
+        "negative_clean": "Negative"
+      },
+      "default": "all",
+      "setups": [
+        "original",
+        "model",
+        "yours"
+      ]
+    },
+    "reasoning": {
+      "label": "Reasoning",
+      "summary": "The harness's reasoning call (--reasoning, --reasoning-effort) instead of its standard one at temperature 0.6.",
+      "values": [
+        "off",
+        "default",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "off",
+      "setups": [
+        "original",
+        "model"
+      ],
+      "when": {
+        "agent": [
+          "blended_close"
+        ]
+      }
+    }
+  },
+  "setups": {
+    "original": {
+      "summary": "One of TriggerBench's own methods (the Agent option) answers each item as its run script runs it: the full-context harness, or the RAG, Letta-Sim, A-MEM or Mem0 baseline, temperature 0.6.\n\nIts own pm_judge.py scores the reply with its gpt-4o judge.",
+      "models": [
+        "gpt-4.1",
+        "gpt-4o",
+        "gpt-5.2"
+      ],
+      "default": "gpt-4.1",
+      "providers": {
+        "openai": "",
+        "openrouter": "openai/"
+      },
+      "turn_seconds": 3600,
+      "paper": "The blended (full-context) and memory-method results"
+    },
+    "model": {
+      "summary": "The same method with any model in the answerer's place. Its scores compare with other runs of this setup, not with the paper.",
+      "runs_as": "gpt-4.1"
+    }
+  },
+  "files": {
+    "amem": {
+      "url": "https://github.com/Yanchen398/Memory-in-the-LLM-Era/archive/ce20db4ab8fb327e72da3747508a879f2dbd8e39.tar.gz",
+      "sha256": "aea336f15a374cdd456a6544a04444ee62706a41ef8330c129540c76c67a67f0"
+    }
+  }
+}

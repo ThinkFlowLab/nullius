@@ -398,7 +398,7 @@
   {'url': url_for('settings_page'), 'sel': '.nav-item[href="' ~ url_for('settings_page') ~ '"]', 'k': 'Settings', 'h': 'Keys, hosts and judges',
    'p': 'Model providers, the machines that run benchmarks, and the two judges. Keys stay in a file on this machine.'},
   {'url': url_for('settings_page'), 'sel': '#onb-panel', 'k': 'First steps', 'h': 'What is left to do',
-   'p': 'Click a step: Nullius opens its page and points at what to do next. Hide it any time; it stays in the rail.'},
+   'p': ''},
 ] %}
 {% if not embedded %}
 <script src="{{ url_for('static', filename='onboarding.js') }}" data-state="{{ url_for('onboarding_state') }}" data-tour="{{ onb_tour|tojson|forceescape }}"></script>

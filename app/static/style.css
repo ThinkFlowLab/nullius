@@ -610,17 +610,17 @@ button.seg:hover { filter: brightness(1.25); }
 .pane-title { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
 .pane-id {
   display: block; font-size: .74rem; max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  white-space: normal; overflow-wrap: anywhere;
 }
-/* Run id and trial link share the card's last row. The id takes the slack and
-   truncates, so a long job name can't push the link out of a narrow column. */
+/* Run id and trial link share the card's last row. The id wraps within
+   the available space, keeping the link in a narrow column. */
 .pane-links { display: flex; align-items: baseline; gap: .6rem; min-width: 0; }
 .pane-links .pane-id { flex: 1 1 auto; min-width: 0; }
 .pane-open { flex: none; font-size: .74rem; white-space: nowrap; }
 .pane-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem 1rem; margin: 0; }
 .pane-stats dt { color: var(--text-dim); font-size: .68rem; text-transform: uppercase;
-  letter-spacing: .08em; font-weight: 500; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
+  letter-spacing: .08em; font-weight: 500;
+  white-space: normal; overflow-wrap: anywhere; }
 .pane-stats dd { margin: .15rem 0 0; font-size: 1.1rem; font-weight: 500;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* drag-to-reorder columns */
@@ -778,13 +778,13 @@ button.seg:hover { filter: brightness(1.25); }
   .wf-tick:not(:first-child):not(:last-child) { display: none; }
 }
 
-.wf-row { height: 24px; position: relative; }
+.wf-row { min-height: 24px; position: relative; }
 .wf-row:hover { background: var(--surface-2); }
 .wf-row.selected { background: var(--accent-soft); }
 
 .wf-gutter {
   display: flex; align-items: center; gap: .3rem; min-width: 0;
-  padding-left: calc(var(--depth, 0) * 14px);
+  padding-left: min(calc(var(--depth, 0) * 14px), 25%);
 }
 .wf-chev, .wf-chev-gap { width: 14px; flex: none; }
 .wf-chev {
@@ -796,7 +796,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-label {
   border: none; background: none; padding: 0; cursor: pointer;
   color: var(--text); font: inherit; text-align: left;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; white-space: normal; overflow-wrap: anywhere;
 }
 .wf-row.selected .wf-label { font-weight: 500; }
 
@@ -1216,7 +1216,7 @@ pre.msg { color: var(--text); max-height: 220px; }
   background: var(--surface-2); border: 1px solid var(--border-soft);
   border-radius: 8px; padding: .45rem .5rem .45rem .7rem; font-size: .86rem;
 }
-.staged-name { flex: 1; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.staged-name { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 .staged-count { font-size: .78rem; white-space: nowrap; }
 input[type=text] {
   flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;

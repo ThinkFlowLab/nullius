@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from '_tables.html' import blank %}
 {% from '_page.html' import page_head %}
-{% block title %}Settings — Nullius{% endblock %}
+{% block title %}Settings · Nullius{% endblock %}
 {% block crumb %}/ settings{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='settings/settings.css') }}">{% endblock %}
 {% block body %}
@@ -236,7 +236,7 @@
   <section class="st-section" id="hosts" aria-labelledby="hosts-h">
     {% set ro = hosts_row and hosts_row.source == 'environment' %}
     <div class="st-section-head">
-      <div class="st-provider-heading"><h2 id="hosts-h">Hosts</h2>{% if writable and hosts_row %}<span class="st-heading-acts"><button type="button" class="btn sm ghost" data-test-all>Test all</button><button type="button" class="btn sm ghost st-provider-add" data-add-host aria-label="Add a host" aria-expanded="false" aria-controls="add-host"{% if ro %} disabled title="Set in the environment"{% endif %}><span aria-hidden="true">+</span> Add</button></span>{% endif %}</div>
+      <div class="st-provider-heading"><h2 id="hosts-h" title="SSH alias or user@host[:port]. Keys stay where they are.">Hosts</h2>{% if writable and hosts_row %}<span class="st-heading-acts"><button type="button" class="btn sm ghost" data-test-all>Test all</button><button type="button" class="btn sm ghost st-provider-add" data-add-host aria-label="Add a host" aria-expanded="false" aria-controls="add-host"{% if ro %} disabled title="Set in the environment"{% endif %}><span aria-hidden="true">+</span> Add</button></span>{% endif %}</div>
       <p>Machines a recipe can run on, and what Nullius may use on each.</p>
     </div>
     {% if writable and hosts_row and not ro %}
@@ -365,7 +365,6 @@
       {% if ro %}<p class="st-note">HOSTS is set in the process environment: hosts are changed there.</p>{% endif %}
       {% if crow and crow.problem %}<p class="st-note st-bad">{{ crow.problem }}</p>{% endif %}
     </article>
-    <p class="st-about">HOSTS. An alias from ~/.ssh/config, or user@host[:port]. Only the name is stored; keys stay where they are.</p>
     {% endif %}
   </section>
 
@@ -462,11 +461,10 @@
     </div>
   </section>
   <section class="st-section" id="storage" aria-labelledby="storage-h">
-    <div class="st-section-head"><h2 id="storage-h">Local data</h2><p>Active storage locations on this machine.</p></div>
+    <div class="st-section-head"><h2 id="storage-h" title="Personal data stays outside the installation and survives upgrades.">Local data</h2><p>Active storage locations on this machine.</p></div>
     {% for label, path in storage_paths %}
     <div class="st-card"><div class="st-row"><span class="st-row-label">{{ label }}</span><span class="st-row-value mono">{{ path }}</span></div></div>
     {% endfor %}
-    <p class="st-about">Read-only paths. Personal data stays outside the installation and survives upgrades.</p>
   </section>
   </div>
 </div>

@@ -1,18 +1,14 @@
-# The application's two suites and installable package, on every non-draft PR
-# (again when a draft is marked ready) and by hand. There are no model calls
-# or containers: the docker tier is the nightly docker-tests workflow. uv is a test tool; Flask
-# is the app's only Python dependency.
-#
-# Nothing shared is installed, because nothing shared is imported: the backend
-# is this repository's own code under app/nullius/ and imports only the
-# standard library. The Harbor build tests invoke uv against offline fixtures;
-# only the route suite needs Flask.
+# Select checks for docs/site and frontend-only PRs. Everything else runs all
+# checks, as do manual and nightly runs. Keep one stable job result: a failed
+# selected step fails the required check. Docker remains in docker-tests.
 name: tests
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+  schedule:
+    - cron: '37 1 * * *'
 
 permissions:
   contents: read
@@ -25,14 +21,19 @@ jobs:
   tests:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       NULLIUS_HOME: /tmp/nullius-test-profile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # Both PR tips and their merge base, including stacked PRs.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
+      - name: select checks
+        id: select
+        run: python3 app/tests/ci.py
       - name: actionlint
         # Lints the workflow YAML and its ${{ }} expressions — a class of
         # error nothing else catches until it runs. Checksum-pinned binary
@@ -47,16 +48,36 @@ jobs:
         # Offline Harbor build fixtures need uv/uvx, not an installed Harbor.
         run: python -m pip install --quiet uv==0.13.1
       - name: backend suite
+        if: steps.select.outputs.backend == 'true'
         # No application dependencies: the backend imports the standard library.
         run: python3 app/tests/parallel.py
       - name: install Flask
+        if: steps.select.outputs.routes == 'true'
         # The only dependency, and only the route suite needs it.
         run: pip install --quiet -r app/requirements.txt
       - name: route suite
+        if: steps.select.outputs.routes == 'true'
         # Includes the recipe-compilation tests, which need Node.
         run: python3 app/tests/parallel.py app/ui_tests
       - name: installed package
+        if: steps.select.outputs.package == 'true'
         # Temporary installs only; no publication or stored artifact.
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/nullius-dist"
           python3 app/packaging/verify.py "$RUNNER_TEMP/nullius-dist/"*.whl
+      - name: frontend contracts
+        if: steps.select.outputs.frontend == 'true'
+        run: python3 app/tests/ci.py --run frontend
+      - name: documentation contracts
+        if: steps.select.outputs.docs == 'true' && steps.select.outputs.backend != 'true'
+        run: python3 app/tests/ci.py --run docs
+      - name: documentation links and generated media
+        if: steps.select.outputs.docs == 'true'
+        run: |
+          python3 .agents/skills/docs-drift/scripts/check_docs.py
+          python3 app/site/readme_media.py --check
+      - name: build and check documentation site
+        if: steps.select.outputs.docs == 'true'
+        env:
+          SITE_URL: ${{ vars.DOCS_SITE_URL }}
+        run: bash app/site/host-build.sh

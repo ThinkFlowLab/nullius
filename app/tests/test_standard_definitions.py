@@ -74,7 +74,9 @@ class Problems(unittest.TestCase):
 
     def test_install_commands_are_plain_words_naming_only_the_install(self):
         cmds = [["uv", "pip", "install", "--python", "{install}/.venv/bin/python", "{install}/src/svc[geo,web]"],
-                ["{install}/runtime/bin/python", "{install}/src/install.py"]]
+                ["{install}/runtime/bin/python", "{install}/src/install.py"],
+                ["/usr/lib/apt/apt-helper", "download-file", "https://example.org/lib_1.0~24.04.1_amd64.deb",
+                 "{install}/lib.deb", "SHA256:" + "a" * 64]]
         ok = dict(AGENT, install={"pip": ["agent==1.0"], "commands": cmds})
         self.assertEqual(definitions.problems(ok, "agent"), [])
         self.bad(ok, "agent", lambda d: d["install"].update(commands=[]), "install.commands: a list of commands")
@@ -112,6 +114,14 @@ class Problems(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(BENCH, score={"kind": "pass", "says": "s", "judge": {"model": "gpt-4o", "says": "the paper's"}}), "benchmark"), [])
         self.bad(BENCH, "benchmark", lambda d: d.update(score={"kind": "pass", "says": "s", "judge": {"model": "gpt 4o"}}), "score.judge")
 
+    def test_a_dataset_may_name_its_own_judge(self):
+        score = {"kind": "pass", "says": "s", "judge": {"model": "gpt-4o", "says": "the paper's"}}
+        own = {"model": "claude-opus-4.6", "says": "this split's"}
+        d = dict(BENCH, score=score, datasets=[dict(BENCH["datasets"][0], judge=own), {"id": "rest", "units": 1}])
+        self.assertEqual(definitions.problems(d, "benchmark"), [])
+        self.assertEqual([definitions.judge_of(d, x)["model"] for x in d["datasets"]], ["claude-opus-4.6", "gpt-4o"])
+        self.bad(BENCH, "benchmark", lambda d: d["datasets"][0].update(judge=own), "datasets[0].judge")
+
     def test_an_example_is_marked_true_or_false_on_an_agent_or_a_feature(self):
         self.assertEqual(definitions.problems(dict(AGENT, example=True), "agent"), [])
         self.bad(AGENT, "agent", lambda d: d.update(example="yes"), "example: true or false")
@@ -126,6 +136,24 @@ class Problems(unittest.TestCase):
     def test_unknown_port_is_named_and_one_of_the_other_family_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["needs"].append("agent.telepathy/v1"), "'agent.telepathy/v1' is not a port")
         self.bad(BENCH, "benchmark", lambda d: d["needs"].append("cap.memory/v1"), "not the agent")
+        self.bad(BENCH, "benchmark", lambda d: d.update(needs=[]), "needs: at least one port, or an original setup")
+        alone = dict(BENCH, needs=[], setups={"original": {"summary": "Its own agent.", "providers": {"openrouter": ""}}})
+        self.assertEqual(definitions.problems(alone, "benchmark"), [])
+        self.assertEqual(match.fit(alone, loaded(AGENT, "agent")), ["Toy runs only as its Original setup"])
+        self.assertEqual(match.fit(alone, {"_kind": "upstream", "key": "original"}), [])
+
+    def test_an_original_setup_says_what_it_speaks(self):
+        from nullius.standard.runner import run
+        bench = dict(BENCH, setups={"original": {"summary": "Its own agent.", "providers": {"anthropic": ""}}})
+        orig, _ = definitions.setup(bench, "original", "m", "anthropic")
+        with self.assertRaises(run.Refused):                    # chat by default, which Anthropic does not serve
+            run.key_header("anthropic", orig, {})
+        bench["setups"]["original"]["apis"] = ["messages", "chat"]
+        self.assertEqual(definitions.problems(bench, "benchmark"), [])
+        orig, _ = definitions.setup(bench, "original", "m", "anthropic")
+        self.assertEqual(run.key_header("anthropic", orig, {}), "x-api-key")
+        self.bad(BENCH, "benchmark", lambda d: d.update(setups={"original": {"summary": "x", "providers": {"openrouter": ""}, "apis": ["fax"]}}),
+                 "setups.original.apis: some of")
 
     def test_shell_in_a_command_is_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["driver"].update(command=["sh", "-c", "rm -rf ~"]), "is not a plain word")

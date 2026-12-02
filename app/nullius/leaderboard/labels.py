@@ -17,11 +17,13 @@ from nullius.standard.contract import definitions
 
 FILE = "labels.json"
 SCHEMA = 1
-# The board's axes; it shows the last three capabilities and the last domain only when asked. The label skill's
-# definitions.json names the same ones.
-CAPABILITIES = ("Memory", "Safety", "Consistency", "Personalization", "Proactivity", "Retrieval", "Communication", "Execution",
-                "Reasoning", "Abstention", "Exactness")
-DOMAINS = ("Travel", "Dining", "Shopping", "Money", "Health", "Home", "Work", "Coding")
+# The board's axes, as definitions.json defines them; it shows the last three capabilities and the last domain only
+# when asked.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "definitions.json"), encoding="utf-8") as _fh:
+    _DEFINED = json.load(_fh)["axes"]
+CAPABILITIES = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "capabilities")
+DOMAINS = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "domains")
+DEFINITIONS = {a: _DEFINED[a]["definition"] for a in _DEFINED}
 HIDDEN = ("Reasoning", "Abstention", "Exactness", "Coding")
 FAMILIES = {"capabilities": CAPABILITIES, "domains": DOMAINS}
 AXES = CAPABILITIES + DOMAINS
@@ -93,7 +95,7 @@ def _rule(rule, shapes, task_ids):
     if "tasks" not in rule:
         return "checked: only with tasks" if "checked" in rule else Rule(frozenset(rule.get("axes", [])), frozenset(rule.get("not", [])), dataset)
     if not task_ids:
-        return "tasks: this benchmark's ids may not be redistributed (units.redistribute); dataset rules only"
+        return "tasks: this benchmark's ids may not be redistributed (units.redistribute, no units.public_ids); dataset rules only"
     if not _names(rule["tasks"]):
         return "tasks: a list of task ids, never empty"
     if not dataset:
@@ -118,7 +120,8 @@ def check(document, versions) -> Labels:
     for b in versions:
         cuts = {d["id"]: d["subset_of"] for d in b.get("datasets") or [] if d.get("subset_of")}
         shapes[definitions.version_identity(b)] = ({d["id"] for d in b.get("datasets") or []} - set(cuts), cuts)
-    task_ids = all((b.get("units") or {}).get("redistribute") is not False for b in versions)
+    task_ids = all((b.get("units") or {}).get("redistribute") is not False or (b.get("units") or {}).get("public_ids")
+                   for b in versions)
     rules, problems = [], []
     for i, rule in enumerate(document["labels"]):
         got = _rule(rule, shapes, task_ids)

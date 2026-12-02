@@ -81,10 +81,12 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertIn('"value": "active:run"', body)                       # its run list, embedded
 
     def test_matched_metrics_and_wall_clock_change_as_one_cohort(self):
+        self.left.trials[0].retried_cost_usd = 5                         # a try the shared task's trial replaced: not counted
         whole = self.get()
         matched = self.get(cohort="matched")
         self.assertEqual(self.cells(whole, "Cost (estimated)"), ["$10.00", "$12.00"])
         self.assertEqual(self.cells(matched, "Cost (estimated)"), ["$2.00", "$3.00"])
+        self.assertEqual(self.cells(self.get("/compare/detail/0", cohort="matched"), "Cost (estimated)"), ["$2.00", "$3.00"])
         self.assertEqual(self.cells(matched, "Trials"), ["1", "1"])
         self.assertTrue(self.cells(whole, "Run wall time"))
         self.assertFalse(self.cells(matched, "Run wall time"))

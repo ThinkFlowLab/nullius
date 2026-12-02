@@ -1,0 +1,32 @@
+{
+  "model": "nullius/{model}",
+  "small_model": "nullius/{model}",
+  "enabled_providers": ["nullius"],
+  "autoupdate": false,
+  "share": "disabled",
+  "permission": {
+    "edit": "allow",
+    "bash": "allow",
+    "external_directory": "deny"
+    {opt_web_tools}
+  },
+  "provider": {
+    "nullius": {
+      "name": "Nullius relay",
+      "npm": "@ai-sdk/openai",
+      "options": {
+        "baseURL": "{base_url}",
+        "apiKey": "{key}"
+      },
+      "models": {
+        "{model}": {
+          "name": "{model}",
+          "modalities": {"input": ["text", "image"], "output": ["text"]},
+          "options": {
+            {opt_reasoning_effort}
+          }
+        }
+      }
+    }
+  }
+}

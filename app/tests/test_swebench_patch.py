@@ -1,6 +1,8 @@
-"""SWE-bench captures the submitted diff before its evaluator changes the checkout."""
+"""SWE-bench captures the submitted diff before its evaluator changes the checkout; SWE-bench Pro's check does the
+same with its upstream's capture."""
 import importlib.util
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,12 +11,22 @@ import types
 import unittest
 from unittest import mock
 
+from nullius.standard.backends import container
+from nullius.standard.proofs import pins
 from tests import APP
 
 DRIVER = Path(APP, "nullius/catalogue/benchmarks/swe-bench-verified/driver.py")
+PRO = Path(APP, "nullius/catalogue/benchmarks/swe-bench-pro/driver.py")
+
+
+from tests import APP
+
+BENCHMARKS = Path(APP, "nullius/catalogue/benchmarks")
 
 
 class Patch(unittest.TestCase):
+    DRIVER = BENCHMARKS / "swe-bench-verified/driver.py"
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -36,7 +48,7 @@ class Patch(unittest.TestCase):
                     "swebench.harness.grading", "swebench.harness.utils")}
         modules["swebench.harness.grading"].get_eval_report = self.grade
         modules["swebench.harness.utils"].make_test_spec = lambda _: types.SimpleNamespace(eval_script="unused")
-        spec = importlib.util.spec_from_file_location("swebench_driver", DRIVER)
+        spec = importlib.util.spec_from_file_location("swebench_driver", self.DRIVER)
         self.driver = importlib.util.module_from_spec(spec)
         with mock.patch.dict(sys.modules, modules), mock.patch.object(sys, "stdin", io.StringIO()):
             spec.loader.exec_module(self.driver)
@@ -51,10 +63,10 @@ class Patch(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.repo), *args], text=True)
 
-    def capture(self):
+    def capture(self, env=None):
         step = self.driver.setup("unit", str(self.root))["verify"]
         command = step["run"][-1].replace("/eval.sh", str(self.eval))
-        subprocess.run([*step["run"][:-1], command], check=True, capture_output=True)
+        subprocess.run([*step["run"][:-1], command], check=True, capture_output=True, env=env)
         self.assertEqual(step["collect"], self.driver.RESULTS)
         return Path(self.driver.RESULTS, "model.patch")
 
@@ -99,3 +111,108 @@ class Patch(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.driver.score("unit", str(self.root), [], "", verified={"dir": self.driver.RESULTS})
         self.grade.assert_not_called()
+
+
+class ProCheck(unittest.TestCase):
+    """SWE-bench Pro's check on a made-up task folder: its upstream's capture first, the patch in the collected
+    folder, a reward left before the tests removed, test.sh run whatever the capture did."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.repo, self.logs, self.tests = self.root / "repo", self.root / "logs" / "verifier", self.root / "test.sh"
+        self.captured = self.root / "logs" / "agent" / "model.patch"
+        self.repo.mkdir()
+        self.logs.mkdir(parents=True)
+        for args in (("init", "-q"), ("config", "user.name", "Test"), ("config", "user.email", "test@example.invalid")):
+            self.git(*args)
+        (self.repo / "edit").write_text("base\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        # the upstream as the driver reads it: one task's folder, and the capture its tooling names
+        task = self.root / "up" / "v2" / "tasks" / "unit"
+        task.mkdir(parents=True)
+        (task / "task.toml").write_text('[agent]\ntimeout_sec = 3000.0\n[verifier]\ntimeout_sec = 3000.0\nnetwork_mode = "public"\n')
+        (task / "instruction.md").write_text("Fix\n")
+        (self.root / "up" / "v2" / "tooling").mkdir()
+        self.capture_is(f"mkdir -p {self.captured.parent}; cd {self.repo} && git add -A; "
+                        f"git diff --cached > {self.captured}; git reset -q; true")
+        env = mock.patch.dict(os.environ, {"NULLIUS_UPSTREAM": str(self.root / "up")})
+        env.start()
+        self.addCleanup(env.stop)
+        spec = importlib.util.spec_from_file_location("swebench_pro_driver", PRO)
+        self.driver = importlib.util.module_from_spec(spec)
+        with mock.patch.object(sys, "stdin", io.StringIO()):
+            spec.loader.exec_module(self.driver)
+        self.driver.IMAGES = {"unit": "ghcr.io/example/image:Unit-1@sha256:" + "a" * 64}
+        self.driver.LOGS, self.driver.CAPTURED = str(self.logs), str(self.captured)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.repo), *args], text=True)
+
+    def capture_is(self, command):
+        (self.root / "up" / "v2" / "tooling" / "locked_claude_code.py").write_text(f"_CAPTURE = (\n    {command!r}\n)\n")
+
+    def check(self, tests):
+        """The check's command run here, with ``tests`` as the task's test.sh: its exit code."""
+        self.tests.write_text(tests)
+        step = self.driver.setup("unit", str(self.root))["verify"]
+        self.assertEqual(step["collect"], str(self.logs))
+        command = step["run"][-1].replace("/tests/test.sh", str(self.tests))
+        return subprocess.run([*step["run"][:-1], command], capture_output=True).returncode
+
+    def score(self):
+        return self.driver.score("unit", str(self.root), [], "", verified={"dir": str(self.logs)})
+
+    def test_the_diff_is_captured_before_the_tests_change_the_checkout(self):
+        (self.repo / "edit").write_text("agent\n")
+        self.assertEqual(self.check(f"echo tests > {self.repo}/tests-only\necho 1 > {self.logs}/reward.txt\n"), 0)
+        patch = (self.logs / "model.patch").read_text()
+        self.assertIn("+agent", patch)
+        self.assertNotIn("tests-only", patch)
+        self.assertTrue((self.repo / "tests-only").is_file())
+        self.assertEqual(self.score()["reward"], 1.0)
+
+    def test_a_reward_left_before_the_tests_is_removed(self):
+        (self.logs / "reward.txt").write_text("1\n")
+        (self.logs / "reward.json").write_text('{"reward": 1}')
+        self.assertEqual(self.check("exit 3\n"), 3)              # the tests end before they write one
+        self.assertEqual([p.name for p in self.logs.iterdir()], ["model.patch"])
+        got = self.score()
+        self.assertEqual((got["reward"], got["passed"], got["detail"]["why"]), (0.0, False, "test.sh wrote no reward"))
+
+    def test_the_tests_run_when_the_capture_fails(self):
+        self.capture_is("false")
+        self.assertEqual(self.check(f"echo 1 > {self.logs}/reward.txt\n"), 0)
+        self.assertFalse((self.logs / "model.patch").exists())
+        self.assertTrue(self.score()["passed"])
+
+    def test_a_pin_keeps_its_tag_for_pins_and_is_pulled_by_its_digest(self):
+        image = self.driver.setup("unit", str(self.root))["image"]
+        self.assertEqual(image["pull"], "ghcr.io/example/image@sha256:" + "a" * 64)
+        self.assertEqual(container.spec_problems(image), [])
+        self.assertEqual(pins.target(self.driver.IMAGES["unit"])[2], "Unit-1")
+
+
+class MultilingualPatch(Patch):
+    """The same cases over SWE-bench Multilingual's driver, whose check also tells the JVM of the tests' proxy."""
+    DRIVER = BENCHMARKS / "swe-bench-multilingual/driver.py"
+
+    def test_check_tells_the_jvm_of_the_proxy_it_is_given(self):
+        self.eval.write_text('printf %s "${JAVA_TOOL_OPTIONS-unset}" > jvm\n')
+        plain = {k: v for k, v in os.environ.items() if k not in ("HTTPS_PROXY", "JAVA_TOOL_OPTIONS")}
+        self.capture(env=plain)
+        self.assertEqual((self.repo / "jvm").read_text(), "unset")
+        host, port = container.EGRESS_ALIAS, container.EGRESS_PORT
+        self.capture(env={**plain, **container.proxy_env(), "JAVA_TOOL_OPTIONS": "-Xmx1g"})
+        self.assertEqual((self.repo / "jvm").read_text(),
+                         f"-Xmx1g -Dhttp.proxyHost={host} -Dhttp.proxyPort={port} -Dhttps.proxyHost={host} -Dhttps.proxyPort={port} "
+                         "-Daether.connector.http.useSystemProperties=true")
+
+    def test_change_in_another_encoding_is_still_scored(self):
+        (self.repo / "edit").write_bytes(b"caf\xe9\n")
+        patch = self.capture()
+        self.assertIn(b"caf\xe9", patch.read_bytes())
+        self.driver.score("unit", str(self.root), [], "", verified={"dir": self.driver.RESULTS})
+        self.assertTrue(self.grade.call_args.args[1]["model_patch"])

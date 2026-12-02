@@ -493,7 +493,7 @@ def _readable(roots, shown=lambda root: root):
 def _refused_message(refused):
     """One line per refused root, the root in monospace like `_bad_paths_message`."""
     return Markup("<br>".join(
-        f'Not imported: <span class="mono">{escape(redact(root))}</span> — {escape(why)}'
+        f'Not imported: <span class="mono">{escape(redact(root))}</span>: {escape(why)}'
         for root, why in refused))
 
 
@@ -577,7 +577,7 @@ def upload():
         if typed:
             shared.set_source(typed)
         else:
-            flash("No files received — nothing to scan.", "error")
+            flash("No files received; nothing to scan.", "error")
         return redirect(url_for("index"))
 
     tmp = tempfile.mkdtemp(prefix="nullius_jobs_")
@@ -590,7 +590,7 @@ def upload():
         f.save(dest)
         saved += 1
     if not saved:
-        flash("Upload failed — no files could be saved.", "error")
+        flash("Upload failed; no files could be saved.", "error")
         return redirect(url_for("index"))
 
     # Scan uploaded folders without also scanning tmp, which would import them twice.
@@ -1140,16 +1140,22 @@ def job_live(job_id):
     Folding a few thousand lines is cheap enough to do every second.
     """
     j = shared._job_for_request(job_id)
-    if not j:
-        abort(404)
-    if not live.has_feed(j.dir):
-        ended = shared.ended_for(job_id, j)
+    if not j or not live.has_feed(j.dir):
+        ex = shared.run_on_page(job_id, j)
+        ended = ex.job_state(job_id) if ex is not None else None
+        if not ended and ex is not None and ex.state not in execution.ALIVE:
+            ended = (ex.state, ex.finished)
         if ended:
             # The preparing page must settle even if the runner never wrote a feed.
-            response = jsonify({"state": "finished", "running": False, "ended_by": ended[0]})
-            response.headers["Cache-Control"] = "no-store"
-            return response
-        abort(404)
+            pending = {"state": "finished", "running": False, "ended_by": ended[0]}
+        elif ex is not None or (j is not None and j.is_preparing):
+            # A known launch may still be fetching its source, before any job files exist.
+            pending = {"state": "preparing", "running": False}
+        else:
+            abort(404)
+        response = jsonify(pending)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     try:
         snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True)
     except live.FeedError as e:

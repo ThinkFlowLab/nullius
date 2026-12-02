@@ -1,0 +1,25 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "clawmark",
+  "versions": {
+    "": {
+      "proven": {
+        "no_accounts": {
+          "units": {
+            "units": 3,
+            "passed": "3 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/3",
+            "value": 0.0557,
+            "expect": {
+              "at_most": 0.1
+            },
+            "units": 3
+          }
+        }
+      }
+    }
+  }
+}

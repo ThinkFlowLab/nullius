@@ -7,6 +7,18 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const page = $('#run-page'); if (!page) return;
   const board = $('#board'), tbody = $('#trial-rows'), empty = $('#no-trial-matches');
+  // A wrapped outcome can be taller than its judge lanes. Keep their row boundaries aligned.
+  const legends = $$('.run-outcome-filters .lg', page);
+  const laneRows = new Map($$('.lanes > .lr', page).map(r => [r.dataset.o, r]));
+  if (laneRows.size) {
+    const alignLanes = () => legends.forEach(row => {
+      const lane = laneRows.get(row.dataset.o);
+      if (lane) lane.style.height = row.getBoundingClientRect().height + 'px';
+    });
+    alignLanes();
+    const resize = new ResizeObserver(alignLanes);
+    legends.forEach(row => resize.observe(row));
+  }
   const rows = $$('#trial-rows tr[data-outcome]'), N = rows.length;
   const count = $('#trial-count'), clear = $('#clear-filters'), liveEl = $('#trials-live'), heading = $('#trials-heading');
   const KEYS = ['o', 'c', 's', 'f'];

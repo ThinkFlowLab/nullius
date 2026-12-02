@@ -47,7 +47,7 @@ EVERY = 5.0
 
 # What the page calls each stage. One not here is shown by its own name.
 LABELS = {"connect": "Connect", "uv": "uv", "tasks": "Send the tasks", "app": "Send app/", "harbor": "Harbor",
-          "models": "Check models", "requirements": "Check requirements", "image": "Base image", "environment": "Environment", "upstream": "Benchmark source", "dataset": "Dataset",
+          "models": "Check models", "compatibility": "Check compatibility", "requirements": "Check requirements", "image": "Base image", "environment": "Environment", "upstream": "Benchmark source", "dataset": "Dataset",
           "driver": "Driver environment", "install": "Install", "runtime": "Agent runtime", "units": "Units"}
 
 _WORD = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\]|\\.)*"|\S*)')
@@ -222,22 +222,35 @@ def fold(events: Iterable[dict]) -> dict:
       when it started), ``done`` or ``cached`` with its ``seconds``, or
       ``failed`` with its detail. A planned stage still waiting when a later
       one has started was not needed (a benchmark with nothing to download),
-      and is left out.
+      and is left out. Environments first built during units belong to
+      ``units.environments``, not to later steps in the strip.
     - ``units``: ``n`` to run, the ``noun``, how many ended and how: passed,
       failed, scored, errors; ``running`` the ones started and not ended. A
       run of several parts counts every part's: ``n`` grows as each begins.
       A retry's end (``unit retried``, then its ``unit done``) takes the place
-      of the try before it: ``n`` counts attempts, not tries.
+      of the try before it: ``n`` counts attempts, not tries. A later run
+      starts from a snapshot of its job's records, with selected trials
+      pending, and reconciles the results it keeps when it ends. Its Units
+      seconds include the completed durations of earlier runs of that job.
     - ``current``: the stage running now, else None; ``ended``: ``done``,
       ``refused`` (with ``detail``) or None while the run goes on.
     """
     stages: dict = {}
     units = None
+    parts, part = {}, None
     ended, detail = None, None
     started_units = 0
+    environments = set()
+    earlier: dict = {}                          # by stage, the seconds a later run of the same job adds to
     for ev in events:
         st = ev.get("stage")
         state = ev.get("state")
+        if st == "units" and state == "start" and ev.get("job") is not None:
+            if units is not None and (part is not None or not ev.get("snapshot")):
+                parts[part] = units
+            part = ev["job"]
+            units = parts.pop(part, None)
+            started_units = units["done"] + units["running"] if units else 0
         if st == "plan":
             # a run of several parts (each agent, each dataset) says each part's plan: the one after an end goes on
             ended, detail = None, None
@@ -266,6 +279,8 @@ def fold(events: Iterable[dict]) -> dict:
             ended, detail = st, ev.get("detail")
             continue
         key = _key(ev)
+        if st == "environment" and units is not None and stages.get(key, {}).get("state", "waiting") == "waiting":
+            environments.add(key)
         if key not in stages:
             # a planned stage, now said with what it is of: the plan's entry becomes it
             if key != st and st in stages and stages[st]["state"] == "waiting":
@@ -274,7 +289,8 @@ def fold(events: Iterable[dict]) -> dict:
             stages.setdefault(key, {"key": key, "stage": st, "state": "waiting"})
         row = stages[key]
         if state == "start":
-            # A later part or retry starts this stage afresh.
+            # A later part or retry starts this stage afresh; a later run of the same job adds to its seconds.
+            earlier[key] = ev.get("previous_seconds") if ev.get("snapshot") else None
             for field in ("seconds", "bytes", "total", "detail"):
                 row.pop(field, None)
         full = label(ev)
@@ -288,14 +304,17 @@ def fold(events: Iterable[dict]) -> dict:
         elif state in ("done", "cached", "failed"):
             row["state"] = state
             if ev.get("seconds") is not None:
-                row["seconds"] = ev["seconds"]
+                row["seconds"] = ev["seconds"] if earlier.get(key) is None else round(earlier[key] + ev["seconds"], 3)
         elif state == "progress":
             if row["state"] == "waiting":
                 row.update(state="running", t=ev.get("t"))
             row["bytes"], row["total"] = ev.get("bytes"), ev.get("total")
         if st == "units":
             units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "errors": 0, "running": 0}
-            if ev.get("n") is not None and state == "start":
+            if ev.get("snapshot"):
+                units.update({k: ev[k] for k in ("n", "done", "passed", "failed", "scored", "errors")})
+                units["running"], started_units = 0, units["done"]
+            elif ev.get("n") is not None and state == "start":
                 units["n"] = (units["n"] or 0) + ev["n"]     # each part's units: the run's are all of them
             if ev.get("noun"):
                 units["noun"] = ev["noun"]
@@ -306,5 +325,12 @@ def fold(events: Iterable[dict]) -> dict:
     if ended:                                   # a run that ended has nothing running, nor anything still to come
         rows = [dict(r, state="failed" if ended == "refused" else "done") if r["state"] == "running" else r
                 for r in rows if r["state"] != "waiting"]
+    if environments and units is not None:
+        units["environments"] = [r for r in rows if r["key"] in environments]
+        rows = [r for r in rows if r["key"] not in environments]
     current = next((r for r in rows if r["state"] == "running"), None)
+    if parts:
+        parts[part] = units
+        units = dict(units, **{k: sum(u[k] or 0 for u in parts.values())
+                              for k in ("n", "done", "passed", "failed", "scored", "errors", "running")})
     return {"stages": rows, "units": units, "current": current["key"] if current else None, "ended": ended, "detail": detail}
