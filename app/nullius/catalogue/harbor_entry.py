@@ -32,6 +32,8 @@ from nullius import ondisk
 from . import catalog, storage
 
 HUB = "https://hub.harborframework.com"
+HUB_API = "https://api.harborframework.com/functions/v1/api/v1"
+HUB_API_VERSION = "2026-09-10.preview"
 REGISTRY = "https://raw.githubusercontent.com/laude-institute/harbor/main/registry.json"
 AGENT_SETUP_SEC = 360          # Harbor's default for an agent's setup; the task does not declare it
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -45,7 +47,10 @@ class ReadError(Exception):
 
 
 def _fetch(url: str, timeout: float = 20.0) -> bytes:
-    req = request.Request(url, headers={"User-Agent": "nullius", "Accept": "application/json, text/plain, */*"})
+    headers = {"User-Agent": "nullius", "Accept": "application/json, text/plain, */*"}
+    if url.startswith(HUB_API + "/"):
+        headers["Harbor-API-Version"] = HUB_API_VERSION
+    req = request.Request(url, headers=headers)
     with request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
@@ -82,26 +87,19 @@ def read(source: str, ref: str, fetch=_fetch) -> dict:
         if not HUB_REF.match(ref):
             raise ReadError("a hub dataset is org/name, as on hub.harborframework.com")
         org, name = ref.split("/", 1)
-        listing = json.loads(_get(fetch, f"{HUB}/api/datasets/{parse.quote(org)}/{parse.quote(name)}/latest/tasks", f"the hub dataset {ref}"))
-        items = listing.get("items") or []
+        manifest = json.loads(_get(fetch, f"{HUB_API}/packages/{parse.quote(org)}/{parse.quote(name)}/versions/latest/manifest",
+                                   f"the hub dataset {ref}"))
+        items = manifest.get("tasks") or []
         if not items:
             raise ReadError(f"the hub dataset {ref} has no tasks")
+        if manifest.get("missing_task_count") or any(not item.get("available") for item in items):
+            raise ReadError(f"the hub dataset {ref} has unavailable tasks")
         first = items[0]
-        toml = _get(fetch, f"{HUB}/api/tasks/{parse.quote(first['org_name'])}/{parse.quote(first['task_name'])}/latest/files/task.toml",
+        task_ref = parse.quote("sha256:" + first["content_hash"], safe="")
+        toml = _get(fetch, f"{HUB}/api/tasks/{parse.quote(first['organization_name'])}/{parse.quote(first['task_name'])}/{task_ref}/files/task.toml",
                     f"the task {first['task_name']}").decode("utf-8", "replace")
-        version, description = "", ""
-        try:                                   # the page's own summary: "Tasks: 731 · Version: 2.0.0 · …"
-            page = _get(fetch, f"{HUB}/datasets/{parse.quote(org)}/{parse.quote(name)}", "the dataset page").decode("utf-8", "replace")
-            meta = re.search(r'<meta name="description" content="([^"]*)"', page)
-            if meta:
-                parts = [p.strip() for p in meta.group(1).split("·")]
-                version = next((p.split(":", 1)[1].strip() for p in parts if p.startswith("Version:")), "")
-                description = next((p for p in parts if not p.startswith(("Tasks:", "Version:"))), "")
-                if description == "A collection of evaluation tasks on Harbor.":   # the hub's words for a dataset that gave none
-                    description = ""
-        except ReadError:
-            pass
-        n, task, base = int(listing.get("total") or len(items)), first["task_name"], name
+        version, description = manifest.get("version") or "", manifest.get("description") or ""
+        n, task, base = len(items), first["task_name"], name
     elif source == "registry":
         if not REGISTRY_REF.match(ref):
             raise ReadError("a registry dataset is name@version, as Harbor's registry lists it")
