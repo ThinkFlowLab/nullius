@@ -46,6 +46,7 @@
         "off"
       ],
       "default": "default",
+      "names": {"default": "On", "off": "Off"},
       "writes": {
         "default": "",
         "off": "web_search = \"disabled\""
