@@ -1,0 +1,373 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "agent",
+  "key": "hermes",
+  "versions": {
+    "0.23.5": {
+      "offers": [
+        "agent.task/v1",
+        "agent.workspace/v1",
+        "agent.tools/v1",
+        "agent.conversation/v1"
+      ],
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "openai/gpt-4.1-mini",
+          "provider": "openrouter",
+          "version": "0.23.5",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-4.1-mini",
+          "provider": "openrouter",
+          "version": "0.23.5",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.tools/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-4.1-mini",
+          "provider": "openrouter",
+          "version": "0.23.5",
+          "kit_version": 2,
+          "backend": "container",
+          "skills": {
+            "decoys": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "chain": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "retry": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "openai/gpt-4.1-mini",
+          "provider": "openrouter",
+          "version": "0.23.5",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "fidelity": {
+          "verdict": "differs",
+          "model": "openai/gpt-4.1-mini",
+          "provider": "openrouter",
+          "version": "0.23.5",
+          "passes": 2,
+          "differs": [
+            {
+              "field": "reasoning_effort",
+              "acp": [
+                "\"medium\"",
+                "\"none\""
+              ],
+              "cli": [
+                "\"medium\""
+              ]
+            },
+            {
+              "field": "response_format.json_schema.name",
+              "acp": [
+                "\"session_title\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "response_format.json_schema.schema.additionalProperties",
+              "acp": [
+                "false",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "response_format.json_schema.schema.properties.title.type",
+              "acp": [
+                "\"string\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "response_format.json_schema.schema.required",
+              "acp": [
+                "[\"title\"]",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "response_format.json_schema.schema.type",
+              "acp": [
+                "\"object\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "response_format.json_schema.strict",
+              "acp": [
+                "true",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "response_format.type",
+              "acp": [
+                "\"json_schema\"",
+                "\u2014"
+              ],
+              "cli": [
+                "\u2014"
+              ]
+            },
+            {
+              "field": "stream",
+              "acp": [
+                "true",
+                "\u2014"
+              ],
+              "cli": [
+                "true"
+              ]
+            },
+            {
+              "field": "stream_options.include_usage",
+              "acp": [
+                "true",
+                "\u2014"
+              ],
+              "cli": [
+                "true"
+              ]
+            },
+            {
+              "field": "tools",
+              "acp": [
+                "[\"browser_exec\", \"delegate_task\", \"execute_code\", \"memory\", \"patch\", \"read_file\", \"search_files\", \"skill_manage\", \"skill_view\", \"skills_list\", \"terminal\", \"vision_analyze\", \"web_extract\", \"web_search\", \"write_file\", \"tool_search\", \"tool_describe\", \"tool_call\"]",
+                "\u2014"
+              ],
+              "cli": [
+                "[\"browser_exec\", \"delegate_task\", \"execute_code\", \"memory\", \"patch\", \"read_file\", \"search_files\", \"skill_manage\", \"skill_view\", \"skills_list\", \"terminal\", \"vision_analyze\", \"web_extract\", \"web_search\", \"write_file\", \"tool_search\", \"tool_describe\", \"tool_call\"]"
+              ]
+            },
+            {
+              "field": "tools[browser_exec]",
+              "acp": [
+                "sha256:d3477ce0e72dc3ae",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:d3477ce0e72dc3ae"
+              ]
+            },
+            {
+              "field": "tools[delegate_task]",
+              "acp": [
+                "sha256:89c130814ef2da93",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:193786679648630a"
+              ]
+            },
+            {
+              "field": "tools[execute_code]",
+              "acp": [
+                "sha256:3eaadf0fc3eacb2e",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:3eaadf0fc3eacb2e"
+              ]
+            },
+            {
+              "field": "tools[memory]",
+              "acp": [
+                "sha256:43813707acf2ef9e",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:43813707acf2ef9e"
+              ]
+            },
+            {
+              "field": "tools[patch]",
+              "acp": [
+                "sha256:90fbed8400a5bf50",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:90fbed8400a5bf50"
+              ]
+            },
+            {
+              "field": "tools[read_file]",
+              "acp": [
+                "sha256:0d41fe0f7d44143c",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:0d41fe0f7d44143c"
+              ]
+            },
+            {
+              "field": "tools[search_files]",
+              "acp": [
+                "sha256:9e389b88c7b8f029",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:9e389b88c7b8f029"
+              ]
+            },
+            {
+              "field": "tools[skill_manage]",
+              "acp": [
+                "sha256:da69477ef09c30db",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:da69477ef09c30db"
+              ]
+            },
+            {
+              "field": "tools[skill_view]",
+              "acp": [
+                "sha256:1c5e502e9c7cde03",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:1c5e502e9c7cde03"
+              ]
+            },
+            {
+              "field": "tools[skills_list]",
+              "acp": [
+                "sha256:1027302dd6de4e01",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:1027302dd6de4e01"
+              ]
+            },
+            {
+              "field": "tools[terminal]",
+              "acp": [
+                "sha256:e34b13f77b61e182",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:e34b13f77b61e182"
+              ]
+            },
+            {
+              "field": "tools[tool_call]",
+              "acp": [
+                "sha256:31abc2c3573c8384",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:31abc2c3573c8384"
+              ]
+            },
+            {
+              "field": "tools[tool_describe]",
+              "acp": [
+                "sha256:a55e8d7e40077cf4",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:a55e8d7e40077cf4"
+              ]
+            },
+            {
+              "field": "tools[tool_search]",
+              "acp": [
+                "sha256:08074f6e73aaa355",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:5f997e7a3dd9aa9c"
+              ]
+            },
+            {
+              "field": "tools[vision_analyze]",
+              "acp": [
+                "sha256:adc96b795faa1631",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:adc96b795faa1631"
+              ]
+            },
+            {
+              "field": "tools[web_extract]",
+              "acp": [
+                "sha256:7e0774c73874cfe0",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:7e0774c73874cfe0"
+              ]
+            },
+            {
+              "field": "tools[web_search]",
+              "acp": [
+                "sha256:13cc35211f81a234",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:13cc35211f81a234"
+              ]
+            },
+            {
+              "field": "tools[write_file]",
+              "acp": [
+                "sha256:1ef19c83a90da544",
+                "\u2014"
+              ],
+              "cli": [
+                "sha256:1ef19c83a90da544"
+              ]
+            },
+            {
+              "field": "input[0]",
+              "acp": [
+                "message/system sha256:5b13a34360dc9532 (15323 chars)",
+                "message/system sha256:c1c5e0517cc9b355 (18463 chars)"
+              ],
+              "cli": [
+                "message/system sha256:0887d9b803d597ed (14086 chars)",
+                "message/system sha256:594c7ea248bc2db5 (17226 chars)"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

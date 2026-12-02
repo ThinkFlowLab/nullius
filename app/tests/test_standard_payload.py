@@ -346,7 +346,7 @@ class Snapshot(unittest.TestCase):
                 self.assertEqual(ran.returncode, 0, ran.stderr)
                 self.assertEqual(ran.stdout.strip(), str(selected / "agents/goose"))
                 saved = json.loads((selected / "agents/goose/proofs.json").read_text())
-                version = definitions.versions(definition)[0]
+                version = definitions.resolve(definition)["_version"]
                 self.assertEqual(saved["versions"][version]["proven"]["fixture-proof"], {"job": "fixture-evidence"})
                 self.assertEqual(authored.read_bytes(), before)
         self.assertEqual((ambient / "agent.json").read_bytes(), untouched)
@@ -444,12 +444,12 @@ print(json.dumps({"providers": providers, "backend": nullius.__file__,
         self.assertEqual(probe["args"], ["probe", "--from-run"])
         saved = json.loads((self.catalogue / "agents/goose/proofs.json").read_text())
         authored = self.catalogue / "agents/goose/agent.json"
-        version = definitions.versions(json.loads(authored.read_text()))[0]
+        version = definitions.resolve(json.loads(authored.read_text()))["_version"]
         self.assertEqual(saved["versions"][version]["proven"]["fixture-proof"], {"job": "fixture-evidence"})
         self.assertEqual(authored.read_bytes(), (installed / "catalogue/agents/goose/agent.json").read_bytes())
         for root in (installed, snapshot / "app/nullius"):
             untouched = definitions.read_document(str(root / "catalogue/agents/goose/agent.json"), "agent")
-            self.assertNotIn("fixture-proof", untouched.get("proven", {}))
+            self.assertNotIn("fixture-proof", definitions.resolve(untouched).get("proven", {}))
 
 
 if __name__ == "__main__":

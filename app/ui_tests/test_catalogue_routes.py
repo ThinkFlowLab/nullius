@@ -128,7 +128,7 @@ class BenchmarksList(PageCase):
         cat = catalog.load()
         keys = re.findall(r'<a class="card-link" href="/benchmarks/([^"]+)"', self.html)
         self.assertEqual(sorted(keys), sorted(b.key for b in cat.listed_benchmarks))
-        self.assertEqual(len(keys), 21)
+        self.assertEqual(len(keys), 24)
         # one catalogue: no shelf per origin; the origin filters the cards, never a tag on them
         self.assertNotIn("data-shelf", self.html)
         self.assertIn('data-f-origin="official&#10;experiment&#10;"', self.card("locomo"))
