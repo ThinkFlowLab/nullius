@@ -1771,6 +1771,7 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 .std-ctl b { font-weight: 500; }
 .std-ctl em { font-style: normal; }
 .std-checkchip { border-color: var(--border-soft); color: var(--text-dim); }
+.std-proof { display: inline-flex; align-items: center; gap: 4px; }
 .std-proof { font: 11px/1.6 var(--sans); overflow: hidden; text-overflow: ellipsis; }
 .std-proof-ok { color: var(--ok); }
 .std-proof-part { color: var(--patch_failed_tests); }
