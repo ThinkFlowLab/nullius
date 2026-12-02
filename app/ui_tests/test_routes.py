@@ -232,7 +232,7 @@ class Routes(unittest.TestCase):
                 with self.subTest(benchmark=b.key, dataset=key):
                     self.assertIn(key, ids)
         self.assertIn("Official", html)
-        self.assertIn("<dt>Tasks</dt><dd>500</dd>", html)
+        self.assertRegex(html, r"<dt>Tasks</dt><dd[^>]*>500</dd>")
         # Datasets belong on their benchmark's page.
         response = self.client.get("/datasets")
         self.addCleanup(response.close)

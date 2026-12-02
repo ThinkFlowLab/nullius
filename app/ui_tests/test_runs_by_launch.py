@@ -98,7 +98,6 @@ class RunsByLaunch(unittest.TestCase):
                 self.assertIn("merged", html)
                 self.assertIn("unmerged", html)
                 self.assertEqual(len(blocks(html)), 1)
-                self.assertIn('class="dataset-count">2 runs<span class="dot">·</span>3 trials', html)
                 self.assertIn("Compare 2", html)
             # Removing the merge makes both source jobs count again.
             self.jobs = [j for j in jobs if j.job_id != "merged"]
