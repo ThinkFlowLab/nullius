@@ -28,9 +28,10 @@ answer - a setup's: the harness's main.py, run as its README runs one task
          original: --config is one of the harness's own model configurations, by
          its name in models.yml, which holds every setting of the call; none is
          written here. model: the README's way to add a model, a configuration
-         entry (name, model_name, provider openai, api_key_env, pricing) in
-         models_private.yml, the git-ignored file its loader reads beside
-         models.yml; the temperature option is that entry's temperature.
+         entry in models_private.yml, the git-ignored file its loader reads
+         beside models.yml: the configuration standard.json's runs_as names,
+         every setting kept, its model_name the model chosen; the temperature
+         option is that entry's temperature.
          Either way the configuration's adapter finds the unit's relay as its
          SDK reads an address from the environment (OpenAI's OPENAI_BASE_URL,
          Anthropic's ANTHROPIC_BASE_URL), and the relay's word in the key
@@ -41,7 +42,7 @@ preflight - a setup's: the first request the harness's own adapter sends for
 
 Ours: fetching and checking the data, naming the units, the filler fields of an
 agent's attempt record (no usage, no cost: it came from no adapter), the model
-setup's configuration entry, and reading the files the harness wrote.
+setup's entry (runs_as's, another model_name), and reading the files the harness wrote.
 """
 import contextlib
 import fcntl
@@ -77,7 +78,6 @@ with contextlib.redirect_stdout(sys.stderr):        # stdout carries the replies
 PACKAGE = os.path.dirname(os.path.abspath(arc_agi_benchmarking.__file__))
 NUM_ATTEMPTS = os.environ.get("NULLIUS_OPTION_NUM_ATTEMPTS")      # an original run's; unset, main.py's own default
 TEMPERATURE = os.environ.get("NULLIUS_OPTION_TEMPERATURE", "default")
-KEY_ENV = "OPENAI_API_KEY"                          # the model setup's entry: where the OpenAI adapter is told to read its key
 # The adapters whose SDK reads its address from the environment, by the provider a configuration
 # names: the variable, and whether the address keeps the relay's /v1 (Anthropic's SDK adds its own).
 ADDRESS = {"openai": ("OPENAI_BASE_URL", True), "anthropic": ("ANTHROPIC_BASE_URL", False)}
@@ -253,10 +253,14 @@ def published(name):
 
 
 def config_for(model):
-    """The model setup's configuration, by its name: an entry in the harness's
-    models_private.yml, written once for a model and a temperature."""
-    entry = {"model_name": model, "provider": "openai", "api_key_env": KEY_ENV,
-             "pricing": {"date": "none", "input": 0.0, "output": 0.0}}
+    """The model setup's configuration, as config_of gives one: an entry in the harness's
+    models_private.yml, written once for a model and a temperature. It is the configuration
+    standard.json's runs_as names in models.yml, every setting as published, with the model
+    chosen as its model_name."""
+    with open(os.path.join(HERE, "standard.json")) as f:
+        runs_as = json.load(f)["setups"]["model"]["runs_as"]
+    entry = {k: v for k, v in published(runs_as).items() if k != "name"}      # a copy: models.yml's stays as read
+    entry["model_name"] = model
     if TEMPERATURE != "default":
         entry["temperature"] = float(TEMPERATURE)
     mark = hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()[:8]
@@ -272,7 +276,7 @@ def config_for(model):
             with open(path + ".new", "w") as f:
                 yaml.safe_dump(held, f, sort_keys=False)
             os.replace(path + ".new", path)                  # a reader finds the old file or the new, never half of one
-    return name
+    return name, entry["provider"], entry["api_key_env"]
 
 
 def config_of(setup, model):
@@ -281,7 +285,7 @@ def config_of(setup, model):
     if setup not in ("original", "model"):
         raise ValueError(f"ARC-AGI-2 has no {setup} setup")
     if setup == "model":
-        return config_for(model), "openai", KEY_ENV
+        return config_for(model)
     entry = published(model)
     return model, entry["provider"], entry["api_key_env"]
 

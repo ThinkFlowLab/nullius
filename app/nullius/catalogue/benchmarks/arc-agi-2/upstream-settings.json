@@ -284,7 +284,7 @@
   "setting": "pricing",
   "values": "USD per million tokens, a date",
   "default": "",
-  "nullius": "fixed:as each configuration has it - the harness's own cost metadata only, 0 in the model setup's entry; the relay records the run's cost"
+  "nullius": "fixed:as each configuration has it - the harness's own cost metadata only, the model setup's that of its runs_as configuration; the relay records the run's cost"
  },
  {
   "entry": "models.yml",

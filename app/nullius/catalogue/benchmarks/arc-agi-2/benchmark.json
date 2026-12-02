@@ -11,9 +11,9 @@
   "origin": "official",
   "good_to_know": [
     "The 120 tasks hold 167 test inputs. An agent, and Harbor, answer one test input at a time; Original answers one task at a time.",
-    "Original is ARC Prize's own testing harness with one of its OpenAI or Anthropic model configurations, each on its maker's key: two answers per test input, either one counts, and a task scores the share of its test inputs solved. Its mean over the 120 tasks is ARC Prize's score.",
+    "Original is ARC Prize's own testing harness with one of its OpenAI or Anthropic model configurations, each on its maker's key: two answers per test input, either one counts, and a task scores the share of its test inputs solved. Its mean over the 120 tasks is the harness's final score.",
     "Of the 56 configurations offered, ARC Prize publishes public evaluation attempts for 19: GPT-4.1's three and the 16 of Claude Haiku 4.5, Sonnet 4.5 and Opus 4.5.",
-    "The grid is read from the end of the agent's last message: a JSON list of rows, as the examples in the prompt are written.",
+    "The grid is read in the agent's last message: the first \\boxed{...} grid, else the last bracketed block, a JSON list of rows as the prompt's examples are written.",
     "Every agent runs with its web tools off, as ARC Prize tests models: the tasks and their answers are public.",
     "On Harbor the prompt asks for the grid in a file, /testbed/output.json, and a script compares it."
   ],
@@ -21,8 +21,9 @@
     "ARC Prize's leaderboard and competition score models on semi-private and private tasks that are not published. Only the 120 public evaluation tasks run here, and a model may have seen them."
   ],
   "limitations": [
-    "An agent answers each test input once, and its score is the mean over the 167 test inputs. ARC Prize counts either of two answers and takes the mean over the 120 tasks: an agent's score is not ARC Prize's score. Several attempts of an agent are averaged.",
-    "Original offers 56 of ARC Prize's 139 model configurations: Anthropic's, and OpenAI's less the 24 that run in OpenAI's background mode, GPT-5.1 and GPT-5.2 among them. Google's, OpenRouter's and the other providers' are not offered.",
+    "An agent answers each test input once, and its score is the mean over the 167 test inputs. ARC Prize counts either of two answers and takes the mean over the 120 tasks: an agent's score does not compare with the harness's. Several attempts of an agent are averaged.",
+    "Original offers 56 of ARC Prize's 139 model configurations: Anthropic's 23 and 33 of OpenAI's, not the 24 in OpenAI's background mode, GPT-5.1 and GPT-5.2 among them. Google's, OpenRouter's and the other providers' are not offered.",
+    "Original runs each task once: a test input left with no answer scores 0. Upstream, running the batch again fills it.",
     "The network does not block a web search the model's provider runs: each agent needs its own switch to turn web search off, for a fair comparison."
   ],
   "datasets": [
