@@ -744,18 +744,20 @@ def judge_task(job, trial, api_key: str, post=None, calibration=None, column=Non
 
 @app.template_global()
 def judgements_unmoved() -> bool:
-    """Whether a workspace's judgements kept before still wait to be moved (`store.old_stores`)."""
-    return bool(store.old_stores(shared.WS_HOME))
+    """Whether a workspace's judgements kept before may still wait to be moved, for the first-load
+    prompt (`store.old_stores`, by its hint)."""
+    return bool(store.old_stores(shared.WS_HOME, hint=True))
 
 
 @app.route("/judgements/move", methods=["GET", "POST"])
 def judgements_move():
     """GET: the workspaces whose store from before holds judgements, and how
-    many each (`store.old_stores`). POST: every one of them copied into the
-    user's store (`store.move`), the old files kept; the error names the
+    many each, then the records under an earlier job identity, read afresh
+    (`store.old_stores`). POST: every one of them copied into the user's
+    store (`store.move`), the old files kept; the error names the
     workspaces left for a later move, and why."""
     if request.method == "GET":
-        return jsonify(workspaces=[{"label": ws.label, "n": n} for ws, n in store.old_stores(shared.WS_HOME)])
+        return jsonify(workspaces=[{"label": ws.label, "n": n} for ws, n in store.old_stores(shared.WS_HOME, exact=True)])
     shared._require_csrf()
     if not shared._local_client():
         abort(403)

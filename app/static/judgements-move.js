@@ -8,7 +8,7 @@
 
   async function ask({later = false} = {}) {
     const got = await nulliusFetch(URL_, {headers: {Accept: 'application/json'}}).then(r => r.ok ? r.json() : {workspaces: []}).catch(() => ({workspaces: []}));
-    if (!got.workspaces.length) { if (later) remember(); return; }      // nothing to move: not asked again here
+    if (!got.workspaces.length) { if (later) remember(); else notify('Nothing to move.'); return; }   // not asked again here
     // a native modal, as the welcome: it keeps the focus, makes the page behind it inert and closes on Escape
     const d = document.createElement('dialog');
     d.className = 'onb-dialog';
@@ -31,7 +31,8 @@
       d.returnValue = 'move'; d.close();
       if (j.ok) {
         notify('Judgements moved.');
-        document.querySelectorAll('[data-move-judgements-row]').forEach(x => x.remove());
+        // the count is gone; the button stays, as the page would show it now
+        document.querySelectorAll('[data-move-judgements-row] .st-value').forEach(x => { if (x.firstChild?.nodeType === Node.TEXT_NODE) x.firstChild.remove(); });
       } else notify(j.error || 'The judgements could not be moved.', {error: true});
     });
     // Escape, like Not now
@@ -44,7 +45,7 @@
   document.addEventListener('click', e => { if (e.target.closest('[data-move-judgements]')) ask(); });
 
   // shortcut: this first-load dialog is temporary migration UI, against "a notice is a toast"; remove it after a few versions.
-  if (window.parent !== window) return;
+  if (window.parent !== window || !me.hasAttribute('data-prompt')) return;
   let seen = true;
   try { seen = !!localStorage.getItem(KEY) || !(JSON.parse(localStorage.getItem('nullius-onboarding')) || {}).asked; } catch {}
   if (!seen && !document.querySelector('dialog[open]')) ask({later: true});

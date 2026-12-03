@@ -151,4 +151,20 @@ def of(job_dir: str, cfg: dict, res: dict) -> tuple:
     f = facts(job_dir, cfg, res)
     if f is None:
         return "", "pending"
-    return str(uuid.uuid5(NS_JOB, json.dumps(f, sort_keys=True, separators=(",", ":")))), "derived"
+    return _derived(f), "derived"
+
+
+def _derived(f: dict) -> str:
+    return str(uuid.uuid5(NS_JOB, json.dumps(f, sort_keys=True, separators=(",", ":"))))
+
+
+#: the folder a derived identity took, before #793, from a job folder spelt ``pair/``, ``pair/.`` or ``pair/..``
+EARLIER_FOLDERS = ("", ".", "..")
+
+
+def earlier(job_dir: str) -> set:
+    """The identities the job's files derived before #793 under each spelling of `EARLIER_FOLDERS`,
+    read strictly (`strict`): none for a declared or pending one. Several jobs can share one."""
+    cfg, res = _strict_json(os.path.join(job_dir, "config.json")), _strict_json(os.path.join(job_dir, "result.json"))
+    f = None if _declared(cfg) else facts(job_dir, cfg, res)
+    return set() if f is None else {_derived(dict(f, folder=n)) for n in EARLIER_FOLDERS}
