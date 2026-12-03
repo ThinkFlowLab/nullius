@@ -1068,13 +1068,15 @@ class Execution:
             self._fail(self.step or "run", f"{type(e).__name__}: {e}")
 
     def _fail(self, step: str, why: str) -> None:
-        if self._stop.is_set():                          # a step cut short by a Stop is the stop, not a failure
-            return self._done(130)
         with self._turn:                                 # its end and its record together, as ``_done``'s: a Delete finds both or neither
-            self._stage_end("failed", detail=why[:300])
-            self.step, self.state, self.error, self.finished = step, "failed", why, time.time()
-            self.log(f"✕ {step}: {why}")
-            self._save()
+            stopped = self._stop.is_set()                # read under the lock Stop sets it under: a Stop said meanwhile is seen
+            if not stopped:
+                self._stage_end("failed", detail=why[:300])
+                self.step, self.state, self.error, self.finished = step, "failed", why, time.time()
+                self.log(f"✕ {step}: {why}")
+                self._save()
+        if stopped:                                      # a step cut short by a Stop is the stop, not a failure
+            self._done(130)
 
     def _done(self, rc: int) -> None:
         """The run's end, recorded once: ``done`` or ``failed`` by ``rc``,
