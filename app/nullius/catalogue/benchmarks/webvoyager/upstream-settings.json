@@ -235,7 +235,7 @@
     "setting": "--api_model",
     "values": "an OpenAI vision model",
     "default": "gpt-4-vision-preview",
-    "nullius": "fixed:gpt-4-vision-preview - score.judge, sent on OpenRouter as openai/gpt-4o-2024-05-13; a run may name another judge (--judge-model)"
+    "nullius": "fixed:gpt-4-vision-preview - score.judge, retired: a run names its judge (--judge-model)"
   },
   {
     "entry": "evaluation/auto_eval.py",

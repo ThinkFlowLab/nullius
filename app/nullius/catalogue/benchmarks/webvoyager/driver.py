@@ -234,7 +234,7 @@ def score(unit, dir, setup=None, judge=None, **_):
     elif setup not in ("original", "model"):
         raise RuntimeError("only the upstream's own agent runs this benchmark: its Original setup")
     elif not judge:
-        raise VerifierError("no judge: the run sent none")
+        raise VerifierError("no judge: the official one, gpt-4-vision-preview, is retired; run with --judge-model")
     else:
         task_dir = _task_dir(dir, task)
     r = _judge(task_dir, judge, os.path.join(dir, "judge.log"))
