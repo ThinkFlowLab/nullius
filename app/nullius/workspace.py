@@ -810,11 +810,7 @@ def _update_index(ws: Workspace, change: Callable) -> None:
     writers at once, each reads what the other wrote, so neither change is lost. Nothing
     once the workspace's folder is gone, renamed or deleted: no writer that began before
     makes its old folder again."""
-    try:
-        os.mkdir(ws.jobs_dir)
-    except FileExistsError:
-        pass
-    except FileNotFoundError:
+    if not _jobs_folder(ws):
         return
     try:
         with ondisk.locked(_index_path(ws) + ".lock"):
@@ -825,6 +821,18 @@ def _update_index(ws: Workspace, change: Callable) -> None:
                 _write_index(ws, index)
     except FileNotFoundError:                   # its folder moved away meanwhile
         pass
+
+
+def _jobs_folder(ws: Workspace) -> bool:
+    """*ws*'s ``jobs/`` there, made in its folder when need be. False once that folder is
+    gone, renamed or deleted: no writer that began before makes it again."""
+    try:
+        os.mkdir(ws.jobs_dir)
+    except FileExistsError:
+        pass
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _write_index(ws: Workspace, index: dict) -> None:
@@ -855,7 +863,8 @@ def stored_counts(ws: Workspace, key) -> dict | None:
 
 
 def store_counts(ws: Workspace, key, counts: dict | None) -> None:
-    """*counts* of *ws* kept beside its job caches under *key*; None removes them."""
+    """*counts* of *ws* kept beside its job caches under *key*; None removes them. Nothing
+    kept once *ws*'s folder is gone, renamed or deleted (``_write_cache``)."""
     path = os.path.join(ws.jobs_dir, "counts.json")
     if counts is None:
         try:
@@ -863,8 +872,12 @@ def store_counts(ws: Workspace, key, counts: dict | None) -> None:
         except OSError:
             pass
         return
-    os.makedirs(ws.jobs_dir, exist_ok=True)
-    ondisk.write_whole(path, json.dumps({"version": COUNTS_VERSION, "key": _key_digest(key), "counts": counts}))
+    if not _jobs_folder(ws):
+        return
+    try:
+        ondisk.write_whole(path, json.dumps({"version": COUNTS_VERSION, "key": _key_digest(key), "counts": counts}))
+    except FileNotFoundError:                   # its folder moved away meanwhile
+        pass
 
 
 # Jobs already decoded in this process, by cache file: (signature, Job, trial
@@ -899,8 +912,11 @@ def _cached_as(path: str, sig: str | None) -> bool:
         return False
 
 
-def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) -> None:
-    os.makedirs(ws.jobs_dir, exist_ok=True)
+def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) -> bool:
+    """*job*'s parse kept in *ws*'s ``jobs/``. False, nothing written, once *ws*'s folder is
+    gone, renamed or deleted: no parse that began before makes its old folder again."""
+    if not _jobs_folder(ws):
+        return False
     body = {n: getattr(job, n) for n in _JOB_FIELDS if n != "trials"}
     dumps = lambda obj: json.dumps(obj, default=_encode, ensure_ascii=False)     # the C encoder; json.dump's is Python
 
@@ -911,7 +927,11 @@ def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) 
         for i, t in enumerate(job.trials):
             fh.write(("," if i else "") + dumps(_trial_to_dict(t)))
         fh.write("]}}")
-    ondisk.write_whole(path, write)
+    try:
+        ondisk.write_whole(path, write)
+    except FileNotFoundError:                   # its folder moved away meanwhile
+        return False
+    return True
 
 
 def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Callable | None = None) -> tuple:
@@ -971,8 +991,7 @@ def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None) -
         # a trial whose own files are as they were parses the same: kept, not read again
         reuse = lambda sub: before.get(sub) if old_sigs.get(sub) and old_sigs.get(sub) == trial_sigs.get(sub) else None
     job = parse.parse_job(job_dir, reuse=reuse)
-    if sig:
-        _write_cache(ws, path, sig, head, job)
+    if sig and _write_cache(ws, path, sig, head, job):
         with _DECODED_LOCK:
             _DECODED[path] = (sig, job, trial_sigs, head)
         _note_in_index(job_dir, job, index, sig, head)

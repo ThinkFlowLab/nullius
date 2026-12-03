@@ -830,11 +830,27 @@ class Cache(unittest.TestCase):
         write = workspace._write_cache
 
         def renamed(ws, *rest):                                           # the other request, before the index write
-            write(ws, *rest)
+            kept = write(ws, *rest)
             workspace.rename(self.home, workspace.load(self.home, self.ws.name), "moved")
-        with patch.object(workspace, "_write_cache", side_effect=renamed):
+            return kept
+        with patch.object(workspace, "_write_cache", side_effect=renamed), \
+                patch.object(workspace, "_update_index", wraps=workspace._update_index) as index_write:
             workspace.load_job(self.ws, self.job_dir)
+        self.assertEqual(index_write.call_count, 1)
         self.assertFalse(os.path.exists(self.ws.dir))
+
+    def test_a_parse_that_outlives_a_rename_makes_no_old_folder(self):
+        parse_job = parse.parse_job
+
+        def renamed(*args, **kwargs):                                     # the other request, before the cache write
+            job = parse_job(*args, **kwargs)
+            workspace.rename(self.home, workspace.load(self.home, self.ws.name), "moved")
+            return job
+        with patch.object(parse, "parse_job", side_effect=renamed):
+            job, from_cache = workspace.load_job(self.ws, self.job_dir)
+        self.assertEqual((len(job.trials), from_cache), (2, False))
+        self.assertFalse(os.path.exists(self.ws.dir))
+        self.assertIsNone(workspace.load(self.home, self.ws.name, strict=True))     # the old name is free for a launch
 
     def test_a_refresh_waits_for_an_index_write_and_leaves_no_entry(self):
         inside, go = threading.Event(), threading.Event()
@@ -855,10 +871,13 @@ class Cache(unittest.TestCase):
         write = workspace._write_cache
 
         def refreshed(ws, *rest):                                         # the other request, before the index lock is taken
-            write(ws, *rest)
+            kept = write(ws, *rest)
             workspace.clear_cache(ws)
-        with patch.object(workspace, "_write_cache", side_effect=refreshed):
+            return kept
+        with patch.object(workspace, "_write_cache", side_effect=refreshed), \
+                patch.object(workspace, "_update_index", wraps=workspace._update_index) as index_write:
             workspace.load_job(self.ws, self.job_dir)
+        self.assertEqual(index_write.call_count, 1)
         self.assertEqual((workspace.job_index(self.ws), self.ws.n_cached), ({}, 0))
         self.assertFalse(workspace.load_job(self.ws, self.job_dir)[1])    # parsed again, and listed with its parse
         self.assertEqual((list(workspace.job_index(self.ws)), self.ws.n_cached), ([self.job_dir], 1))
