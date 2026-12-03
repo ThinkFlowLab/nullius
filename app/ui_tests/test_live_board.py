@@ -393,6 +393,15 @@ class LiveBoard(unittest.TestCase):
             self.assertIn(">0.000<", rows[1]); self.assertNotIn("Divide by nothing", html)
             runs = self.client.get("/runs"); self.addCleanup(runs.close)
             self.assertEqual(runs.status_code, 200)
+            css = (APP_DIR / "static/runs/launches.css").read_text()
+            # Scored segments use the neutral fallback; stopped trials have their own colour.
+            for outcome, expected in (("scored", "var(--c, var(--text-faint))"), ("cancelled", "var(--cancelled)")):
+                background = None
+                for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+                    if {".la-mix span", f".la-mix .oc-{outcome}"}.intersection(s.strip() for s in selectors.split(",")):
+                        if match := re.search(r"\bbackground:\s*([^;]+);", body):
+                            background = match[1]
+                self.assertEqual(background, expected, outcome)
             live = self.client.get("/job/parts-arm/live"); self.addCleanup(live.close)
             board = live.get_json()
             self.assertEqual((board["state"], board["counts"]["scored"], board["counts"]["resolved"]), ("finished", 2, 0))

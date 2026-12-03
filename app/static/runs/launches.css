@@ -64,7 +64,6 @@
 .la-mix .oc-rate_limited { background: var(--rate_limited); } .la-mix .oc-api_error { background: var(--api_error); }
 .la-mix .oc-setup_error { background: var(--setup_error); } .la-mix .oc-unknown { background: var(--unknown); }
 .la-mix .oc-spending_cap { background: var(--spending_cap); } .la-mix .oc-cancelled { background: var(--cancelled); }
-.la-mix .oc-scored { background: var(--scored); }
 .la-mix .oc-scored.sb-full { background: var(--resolved); } .la-mix .oc-scored.sb-zero { background: var(--failed_verification); }
 .la-mix .oc-scored.sb-partial { background: linear-gradient(to top, var(--resolved) 3px, var(--surface) 3px 4px, var(--failed_verification) 4px); }
 .la-mix span + span { box-shadow: inset 1.5px 0 0 var(--surface); }
