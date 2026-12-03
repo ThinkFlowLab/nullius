@@ -4,7 +4,7 @@
     "gpt": {
       "key": "gpt",
       "label": "Browser Use with GPT-4o",
-      "summary": "browser-use's agent with ChatOpenAI(model=\"gpt-4o\"): the page's elements as text",
+      "summary": "Browser Use's agent with GPT-4o. It reads each page as text.",
       "models": [
         "gpt-4o"
       ],
@@ -26,7 +26,7 @@
     "claude": {
       "key": "claude",
       "label": "Browser Use with Claude",
-      "summary": "browser-use's agent with ChatAnthropic(model=\"claude-sonnet-4-6-20250514\") over Anthropic's Messages API: the page's elements as text",
+      "summary": "Browser Use's agent with Claude Sonnet 4.6, over Anthropic Messages. It reads each page as text.",
       "models": [
         "claude-sonnet-4-6-20250514"
       ],
