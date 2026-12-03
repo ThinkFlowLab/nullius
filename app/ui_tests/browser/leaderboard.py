@@ -758,12 +758,13 @@ class LeaderboardBrowser(unittest.TestCase):
         self.open('/leaderboard')
         self.choose('[data-pager="leaderboard-table"] [data-per]', 0)       # five rows a page: the sixth agent is on the second
         note = self.page.locator('[data-pager="leaderboard-table"] [data-note]')
-        expect(note).to_have_text('1–5 of 9')
+        expect(note).to_have_text(re.compile(r'^1–5 of \d+$'))
+        total = int(note.inner_text().rsplit(' ', 1)[1])                   # every agent the board lists, not only those run
         sixth = self.page.locator('tbody tr[data-sort-group="0"]').nth(5)
         expect(sixth).to_be_hidden()
         key = sixth.get_attribute('data-key')
         self.page.evaluate("key=>{const s=document.querySelector('[data-agent-select]');s.value=key;s.dispatchEvent(new Event('change'));}", key)
-        expect(note).to_have_text('6–9 of 9')                              # the table turned to its page
+        expect(note).to_have_text(f'6–{min(total, 10)} of {total}')        # the table turned to its page
         expect(sixth).to_be_visible()
         expect(sixth).to_have_class(re.compile(r'\blb-sel\b'))
         self.assertFalse(self.errors)
