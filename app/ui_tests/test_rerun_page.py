@@ -26,6 +26,7 @@ from .test_routes import web
 from web import execute
 
 UNITS = ["t-0", "t-1", "t-2"]
+AGAIN = execution.Execution.again
 
 
 def trial_name(k):
@@ -383,6 +384,31 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertEqual(execution.recorded(str(self.tmp / "runs" / "r1"))[0]["caps"], {})
         self.assertEqual((plan.read_bytes(), plan.stat().st_mtime_ns, plan.stat().st_ino), written)               # a cap is the record's, never the plan's
         self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "$0.40 spent · Change")
+
+    def test_a_rerun_that_found_its_run_before_the_delete_writes_nothing_where_it_was(self):
+        """The POST reads the job's cap, Delete launch goes meanwhile: the cap the job now holds is not settled
+        into the deleted run's folder, nor into a new run of its name."""
+        made = {name: self.run_of(name) for name in ("r1", "r2")}
+        for d in made.values():
+            self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
+        self.open(*[d.parent for d in made.values()])
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        real, replaced = execute.rerun.budget, {}
+        for name in made:
+            execution.EXECUTIONS[f"{name}-1"].caps = {name: 4.0}                  # the page's cap, now the job's own
+
+            def deleted_meanwhile(*a, name=name, **kw):
+                got = real(*a, **kw)
+                execution.delete([name], str(self.tmp / "ws"))
+                if name == "r2":                                                  # a new launch takes its name
+                    self.run_of(name)
+                    replaced[name] = (self.tmp / "runs" / name / "run.json").read_bytes()
+                return got
+            with patch.object(execute.rerun, "budget", deleted_meanwhile):
+                r = self.post(name, {"trials": [trial_name(0)]})
+            self.assertEqual(r.status_code, 409, r.get_data(as_text=True))
+        self.assertFalse((self.tmp / "runs" / "r1").exists())
+        self.assertEqual((self.tmp / "runs" / "r2" / "run.json").read_bytes(), replaced["r2"])
 
     def test_a_change_is_refused_at_or_under_what_was_spent_and_while_a_later_run_goes_on(self):
         d = self.run_of()

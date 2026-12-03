@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import shutil
+import threading
 from pathlib import Path
 from unittest import mock
 
@@ -92,6 +93,95 @@ class Here(Base):
         self.assertEqual(ex.job_state("j1"), first)
         self.assertIsNone(ex.refused("j1"))
         self.assertFalse(ex.never_ran("j1"))
+
+    def test_a_run_being_deleted_runs_nothing_again(self):
+        ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
+        execution.EXECUTIONS[ex.id] = ex
+        gate, real, said = self.tmp / "go", execution._run_deletion, []
+        self.addCleanup(gate.write_text, "")
+        def rerun_meanwhile(*a, **kw):
+            found = real(*a, **kw)                                              # Rerun pressed once the delete found the run ended
+            try:
+                ex.again(part(f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
+            except ValueError as e:
+                said.append(str(e))
+            return found
+        with mock.patch.object(execution, "_run_deletion", rerun_meanwhile):
+            execution.delete(["std-here"], str(self.tmp / "ws"), str(self.tmp / "runs"))
+        self.assertEqual((said, ex.state), (["std-here is being deleted: nothing was started"], "done"))
+        self.assertFalse(os.path.exists(ex.dir))
+
+    def test_a_delete_over_a_run_another_delete_holds_lets_no_rerun_in(self):
+        ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
+        execution.EXECUTIONS[ex.id] = ex
+        gate = self.tmp / "go"
+        self.addCleanup(gate.write_text, "")
+        slow = execution.Plan(name="std-two", script="", runner="standard", model="m-1", key_var="OPENAI_API_KEY", url_var="",
+                              parts=[{"id": "slow", "label": "Slow", "script": f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"}])
+        two = self.until(execution.Execution(slow, root=str(self.tmp / "runs"), key="sk-first-key-0001").start(), "running")
+        execution.EXECUTIONS[two.id] = two
+        reached, go, real = threading.Event(), threading.Event(), execution._remove_run
+        def paused(path):
+            reached.set(); go.wait(10)
+            return real(path)
+        args = (str(self.tmp / "ws"), str(self.tmp / "runs"))
+        with mock.patch.object(execution, "_remove_run", paused):
+            first = threading.Thread(target=execution.delete, args=(["std-here"], *args))
+            first.start(); self.addCleanup(go.set)
+            self.assertTrue(reached.wait(10))                                   # Delete A, about to remove std-here
+            with self.assertRaises(ValueError):
+                execution.delete(["std-here", "std-two"], *args)                  # Delete B, over a launch with a running shard
+            with self.assertRaisesRegex(ValueError, "std-here is being deleted"):
+                ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
+            go.set(); first.join(10)
+        self.assertEqual((ex.state, os.path.exists(ex.dir), two.state), ("done", False, "running"))
+
+    def test_a_rerun_that_found_its_run_before_the_delete_never_reaches_a_new_run_of_its_name(self):
+        ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
+        execution.EXECUTIONS[ex.id] = ex
+        execution.delete(["std-here"], str(self.tmp / "ws"), str(self.tmp / "runs"))
+        new = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
+        execution.EXECUTIONS[new.id] = new
+        with self.assertRaisesRegex(ValueError, "std-here is being deleted: nothing was started"):
+            ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})   # the page's POST, held since it found ex
+        self.assertFalse((Path(new.dir) / "run-again-1.sh").exists())
+        self.assertEqual(execution.recorded(new.dir)[0]["id"], new.id)
+
+    def test_a_delete_waiting_on_a_rerun_s_lock_finds_it_running(self):
+        ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
+        execution.EXECUTIONS[ex.id] = ex
+        gate = self.tmp / "go"
+        self.addCleanup(gate.write_text, "")
+
+        class Seen:
+            """The run's lock, saying when the delete's thread asks for it."""
+            def __init__(self, lock):
+                self.lock, self.asked = lock, threading.Event()
+            def __enter__(self):
+                if threading.current_thread().name == "deleter":
+                    self.asked.set()
+                return self.lock.__enter__()
+            def __exit__(self, *a):
+                return self.lock.__exit__(*a)
+        ex._turn = seen = Seen(ex._turn)
+        said = []
+        def deleting():
+            try:
+                execution.delete(["std-here"], str(self.tmp / "ws"), str(self.tmp / "runs"))
+            except ValueError as e:
+                said.append(str(e))
+        deleter = threading.Thread(target=deleting, name="deleter")
+        with seen:                                                              # Rerun, holding the run's lock
+            ex.again(part(f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
+            deleter.start()
+            self.assertTrue(seen.asked.wait(10), "the delete never asked for the run's lock")
+        deleter.join(10)
+        self.assertEqual(len(said), 1, said)
+        self.assertRegex(said[0], r"^std-here is (preparing|running): stop it before you delete it$")
+        self.assertTrue(os.path.isdir(ex.dir))
+        self.assertIn(ex.id, execution.EXECUTIONS)
+        gate.write_text("")
+        self.assertEqual(self.wait(ex).state, "done", ex.lines)
 
     def test_the_cli_s_rerun_is_the_command_and_its_words_reach_it(self):
         """The generated command runs precisely the named tasks of a finished job."""

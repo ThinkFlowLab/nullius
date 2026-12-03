@@ -430,6 +430,7 @@ class Execution:
         # A Stop (the page's thread) and the run's own thread pausing or ending, each with the record
         # it saves, one at a time: a Stop is never written over, a record never half of each.
         self._turn = threading.RLock()
+        self.deleted = False                        # its folder went with Delete launch: it never runs again (``again``)
         self._lock = threading.RLock()              # the log's lines: a look's trial lines hold it from their record to the last
         self.thread: Optional[threading.Thread] = None
         self._lines: List[str] = []
@@ -946,10 +947,12 @@ class Execution:
         mirrored back as it goes. The part's files are its own
         (``run-<part>``): nothing of a part before is read as its. Its end is
         the run's; each job's own end stays its first part's (``job_state``).
-        ValueError while the run lives."""
+        ValueError while the run lives or is being deleted."""
         with self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
+            if self._deleting():
+                raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
             _write_script(self.dir, _base(part) + ".sh", part["script"])   # first: a record never names a script that is not there
             self.plan.parts.append(dict(part))
             self._credentials(None, None, env)
@@ -962,6 +965,18 @@ class Execution:
         self.thread = threading.Thread(target=self._main_again, name=f"run-{self.plan.name}", daemon=True)
         self.thread.start()
         return self
+
+    def _deleting(self) -> bool:
+        """Its folder went with Delete launch, or a delete holds it: nothing of it is written again."""
+        return self.deleted or os.path.realpath(self.dir) in _DELETING
+
+    def drop_cap(self, job_id: str) -> None:
+        """The cap set on the page for ``job_id`` (``caps``) is dropped from the record, once the job's own
+        holds it; nothing is written for a run being deleted."""
+        with self._turn:
+            if job_id in self.caps and not self._deleting():
+                self.caps = {k: v for k, v in self.caps.items() if k != job_id}
+                self._save()
 
     def _main_again(self) -> None:
         try:
@@ -2455,6 +2470,12 @@ def _remove_run(path: str) -> None:
     os.rmdir(path)
 
 
+# The run folders a delete holds, each by one delete (``_CLAIMS``): none of their runs takes one more part
+# (``Execution.again``) until it is done.
+_DELETING: set = set()
+_CLAIMS = threading.Lock()
+
+
 def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), run: Optional[Callable] = None) -> dict:
     """Delete the runs *names* of one launch (``deletion`` says what goes):
     per run its folder, its entry here, its roots, parsed jobs and judgements
@@ -2462,7 +2483,29 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
     *copies*. Returns ``deletion``'s answer, with ``stays``: the runs whose
     folder could not go (they keep everything else), and ``kept``: one line
     per thing that stays. The judgements of the user's store go last, once
-    every folder went or stayed: those of a job no folder of which is left."""
+    every folder went or stayed: those of a job no folder of which is left.
+    Each run is held by this delete alone, then found ended under its own
+    lock, so a Rerun meanwhile is refused; ValueError for one alive or held
+    by another delete."""
+    held = []
+    try:
+        for n in dict.fromkeys(names):
+            path = run_folder(n, root)
+            with _CLAIMS:
+                if path in _DELETING:
+                    raise ValueError(f"{n} is being deleted")
+                _DELETING.add(path); held.append(path)
+            for ex in [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == path]:
+                with ex._turn:
+                    if ex.state in ALIVE:
+                        raise ValueError(f"{n} is {ex.state}: stop it before you delete it")
+        return _delete(names, home, root, copies, run)
+    finally:
+        with _CLAIMS:
+            _DELETING.difference_update(held)
+
+
+def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optional[Callable]) -> dict:
     gone = deletion(names, home, root, final=True)
     gone["stays"], gone["kept"] = [], []
     went = []
@@ -2475,7 +2518,9 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
             continue
         went.append(r)
         for key in [k for k, e in EXECUTIONS.items() if os.path.realpath(e.dir) == r["dir"]]:
-            del EXECUTIONS[key]
+            ex = EXECUTIONS.pop(key)
+            with ex._turn:
+                ex.deleted = True                     # before its claim goes: a Rerun that found it is refused
         for w in r["workspaces"]:
             judgements.forget(w["ws"].dir, w["judged"])
             # read again: another run of the launch may have left this workspace already

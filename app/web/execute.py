@@ -363,9 +363,7 @@ def job_cap(job, ex, settle: bool = False) -> dict | None:
     except (OSError, ValueError, TypeError, KeyError):
         return None
     if settle and set_here is not None and got is not None and not got["changed"]:
-        with ex._turn:
-            ex.caps = {k: v for k, v in ex.caps.items() if k != job.job_id}
-            ex._save()
+        ex.drop_cap(job.job_id)
     return got
 
 
