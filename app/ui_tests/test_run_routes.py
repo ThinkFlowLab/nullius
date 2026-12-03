@@ -1687,6 +1687,22 @@ class WorkspacesPage(unittest.TestCase):
         self.assertNotIn(self.other().name, web.workspaces._COUNTS)
         self.assertEqual(counted_again()[1], True)                                                # counted each time
 
+    def test_a_count_whose_workspace_moves_meanwhile_makes_no_old_folder(self):
+        for how, change in (("rename", lambda ws: workspace.rename(self.home, ws, "moved")), ("delete", lambda ws: workspace.delete(self.home, ws.name))):
+            with self.subTest(how):
+                other = workspace.create(self.home, [str(self.run_dir / "jobs")], label=how, opened=False)
+                write, done = workspace._write_cache, []
+
+                def moved(ws, *rest):                                       # another request, before the parse is kept
+                    if ws.name == other.name and not done:
+                        done.append(change(workspace.load(self.home, other.name)))
+                    return write(ws, *rest)
+                with patch.object(workspace, "_write_cache", side_effect=moved):
+                    self.assertEqual(self.get("/workspaces").status_code, 200)
+                self.assertTrue(done)
+                self.assertFalse(os.path.exists(other.dir), os.listdir(other.dir) if os.path.isdir(other.dir) else "")
+                self.assertIsNone(workspace.load(self.home, other.name, strict=True))     # the old name is free for a launch
+
     def test_counts_from_the_disk_are_todays_for_every_workspace(self):
         from tests.test_feasibility import write_job
         live = str(self.tmp / "live"); write_job(live, "l-a", "my-agent", {"a": 1}); write_job(live, "l-nop", "nop", {"a": 0})

@@ -491,6 +491,7 @@ class Fold(unittest.TestCase):
     def test_a_fold_is_read_again_only_when_the_workspace_parses_a_shard_again(self):
         dirs = [write_shard(self.tmp, f"c{i}", self.split[i], i, 3) for i in (1, 2)]
         ws = workspace.Workspace("w", "W", [self.tmp], "2026-01-01", "2026-01-01", os.path.join(self.tmp, "ws"), [self.tmp])
+        os.mkdir(ws.dir)
         with patch.object(merge, "check", wraps=merge.check) as check:
             first = launches.fold([workspace.load_job(ws, d)[0] for d in dirs])
             self.assertEqual(launches.fold([workspace.load_job(ws, d)[0] for d in dirs]), first)
