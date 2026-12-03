@@ -185,6 +185,15 @@ class JobShow(Scratch):
         out = self.sh("runs.cli", "show", self.tmp, "pair", "t__b")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue(out.stdout.startswith("pair~b-m-2/t__b\n"), out.stdout)
+        # the folder as the root, however spelled: the same ids, and the same identity
+        for root in (job, job + os.sep, os.path.join(job, ".")):
+            self.assertEqual(self.sh("runs.cli", "list", root).stdout, "pair~a-m-1\npair~b-m-2\n", root)
+            out = self.sh("runs.cli", "show", root, "pair~a-m-1")
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertTrue(out.stdout.startswith("pair~a-m-1\n"), out.stdout)
+        self.assertEqual({j.uid for root in (job, job + os.sep) for j in parse.load_all([root])},
+                         {j.uid for j in parse.load_all([job])})
+        self.assertGreaterEqual(int(parse.SCHEMA), 35)                  # a job cached with the empty id is read again
         # a trial of an agent its config does not list: the folder's own job, beside its agents' runs
         os.makedirs(os.path.join(job, "t__z"))
         with open(os.path.join(job, "t__z", "result.json"), "w", encoding="utf-8") as fh:
@@ -201,6 +210,16 @@ class JobShow(Scratch):
             os.makedirs(os.path.dirname(os.path.join(self.tmp, name, path)), exist_ok=True)
             with open(os.path.join(self.tmp, name, path), "w", encoding="utf-8") as fh:
                 json.dump(doc, fh)
+
+    def test_a_root_through_a_link_then_up_lists_the_job_it_reaches(self):
+        # `empty/via` links to `real/pair/child`: `empty/via/../nested` is `real/pair/nested`, not `empty/nested`
+        self._harbor("real/pair/nested", [("a", "m/1")], [("a__t", "a")], "2026-01-01T00:00:00+00:00")
+        os.makedirs(os.path.join(self.tmp, "real", "pair", "child"))
+        os.makedirs(os.path.join(self.tmp, "empty"))
+        os.symlink(os.path.join(self.tmp, "real", "pair", "child"), os.path.join(self.tmp, "empty", "via"))
+        for root in ("empty/via/../nested", "empty/via/.."):
+            out = self.sh("runs.cli", "list", os.path.join(self.tmp, root))
+            self.assertEqual((out.returncode, out.stdout), (0, "nested\n"), (root, out.stderr))
 
     def test_a_view_id_a_newer_folder_also_holds_opens_what_the_page_opens(self):
         # the page takes the first job of an id in the order the folders are found, not the newest

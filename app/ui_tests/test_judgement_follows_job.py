@@ -110,9 +110,15 @@ class JudgementFollowsTheJob(unittest.TestCase):
             self.assertFalse((self.tmp / "data" / "judgements" / jx.uid).exists())
 
     def test_a_record_kept_before_that_two_jobs_of_one_name_may_own_is_copied_by_neither_save(self):
-        copy_job(self.tmp / "one" / "job-x", "2026-01-01T00:00:00Z")
-        copy_job(self.tmp / "two" / "job-x", "2026-02-02T00:00:00Z")
-        both = workspace.create(web.shared.WS_HOME, [str(self.tmp / "one"), str(self.tmp / "two")], "Both")
+        for spelt in ("", os.sep):                                                      # the job itself a root, as `job-x/**` gives it
+            with self.subTest(root=f"job-x{spelt}"):
+                self._copied_by_neither(self.tmp / ("slash" if spelt else "plain"), spelt)
+
+    def _copied_by_neither(self, tmp, spelt):
+        copy_job(tmp / "one" / "job-x", "2026-03-03T00:00:00Z" if spelt else "2026-01-01T00:00:00Z")
+        copy_job(tmp / "two" / "job-x", "2026-04-04T00:00:00Z" if spelt else "2026-02-02T00:00:00Z")
+        roots = [str(tmp / "one") if not spelt else str(tmp / "one" / "job-x") + spelt, str(tmp / "two")]
+        both = workspace.create(web.shared.WS_HOME, roots, "Both" + spelt.replace(os.sep, "-slash"))
         web.shared.open_workspace(both)
         old = Path(both.dir) / "judgements" / "job-x"; old.mkdir(parents=True)
         (old / f"{TRIAL}.json").write_text(json.dumps({Q.VERSION: {"questions": Q.VERSION, "answers": {"kept": {"choice": "x"}},

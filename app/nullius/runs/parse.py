@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "34"
+SCHEMA = "35"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -913,6 +913,9 @@ def find_job_dirs(roots, strict=None) -> list[str]:
 
     def add(path: str) -> None:
         real = os.path.realpath(path)
+        tidy = os.path.normpath(path)     # `pair/`, as a glob `pair/**` gives it, is `pair` to every reader,
+        if os.path.realpath(tidy) == real:  # unless `..` after a link would make it another folder
+            path = tidy
         if real not in seen:
             seen.add(real)
             found.append(path)
@@ -1366,7 +1369,7 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
         dataset, n_tasks = "", 0
 
     job = Job(
-        job_id=os.path.basename(job_dir),
+        job_id=os.path.basename(os.path.abspath(job_dir)),   # `pair/` and `pair/.` are `pair` too
         dir=job_dir,
         model_name=model,
         dataset=os.path.basename(dataset.rstrip("/")) if dataset else "",
@@ -1535,7 +1538,7 @@ def views_of(jobs, folder: str, within: str = "") -> list[tuple]:
         first.setdefault(j.job_id, j)
     real = os.path.realpath(within) if within else ""
     return [(j, first[j.job_id] is j) for j in jobs if j.job_id.rpartition("~")[0] == folder
-            and os.path.basename(os.path.normpath(j.dir)) == folder and (not real or os.path.realpath(j.dir) == real)]
+            and os.path.basename(os.path.abspath(j.dir)) == folder and (not real or os.path.realpath(j.dir) == real)]
 
 
 def view_of_trial(views, trial_name: str):
