@@ -1,0 +1,596 @@
+diff --git a/harness/personal-agent/services/agent_bridge/src/server_engine/hive_bee_runtime.py b/harness/personal-agent/services/agent_bridge/src/server_engine/hive_bee_runtime.py
+index 8d96d32..2791718 100644
+--- a/harness/personal-agent/services/agent_bridge/src/server_engine/hive_bee_runtime.py
++++ b/harness/personal-agent/services/agent_bridge/src/server_engine/hive_bee_runtime.py
+@@ -237,10 +237,14 @@ def compose_bee_runtime(bootstrap, registry, adapter, *, settings: BeeRuntimeSet
+     if hive_tools is not None and hive_tools.tools:
+         existing = effect_settings.tools if effect_settings.enabled else ()
+         effect_settings = replace(effect_settings, mode="effects", tools=(*existing, *hive_tools.tools))
++    plugin_tools = () if installed_plugins is None else (installed_plugins.reader.reference,)
++    session_mcp = services.get("session_mcp")
++    if session_mcp is not None:
++        plugin_tools = (*plugin_tools, session_mcp.register(registry))
+     registration = register_workswarm_bee(registry, adapter, resolver,
+         environment=getattr(adapter, "environment", {}), settings=settings, tools=product_search,
+         skills=() if installed_plugins is None else installed_plugins.skill_refs,
+-        plugin_tools=() if installed_plugins is None else (installed_plugins.reader.reference,),
++        plugin_tools=plugin_tools,
+         catalog_tools=hive_tools is not None and bool(hive_tools.tools) and hive_tools.runtime_tools)
+     execution = BeeHostExecution(repository, registry, registration, host=host, settings=settings)
+     execution.input_sources = BeeInputSources(
+diff --git a/harness/personal-agent/services/agent_bridge/src/server_engine/server.py b/harness/personal-agent/services/agent_bridge/src/server_engine/server.py
+index 6a588aa..2de3c05 100644
+--- a/harness/personal-agent/services/agent_bridge/src/server_engine/server.py
++++ b/harness/personal-agent/services/agent_bridge/src/server_engine/server.py
+@@ -405,6 +405,7 @@ class Bridge:
+         self._hive_shared_home_guard = None
+ 
+         self._hive_bee_scheduler = None
++        self._hive_session_mcp = None
+         self.hive_bee_runtime = None
+         self._hive_answer_gateway = None
+         # Per-task Gateway push from install_hive_result_gateway; the SC03-D2 notice
+@@ -865,6 +866,13 @@ class Bridge:
+         from .hive_memory_reads import configured_global_memory, hive_memory_services
+         tool_services = hive_memory_services(self.engine, self._hive_bootstrap.scope.workspace_id,
+                                              global_memory=configured_global_memory(self.engine.path))
++        mcp_config = environment.get('DIGITALMATE_HIVE_SESSION_MCP')
++        if mcp_config:
++            from dm_hive_tools.session_mcp import SessionMcp
++            scope = self._hive_bootstrap.scope
++            self._hive_session_mcp = SessionMcp(mcp_config, owner_id=scope.principal_id,
++                                                room_id=scope.workspace_id)
++            tool_services['session_mcp'] = self._hive_session_mcp
+         # Temporary Runtime composition only; plugin business behavior has no Bridge dependency.
+         from dm_skill_plugins.assembly import prepare_plugins
+         installed_plugins = prepare_plugins(environment)
+@@ -1221,6 +1229,8 @@ class Bridge:
+                 await start()
+                 self._check_running()
+             self.engine.session_maintenance.start(legacy_dispatch=False)
++            if self._hive_session_mcp is not None:
++                await self._hive_session_mcp.start()
+             await self._hive_turn_service.initialize()
+             self._hive_turn_service.start_recovery()
+             # H-R3 (#1313): SC05-M2 live ingestion keeps Global Memory current after the cutover.
+@@ -1369,6 +1379,8 @@ class Bridge:
+                        if self._hive_bee_scheduler is not None else {})
+         if self.hive_bee_runtime is not None and self.hive_bee_runtime.effects is not None:
+             bee_runtime["Hive Bee effect gate"] = self.hive_bee_runtime.effects.close()
++        if self._hive_session_mcp is not None:
++            bee_runtime["Hive session MCP"] = self._hive_session_mcp.close()
+         settled &= await self._shutdown_phase({
+             "backend": self._backend.stop(), **bee_runtime,
+             **{f"retired backend {index}": backend.stop() for index, backend in enumerate(self._retired_backends)},
+diff --git a/temp/hive-tools/SESSION_MCP.md b/temp/hive-tools/SESSION_MCP.md
+new file mode 100644
+index 0000000..6f8be4c
+--- /dev/null
++++ b/temp/hive-tools/SESSION_MCP.md
+@@ -0,0 +1,63 @@
++# Host-granted stdio MCP connector — local design candidate
++
++Base: `c0591ca421784c283fe6ea1b38364abc739c8115`. This patch adds a product
++connector; it is not part of that upstream revision or a released DigitalMate.
++No issue or PR has been opened. Design/owner review is required before merge.
++
++## Contract and ownership
++
++Runtime sets `DIGITALMATE_HIVE_SESSION_MCP` to an operator-owned JSON file:
++
++```json
++{"cwd":"/absolute/workspace","servers":[{"name":"example","command":"/absolute/server","args":[],"env":{}}]}
++```
++
++Keep this file outside the agent workspace, mode 0600. It contains launch
++permissions, potentially credentials, and must never come from model output.
++Only stdio is supported. The operator trusts the configured executable; this
++connector is not an OS sandbox. MCP children receive the SDK safe default
++environment plus the explicit environment, not the Host's provider environment.
++
++The grant belongs to the Host's principal and room. Nullius must create an
++isolated Host per ACP session; this is not a per-conversation ACL within a
++shared multi-user Home. Each matching Bee may call the configured tools.
++Discovery is read-only for Beebou and Bees. Execution is Bee-only through the
++existing Host effect gate, bound to the live Task/Run and journaled by the
++existing effect receipt owner. No second database or Store writes are added.
++
++`dm_hive_tools.session_mcp` owns connections, configuration validation and
++scope checks. `handlers/session_mcp.py` owns two catalog handlers:
++`list_mcp_tools` and `call_mcp_tool`. Bridge only supplies the operator config,
++Host scope, start and stop. The existing registry includes the configuration
++and implementation identity in exact Bee dependencies and Beebou provider identity.
++The connector remains with the Hive tools owner; Bridge wiring can retire when
++Runtime directly supplies this Host service.
++
++## Lifecycle and recovery
++
++Servers start once, before Hive accepts turns, retaining their MCP session state.
++Transport contexts enter and exit in one async task. Shutdown cancels outstanding
++calls and closes/reaps stdio children using the MCP SDK. Tool results preserve
++MCP content and `isError`; the existing Host output-size cap still applies.
++
++Unknown names, mismatched scope and revoked/changed config refuse before dispatch.
++Transport loss/timeouts after dispatch and revocation before result disclosure
++are uncertain effects, not success or definite refusal. The existing Host receipt
++prevents replay of an operation with an unknown outcome; no automatic external
++effect retry is introduced. Cancellation cannot undo an already executed remote
++side effect. Changing a grant requires a fresh Host session.
++
++## Verification and remaining acceptance
++
++`test_hive_tools_session_mcp.py` uses a real stdio MCP fixture and the production
++connector and effect provider. It checks discovery, state retention, tool errors,
++credential environment isolation, scope, config revocation, cancellation,
++transport uncertainty, receipt replay and absence of tools without a grant.
++The broader Hive tools suite and architecture gate also run. See the accompanying
++Nullius report for exact counts and the unchanged detached-shell baseline failure.
++
++This is a separate product patch. Nullius's bundled adapter still rejects supplied
++MCP servers at unpatched c059. A patched-product ACP configuration bridge, full
++Hive startup with this connector and an actual model-driven `agent.tools/v1` kit
++are not proven by the direct connector tests. Do not mark the MCP port passed.
++No model prompt, model client, agent loop or benchmark proof is changed here.
+diff --git a/temp/hive-tools/ownership.json b/temp/hive-tools/ownership.json
+index 98b3bc0..9e68d6c 100644
+--- a/temp/hive-tools/ownership.json
++++ b/temp/hive-tools/ownership.json
+@@ -242,6 +242,24 @@
+         "agent-service-accounting-contracts"
+       ],
+       "domains": []
++    },
++    {
++      "name": "hive-tools-session-mcp",
++      "path": "temp/hive-tools/src/dm_hive_tools/session_mcp.py",
++      "owner": "HIVE-TOOLS Host connector owner",
++      "status": "extracting",
++      "task": "DM31-HIVE",
++      "checked": true,
++      "public": [
++        "dm_hive_tools.session_mcp.SessionMcp"
++      ],
++      "internal": [],
++      "allowed": [
++        "registry"
++      ],
++      "domains": [
++        "Operator-granted MCP connection lifecycle; no receipt writer"
++      ]
+     }
+   ],
+   "adapters": [
+@@ -353,7 +371,8 @@
+       "allowed": [
+         "hive-tools-memory-reads",
+         "hive-tools-attachment-inputs",
+-        "hive-tools-inputs"
++        "hive-tools-inputs",
++        "hive-tools-session-mcp"
+       ]
+     }
+   ]
+diff --git a/temp/hive-tools/src/dm_hive_tools/config/tools.toml b/temp/hive-tools/src/dm_hive_tools/config/tools.toml
+index 07dee10..3168c88 100644
+--- a/temp/hive-tools/src/dm_hive_tools/config/tools.toml
++++ b/temp/hive-tools/src/dm_hive_tools/config/tools.toml
+@@ -412,3 +412,27 @@ beebou = true
+ enabled = true
+ lane = 1928
+ bee_listing = "host"
++
++# Local connector candidate under the Hive tools owner (#1749).
++[[tools]]
++name = "list_mcp_tools"
++aliases = []
++class = "read"
++provider = "agentcore"
++bee = true
++beebou = true
++enabled = true
++lane = 1749
++bee_listing = "host"
++
++# Local connector candidate under the Hive tools owner (#1749).
++[[tools]]
++name = "call_mcp_tool"
++aliases = []
++class = "exec"
++provider = "agentcore"
++bee = true
++beebou = false
++enabled = true
++lane = 1749
++bee_listing = "host"
+diff --git a/temp/hive-tools/src/dm_hive_tools/handlers/__init__.py b/temp/hive-tools/src/dm_hive_tools/handlers/__init__.py
+index 141c406..e9d80f0 100644
+--- a/temp/hive-tools/src/dm_hive_tools/handlers/__init__.py
++++ b/temp/hive-tools/src/dm_hive_tools/handlers/__init__.py
+@@ -16,10 +16,10 @@ from __future__ import annotations
+ 
+ from .base import CallContext, HandlerSet, ToolHandler
+ from .base import load_handlers as _load
+-from . import deliver, memory, plugin_skills, read, write_exec  # lanes: add your module here (#1784 extends read)
++from . import deliver, memory, plugin_skills, read, write_exec, session_mcp  # lanes: add your module here (#1784 extends read)
+ 
+ #: One entry per capability lane module.
+-HANDLER_MODULES = (read, deliver, memory, write_exec, plugin_skills)
++HANDLER_MODULES = (read, deliver, memory, write_exec, plugin_skills, session_mcp)
+ 
+ 
+ def load_handlers(catalog, modules: tuple = HANDLER_MODULES) -> HandlerSet:
+diff --git a/temp/hive-tools/src/dm_hive_tools/handlers/session_mcp.py b/temp/hive-tools/src/dm_hive_tools/handlers/session_mcp.py
+new file mode 100644
+index 0000000..88af8f8
+--- /dev/null
++++ b/temp/hive-tools/src/dm_hive_tools/handlers/session_mcp.py
+@@ -0,0 +1,37 @@
++"""Discovery and journaled calls for explicitly Host-granted MCP servers."""
++import json
++from .base import ToolHandler
++
++
++def refusal(tool, arguments):
++    if tool.name == "list_mcp_tools":
++        return "No arguments accepted" if arguments else None
++    if (set(arguments) != {"server", "tool", "arguments"}
++            or not isinstance(arguments.get("server"), str)
++            or not isinstance(arguments.get("tool"), str)
++            or not isinstance(arguments.get("arguments"), dict)):
++        return "Provide server, tool and arguments object"
++    return None
++
++
++async def listing(context, arguments):
++    value = await context.service("session_mcp").listing(context.binding)
++    return {"content": json.dumps(value, ensure_ascii=False)}
++
++
++async def call(context, arguments):
++    value = await context.service("session_mcp").call(context.binding, **arguments)
++    return {"content": json.dumps(value, ensure_ascii=False)}
++
++
++HANDLERS = (
++    ToolHandler("list_mcp_tools", "read",
++        "List tools explicitly granted by the Host, with server names and input schemas. Dispatch execution to a Bee.",
++        {"type": "object", "properties": {}, "additionalProperties": False},
++        refusal, listing, requires="session_mcp"),
++    ToolHandler("call_mcp_tool", "exec",
++        "Call a Host-granted MCP tool. Discover server, tool and input schema using list_mcp_tools first.",
++        {"type": "object", "properties": {"server": {"type": "string"}, "tool": {"type": "string"},
++            "arguments": {"type": "object"}}, "required": ["server", "tool", "arguments"], "additionalProperties": False},
++        refusal, call, requires="session_mcp"),
++)
+diff --git a/temp/hive-tools/src/dm_hive_tools/providers.py b/temp/hive-tools/src/dm_hive_tools/providers.py
+index 6df07b6..d6072ef 100644
+--- a/temp/hive-tools/src/dm_hive_tools/providers.py
++++ b/temp/hive-tools/src/dm_hive_tools/providers.py
+@@ -129,8 +129,10 @@ class AgentCoreTools:
+         digest = hashlib.sha256(resources.files("dm_hive_tools.config").joinpath("tools.toml").read_bytes())
+         for module in self.handlers.modules:
+             digest.update(inspect.getsource(module).encode() + b"\0")
+-        for name in ("agentcore.py", "workspace.py", "providers.py", "catalog.py", "inputs.py"):
++        for name in ("agentcore.py", "workspace.py", "providers.py", "catalog.py", "inputs.py", "session_mcp.py"):
+             digest.update(resources.files("dm_hive_tools").joinpath(name).read_bytes())
++        if "session_mcp" in self.services:
++            digest.update(self.services["session_mcp"].identity())
+         return b"dm-hive-tools-v1:" + digest.hexdigest().encode()
+ 
+ 
+diff --git a/temp/hive-tools/src/dm_hive_tools/session_mcp.py b/temp/hive-tools/src/dm_hive_tools/session_mcp.py
+new file mode 100644
+index 0000000..c6ca9e5
+--- /dev/null
++++ b/temp/hive-tools/src/dm_hive_tools/session_mcp.py
+@@ -0,0 +1,155 @@
++"""Operator-granted stdio MCP connections; effects remain owned by the Hive Host gate.
++
++One instance belongs to one isolated Host scope. Never construct this from model
++arguments. No credentials, commands or environment are returned in discovery.
++"""
++from __future__ import annotations
++
++import asyncio
++from contextlib import AsyncExitStack
++import hashlib
++import json
++from pathlib import Path
++
++
++class SessionMcp:
++    def __init__(self, path, *, owner_id: str, room_id: str):
++        self.path = Path(path)
++        raw = self.path.read_bytes()
++        if len(raw) > 262144:
++            raise ValueError("MCP configuration is too large")
++        self.digest = hashlib.sha256(raw).digest()
++        config = json.loads(raw)
++        if set(config) != {"cwd", "servers"}:
++            raise ValueError("MCP configuration requires cwd and servers")
++        self.cwd = config["cwd"]
++        if not isinstance(self.cwd, str) or not Path(self.cwd).is_absolute() or not Path(self.cwd).is_dir():
++            raise ValueError("MCP cwd must be an existing absolute directory")
++        rows = config["servers"]
++        if not isinstance(rows, list) or not 1 <= len(rows) <= 16:
++            raise ValueError("MCP requires 1 to 16 explicit servers")
++        self.servers = {}
++        for row in rows:
++            if not isinstance(row, dict) or set(row) - {"name", "command", "args", "env"}:
++                raise ValueError("Unsupported MCP server configuration")
++            name, command = row.get("name"), row.get("command")
++            args, env = row.get("args", []), row.get("env", {})
++            if (not isinstance(name, str) or not name or name in self.servers
++                    or not isinstance(command, str) or not command
++                    or not isinstance(args, list) or any(not isinstance(x, str) for x in args)
++                    or not isinstance(env, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env.items())):
++                raise ValueError("Invalid MCP server configuration")
++            self.servers[name] = {"command": command, "args": args, "env": env}
++        self.owner_id, self.room_id = owner_id, room_id
++        self.sessions, self.tools = {}, {}
++        self._runner = None
++        self._calls = set()
++        self._closing = False
++
++    def identity(self) -> bytes:
++        return b"hive-session-mcp-v1:" + hashlib.sha256(
++            Path(__file__).read_bytes() + self.digest).hexdigest().encode()
++
++    def register(self, registry):
++        """Bind the constructed connector identity through the published Registry API."""
++        from server.agent_service.registry.proxy import ImplementationRef
++        reference = ImplementationRef("tool", "hive-session-mcp", "1")
++        registry.register(reference, self, identity=self.identity(), ready=lambda: not self._closing)
++        return reference
++
++    def _authorize(self, binding, *, execute=False):
++        if (self._closing or binding is None or binding.owner_id != self.owner_id
++                or binding.room_id != self.room_id or (execute and binding.audience != "bee")):
++            raise ValueError("MCP grant is unavailable for this Host binding")
++        self._check_config()
++
++    def _check_config(self):
++        try:
++            unchanged = hashlib.sha256(self.path.read_bytes()).digest() == self.digest
++        except OSError:
++            unchanged = False
++        if not unchanged:
++            raise ValueError("MCP grant changed; start a new Host session")
++
++    async def start(self):
++        if self._runner is not None:
++            raise RuntimeError("MCP owner already started")
++        self._check_config()
++        self._ready = asyncio.get_running_loop().create_future()
++        self._stop = asyncio.Event()
++        self._runner = asyncio.create_task(self._serve())
++        try:
++            await asyncio.wait_for(asyncio.shield(self._ready), 30)
++        except BaseException:
++            await self.close()
++            raise
++
++    async def _serve(self):
++        from mcp import ClientSession, StdioServerParameters
++        from mcp.client.stdio import stdio_client
++        try:
++            # All AnyIO contexts enter and exit in this same task.
++            async with AsyncExitStack() as stack:
++                for name, row in self.servers.items():
++                    transport = await stack.enter_async_context(stdio_client(
++                        StdioServerParameters(**row, cwd=self.cwd)))
++                    session = await stack.enter_async_context(ClientSession(*transport))
++                    await session.initialize()
++                    listing = await session.list_tools()
++                    tools = list(listing.tools)
++                    seen = set()
++                    while listing.nextCursor:
++                        if listing.nextCursor in seen or len(tools) > 1024:
++                            raise RuntimeError("Invalid MCP discovery pagination")
++                        seen.add(listing.nextCursor)
++                        listing = await session.list_tools(cursor=listing.nextCursor)
++                        tools.extend(listing.tools)
++                    if len(tools) > 1024 or len({tool.name for tool in tools}) != len(tools):
++                        raise RuntimeError("Invalid MCP discovery size or duplicate tool")
++                    self.sessions[name] = session
++                    self.tools[name] = {tool.name: tool.model_dump(mode="json", exclude_none=True) for tool in tools}
++                self._ready.set_result(None)
++                await self._stop.wait()
++        except BaseException as exc:
++            if not self._ready.done():
++                self._ready.set_exception(exc)
++            raise
++        finally:
++            self.sessions.clear()
++
++    async def listing(self, binding):
++        self._authorize(binding)
++        if not self.sessions:
++            raise ValueError("MCP connector is not ready")
++        return {name: list(tools.values()) for name, tools in self.tools.items()}
++
++    async def call(self, binding, server, tool, arguments):
++        self._authorize(binding, execute=True)
++        if server not in self.sessions or tool not in self.tools.get(server, {}):
++            raise ValueError("MCP server or tool was not granted")
++        task = asyncio.current_task()
++        self._calls.add(task)
++        try:
++            # Transport failure after dispatch is uncertain, never a definite refusal.
++            try:
++                result = await asyncio.wait_for(self.sessions[server].call_tool(tool, arguments), 60)
++            except Exception as exc:
++                raise RuntimeError("MCP effect outcome is uncertain") from exc
++            try:
++                self._authorize(binding, execute=True)
++            except ValueError as exc:
++                raise RuntimeError("MCP grant revoked after dispatch; outcome withheld") from exc
++            return result.model_dump(mode="json", exclude_none=True)
++        finally:
++            self._calls.discard(task)
++
++    async def close(self):
++        self._closing = True
++        for call in tuple(self._calls):
++            call.cancel()
++        await asyncio.gather(*tuple(self._calls), return_exceptions=True)
++        if self._runner is not None:
++            self._stop.set()
++            if not self._ready.done():
++                self._runner.cancel()
++            await asyncio.gather(self._runner, return_exceptions=True)
+diff --git a/temp/hive-tools/tests/test_hive_tools_catalog.py b/temp/hive-tools/tests/test_hive_tools_catalog.py
+index 5eb48e0..1f5a79d 100644
+--- a/temp/hive-tools/tests/test_hive_tools_catalog.py
++++ b/temp/hive-tools/tests/test_hive_tools_catalog.py
+@@ -115,7 +115,8 @@ class ReceiptsLayoutTests(unittest.TestCase):
+ class BeeListingTests(unittest.TestCase):
+     def test_host_listing_needs_an_agentcore_row_without_aliases(self):
+         self.assertEqual({tool.name for tool in load_catalog().tools if tool.bee_listing == "host"},
+-                         {"native_search_memory", "native_read_memory", "native_search_conversations", "read_plugin_skill"})
++                         {"native_search_memory", "native_read_memory", "native_search_conversations", "read_plugin_skill",
++                      "list_mcp_tools", "call_mcp_tool"})
+         for extra in ('aliases = ["mem"]', 'provider = "other"', 'bee_listing = "elsewhere"'):
+             text = BASE + row("tool_x", cls="memory").replace('aliases = []\n', "").replace(
+                 'provider = "agentcore"\n', "") + ('bee_listing = "host"\n' if "bee_listing" not in extra else "")
+diff --git a/temp/hive-tools/tests/test_hive_tools_session_mcp.py b/temp/hive-tools/tests/test_hive_tools_session_mcp.py
+new file mode 100644
+index 0000000..636e1d9
+--- /dev/null
++++ b/temp/hive-tools/tests/test_hive_tools_session_mcp.py
+@@ -0,0 +1,135 @@
++"""Real stdio MCP protocol with a local fixture; no model or external service."""
++import asyncio
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++import types
++from unittest.mock import patch
++
++from dm_hive_tools.session_mcp import SessionMcp
++from dm_hive_tools.handlers.base import HostBinding
++from dm_hive_tools.providers import build_tools, AgentCoreEffectProvider
++
++FIXTURE = '''
++from mcp.server.fastmcp import FastMCP
++import os
++import asyncio
++m = FastMCP("fixture")
++count = 0
++@m.tool()
++def increment() -> str:
++    global count
++    count += 1
++    return str(count)
++@m.tool()
++def environment() -> str:
++    return os.environ.get("OPENROUTER_API_KEY", "absent")
++@m.tool()
++def fail() -> str:
++    raise ValueError("fixture tool error")
++@m.tool()
++async def slow() -> str:
++    await asyncio.sleep(120)
++    return "late"
++m.run(transport="stdio")
++'''
++
++
++class ConnectorTests(unittest.IsolatedAsyncioTestCase):
++    async def asyncSetUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self.tmp.cleanup)
++        root = Path(self.tmp.name)
++        server = root / 'server.py'
++        server.write_text(FIXTURE)
++        self.config = root / 'grant.json'
++        self.config.write_text(json.dumps({'cwd': str(root), 'servers': [
++            {'name': 'fixture', 'command': sys.executable, 'args': [str(server)], 'env': {}}]}))
++        self.owner = SessionMcp(self.config, owner_id='owner', room_id='room')
++        self.bee = HostBinding('owner','room','task','bee',None,'bee')
++        self.beebou = HostBinding('owner','room',None,None,'session','beebou')
++        self.addAsyncCleanup(self.owner.close)
++        with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'must-not-inherit'}):
++            await self.owner.start()
++
++    async def test_real_registry_accepts_constructed_identity(self):
++        from server.agent_service.registry.proxy import RegistryProxy, ImplementationRef
++        registry = RegistryProxy()
++        reference = self.owner.register(registry)
++        self.assertEqual(reference, ImplementationRef("tool", "hive-session-mcp", "1"))
++
++    async def test_discovery_state_and_errors(self):
++        listing = await self.owner.listing(self.beebou)
++        self.assertIn('increment', [t['name'] for t in listing['fixture']])
++        for expected in ('1','2'):
++            result = await self.owner.call(self.bee,'fixture','increment',{})
++            self.assertEqual(result['content'][0]['text'],expected)
++        result = await self.owner.call(self.bee,'fixture','fail',{})
++        self.assertTrue(result['isError'])
++
++    async def test_no_inherited_provider_secret(self):
++        result = await self.owner.call(self.bee,'fixture','environment',{})
++        self.assertEqual(result['content'][0]['text'],'absent')
++
++    async def test_scope_and_beebou_cannot_execute(self):
++        wrong = HostBinding('other','room','task','bee',None,'bee')
++        for binding in (wrong, self.beebou):
++            with self.assertRaises(ValueError):
++                await self.owner.call(binding,'fixture','increment',{})
++        with self.assertRaises(ValueError):
++            await self.owner.call(self.bee,'fixture','ungranted',{})
++        result = await self.owner.call(self.bee,'fixture','increment',{})
++        self.assertEqual(result['content'][0]['text'],'1')
++
++    async def test_revocation_and_close(self):
++        self.config.unlink()
++        with self.assertRaises(ValueError):
++            await self.owner.listing(self.bee)
++        await self.owner.close()
++        self.assertFalse(self.owner.sessions)
++        with self.assertRaises(ValueError):
++            await self.owner.call(self.bee,'fixture','increment',{})
++
++    async def test_receipt_replay_runs_external_effect_once(self):
++        tools = build_tools(Path(self.tmp.name), services={"session_mcp": self.owner})
++        provider = AgentCoreEffectProvider(tools, unknown_error=RuntimeError)
++        scope = types.SimpleNamespace(principal_id="owner", workspace_id="room")
++        task = types.SimpleNamespace(task_ref="task", bee_id="bee", session_ref="session")
++        provider.attach_lanes(lambda session: (scope, task, None))
++        effect = provider.bound_effect("call_mcp_tool")
++        arguments = {"server": "fixture", "tool": "increment", "arguments": {}}
++        first = await effect("session", "task", "operation-1", arguments)
++        second = await effect("session", "task", "operation-1", arguments)
++        self.assertEqual(first, second)
++        direct = await self.owner.call(self.bee, 'fixture', 'increment', {})
++        self.assertEqual(direct['content'][0]['text'], '2')
++
++    async def test_cancellation_and_cleanup(self):
++        task = asyncio.create_task(self.owner.call(self.bee, 'fixture', 'slow', {}))
++        await asyncio.sleep(.1)
++        await asyncio.wait_for(self.owner.close(), 10)
++        self.assertTrue(task.cancelled())
++        self.assertFalse(self.owner.sessions)
++
++    async def test_changed_configuration_refuses_before_call(self):
++        self.config.write_text(self.config.read_text() + " ")
++        with self.assertRaises(ValueError):
++            await self.owner.call(self.bee, 'fixture', 'increment', {})
++
++    async def test_transport_loss_is_not_a_definite_refusal(self):
++        from unittest.mock import AsyncMock
++        self.owner.sessions['fixture'].call_tool = AsyncMock(side_effect=ValueError('lost reply'))
++        with self.assertRaisesRegex(RuntimeError, 'uncertain'):
++            await self.owner.call(self.bee, 'fixture', 'increment', {})
++
++    async def test_default_tools_not_exposed(self):
++        tools = build_tools(Path(self.tmp.name))
++        self.assertFalse(tools.available('list_mcp_tools'))
++        self.assertFalse(tools.available('call_mcp_tool'))
++
++
++if __name__ == '__main__':
++    unittest.main()

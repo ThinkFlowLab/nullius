@@ -195,6 +195,25 @@ class Snapshot(unittest.TestCase):
             self.assertTrue((copied / name).is_file(), name)
         self.assertFalse((copied / "helpers/unused.py").exists())
 
+    def test_a_helper_an_entry_starts_by_path_travels_but_an_unrelated_script_does_not(self):
+        folder = self.catalogue / "agents" / "sample"
+        self.write(folder / "agent.json", {
+            "schema": "nullius.agent/v1", "key": "sample", "label": "Sample", "summary": "A fixture.",
+            "upstream": {"repository": "https://github.com/example/sample", "tested": "a" * 40,
+                         "license": "Apache-2.0"},
+            "install": {"python": "3.13", "pip": ["websockets==15.0.1"]},
+            "start": {"command": ["{install}/.venv/bin/python", "{here}/adapter.py", "{prompt}"]}})
+        self.write(folder / "adapter.py",
+                   "import subprocess, sys\nfrom pathlib import Path\n"
+                   "subprocess.run([sys.executable, str(Path(__file__).with_name('helper.py'))])\n")
+        self.write(folder / "helper.py", "print('helper')\n")
+        self.write(folder / "unrelated.py", "print('unrelated')\n")
+        _, here = self.build()
+        copied = Path(here) / "app/nullius/catalogue/agents/sample"
+        self.assertTrue((copied / "adapter.py").is_file())
+        self.assertTrue((copied / "helper.py").is_file())
+        self.assertFalse((copied / "unrelated.py").exists())
+
     def test_local_dataset_survives_snapshot_and_its_bytes_change_the_content_id(self):
         entry = self.bench(self.catalogue)
         data = '{"question": "fixture"}\n'
