@@ -183,6 +183,18 @@ class Lifecycle(unittest.TestCase):
         workspace.touch(b)
         self.assertEqual(workspace.last_open(self.home).name, "b")
 
+    def test_one_whose_roots_are_not_all_paths_is_neither_reopened_nor_launched_into(self):
+        for roots in ("/r/a", None, ["/r/a\0"], [""]):
+            with self.subTest(roots=roots):
+                a = workspace.create(self.home, ["/r/a"], label="a")
+                path = os.path.join(a.dir, "workspace.json")
+                with open(path, encoding="utf-8") as fh:
+                    _write_json(path, dict(json.load(fh), roots=roots))
+                self.assertIsNone(workspace.last_open(self.home))
+                with self.assertRaisesRegex(ValueError, "invalid manifest"):
+                    workspace.load(self.home, "a", strict=True)
+                workspace.delete(self.home, "a")
+
     def test_an_unopened_workspace_is_remembered_only_after_it_is_opened(self):
         a = workspace.create(self.home, [], "destination", opened=False)
         self.assertEqual((a.opened, a.closed), ("", True))

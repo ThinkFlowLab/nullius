@@ -38,13 +38,15 @@ def home():
 @app.route("/runs")
 def index():
     if shared.STATE["workspace"] is None:
-        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME))
+        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME), readable=workspace.readable,
+                               unreadable=workspace.UNREADABLE)
     jobs, have, mine, grouped, runs, twice = _grouped()
     # Runs started from the builder whose job Harbor has not written yet.
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME))
+        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME), readable=workspace.readable,
+                               unreadable=workspace.UNREADABLE)
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
     # Each folder by itself: of two folders of one id, the first is its launch's (``_first``), the other its own run's.
