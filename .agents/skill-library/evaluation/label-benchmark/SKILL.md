@@ -135,8 +135,9 @@ A copy is the same question with the same expected answer, in another dataset or
 full one, an older release kept beside a newer one): map it (`copies`), matched on the task's data, every field but
 its id, never on the id alone. A variant (another context size, another language, a corrected answer) is never a
 copy: it keeps its own tasks and its own labels.
-Where a map is checked at `REF`, it comes before the rules above: label the dataset mapped onto, and write `tasks`
-rules for the mapped dataset only for units no map covers or versions no map is checked at.
+Where a map is checked at `REF`, it comes before the rules above: label the dataset mapped onto. Keep the mapped
+dataset's own `tasks` rules and never remove them: a map applies only at its `checked` versions, and elsewhere,
+unchecked labels included, the board reads the mapped dataset's own rules.
 
 This step decides only a yes, and only from a field of the task's data that anyone can check again. A field whose
 value, when present and not empty, is the axis's test gives a `tasks` rule over those tasks: a graded check that
