@@ -13,7 +13,7 @@ setup.
   redacted. The standard's agents and upstream scripts get only the relay's
   word, never a key.
 - What a recipe needs of each machine is asked before Run and again as it
-  starts (`nullius/prerequisites.py`). `runs/<name>/run.json` lets a
+  starts (`nullius/prerequisites.py`). `runs/<name>/run.json` and `plan.json` let a
   restarted Nullius pick a run up again.
 
 ## Running the app

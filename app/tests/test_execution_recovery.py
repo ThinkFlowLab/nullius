@@ -101,10 +101,86 @@ class Restart(Base):
         self.assertEqual([l for l in again.lines if "task-" in l], said)
         self.assertEqual([l for l in (d / "nullius.log").read_text().splitlines() if "task-" in l], said)
         # a record from before the trials were kept loads, with none said yet
-        old = json.loads((d / "run.json").read_text()); old.pop("seen_trials", None)
+        old = json.loads((d / "run.json").read_text()); old.pop("feeds")
         before = execution.Execution(execution.Plan(name="r", script="", parts=parts), root=str(self.tmp), record=old)
         before._trial_lines()
         self.assertEqual(len([l for l in before.lines if "task-" in l]), 6)
+
+    END = '{"event":"trial.end","trial":"t%d","task":"task-%d","outcome":"resolved","reward":1.0}\n'
+
+    def said(self, d):
+        return [l.split(" · ")[1] for l in (d / "nullius.log").read_text().splitlines() if "task-" in l]
+
+    def test_a_restart_in_the_middle_of_a_feed_says_each_trial_once(self):
+        """The record holds how far each feed was read, not the trials: it is as
+        large after 300 trial ends as after one, and a restart reads on from there."""
+        d = self.tmp / "r"; feed = d / "jobs" / "r-a" / "events.jsonl"; feed.parent.mkdir(parents=True)
+        ex = execution.Execution(execution.Plan(name="r", script="true"), root=str(self.tmp))
+        sizes = []
+        for n in range(1, 301):
+            with open(feed, "a") as fh:
+                fh.write('{"event":"trial.phase","trial":"t%d"}\n' % n + self.END % (n, n))
+            ex._trial_lines(); sizes.append((d / "run.json").stat().st_size)
+        rec = json.loads((d / "run.json").read_text())
+        self.assertEqual((rec["version"], rec["feeds"], "seen_trials" in rec), (execution.VERSION, {"r-a": feed.stat().st_size}, False))
+        self.assertLessEqual(sizes[-1] - sizes[0], len(str(feed.stat().st_size)))   # the position's own digits, nothing per trial
+        half = self.END % (301, 301)
+        with open(feed, "a") as fh:
+            fh.write(half[:40])                                 # a line the feed's writer is in the middle of
+        ex._trial_lines(); execution.EXECUTIONS.clear()
+        back = execution.Execution(execution.Plan.from_dict(execution.recorded(str(d))[1]), root=str(self.tmp), record=execution.recorded(str(d))[0])
+        with open(feed, "a") as fh:
+            fh.write(half[40:] + self.END % (302, 302))
+        back._trial_lines(); back._trial_lines()
+        self.assertEqual(self.said(d), [f"task-{n}" for n in range(1, 303)])
+
+    def test_the_plan_and_each_script_are_written_once(self):
+        """``plan.json`` holds the plan and the recipe, the scripts are their own
+        files, and a trial end rewrites none of them."""
+        d = self.tmp / "r"
+        parts = [{"id": "a", "label": "a", "script": f"mkdir -p $NULLIUS_JOBS/r-a; printf '%s' '{self.END % (1, 1)}' >> $NULLIUS_JOBS/r-a/events.jsonl"},
+                 {"id": "b", "label": "b", "script": "echo b\n"}]
+        plan = execution.Plan(name="r", script="echo whole", parts=parts + [{"id": "none", "label": "none"}], recipe={"benchmark": "demo"})
+        ex = execution.Execution(plan, root=str(self.tmp)); ex._save()
+        first = {n: ((d / n).stat().st_ino, (d / n).stat().st_mtime_ns) for n in ("plan.json", "run.sh", "run-a.sh", "run-b.sh")}
+        time.sleep(0.01)
+        self.wait(ex.start())
+        self.assertEqual((ex.state, self.said(d)), ("done", ["task-1"]), ex.lines)
+        # a launch here never opens a script again: one cut short would leave it empty for the record to read back
+        self.assertEqual({n: ((d / n).stat().st_ino, (d / n).stat().st_mtime_ns) for n in first}, first)
+        saved = json.loads((d / "plan.json").read_text())
+        self.assertEqual((saved["recipe"], "script" in saved, saved["parts"]), ({"benchmark": "demo"}, False, [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}, {"id": "none", "label": "none", "script": ""}]))
+        self.assertNotIn("plan", json.loads((d / "run.json").read_text()))
+        self.assertEqual([(d / n).read_text() for n in ("run.sh", "run-a.sh", "run-b.sh")], ["echo whole\n", parts[0]["script"] + "\n", "echo b\n"])
+        execution.EXECUTIONS.clear(); execution.restore(str(self.tmp))
+        back = execution.EXECUTIONS[ex.id].plan
+        self.assertEqual((back.recipe, back.script, back.steps()), ({"benchmark": "demo"}, "echo whole\n", [dict(parts[0], script=parts[0]["script"] + "\n"), parts[1]]))
+        self.assertFalse((d / "run-none.sh").exists())
+
+    def test_a_record_from_before_the_plan_file_restores_and_resumes(self):
+        """A run folder written before ``version``: its plan and scripts in
+        ``run.json`` with the trials it said. It waits again at its pause, runs
+        on, says only the trial that ended since, and is recorded as runs are now."""
+        d = self.tmp / "r"; feed = d / "jobs" / "r-a" / "events.jsonl"; feed.parent.mkdir(parents=True)
+        feed.write_text("".join(self.END % (n, n) for n in (1, 2, 3)))
+        parts = [{"id": "a", "label": "a", "script": "exit 2"},
+                 {"id": "b", "label": "b", "script": f"mkdir -p $NULLIUS_JOBS/r-b; printf '%s' '{self.END % (4, 4)}' >> $NULLIUS_JOBS/r-b/events.jsonl"}]
+        plan = execution.Plan(name="r", script="exit 2", parts=parts, recipe={"benchmark": "demo"}).to_dict()
+        (d / "run.json").write_text(json.dumps({
+            "id": "r-1", "plan": plan, "state": "paused", "step": "run", "part": 1, "pid": None, "log_offset": 0, "exit_code": None, "error": None,
+            "question": "a exited 2. Continue with b, or stop?", "ends": {"a": {"rc": 2, "at": 1.0, "label": "a"}}, "started": 1.0, "finished": None,
+            "harbor": "harbor", "tasks_on_target": "", "app_on_target": "", "catalogue_on_target": "", "workspace": "", "launched": "a",
+            "seen_trials": [["r-a", "t1"], ["r-a", "t2"]]}, indent=1))
+        again = execution.restore(str(self.tmp))[0]
+        self.assertEqual((again.id, again.plan.recipe, again.plan.steps()), ("r-1", {"benchmark": "demo"}, parts))
+        self.until(again, "paused"); again.continue_(); self.wait(again)
+        self.assertEqual((again.state, self.said(d)), ("done", ["task-3", "task-4"]), again.lines)
+        rec, saved = execution.recorded(str(d))
+        self.assertEqual((rec["version"], "plan" in rec, "seen_trials" in rec, sorted(rec["feeds"])), (execution.VERSION, False, False, ["r-a", "r-b"]))
+        self.assertEqual(execution.Plan.from_dict(saved).steps(), [dict(p, script=p["script"] + "\n") for p in parts])
+        execution.EXECUTIONS.clear(); execution.restore(str(self.tmp))
+        execution.EXECUTIONS["r-1"]._trial_lines()
+        self.assertEqual(self.said(d), ["task-3", "task-4"])
 
     def test_a_pause_waits_again_after_a_restart(self):
         parts = [{"id": "a", "label": "a", "script": "exit 2"}, {"id": "b", "label": "b", "script": "echo b"}]
@@ -501,11 +577,16 @@ class RestartOnHost(HostBase):
     """A restart asks the host what a part left in its run directory before
     it trusts the record."""
 
-    def recorded(self, plan, **fields):
+    def recorded(self, plan, before=False, **fields):
+        """``before``: as a Nullius before ``plan.json`` recorded it."""
         ex = execution.Execution(plan, root=str(self.tmp / "runs"), run=self.answer, key="k" * 20)
         ex._save()
         path = self.tmp / "runs" / plan.name / "run.json"
-        rec = json.loads(path.read_text()); rec.update(fields); path.write_text(json.dumps(rec))
+        rec = json.loads(path.read_text()); rec.update(fields)
+        if before:
+            rec = {k: v for k, v in rec.items() if k not in ("version", "feeds", "caps", "again")}
+            rec.update(plan=plan.to_dict(), seen_trials=[]); (path.parent / "plan.json").unlink()
+        path.write_text(json.dumps(rec))
         execution.EXECUTIONS.clear(); self.calls.clear()
 
     def holding(self, files):
@@ -519,12 +600,21 @@ class RestartOnHost(HostBase):
 
     def test_a_part_started_before_its_pid_was_saved_is_followed_by_the_pid_it_wrote(self):
         self.recorded(self.plan, state="running", step="run", part=0, pid=None, harbor="harbor")
+        self.followed_by_the_pid_it_wrote()
+
+    def test_a_run_of_one_part_recorded_before_the_plan_file_is_followed_as_it_ran(self):
+        """Launched as ``run-run.sh`` by a Nullius before: found by it still."""
+        self.recorded(self.plan, before=True, state="running", step="run", part=0, pid=None, harbor="harbor")
+        self.followed_by_the_pid_it_wrote()
+        self.assertTrue((self.tmp / "runs" / self.plan.name / "plan.json").exists())                          # recorded as runs are now
+
+    def followed_by_the_pid_it_wrote(self):
         back = execution.restore(str(self.tmp / "runs"), run=self.holding({"run-run.pid": "4242", "run-run.log": ""}), key="k" * 20)
         self.assertEqual(len(back), 1); self.wait(back[0])
         self.assertEqual((back[0].state, back[0].exit_code), ("done", 0), back[0].lines)
         self.assertFalse(any("setsid nohup" in c[-1] for c, _ in self.calls))                                  # not started a second time
         follows = [c[-1] for c, _ in self.calls if "__nullius__" in c[-1]]
-        self.assertTrue(follows and all("for p in 4242 " in c and execution._script_rx("run-run") in c for c in follows))   # 4242, while it runs the part
+        self.assertTrue(follows and all("for p in 4242 " in c and execution._script_rx(self.plan.steps()[0]) in c for c in follows))   # 4242, while it runs the part
         self.assertIn("harbor: starting", back[0].lines)                                                         # its log, from its start
 
     def test_a_stop_cut_short_before_the_pid_was_saved_kills_the_part_it_finds(self):
@@ -570,14 +660,26 @@ class PartPidsWithoutProc(unittest.TestCase):
             pass
         self.part.wait()
 
-    def ask(self, pids=()):
-        out = subprocess.run(["bash", "-c", execution._part_pids("run-a", pids)], cwd=self.dir, capture_output=True, text=True, timeout=10)
+    def ask(self, pids=(), part=None):
+        out = subprocess.run(["bash", "-c", execution._part_pids(part or {"id": "a"}, pids)], cwd=self.dir, capture_output=True, text=True, timeout=10)
         return [int(l) for l in out.stdout.split()]
 
     def test_a_running_part_is_found_with_proc_and_without(self):
         self.assertEqual(self.ask(), [self.part.pid])
         with patch.object(execution, "PROC", os.path.join(self.dir, "no-proc")):
             self.assertIn(self.part.pid, self.ask())
+
+    def test_a_run_of_one_part_is_found_by_run_sh_and_by_the_run_run_sh_it_ran_before(self):
+        whole = execution.Plan(name="r", script="sleep 30").steps()[0]
+        self.assertEqual(self.ask(part=whole), [])                                   # run-a.sh is another part's
+        for name in ("run.sh", "run-run.sh"):
+            with self.subTest(name=name):
+                Path(self.dir, name).write_text("sleep 30\n")
+                p = subprocess.Popen(["bash", name], cwd=self.dir, start_new_session=True)
+                try:
+                    self.assertEqual(self.ask(part=whole), [p.pid])
+                finally:
+                    os.killpg(p.pid, 9); p.wait()
 
     def test_without_proc_a_dead_pid_is_not_taken_for_the_part(self):
         dead = subprocess.Popen(["true"]); dead.wait()

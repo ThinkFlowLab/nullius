@@ -45,7 +45,7 @@
 <rect x="232" y="24" width="176" height="64" rx="6" fill="#f7f8fa" class="paper"/>
 <rect x="232" y="24" width="176" height="64" rx="6" fill="#e0e1e3" stroke="#596471" class="store"/>
 <text x="320" y="48" text-anchor="middle" class="name">runs/&lt;name&gt;/</text>
-<text x="320" y="62" text-anchor="middle" class="sub">run.json: plan and state</text>
+<text x="320" y="62" text-anchor="middle" class="sub">plan.json, run.json: state</text>
 <text x="320" y="73" text-anchor="middle" class="sub">run-part.sh, log, exit file</text>
 <rect x="232" y="120" width="176" height="64" rx="6" fill="#f7f8fa" class="paper"/>
 <rect x="232" y="120" width="176" height="64" rx="6" fill="#e0e1e3" stroke="#596471" class="store"/>

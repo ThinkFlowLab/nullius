@@ -5,6 +5,7 @@ import json
 import shlex
 import os
 import shutil
+import tempfile
 import threading
 import time
 import unittest
@@ -29,6 +30,18 @@ class PlanValidation(unittest.TestCase):
                 self.assertEqual(execution.Plan(name=name, script="true").check(),
                                  "the run needs a name: letters, digits, dots, dashes")
 
+    def test_two_parts_that_would_run_one_script_are_refused(self):
+        for ids in (("same", "same"), ("a b", "a_b")):                        # the second as a route spells the first
+            with self.subTest(ids=ids):
+                parts = [{"id": i, "label": i, "script": f"echo {n}"} for n, i in enumerate(ids)]
+                self.assertEqual(execution.Plan(name="r", script="", parts=parts).check(),
+                                 "two parts run the same script, run-a_b.sh: give each part its own id" if ids[1] == "a_b"
+                                 else "two parts run the same script, run-same.sh: give each part its own id")
+                root = Path(tempfile.mkdtemp(prefix="nullius-collide-")); self.addCleanup(shutil.rmtree, root, True)
+                with self.assertRaisesRegex(ValueError, "two parts run the same script"):     # started directly: no record to restore
+                    execution.start(execution.Plan(name="r", script="", parts=parts), root=str(root))
+                self.assertEqual((list(root.iterdir()), [e for e in execution.EXECUTIONS.values() if e.root == str(root)]), ([], []))
+
 
 class Here(Base):
     """Local runs are real: bash, setsid, the exit file, the log."""
@@ -42,10 +55,12 @@ class Here(Base):
         self.assertIn(f"harbor=harbor tasks={self.tmp} jobs={self.tmp / 'runs' / 'tau3-x3' / 'jobs'} model=openai/gpt-5", text)   # the harbor on PATH
         self.assertIn("key=21/21 chars url=https://llm.example/v1", text)                                 # the key reached the run
         d = self.tmp / "runs" / "tau3-x3"
-        self.assertEqual((d / "run-run.sh").read_text(), script + "\n"); self.assertEqual((d / "run-run.exit").read_text().strip(), "0")
-        self.assertNotIn("sk-verysecretkey12345", (d / "run-run.sh").read_text()); self.assertNotIn("sk-verysecretkey12345", (d / "run.json").read_text())
+        self.assertEqual((d / "run.sh").read_text(), script + "\n"); self.assertEqual((d / "run-run.exit").read_text().strip(), "0")
+        self.assertFalse((d / "run-run.sh").exists())                                                        # a run of one part runs run.sh
+        self.assertNotIn("sk-verysecretkey12345", (d / "run.sh").read_text()); self.assertNotIn("sk-verysecretkey12345", (d / "run.json").read_text())
         rec = json.loads((d / "run.json").read_text())
-        self.assertEqual((rec["state"], rec["exit_code"], rec["plan"]["name"], rec["plan"]["host"]), ("done", 0, "tau3-x3", None))
+        plan = json.loads((d / "plan.json").read_text())
+        self.assertEqual((rec["state"], rec["exit_code"], plan["name"], plan["host"]), ("done", 0, "tau3-x3", None))
 
     def test_missing_setsid_uses_python_and_records_the_real_exit_code(self):
         # Simulate macOS command lookup while retaining the real shell/processes.
@@ -179,6 +194,24 @@ class Here(Base):
         self.assertEqual((ex.state, ex.exit_code, ex.error), ("failed", 3, "the run exited 3"))
 
 
+class FirstSave(Base):
+    def test_a_launch_whose_record_cannot_be_saved_leaves_no_folder_behind(self):
+        root = self.tmp / "runs"
+        plans = [execution.Plan(name="s1", script="true", parts=[{"id": "a", "label": "a", "script": "true"}]), execution.Plan(name="s2", script="true")]
+        real = execution.ondisk.write_whole
+        def full(path, data, mode=None):
+            if path == str(root / "s2" / "run.json"):
+                raise OSError(28, "No space left on device")
+            return real(path, data, mode)
+        runs = [execution.Execution(p, root=str(root)) for p in plans]
+        with patch.object(execution.ondisk, "write_whole", full), self.assertRaises(OSError):
+            execution.start_all(runs)
+        self.assertEqual((list(root.iterdir()), dict(execution.EXECUTIONS)), ([], {}))     # names free again, nothing started
+        for ex in execution.start_all(runs):                                               # tried again: each with its plan, read back
+            self.wait(ex)
+        self.assertEqual([execution.recorded(ex.dir)[1]["name"] for ex in runs], ["s1", "s2"])
+
+
 class DockerHere(Base):
     """A Harbor run here asks docker first, as a run on a host does - and
     so does the standard on its container backend - and starts nothing when it
@@ -232,7 +265,7 @@ class DockerHere(Base):
         ex = self.start(execution.Plan(name="std", script="", parts=parts, runner="standard", docker=True, keyless=True))
         self.assertEqual((ex.state, ex.step), ("failed", "docker"))
         self.assertTrue(ex.error.startswith("docker is on this machine but does not answer"), ex.error)
-        self.assertFalse((self.tmp / "runs" / "std" / "run-run.sh").exists())
+        self.assertFalse((self.tmp / "runs" / "std" / "run-run.launch").exists())
         (self.tmp / "asked").unlink()
         ex = self.start(execution.Plan(name="std-local", script="", parts=parts, runner="standard", keyless=True))   # the local backend: no containers
         self.assertNotEqual(ex.step, "docker", ex.lines)
@@ -605,7 +638,7 @@ class KeyCutShort(LocalHost):
                             self.assertTrue(ex.error.startswith(f"{var} holds a line break; "), ex.error)
                             self.assertNotIn("cut short", ex.error)
                             d = root / name if target == "here" else self.on_host(name)
-                            self.assertFalse(d.exists() and any(p.name.startswith("run-a.") for p in d.iterdir()))   # not claimed, not started
+                            self.assertFalse(d.exists() and any(p.name.startswith("run-a.") and p.name != "run-a.sh" for p in d.iterdir()))   # not claimed, not started
                             self.assertFalse(marker.exists())
                             self.assertNotIn(secret, "\n".join(ex.lines))
                             for f in root.rglob("*"):
@@ -792,16 +825,17 @@ class OnHost(HostBase):
         self.assertRegex(place, r"^tasks/[0-9a-f]{10}/tasks$")
         self.assertTrue(all(c[-2].startswith("bench:~/.nullius/runs/tau3-x3/jobs/") for c in rsyncs[1:]))           # the job came back
         self.assertGreaterEqual(len(rsyncs), 2)
-        landed = next(s for c, s in self.calls if c[0] == "ssh" and "cat > " in c[-1] and "run-run.sh" in c[-1])
-        self.assertEqual(landed, self.plan.script + "\n")                                                            # the part's script, over stdin
+        landed = [s for c, s in self.calls if c[0] == "ssh" and "cat > " in c[-1] and ".sh" in c[-1]]
+        self.assertEqual(landed, [self.plan.script + "\n"])                                                          # the run's script, over stdin, once
         launch = next((c, s) for c, s in self.calls if c[0] == "ssh" and "setsid nohup" in c[-1])
+        self.assertIn("bash run.sh <", launch[0][-1])                                                                # as run.sh, the one script of a run of one part
         self.assertIn("BatchMode=yes", launch[0]); self.assertIn("read -r K", launch[0][-1])
         self.assertIn("NULLIUS_HARBOR=harbor ", launch[0][-1]); self.assertIn(f'NULLIUS_TASKS="$HOME/.nullius/{place}"', launch[0][-1])
         self.assertIn('export PATH="$HOME/.local/bin:$PATH"', launch[0][-1])                                     # where a uv-installed harbor lives
         self.assertIn('NULLIUS_JOBS="$HOME/.nullius/runs/tau3-x3/jobs"', launch[0][-1]); self.assertIn("API_MODEL_NAME=openai/gpt-5", launch[0][-1])
         self.assertNotIn("sk-verysecretkey12345", launch[0][-1]); self.assertEqual(launch[1], "sk-verysecretkey12345\n\n@end\n")   # stdin: the key, the endpoint, the end line
         self.assertIn("harbor: starting", ex.lines); self.assertNotIn("sk-verysecretkey12345", "\n".join(ex.lines))
-        self.assertEqual(json.loads((self.tmp / "runs" / "tau3-x3" / "run.json").read_text())["plan"]["host"], "bench")
+        self.assertEqual(json.loads((self.tmp / "runs" / "tau3-x3" / "plan.json").read_text())["host"], "bench")
 
     def test_a_host_s_run_is_sent_this_machine_s_hugging_face_endpoint(self):
         with mock.patch.dict(os.environ, {"HF_ENDPOINT": "https://hf-mirror.com/"}):

@@ -174,6 +174,25 @@ class RunRoutes(unittest.TestCase):
         self.assertEqual((dict(execution.EXECUTIONS), self.adopted), ({}, []))                   # nothing started, the free name included
         self.assertFalse((self.tmp / "runs" / "fresh").exists())
 
+    def test_a_name_another_launch_takes_after_the_check_is_refused_and_its_folder_left_alone(self):
+        late = self.tmp / "runs" / "late"
+        real = execution.reserve
+        def another(runs):                                                    # the other launch lands between the check and the start
+            late.mkdir(parents=True); (late / "plan.json").write_text("theirs")
+            return real(runs)
+        plans = [execution.Plan(name="fresh", script="true"), execution.Plan(name="late", script="true")]
+        with patch.object(execution, "reserve", another):
+            self.assertEqual(web.execute.begin(plans), ([], execution.name_taken("late"), 409))
+        self.assertEqual((dict(execution.EXECUTIONS), self.adopted), ({}, []))   # no workspace was given the other launch's jobs
+        self.assertEqual(sorted(p.name for p in late.iterdir()), ["plan.json"]); self.assertEqual((late / "plan.json").read_text(), "theirs")
+        self.assertFalse((self.tmp / "runs" / "fresh").exists())                                  # this launch's own folder, plan and script included, gone
+
+    def test_a_runs_folder_that_cannot_hold_runs_is_a_storage_error_not_a_name(self):
+        (self.tmp / "runs").write_text("")
+        runs, problem, status = web.execute.begin([execution.Plan(name="free", script="true")])
+        self.assertEqual((runs, status), ([], 503))
+        self.assertIn("could not be saved", problem)
+
     def test_a_launch_refuses_a_linked_workspace_before_starting(self):
         home = self.tmp / "workspaces"
         home.mkdir()
@@ -768,8 +787,8 @@ class ResumeIntoWorkspace(unittest.TestCase):
         self.assertEqual(json.loads(self.record.read_text())["workspace"], self.ws.name)
 
     def test_a_rename_refiles_the_run_and_a_restart_puts_it_back_in_the_renamed_workspace(self):
-        rec = json.loads(self.record.read_text())
-        ex = execution.Execution(execution.Plan.from_dict(rec["plan"]), root=str(self.tmp / "runs"), record=rec)
+        rec, plan = execution.recorded(str(self.record.parent))
+        ex = execution.Execution(execution.Plan.from_dict(plan), root=str(self.tmp / "runs"), record=rec)
         execution.EXECUTIONS[ex.id] = ex                                                     # the run as the page holds it
         r = self.client.post("/workspaces/rename", data={"name": self.ws.name, "label": "sharp lemur", "csrf": self.csrf},
                              headers={"Origin": "http://localhost"}); self.addCleanup(r.close)

@@ -357,7 +357,7 @@ def run_leaves() -> Figure:
     f.path([(120, 296), (520, 296)], 'bus', head=False)
     for cx in (120, 320, 520):
         f.path([(cx, 296), (cx, 312)])
-    f.node(232, 24, 176, 64, 'runs/<name>/', ['run.json: plan and state', 'run-part.sh, log, exit file'], 'store')
+    f.node(232, 24, 176, 64, 'runs/<name>/', ['plan.json, run.json: state', 'run-part.sh, log, exit file'], 'store')
     f.node(232, 120, 176, 64, 'jobs/<job-name>/', ['config.json, result.json,', 'events.jsonl'], 'store')
     f.node(232, 216, 176, 64, '<trial>/', ['result.json, trial.log,', 'exception.txt'], 'store')
     f.node(40, 312, 160, 56, 'agent/', ['trajectory.json, logs,', 'traces'], 'focal')

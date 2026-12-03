@@ -5,7 +5,7 @@ nop and oracle controls that check those tasks. Two sources, in
 this order:
 
 - **The run record.** A run started from the builder's Run writes
-  ``runs/<name>/run.json``, and its plan names every job it launches
+  ``runs/<name>/run.json``, and its plan beside it names every job it launches
   (``execution.Plan.jobs``). Those jobs are one launch, including the ones
   Harbor has not written yet.
 - **Inferred, for everything else** — an imported tree, a job run by hand: runs on the same dataset whose start is within
