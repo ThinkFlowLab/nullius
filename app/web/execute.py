@@ -246,8 +246,6 @@ def begin(plans: list, into: str = "") -> tuple:
             return [], problem, 400
         if any(e.plan.name == plan.name for e in execution.active()):
             return [], f"{plan.name} is running already", 409
-        if os.path.exists(os.path.join(execution.runs_root(), plan.name)):
-            return [], execution.name_taken(plan.name), 409
     prepared = [execution.Execution(plan) for plan in plans]
     saving = (lambda error: (f"The run's record could not be saved ({error.strerror or error}). "
                              f"Check the permissions and free space of {execution.runs_root()}, then retry."))

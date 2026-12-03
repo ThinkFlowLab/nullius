@@ -116,6 +116,7 @@ a restart, and ``summary``'s ``stages`` is them folded for the page.
 from __future__ import annotations
 
 import base64
+import contextlib
 import errno
 import fcntl
 import hashlib
@@ -124,6 +125,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -468,6 +470,7 @@ class Execution:
         # a record from before the feeds' positions: the trials it said, (job, trial), until their feed has a position
         self._seen_trials: set = {(k[0], k[1]) for k in rec.get("seen_trials") or ()}
         self._planned = "version" in rec          # the plan is in its own file already
+        self._held: Optional[int] = None          # the folder's lock while it has no record yet (``reserve``)
         self.caps: dict = dict(rec.get("caps") or {})   # a job's spending cap set on its page, {job: USD}: it holds from the job's next run
         self._settled: set = set()                  # the kept tries whose trial's copy was settled (settle_retried)
         if record:
@@ -1858,18 +1861,109 @@ class NameTaken(ValueError):
     """A run's name another launch took after it was checked (``reserve``)."""
 
 
+RESERVED = ".reserved"                         # in a run's folder from its reservation until its first record (``reserve``)
+# What a launch writes in its folder before its first record (``_save``): the
+# plan, its scripts (``_base``), an atomic write's own file (``ondisk.write_whole``).
+_BEFORE_RECORD = re.compile(r"plan\.json|run\.sh|run-[A-Za-z0-9_.-]*\.sh|\.[0-9a-f]{32}\.part|" + re.escape(RESERVED))
+
+
+def _lock(path: str) -> Optional[int]:
+    """*path*, a run's folder, locked by this process: its descriptor, or
+    None when another launch holds it; OSError when it cannot be locked.
+    The lock goes when the process ends, however it ends (a child forked
+    without exec, which Nullius does not do, would keep it until it ends);
+    a link is not followed."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _unhold(ex: Execution) -> None:
+    fd, ex._held = ex._held, None
+    if fd is not None:
+        os.close(fd)
+
+
+def _make(ex: Execution) -> Optional[int]:
+    """The run's folder made and locked, with its ``RESERVED`` mark; None
+    when it is there already. OSError, the folder removed, when it cannot be."""
+    try:
+        os.mkdir(ex.dir)
+    except FileExistsError:
+        return None
+    fd = None
+    try:
+        fd = _lock(ex.dir)
+        if fd is None:
+            raise OSError(f"{ex.dir} could not be locked")
+        os.close(os.open(RESERVED, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=fd))
+        return fd
+    except OSError:
+        if fd is not None:
+            os.close(fd)
+        shutil.rmtree(ex.dir, ignore_errors=True)
+        raise
+
+
+def _orphan(ex: Execution) -> Optional[int]:
+    """The run's folder taken over, locked and emptied but for its mark, from
+    a launch that reserved it and ended before its first record; None when
+    it is not one: a folder no live launch holds, with ``RESERVED``, no
+    ``run.json`` and nothing but what a launch writes before its record. Any
+    other entry, an older Nullius's folder included, is left as it is.
+    OSError when the folder cannot be locked."""
+    try:
+        if not stat.S_ISDIR(os.lstat(ex.dir).st_mode):        # a file or a link holds the name
+            return None
+    except FileNotFoundError:
+        return None
+    fd = _lock(ex.dir)
+    if fd is None:
+        return None
+    try:
+        names = os.listdir(fd)
+        if RESERVED not in names or not all(
+                _BEFORE_RECORD.fullmatch(n) and stat.S_ISREG(os.stat(n, dir_fd=fd, follow_symlinks=False).st_mode) for n in names):
+            os.close(fd)
+            return None
+        for n in names:
+            if n != RESERVED:
+                os.unlink(n, dir_fd=fd)
+        return fd
+    except OSError:
+        os.close(fd)
+        raise
+
+
 def reserve(runs: List[Execution]) -> None:
-    """Each run's folder made where there is none, so one launch alone holds
-    each name: NameTaken for a name taken meanwhile, OSError when the runs
-    root cannot hold it; either way the folders this made are removed."""
+    """Each run's folder made, or taken over from a launch that ended before
+    its first record (``_orphan``), and held until that record (``_lock``),
+    so one launch alone holds each name; one launch at a time decides, the
+    runs root itself locked. NameTaken for a name taken, OSError when
+    the runs root cannot hold or lock it; either way the folders this
+    reserved are removed."""
     made = []
     try:
         for ex in runs:
             os.makedirs(ex.root, exist_ok=True)
+            root = os.open(ex.root, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                os.mkdir(ex.dir)
-            except FileExistsError:
-                raise NameTaken(name_taken(ex.plan.name)) from None
+                fcntl.flock(root, fcntl.LOCK_EX)
+                fd = _make(ex)
+                if fd is None:
+                    fd = _orphan(ex)
+            finally:
+                os.close(root)
+            if fd is None:
+                raise NameTaken(name_taken(ex.plan.name))
+            ex._held = fd
             made.append(ex)
     except (OSError, NameTaken):
         release(made)
@@ -1882,6 +1976,7 @@ def release(runs: List[Execution]) -> None:
     plan anew."""
     for ex in runs:
         shutil.rmtree(ex.dir, ignore_errors=True)
+        _unhold(ex)
         ex._planned = False
 
 
@@ -1907,6 +2002,9 @@ def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
         release(runs)
         raise
     for ex in runs:
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(ex.dir, RESERVED))   # its record is there: nothing to take over
+        _unhold(ex)
         EXECUTIONS[ex.id] = ex
         ex.start()
     return runs

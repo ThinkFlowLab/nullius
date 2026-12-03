@@ -4,6 +4,7 @@ the script, the run followed by id, stopped by id; the guards a mutation
 takes. The execution's runners are fakes."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -166,7 +167,7 @@ class RunRoutes(unittest.TestCase):
         with patch.dict(execution.EXECUTIONS, {"going": going}):
             r = self.post(body)
         self.assertEqual((r.status_code, r.json["error"]), (409, "twice is running already"))
-        (self.tmp / "runs" / "twice").mkdir(parents=True)
+        (self.tmp / "runs" / "twice").mkdir(parents=True); (self.tmp / "runs" / "twice" / "run.json").write_text("{}")
         r = self.post(body)
         self.assertEqual((r.status_code, r.json["error"]), (409, execution.name_taken("twice")))
         plans = [execution.Plan(name="fresh", script="true"), execution.Plan(name="twice", script="true")]
@@ -177,15 +178,112 @@ class RunRoutes(unittest.TestCase):
     def test_a_name_another_launch_takes_after_the_check_is_refused_and_its_folder_left_alone(self):
         late = self.tmp / "runs" / "late"
         real = execution.reserve
-        def another(runs):                                                    # the other launch lands between the check and the start
-            late.mkdir(parents=True); (late / "plan.json").write_text("theirs")
+        def another(runs):                                                    # the other launch lands between the check and the start, still before its record
+            other = execution.Execution(execution.Plan(name="late", script="true")); real([other]); self.addCleanup(execution._unhold, other)
+            (late / "plan.json").write_text("theirs")
             return real(runs)
         plans = [execution.Plan(name="fresh", script="true"), execution.Plan(name="late", script="true")]
         with patch.object(execution, "reserve", another):
             self.assertEqual(web.execute.begin(plans), ([], execution.name_taken("late"), 409))
         self.assertEqual((dict(execution.EXECUTIONS), self.adopted), ({}, []))   # no workspace was given the other launch's jobs
-        self.assertEqual(sorted(p.name for p in late.iterdir()), ["plan.json"]); self.assertEqual((late / "plan.json").read_text(), "theirs")
+        self.assertEqual(sorted(p.name for p in late.iterdir()), [".reserved", "plan.json"]); self.assertEqual((late / "plan.json").read_text(), "theirs")
         self.assertFalse((self.tmp / "runs" / "fresh").exists())                                  # this launch's own folder, plan and script included, gone
+
+    def test_a_folder_a_killed_launch_left_without_its_record_frees_its_name_and_no_other_is_touched(self):
+        runs = self.tmp / "runs"
+        crash = ("import os, signal, sys; sys.path.insert(0, sys.argv[1]); from nullius import execution\n"
+                 "ex = execution.Execution(execution.Plan(name='crashed', script='true'), root=sys.argv[2])\n"
+                 "execution.reserve([ex]); ex._save_plan(); os.kill(os.getpid(), signal.SIGKILL)")
+        self.assertEqual(subprocess.run([shutil.which("python3"), "-c", crash, str(APP), str(runs)]).returncode, -9)
+        self.assertEqual(sorted(p.name for p in (runs / "crashed").iterdir()), [".reserved", "plan.json", "run.sh"])
+        started, problem, status = web.execute.begin([execution.Plan(name="crashed", script="true")])
+        self.assertEqual((problem, status), ("", 200)); self.wait()
+        self.assertEqual(execution.recorded(str(runs / "crashed"))[0]["id"], started[0].id)
+        (runs / "kept").mkdir(); (runs / "kept" / ".reserved").write_text(""); (runs / "kept" / "notes.txt").write_text("mine")
+        self.assertEqual(web.execute.begin([execution.Plan(name="kept", script="true")]), ([], execution.name_taken("kept"), 409))
+        self.assertEqual(sorted(p.name for p in (runs / "kept").iterdir()), [".reserved", "notes.txt"])        # not only a launch's files: left as it is
+
+    def reserving(self, name="taken", **plan):
+        """A launch of *name* whose reservation the test keeps, and lets go of after."""
+        ex = execution.Execution(execution.Plan(name=name, script="true", **plan), root=str(self.tmp / "runs"))
+        self.addCleanup(execution._unhold, ex)
+        return ex
+
+    def test_a_launch_paused_after_making_its_folder_is_never_taken_over(self):
+        mine, theirs, made, go, won = self.reserving(), self.reserving(), threading.Event(), threading.Event(), []
+        real = os.mkdir
+        def mkdir(path, *a, **k):
+            real(path, *a, **k)
+            if threading.current_thread().name == "mine" and os.fspath(path) == mine.dir:
+                made.set(); go.wait(5)                                       # paused between making the folder and holding it
+        def launch(ex, publish):
+            try:
+                execution.reserve([ex])
+                if publish:
+                    execution._unhold(ex); ex._save(strict=True)            # its first record, published
+                won.append(ex)
+            except execution.NameTaken:
+                pass
+        with patch.object(execution.os, "mkdir", mkdir):
+            a = threading.Thread(target=launch, args=(mine, False), name="mine"); a.start(); made.wait(5)
+            b = threading.Thread(target=launch, args=(theirs, True)); b.start(); b.join(0.5)
+            go.set(); a.join(5); b.join(5)
+        self.assertEqual(len(won), 1)
+
+    def test_a_folder_that_cannot_be_locked_is_a_storage_error(self):
+        real, calls = execution.fcntl.flock, []
+        def flock(fd, op):
+            calls.append(op)
+            if len(calls) == 1:
+                raise OSError(errno.ENOLCK, "No locks available")
+            return real(fd, op)
+        with patch.object(execution.fcntl, "flock", flock):
+            runs, problem, status = web.execute.begin([execution.Plan(name="unlocked", script="true")])
+        self.assertEqual((runs, status), ([], 503))
+        self.assertFalse((self.tmp / "runs" / "unlocked").exists())
+
+    def test_a_folder_an_older_nullius_is_still_preparing_is_left_alone(self):
+        older = self.tmp / "runs" / "older"
+        older.mkdir(parents=True); (older / "plan.json").write_text("theirs"); (older / "run.sh").write_text("true\n")   # no lock, no mark
+        self.assertEqual(web.execute.begin([execution.Plan(name="older", script="true")]), ([], execution.name_taken("older"), 409))
+        self.assertEqual(sorted(p.name for p in older.iterdir()), ["plan.json", "run.sh"])
+
+    def test_a_second_reserve_of_one_launch_keeps_its_first(self):
+        first = self.reserving()
+        execution.reserve([first])
+        with self.assertRaises(execution.NameTaken):
+            execution.reserve([first])
+        with self.assertRaises(execution.NameTaken):
+            execution.reserve([self.reserving()])
+
+    def test_a_killed_launch_of_a_part_without_an_id_frees_its_name(self):
+        dead = self.reserving(parts=[{"id": "", "label": "the part", "script": "true"}])
+        execution.reserve([dead]); dead._save_plan(); execution._unhold(dead)            # what its end lets go of
+        self.assertIn("run-.sh", os.listdir(dead.dir))
+        execution.reserve([self.reserving()])
+
+    def test_an_unmarked_folder_is_never_taken_held_or_not(self):
+        runs = self.tmp / "runs"
+        crash = ("import os, signal, sys; sys.path.insert(0, sys.argv[1]); from nullius import execution\n"
+                 "ex = execution.Execution(execution.Plan(name='bare', script='true'), root=sys.argv[2])\n"
+                 "real = os.mkdir\n"
+                 "def mkdir(path, *a, **k):\n"
+                 "    real(path, *a, **k)\n"
+                 "    if path == ex.dir: os.kill(os.getpid(), signal.SIGKILL)\n"
+                 "os.mkdir = mkdir; execution.reserve([ex])")
+        self.assertEqual(subprocess.run([shutil.which("python3"), "-c", crash, str(APP), str(runs)]).returncode, -9)   # killed before its mark
+        (runs / "older").mkdir()                                                  # an older Nullius's launch, live: it takes no lock
+        (runs / "held").mkdir(); fd = execution._lock(str(runs / "held")); self.addCleanup(os.close, fd)   # a live launch, before its mark
+        for name in ("bare", "older", "held"):
+            self.assertEqual(web.execute.begin([execution.Plan(name=name, script="true")]), ([], execution.name_taken(name), 409))
+            self.assertEqual(list((runs / name).iterdir()), [])
+
+    def test_a_file_or_a_link_at_the_name_takes_it(self):
+        runs = self.tmp / "runs"; runs.mkdir()
+        (runs / "file").write_text("mine"); (runs / "link").symlink_to(self.tmp)
+        for name in ("file", "link"):
+            self.assertEqual(web.execute.begin([execution.Plan(name=name, script="true")]), ([], execution.name_taken(name), 409))
+        self.assertEqual(((runs / "file").read_text(), os.readlink(runs / "link")), ("mine", str(self.tmp)))
 
     def test_a_runs_folder_that_cannot_hold_runs_is_a_storage_error_not_a_name(self):
         (self.tmp / "runs").write_text("")
