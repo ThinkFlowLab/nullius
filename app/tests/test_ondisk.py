@@ -3,7 +3,10 @@ import hashlib
 import os
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
+import textwrap
 import threading
 import unittest
 from unittest import mock
@@ -107,6 +110,66 @@ class Whole(unittest.TestCase):
         with open(self.path) as f:
             self.assertEqual(f.read(), "kept")
         self.assertEqual(self.left(), ["file.json"])
+
+    def test_a_write_whose_folder_is_renamed_leaves_nothing_in_it(self):
+        folder, moved, rename = os.path.join(self.tmp, "c"), os.path.join(self.tmp, "moved"), os.replace
+        os.mkdir(folder)
+        def renamed_first(src, dst):
+            rename(folder, moved)                                  # another process, just before this write's rename
+            return rename(src, dst)
+        with mock.patch.object(os, "replace", renamed_first), self.assertRaises(FileNotFoundError):
+            ondisk.write_whole(os.path.join(folder, "file.json"), "x")
+        self.assertEqual((self.left(), os.listdir(moved)), (["moved"], []))
+
+    @unittest.skipIf(os.geteuid() == 0, "root lists any folder")
+    def test_a_folder_its_writer_cannot_list_is_written_all_the_same(self):
+        os.chmod(self.tmp, 0o300)                                  # write and search, no read
+        self.addCleanup(os.chmod, self.tmp, 0o700)
+        ondisk.write_whole(self.path, "x", mode=0o600)
+        os.chmod(self.tmp, 0o700)
+        with open(self.path) as f:
+            self.assertEqual((f.read(), self.mode(), self.left()), ("x", 0o600, ["file.json"]))
+
+    def test_a_folder_that_cannot_be_held_is_written_by_its_name(self):
+        real = os.open
+        def no_folder(name, flags, *rest, **kw):
+            if flags & os.O_DIRECTORY:
+                raise OSError(24, "Too many open files")
+            return real(name, flags, *rest, **kw)
+        with mock.patch.object(os, "open", no_folder):
+            ondisk.write_whole(self.path, "x")
+            with mock.patch.object(os, "replace", side_effect=OSError("no rename")), self.assertRaises(OSError):
+                ondisk.write_whole(self.path, "lost")
+        with open(self.path) as f:
+            self.assertEqual((f.read(), self.left()), ("x", ["file.json"]))
+
+    def test_one_free_descriptor_is_enough(self):
+        ondisk.write_whole(self.path, "old")
+        script = textwrap.dedent("""
+            import os, resource, sys
+            from nullius import ondisk
+            resource.setrlimit(resource.RLIMIT_NOFILE, (64, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+            held = []
+            try:
+                while True:
+                    held.append(os.open(os.devnull, os.O_RDONLY))
+            except OSError:
+                os.close(held.pop())                       # exactly one left
+            ondisk.write_whole(sys.argv[1], "new")
+        """)
+        app = os.path.dirname(os.path.dirname(os.path.abspath(ondisk.__file__)))
+        subprocess.run([sys.executable, "-c", script, self.path], check=True, env={**os.environ, "PYTHONPATH": app})
+        with open(self.path) as f:
+            self.assertEqual((f.read(), self.left()), ("new", ["file.json"]))
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "descriptors counted from /proc")
+    def test_a_name_that_fails_holds_no_descriptor(self):
+        before = len(os.listdir("/proc/self/fd"))
+        with mock.patch.object(ondisk.uuid, "uuid4", side_effect=OSError("no name")):
+            for _ in range(4):
+                with self.assertRaises(OSError):
+                    ondisk.write_whole(self.path, "x")
+        self.assertEqual((len(os.listdir("/proc/self/fd")), self.left()), (before, []))
 
     def test_writers_of_one_file_at_once_each_finish_and_one_of_them_wins(self):
         texts = [str(i) * 4096 for i in range(16)]
