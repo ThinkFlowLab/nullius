@@ -100,6 +100,7 @@ import hashlib
 import json
 import os
 import re
+import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -2083,7 +2084,24 @@ def use_bundled(group: str, key: str, bundled_root: Optional[str] = None) -> Non
                 if mine or set(held) & set(was["versions"]):
                     kept = {v: b for v, b in was["versions"].items() if v not in held}
                     proofs.write_own(user, dict(was, versions={**kept, **mine}), d, kind)
+        mark = _removal(group, key)
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        ondisk.write_whole(mark, uuid.uuid4().hex)
         storage.use_bundled(group, key, bundled_root or CATALOGUE)
+
+
+def _removal(group: str, key: str) -> str:
+    return os.path.join(paths.cache_dir(), "removed", group, key)
+
+
+def removed(group: str, key: str) -> str:
+    """The mark of the last ``use_bundled`` of an entry, "" before any: a copy made
+    since is another entry, though its path, key and schema are the same."""
+    try:
+        with open(_removal(group, key), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def read_document(path: str, kind: str) -> dict:
@@ -2095,6 +2113,7 @@ def read_document(path: str, kind: str) -> dict:
 
 
 def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
+    mark = removed(KINDS[kind]["dir"], key)      # before the definition: a copy made since is not taken for this one
     try:
         d = read_document(path, kind)
         if kind == "benchmark":
@@ -2113,7 +2132,7 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
     if bad:
         return None, bad
     notes = warnings(d, kind)
-    d = dict(d, _here=os.path.dirname(path), _kind=kind)
+    d = dict(d, _here=os.path.dirname(path), _kind=kind, _removed=mark)
     if notes:                                    # carried by each of its versions: ``nullius standard check`` says them once
         d["_warnings"] = [f"{said(kind)} {key}: {p}" for p in notes]
     if kind == "benchmark":
@@ -2357,7 +2376,8 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
         current = read_document(path, d["_kind"])
         selected = user and entry_dir(d["_kind"], d["key"])    # a copy made since hides the bundled entry
         if (not isinstance(current, dict) or current.get("key") != d["key"] or current.get("schema") != KINDS[d["_kind"]]["schema"]
-                or (selected and os.path.realpath(selected) != os.path.realpath(d["_here"]))):
+                or (selected and os.path.realpath(selected) != os.path.realpath(d["_here"]))
+                or (not user and removed(KINDS[d["_kind"]]["dir"], d["key"]) != d.get("_removed", ""))):    # a copy made since reuses path, key and schema
             raise ValueError("the definition changed identity while its proof ran")
         version = d.get("_version", str((d.get("upstream") or {}).get("version") or ""))
         resolved = resolve(current, version)

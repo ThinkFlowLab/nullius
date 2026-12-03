@@ -795,6 +795,18 @@ class Cache(unittest.TestCase):
             go.set(); writer.join(); refresh.join()
         self.assertEqual(workspace.job_index(self.ws), {})
 
+    def test_a_refresh_between_a_parse_and_its_index_write_leaves_no_entry(self):
+        write = workspace._write_cache
+
+        def refreshed(ws, *rest):                                         # the other request, before the index lock is taken
+            write(ws, *rest)
+            workspace.clear_cache(ws)
+        with patch.object(workspace, "_write_cache", side_effect=refreshed):
+            workspace.load_job(self.ws, self.job_dir)
+        self.assertEqual((workspace.job_index(self.ws), self.ws.n_cached), ({}, 0))
+        self.assertFalse(workspace.load_job(self.ws, self.job_dir)[1])    # parsed again, and listed with its parse
+        self.assertEqual((list(workspace.job_index(self.ws)), self.ws.n_cached), ([self.job_dir], 1))
+
     def test_corrupt_cache_falls_back_to_parse(self):
         workspace.load_job(self.ws, self.job_dir)
         path = workspace._cache_file(self.ws, self.job_dir)
