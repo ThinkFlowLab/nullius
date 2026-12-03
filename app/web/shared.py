@@ -322,20 +322,30 @@ def _find_job(jobs, job_id):
     return next((j for j in jobs if j.job_id == job_id), None)
 
 
+def _one_folder(job_id):
+    """The jobs ``split_agents`` makes of the open workspace's one folder that
+    can hold ``job_id`` (of that name, or of the name before its ``~``), read
+    alone, once a request. None on any doubt: another workspace asked for, the
+    whole workspace read already, no such folder, or several."""
+    ws = STATE["workspace"]
+    if ws is None or request.args.get("workspace", "") not in ("", ws.name) or "" in request_memo("jobs"):
+        return None
+    memo = request_memo("one_folder")
+    if job_id not in memo:
+        names = {job_id, job_id.rsplit("~", 1)[0]}
+        dirs = [d for d in parse.find_job_dirs(STATE["job_roots"]) if os.path.basename(d) in names]
+        memo[job_id] = parse.split_agents([workspace.load_job(ws, dirs[0], runs=run_ends())[0]]) if len(dirs) == 1 else None
+    return memo[job_id]
+
+
 def _job_for_request(job_id):
     """``_find_job(_jobs_for_request(), job_id)``, reading only the job's own
     folder when the open workspace has exactly one of that name (a view of one
-    of a job's agents is ``<folder>~<agent>``). The whole workspace on any
-    doubt: another workspace asked for, no such folder, or several."""
-    ws = STATE["workspace"]
-    if ws is not None and request.args.get("workspace", "") in ("", ws.name) and "" not in request_memo("jobs"):
-        names = {job_id, job_id.rsplit("~", 1)[0]}
-        dirs = [d for d in parse.find_job_dirs(STATE["job_roots"]) if os.path.basename(d) in names]
-        if len(dirs) == 1:
-            job = _find_job(parse.split_agents([workspace.load_job(ws, dirs[0], runs=run_ends())[0]]), job_id)
-            if job is not None:
-                return job
-    return _find_job(_jobs_for_request(), job_id)
+    of a job's agents is ``<folder>~<agent>``, ``_one_folder``). The whole
+    workspace on any doubt."""
+    one = _one_folder(job_id)
+    job = _find_job(one, job_id) if one else None
+    return job if job is not None else _find_job(_jobs_for_request(), job_id)
 
 
 def _safe_dest(base: str, rel: str) -> str | None:
