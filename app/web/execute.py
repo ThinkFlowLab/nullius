@@ -394,6 +394,8 @@ def job_cap_change(job_id):
     if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
         return jsonify(ok=False, error=f"The cap must be above what this run has spent, {ledger.usd(now['spent_usd'])} USD."), 400
     with ex._turn:
+        if ex.deleted:
+            return jsonify(ok=False, error=f"{ex.plan.name} was deleted: the cap was not changed."), 409
         caps = {k: v for k, v in (ex.caps or {}).items() if k != job_id}
         ex.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
         ex._save()

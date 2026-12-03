@@ -120,9 +120,9 @@ class Here(Base):
                               parts=[{"id": "slow", "label": "Slow", "script": f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"}])
         two = self.until(execution.Execution(slow, root=str(self.tmp / "runs"), key="sk-first-key-0001").start(), "running")
         execution.EXECUTIONS[two.id] = two
-        reached, go, real = threading.Event(), threading.Event(), execution._remove_run
+        reached, go, real, released = threading.Event(), threading.Event(), execution._remove_run, []
         def paused(path):
-            reached.set(); go.wait(10)
+            reached.set(); released.append(go.wait(10))
             return real(path)
         args = (str(self.tmp / "ws"), str(self.tmp / "runs"))
         with mock.patch.object(execution, "_remove_run", paused):
@@ -133,8 +133,9 @@ class Here(Base):
                 execution.delete(["std-here", "std-two"], *args)                  # Delete B, over a launch with a running shard
             with self.assertRaisesRegex(ValueError, "std-here is being deleted"):
                 ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
+            self.assertTrue(first.is_alive())                                     # refused while Delete A still holds it
             go.set(); first.join(10)
-        self.assertEqual((ex.state, os.path.exists(ex.dir), two.state), ("done", False, "running"))
+        self.assertEqual((released, ex.state, os.path.exists(ex.dir), two.state), ([True], "done", False, "running"))
 
     def test_a_rerun_that_found_its_run_before_the_delete_never_reaches_a_new_run_of_its_name(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
