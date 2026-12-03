@@ -828,6 +828,37 @@ class ReopenAtStart(unittest.TestCase):
         workspace.create(self.home, ["/elsewhere"], label="witty pelican")
         self.assertEqual(self.restart([str(self.root)]).roots, [str(self.root)])
 
+    def _job(self, folder, agent):
+        (folder / f"{agent}__t").mkdir(parents=True)
+        (folder / "config.json").write_text(json.dumps({"agents": [{"name": agent, "model_name": "m/1"}]}))
+        (folder / "result.json").write_text(json.dumps({"started_at": "2026-01-01T00:00:00+00:00"}))
+        (folder / f"{agent}__t" / "result.json").write_text(json.dumps(
+            {"task_name": "t", "trial_name": f"{agent}__t", "agent_info": {"name": agent}}))
+
+    def test_a_job_root_through_a_link_then_up_opens_the_job_it_reaches_as_the_command_does(self):
+        # `local/via` links to `pair/child`, both jobs: `local/via/..` is `pair`, as `nullius runs list` reads it
+        self._job(self.tmp / "local", "x"); self._job(self.tmp / "pair", "a")
+        (self.tmp / "pair" / "child").mkdir()
+        (self.tmp / "local" / "via").symlink_to(self.tmp / "pair" / "child")
+        for root in ("local/via/..", "local/v*/.."):
+            with self.subTest(root=root):
+                ws = self.restart([os.path.join(self.tmp, root)])
+                self.assertEqual([(j.job_id, j.uid) for j in parse.load_all(ws.roots)],
+                                 [(j.job_id, j.uid) for j in parse.load_all([os.path.join(self.tmp, "local", "via", "..")])])
+                client = web.app.test_client()
+                self.assertIn("a__t", client.get("/job/pair").get_data(as_text=True))
+                self.assertEqual(client.get("/job/local").status_code, 404)
+        missing = os.path.join(self.tmp, "local", "via", "..", "missing", "..", "child")   # no `missing`: unusable
+        self.assertEqual(web.shared.resolve_submitted_paths([missing]), ([], [missing]))
+
+    def test_a_glob_through_a_link_then_up_matches_what_the_system_reaches(self):
+        # `local/special` links to `files/[a]/child`: `local/special/../*` is `[a]`'s folders, never `a`'s
+        self._job(self.tmp / "files" / "[a]" / "one", "o"); self._job(self.tmp / "files" / "a" / "wrong", "w")
+        (self.tmp / "files" / "[a]" / "child").mkdir(); (self.tmp / "local").mkdir()
+        (self.tmp / "local" / "special").symlink_to(self.tmp / "files" / "[a]" / "child")
+        good, _ = web.shared.resolve_submitted_paths([os.path.join(self.tmp, "local", "special", "..", "*")])
+        self.assertEqual(sorted(os.path.basename(p) for p in good), ["child", "one"])
+
 
 class ResumeIntoWorkspace(unittest.TestCase):
     """A restart while a run started from the builder goes on: the run's job goes back into the workspace it started in."""
