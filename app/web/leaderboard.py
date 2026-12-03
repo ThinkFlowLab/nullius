@@ -39,15 +39,17 @@ def _change(body) -> dict:
 
 @app.post("/leaderboard/weights")
 def leaderboard_weights():
-    """One change of the saved weights, then the board the address names: ``{function}``, ``{cell: {benchmark, axis,
-    weight}}`` of the matrix or ``{axis: {axis, weight}}`` of the vector (no weight: 1), ``{normalize: FUNCTION}`` or
-    ``{reset: FUNCTION}``, the function the page showed: refused when another is active."""
+    """Changes of the saved weights, then the board the address names: one change, or a list of them saved in order
+    or not at all. A change: ``{function}``, ``{cell: {benchmark, axis, weight}}`` of the matrix or ``{axis: {axis,
+    weight}}`` of the vector (no weight: 1), ``{normalize: FUNCTION}`` or ``{reset: FUNCTION}``, the function the
+    page showed: refused when another is active."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Weights are saved from a browser on the application host only.")
-    change = _change(request.get_json(silent=True))
+    body = request.get_json(silent=True)
+    changes = [_change(c) for c in (body if isinstance(body, list) and body else [body])]
     try:
-        service.weigh(_document, **change)
+        service.weigh(_document, *changes)
     except ValueError as error:
         return jsonify(error=str(error)), 400
     return jsonify(_document())

@@ -564,60 +564,20 @@
   /* the table's score columns and every chart show one measure, and each chart's title says which */
   const measureName=()=>measure==='resolved'?'Resolved':'Mean score';
   const showMeasure=()=>{press('lb-measure','data-measure',measure);document.querySelectorAll('[data-measure-name]').forEach(e=>{e.textContent=measureName();});};
-  /* Scoring asks for a board with itself open: said after the address, and gone from it once read */
-  const scoringAsked=location.hash==='#scoring';
   /* the measure, the family and the unchecked-labels mode are in the address, like the rest of the view */
   const addressed=()=>{const q=address();if(measure==='resolved')q.delete('measure');else q.set('measure',measure);if(family==='capabilities')q.delete('family');else q.set('family',family);history.replaceState(null,'','?'+q);};
   showMeasure();addressed();
-  document.querySelectorAll('[data-measure]').forEach(b=>b.onclick=()=>{measure=b.dataset.measure;showMeasure();addressed();updateTable();draw();});
-  /* the view, the unchecked labels and the selection are the address: a change opens the board it names */
-  /* a weight being saved is saved first: a board is opened only once every save asked was answered, those asked
-     meanwhile too, and not after one that failed: Scoring stays open to try again, the box unticked as it was */
-  let saving=Promise.resolve(), last=0, failed=0, saved=null;
-  const go=async(q,undo,at)=>{const before=failed;let asked;do{asked=saving;await asked;}while(asked!==saving);if(failed===before){keep(at);location.assign('?'+q+'#scoring');}else undo?.();};
-  document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>go(address({[b.dataset.set]:b.value})));
+  /* Measure is Scoring's too, a draft until Apply; the board already holds both numbers, so it reads nothing */
+  let chosen=measure;
+  const useMeasure=()=>{measure=chosen;showMeasure();addressed();updateTable();draw();};
+  document.querySelectorAll('[data-measure]').forEach(b=>b.onclick=()=>{chosen=b.dataset.measure;press('lb-measure','data-measure',chosen);refresh();});
   const scoring=document.getElementById('lb-scoring');
   /* Selection: a tab per kind, arrows moving between them as a tablist's do */
   const tabs=[...scoring.querySelectorAll('[data-selection] [role=tab]')];
   const tab=t=>tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on;});
   tabs.forEach((t,i)=>{t.addEventListener('click',()=>tab(t));t.addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];tab(n);n.focus();e.preventDefault();});});
-  /* the board a box opens comes back on the same tab, search and filters, its box in view and focused */
-  const kept='leaderboard.selection', toolsOf=t=>document.getElementById(t.id+'-tools'), tables=[...scoring.querySelectorAll('[data-selection] table[data-table]')];
-  function keep(at){try{sessionStorage.setItem(kept,JSON.stringify({tab:tabs.find(t=>t.getAttribute('aria-selected')==='true')?.id,
-    at:at&&{table:at.closest('table').id,value:at.matches('[data-check-all]')?null:at.value},
-    tables:Object.fromEntries(tables.map(t=>[t.id,{q:toolsOf(t).querySelector('[data-search]')?.value||'',off:[...toolsOf(t).querySelectorAll('[data-filter-menu] input:not(:checked)')].map(b=>[b.closest('[data-filter-menu]').dataset.filterMenu,b.dataset.value])}]))}));}catch{}}
-  let restored=null;
-  if(scoringAsked){try{restored=JSON.parse(sessionStorage.getItem(kept));sessionStorage.removeItem(kept);}catch{}}
-  if(restored){   // before the tables are set up, so they read the search and filters as their own
-    const t=document.getElementById(restored.tab);if(tabs.includes(t))tab(t);
-    tables.forEach(t=>{const was=restored.tables?.[t.id];if(!was)return;const q=toolsOf(t).querySelector('[data-search]');if(q)q.value=was.q;
-      (was.off||[]).forEach(([col,v])=>{const b=toolsOf(t).querySelector(`[data-filter-menu="${CSS.escape(col)}"] input[data-value="${CSS.escape(v)}"]`);if(b)b.checked=false;});});
-    const at=restored.at&&document.getElementById(restored.at.table);
-    if(at)document.addEventListener('DOMContentLoaded',()=>{
-      const box=restored.at.value==null?at.querySelector('[data-check-all]'):[...at.querySelectorAll('[data-choose]')].find(b=>b.value===restored.at.value);
-      if(box?.closest('tbody'))at.dispatchEvent(new CustomEvent('table:show',{detail:{row:box.closest('tr')}}));
-      box?.focus();
-    });
-  }
   /* Runs names each agent as the charts do: as much as tells it from the others */
   scoring.querySelectorAll('[data-filter-menu="agent"] input[data-value]').forEach(b=>{const r=row(b.dataset.value);if(r&&b.nextSibling)b.nextSibling.textContent=' '+label(r);});
-  scoring.addEventListener('change',e=>{
-    const table=e.target.closest('[data-selection] table');
-    if(!table||!e.target.matches('[data-choose], [data-check-all]'))return;
-    /* the header's box changed every row shown (tables.js `checks`, before this) */
-    const changed=e.target.matches('[data-check-all]')?[...table.tBodies[0].rows].filter(r=>!r.hidden).map(r=>r.querySelector('[data-choose]')):[e.target];
-    /* only the groups changed are rewritten: the agents counted stay unnamed until Agents itself is changed.
-       An axis hidden unless asked is named when ticked; anything else when not; the agents counted are named when
-       not all of them, an empty `row=` when none */
-    const q=address();
-    new Set(changed.map(b=>b.dataset.choose)).forEach(name=>{
-      const boxes=[...scoring.querySelectorAll('[data-choose]')].filter(b=>b.dataset.choose===name), on=boxes.filter(b=>b.checked);
-      q.delete(name);
-      if(name==='row'){if(on.length<boxes.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
-      else boxes.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
-    });
-    go(q,()=>{changed.forEach(b=>{b.checked=b.defaultChecked;});table.dispatchEvent(new Event('table:update'));},e.target);
-  });
   document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>{metric=b.dataset.metric;press('lb-metric','data-metric',metric);drawScatter();});
   /* the measures answer for the board they were asked about; when it changed meanwhile (a run that wrote a trial), the
      board is read again, once; an answer for another board is dropped */
@@ -629,64 +589,111 @@
   async function fetchBoard(){const turn=++generation;const response=await nulliusFetch(`/api/leaderboard?${address()}`);if(!response.ok)return null;const next=await response.json();return turn===generation?{next,turn}:null;}
   /* each family has its own Overall and ranks: the shown family's ranking orders the rows */
   function useFamily(){data.rows.sort((a,b)=>(rankOf(a)??1e9)-(rankOf(b)??1e9)||!a.evaluated-!b.evaluated||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));}
-  function apply({next,turn},restore){if(turn!==generation)return;data=next;useFamily();if(!row(selected))selected=data.selected;updateTable();draw();weights(restore);deferred(turn).catch(()=>{});}
-  /* Scoring, a dialog: the view and the unchecked labels open the board they name with it still open; the function
-     and its weights are saved one change at a time, in the order asked. Only the last one asked draws its board,
-     and only for the address it was asked under; one that failed draws what the server holds, the saves before it
-     included, or the last board answered when the server cannot be read; an emptied cell is 1 again */
-  const weightsBox=document.getElementById('lb-weights');
+  function apply({next,turn}){if(turn!==generation)return;data=next;useFamily();if(!row(selected))selected=data.selected;updateTable();draw();
+    const says=document.getElementById('lb-weights-on');says.hidden=!data.weights.note;says.textContent=data.weights.note;if(!scoring.open){draft=fresh();weights();}deferred(turn).catch(()=>{});}
+  /* Scoring, a dialog, is a draft: nothing is saved or read until Apply, which saves its weights in one request, in
+     the order changed, and opens the board its view and selection name. Cancel, Escape and the backdrop drop it */
+  const weightsBox=document.getElementById('lb-weights'), applyButton=document.getElementById('lb-scoring-apply'), boxes=()=>[...scoring.querySelectorAll('[data-choose]')];
+  const fresh=()=>{const w=data.weights;return {function:data.function,changes:[],vector:{...w.vector},unused:w.unused.map(u=>({...u})),
+    cells:Object.fromEntries(w.benchmarks.map(b=>[b.key,Object.fromEntries(Object.entries(b.cells).map(([a,c])=>[a,c.weight]))]))};};
+  const state=d=>JSON.stringify([d.function,d.cells,d.vector,d.unused.map(u=>u.weight)]);
+  let draft=fresh();
+  /* the board the draft names: only the groups of boxes changed are rewritten, so the agents counted stay unnamed
+     until Agents itself is changed. An axis hidden unless asked is named when ticked; anything else when not; the
+     agents counted are named when not all of them, an empty `row=` when none */
+  function asked(){
+    const q=address();
+    scoring.querySelectorAll('[data-set][aria-pressed="true"]').forEach(b=>{if(b.value!==data[b.dataset.set])q.set(b.dataset.set,b.value);});
+    new Set(boxes().filter(b=>b.checked!==b.defaultChecked).map(b=>b.dataset.choose)).forEach(name=>{
+      const all=boxes().filter(b=>b.dataset.choose===name), on=all.filter(b=>b.checked);
+      q.delete(name);
+      if(name==='row'){if(on.length<all.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
+      else all.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
+    });
+    return q;
+  }
+  /* each tab counts its ticked boxes; Apply waits for a draft that differs from the board, and for every weight to be a number */
+  function refresh(){
+    tabs.forEach(t=>{const all=[...document.getElementById(t.getAttribute('aria-controls')).querySelectorAll('[data-choose]')];t.querySelector('.muted').textContent=`${all.filter(b=>b.checked).length} of ${all.length}`;});
+    applyButton.disabled=state(draft)===state(fresh())&&String(asked())===String(address())&&chosen===measure||!weightsBox.hidden&&!!weightsBox.querySelector('input:invalid');
+  }
+  /* the notes of the draft, as board.build says them of the board */
+  function notes(){
+    const w=data.weights, fn=draft.function, note=name=>weightsBox.querySelector(`[data-note="${name}"]`), held=a=>w.benchmarks.some(b=>a in b.cells);
+    const unused=fn==='matrix'?draft.unused:[];
+    const zero=fn==='matrix'?w.axes.filter(a=>held(a)&&!w.benchmarks.some(b=>draft.cells[b.key][a]))
+      :fn==='vector'?['capabilities','domains'].filter(f=>data[f].some(held)&&!data[f].some(a=>held(a)&&draft.vector[a])).map(f=>`${f[0].toUpperCase()}${f.slice(1)} overall`):[];
+    note('unused').hidden=!unused.length;note('unused').textContent=`Not applied: ${unused.map(u=>`${u.name} ${u.axis} ${Number(u.weight.toPrecision(3))}`).join(' · ')}. No compared task of the benchmark has the label.`;
+    note('zero').hidden=!zero.length;note('zero').textContent=`Not scored: ${zero.join(', ')}. The weights sum to 0.`;
+    refresh();
+  }
+  /* a change of the draft, as weighting.change will make it; another of the same cell, axis or function replaces it */
+  function amend(c){const key=c=>JSON.stringify(c.cell?[c.cell.benchmark,c.cell.axis]:c.axis?[c.axis.axis]:'function' in c?'function':null), last=draft.changes.at(-1);
+    if(last&&key(last)!=='null'&&key(last)===key(c))draft.changes.pop();draft.changes.push(c);}
+  const reshape={
+    reset:()=>{if(draft.function==='matrix'){Object.values(draft.cells).forEach(own=>Object.keys(own).forEach(a=>{own[a]=1;}));draft.unused=[];}else Object.keys(draft.vector).forEach(a=>{draft.vector[a]=1;});},
+    /* each matrix column, or each family of the vector, by its total: what the board does not show by the same */
+    normalize:()=>{const w=data.weights;
+      if(draft.function==='matrix')w.axes.forEach(a=>{const held=w.benchmarks.filter(b=>a in b.cells), sum=held.reduce((s,b)=>s+draft.cells[b.key][a],0);
+        if(sum){held.forEach(b=>{draft.cells[b.key][a]/=sum;});draft.unused.forEach(u=>{if(u.axis===a)u.weight/=sum;});}});
+      else ['capabilities','domains'].forEach(f=>{const sum=data[f].reduce((s,a)=>s+draft.vector[a],0);if(sum)data[f].forEach(a=>{draft.vector[a]/=sum;});});},
+  };
   document.getElementById('lb-scoring-open').onclick=()=>scoring.showModal();
-  document.getElementById('lb-scoring-close').onclick=()=>scoring.close();
+  scoring.querySelectorAll('[data-scoring-close]').forEach(b=>b.onclick=()=>scoring.close());
   /* Escape in an open menu of the selection's tables closes the menu alone */
   scoring.addEventListener('keydown',e=>{if(e.key==='Escape'&&scoring.querySelector('.menu:not([hidden])'))e.preventDefault();});
   scoring.addEventListener('click',e=>{   // the backdrop, not the dialog's own padding
     const r=scoring.getBoundingClientRect();
     if(e.target===scoring&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))scoring.close();
   });
-  if(scoringAsked)scoring.showModal();
-  function weigh(body){
-    const turn=++last;
-    saving=saving.then(async()=>{
-      const at=String(address());let response=null;
-      try{response=await nulliusFetch(`/leaderboard/weights?${at}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':scoring.dataset.csrf},body:JSON.stringify(body)});}catch(_){}
-      const next=await response?.json().catch(()=>null), ok=response?.ok&&next;
-      if(!ok){failed++;window.nulliusNotify?.(next?.error||'Weights not saved.',{error:true,key:'weights'});}
-      if(ok)saved={next,at};
-      if(turn!==last)return;
-      if(ok&&at===String(address()))apply({next,turn:++generation});
-      else{const got=await fetchBoard().catch(()=>null);if(got)apply(got,!ok);else if(!ok){if(saved?.at===String(address()))apply({next:saved.next,turn:++generation},true);else weights(true);}}
-    });
-  }
-  function weights(restore){
-    /* a cell being typed in keeps its text through another's answer, unless its own save failed */
-    const w=data.weights, fn=data.function, at=document.activeElement?.dataset?.cell, typed=at&&!restore?document.activeElement.value:'', grid=weightsBox.querySelector('table'), note=name=>weightsBox.querySelector(`[data-note="${name}"]`);
+  scoring.addEventListener('close',()=>{
+    boxes().forEach(b=>{b.checked=b.defaultChecked;});scoring.querySelectorAll('[data-selection] table').forEach(t=>t.dispatchEvent(new Event('table:update')));
+    scoring.querySelectorAll('[data-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.value===data[b.dataset.set])));
+    chosen=measure;press('lb-measure','data-measure',measure);draft=fresh();weights();
+  });
+  /* the header's box changes every row shown (tables.js `checks`, before this) */
+  scoring.addEventListener('change',e=>{if(e.target.matches('[data-selection] :is([data-choose], [data-check-all])'))refresh();});
+  scoring.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{scoring.querySelectorAll(`[data-set="${b.dataset.set}"]`).forEach(x=>x.setAttribute('aria-pressed',String(x===b)));refresh();});
+  /* the board shows it is loading from Apply until it is drawn; a save refused opens nothing and saves nothing */
+  applyButton.onclick=async()=>{
+    if(chosen!==measure)useMeasure();
+    const q=String(asked()), here=String(address()), body=state(draft)!==state(fresh())?draft.changes:null;
+    scoring.close();if(!body&&q===here)return;window.nulliusLoading?.(true);
+    if(body){
+      let response=null;
+      try{response=await nulliusFetch(`/leaderboard/weights?${here}`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':scoring.dataset.csrf},body:JSON.stringify(body)});}catch(_){}
+      const next=await response?.json().catch(()=>null);
+      if(!response?.ok||!next){window.nulliusLoading?.(false);window.nulliusNotify?.(next?.error||'Weights not saved.',{error:true,key:'weights'});return;}
+      if(q===here){apply({next,turn:++generation});window.nulliusLoading?.(false);return;}
+    }
+    location.assign('?'+q);
+  };
+  function weights(){
+    const w=data.weights, fn=draft.function, grid=weightsBox.querySelector('table');
     document.querySelectorAll('[data-function]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.function===fn)));
-    const says=document.getElementById('lb-weights-on');says.hidden=!w.note;says.textContent=w.note;weightsBox.hidden=fn==='counts';
-    /* what is no number is said by the field and saves nothing: the saved weight stays */
-    const cell=(name,id,weight,body)=>{const td=element('td'),input=element('input',null,{type:'number',min:'0',step:'any','aria-label':name,'data-cell':id});input.value=Number(weight.toPrecision(3));
-      input.onchange=()=>{if(!input.validity.valid){input.reportValidity();return;}weigh(body(input.value.trim()===''?null:Number(input.value)));};td.append(input);return td;};
+    weightsBox.hidden=fn==='counts';
+    /* what is no number is said by the field and changes nothing; emptied, a cell is 1 again */
+    const cell=(name,id,weight,set)=>{const td=element('td'),input=element('input',null,{type:'number',min:'0',step:'any','aria-label':name,'data-cell':id});input.value=Number(weight.toPrecision(3));
+      input.oninput=()=>{if(input.validity.valid)set(input.value.trim()===''?null:Number(input.value));notes();};
+      input.onchange=()=>{if(!input.validity.valid)input.reportValidity();else if(input.value.trim()==='')input.value='1';};td.append(input);return td;};
     const head=element('tr'),thead=element('thead'),body=element('tbody');
     if(fn==='vector'){
       /* one row, an axis a cell, each family under its name */
       const groups=element('tr'),tr=element('tr');
       [['capabilities','Capabilities'],['domains','Domains']].forEach(([family,title])=>{if(!data[family].length)return;groups.append(element('th',title,{colspan:String(data[family].length)}));
-        data[family].forEach(a=>{head.append(element('th',a));tr.append(cell(a,a,w.vector[a],weight=>({axis:{axis:a,weight}})));});});
+        data[family].forEach(a=>{head.append(element('th',a));tr.append(cell(a,a,draft.vector[a],weight=>{draft.vector[a]=weight??1;amend({axis:{axis:a,weight}});}));});});
       thead.append(groups,head);body.append(tr);
     }else{
       const axes=w.axes.filter(a=>w.benchmarks.some(b=>b.cells[a]));
       head.append(element('th','Benchmark'));axes.forEach(a=>head.append(element('th',a)));thead.append(head);
       w.benchmarks.forEach(b=>{const tr=element('tr');tr.append(element('td',b.name));
-        axes.forEach(a=>tr.append(b.cells[a]?cell(`${b.name} ${a}`,`${b.key} ${a}`,b.cells[a].weight,weight=>({cell:{benchmark:b.key,axis:a,weight}})):element('td')));body.append(tr);});
+        axes.forEach(a=>tr.append(b.cells[a]?cell(`${b.name} ${a}`,`${b.key} ${a}`,draft.cells[b.key][a],weight=>{draft.cells[b.key][a]=weight??1;amend({cell:{benchmark:b.key,axis:a,weight}});}):element('td')));body.append(tr);});
     }
     grid.replaceChildren(thead,body);
-    const unused=fn==='matrix'?w.unused:[];
-    note('unused').hidden=!unused.length;note('unused').textContent=`Not applied: ${unused.map(u=>`${u.name} ${u.axis} ${Number(u.weight.toPrecision(3))}`).join(' · ')}. No compared task of the benchmark has the label.`;
-    note('zero').hidden=!w.zero.length;note('zero').textContent=`Not scored: ${w.zero.join(', ')}. The weights sum to 0.`;
-    const again=at&&[...grid.querySelectorAll('input')].find(i=>i.dataset.cell===at);
-    if(again){again.focus();if(typed)again.value=typed;}
+    notes();
   }
-  document.querySelectorAll('[data-function]').forEach(b=>b.onclick=()=>weigh({function:b.dataset.function}));
-  scoring.querySelectorAll('[data-weights-do]').forEach(b=>b.onclick=()=>weigh({[b.dataset.weightsDo]:data.function}));
+  document.querySelectorAll('[data-function]').forEach(b=>b.onclick=()=>{draft.function=b.dataset.function;amend({function:draft.function});weights();});
+  scoring.querySelectorAll('[data-weights-do]').forEach(b=>b.onclick=()=>{reshape[b.dataset.weightsDo]();amend({[b.dataset.weightsDo]:draft.function});weights();});
   weights();
   tools?.addEventListener('change',e=>{
     const box=e.target;if(!box.matches('input[data-col]')||passing)return;

@@ -63,13 +63,14 @@ def listings(benchmarks, jobs) -> dict:
     return out
 
 
-def weigh(read, *, function=None, cells=(), axes=(), normalize=False, reset=False, shown=None) -> None:
-    """One change of the saved weights, the page's and the command's, as ``weighting.change`` takes it; Normalize
-    is over the axes and benchmarks of the board ``read`` gives. ``read`` refuses a selection it does not know
-    before anything is saved."""
-    if function is not None or cells or axes or reset or normalize:
+def weigh(read, *steps, **one) -> None:
+    """Changes of the saved weights, the page's and the command's: each of ``steps`` in order, else ``one``, as
+    ``weighting.change`` takes them; Normalize is over the axes and benchmarks of the board ``read`` gives. ``read``
+    refuses a selection it does not know before anything is saved."""
+    steps = [s for s in steps or (one,) if s.get("function") is not None or any(s.get(k) for k in ("cells", "axes", "reset", "normalize"))]
+    if steps:
         matrix = read()["weights"]
-        weighting.change(function=function, cells=cells, axes=axes, reset=reset, normalize=matrix if normalize else None, shown=shown)
+        weighting.change(*(dict(s, normalize=matrix if s.get("normalize") else None) for s in steps))
 
 
 def document(jobs, *, workspace="", workspace_open=False, deferred=False, unchecked=None, **chosen):
