@@ -12,17 +12,26 @@ import json
 import os
 import sys
 
+
+class Tee(io.StringIO):
+    """What auto_eval prints, kept for the judge's reply and passed on at once: a judge that never answers leaves its
+    retries in the log."""
+
+    def write(self, text):
+        sys.__stdout__.write(text)
+        sys.__stdout__.flush()
+        return super().write(text)
+
 up, task_dir, out, screenshots = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 model, base_url, key = (sys.argv[5:8] if len(sys.argv) > 5 else (None, None, None))
 spec = importlib.util.spec_from_file_location("auto_eval", os.path.join(up, "evaluation", "auto_eval.py"))
 auto_eval = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(auto_eval)
 client = auto_eval.OpenAI(api_key=key, base_url=base_url) if model else None
-printed = io.StringIO()
+printed = Tee()
 with contextlib.redirect_stdout(printed):
     result = auto_eval.auto_eval_by_gpt4v(task_dir, client, model, screenshots)
 lines = printed.getvalue().splitlines()
-sys.stdout.write(printed.getvalue())
 # auto_eval prints the judge's reply after the user message it sent, then "Auto_eval_res: ..."
 said = ""
 if model and "Auto_eval_res: " + str(result) in lines:

@@ -88,7 +88,6 @@
       "reference_agent": "WebVoyager",
       "models": [
         "gpt-4-vision-preview",
-        "gpt-4-1106-preview",
         "gpt-4o"
       ],
       "default": "gpt-4o",
@@ -103,11 +102,9 @@
       "providers": {
         "openrouter": "openai/"
       },
-      "comparable": [
-        "gpt-4o"
-      ],
+      "comparable": false,
       "turn_seconds": 1800,
-      "paper": "Table 1 and Table 3: GPT-4V (gpt-4-vision-preview), its text-only baseline (gpt-4-1106-preview) and GPT-4o as the agent's model"
+      "paper": "Table 1 and Table 3: GPT-4V (gpt-4-vision-preview) and GPT-4o as the agent's model, judged by GPT-4V; Table 3 also by GPT-4o"
     },
     "model": {
       "summary": "The same agent with any model in its model's place: run.py asks for gpt-4-vision-preview and the relay sends the model chosen. Its scores compare with other runs of this setup.",

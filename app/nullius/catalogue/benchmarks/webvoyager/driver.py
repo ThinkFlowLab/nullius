@@ -188,8 +188,11 @@ def answer(unit, dir, setup, model, base_url, key, **_):
     code = _run(argv, dir, env, until, os.path.join(dir, LOG))
     if code:
         raise EnvironmentSetupError(f"run.py exited {code}: " + _tail(os.path.join(dir, LOG)))
-    messages = _load(os.path.join(_task_dir(dir, task), "interact_messages.json"))
-    last = messages[-1] if len(messages) > 1 else {}
+    task_dir = _task_dir(dir, task)
+    messages = _load(os.path.join(task_dir, "interact_messages.json"))
+    if len(messages) == 1:                              # its system message alone: it broke before its first observation
+        raise EnvironmentSetupError("run.py ended before its first step: " + _tail(os.path.join(task_dir, "agent.log")))
+    last = messages[-1]
     said = last.get("content") if last.get("role") == "assistant" else ""
     return {"answer": said if isinstance(said, str) else "", "model": model}
 
@@ -202,7 +205,10 @@ def _judge(task_dir, judge, log):
     if judge:
         argv += [judge["model"], judge["base_url"], judge["key"]]
     until = time.monotonic() + _load(STANDARD_FILE).get("limits", {}).get("score_seconds", 600) - MARGIN_SECONDS
-    code = _run(argv, os.path.dirname(task_dir), env, until, log)
+    try:
+        code = _run(argv, os.path.dirname(task_dir), env, until, log)
+    except EnvironmentSetupError:                       # auto_eval asks again until it has a reply: the judge's failure
+        raise VerifierError("the judge gave no verdict in time: " + _tail(log))
     if code or not os.path.exists(out):
         raise VerifierError(f"auto_eval exited {code}: " + _tail(log))
     return _load(out)

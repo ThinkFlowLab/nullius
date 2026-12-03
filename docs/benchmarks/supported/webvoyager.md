@@ -44,7 +44,7 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 - Pass or fail: a judge model reads the task, the agent's answer and its last 15 screenshots. A task with no answer fails without the judge.
 - Results change as the live websites change. Booking and Google Flights tasks name dates, and the README asks to update past dates by hand before a run.
 - The upstream's judge, GPT-4V, is no longer served: every run names its judge model. The paper also judged with GPT-4o (Table 3).
-- Original runs on OpenRouter, which still serves the paper's GPT-4o (gpt-4o-2024-05-13). Any of your choice runs another model in its place; with screenshots, choose a model that takes images.
+- Original runs on OpenRouter, which still serves gpt-4o-2024-05-13. Any of your choice runs another model in its place; with screenshots, choose a model that takes images.
 
 ## Upstream limitations
 
@@ -60,7 +60,8 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 - The driver installs openai 1.3.0 in place of requirements.txt's 1.1.1, which does not read OPENAI_BASE_URL and sends run.py's calls around the relay. It adds numpy 1.26.4 and httpx 0.27.0: the upstream does not import without them.
 - gpt-4-vision-preview, no longer served, is sent as gpt-4o-2024-05-13, the replacement OpenAI named when it retired it. Its runs do not compare with the paper's GPT-4V rows.
 - The upstream ships 90 GAIA web tasks (data/GAIA_web.jsonl). This entry leaves them out: auto_eval's main never judges their folders.
-- The paper's text-only gpt-4-1106-preview is no longer served. Claude 3 Opus is not offered: run.py calls OpenAI's API only.
+- gpt-4-1106-preview, the paper's text-only model, is not offered: OpenAI shut it down on 2026-10-23, and OpenRouter does not list it. Claude 3 Opus is not offered: run.py calls OpenAI's API only.
+- The paper's Table 1 rows were judged by the retired GPT-4V. Only its Table 3 cell with GPT-4o as judge can be approached, with --judge-model gpt-4o: runs here compare with each other.
 - Chrome for Testing 119 for Linux x64, as the driver's install downloads it. run.py's own headless user agent names Chrome 119.
 - Nullius updates no task's dates.
 
