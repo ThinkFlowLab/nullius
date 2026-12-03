@@ -65,17 +65,22 @@ def listings(benchmarks, jobs) -> dict:
 
 def weigh(read, *steps, **one) -> None:
     """Changes of the saved weights, the page's and the command's: each of ``steps`` in order, else ``one``, as
-    ``weighting.change`` takes them; Normalize is over the axes and benchmarks of the board ``read`` gives. ``read``
-    refuses a selection it does not know before anything is saved."""
+    ``weighting.change`` takes them; Normalize is over the axes and benchmarks of the board ``read()`` gives.
+    ``read(check=True)`` refuses a selection it does not know before anything is saved, building no board."""
     steps = [s for s in steps or (one,) if s.get("function") is not None or any(s.get(k) for k in ("cells", "axes", "reset", "normalize"))]
     if steps:
-        matrix = read()["weights"]
+        # a check alone answers None: nothing is normalized then
+        matrix = read()["weights"] if any(s.get("normalize") for s in steps) else read(check=True)
         weighting.change(*(dict(s, normalize=matrix if s.get("normalize") else None) for s in steps))
 
 
-def document(jobs, *, workspace="", workspace_open=False, deferred=False, unchecked=None, **chosen):
-    """The Leaderboard's document under ``board.build``'s input contract; ``unchecked`` None is the setting's."""
+def document(jobs, *, workspace="", workspace_open=False, deferred=False, context=None, check=False, unchecked=None, **chosen):
+    """The Leaderboard's document under ``board.build``'s input contract; ``unchecked`` None is the setting's.
+    ``deferred``: with the counts read late, only when the document's context is ``context``, given. ``check``:
+    ``board.check`` of the selection alone, None."""
     agents, benchmarks = catalogue()
+    if check:
+        return board.check(jobs, agents, unchecked=unchecked or unchecked_default(), **chosen)
     sources, saved = {}, weighting.load()
     result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
                          metric_sources=sources, unchecked=unchecked or unchecked_default(), function=saved["function"], saved=saved["weights"], vector=saved["vector"], **chosen)
@@ -88,6 +93,6 @@ def document(jobs, *, workspace="", workspace_open=False, deferred=False, unchec
         # a run told apart by its folder (qualified) has no page of its own: its name opens the first of that name
         run["url"] = "" if os.path.isabs(run["id"]) else ("/job/" + quote(run["id"], safe="")
                                                           + ("?workspace=" + quote(workspace, safe="") if workspace else ""))
-    if deferred:
+    if deferred and context in (None, result["context"]):
         metrics.CACHE.complete(result, sources)
     return result

@@ -63,19 +63,8 @@ def _pass3(estimate, name):
             for b in estimate["benchmarks"] if reads(b["pass_k"])]
 
 
-def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
-          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
-    """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
-    (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
-    Overall, and so the ranks, follow it."""
-    if function not in weighting.FUNCTIONS:
-        raise ValueError(f"function: {' or '.join(weighting.FUNCTIONS)}")
-    if tasks not in TASKS:
-        raise ValueError(f"tasks: {' or '.join(TASKS)}")
-    unknown = [a for a in (*hide_axes, *show_axes) if a not in labelling.AXES]
-    if unknown:
-        raise ValueError(f"unknown axis {unknown[0]}")
-    shown = [a for a in labelling.AXES if a not in hide_axes and (a not in labelling.HIDDEN or a in show_axes)]
+def _rows(jobs, agents):
+    """The agents ranked, and each row's runs and identity by its key: a catalogue agent never run is a row too."""
     agents = [a for a in agents if not a.get("example") and a["key"] not in ("nop", "oracle")]
     agents_by = {a["key"]: a for a in agents}
     grouped, identities = {}, {}
@@ -95,6 +84,38 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         identity = {"agent": agent["key"], "version": agent.get("_version", ""), "catalogue_only": True}
         key = key_for(identity)
         grouped[key], identities[key] = [], identity
+    return agents, grouped, identities
+
+
+def _refuse(grouped, *, rows, tasks, hide_axes, show_axes, unchecked, function):
+    if function not in weighting.FUNCTIONS:
+        raise ValueError(f"function: {' or '.join(weighting.FUNCTIONS)}")
+    if tasks not in TASKS:
+        raise ValueError(f"tasks: {' or '.join(TASKS)}")
+    unknown = [a for a in (*hide_axes, *show_axes) if a not in labelling.AXES]
+    if unknown:
+        raise ValueError(f"unknown axis {unknown[0]}")
+    if unchecked not in labelling.UNCHECKED:
+        raise ValueError(f"unchecked labels: {' or '.join(labelling.UNCHECKED)}")
+    unknown = [k for k in rows or () if k not in grouped]
+    if unknown:
+        raise ValueError(f"unknown row {unknown[0]}")
+
+
+def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), unchecked="omit", function="counts", **_):
+    """What ``build`` refuses, scoring nothing: an unknown function, view, axis, mode or row."""
+    _refuse(_rows(jobs, agents)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
+
+
+def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
+          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
+    """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
+    (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
+    Overall, and so the ranks, follow it."""
+    agents, grouped, identities = _rows(jobs, agents)
+    _refuse(grouped, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
+    shown = [a for a in labelling.AXES if a not in hide_axes and (a not in labelling.HIDDEN or a in show_axes)]
+    agents_by = {a["key"]: a for a in agents}
     at = lambda j: (j.identity.get("benchmark") or "", j.identity.get("benchmark_version") or "")
     kept = lambda j: j.job_id not in hide_runs and "@".join(at(j)) not in hide_versions
     trials = {}

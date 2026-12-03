@@ -120,10 +120,13 @@ class LeaderboardRoutes(unittest.TestCase):
         for query in ({"row": "nobody"}, {"tasks": "all"}, {"hide_axis": "Speed"}, {"unchecked": "sometimes"}):
             self.assertEqual(self.client.get("/api/leaderboard", query_string=query).status_code, 400, query)
             self.assertEqual(self.client.get("/leaderboard", query_string=query).status_code, 400, query)
-        response = self.client.get("/api/leaderboard/metrics", query_string={"context": "old-workspace"})
-        self.assertEqual(response.status_code, 409)
-        asked = self.client.get("/api/leaderboard/metrics", query_string={"context": alone["context"], "row": key})
-        self.assertEqual((asked.status_code, sorted(asked.get_json()["rows"][0])), (200, ["every", "key", "shared"]))
+        with patch.object(service.board, "build", wraps=service.board.build) as built, patch.object(service.metrics.CACHE, "complete", wraps=service.metrics.CACHE.complete) as read:
+            response = self.client.get("/api/leaderboard/metrics", query_string={"context": "old-workspace"})
+            self.assertEqual(response.status_code, 409)
+            asked = self.client.get("/api/leaderboard/metrics", query_string={"context": alone["context"], "row": key})
+            self.assertEqual((asked.status_code, sorted(asked.get_json()["rows"][0])), (200, ["every", "key", "shared"]))
+        # one board a request, and no trajectory read for a context that changed
+        self.assertEqual((built.call_count, read.call_count), (2, 1))
 
     def test_runs_of_one_name_in_two_folders_stay_apart_on_the_page_as_in_the_command(self):
         self.run_of("codex", "same", {"0": "resolved"}, folder="/one", cost_usd=1.0)
@@ -188,7 +191,9 @@ class LeaderboardRoutes(unittest.TestCase):
         board = lambda **query: self.client.get("/api/leaderboard", query_string=query).get_json()
         self.assertEqual(board()["function"], "counts")
         # every cell is 1 at first; three of four Retrieval tasks are GAIA's: 2 of 3 resolved there, 0 of 1 at the bank
-        self.assertEqual(self.weigh({"function": "matrix"}).get_json()["weights"]["benchmarks"][0]["cells"]["Retrieval"], {"weight": 1})
+        with patch.object(service.board, "build", wraps=service.board.build) as built:
+            self.assertEqual(self.weigh({"function": "matrix"}).get_json()["weights"]["benchmarks"][0]["cells"]["Retrieval"], {"weight": 1})
+        self.assertEqual(built.call_count, 2)          # the page's and the answer's: the change is checked without one
         self.assertEqual(self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": .25}}).status_code, 200)
         self.assertEqual(self.weigh({"axis": {"axis": "Retrieval", "weight": 3}}).status_code, 200)
         retrieval = {"counts": 1 / 2, "vector": 1 / 2, "matrix": (.25 * 2 / 3) / 1.25}
