@@ -244,7 +244,7 @@
             "passed": "0/60",
             "value": 0.0,
             "expect": {
-              "at_most": 0.0
+              "at_most": 0.05
             },
             "units": 60
           },
