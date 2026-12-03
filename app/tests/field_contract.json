@@ -645,12 +645,14 @@
    "imports_dir",
    "job_roots",
    "jobs_dir",
+   "kept",
    "label",
    "n_cached",
    "name",
    "opened",
    "roots",
-   "uid"
+   "uid",
+   "walked"
   ]
  }
 }

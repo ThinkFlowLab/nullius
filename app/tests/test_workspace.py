@@ -757,6 +757,62 @@ class Cache(unittest.TestCase):
             workspace.load_jobs(self.ws, [self.root, other, *made])
         self.assertEqual(sorted(workspace.job_index(self.ws)), sorted([self.job_dir, late, made[0]]))
 
+    def test_a_rename_names_its_kept_conversions_where_they_moved(self):
+        """A conversion kept in its own ``imported/`` moves with the folder and is read there; an
+        external root keeps its path; the parse of the old path goes."""
+        kept, late = _job_dir(self.ws.imports_dir, "kept"), _job_dir(self.ws.imports_dir, "late")
+        self.ws.roots, self.ws.job_roots = [self.root, kept], [self.root, kept, late]; workspace.save(self.ws)
+        workspace.load_jobs(self.ws, [self.root, kept])
+        workspace.load_job(self.ws, late, {})                               # parsed by a load the rename overtook: not in the index
+        self.assertEqual(len(workspace.walked(self.ws)), 3)                 # a folder held twice is one
+        old = self.ws.dir
+        workspace.rename(self.home, self.ws, "moved")
+        moved = [os.path.join(self.home, "moved", "imported", n) for n in ("kept", "late")]
+        self.assertEqual((workspace.load(self.home, "moved").roots, workspace.load(self.home, "moved").job_roots),
+                         ([self.root, moved[0]], [self.root, *moved]))
+        self.assertEqual((self.ws.job_roots, workspace.walked(self.ws)), ([self.root, *moved], [self.root, *moved]))
+        self.assertEqual(sorted(workspace.job_index(self.ws)), [self.job_dir])
+        self.assertEqual(self.ws.n_cached, 1)
+        self.assertFalse([p for p in workspace._DECODED if p.startswith(old + os.sep)])
+
+    def test_a_rename_is_made_whole_when_its_parses_cannot_be_dropped(self):
+        kept = _job_dir(self.ws.imports_dir, "kept")
+        self.ws.job_roots = [kept]; workspace.save(self.ws)
+        with patch.object(workspace, "_update_index", side_effect=PermissionError):
+            workspace.rename(self.home, self.ws, "moved")
+        again = workspace.load(self.home, "moved", strict=True)
+        self.assertEqual((self.ws.name, again.job_roots), ("moved", [os.path.join(self.home, "moved", "imported", "kept")]))
+
+    def test_a_rename_under_a_relative_home(self):
+        here = os.getcwd(); os.chdir(self.home); self.addCleanup(os.chdir, here)
+        ws = workspace.create("ws", [self.root], label="rel")
+        kept = os.path.abspath(_job_dir(ws.imports_dir, "kept"))
+        ws.job_roots = [kept]; workspace.save(ws)
+        workspace.rename("ws", ws, "moved")
+        os.chdir(here)                                                      # read again from elsewhere, by the absolute home
+        again = workspace.load(os.path.join(self.home, "ws"), "moved", strict=True)
+        self.assertEqual(workspace.walked(again), [self.root, os.path.join(self.home, "ws", "moved", "imported", "kept")])
+
+    def test_two_renames_at_once_leave_one_parse(self):
+        """A rename that starts while another drops its parses waits for it: none is left under a name passed through."""
+        kept = _job_dir(self.ws.imports_dir, "kept")
+        self.ws.job_roots = [kept]; workspace.save(self.ws)
+        workspace.load_jobs(self.ws, workspace.walked(self.ws))
+        paused, go, drop_moved = threading.Event(), threading.Event(), workspace._drop_moved
+
+        def slow(*args):
+            paused.set(); go.wait(5)
+            return drop_moved(*args)
+        with patch.object(workspace, "_drop_moved", side_effect=slow):
+            first = threading.Thread(target=workspace.rename, args=(self.home, workspace.load(self.home, self.ws.name), "second"))
+            first.start(); paused.wait(5)
+            second = threading.Thread(target=workspace.rename, args=(self.home, workspace.load(self.home, "second"), "third"))
+            second.start(); second.join(0.3); go.set(); first.join(5); second.join(5)
+        final = workspace.load(self.home, "third")
+        workspace.load_jobs(final, workspace.walked(final))
+        self.assertEqual((sorted(workspace.job_index(final)), final.n_cached),
+                         (sorted([self.job_dir, os.path.join(self.home, "third", "imported", "kept")]), 2))
+
     def test_a_slower_load_leaves_the_entry_a_newer_one_wrote(self):
         parse_job = parse.parse_job
 

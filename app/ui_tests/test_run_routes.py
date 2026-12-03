@@ -1426,6 +1426,25 @@ class WorkspacesPage(unittest.TestCase):
         self.assertIn(root, self.other().roots)
         self.assertTrue((self.run_dir / "jobs").is_dir())                                           # its files stay
 
+    def test_a_kept_conversion_is_listed_and_unlinked(self):
+        """A conversion kept from before, read through ``job_roots`` alone, is one of the
+        dialog's roots: unlinked, it leaves the workspace and its files stay."""
+        kept = self._job_dir(self.ws.imports_dir, "kept")
+        held = workspace.load(self.home, self.ws.name); held.job_roots = [kept]; workspace.save(held)
+        self.assertIn('aria-label="Roots of witty pelican: 2"', self.row(self.ws))
+        dialog = self.roots(self.ws)
+        self.assertIn(f'aria-label="Unlink {kept}"', dialog)
+        self.assertRegex(dialog, self.greyed(kept, "A kept conversion: unlink it instead"))
+        ask = self.get(f"/workspaces/{self.ws.name}/roots/ask?root={kept}")
+        self.assertEqual((ask.status_code, ask.get_data(as_text=True)), (409, "Delete folder: A kept conversion: unlink it instead"))
+        r = self.client.post(f"/workspaces/{self.ws.name}/roots/delete", data={"csrf": self.csrf, "root": kept},
+                             headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
+        self.assertEqual((r.status_code, workspace.load(self.home, self.ws.name).job_roots), (302, [kept]))
+        self.assertEqual(self.post(f"/workspaces/{self.ws.name}/roots/unlink", root=kept).status_code, 302)
+        self.assertEqual(workspace.load(self.home, self.ws.name).job_roots, [])
+        self.assertEqual(web.shared.STATE["job_roots"], [str(self.run_dir / "jobs")])
+        self.assertTrue(os.path.isdir(kept))                                                         # its files stay
+
     def test_delete_refuses_a_folder_outside_storage(self):
         outside = self.tmp / "elsewhere"; self._job_dir(str(outside), "x-a")
         link = self.tmp / "runs" / "link"; link.symlink_to(outside, target_is_directory=True)       # a link out of the runs root
