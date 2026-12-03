@@ -56,6 +56,45 @@ class Migration(unittest.TestCase):
         self.assertEqual(self.old.read_bytes(), before)
         self.assertIn("files_to_write: 0", self.run_cli("--apply")[1])
 
+    def test_a_save_during_apply_is_kept(self):
+        # a save made between apply's last check and its write waits for it, and is kept
+        import threading
+        from nullius import ondisk
+        dest = Path(paths.settings_file()); dest.parent.mkdir(parents=True)
+        dest.write_text(json.dumps({"MODEL_API_URL": "https://old.example/v1"}))
+        pending, _ = migrate.prepare(self.checkout)
+        real, saves = ondisk.write_whole, []
+
+        def write(path, data, mode=0o600):
+            if Path(path) == dest and not saves:
+                saves.append(threading.Thread(target=settings.save, args=(str(dest), "MODEL_API_URL", "https://new.example/v1")))
+                saves[0].start(); saves[0].join(0.5)
+            real(path, data, mode=mode)
+        with patch.object(ondisk, "write_whole", write):
+            migrate.apply(pending)
+        saves[0].join(5)
+        held = settings.in_file(str(dest))
+        self.assertEqual((held["HOSTS"], held["MODEL_API_URL"]), ("host-alias", "https://new.example/v1"))
+
+    def test_copying_files_holds_no_settings_lock(self):
+        # the lock covers settings.json alone: a save made while workspace files are copied does not wait
+        import threading
+        from nullius import ondisk
+        workspace = self.checkout / "workspaces/one"; workspace.mkdir(parents=True)
+        (workspace / "notes.txt").write_text("fixture")
+        pending, _ = migrate.prepare(self.checkout)
+        real, saves, dest = ondisk.write_whole, [], Path(paths.settings_file())
+
+        def write(path, data, mode=0o600):
+            if Path(path).name == "notes.txt" and not saves:
+                saves.append(threading.Thread(target=settings.save, args=(str(dest), "MODEL_API_URL", "https://new.example/v1")))
+                saves[0].start(); saves[0].join(5)
+                self.assertFalse(saves[0].is_alive())
+            real(path, data, mode=mode)
+        with patch.object(ondisk, "write_whole", write):
+            migrate.apply(pending)
+        self.assertEqual(settings.in_file(str(dest))["MODEL_API_URL"], "https://new.example/v1")
+
     def test_conflict_prevents_all_writes_and_never_prints_values(self):
         dest = Path(paths.settings_file()); dest.parent.mkdir(parents=True)
         dest.write_text(json.dumps({"OPENAI_API_KEY": "fixture-existing-secret"}))

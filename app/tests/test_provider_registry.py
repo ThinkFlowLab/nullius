@@ -218,6 +218,48 @@ class Migration(unittest.TestCase):
         self.assertFalse({"MODEL_GPU_NAME", "MODEL_GPU_API_URL", "MODEL_NEW_NAME"} & set(after))
         self.assertEqual(self.cli()[1].splitlines()[1], "No old provider settings.")
 
+    def test_a_url_saved_while_converting_is_read_or_refused(self):
+        # one save before the conversion's lock, one while it holds it: the effective URL is the last one saved
+        import threading
+        self.target.write_text(json.dumps({"MODEL_GPU_NAME": "GPU", "MODEL_GPU_API_URL": "http://gpu-0:8000/v1"}))
+        real, saves = migrate.provider_records, []
+
+        def save(url):
+            try:
+                settings.save(str(self.target), "MODEL_GPU_API_URL", url); saves.append(url)
+            except ValueError as e:
+                saves.append(e)
+
+        def records(values):
+            t = threading.Thread(target=save, args=(f"http://gpu-{len(saves) + 1}:8000/v1",)); t.start(); t.join(0.5)
+            threads.append(t)
+            return real(values)
+        threads = []
+        with patch.object(migrate, "provider_records", records):
+            self.assertEqual(self.cli("--apply")[0], 0)
+        for t in threads:
+            t.join(5)
+        saved = [s for s in saves if isinstance(s, str)]
+        self.assertEqual(providers.record("custom:GPU", settings.in_file(str(self.target)))["base"], saved[-1])
+        self.assertTrue(all("Reload" in str(e) for e in saves if not isinstance(e, str)))
+
+    def test_a_setting_of_its_own_is_never_made_a_record(self):
+        before = json.dumps({"MODEL_API_KEY": "sk-gpu-fixture", "MODEL_API_KEY_NAME": ""})
+        self.target.write_text(before)
+        for args in ((), ("--apply",)):
+            code, said = self.cli(*args)
+            self.assertEqual(code, 1); self.assertIn("not a provider record", said)
+        self.assertEqual(self.target.read_text(), before)
+
+    def test_nothing_to_convert_writes_nothing(self):
+        self.target.parent.rmdir()
+        self.assertEqual(self.cli("--apply")[0], 0)
+        self.assertFalse(self.target.parent.exists())
+        self.target.parent.mkdir()
+        self.target.write_text(json.dumps({"MODEL_GPU": json.dumps({"name": "GPU"})}))
+        self.target.parent.chmod(0o500); self.addCleanup(self.target.parent.chmod, 0o700)
+        self.assertEqual(self.cli("--apply")[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

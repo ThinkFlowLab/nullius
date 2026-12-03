@@ -128,7 +128,61 @@ class File(unittest.TestCase):
         self.assertEqual(text, "# kept\nHOSTS=bench-b\n\nOPENAI_API_KEY=sk-kept-0123456789\nMODEL_API_URL=https://llm.example/v1\n")
         self.assertEqual(os.environ["HOSTS"], "bench-b"); self.assertEqual(os.environ["MODEL_API_URL"], "https://llm.example/v1")
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
-        self.assertEqual([n for n in os.listdir(self.tmp) if n != ".env"], [])       # no temporary file left behind
+        self.assertEqual([n for n in os.listdir(self.tmp) if n not in (".env", ".env.lock")], [])       # no temporary file left behind
+
+    def test_two_saves_at_once_keep_both_edits(self):
+        # one save paused after it read the file, another saved meanwhile: neither edit is lost
+        import threading
+        self.write("HOSTS=bench-a\n")
+        read, resume, parse, first = threading.Event(), threading.Event(), settings.parse, []
+
+        def paused(path):
+            out = parse(path)
+            if not first:
+                first.append(1); read.set(); resume.wait(5)
+            return out
+        with patch.object(settings, "parse", paused):
+            one = threading.Thread(target=settings.save, args=(self.path, "HOSTS", "bench-b"))
+            one.start(); self.assertTrue(read.wait(5))
+            two = threading.Thread(target=settings.save, args=(self.path, "MODEL_API_URL", "https://llm.example/v1"))
+            two.start(); two.join(0.5)
+            resume.set(); one.join(5); two.join(5)
+        self.assertEqual(settings.in_file(self.path), {"HOSTS": "bench-b", "MODEL_API_URL": "https://llm.example/v1"})
+
+    def test_the_saving_process_sees_saves_in_the_order_they_were_written(self):
+        # one save paused after its write, another saved meanwhile: the environment ends as the file does
+        import contextlib, threading
+        from nullius import ondisk
+        resume, real, first = threading.Event(), ondisk.locked, []
+
+        @contextlib.contextmanager
+        def paused(path, *args, **kwargs):
+            with real(path, *args, **kwargs):
+                yield
+            if not first:
+                first.append(1); resume.wait(5)
+        with patch.object(ondisk, "locked", paused):
+            one = threading.Thread(target=settings.save, args=(self.path, "HOSTS", "bench-a")); one.start()
+            while not first and one.is_alive():
+                one.join(0.01)
+            two = threading.Thread(target=settings.save, args=(self.path, "HOSTS", "bench-b")); two.start(); two.join(0.5)
+            resume.set(); one.join(5); two.join(5)
+        self.assertEqual(os.environ["HOSTS"], settings.in_file(self.path)["HOSTS"])
+
+    def test_saves_keep_working_under_a_strict_umask(self):
+        old = os.umask(0o277); self.addCleanup(os.umask, old)
+        settings.save(self.path, "HOSTS", "bench-a")
+        settings.save(self.path, "HOSTS", "bench-b")
+        self.assertEqual(settings.in_file(self.path), {"HOSTS": "bench-b"})
+        for name in (self.path, self.path + ".lock"):
+            self.assertEqual(stat.S_IMODE(os.stat(name).st_mode), 0o600)
+
+    def test_a_path_object_saves_and_taking_from_no_file_creates_nothing(self):
+        settings.save(Path(self.path), "HOSTS", "bench-a")
+        self.assertEqual(settings.in_file(self.path), {"HOSTS": "bench-a"})
+        missing = os.path.join(self.tmp, "none", "settings.json")
+        self.assertIsNone(settings.take(missing, "SOMETHING_ELSE"))
+        self.assertFalse(os.path.exists(os.path.dirname(missing)))
 
     def test_clear_removes_the_line_and_the_variable(self):
         self.write("HOSTS=bench-a\nHOSTS=bench-b\nOPENAI_API_KEY=sk-kept-0123456789\n")
