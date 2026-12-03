@@ -69,8 +69,8 @@ class RerunPage(unittest.TestCase):
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "ws")))
         self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
-        self.asked = []
-        self.stack.enter_context(patch.object(execution.Execution, "again", lambda ex, part, env=os.environ: self.asked.append((ex, part)) or ex))
+        self.asked, self.settles = [], []
+        self.stack.enter_context(patch.object(execution.Execution, "again", lambda ex, part, env=os.environ, settle=None: self.asked.append((ex, part)) or self.settles.append(settle) or ex))
         self.held = None
         self.stack.enter_context(patch.object(execution.Execution, "holds", lambda ex, job_id: self.held))
 
@@ -172,6 +172,40 @@ class RerunPage(unittest.TestCase):
         self.held = None
         self.assertEqual(self.post("r1", {"trials": [trial_name(1)]}).status_code, 200)
         self.assertEqual(self.asked[0][0].plan.host.label, "bench")
+
+    def test_a_rerun_whose_record_cannot_be_saved_is_refused_with_why_and_starts_nothing(self):
+        d = self.run_of()
+        self.open(d.parent)
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        worker = self.stack.enter_context(patch.object(execution.Execution, "_main_again"))
+        real = execution.ondisk.write_whole
+        def full(path, *a, **kw):
+            if os.path.basename(path) == execution.RECORD:
+                raise OSError(28, "No space left on device")
+            return real(path, *a, **kw)
+        with patch.object(execution.ondisk, "write_whole", full):
+            r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual(r.status_code, 503, r.get_data(as_text=True))
+        self.assertIn("No space left on device", r.json["error"])
+        worker.assert_not_called()
+
+    def test_a_rerun_whose_boat_key_cannot_be_read_says_so_and_writes_nothing(self):
+        d = self.run_of(recipe={"provider": "openai", "backend": "boat"})               # an inline record
+        self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
+        self.open(d.parent)
+        ex = execution.EXECUTIONS["r1-1"]
+        ex.caps = {"r1": 4.0}                                                           # the page's cap, now the job's own
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        worker = self.stack.enter_context(patch.object(execution.Execution, "_main_again"))
+        record = (self.tmp / "runs" / "r1" / "run.json").read_bytes()
+        with patch.object(execute.boat.secrets, "value", side_effect=PermissionError(13, "Permission denied")):
+            r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual((r.status_code, r.json["error"]),
+                         (503, "BOAT_API_KEY could not be read (Permission denied): set it again in Settings, then retry. Nothing was started."))
+        self.assertEqual((self.tmp / "runs" / "r1" / "run.json").read_bytes(), record)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "runs" / "r1").iterdir()), ["jobs", "run.json"])
+        self.assertEqual(ex.caps, {"r1": 4.0})
+        worker.assert_not_called()
 
     def test_each_job_the_server_cannot_run_again_shows_no_button_and_says_why(self):
         here = self.run_of("r1")
@@ -382,7 +416,7 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
                         "changes": [{"at": "2026-11-20T20:00:00+00:00", "max_usd": 6.0, "was": 4.0}]})
         self.assertEqual(self.post("r1", {"trials": [trial_name(1)]}).status_code, 200)
         self.assertIn(f"--unit {trial_name(1)} --from-run", self.asked[-1][1]["script"])
-        self.assertEqual(execution.recorded(str(self.tmp / "runs" / "r1"))[0]["caps"], {})
+        self.assertEqual(self.settles, [None, ("r1", 6.0)])                                # dropped with the rerun's record
         self.assertEqual((plan.read_bytes(), plan.stat().st_mtime_ns, plan.stat().st_ino), written)               # a cap is the record's, never the plan's
         self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "$0.40 spent · Change")
 
