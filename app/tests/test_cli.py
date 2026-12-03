@@ -242,6 +242,9 @@ class Workspaces(Scratch):
         out = self.sh("workspace_cli", "list", env={"WORKSPACES_DIR": home})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn(ws.name, out.stdout)
+        kept = os.path.join(ws.imports_dir, "kept"); os.makedirs(kept)
+        ws.job_roots = [kept]; workspace.save(ws)                  # a conversion kept from before: listed with the roots
+        self.assertIn(f"root {kept}", self.sh("workspace_cli", "list", env={"WORKSPACES_DIR": home}).stdout)
         # The per-user location is independent of cwd; use an empty profile.
         profile = os.path.join(self.tmp, "empty-profile")
         out = self.sh("workspace_cli", "list", env={"WORKSPACES_DIR": "", "NULLIUS_HOME": profile})

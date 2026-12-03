@@ -59,6 +59,14 @@ def _root(path, launched, memo) -> dict:
     return {**memo[real], "path": path}
 
 
+def _of(ws, path, launched, memo) -> dict:
+    """``_root`` of a folder *ws* reads: one in its own ``imported/``, a conversion
+    kept from before, is unlinked only, never deleted from here."""
+    if workspace.in_imports(ws, path):
+        return {"run": None, "why": "A kept conversion: unlink it instead", "path": path}
+    return _root(path, launched, memo)
+
+
 def _counts(ws, recs, cat) -> dict:
     """The runs and the checks (nop, oracle) of *ws*, summed over the launches
     its Runs page shows, each counted as there and on the Launches page
@@ -184,11 +192,11 @@ def workspace_delete(name):
 
 
 def _named_root(name):
-    """The workspace *name* and the root the form names, one of its own; 404 otherwise."""
+    """The workspace *name* and the root the form names, one it reads (``walked``); 404 otherwise."""
     shared._require_csrf()
     ws = workspace.load(shared.WS_HOME, name)
     root = request.form.get("root", "")
-    if ws is None or root not in ws.roots:
+    if ws is None or root not in workspace.walked(ws):
         abort(404)
     return ws, root
 
@@ -212,14 +220,15 @@ def workspace_unlink(name):
 
 @app.route("/workspaces/<name>/roots")
 def workspace_roots(name):
-    """The Roots dialog of one workspace, fetched when it opens: each root as
-    ``_root`` reads it, with why its folder cannot be deleted here."""
+    """The Roots dialog of one workspace, fetched when it opens: each root it reads,
+    a conversion kept from before included, as ``_root`` reads it, with why its
+    folder cannot be deleted here."""
     ws = workspace.load(shared.WS_HOME, name)
     if ws is None:
         abort(404)
     launched, memo = runs_web._held_launches(), {}
     clash = [w.label for w in workspace.list_all(shared.WS_HOME)].count(ws.label) > 1
-    return render_template("workspaces/_roots.html", ws=ws, rs=[_root(r, launched, memo) for r in ws.roots], clash=clash)
+    return render_template("workspaces/_roots.html", ws=ws, rs=[_of(ws, r, launched, memo) for r in workspace.walked(ws)], clash=clash)
 
 
 @app.route("/workspaces/<name>/roots/ask")
@@ -229,10 +238,10 @@ def workspace_root_ask(name):
     the Launches page counts that run), its size and judgements, the other
     workspaces that lose it. 409 with the reason when it cannot be deleted."""
     ws, root = workspace.load(shared.WS_HOME, name), request.args.get("root", "")
-    if ws is None or root not in ws.roots:
+    if ws is None or root not in workspace.walked(ws):
         abort(404)
     launched = runs_web._held_launches()
-    info = _root(root, launched, {})
+    info = _of(ws, root, launched, {})
     if info["why"]:
         return f"Delete folder: {info['why']}", 409
     row = _launch_of(info["run"], launched)
@@ -259,7 +268,7 @@ def workspace_root_delete(name):
     ws, root = _named_root(name)
     if not shared._local_client():
         abort(403)
-    info = _root(root, runs_web._held_launches(), {})
+    info = _of(ws, root, runs_web._held_launches(), {})
     if info["why"]:
         flash(Markup('<span class="mono">{}</span> stays: {}.').format(root, info["why"].lower()), "error")
         return redirect(url_for("workspaces_page"))

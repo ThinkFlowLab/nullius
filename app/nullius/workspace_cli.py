@@ -86,7 +86,7 @@ def _list(args) -> int:
         opened = (ws.opened or "")[:16].replace("T", " ")
         print(f"{ws.name:<{width}}  {ws.label}")
         print(f"{'':<{width}}  cached runs {r['n_cached']} · opened {opened or '—'}")
-        for root in ws.roots:
+        for root in workspace.walked(ws):
             print(f"{'':<{width}}  root {root}")
         for job in r["jobs"]:
             print(f"{'':<{width}}  job {job['job_id']} ({job['n_trials']} trial(s))")
