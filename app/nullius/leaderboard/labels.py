@@ -6,6 +6,11 @@ does not read is left out alone and said in ``problems``: the definition is neve
 
 A ``tasks`` rule names the versions its ids were ``checked`` at, as a run records them
 (``definitions.version_identity``). At another version it counts only when asked (``include``).
+
+``copies`` maps tasks of one dataset onto the same tasks of another, unit by unit, at the versions ``checked``:
+a true copy is the same question with the same expected answer, in another list or under another id. A variant (a
+longer context, another language) measures something else and is never mapped. A mapped task is its copy's, labels
+included; at another version the map is not applied. A map that does not read is left out alone and said.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ FAMILIES = {"capabilities": CAPABILITIES, "domains": DOMAINS}
 AXES = CAPABILITIES + DOMAINS
 UNCHECKED = ("omit", "include")
 _KEYS = {"dataset", "tasks", "checked", "axes", "not"}
+_COPY_KEYS = {"dataset", "of", "checked", "tasks"}
 
 
 @dataclass(frozen=True)
@@ -41,9 +47,27 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Copies:
+    dataset: str
+    of: str                                      # the dataset that holds the same tasks
+    checked: frozenset
+    tasks: tuple                                 # (unit, the same task's unit in ``of``) pairs
+
+
+@dataclass(frozen=True)
 class Labels:
     rules: tuple = ()
     problems: tuple = ()
+    copies: tuple = ()
+
+    def same(self, version: str, dataset: str) -> dict:
+        """The tasks of this whole dataset at this version that are copies, each as (dataset, unit) of its copy."""
+        return {unit: (c.of, to) for c in self.copies if c.dataset == dataset and version in c.checked for unit, to in c.tasks}
+
+    def unchecked_copies(self, version: str) -> int:
+        """How many tasks a map names that no map checked at this version maps, each (dataset, unit) once."""
+        mapped = lambda at: {(c.dataset, unit) for c in self.copies if (version in c.checked) == at for unit, _ in c.tasks}
+        return len(mapped(False) - mapped(True))
 
     def unchecked(self, version: str) -> list:
         """The ``tasks`` rules not checked at this version."""
@@ -111,11 +135,48 @@ def _rule(rule, shapes, task_ids):
     return Rule(frozenset(rule.get("axes", [])), frozenset(rule.get("not", [])), dataset, frozenset(rule["tasks"]), frozenset(rule["checked"]))
 
 
+def _copy(entry, shapes, task_ids, kept):
+    """The map, or why it does not read; ``kept`` the maps read before it."""
+    if not isinstance(entry, dict):
+        return "an object"
+    if set(entry) != _COPY_KEYS:
+        return f"{', '.join(sorted(_COPY_KEYS))}, and nothing else"
+    if not task_ids:
+        return "this benchmark's ids may not be redistributed (units.redistribute, no units.public_ids); no map"
+    dataset, of = entry["dataset"], entry["of"]
+    if not (isinstance(dataset, str) and dataset and isinstance(of, str) and of):
+        return "dataset and of: dataset ids"
+    if dataset == of:
+        return "of: a map onto itself"
+    if not _names(entry["checked"]):
+        return "checked: the versions these tasks were checked at"
+    unknown = [v for v in entry["checked"] if v not in shapes]
+    if unknown:
+        return f"checked: unknown version {unknown[0]!r}; one of {', '.join(shapes)}"
+    for v in entry["checked"]:
+        for d in (dataset, of):
+            if _whole(d, [shapes[v]]):
+                return f"{_whole(d, [shapes[v]])}, at {v}"
+    pairs = entry["tasks"]
+    if not (isinstance(pairs, list) and pairs and all(isinstance(p, list) and len(p) == 2 and _names(p) for p in pairs)):
+        return "tasks: [unit, its copy's unit] pairs, never empty"
+    for side, name in ((0, dataset), (1, of)):
+        if len({p[side] for p in pairs}) < len(pairs):
+            return f"tasks: a unit of {name} mapped twice"
+    for c in kept:
+        if set(entry["checked"]) & c.checked:
+            if dataset == c.dataset:
+                return f"dataset: {dataset} already has a map at a version"
+            if dataset == c.of or of == c.dataset:
+                return "of: a chain of maps; map each onto the last"
+    return Copies(dataset, of, frozenset(entry["checked"]), tuple(map(tuple, pairs)))
+
+
 def check(document, versions) -> Labels:
     """A ``labels.json`` document against its benchmark, ``versions`` the benchmark resolved at each of its versions."""
     if not isinstance(document, dict) or document.get("schema") != SCHEMA or not isinstance(document.get("labels"), list) \
-            or set(document) != {"schema", "labels"}:
-        return Labels(problems=(f"{{schema: {SCHEMA}, labels: [...]}} and nothing else",))
+            or not isinstance(document.get("copies", []), list) or set(document) - {"copies"} != {"schema", "labels"}:
+        return Labels(problems=(f"{{schema: {SCHEMA}, labels: [...], copies?: [...]}} and nothing else",))
     shapes = {}                                  # each version's whole datasets and its cuts
     for b in versions:
         cuts = {d["id"]: d["subset_of"] for d in b.get("datasets") or [] if d.get("subset_of")}
@@ -129,7 +190,14 @@ def check(document, versions) -> Labels:
             rules.append(got)
         else:
             problems.append(f"labels[{i}]: {got}")
-    return Labels(tuple(rules), tuple(problems))
+    copies = []
+    for i, entry in enumerate(document.get("copies", [])):
+        got = _copy(entry, shapes, task_ids, copies)
+        if isinstance(got, Copies):
+            copies.append(got)
+        else:
+            problems.append(f"copies[{i}]: {got}")
+    return Labels(tuple(rules), tuple(problems), tuple(copies))
 
 
 def load(benchmarks) -> dict:

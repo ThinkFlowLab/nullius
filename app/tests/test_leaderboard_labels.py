@@ -19,6 +19,10 @@ RULES = [{"axes": ["Execution"]},
          {"dataset": "retail", "checked": ["v1"], "tasks": ["a", "b"], "axes": ["Safety"]},
          {"dataset": "retail", "checked": ["v1"], "tasks": ["b"], "not": ["Execution"]}]
 GOOD = labels.check({"schema": 1, "labels": RULES}, BENCH)
+# two whole lists holding one question: lite's 1 is full's 7
+LISTS = [{"key": "shop", "_version": v, "datasets": [{"id": "full"}, {"id": "lite"}, {"id": "mini", "subset_of": "lite"}, {"id": "other"}],
+          "units": {"noun": "task", "nouns": "tasks"}} for v in ("v1", "v2")]
+COPY = {"dataset": "lite", "of": "full", "checked": ["v1"], "tasks": [["1", "7"], ["2", "8"]]}
 
 
 def run(name, outcomes, dataset="retail", version="v1", later=0, **scores):
@@ -96,6 +100,35 @@ class Reader(unittest.TestCase):
         for got in refused:
             self.assertTrue(got)
             self.assertFalse(any(f"'{t}'" in g or f" {t} " in g for g in got for t in "ab"), got)
+        # a map names the ids of both its lists
+        closed = [dict(b, units=dict(b["units"], redistribute=False, public_ids="tasks")) for b in LISTS]
+        copies, seen = {"schema": 1, "labels": [], "copies": [COPY]}, {"v1": {"1", "2", "7", "8"}}
+        both = {("v1", "lite"): ["1", "2"], ("v1", "full"): ["7", "8"]}
+        self.assertEqual(script.refusals(copies, closed, both, seen), [])
+        self.assertEqual(script.refusals(copies, closed, {**both, ("v1", "full"): ["7"]}, seen), ["v1 full: 1 of 2 ids not listed"])
+        self.assertEqual(script.refusals(copies, closed, both, {"v1": {"1", "2", "7"}}), ["v1 full: 1 of 2 ids not published under tasks"])
+
+    def test_a_map_that_does_not_read_is_left_out_alone_and_said(self):
+        bad = [dict(COPY, of="lite"), dict(COPY, of="nowhere"), dict(COPY, dataset="mini"), dict(COPY, checked=["v9"]),
+               dict(COPY, tasks=[["1", "7"], ["1", "9"]]), dict(COPY, tasks=[["1", "7"], ["3", "7"]]), dict(COPY, tasks=[]),
+               dict(COPY, tasks={"1": "7"}), dict(COPY, more=1), dict(COPY, of="other"),
+               dict(COPY, dataset="full", of="other"), dict(COPY, dataset="other", of="lite"), "lite"]
+        both = dict(COPY, dataset="other", tasks=[["1", "7"]])                 # two lists onto one: no chain
+        got = labels.check({"schema": 1, "labels": [], "copies": [COPY, both] + bad + [dict(COPY, checked=["v2"], tasks=[["1", "1"]])]}, LISTS)
+        self.assertEqual([(c.dataset, sorted(c.checked)) for c in got.copies], [("lite", ["v1"]), ("other", ["v1"]), ("lite", ["v2"])])
+        self.assertEqual([p.split(": ", 1)[1] for p in got.problems], [
+            "of: a map onto itself", "dataset: unknown dataset 'nowhere', at v1", "dataset: mini is cut from lite; name lite, at v1",
+            "checked: unknown version 'v9'; one of v1, v2", "tasks: a unit of lite mapped twice", "tasks: a unit of full mapped twice",
+            "tasks: [unit, its copy's unit] pairs, never empty", "tasks: [unit, its copy's unit] pairs, never empty",
+            "checked, dataset, of, tasks, and nothing else", "dataset: lite already has a map at a version",
+            "of: a chain of maps; map each onto the last", "of: a chain of maps; map each onto the last", "an object"])
+        self.assertEqual([p.split(":")[0] for p in got.problems], [f"copies[{i}]" for i in range(2, len(bad) + 2)])
+        closed = [dict(b, units=dict(b["units"], redistribute=False)) for b in LISTS]
+        self.assertEqual((labels.check({"schema": 1, "labels": [], "copies": [COPY]}, closed).copies,
+                          labels.check({"schema": 1, "labels": [], "copies": [COPY]}, [dict(b, units=dict(b["units"], public_ids="t")) for b in closed]).problems),
+                         ((), ()))
+        self.assertEqual(labels.check({"schema": 1, "labels": [], "copies": {}}, LISTS).problems,
+                         ("{schema: 1, labels: [...], copies?: [...]} and nothing else",))
 
     def test_a_file_that_does_not_read_labels_nothing(self):
         import tempfile
@@ -274,6 +307,83 @@ class Projection(unittest.TestCase):
         row = self.project({"r": [bad]})["rows"]["r"]
         self.assertEqual((row["every"]["axes"]["Shopping"]["n"], row["every"]["pass_k"]["all"], [w.split(": ")[1] for w in row["warnings"]]),
                          (0, None, ["1 trials match no task", "Unsupported score scale"]))
+
+    def test_a_copy_counts_once_with_its_copys_labels_across_lists_and_rows(self):
+        mapped = labels.check({"schema": 1, "copies": [COPY], "labels": [
+            {"axes": ["Shopping"]}, {"dataset": "full", "checked": ["v1", "v2"], "tasks": ["7"], "axes": ["Safety"]}]}, LISTS)
+        rows = {"both": [run("full", {"7": "agent_error", "9": "resolved"}, dataset="full"), run("lite", {"1": "resolved"}, dataset="mini", later=5)],
+                "lite": [run("only", {"1": "agent_error", "3": "resolved"}, dataset="lite")]}
+        listings = {("shop", "v1", d): units for d, units in (("full", ["7", "8", "9"]), ("lite", ["1", "2", "3"]), ("other", []))}
+        project = lambda labelled: projection.project(rows, LISTS, {"shop": labelled}, listings=listings)
+        got = project(mapped)
+        both, lite = got["rows"]["both"], got["rows"]["lite"]
+        # lite's 1 is full's 7: once, the most recent run's attempt, with 7's labels, and shared with a row that ran lite alone
+        self.assertEqual([(c["n"], c["resolved"]) for c in (both["every"]["axes"]["Shopping"], both["every"]["axes"]["Safety"])], [(2, 1), (1, 1)])
+        self.assertEqual((got["n"]["Shopping"], [r["shared"]["axes"]["Safety"]["resolved"] for r in (both, lite)]), (1, [1, 0]))
+        self.assertEqual([r["coverage"]["Shopping"] for r in (both, lite)], [{"evaluated": 2, "labelled": 4}, {"evaluated": 2, "labelled": 4}])
+        self.assertEqual(got["warnings"], [])
+        apart = project(labels.check({"schema": 1, "labels": [{"axes": ["Shopping"]}]}, LISTS))["rows"]["both"]
+        self.assertEqual((apart["every"]["axes"]["Shopping"]["n"], apart["coverage"]["Shopping"]["labelled"]), (3, 6))
+        # at a version no map was checked at, the lists count apart, and that is said
+        later = projection.project({"r": [run("next", {"1": "resolved"}, dataset="lite", version="v2"), run("whole", {"7": "resolved"}, dataset="full", version="v2")]},
+                                   LISTS, {"shop": mapped})
+        self.assertEqual((later["rows"]["r"]["every"]["axes"]["Shopping"]["n"], later["warnings"]),
+                         (2, ["shop v2: 2 task copies not checked at this version, counted apart"]))
+
+    def test_a_listing_a_map_disagrees_with_leaves_coverage_unknown(self):
+        mapped = labels.check({"schema": 1, "copies": [COPY], "labels": [{"axes": ["Shopping"]}]}, LISTS)
+        rows = {"r": [run("lite", {"1": "resolved"}, dataset="lite")]}
+        listings = {("shop", "v1", "full"): ["7", "8", "9"], ("shop", "v1", "lite"): ["1", "2", "3"], ("shop", "v1", "other"): []}
+        coverage = lambda **changed: projection.project(rows, LISTS, {"shop": mapped}, listings={
+            **listings, **{("shop", "v1", d): u for d, u in changed.items()}})
+        self.assertEqual((coverage()["rows"]["r"]["coverage"]["Shopping"], coverage()["warnings"]), ({"evaluated": 1, "labelled": 4}, []))
+        # lite's own listing lacks the 1 a run recorded: as without a map
+        got = coverage(lite=["2", "3"])
+        self.assertEqual((got["rows"]["r"]["coverage"]["Shopping"]["labelled"], got["warnings"]),
+                         (None, ["shop v1 lite: 1 recorded tasks are not in its listing"]))
+        # full's listing lacks 8, the copy of a listed 2
+        got = coverage(full=["7", "9"])
+        self.assertEqual((got["rows"]["r"]["coverage"]["Shopping"]["labelled"], got["warnings"]),
+                         (None, ["shop v1 lite: 1 copies are not in full's listing"]))
+
+    def test_a_copy_its_copys_listing_lacks_leaves_the_copys_axes_unknown_whatever_its_own_listing(self):
+        # only full is labelled: lite's own axes are none, so only the copy's can say a listing is wrong
+        mapped = labels.check({"schema": 1, "copies": [COPY], "labels": [{"dataset": "full", "axes": ["Shopping"]}]}, LISTS)
+        rows = {"r": [run("lite", {"1": "resolved", "2": "resolved"}, dataset="lite")]}
+
+        def project(**listed):
+            got = projection.project(rows, LISTS, {"shop": mapped}, listings={
+                ("shop", "v1", d): u for d, u in dict({"full": ["7", "8", "9"], "lite": ["1", "2", "3"], "other": []}, **listed).items() if u is not None})
+            return got["rows"]["r"]["coverage"]["Shopping"], got["warnings"]
+        self.assertEqual(project(), ({"evaluated": 2, "labelled": 3}, []))
+        lost = "shop v1 lite: 1 copies are not in full's listing"
+        for listed, said in (({"lite": ["2"], "full": ["7"]}, ["shop v1 lite: 1 recorded tasks are not in its listing", lost]),
+                             ({"lite": None, "full": ["7"]}, [lost]),
+                             ({"full": ["7", "9"]}, [lost])):
+            self.assertEqual(project(**listed), ({"evaluated": 2, "labelled": None}, sorted(said)), listed)
+
+    def test_a_map_checked_at_each_version_never_says_its_tasks_count_apart(self):
+        each = labels.check({"schema": 1, "labels": [{"axes": ["Shopping"]}], "copies": [COPY, dict(COPY, checked=["v2"])]}, LISTS)
+        for version in ("v1", "v2"):
+            got = projection.project({"r": [run("lite", {"1": "resolved"}, dataset="lite", version=version),
+                                            run("full", {"7": "resolved"}, dataset="full", version=version)]}, LISTS, {"shop": each})
+            self.assertEqual((got["rows"]["r"]["every"]["axes"]["Shopping"]["n"], got["warnings"]), (1, []), version)
+
+    def test_a_map_reaches_a_reused_projection_as_a_fresh_one(self):
+        rows = {"r": [run("full", {"7": "resolved"}, dataset="full"), run("lite", {"1": "agent_error"}, dataset="lite", later=5)]}
+        plain, mapped = (labels.check({"schema": 1, "labels": [{"axes": ["Shopping"]}], **more}, LISTS) for more in ({}, {"copies": [COPY]}))
+
+        listings = {("shop", "v1", "full"): ["9"], ("shop", "v1", "lite"): ["1"], ("shop", "v1", "other"): []}
+
+        def fresh(labelled):
+            projection._LAST.clear()
+            return projection.project(rows, LISTS, {"shop": labelled}, listings=listings)
+        for first, then in ((plain, mapped), (mapped, plain)):
+            projection.project(rows, LISTS, {"shop": first}, listings=listings)
+            self.assertEqual(projection.project(rows, LISTS, {"shop": then}, listings=listings), fresh(then))
+        self.assertEqual(fresh(mapped)["warnings"], ["shop v1 full: 1 recorded tasks are not in its listing",
+                                                     "shop v1 lite: 1 copies are not in full's listing"])
+        self.assertEqual([fresh(l)["rows"]["r"]["every"]["axes"]["Shopping"]["n"] for l in (plain, mapped)], [2, 1])
 
     def test_another_rows_version_changes_no_rows_coverage(self):
         rows = {"A": [run("one", {"a": "resolved"})], "B": [run("two", {"a": "resolved"}, version="v2")]}

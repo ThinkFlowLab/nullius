@@ -1,7 +1,8 @@
 """Each axis scored over the tasks labelled with it. It reads no file.
 
 A task is ``Job.task_id`` with its dataset replaced by the one its list is cut from (``subset_of``), so a cut's
-tasks are the whole dataset's. Two versions of a benchmark are two sets of tasks: nothing pools across them, and a
+tasks are the whole dataset's, then by its copy's where the labels map it (``labels.Copies``), so one question in two
+lists counts once, its own labels and listing aside. Two versions of a benchmark are two sets of tasks: nothing pools across them, and a
 cell they both reach keeps its rates per version only.
 
 Per row, the most recent run of each recorded benchmark version and dataset counts, ties by job id; each other
@@ -20,7 +21,8 @@ over the same tasks, those of runs ``attempts.for_job`` reads (``attempts.readab
 apart as a cell's rates are, a version with no task it reads there left out: beside the cells, per axis under
 ``evidence``, in no rate. Coverage is a row's evaluated tasks of an axis over the tasks the labels give it at the
 versions its own runs record, counted from the listings given; ``labelled`` is None, shown "?", when one of them is
-missing, lacks a task any row recorded, or a run records a dataset its version does not declare.
+missing, lacks a task any row recorded under that list's own id or a listed copy's task, or a run records a dataset
+its version does not declare.
 """
 from __future__ import annotations
 
@@ -88,7 +90,7 @@ def _value(trial, verified):
     return (0, 0) if verified else None
 
 
-def _tasks(jobs, whole, axes_of) -> tuple[dict, list, list]:
+def _tasks(jobs, task_of, axes_of) -> tuple[dict, list, list]:
     """One row's tasks by id, the runs they come from and its warnings."""
     winners, warnings = select(jobs)
     tasks = {}
@@ -101,7 +103,7 @@ def _tasks(jobs, whole, axes_of) -> tuple[dict, list, list]:
         for t in same:
             tid = job.task_id(t)
             if tid:
-                groups.setdefault(tid[:2] + (whole(*tid[:3]), tid[3]), []).append(t)
+                groups.setdefault(task_of(*tid), []).append(t)
         unresolved = sum(job.task_id(t) is None for t in same)
         if unresolved:
             warnings.append(f"{job.job_id}: {unresolved} trials match no task: the task's identity could not be established")
@@ -275,6 +277,17 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
     def whole(benchmark, version, dataset):
         return next((cut for d, cut in defined.get((benchmark, version), ()) if d == dataset), None) or dataset
 
+    copied, observed = {}, {}
+
+    def same(benchmark, version, dataset, unit):
+        """The task's id: its whole dataset's, then its copy's. The unit is kept as its own list recorded it, which its
+        listing is checked against."""
+        dataset = whole(benchmark, version, dataset)
+        observed.setdefault((benchmark, version), {}).setdefault(dataset, set()).add(unit)
+        if (benchmark, version, dataset) not in copied:
+            copied[benchmark, version, dataset] = labels.get(benchmark, none).same(version, dataset)
+        return (benchmark, version, *copied[benchmark, version, dataset].get(unit, (dataset, unit)))
+
     cache = {}
 
     def axes_of(tid):
@@ -282,7 +295,7 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
             cache[tid] = labels.get(tid[0], none).axes(*tid[1:], unchecked)
         return cache[tid]
 
-    per_row = {key: _tasks(jobs, whole, axes_of) for key, jobs in rows.items()}
+    per_row = {key: _tasks(jobs, same, axes_of) for key, jobs in rows.items()}
     evaluated = {key: {tid for tid, t in tasks.items() if t.resolved is not None} for key, (tasks, _, _) in per_row.items()}
     # nothing asked: the rows a shown axis can score; one with other tasks only would leave no task shared
     cohort = (list(dict.fromkeys(cohort)) if cohort is not None else
@@ -300,15 +313,16 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
         n = sum(len(r.tasks) for r in own.unchecked(version))
         if n:
             warnings.append(f"{benchmark} {version}: {n} task labels not checked at this version")
+        n = own.unchecked_copies(version)
+        if n:
+            warnings.append(f"{benchmark} {version}: {n} task copies not checked at this version, counted apart")
 
-    recorded = {}
-    for tasks, runs, _ in per_row.values():
+    recorded = observed
+    for _, runs, _ in per_row.values():
         for j in runs:                           # a run with no task still records its dataset
             at = (j.identity["benchmark"], j.identity["benchmark_version"])
             if j.dataset:
                 recorded.setdefault(at, {}).setdefault(whole(*at, j.dataset), set())
-        for tid in tasks:
-            recorded.setdefault(tid[:2], {}).setdefault(tid[2], set()).add(tid[3])
 
     def labelled(benchmark, version):
         """How many tasks of one benchmark version the labels give each axis; None where a listing is missing or wrong."""
@@ -321,13 +335,23 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
             counts.update(dict.fromkeys(own.may(version, dataset, unchecked)))
         for dataset in declared:
             units = listings.get((benchmark, version, dataset))
-            stray = recorded.get((benchmark, version), {}).get(dataset, set()) - set(units or ())
+            seen_here = recorded.get((benchmark, version), {}).get(dataset, set())
+            copies = own.same(version, dataset)
+            lost = {}                            # a listed or recorded copy its copy's listing lacks
+            for unit in (set(units or ()) | seen_here) & set(copies):
+                there = listings.get((benchmark, version, copies[unit][0]))
+                if there is not None and copies[unit][1] not in there:
+                    lost.setdefault(copies[unit][0], set()).add(unit)
+            for of, missing in sorted(lost.items()):
+                warnings.append(f"{benchmark} {version} {dataset}: {len(missing)} copies are not in {of}'s listing")
+                counts.update(dict.fromkeys(own.may(version, dataset, unchecked) | own.may(version, of, unchecked)))
+            stray = seen_here - set(units or ())
             if units is not None and stray:
                 warnings.append(f"{benchmark} {version} {dataset}: {len(stray)} recorded tasks are not in its listing")
-            if units is None or stray:
+            if units is None or stray or lost:
                 counts.update(dict.fromkeys(own.may(version, dataset, unchecked)))
                 continue
-            for unit in set(units):
+            for unit in set(units) - set(copies):    # a copy counts where its copy is listed
                 for a in axes_of((benchmark, version, dataset, unit)):
                     if counts.get(a, 0) is not None:
                         counts[a] = counts.get(a, 0) + 1

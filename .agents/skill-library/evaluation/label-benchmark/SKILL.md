@@ -97,6 +97,17 @@ gated download), propose `units.public_ids` in the same diff: the path where it 
   ```bash
   PYTHONPATH=REPO/app python3 -c 'from nullius.standard.contract import definitions as d; print(d.version_identity(d.get("benchmark", "REF")))'
   ```
+- `copies`, beside `labels`, when one dataset holds tasks of another: each map names the `dataset` it maps, the
+  dataset `of` the same tasks, `checked` as above, and `tasks` as `[unit, its unit there]` pairs, same ids included.
+  The Leaderboard then counts a mapped task once, as its copy, with its copy's labels (step 1). One map
+  per dataset and version, never onto a dataset that is itself mapped. Under `units.redistribute: false` with no
+  `units.public_ids`, none.
+
+  ```json
+  {"schema": 1, "labels": [...], "copies": [
+    {"dataset": "lite", "of": "full", "checked": ["IDENTITY"], "tasks": [["1", "7"], ["2", "2"]]}
+  ]}
+  ```
 - A new version: add its identity, as the command above prints it for the new `REF`, to `checked` only for the tasks
   whose bytes did not change, and only when the `policy` and whatever else a state is built from or a task is graded
   by did not change either. Every other task goes through the steps.
@@ -120,6 +131,12 @@ through the steps and write its `tasks` rules for both. Either differs (a workfl
 Datasets with the same task ids, questions and expected answers, differing only in the context around them (a longer
 history), are the same tasks at another size: take the smallest through the steps and write its `tasks` rules for each.
 The same tasks in another language: take every language through the steps; a label stands where all agree, for each.
+A copy is the same question with the same expected answer, in another dataset or under another id (a lite list of a
+full one, an older release kept beside a newer one): map it (`copies`), matched on the task's data, every field but
+its id, never on the id alone. A variant (another context size, another language, a corrected answer) is never a
+copy: it keeps its own tasks and its own labels.
+Where a map is checked at `REF`, it comes before the rules above: label the dataset mapped onto, and write `tasks`
+rules for the mapped dataset only for units no map covers or versions no map is checked at.
 
 This step decides only a yes, and only from a field of the task's data that anyone can check again. A field whose
 value, when present and not empty, is the axis's test gives a `tasks` rule over those tasks: a graded check that
