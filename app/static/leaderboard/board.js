@@ -580,21 +580,49 @@
   /* a weight being saved is saved first: a board is opened only once every save asked was answered, those asked
      meanwhile too, and not after one that failed: Scoring stays open to try again, the box unticked as it was */
   let saving=Promise.resolve(), last=0, failed=0, saved=null;
-  const go=async(q,undo)=>{const before=failed;let asked;do{asked=saving;await asked;}while(asked!==saving);if(failed===before)location.assign('?'+q+'#scoring');else undo?.();};
+  const go=async(q,undo,at)=>{const before=failed;let asked;do{asked=saving;await asked;}while(asked!==saving);if(failed===before){keep(at);location.assign('?'+q+'#scoring');}else undo?.();};
   document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>go(address({[b.dataset.set]:b.value})));
   const scoring=document.getElementById('lb-scoring');
-  /* Agents names each row as the charts do: as much as tells it from the others */
-  scoring.querySelectorAll('[data-choose="row"]').forEach(b=>{const r=row(b.value);if(r&&b.nextSibling)b.nextSibling.textContent=' '+label(r);});
+  /* Selection: a tab per kind, arrows moving between them as a tablist's do */
+  const tabs=[...scoring.querySelectorAll('[data-selection] [role=tab]')];
+  const tab=t=>tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on;});
+  tabs.forEach((t,i)=>{t.addEventListener('click',()=>tab(t));t.addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];tab(n);n.focus();e.preventDefault();});});
+  /* the board a box opens comes back on the same tab, search and filters, its box in view and focused */
+  const kept='leaderboard.selection', toolsOf=t=>document.getElementById(t.id+'-tools'), tables=[...scoring.querySelectorAll('[data-selection] table[data-table]')];
+  function keep(at){try{sessionStorage.setItem(kept,JSON.stringify({tab:tabs.find(t=>t.getAttribute('aria-selected')==='true')?.id,
+    at:at&&{table:at.closest('table').id,value:at.matches('[data-check-all]')?null:at.value},
+    tables:Object.fromEntries(tables.map(t=>[t.id,{q:toolsOf(t).querySelector('[data-search]')?.value||'',off:[...toolsOf(t).querySelectorAll('[data-filter-menu] input:not(:checked)')].map(b=>[b.closest('[data-filter-menu]').dataset.filterMenu,b.dataset.value])}]))}));}catch{}}
+  let restored=null;
+  if(scoringAsked){try{restored=JSON.parse(sessionStorage.getItem(kept));sessionStorage.removeItem(kept);}catch{}}
+  if(restored){   // before the tables are set up, so they read the search and filters as their own
+    const t=document.getElementById(restored.tab);if(tabs.includes(t))tab(t);
+    tables.forEach(t=>{const was=restored.tables?.[t.id];if(!was)return;const q=toolsOf(t).querySelector('[data-search]');if(q)q.value=was.q;
+      (was.off||[]).forEach(([col,v])=>{const b=toolsOf(t).querySelector(`[data-filter-menu="${CSS.escape(col)}"] input[data-value="${CSS.escape(v)}"]`);if(b)b.checked=false;});});
+    const at=restored.at&&document.getElementById(restored.at.table);
+    if(at)document.addEventListener('DOMContentLoaded',()=>{
+      const box=restored.at.value==null?at.querySelector('[data-check-all]'):[...at.querySelectorAll('[data-choose]')].find(b=>b.value===restored.at.value);
+      if(box?.closest('tbody'))at.dispatchEvent(new CustomEvent('table:show',{detail:{row:box.closest('tr')}}));
+      box?.focus();
+    });
+  }
+  /* Runs names each agent as the charts do: as much as tells it from the others */
+  scoring.querySelectorAll('[data-filter-menu="agent"] input[data-value]').forEach(b=>{const r=row(b.dataset.value);if(r&&b.nextSibling)b.nextSibling.textContent=' '+label(r);});
   scoring.addEventListener('change',e=>{
-    if(!e.target.matches('[data-choose]'))return;
-    /* only the group changed is rewritten: the agents counted stay unnamed until Agents itself is changed.
+    const table=e.target.closest('[data-selection] table');
+    if(!table||!e.target.matches('[data-choose], [data-check-all]'))return;
+    /* the header's box changed every row shown (tables.js `checks`, before this) */
+    const changed=e.target.matches('[data-check-all]')?[...table.tBodies[0].rows].filter(r=>!r.hidden).map(r=>r.querySelector('[data-choose]')):[e.target];
+    /* only the groups changed are rewritten: the agents counted stay unnamed until Agents itself is changed.
        An axis hidden unless asked is named when ticked; anything else when not; the agents counted are named when
        not all of them, an empty `row=` when none */
-    const q=address(), name=e.target.dataset.choose, boxes=[...scoring.querySelectorAll('[data-choose]')].filter(b=>b.dataset.choose===name), on=boxes.filter(b=>b.checked);
-    q.delete(name);
-    if(name==='row'){if(on.length<boxes.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
-    else boxes.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
-    go(q,()=>{e.target.checked=!e.target.checked;});
+    const q=address();
+    new Set(changed.map(b=>b.dataset.choose)).forEach(name=>{
+      const boxes=[...scoring.querySelectorAll('[data-choose]')].filter(b=>b.dataset.choose===name), on=boxes.filter(b=>b.checked);
+      q.delete(name);
+      if(name==='row'){if(on.length<boxes.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
+      else boxes.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
+    });
+    go(q,()=>{changed.forEach(b=>{b.checked=b.defaultChecked;});table.dispatchEvent(new Event('table:update'));},e.target);
   });
   document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>{metric=b.dataset.metric;press('lb-metric','data-metric',metric);drawScatter();});
   /* the measures answer for the board they were asked about; when it changed meanwhile (a run that wrote a trial), the
@@ -615,8 +643,7 @@
   const weightsBox=document.getElementById('lb-weights');
   document.getElementById('lb-scoring-open').onclick=()=>scoring.showModal();
   document.getElementById('lb-scoring-close').onclick=()=>scoring.close();
-  /* the selection's menus, as a toolbar's; Escape in an open one closes the menu alone */
-  scoring.querySelectorAll('[data-dropdown]').forEach(b=>NulliusTable.menu(b,b.parentNode.querySelector('.menu')));
+  /* Escape in an open menu of the selection's tables closes the menu alone */
   scoring.addEventListener('keydown',e=>{if(e.key==='Escape'&&scoring.querySelector('.menu:not([hidden])'))e.preventDefault();});
   scoring.addEventListener('click',e=>{   // the backdrop, not the dialog's own padding
     const r=scoring.getBoundingClientRect();
