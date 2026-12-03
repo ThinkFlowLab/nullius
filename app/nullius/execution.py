@@ -430,7 +430,7 @@ class Execution:
         # A Stop (the page's thread) and the run's own thread pausing or ending, each with the record
         # it saves, one at a time: a Stop is never written over, a record never half of each.
         self._turn = threading.RLock()
-        self.deleted = False                        # its folder went with Delete launch: it never runs again (``again``)
+        self.deleted = False                        # its folder went with Delete launch: it never runs again (``again``) nor saves (``_save``)
         self._lock = threading.RLock()              # the log's lines: a look's trial lines hold it from their record to the last
         self.thread: Optional[threading.Thread] = None
         self._lines: List[str] = []
@@ -545,8 +545,10 @@ class Execution:
         start (``caps``, the parts run ``again``), after its plan
         (``_save_plan``) at the first save; True once written. A write that
         fails is let go, the last record saved standing; ``strict`` (the
-        first, ``start_all``): OSError."""
+        first, ``start_all``): OSError. Nothing once ``deleted``: False."""
         with self._turn:
+            if self.deleted:
+                return False
             data = {"version": VERSION, "id": self.id, "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
                     "log_offset": self.log_offset, "exit_code": self.exit_code, "error": self.error, "question": self.question, "ends": self.ends,
                     "started": self.started, "finished": self.finished, "harbor": self.harbor, "tasks_on_target": self.tasks_on_target, "app_on_target": self.app_on_target,
@@ -948,6 +950,8 @@ class Execution:
         (``run-<part>``): nothing of a part before is read as its. Its end is
         the run's; each job's own end stays its first part's (``job_state``).
         ValueError while the run lives or is being deleted."""
+        if self._deleting():                             # at once: a delete under way may hold the run's lock until it is done
+            raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
         with self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
@@ -1019,10 +1023,11 @@ class Execution:
     def _fail(self, step: str, why: str) -> None:
         if self._stop.is_set():                          # a step cut short by a Stop is the stop, not a failure
             return self._done(130)
-        self._stage_end("failed", detail=why[:300])
-        self.step, self.state, self.error, self.finished = step, "failed", why, time.time()
-        self.log(f"✕ {step}: {why}")
-        self._save()
+        with self._turn:                                 # its end and its record together, as ``_done``'s: a Delete finds both or neither
+            self._stage_end("failed", detail=why[:300])
+            self.step, self.state, self.error, self.finished = step, "failed", why, time.time()
+            self.log(f"✕ {step}: {why}")
+            self._save()
 
     def _done(self, rc: int) -> None:
         """The run's end, recorded once: ``done`` or ``failed`` by ``rc``,
@@ -2128,7 +2133,8 @@ def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(ex.dir, RESERVED))   # its record is there: nothing to take over
         _unhold(ex)
-        EXECUTIONS[ex.id] = ex
+        with _CLAIMS:                                   # never between a delete's look at an id and its removal
+            EXECUTIONS[ex.id] = ex
         ex.start()
     return runs
 
@@ -2510,17 +2516,23 @@ def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optio
     gone["stays"], gone["kept"] = [], []
     went = []
     for r in gone["runs"]:
+        held = [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == r["dir"]]
         try:
-            _remove_run(r["dir"])
+            with contextlib.ExitStack() as turns:
+                for ex in held:
+                    turns.enter_context(ex._turn)     # a save waits for the removal: then made, or refused once it went
+                _remove_run(r["dir"])
+                for ex in held:
+                    ex.deleted = True                 # before its claim goes: a Rerun that found it is refused
         except OSError as e:
             gone["stays"].append(r["name"])
             gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}")
             continue
         went.append(r)
-        for key in [k for k, e in EXECUTIONS.items() if os.path.realpath(e.dir) == r["dir"]]:
-            ex = EXECUTIONS.pop(key)
-            with ex._turn:
-                ex.deleted = True                     # before its claim goes: a Rerun that found it is refused
+        with _CLAIMS:
+            for ex in held:                           # these alone: a launch of the name since is its own
+                if EXECUTIONS.get(ex.id) is ex:
+                    del EXECUTIONS[ex.id]
         for w in r["workspaces"]:
             judgements.forget(w["ws"].dir, w["judged"])
             # read again: another run of the launch may have left this workspace already

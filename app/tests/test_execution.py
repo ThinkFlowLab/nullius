@@ -193,6 +193,37 @@ class Here(Base):
         ex = self.wait(execution.Execution(execution.Plan(name="r", script="exit 3"), root=str(self.tmp)).start())
         self.assertEqual((ex.state, ex.exit_code, ex.error), ("failed", 3, "the run exited 3"))
 
+    def test_a_run_that_ends_while_it_is_deleted_leaves_no_folder(self):
+        root = self.tmp / "runs"
+        ex = execution.Execution(execution.Plan(name="r", script="true"), root=str(root))
+        reached, go, real = threading.Event(), threading.Event(), ex._save
+        def save(*a, **kw):
+            if ex.state == "done" and threading.current_thread() is ex.thread:
+                reached.set(); go.wait(10)                                   # ended, its last record not yet written
+            return real(*a, **kw)
+        ex._save = save
+        ex.start(); execution.EXECUTIONS[ex.id] = ex
+        self.assertTrue(reached.wait(10), ex.lines)
+        deleter = threading.Thread(target=execution.delete, args=(["r"], str(self.tmp / "ws"), str(root)))
+        deleter.start(); deleter.join(0.5)                                     # Delete launch, meanwhile
+        go.set(); self.wait(ex); deleter.join(10)
+        ex._save()                                                             # a later save, a cap's
+        self.assertEqual((ex.state, os.path.exists(ex.dir)), ("done", False))
+
+    def test_a_launch_of_the_name_while_delete_ends_keeps_its_run_and_record(self):
+        root = self.tmp / "runs"
+        old = self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
+        real, new = execution._remove_run, []
+        def then_launched(path):
+            real(path)                                                         # the old folder went; its entry not yet
+            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
+        with mock.patch.object(execution, "_remove_run", then_launched):
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        self.assertEqual((old.deleted, new[0].deleted, execution.EXECUTIONS.get(new[0].id)), (True, False, new[0]))
+        self.assertEqual(execution.recorded(new[0].dir)[0]["state"], "done")
+        new[0]._save()
+        self.assertTrue(os.path.isfile(os.path.join(new[0].dir, "run.json")))
+
 
 class FirstSave(Base):
     def test_a_launch_whose_record_cannot_be_saved_leaves_no_folder_behind(self):

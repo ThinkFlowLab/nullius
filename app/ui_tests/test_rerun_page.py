@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack
 from html import unescape
@@ -409,6 +410,54 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
             self.assertEqual(r.status_code, 409, r.get_data(as_text=True))
         self.assertFalse((self.tmp / "runs" / "r1").exists())
         self.assertEqual((self.tmp / "runs" / "r2" / "run.json").read_bytes(), replaced["r2"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode")
+    def test_a_rerun_asked_while_a_delete_that_is_refused_holds_the_run_is_refused_at_once(self):
+        d = self.run_of()
+        self.open(d.parent)
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        runs, real, reached, go, got = self.tmp / "runs", execution._remove_run, threading.Event(), threading.Event(), {}
+        def paused(path):
+            reached.set(); go.wait(10)
+            return real(path)
+        runs.chmod(0o555); self.addCleanup(runs.chmod, 0o755)
+        with patch.object(execution, "_remove_run", paused):
+            deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
+            deleter.start(); self.addCleanup(go.set); self.assertTrue(reached.wait(10))
+            poster = threading.Thread(target=lambda: got.update(posted=self.post("r1", {"trials": [trial_name(0)]})))
+            poster.start(); poster.join(5)
+            self.assertFalse(poster.is_alive(), "the rerun waited for the delete")
+            self.assertEqual((got["posted"].status_code, got["posted"].json["error"]), (409, "r1 is being deleted: nothing was started"))
+            go.set(); deleter.join(10)
+        self.assertEqual(got["stays"], ["r1"])
+        self.assertFalse((runs / "r1" / "run-again-1.sh").exists())
+        self.assertEqual(execution.recorded(str(runs / "r1"))[0]["state"], "done")
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode")
+    def test_a_cap_changed_while_delete_removes_the_run_is_kept_when_the_folder_stays_and_refused_when_it_went(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
+        self.open(d.parent)
+        runs, real = self.tmp / "runs", execution._remove_run
+        for mode, cap in ((0o555, "6"), (0o755, "7")):                          # the runs root refuses the removal, then lets it go
+            reached, go, got = threading.Event(), threading.Event(), {}
+            def paused(path):
+                reached.set(); go.wait(10)
+                return real(path)
+            runs.chmod(mode); self.addCleanup(runs.chmod, 0o755)
+            with patch.object(execution, "_remove_run", paused):
+                deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
+                deleter.start(); self.assertTrue(reached.wait(10))
+                poster = threading.Thread(target=lambda: got.update(posted=self.cap("r1", {"max_usd": cap})))
+                poster.start(); poster.join(0.5)                                   # the change, while Delete holds the run
+                go.set(); deleter.join(10); poster.join(10)
+            if mode == 0o555:
+                self.assertEqual((got["stays"], got["posted"].status_code), (["r1"], 200), got["posted"].get_data(as_text=True))
+                execution.EXECUTIONS.clear(); execution.restore()
+                self.assertEqual(execution.EXECUTIONS["r1-1"].caps, {"r1": 6.0})       # read back after a restart
+        self.assertEqual((got["stays"], got["posted"].status_code, got["posted"].json["error"]),
+                         ([], 409, "r1 was deleted: the cap was not changed."))
+        self.assertFalse((runs / "r1").exists())
 
     def test_a_change_is_refused_at_or_under_what_was_spent_and_while_a_later_run_goes_on(self):
         d = self.run_of()
