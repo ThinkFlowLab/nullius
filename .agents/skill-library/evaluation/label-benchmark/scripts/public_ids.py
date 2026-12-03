@@ -4,7 +4,7 @@ redistributed (``units.redistribute: false``).
     PYTHONPATH=REPO/app python3 SKILL/scripts/public_ids.py ENTRY
 
 Such a benchmark's labels may name tasks only under ``units.public_ids``, the path in the upstream repository where
-it publishes the ids, and only ids that are, at each version a rule is ``checked`` at:
+it publishes the ids, and only ids that are, at each version a rule or a map of ``copies`` is ``checked`` at:
 - listed by ``units`` for that dataset (the listing Nullius cached when the skill listed it);
 - published: the upstream fetched at its pinned commit over HTTPS, with no credential, no user configuration and an
   empty home (a private repository fails here), and the id found under that path as a tracked file or folder name
@@ -36,21 +36,32 @@ def refusals(document, versions, listed, published) -> list:
     unit = versions[0].get("units") or {}
     if unit.get("redistribute") is not False:
         return []
-    rules = [r for r in document["labels"] if "tasks" in r]
-    if rules and not unit.get("public_ids"):
+    named = _named(document)
+    if named and not unit.get("public_ids"):
         return ["units.public_ids: not set, so no task id may be named"]
     out = []
-    for v in sorted({v for r in rules for v in r["checked"]}):
-        for ds in sorted({r["dataset"] for r in rules if v in r["checked"]}):
-            ids = {t for r in rules if v in r["checked"] and r["dataset"] == ds for t in r["tasks"]}
-            there = listed.get((v, ds))
-            if there is None:
-                out.append(f"{v} {ds}: no cached listing; list its units first")
-                continue
-            if ids - set(there):
-                out.append(f"{v} {ds}: {len(ids - set(there))} of {len(ids)} ids not listed")
-            if ids - published.get(v, set()):
-                out.append(f"{v} {ds}: {len(ids - published.get(v, set()))} of {len(ids)} ids not published under {unit['public_ids']}")
+    for (v, ds), ids in sorted(named.items()):
+        there = listed.get((v, ds))
+        if there is None:
+            out.append(f"{v} {ds}: no cached listing; list its units first")
+            continue
+        if ids - set(there):
+            out.append(f"{v} {ds}: {len(ids - set(there))} of {len(ids)} ids not listed")
+        if ids - published.get(v, set()):
+            out.append(f"{v} {ds}: {len(ids - published.get(v, set()))} of {len(ids)} ids not published under {unit['public_ids']}")
+    return out
+
+
+def _named(document) -> dict:
+    """Every task id the document names, by (version, dataset): its ``tasks`` rules' and both sides of its maps."""
+    out = {}
+    for r in document["labels"]:
+        for v in r.get("checked", []) if "tasks" in r else []:
+            out.setdefault((v, r["dataset"]), set()).update(r["tasks"])
+    for c in document.get("copies", []):
+        for v in c["checked"]:
+            for side, ds in enumerate((c["dataset"], c["of"])):
+                out.setdefault((v, ds), set()).update(p[side] for p in c["tasks"])
     return out
 
 
@@ -107,13 +118,13 @@ def main():
     with open(os.path.join(entry, "labels.json"), encoding="utf-8") as f:
         document = json.load(f)
     by = {definitions.version_identity(b): b for b in versions}
-    rules = [r for r in document.get("labels") or [] if isinstance(r, dict) and "tasks" in r]
     unit = (versions[0].get("units") or {}) if versions else {}
     listed, seen = {}, {}
     if versions and not labels.check(document, versions).problems and unit.get("redistribute") is False and unit.get("public_ids"):
-        for v in {v for r in rules for v in r["checked"]}:
+        named = _named(document)
+        for v in {v for v, _ in named}:
             b = by[v]
-            for ds in {r["dataset"] for r in rules if v in r["checked"]}:
+            for ds in {ds for at, ds in named if at == v}:
                 d = next(x for x in b["datasets"] if x["id"] == ds)
                 try:
                     with open(units.cache_path(b, d, units.option_values(b, ds)), encoding="utf-8") as f:
@@ -123,7 +134,7 @@ def main():
             where = (b["upstream"]["repository"], b["upstream"]["tested"], unit["public_ids"])
             seen[v] = published(*where)
     out = refusals(document, versions, listed, seen)
-    ids = sum(len(r["tasks"]) for r in rules if isinstance(r.get("tasks"), list))
+    ids = sum(map(len, _named(document).values())) if not labels.check(document, versions).problems else 0
     if not out and unit.get("redistribute") is not False:
         print("units.redistribute is not false in ENTRY: its ids may be named; apply a proposed change first")
     else:

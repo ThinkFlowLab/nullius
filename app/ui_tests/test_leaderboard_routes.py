@@ -128,6 +128,25 @@ class LeaderboardRoutes(unittest.TestCase):
         # one board a request, and no trajectory read for a context that changed
         self.assertEqual((built.call_count, read.call_count), (2, 1))
 
+    def test_a_copy_counts_once_on_the_page_as_in_the_command(self):
+        version = definitions.version_identity(definitions.get("benchmark", "gsm8k"))
+        document = {"schema": 1, "labels": [{"axes": ["Reasoning"]}],
+                    "copies": [{"dataset": "platinum", "of": "test", "checked": [version], "tasks": [["0", "5"]]}]}
+        loaded = labels.load
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: dict(
+            loaded(benchmarks), gsm8k=labels.check(document, [b for b in benchmarks if b["key"] == "gsm8k"]))))
+        self.run_of("codex", "test", {"5": "agent_error", "6": "resolved"}, "gsm8k", "test")
+        self.run_of("codex", "platinum", {"0": "resolved"}, "gsm8k", "platinum")
+        page = self.client.get("/api/leaderboard", query_string={"show_axis": "Reasoning"}).get_json()
+        output = io.StringIO()
+        with patch.object(parse, "load_all", return_value=self.jobs), redirect_stdout(output):
+            self.assertEqual(cli.main(["leaderboard", self.folder, "--json", "--show-axis", "Reasoning"]), 0)
+        command = json.loads(output.getvalue())
+        row, = [r for r in page["rows"] if r["has_runs"]]
+        self.assertEqual((page["n"]["Reasoning"], row["shared"]["axes"]["Reasoning"]["n"]), (2, 2))
+        for part in ("rows", "n", "warnings"):
+            self.assertEqual(command[part], page[part], part)
+
     def test_runs_of_one_name_in_two_folders_stay_apart_on_the_page_as_in_the_command(self):
         self.run_of("codex", "same", {"0": "resolved"}, folder="/one", cost_usd=1.0)
         self.run_of("codex", "same", {"0": "resolved"}, "tau3-bench", "banking_knowledge", folder="/two", cost_usd=3.0)

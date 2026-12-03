@@ -315,8 +315,12 @@ results do not count. Agent versions and execution setups are separate rows.
 their axes: capabilities and domains. A rule labels the whole benchmark, one
 dataset, or listed tasks of one dataset. A rule on listed tasks names the
 benchmark versions it was checked at; at another version it counts only with
-unchecked labels included. A benchmark without labels scores nothing. Each
-axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
+unchecked labels included. A benchmark without labels scores nothing.
+`copies` in `labels.json` maps tasks one dataset holds of another, the same
+question and answer under another list or id: such a task counts once, as its
+copy, from the most recent run that holds it, in the scores, N and coverage, at
+the versions the map was checked at. A variant, another context size or
+language, is never mapped and counts apart. Each axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
 the page, and the command's text, give its definition.
 
 **Function.** The scoring function, in the page's *Scoring* dialog and
