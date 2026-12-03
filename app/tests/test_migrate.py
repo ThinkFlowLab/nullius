@@ -1,4 +1,5 @@
 """Explicit migration copies user data without exposing values or changing sources."""
+import contextlib
 from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
@@ -6,10 +7,11 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
-from nullius import migrate, paths, settings
+from nullius import migrate, ondisk, paths, settings
 from nullius.standard.contract import definitions
 from nullius.standard.runner import sets
 
@@ -121,6 +123,85 @@ class Migration(unittest.TestCase):
         self.assertTrue(Path(paths.workspaces_dir(), "one/judgements/one.json").is_file())
         self.assertEqual(settings.in_file(paths.settings_file())["RUNS_DIR"], str(self.checkout / "runs"))
         self.assertTrue((workspace / "workspace.json").exists())
+
+    def test_a_set_made_while_a_migration_publishes_takes_the_next_name(self):
+        source = self.checkout / "app/nullius/catalogue"
+        bench = {"key": "fakebench", "datasets": [{"id": "all"}]}
+        moved = sets.create(bench, "dev", dataset="all", units=["good"], root=str(source))
+        pending, _ = migrate.prepare(self.checkout)
+        checked, go, made = threading.Event(), threading.Event(), {}
+
+        class Held:                                  # past every check, at its first write
+            def __getattr__(self, name):
+                return getattr(ondisk, name)
+
+            def write_whole(self, path, *args, **kwargs):
+                if not checked.is_set():
+                    checked.set()
+                    go.wait(10)
+                return ondisk.write_whole(path, *args, **kwargs)
+
+        def create():
+            made["set"] = sets.create(bench, "dev", dataset="all", units=["model"])
+
+        with patch.object(migrate, "ondisk", Held()):
+            a = threading.Thread(target=migrate.apply, args=(pending,))
+            a.start()
+            self.assertTrue(checked.wait(10))
+            b = threading.Thread(target=create)
+            b.start()
+            b.join(0.5)
+            go.set()
+            a.join(10)
+            b.join(10)
+        self.assertEqual(sets.load("fakebench", "dev")["id"], moved["id"])
+        self.assertEqual((made["set"]["name"], sets.revision(sets.load("fakebench", "dev-2"))["units"]), ("dev-2", ["model"]))
+
+    def test_a_set_made_while_a_migration_is_refused_is_kept(self):
+        source = self.checkout / "app/nullius/catalogue"
+        bench = {"key": "fakebench", "datasets": [{"id": "all"}]}
+        sets.create(bench, "dev", dataset="all", units=["good"], root=str(source))
+        pending, _ = migrate.prepare(self.checkout)
+        locked, go, made = threading.Event(), threading.Event(), {}
+
+        class Held:                                  # holding the sets' lock, before its checks under it
+            def __getattr__(self, name):
+                return getattr(ondisk, name)
+
+            @contextlib.contextmanager
+            def locked(self, path):
+                with ondisk.locked(path):
+                    locked.set()
+                    go.wait(10)
+                    yield
+
+        def apply():
+            try:
+                migrate.apply(pending)
+            except ValueError as e:
+                made["refused"] = str(e)
+
+        def create():
+            made["set"] = sets.create(bench, "dev", dataset="all", units=["model"])
+
+        with patch.object(migrate, "ondisk", Held()):
+            a = threading.Thread(target=apply)
+            a.start()
+            self.assertTrue(locked.wait(10))
+            b = threading.Thread(target=create)
+            b.start()
+            b.join(0.5)
+            self.assertTrue(b.is_alive())
+            changed = Path(paths.settings_file())               # what the preview saw changed: refused
+            changed.parent.mkdir(parents=True, exist_ok=True)
+            changed.write_text("{}")
+            go.set()
+            a.join(10)
+            b.join(10)
+        self.assertIn("changed since preview", made["refused"])
+        self.assertEqual(made["set"]["name"], "dev")
+        self.assertEqual(sets.create(bench, "dev", dataset="all", units=["good"])["name"], "dev-2")
+        self.assertEqual(sets.revision(sets.load("fakebench", "dev"))["units"], ["model"])
 
     def test_task_sets_and_the_lists_of_one_made_before_survive_migration(self):
         source = self.checkout / "app/nullius/catalogue"

@@ -81,7 +81,7 @@ Several web UIs and commands may use one profile (`NULLIUS_HOME`) at once, withi
 
 - Each runs folder (`RUNS_DIR`) is followed by one web UI; a second on the same folder refuses to start. Stopping a run goes through the web UI that follows it.
 - A job folder has one writer at a time: `standard run`, `standard rerun` or the run itself.
-- Settings, Leaderboard weights, access tokens, proofs and task flags change under their own lock. Files are replaced whole, never half written.
+- Settings, Leaderboard weights, access tokens, proofs, task flags and task sets change under their own lock. Files are replaced whole, never half written.
 
 Supported:
 

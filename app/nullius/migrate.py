@@ -7,6 +7,7 @@ Only explicit --apply writes. No output includes credential values.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from dataclasses import dataclass, field
 import json
 import os
@@ -216,14 +217,16 @@ def prepare(checkout: Path, licence_source: Path | None = None):
 
 def apply(pending):
     """Write the prepared copy using private files. Original data is untouched. Everything is checked before
-    anything is written; settings.json is checked again and written under its lock, so a save in between waits."""
-    for dest, inventory in pending.catalogue_entries.items():
-        if _inventory(dest) != inventory:
-            raise ValueError(f"Destination changed since preview: {dest}")
-    for dest, _, _, previous in pending.files:
-        _no_symlinks(dest)
-        if (dest.read_bytes() if dest.exists() else None) != previous:
-            raise ValueError(f"Destination changed since preview: {dest}")
+    anything is written; settings.json is checked again and written under its lock, so a save in between waits,
+    and a benchmark's task sets under theirs (``sets/<benchmark>.lock``)."""
+    def check():
+        for dest, inventory in pending.catalogue_entries.items():
+            if _inventory(dest) != inventory:
+                raise ValueError(f"Destination changed since preview: {dest}")
+        for dest, _, _, previous in pending.files:
+            _no_symlinks(dest)
+            if (dest.read_bytes() if dest.exists() else None) != previous:
+                raise ValueError(f"Destination changed since preview: {dest}")
 
     def mkdir(parent):
         missing = []
@@ -243,13 +246,21 @@ def apply(pending):
                 raise ValueError(f"Destination changed since preview: {dest}")
             ondisk.write_whole(dest, data, mode=mode)
 
-    files = sorted(pending.files, key=lambda f: f[0] != pending.settings)      # settings first: refused, nothing written
-    if pending.settings:
-        write(*files.pop(0))
-    for directory in sorted(pending.directories):
-        mkdir(directory)
-    for dest, data, mode, previous in files:
-        write(dest, data, mode, previous)
+    check()                                           # a refusal makes nothing, lock included
+    locks = sorted({d.with_name(d.name + ".lock") for d in pending.catalogue_entries if d.parent.name == "sets"})
+    with contextlib.ExitStack() as held:
+        for lock in locks:
+            _no_symlinks(lock)
+            mkdir(lock.parent)
+            held.enter_context(ondisk.locked(lock))
+        check()
+        files = sorted(pending.files, key=lambda f: f[0] != pending.settings)      # settings first: refused, nothing written
+        if pending.settings:
+            write(*files.pop(0))
+        for directory in sorted(pending.directories):
+            mkdir(directory)
+        for dest, data, mode, previous in files:
+            write(dest, data, mode, previous)
 
 
 def provider_records(values: dict) -> dict:
