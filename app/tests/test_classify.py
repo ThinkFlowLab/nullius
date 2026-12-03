@@ -263,6 +263,8 @@ class Presentation(unittest.TestCase):
     def test_a_score_from_0_to_1_is_drawn_in_its_band_and_any_other_in_none(self):
         """The Leaderboard's scale: full only at 1; a boolean, a missing score or one off the scale has no band."""
         for score, band in ((1, "full"), (1.0, "full"), (0, "zero"), (0.0, "zero"), (0.9977, "partial"),
+                            (0.9999999, "partial"), (1e-9, "partial"),
+                            (0.9999999999999999, "partial"), (5e-324, "partial"),
                             (1.5, None), (-0.1, None), (True, None), (None, None), (float("nan"), None)):
             with self.subTest(score=score):
                 self.assertEqual(C.score_band(score), band)
