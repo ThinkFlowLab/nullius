@@ -54,7 +54,12 @@ of its jobs, started from the job's page. It is prepared, launched,
 followed and mirrored as a part is; each job's end stays its first part's.
 
 An agent's run that fails with more to come pauses the run and the page
-asks: continue or stop. Every state change lands in ``runs/<name>/run.json``;
+asks: continue or stop. Every state change lands in ``runs/<name>/run.json``,
+small and of one size from the first trial to the last, with what may change
+after the start (a job's cap, a part run ``again``): the plan is beside it in
+``plan.json``, written once when the run starts, and its scripts in ``run.sh``
+and each part's ``run-<part>.sh``, nowhere else; a run of one part runs
+``run.sh`` itself.
 ``restore`` reads those records when Nullius starts and reattaches to what
 is still running, waits again where it was paused, and settles what ended
 while nobody was looking; one process at a time, by the runs root's lock.
@@ -147,7 +152,9 @@ STOP_POLL = 0.5                               # how often a running command look
 STOP_WAIT = 20.0                              # seconds a Stop's own commands on the target take at most: the kill and the last copy back, together
 LAUNCH_GRACE = 5.0                            # seconds a restart waits for a part a launcher claimed to start (_settle)
 UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh"
-RECORD = "run.json"
+RECORD = "run.json"                           # the run as it is now (``Execution._save``)
+PLAN = "plan.json"                            # its plan, recipe included, without the scripts: they are run.sh and each part's file
+VERSION = 1                                   # of the record; one without it holds its plan and every trial it said (``recorded``)
 LOCK = ".lock"                                # in the runs root, held by the one process that follows its runs
 STANDARD = "standard"                         # the Nullius standard's runner key (standard/pages/recipe.py HARNESS)
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # this repository: app/ is in it
@@ -215,12 +222,24 @@ def _base(part: dict) -> str:
     return f"run-{_ID.sub('_', part['id'])}"
 
 
-def _script_rx(base: str) -> str:
-    """An extended regex for a command line that runs ``<base>.sh``: the word
-    itself, alone or at the end of a path. Its first letter is bracketed so
-    the shell that asks, whose own command line holds the regex, never
-    matches it."""
-    return "(^|[ /])[" + base[0] + "]" + base[1:].replace(".", r"\.") + r"\.sh( |$)"
+def _write_script(folder: str, name: str, text: str) -> None:
+    ondisk.write_whole(os.path.join(folder, name), text if text.endswith("\n") else text + "\n")
+
+
+def _script(part: dict) -> str:
+    """The script a part runs: ``<base>.sh``, or the whole run's ``run.sh``
+    for a run of one part (``Plan.steps``)."""
+    return "run.sh" if part.get("whole") else _base(part) + ".sh"
+
+
+def _script_rx(part: dict) -> str:
+    """An extended regex for a command line that runs the part's script
+    (``_script``): the word itself, alone or at the end of a path - for a run
+    of one part ``run-run.sh`` too, which Nullius ran it as before. Each first
+    letter is bracketed so the shell that asks, whose own command line holds
+    the regex, never matches it."""
+    names = [_script(part)] + ([_base(part) + ".sh"] if part.get("whole") else [])
+    return "(^|[ /])(" + "|".join("[" + n[0] + "]" + n[1:].replace(".", r"\.") for n in names) + ")( |$)"
 
 
 # Where a target shows its processes. A target without it (no /proc: not
@@ -229,16 +248,16 @@ def _script_rx(base: str) -> str:
 PROC = "/proc"
 
 
-def _part_pids(base: str, pids=()) -> str:
+def _part_pids(part: dict, pids=()) -> str:
     """Shell, run in the run directory, that prints the part's processes, one
     pid per line: those whose working directory is the run directory and
-    whose command line runs ``<base>.sh`` - the detached shell, the script's
+    whose command line runs its script (``_script_rx``) - the detached shell, the script's
     own bash, or a launcher on its way to them. Asked of ``pids`` (what the
     record holds), of the pid the part wrote, and of whatever ``pgrep`` finds
     by that command line, so a part is found with no pid saved. A pid the
     part held, since given to another process, is never printed, so nothing
     that is not the part's is ever signalled when the target supports ``PROC``."""
-    rx = _script_rx(base)
+    base, rx = _base(part), _script_rx(part)
     return (f"for p in {' '.join(str(int(p)) for p in pids if p)} $(head -c 32 {base}.pid 2>/dev/null | tr -cd 0-9) "
             f"$(pgrep -f '{rx}' 2>/dev/null); do [ \"$p\" != $$ ] || continue; "
             f"if [ -d {PROC}/$$ ]; then [ {PROC}/$p/cwd -ef . ] && tr '\\0' ' ' <{PROC}/$p/cmdline 2>/dev/null | grep -Eq '{rx}' && echo $p; "
@@ -264,20 +283,27 @@ class Plan:
     docker: bool = False                      # a runner that needs docker on its target though it is not Harbor (the standard's container backend)
     keyless: bool = False                     # nothing in it calls a model (the standard's controls): handed no key and no endpoint at all
     licences: dict = field(default_factory=dict)     # the standard's on a host: {"benchmark", "names", "providers"} - what it is sent of that benchmark's licences
-    caps: dict = field(default_factory=dict)         # a job's spending cap set on its page, {job: USD}: it holds from the job's next run
     roles: dict = field(default_factory=dict)        # by role, its own provider's {key_var, url_var, base_url}: the standard's judge or user simulator
 
     def steps(self) -> List[dict]:
-        return [p for p in self.parts if p.get("script")] or [{"id": "run", "label": "the run", "script": self.script}]
+        return [p for p in self.parts if p.get("script")] or [{"id": "run", "label": "the run", "script": self.script, "whole": True}]
 
     def check(self) -> Optional[str]:
         if not _NAME.fullmatch(self.name):
             return "the run needs a name: letters, digits, dots, dashes"
         if not self.script.strip() and not any(p.get("script") for p in self.parts):
             return "nothing to run"
+        if self.colliding():
+            return self.colliding()
         if self.tasks and not os.path.isdir(os.path.expanduser(self.tasks)):
             return f"the task folder {self.tasks} is not a directory here"
         return None
+
+    def colliding(self) -> Optional[str]:
+        """Why two of its parts would run one script file, or None: the second's would overwrite the first's."""
+        files = [_base(p) for p in self.parts if p.get("script")]
+        same = next((f for f in files if files.count(f) > 1), None)
+        return f"two parts run the same script, {same}.sh: give each part its own id" if same else None
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -436,8 +462,12 @@ class Execution:
         self.app_on_target = rec.get("app_on_target", "")   # the standard's source tree or runner snapshot on the target
         self.catalogue_on_target = rec.get("catalogue_on_target", "")   # writable definitions, separate from the immutable runner
         self.workspace = rec.get("workspace", "")   # the workspace its job was added to, the one a restart adds it back to
-        # the trials the log has said already, (job, trial), so a restart says each once
+        # how far into each job's events feed the log has said its trials, in bytes, so a restart reads only what is new
+        self._feeds: Dict[str, int] = {str(k): int(v) for k, v in (rec.get("feeds") or {}).items()}
+        # a record from before the feeds' positions: the trials it said, (job, trial), until their feed has a position
         self._seen_trials: set = {(k[0], k[1]) for k in rec.get("seen_trials") or ()}
+        self._planned = "version" in rec          # the plan is in its own file already
+        self.caps: dict = dict(rec.get("caps") or {})   # a job's spending cap set on its page, {job: USD}: it holds from the job's next run
         self._settled: set = set()                  # the kept tries whose trial's copy was settled (settle_retried)
         if record:
             # a run still going reads its log now, to go on from it; one that ended when its page asks
@@ -500,20 +530,46 @@ class Execution:
 
 
     def _save(self, strict: bool = False) -> None:
-        """``run.json``, the run as it is now. A write that fails is let go, the
+        """``run.json``, the run as it is now, with what may change after the
+        start (``caps``, the parts run ``again``), after its plan
+        (``_save_plan``) at the first save. A write that fails is let go, the
         last record saved standing; ``strict`` (the first, ``start_all``): OSError."""
         with self._turn:
-            data = {"id": self.id, "plan": self.plan.to_dict(), "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
+            data = {"version": VERSION, "id": self.id, "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
                     "log_offset": self.log_offset, "exit_code": self.exit_code, "error": self.error, "question": self.question, "ends": self.ends,
                     "started": self.started, "finished": self.finished, "harbor": self.harbor, "tasks_on_target": self.tasks_on_target, "app_on_target": self.app_on_target,
                     "catalogue_on_target": self.catalogue_on_target, "workspace": self.workspace,
-                    "launched": self.launched, "seen_trials": [list(k) for k in sorted(self._seen_trials, key=str)]}
+                    "launched": self.launched, "feeds": self._feeds, "caps": self.caps,
+                    "again": [{k: v for k, v in p.items() if k != "script"} for p in self.plan.parts if p.get("again")]}
+            if self._seen_trials:
+                data["seen_trials"] = [list(k) for k in sorted(self._seen_trials, key=str)]
             try:
                 os.makedirs(self.dir, exist_ok=True)
+                if not self._planned:
+                    self._save_plan()
+                    self._planned = True
                 ondisk.write_whole(os.path.join(self.dir, RECORD), json.dumps(data, indent=1))
             except OSError:
                 if strict:
                     raise
+
+    def _save_plan(self) -> None:
+        """``plan.json``, and each script once, in its own file: the whole run's
+        in ``run.sh``, a part's in ``run-<part>.sh``, where a run on this
+        machine launches it (``_launch``). The parts run ``again`` are the
+        record's (``_save``): only their scripts are written here, for a record
+        from before ``plan.json``."""
+        plan = self.plan.to_dict()
+        scripts = {"run.sh": plan.pop("script")}
+        for part in plan["parts"]:
+            if part.get("script"):
+                scripts[_base(part) + ".sh"] = part.pop("script")
+            else:
+                part["script"] = ""               # said here: a part without the field has its script in its file
+        plan["parts"] = [p for p in plan["parts"] if not p.get("again")]
+        for name, text in scripts.items():
+            _write_script(self.dir, name, text)
+        ondisk.write_whole(os.path.join(self.dir, PLAN), json.dumps(plan, indent=1))
 
 
     def log(self, line: str) -> None:
@@ -786,7 +842,7 @@ class Execution:
         command = ('export PATH="$HOME/.local/bin:$PATH"; ' + f"cd {self._q(self._run_dir())} 2>/dev/null || exit 0; "
                    f"ended() {{ e=$(head -c 32 {base}.exit 2>/dev/null | tr -cd 0-9); [ -z \"$e\" ] || "
                    f"{{ {self._log_since(base)}; printf '\\n__part__ %s' \"$e\"; exit 0; }}; }}; ended; : >{base}.stop; "
-                   f"s=none; [ -e {base}.launch ] || [ -e {base}.pid ] || [ -e {base}.log ] && s=stopped; k=$({_part_pids(base, [self.pid])}); "
+                   f"s=none; [ -e {base}.launch ] || [ -e {base}.pid ] || [ -e {base}.log ] && s=stopped; k=$({_part_pids(part, [self.pid])}); "
                    f"for p in $k; do s=stopped; kill -TERM -- -$p 2>/dev/null; done; for p in $k; do kill -TERM $p 2>/dev/null; done; "
                    f"for i in 1 2 3 4 5 6 7 8 9 10; do a=; for p in $k; do kill -0 $p 2>/dev/null && a=1; done; [ -n \"$a\" ] || break; sleep 0.05; done; "
                    + (f"rm -rf {self._licence_dir()}; " if self._licence_dir() else "")
@@ -815,8 +871,6 @@ class Execution:
     def _main(self) -> None:
         try:
             os.makedirs(self.jobs, exist_ok=True)
-            with open(os.path.join(self.dir, "run.sh"), "w", encoding="utf-8") as fh:
-                fh.write(self.plan.script if self.plan.script.endswith("\n") else self.plan.script + "\n")
             problem = self.plan.check()
             if problem:
                 return self._fail("plan", problem)
@@ -861,6 +915,7 @@ class Execution:
         with self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
+            _write_script(self.dir, _base(part) + ".sh", part["script"])   # first: a record never names a script that is not there
             self.plan.parts.append(dict(part))
             self._credentials(None, None, env)
             self.part = [p["id"] for p in self.plan.steps()].index(part["id"])
@@ -1032,10 +1087,12 @@ class Execution:
 
     def _trial_lines(self) -> None:
         """One line per trial that ended since the last look, read from the
-        jobs' own feeds, so the log says what finished as it finishes. The
-        trials said are saved with the record as soon as they are said, so a
-        restart, which reads the feeds again from their start, says none of
-        them twice."""
+        jobs' own feeds, so the log says what finished as it finishes. Each
+        feed is read from where the last look left it, and that position is
+        saved with the record as soon as its trials are said, so a restart
+        says none of them twice. A record from before the positions holds the
+        trials it said instead: a feed of its is read once from its start,
+        those left out."""
         try:
             names = sorted(os.listdir(self.jobs))
         except OSError:
@@ -1043,10 +1100,19 @@ class Execution:
         said = False
         for name in names:
             feed = os.path.join(self.jobs, name, "events.jsonl")
+            old = () if name in self._feeds else self._seen_trials
             ends: Dict[str, int] = {}
             try:
-                with open(feed, encoding="utf-8", errors="replace") as fh:
-                    for raw in fh:
+                with open(feed, "rb") as fh:
+                    at = self._feeds.get(name, 0)
+                    if at > os.fstat(fh.fileno()).st_size:
+                        at = 0                               # shorter than what was read: another feed under the name
+                    fh.seek(at)
+                    for line in fh:
+                        if not line.endswith(b"\n"):
+                            break                            # a line still being written: read whole at the next look
+                        at += len(line)
+                        raw = line.decode("utf-8", "replace")
                         if '"trial.end"' not in raw:
                             continue
                         try:
@@ -1055,13 +1121,11 @@ class Execution:
                             continue
                         if ev.get("event") != "trial.end" or ev.get("back"):
                             continue                         # a try put back after a Stop ended nothing new
-                        # a trial run again ends once more in the same feed: its later ends are said too, each once
-                        k = ends[str(ev.get("trial"))] = ends.get(str(ev.get("trial")), 0) + 1
-                        key = (name, ev.get("trial") if k == 1 else f"{ev.get('trial')}#{k}")
-                        if key in self._seen_trials:
-                            continue
-                        with self._turn:                     # _save reads the set from the page's thread too
-                            self._seen_trials.add(key)
+                        if old:
+                            # a trial run again ends once more in the same feed: its later ends were recorded as said too
+                            k = ends[str(ev.get("trial"))] = ends.get(str(ev.get("trial")), 0) + 1
+                            if (name, ev.get("trial") if k == 1 else f"{ev.get('trial')}#{k}") in old:
+                                continue
                         said = True
                         d = ev.get("durations") or {}
                         secs = sum(v for v in d.values() if isinstance(v, (int, float)))
@@ -1073,6 +1137,9 @@ class Execution:
                                  + (f" · {int(secs // 60)}:{int(secs % 60):02d}" if secs else ""))
             except OSError:
                 continue
+            with self._turn:                                 # _save reads both from the page's thread too
+                self._feeds[name] = at
+                self._seen_trials = {k for k in self._seen_trials if k[0] != name}
         if said:
             self._save()
 
@@ -1248,7 +1315,8 @@ class Execution:
         if self.plan.runner == STANDARD and not self._app_on_host():
             return False
         run_dir = self._run_dir()
-        rc, out = self._sh(f"mkdir -p {_rq(run_dir + '/jobs')} && cat > {_rq(run_dir + '/run.sh')}", 30, stdin=self.plan.script)
+        rc, out = self._sh(f"mkdir -p {_rq(run_dir + '/jobs')} && cat > {_rq(run_dir + '/run.sh')}", 30,
+                           stdin=self.plan.script if self.plan.script.endswith("\n") else self.plan.script + "\n")
         if rc != 0:
             self._fail("run", "the script did not land on the host: " + out.strip()[-400:])
             return False
@@ -1483,7 +1551,7 @@ class Execution:
         too): ({name: digits}, [pid]). Asked again while the target does not
         answer, as ``_follow`` does; None for a Stop said meanwhile."""
         files = " ".join(shlex.quote(n) for n in names)
-        procs = f"for p in $({_part_pids(_base(part), pids)}); do echo \"@proc $p\"; done; " if part else ""
+        procs = f"for p in $({_part_pids(part, pids)}); do echo \"@proc $p\"; done; " if part else ""
         while True:
             rc, out = self._sh(f"cd {self._q(self._run_dir())} 2>/dev/null || exit 0; for f in {files}; do "
                                f"[ -f \"$f\" ] && printf '@file %s %s\\n' \"$f\" \"$(head -c 32 \"$f\" | tr -cd 0-9)\"; done; {procs}true", 60)
@@ -1611,8 +1679,17 @@ class Execution:
         where = self.plan.host.label if self.on_host else "this machine"
         self._begin("run", f"running {part['label']} on {where}")
         run_dir = self._run_dir()
-        script = _base(part) + ".sh"
-        rc, out = self._sh(f"cat > {self._q(run_dir + '/' + script)}", 30, stdin=part["script"] if part["script"].endswith("\n") else part["script"] + "\n")
+        script, base = _script(part), _base(part)
+        # Here each script is the one the record reads back, written whole once (_save_plan, again): never
+        # opened again, so a launch cut short cannot leave it empty. On a host, run.sh is there from _prepare.
+        if not self.on_host:
+            rc, out = 0, ""
+            if not os.path.exists(os.path.join(run_dir, script)):
+                _write_script(run_dir, script, part["script"])
+        elif part.get("whole"):
+            rc, out = 0, ""
+        else:
+            rc, out = self._sh(f"cat > {self._q(run_dir + '/' + script)}", 30, stdin=part["script"] if part["script"].endswith("\n") else part["script"] + "\n")
         if rc != 0:
             self._fail("run", f"the script did not land on {where}: " + out.strip()[-400:])
             return False
@@ -1638,7 +1715,6 @@ class Execution:
                            + ([("API_MODEL_NAME", self.plan.model)] if self.plan.model else [])
                            # this machine's Hugging Face endpoint: a host's run reads no saved settings (--from-run)
                            + ([("HF_ENDPOINT", settings.hf_endpoint())] if self.on_host and settings.hf_endpoint() else []))
-        base = script[:-3]
         # macOS has no setsid executable. Python can create the same session and
         # exec in place, keeping $!, the pid file and the process group identical.
         python = shlex.quote("python3" if self.on_host else sys.executable)
@@ -1693,7 +1769,7 @@ class Execution:
         and no exit code is gone, a failure of its own."""
         base = _base(part)
         # Alive while a process runs its script in its run directory (_part_pids).
-        alive = f"[ -n \"$({_part_pids(base, [self.pid])})\" ] && echo alive || echo gone"
+        alive = f"[ -n \"$({_part_pids(part, [self.pid])})\" ] && echo alive || echo gone"
         while True:
             # Read in the reverse of the order the target writes them (the log, the exit code, the process
             # ends): an exit code seen means the whole log is there, a process gone means none is coming.
@@ -1777,24 +1853,57 @@ def start(plan: Plan, **kw) -> Execution:
     return start_all([Execution(plan, **kw)])[0]
 
 
-def start_all(runs: List[Execution]) -> List[Execution]:
+class NameTaken(ValueError):
+    """A run's name another launch took after it was checked (``reserve``)."""
+
+
+def reserve(runs: List[Execution]) -> None:
+    """Each run's folder made where there is none, so one launch alone holds
+    each name: NameTaken for a name taken meanwhile, OSError when the runs
+    root cannot hold it; either way the folders this made are removed."""
+    made = []
+    try:
+        for ex in runs:
+            os.makedirs(ex.root, exist_ok=True)
+            try:
+                os.mkdir(ex.dir)
+            except FileExistsError:
+                raise NameTaken(name_taken(ex.plan.name)) from None
+            made.append(ex)
+    except (OSError, NameTaken):
+        release(made)
+        raise
+
+
+def release(runs: List[Execution]) -> None:
+    """The folders of *runs*, reserved and not started, removed with what was
+    written there: their names are free again, and a later save writes the
+    plan anew."""
+    for ex in runs:
+        shutil.rmtree(ex.dir, ignore_errors=True)
+        ex._planned = False
+
+
+def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
     """Start *runs*, those of one launch, once each has its first record: a
     run without one could not be picked up after a restart (``restore``).
-    OSError when one cannot be saved: none is registered or started, and the
-    records already saved are removed, since a restart would start them."""
-    saved = []
+    Their folders are reserved first unless ``reserved`` says they are. OSError
+    when one cannot be saved: none is registered or started, and their
+    folders are released, since a restart would start them and their names
+    would stay taken. ValueError, before anything is written, for a plan whose
+    parts would run one script file (``Plan.colliding``)."""
+    for ex in runs:
+        if ex.plan.colliding():
+            if reserved:
+                release(runs)
+            raise ValueError(ex.plan.colliding())
+    if not reserved:
+        reserve(runs)
     try:
         for ex in runs:
             ex._save(strict=True)
-            saved.append(ex)
     except OSError:
-        for ex in runs:
-            try:
-                if ex in saved:
-                    os.remove(os.path.join(ex.dir, RECORD))
-                os.rmdir(ex.dir)                  # only the folder the save made, empty
-            except OSError:
-                pass
+        release(runs)
         raise
     for ex in runs:
         EXECUTIONS[ex.id] = ex
@@ -1886,6 +1995,32 @@ def _follow(root: str) -> None:
     _FOLLOWED[key] = fh
 
 
+def recorded(path: str, scripts: bool = True) -> tuple:
+    """The record and the plan of the run folder *path*, each as it was saved
+    (``Plan.from_dict`` takes the plan): the plan from ``plan.json``, with the
+    parts run ``again`` and its ``scripts`` read back from their files, or
+    whole from a record written before it had a file of its own; the caps
+    the record's (``caps``), wherever they were. OSError or ValueError when
+    either cannot be read, a record of a later version included."""
+    with open(os.path.join(path, RECORD), encoding="utf-8") as fh:
+        rec = json.load(fh)
+    if "plan" in rec:
+        plan = rec["plan"]
+        rec.setdefault("caps", plan.pop("caps", None) or {})
+        return rec, plan
+    if rec.get("version", 0) > VERSION:
+        raise ValueError(f"{path} was recorded by a later Nullius")
+    with open(os.path.join(path, PLAN), encoding="utf-8") as fh:
+        plan = json.load(fh)
+    rec.setdefault("caps", plan.pop("caps", None) or {})
+    ids = {p.get("id") for p in plan.get("parts") or ()}
+    plan["parts"] = (plan.get("parts") or []) + [dict(p) for p in rec.get("again") or () if p.get("id") not in ids]
+    for part, name in ((plan, "run.sh"), *((p, _base(p) + ".sh") for p in plan.get("parts") or () if "script" not in p)) if scripts else ():
+        with open(os.path.join(path, name), encoding="utf-8") as fh:
+            part["script"] = fh.read()
+    return rec, plan
+
+
 def restore(root: Optional[str] = None, **kw) -> List[Execution]:
     """At start-up: every recorded run under the root. The ones still alive
     are reattached (their thread follows the part that was running, or
@@ -1900,11 +2035,9 @@ def restore(root: Optional[str] = None, **kw) -> List[Execution]:
     except OSError:
         return back
     for name in names:
-        path = os.path.join(root, name, RECORD)
         try:
-            with open(path, encoding="utf-8") as fh:
-                rec = json.load(fh)
-            plan = Plan.from_dict(rec["plan"])
+            rec, plan = recorded(os.path.join(root, name))
+            plan = Plan.from_dict(plan)
         except (OSError, ValueError, KeyError, TypeError):
             continue
         ex = Execution(plan, root=root, record=rec, **kw)
@@ -2011,7 +2144,10 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
     ``uids``: its jobs' identities and where each came from (``Job.uid_source``),
     whose judgements ``delete`` keeps when a copy is found elsewhere."""
     path, rec = _deletable(name, root)
-    plan = rec.get("plan") or {}
+    try:
+        plan = recorded(path, scripts=False)[1] or {}
+    except (OSError, ValueError):            # a run whose plan cannot be read goes from this machine alone
+        plan = {}
     # a run refused at the name check never made the host folder: one of that name there is not its own
     host = hosts.parse(plan["host"]) if plan.get("host") and (rec.get("launched") or rec.get("step") not in ("connect", "name")) else None
     held, olds = [], []

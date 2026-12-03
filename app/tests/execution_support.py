@@ -161,5 +161,5 @@ class HostBase(Base):
 
     def killed(self, pid, part="run"):
         """A Stop's kill went to the host for ``pid``, by its process group,
-        once the host has found it still the part's own (``_own_pids``)."""
-        return any("kill -TERM -- -$p" in c and f"for p in {pid}" in c and execution._script_rx(f"run-{part}") in c for c in self.ssh_commands())
+        once the host has found it still the part's own (``_own_pids``). ``run``: a run of one part."""
+        return any("kill -TERM -- -$p" in c and f"for p in {pid}" in c and execution._script_rx({"id": part, "whole": part == "run"}) in c for c in self.ssh_commands())

@@ -35,6 +35,8 @@ class Here(Base):
         self.assertEqual(ex.state, "done", ex.lines)
         first = ex.job_state("j1")
         self.assertIsNone(ex.holds("j1"))
+        saved = self.tmp / "runs" / "std-here" / "plan.json"
+        written = (saved.read_bytes(), saved.stat().st_mtime_ns, saved.stat().st_ino)
         gate = self.tmp / "go"
         script = f'until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done; echo "again key=${{#API_TOKEN}} jobs=$NULLIUS_JOBS"'
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-second-key-2"}):
@@ -57,14 +59,29 @@ class Here(Base):
         # the job's end is still its own part's; the run's record holds both parts
         self.assertEqual(ex.job_state("j1"), first)
         self.assertIsNone(ex.again_of("j1"))
-        rec = json.loads((d / "run.json").read_text())
-        self.assertEqual([p["id"] for p in rec["plan"]["parts"]], ["fake", "again-1"])
+        rec, plan = execution.recorded(str(d))
+        self.assertEqual([p["id"] for p in plan["parts"]], ["fake", "again-1"])
+        self.assertEqual(plan["parts"][1]["script"], script + "\n")
+        # the part run again is the record's, its script its own file: the plan is as the run's start wrote it
+        self.assertEqual((saved.read_bytes(), saved.stat().st_mtime_ns, saved.stat().st_ino), written)
+        self.assertEqual([p["id"] for p in json.loads(written[0])["parts"]], ["fake"])
+        self.assertEqual(json.loads((d / "run.json").read_text())["again"], [{k: v for k, v in part(script).items() if k != "script"}])
         self.assertEqual(sorted(rec["ends"]), ["again-1", "fake"])
         self.assertEqual(ex.part_for("j1"), "fake")
         # a restart reads it as it was
         execution.EXECUTIONS.clear()
-        back = execution.Execution(execution.Plan.from_dict(rec["plan"]), root=str(self.tmp / "runs"), record=rec)
+        back = execution.Execution(execution.Plan.from_dict(plan), root=str(self.tmp / "runs"), record=rec)
         self.assertEqual((back.state, back.job_state("j1")), ("done", first))
+
+    def test_a_part_whose_script_cannot_be_written_is_not_recorded(self):
+        ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
+        with mock.patch.object(execution, "_write_script", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
+        self.assertEqual([p["id"] for p in ex.plan.parts], ["fake"])
+        ex._save()                                                            # a later save, a cap's
+        execution.EXECUTIONS.clear()
+        execution.restore(str(self.tmp / "runs"))
+        self.assertEqual([e.plan.name for e in execution.EXECUTIONS.values()], ["std-here"])             # still read back
 
     def test_a_part_run_again_that_fails_fails_the_run_and_not_the_job(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())

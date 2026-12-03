@@ -249,19 +249,28 @@ def begin(plans: list, into: str = "") -> tuple:
         if os.path.exists(os.path.join(execution.runs_root(), plan.name)):
             return [], execution.name_taken(plan.name), 409
     prepared = [execution.Execution(plan) for plan in plans]
+    saving = (lambda error: (f"The run's record could not be saved ({error.strerror or error}). "
+                             f"Check the permissions and free space of {execution.runs_root()}, then retry."))
+    # Each name held by this launch alone before anything is written under it
+    try:
+        execution.reserve(prepared)
+    except execution.NameTaken as error:
+        return [], str(error), 409
+    except OSError as error:
+        return [], saving(error), 503
     # Save the destination before any worker can run. Its name goes into
     # the first run record, rather than a second write after launch.
     try:
         shared.adopt_runs(prepared, into, persist=False)
-    except ValueError as error:
-        return [], str(error), 400
-    except OSError:
+    except (ValueError, OSError) as error:
+        execution.release(prepared)
+        if isinstance(error, ValueError):
+            return [], str(error), 400
         return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
     try:
-        execution.start_all(prepared)
+        execution.start_all(prepared, reserved=True)
     except OSError as error:
-        return [], (f"The run's record could not be saved ({error.strerror or error}). "
-                    f"Check the permissions and free space of {execution.runs_root()}, then retry."), 503
+        return [], saving(error), 503
     return prepared, "", 200
 
 
@@ -346,25 +355,25 @@ def job_rerun(job_id):
 
 def job_cap(job, ex, settle: bool = False) -> dict | None:
     """The job's one spending cap as its page shows it and its next run has it (``rerun.budget``): the cap
-    set on the page (``Plan.caps``) where it differs from the job's own, else the job's. ``settle``: a cap set on the
+    set on the page (``Execution.caps``) where it differs from the job's own, else the job's. ``settle``: a cap set on the
     page that the job's record now holds is dropped from the run's record. None for a job with no cap."""
     if not job.standard:
         return None
-    set_here = (ex.plan.caps or {}).get(job.job_id) if ex is not None else None
+    set_here = (ex.caps or {}).get(job.job_id) if ex is not None else None
     try:
         got = rerun.budget(job.dir, cap=set_here)
     except (OSError, ValueError, TypeError, KeyError):
         return None
     if settle and set_here is not None and got is not None and not got["changed"]:
         with ex._turn:
-            ex.plan.caps = {k: v for k, v in ex.plan.caps.items() if k != job.job_id}
+            ex.caps = {k: v for k, v in ex.caps.items() if k != job.job_id}
             ex._save()
     return got
 
 
 @app.route("/job/<job_id>/cap", methods=["POST"])
 def job_cap_change(job_id):
-    """A new spending cap for the whole job, from its next run on: kept in its run's record (``Plan.caps``) and
+    """A new spending cap for the whole job, from its next run on: kept in its run's record (``Execution.caps``) and
     handed to that run as ``rerun --max-usd``. Refused where the page offers no next run (``again_offer``: a run
     of the job under way), and for a cap at or under what the job has spent, when that is known."""
     shared._require_csrf()
@@ -389,8 +398,8 @@ def job_cap_change(job_id):
     if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
         return jsonify(ok=False, error=f"The cap must be above what this run has spent, {ledger.usd(now['spent_usd'])} USD."), 400
     with ex._turn:
-        caps = {k: v for k, v in (ex.plan.caps or {}).items() if k != job_id}
-        ex.plan.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
+        caps = {k: v for k, v in (ex.caps or {}).items() if k != job_id}
+        ex.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
         ex._save()
     return jsonify(ok=True, max_usd=cap, left_usd=None if now.get("unknown") else now["left_usd"])
 

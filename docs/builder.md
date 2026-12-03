@@ -83,7 +83,7 @@ a declared model list keeps those published choices.
 | --- | --- | --- |
 | Draft | The browser, one per browser | Saved on every change; *Start over* forgets it |
 | Saved recipes | `recipes/<id>.json` under the user data directory, one file each | Any browser lists and loads them. Save and Delete work only from a browser on the application host. An existing name updates its recipe. Saving a loaded recipe under a new name renames it. Import and export as JSON. |
-| A run's recipe | `runs/<name>/run.json` | Job page, *New run like this*: the same recipe, at Review. |
+| A run's recipe | `runs/<name>/plan.json` | Job page, *New run like this*: the same recipe, at Review. |
 | A job's record | Its `config.json` and `lock.json` | *New run like this* without a kept recipe: rebuilt, what it cannot carry named |
 
 *Import* adds a recipe file, or a list, and refuses the whole file when one
@@ -107,7 +107,7 @@ and Delete work only from a browser on the application host.
 | Restart of Nullius | Reattaches; the job goes back into the workspace it started in, under the name a rename gave it, while that workspace exists, without opening it. The workspace open before the restart opens again. One process follows a runs folder: a second `nullius serve` on it stops with a message |
 | Cannot run from the page | Generated tasks and custom agents are not supported by Run |
 | Refused | Reads *refused* on the runs page, with why; the job was never written |
-| Files | `<RUNS_DIR>/<name>/`: script, log, `run.json`, `jobs/`; default `runs/` under the user data directory (`nullius paths`) |
+| Files | `<RUNS_DIR>/<name>/`: scripts, log, `plan.json`, `run.json`, `jobs/`; default `runs/` under the user data directory (`nullius paths`) |
 
 ## Harbor
 

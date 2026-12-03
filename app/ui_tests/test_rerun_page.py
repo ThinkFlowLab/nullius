@@ -366,8 +366,10 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
                          "Spending cap for the whole run $0.31 spent so far. The new cap applies from the job's next run. Cap, USD Cancel Save")
         r = self.cap("r1", {"max_usd": "6"})
         self.assertEqual((r.status_code, r.json["left_usd"]), (200, 5.69), r.get_data(as_text=True))
-        record = json.loads((self.tmp / "runs" / "r1" / "run.json").read_text())
-        self.assertEqual(record["plan"]["caps"], {"r1": 6.0})                     # kept with the run, for the job's next run
+        self.assertEqual(execution.recorded(str(self.tmp / "runs" / "r1"))[0]["caps"], {"r1": 6.0})                     # kept with the run, for the job's next run
+        plan = self.tmp / "runs" / "r1" / "plan.json"
+        written = (plan.read_bytes(), plan.stat().st_mtime_ns, plan.stat().st_ino)
+        self.assertNotIn("caps", json.loads(written[0]))
         html = self.page("/job/r1?view=results")
         self.assertEqual(text(html, r'<div class="kv" id="run-cap".*?</div>'), "Spending cap $6.00")
         self.assertEqual(text(html, r'<p class="small" id="rerun-budget">.*?</p>'), "Budget for the whole run: $6.00, $5.69 left.")
@@ -378,7 +380,8 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
                         "changes": [{"at": "2026-11-20T20:00:00+00:00", "max_usd": 6.0, "was": 4.0}]})
         self.assertEqual(self.post("r1", {"trials": [trial_name(1)]}).status_code, 200)
         self.assertIn(f"--unit {trial_name(1)} --from-run", self.asked[-1][1]["script"])
-        self.assertEqual(json.loads((self.tmp / "runs" / "r1" / "run.json").read_text())["plan"]["caps"], {})
+        self.assertEqual(execution.recorded(str(self.tmp / "runs" / "r1"))[0]["caps"], {})
+        self.assertEqual((plan.read_bytes(), plan.stat().st_mtime_ns, plan.stat().st_ino), written)               # a cap is the record's, never the plan's
         self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "$0.40 spent · Change")
 
     def test_a_change_is_refused_at_or_under_what_was_spent_and_while_a_later_run_goes_on(self):
@@ -398,7 +401,7 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertEqual((r.status_code, r.json["error"]), (409, "Still running: more tasks can be started once it has ended."))
         self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'),
                          "$0.31 spent · change it when this run ends")
-        self.assertEqual(ex.plan.caps, {})
+        self.assertEqual(ex.caps, {})
 
     def test_a_job_whose_cap_is_spent_is_refused_and_the_question_says_so(self):
         d = self.run_of()
