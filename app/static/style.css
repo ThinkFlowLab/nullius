@@ -29,14 +29,14 @@
   --shadow: 0 3px 16px rgba(0, 0, 0, .12);
 
   /* Outcome colours. Sage is reserved for success. The categorical
-     colours remain apart; the closest dark pair is 23.3 ΔE (CIE76). */
+     colours remain apart; the closest dark pair is 18.6 ΔE (CIE76). */
   --resolved: #a5c5a8;
   --scored: #b5c25a;              /* olive: measured, neither sage success nor a failure */
   --patch_failed_tests: #e5b451;
-  --failed_verification: #00ccd0;
+  --failed_verification: #f26a62;
   --patch_not_applied: #d97438;
   --no_patch: #a894ff;
-  --agent_error: #f26a62;
+  --agent_error: #c13331;
   --rate_limited: #7d8595;
   --api_error: #4aa8ee;           /* 35.8 from its nearest, rate_limited */
   --setup_error: #e58ac0;
@@ -113,14 +113,14 @@
   --resolved: #3f6e4f;
   --scored: #66741a;
   --patch_failed_tests: #9a6700;
-  --failed_verification: #00829d;
+  --failed_verification: #cc1a0a;
   --patch_not_applied: #c2500d;
   --no_patch: #6d45d9;
-  --agent_error: #c62f26;
+  --agent_error: #7c111d;
   --rate_limited: #626b7a;
   --api_error: #125db2;           /* 43.5 from its nearest, rate_limited */
   --setup_error: #a03089;
-  --spending_cap: #895741;        /* 34.5 from its nearest, patch_failed_tests */
+  --spending_cap: #895741;        /* 30.6 from its nearest, agent_error */
   --cancelled: #697586;
   --unknown: #aab1bb;
 
@@ -1016,10 +1016,10 @@ a.control-verdict:hover { border-color: var(--text-dim); }
 .seg.ctl-ok { background: var(--text-dim); }
 .seg.ctl-warn { background: var(--bad); }
 tr.control-row td { color: var(--text-dim); }
-.chip.regression-chip { border-color: color-mix(in srgb, var(--agent_error) 45%, var(--border)); }
+.chip.regression-chip { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
 .chip.regression-chip::before { background: var(--bad); }
-.panel.danger-panel { border-color: color-mix(in srgb, var(--agent_error) 45%, var(--border));
-  background: color-mix(in srgb, var(--agent_error) 7%, var(--surface)); }
+.panel.danger-panel { border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
+  background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
 .test-list { margin: .6rem 0 0; padding-left: 1.1rem; font-size: .85rem; }
 .test-list li { margin: .25rem 0; }
 .glossary .small { margin: 1.4rem 0 0; padding-top: .9rem; border-top: 1px solid var(--border-soft); }
@@ -1142,12 +1142,12 @@ table.grid { width: 100%; border-collapse: collapse; font-variant-numeric: tabul
 .ok { color: var(--ok); }
 .bad { color: var(--bad); }
 .faint { color: var(--text-faint); }
-.err { color: var(--agent_error); font-size: .72rem; margin-left: .5rem; font-family: var(--mono); }
+.err { color: var(--bad); font-size: .72rem; margin-left: .5rem; font-family: var(--mono); }
 td.arrow a { color: var(--text-dim); }
 tr[data-outcome] td:first-child { font-family: var(--mono); font-size: .82rem; }
 
 .panel { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 1.4rem 1.5rem; margin: 1.5rem 0; }
-.panel.err { border-color: color-mix(in srgb, var(--agent_error) 40%, var(--border)); }
+.panel.err { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
 pre {
   background: var(--bg); border: 1px solid var(--border-soft); border-radius: 8px;
   padding: .8rem .9rem; overflow: auto; font-size: .8rem; line-height: 1.5;
@@ -1223,8 +1223,8 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
 }
 .alert .mono { color: var(--text); }
 .alert.error {
-  background: color-mix(in srgb, var(--agent_error) 12%, var(--surface));
-  border-color: color-mix(in srgb, var(--agent_error) 45%, var(--border));
+  background: color-mix(in srgb, var(--bad) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
   color: var(--text);
 }
 .alert.error .mono { color: var(--bad); }

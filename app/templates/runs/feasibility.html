@@ -14,13 +14,13 @@
   .feas-headline strong { font-size: 20px; font-weight: 500; }
   .tag.fv-feasible { --outcome-color: var(--resolved); }
   .tag.fv-unexpected_reward { --outcome-color: var(--patch_failed_tests); }
-  .tag.fv-task_broken { --outcome-color: var(--agent_error); }
+  .tag.fv-task_broken { --outcome-color: var(--bad); }
   .tag.fv-reference_rejected { --outcome-color: var(--failed_verification); }
   .tag.fv-setup_failure { --outcome-color: var(--setup_error); }
   .tag.fv-missing { --outcome-color: var(--unknown); }
   .chip.fv-feasible::before { background: var(--resolved); }
   .chip.fv-unexpected_reward::before { background: var(--patch_failed_tests); }
-  .chip.fv-task_broken::before { background: var(--agent_error); }
+  .chip.fv-task_broken::before { background: var(--bad); }
   /* the class tags carry their colour like outcome tags do */
   .tag[class*="fv-"] {
     color: color-mix(in srgb, var(--outcome-color) 75%, var(--text));
