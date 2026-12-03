@@ -221,6 +221,27 @@ class JobShow(Scratch):
             out = self.sh("runs.cli", "list", os.path.join(self.tmp, root))
             self.assertEqual((out.returncode, out.stdout), (0, "nested\n"), (root, out.stderr))
 
+    def test_a_job_root_through_a_link_then_up_is_the_job_it_reaches_under_that_job_s_name(self):
+        # `local/via` links to `pair/child`, both jobs: `local/via/..` is `pair`; `local/via/../link` keeps `link`'s name
+        self._harbor("local", [("x", "m/9")], [("x__t", "x")], "2026-01-01T00:00:00+00:00")
+        self._harbor("pair", [("a", "m/1"), ("b", "m/2")], [("a__t", "a"), ("b__t", "b")], "2026-01-01T00:00:00+00:00")
+        self._harbor("realjob", [("c", "m/3")], [("c__t", "c")], "2026-01-01T00:00:00+00:00")
+        os.makedirs(os.path.join(self.tmp, "pair", "child"))
+        os.symlink(os.path.join(self.tmp, "pair", "child"), os.path.join(self.tmp, "local", "via"))
+        uids = lambda root: [(j.job_id, j.uid) for j in parse.load_all([root])]
+        for root in ("local/via/..", "local/via/../"):
+            root = os.path.join(self.tmp, root)
+            self.assertEqual(self.sh("runs.cli", "list", root).stdout, "pair~a-m-1\npair~b-m-2\n")
+            out = self.sh("runs.cli", "show", root, "pair~a-m-1")
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertTrue(out.stdout.startswith("pair~a-m-1\n"), out.stdout)
+            self.assertEqual(uids(root), uids(os.path.join(self.tmp, "pair")))
+        os.symlink(os.path.join(self.tmp, "realjob"), os.path.join(self.tmp, "pair", "link"))
+        os.makedirs(os.path.join(self.tmp, "realjob", "child"))
+        for root in ("local/via/../link", "local/via/../link/child/.."):          # a `..` that reaches its lexical parent keeps `link`
+            self.assertEqual(uids(os.path.join(self.tmp, root)), uids(os.path.join(self.tmp, "pair", "link")), root)
+        self.assertEqual(uids(os.path.join(self.tmp, "local", "via", "..", "missing", "..", "link")), [])   # no `missing`: no job
+
     def test_a_view_id_a_newer_folder_also_holds_opens_what_the_page_opens(self):
         # the page takes the first job of an id in the order the folders are found, not the newest
         self._harbor("duo", [("a", "m/1"), ("b", "m/2")], [("a__t", "a"), ("b__t", "b")], "2026-01-01T00:00:00+00:00")

@@ -130,9 +130,16 @@ def resolve_submitted_paths(values):
         raw = (raw or "").strip()
         if not raw:
             continue
-        resolved = os.path.abspath(os.path.expanduser(raw))
-        if is_pattern(raw):
+        expanded = os.path.expanduser(raw)
+        resolved = os.path.abspath(expanded)
+        if is_pattern(raw) and os.pardir in expanded.split(os.sep):   # each match, `..` intact, then as reached
+            matches = [os.path.abspath(parse.through_links(p)) for p in sorted(glob.glob(os.path.join(os.getcwd(), expanded), recursive=True))
+                       if os.path.isdir(p)]
+        elif is_pattern(raw):
             matches = sorted(p for p in glob.glob(resolved, recursive=True) if os.path.isdir(p))
+        else:
+            resolved = os.path.abspath(parse.through_links(expanded))
+        if is_pattern(raw):
             if not matches:
                 bad.append(raw)
             for p in matches:
