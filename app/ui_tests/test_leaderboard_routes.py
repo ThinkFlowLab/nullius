@@ -232,6 +232,11 @@ class LeaderboardRoutes(unittest.TestCase):
                      {"reset": False}, {"reset": True}, {"normalize": "other"}, {"reset": True, "function": "matrix"}, {"other": 1}, {}, [], 5):
             self.assertEqual(self.weigh(body).status_code, 400, body)
         self.assertEqual(saved(), 3)
+        # several changes, as Apply sends them: saved in order, or none when one is refused
+        self.assertEqual(self.weigh([{"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 5}}, {"reset": "vector"}]).status_code, 400)
+        self.assertEqual(saved(), 3)
+        self.assertEqual(self.weigh([{"normalize": "matrix"}, {"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}}]).status_code, 200)
+        self.assertEqual(saved(), 3)
         # Reset and Normalize of a function no longer active, and Reset under Counts: refused, naming the function
         self.text("--function", "vector")
         for body in ({"reset": "matrix"}, {"normalize": "matrix"}):

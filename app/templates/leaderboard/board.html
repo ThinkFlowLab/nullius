@@ -77,7 +77,7 @@
 <section id="leaderboard-radars" class="lb-panel"><div class="lb-head"><h2><span data-measure-name>Resolved</span> profiles</h2>{{ picks() }}</div><div class="lb-chart-pair"><div><h3>By domain</h3><div data-chart="radars-domains"></div></div><div><h3>By capability</h3><div data-chart="radars-capabilities"></div></div></div></section>
 <div id="lb-evidence" class="lb-evidence" role="dialog" aria-label="Score evidence" hidden></div>
 <dialog class="std-how lb-scoring" id="lb-scoring" aria-labelledby="lb-scoring-h" data-csrf="{{ csrf_token() }}">
-  <div class="std-how-head"><h2 id="lb-scoring-h">Scoring</h2><button type="button" class="std-how-x" id="lb-scoring-close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="std-how-head"><h2 id="lb-scoring-h">Scoring</h2><button type="button" class="std-how-x" id="lb-scoring-close" aria-label="Close" data-scoring-close><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="lb-scoring-row"><h3>Tasks</h3>
     <div class="seg-toggle" aria-label="Tasks">{% for value, text in [('shared', 'Shared'), ('every', 'Every task')] %}<button type="button" data-set="tasks" value="{{ value }}" aria-pressed="{{ 'true' if board.tasks == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
   <div class="lb-scoring-row"><h3>Measure</h3>
@@ -90,6 +90,7 @@
     <p class="small muted" data-note="unused" hidden></p><p class="small muted" data-note="zero" hidden></p>
     <div class="lb-weights-do"><button type="button" class="btn ghost sm" data-weights-do="normalize">Normalize</button><button type="button" class="btn ghost sm" data-weights-do="reset">Reset</button></div></div>
   {{ selection() }}
+  <div class="lb-scoring-do"><button type="button" class="btn ghost" data-scoring-close>Cancel</button><button type="button" class="btn" id="lb-scoring-apply" disabled>Apply</button></div>
 </dialog>
 <script type="application/json" id="lb-data">{{ board|tojson }}</script>
 <script type="application/json" id="lb-marks">{% set marks={} %}{% for r in board.rows %}{% set _=marks.update({r.key: agent_mark_url(r.agent)}) %}{% endfor %}{{ marks|tojson }}</script>

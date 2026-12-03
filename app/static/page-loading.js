@@ -40,6 +40,8 @@
     hide();
     timer = setTimeout(() => { if (!event.defaultPrevented) show(); }, 180);
   }
+  // A page that loads its next view itself says so: true until it is drawn, false once it is
+  globalThis.nulliusLoading = on => { hide(); if (on) timer = setTimeout(show, 180); };
   addEventListener('click', event => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const a = event.target.closest?.('a[href]');
