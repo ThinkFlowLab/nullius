@@ -76,8 +76,9 @@ def facts(job_dir: str, cfg: dict, res: dict):
     pending. The start is ``result.json``'s only, which nothing later rewrites."""
     std = cfg.get("standard") if isinstance(cfg.get("standard"), dict) else {}
     agents = [a for a in cfg.get("agents") or [] if isinstance(a, dict)]
+    folder = os.path.basename(os.path.abspath(job_dir))
     if isinstance(cfg.get("harness"), str):          # an import from before nullius.source: its folder and recorded source
-        return {"v": 1, "format": cfg["harness"], "folder": os.path.basename(job_dir),
+        return {"v": 1, "format": cfg["harness"], "folder": folder,
                 "source": str(_recorded_source(cfg) or "")}
     start = str(res["started_at"]) if res.get("started_at") else None
     if std and not res:
@@ -85,13 +86,13 @@ def facts(job_dir: str, cfg: dict, res: dict):
     if start is None and not _has_trial(job_dir):
         return None
     if std:
-        return {"v": 1, "format": "standard", "folder": os.path.basename(job_dir),
+        return {"v": 1, "format": "standard", "folder": folder,
                 "benchmark": str(std.get("benchmark") or ""), "plugged": str(std.get("plugged") or ""),
                 "model": str((agents[0] if agents else {}).get("model_name") or ""),
                 "launch": str(std.get("launch") or ""),
                 "shard": json.dumps(std.get("shard"), sort_keys=True) if std.get("shard") else "",
                 "start": start or ""}
-    return {"v": 1, "format": "harbor", "folder": os.path.basename(job_dir), "job_name": str(cfg.get("job_name") or ""),
+    return {"v": 1, "format": "harbor", "folder": folder, "job_name": str(cfg.get("job_name") or ""),
             "agents": json.dumps([[str(a.get("name") or a.get("import_path") or ""), str(a.get("model_name") or "")]
                                   for a in agents]),
             "datasets": json.dumps([str(d.get("name") or d.get("path") or "") for d in cfg.get("datasets") or []
