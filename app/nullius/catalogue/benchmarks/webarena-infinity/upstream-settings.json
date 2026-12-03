@@ -53,7 +53,7 @@
     "setting": "claude-cu: vision_agents.ClaudeComputerUseAgent, claude-sonnet-4-6 with computer_20251124, ANTHROPIC_API_KEY",
     "values": "claude-sonnet-4-6",
     "default": "claude-sonnet-4-6",
-    "nullius": "not offered - it imports playwright, which the project does not declare; awaits the owner's decision"
+    "nullius": "not offered - it imports playwright, which the project does not declare"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",

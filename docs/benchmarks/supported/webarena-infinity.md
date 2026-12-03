@@ -19,21 +19,21 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| All apps | `all-apps` | 1620 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Ten apps of the paper | `paper-apps` | 1260 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Elation clinical records | `elation-clinical-records` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Elation patient communication | `elation-patient-communication` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Elation prescriptions | `elation-prescriptions` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Figma Slides | `figma-slides` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Figma text and typography | `figma-text-and-typography` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| GitLab plan and track | `gitlab-plan-and-track` | 140 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Gmail | `gmail` | 60 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Gmail accounts and contacts | `gmail-accounts-and-contacts` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Handshake career exploration | `handshake-career-exploration` | 200 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Linear account settings | `linear-account-settings` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| PayPal My Wallet | `paypal-my-wallet` | 140 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Superhuman | `superhuman-general` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
-| Xero invoicing | `xero-invoicing` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier (real-tasks/<id>.py) reads the app's state: passed or failed. |
+| All apps | `all-apps` | 1620 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Ten apps of the paper | `paper-apps` | 1260 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Elation clinical records | `elation-clinical-records` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Elation patient communication | `elation-patient-communication` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Elation prescriptions | `elation-prescriptions` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Figma Slides | `figma-slides` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Figma text and typography | `figma-text-and-typography` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| GitLab plan and track | `gitlab-plan-and-track` | 140 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Gmail | `gmail` | 60 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Gmail accounts and contacts | `gmail-accounts-and-contacts` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Handshake career exploration | `handshake-career-exploration` | 200 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Linear account settings | `linear-account-settings` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| PayPal My Wallet | `paypal-my-wallet` | 140 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Superhuman | `superhuman-general` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
+| Xero invoicing | `xero-invoicing` | 120 | GitHub [web-arena-x/webarena-infinity](https://github.com/web-arena-x/webarena-infinity/tree/1ca77813bf8d8e4011aa3fb1f740f70d78bd522d) | Each task's own verifier reads the app's state after the agent: passed or failed. |
 
 ## On the standard
 
@@ -52,10 +52,10 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
-| `agent` | **`gpt` (Browser Use with GPT-4o)**, `claude` (Browser Use with Claude) | Which of the upstream's own agents runs (--model): each as published, with its own model, prompts and actions. | `original`, `model` |
+| `agent` | **`gpt` (Browser Use with GPT-4o)**, `claude` (Browser Use with Claude) | Which of the upstream's agents runs, each as published with its own model, prompts and actions. | `original`, `model` |
 | `browser` | **`chromium` (Headless Chromium)** | Where the agent's browser runs. | `original`, `model` |
-| `repetitions` | **`1`**, `3` | The most tries per task: a task passes if any try passes (--repetitions with --failed-only). | `original`, `model` |
-| `use_vision` | **`off` (Off)**, `on` (On) | Whether the agent sees screenshots besides the page's text (--use-vision). | `original`, `model` |
+| `repetitions` | **`1`**, `3` | The most tries per task. Only a failed task is tried again; it passes if any try passes. | `original`, `model` |
+| `use_vision` | **`off` (Off)**, `on` (On) | Whether the agent also sees screenshots of the page. | `original`, `model` |
 
 | Option | Value | Refused without (`host`: the driver's machine; `embeddings`: a model the provider serves) |
 |---|---|---|
@@ -65,29 +65,25 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 
 - Pass or fail: each task's verifier reads the app's state after the agent. The score is the share passed.
 - A task gets 10 minutes, as the upstream sets it. A task that times out counts as failed.
-- The upstream's reported rates count a task passed when any of 3 tries passes, a timed-out task never tried again: set Tries per task to 3 to measure the same way.
-- The agent reads each page as text. Screenshots on adds images: choose a model that takes them.
-- browser-use's telemetry is off in this entry (ANONYMIZED_TELEMETRY=false): no usage events go to PostHog.
+- The upstream's reported rates count a task passed when any of 3 tries passes; a task that timed out is not tried again. Set Tries per task to 3 to measure the same way.
+- The agent reads each page as text. With Screenshots on it also gets images of the page: choose a model that reads images.
 
 ## Upstream limitations
 
-- setup.sh installs Chromium with playwright, which the project does not declare: at this commit the step fails. The coordinate-based agents import playwright too.
-- The Kimi and Qwen agents call their providers at fixed addresses, with keys read from their own variables.
-- The step limit does not reach the agent: the upstream passes it to Agent() (evaluation/agents.py:204) and calls agent.run() without it (:210). A run stops at browser-use's own default of 500 steps, the unit's time or the spend cap.
-- 12 tasks pass on their seed state, before any agent acts: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20. The null control passes these 12.
-- While a unit or a control runs, the app's server.py listens on every interface and accepts PUT /api/state without authentication.
+- The upstream's step limit never reaches its agent: a task runs until 500 steps, its 10 minutes or the run's spend cap.
+- 12 tasks already pass before the agent acts. An agent that does nothing passes these: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20.
+- While a task runs, its app listens on every network interface and lets anyone who reaches it change its state, with no password: run it on a network you trust.
 
 ## Nullius limitations
 
-- The upstream's GPT-4o and Claude agents run here. The paper's agents do not: Gemini's calls use Google's own API, which the relay does not serve, and Kimi's and Qwen's go to fixed addresses.
-- The Claude agent asks for claude-sonnet-4-6-20250514, an ID OpenRouter does not list: it is sent as Claude Sonnet 4.6.
-- The Claude agent needs a provider that serves Anthropic's Messages API: OpenRouter or a custom provider. On the OpenAI provider its calls fail. Its tasks then count as agent misses.
-- The upstream's claude-cu and gemini-cu agents are not offered. Both import playwright. The project does not declare it, and the entry's environment does not install it. gemini-cu also calls Google's own API, which the relay does not serve.
-- Runs compare with each other only: none of the paper's three agents runs here.
-- Function tasks are not offered: the upstream uses them to test its apps; its reported rates are over real tasks.
-- On a machine with Google Chrome in /usr/bin or /usr/local/bin, browser-use starts that Chrome instead of the entry's Chromium.
-- With an agent time limit below 34 minutes, a task out of time ends as "no reply". A process of the task that outlives SIGTERM by 3 seconds then keeps running.
-- A runner that has written its verdict but has not ended when the unit's time runs out counts as an error: its verdict is not read.
+- The paper's three agents do not run here: Nullius cannot route Gemini's calls to Google's own API, or Kimi's and Qwen's to their fixed addresses. Scores here do not compare with the paper's.
+- The Claude agent asks for claude-sonnet-4-6-20250514, an ID OpenRouter does not list. Nullius sends Claude Sonnet 4.6 in its place.
+- The Claude agent needs a provider that serves Anthropic Messages, such as OpenRouter. On the OpenAI provider its calls fail. Its tasks then count as failed.
+- The upstream's computer-use agents, claude-cu and gemini-cu, are not offered: they need a package the upstream does not declare. gemini-cu also calls Google's own API.
+- The upstream's function tasks are not offered. They test its apps; its reported rates use real tasks only.
+- On a machine with Google Chrome in /usr/bin or /usr/local/bin, the agent browses with that Chrome in place of the Chromium Nullius installs.
+- Keep the agent time limit at 34 minutes or more. Below it, a task cut by the limit ends as an error ("no reply") with no verdict. The task's browser can keep running after the stop.
+- When the agent time limit runs out, a task that is still ending counts as an error. Its verdict, already written, is not read.
 
 ## Cite
 
