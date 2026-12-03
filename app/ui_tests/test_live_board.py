@@ -552,6 +552,24 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual(visible(plain["legend"]), "Scored 5 Infra error 1")
         self.assertNotIn("Full score", visible(plain["stats"])); self.assertNotIn("sb-", plain["tiles"] + plain["flight"])
 
+    def test_renderer_score_text_agrees_with_the_template_filter_at_the_endpoints(self):
+        s = json.loads((FIXTURE / "expected.json").read_text())
+        score = web.app.jinja_env.filters["score"]
+        for value, expected in ((0, "0.00"), (-0.0, "0.00"), (1, "1.00"), (.5, "0.50"),
+                                (.996, "0.996"), (.9999999, "0.9999999"),
+                                (.9999999999999999, "0.9999999999999999"),
+                                (.004, "0.004"), (1e-9, "0.000000001"),
+                                (1e-100, "0." + "0" * 99 + "1"), (1e-101, "1e-101"), (5e-324, "5e-324")):
+            with self.subTest(value=value):
+                trial = dict(s["trials"][0], state="done", outcome="scored", score=value,
+                             band="zero" if value == 0 else "full" if value == 1 else "partial")
+                out = self.render(dict(s, trials=[trial]), selected=trial["trial"])
+                self.assertIn(f'<td class="num">{expected}</td>', out["flight"])
+                self.assertIn(f"Score {expected}", visible(out["drawer"]))
+                if 0 < value < 1:
+                    self.assertIn(f"Partial score {expected}", out["tiles"])
+                self.assertEqual(score(value), expected)
+
     def test_renderer_says_a_spending_cap_as_the_job_page_does(self):
         """One amount, one reading: the cap on the board is what ledger.usd gives, under a cent too."""
         s = json.loads((FIXTURE / "expected.json").read_text())

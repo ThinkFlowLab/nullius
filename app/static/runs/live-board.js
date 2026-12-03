@@ -38,7 +38,14 @@
   const kindClass = k => k.startsWith('scored-') ? 'lbo-scored sb-' + k.slice(7) : 'lbo-' + k;
   const kindLabel = k => k && k.startsWith('scored-') ? BAND_LABEL[k.slice(7)] : OUTCOME_LABEL[k];
   // two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)
-  const scoreText = v => { const x = Number(v); let d = 2; while (d < 6 && x > 0 && x < 1 && [0, 1].includes(Number(x.toFixed(d)))) d += 1; return x.toFixed(d); };
+  const scoreText = v => {
+    const x = Number(v);
+    for (let d = 2; d <= 100; d += 1) {
+      const text = x.toFixed(d);
+      if (!(x > 0 && x < 1) || (Number(text) > 0 && Number(text) < 1)) return text;
+    }
+    return String(x); // Beyond toFixed's precision limit, keep the round-trip value in scientific notation.
+  };
   const STATE_LABEL = {preparing: 'Preparing', starting: 'Starting', running: 'Running', finished: 'Finished', unknown: 'Waiting for the feed'};
   const FLIGHT_SHOWN = 12;      // past this many in flight, the nearest their limit come first and the rest wait behind a button
   const MANY_TILES = 60;        // past this many trials, the tiles are drawn smaller

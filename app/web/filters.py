@@ -55,10 +55,14 @@ def _pct(value):
 @app.template_filter("score")
 def _score(value):
     """Two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)."""
-    digits = 2
-    while digits < 6 and 0 < value < 1 and round(value, digits) in (0, 1):
-        digits += 1
-    return f"{value:.{digits}f}"
+    if not 0 < value < 1:
+        return f"{value or 0:.2f}"
+    for digits in range(2, 101):
+        text = f"{value:.{digits}f}"
+        if 0 < float(text) < 1:
+            return text
+    # Beyond toFixed's precision limit, keep the round-trip value in scientific notation.
+    return re.sub(r"e([+-])0+", r"e\1", str(value))
 
 
 @app.template_filter("runtime")
