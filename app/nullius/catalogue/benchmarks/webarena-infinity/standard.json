@@ -1,0 +1,373 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "webarena-infinity",
+  "label": "WebArena-Infinity",
+  "summary": "Each task is one instruction in a generated web app: one of the upstream's own browser agents works in the app, and the task's verifier reads the app's state.",
+  "family": "agent",
+  "needs": [],
+  "upstream": {
+    "repository": "https://github.com/web-arena-x/webarena-infinity",
+    "tested": "1ca77813bf8d8e4011aa3fb1f740f70d78bd522d",
+    "tested_date": "2026-03-23",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py",
+      "{here}/agents.json",
+      "{install}/browsers"
+    ],
+    "install": {
+      "python": "3.12",
+      "project": ".",
+      "locked": true,
+      "virtual": true,
+      "commands": [
+        [
+          "env",
+          "PLAYWRIGHT_BROWSERS_PATH={install}/browsers",
+          "uv",
+          "tool",
+          "run",
+          "--from",
+          "playwright==1.58.0",
+          "playwright",
+          "install",
+          "chromium"
+        ]
+      ]
+    },
+    "describe": true,
+    "list_command": [
+      "python3",
+      "{here}/driver.py",
+      "{here}/agents.json"
+    ]
+  },
+  "datasets": [
+    {
+      "id": "all-apps",
+      "label": "All apps",
+      "summary": "The real tasks of the 13 apps the upstream ships.",
+      "units": 1620
+    },
+    {
+      "id": "paper-apps",
+      "label": "Ten apps of the paper",
+      "subset_of": "all-apps",
+      "summary": "The ten apps of the upstream's reported success rates (bench/analysis/plot_main_results.py).",
+      "units": 1260
+    },
+    {
+      "id": "elation-clinical-records",
+      "label": "Elation clinical records",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/elation-clinical-records/real-tasks.json.",
+      "path": "apps/elation-clinical-records/real-tasks.json",
+      "sha256": "36db5d066d3fc16e3219391e8f1e22ed09bed5a67537aff1102c0aa435a5f751",
+      "units": 120
+    },
+    {
+      "id": "elation-patient-communication",
+      "label": "Elation patient communication",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/elation-patient-communication/real-tasks.json.",
+      "path": "apps/elation-patient-communication/real-tasks.json",
+      "sha256": "e0e11ee27e4da3077b1297cc6c7173e258f6ac663aabcb80c687e7c49b1ffa89",
+      "units": 120
+    },
+    {
+      "id": "elation-prescriptions",
+      "label": "Elation prescriptions",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/elation-prescriptions/real-tasks.json.",
+      "path": "apps/elation-prescriptions/real-tasks.json",
+      "sha256": "7e7e4dc3a0977b3b25b83debd8f12aae72a3378053c7cf99e6e056284c0086ca",
+      "units": 120
+    },
+    {
+      "id": "figma-slides",
+      "label": "Figma Slides",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/figma-slides/real-tasks.json.",
+      "path": "apps/figma-slides/real-tasks.json",
+      "sha256": "710e75fef23ecfe1fb4865245ddc33d8ece8f8882d65b4f508e61caa9c90b0b7",
+      "units": 120
+    },
+    {
+      "id": "figma-text-and-typography",
+      "label": "Figma text and typography",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/figma-text-and-typography/real-tasks.json.",
+      "path": "apps/figma-text-and-typography/real-tasks.json",
+      "sha256": "40421ebf867c9cef261e4e13249097ce11dd6405914e7e5ac4b04686176ca99a",
+      "units": 120
+    },
+    {
+      "id": "gitlab-plan-and-track",
+      "label": "GitLab plan and track",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/gitlab-plan-and-track/real-tasks.json.",
+      "path": "apps/gitlab-plan-and-track/real-tasks.json",
+      "sha256": "d612612475df646bd4e9fc32f62f8798ca76e85e04c1979d4ee3ba012f39d3f7",
+      "units": 140
+    },
+    {
+      "id": "gmail",
+      "label": "Gmail",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/gmail/real-tasks.json.",
+      "path": "apps/gmail/real-tasks.json",
+      "sha256": "1e6606b186c5515c0cd9582019d547c15afd69415fb639a9202950ccb135133b",
+      "units": 60
+    },
+    {
+      "id": "gmail-accounts-and-contacts",
+      "label": "Gmail accounts and contacts",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/gmail-accounts-and-contacts/real-tasks.json.",
+      "path": "apps/gmail-accounts-and-contacts/real-tasks.json",
+      "sha256": "db90c5fc100d2b04733f1a005be30e4c7f974bc344346e3c83556154d82b81d9",
+      "units": 120
+    },
+    {
+      "id": "handshake-career-exploration",
+      "label": "Handshake career exploration",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/handshake-career-exploration/real-tasks.json.",
+      "path": "apps/handshake-career-exploration/real-tasks.json",
+      "sha256": "f98911f614a6f7421a934bee82efeab84900fedc9c2a93c762bf1d8ca0fe11cc",
+      "units": 200
+    },
+    {
+      "id": "linear-account-settings",
+      "label": "Linear account settings",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/linear-account-settings/real-tasks.json.",
+      "path": "apps/linear-account-settings/real-tasks.json",
+      "sha256": "77c541faf9b60cd5881d91757a80f201bb6324d47a18ebea15e4e9b5c14c46d0",
+      "units": 120
+    },
+    {
+      "id": "paypal-my-wallet",
+      "label": "PayPal My Wallet",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/paypal-my-wallet/real-tasks.json.",
+      "path": "apps/paypal-my-wallet/real-tasks.json",
+      "sha256": "ecfcef8ef91f8e9526dedfe3b591f9125863c1f5c2d6e87d48ce720ab609de88",
+      "units": 140
+    },
+    {
+      "id": "superhuman-general",
+      "label": "Superhuman",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/superhuman-general/real-tasks.json.",
+      "path": "apps/superhuman-general/real-tasks.json",
+      "sha256": "274e37bcf91793e01a2c27f31c8a03205097a0ee39cfe8df1730fa9446383eb0",
+      "units": 120
+    },
+    {
+      "id": "xero-invoicing",
+      "label": "Xero invoicing",
+      "subset_of": "all-apps",
+      "summary": "The upstream's apps/xero-invoicing/real-tasks.json.",
+      "path": "apps/xero-invoicing/real-tasks.json",
+      "sha256": "64d3cdc9e163f60e6d49c5f950fefd1c56bdfe9623136d2a94a61108bd96a36b",
+      "units": 120
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks",
+    "categories": {
+      "app": {
+        "label": "App",
+        "names": {
+          "elation-clinical-records": "Elation clinical records",
+          "elation-patient-communication": "Elation patient communication",
+          "elation-prescriptions": "Elation prescriptions",
+          "figma-slides": "Figma Slides",
+          "figma-text-and-typography": "Figma text and typography",
+          "gitlab-plan-and-track": "GitLab plan and track",
+          "gmail": "Gmail",
+          "gmail-accounts-and-contacts": "Gmail accounts and contacts",
+          "handshake-career-exploration": "Handshake career exploration",
+          "linear-account-settings": "Linear account settings",
+          "paypal-my-wallet": "PayPal My Wallet",
+          "superhuman-general": "Superhuman",
+          "xero-invoicing": "Xero invoicing"
+        }
+      },
+      "difficulty": {
+        "label": "Difficulty",
+        "names": {
+          "easy": "Easy",
+          "medium": "Medium",
+          "hard": "Hard"
+        }
+      }
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "The task's own verifier (its real-tasks/<id>.py) on the app's state after the agent, as the upstream's run_task writes it to result.json: passed or not. A task that times out or whose agent crashes is a fail, as upstream counts it; the success rate is the share passed"
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's own runner, evaluation/run_eval_parallel.py, runs the selected upstream agent on the task: it starts the app's server, the agent works in a headless Chromium, then the task's verifier reads the app's state.",
+      "reference_agent": "Browser Use",
+      "models": [
+        "gpt-4o",
+        "claude-sonnet-4-6-20250514"
+      ],
+      "default": "gpt-4o",
+      "served_as": {
+        "gpt-4o": "openai/gpt-4o",
+        "claude-sonnet-4-6-20250514": "anthropic/claude-sonnet-4.6"
+      },
+      "providers": {
+        "openai": "",
+        "openrouter": "",
+        "custom": ""
+      },
+      "turn_seconds": 2100,
+      "comparable": false,
+      "paper": "the upstream's blog post: success rate over the 1,260 real tasks of ten apps, for Gemini 3 Flash with Browser Use, Kimi K2.5 and Qwen 3.5 Plus"
+    },
+    "model": {
+      "summary": "The same agent with any model in its own model's place: the upstream's code asks for the agent's model, with its prompts and tools, and the relay sends the model chosen. Its scores compare with other runs of this setup.",
+      "runs_as": "gpt-4o"
+    }
+  },
+  "options": {
+    "agent": {
+      "label": "Agent",
+      "summary": "Which of the upstream's own agents runs (--model): each as published, with its own model, prompts and actions.",
+      "setups": [
+        "original",
+        "model"
+      ]
+    },
+    "repetitions": {
+      "label": "Tries per task",
+      "summary": "The most tries per task: a task passes if any try passes (--repetitions with --failed-only).",
+      "values": [
+        "1",
+        "3"
+      ],
+      "default": "1",
+      "about": {
+        "1": "the runner's default",
+        "3": "as the upstream's run_all_apps.sh and pipeline ran its reported rates"
+      },
+      "setups": [
+        "original",
+        "model"
+      ]
+    },
+    "use_vision": {
+      "label": "Screenshots",
+      "summary": "Whether the agent sees screenshots besides the page's text (--use-vision).",
+      "values": [
+        "off",
+        "on"
+      ],
+      "names": {
+        "off": "Off",
+        "on": "On"
+      },
+      "default": "off",
+      "about": {
+        "off": "upstream default, as in its reported runs",
+        "on": "for models that take images"
+      },
+      "setups": [
+        "original",
+        "model"
+      ]
+    },
+    "browser": {
+      "label": "Browser",
+      "step": "where",
+      "summary": "Where the agent's browser runs.",
+      "values": [
+        "chromium"
+      ],
+      "names": {
+        "chromium": "Headless Chromium"
+      },
+      "default": "chromium",
+      "setups": [
+        "original",
+        "model"
+      ],
+      "needs": {
+        "chromium": {
+          "host": [
+            "chromium_libs"
+          ]
+        }
+      }
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "The app's own sanity script (apps/<app>/sanity_check_real.py, or sanity_check.py) runs its loop on the task with its solver replaced by nothing: the task's verifier on the seed state. It needs Node, as the script does. 12 of the 1,620 tasks already pass on their seed state, 6 of them among superhuman-general's 120: the bound allows one in twenty.",
+      "expect": {
+        "at_most": 0.05
+      }
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The app's own sanity script on the task: the authors' solver writes the expected end state, then the task's verifier. It needs Node, as the script does."
+    }
+  },
+  "host": {
+    "chromium_libs": {
+      "label": "Chromium libraries",
+      "summary": "The libraries and fonts Playwright installs for Chromium (playwright install-deps chromium), with Ubuntu 24.04 package names.",
+      "check": [
+        "xvfb-run"
+      ],
+      "install": {
+        "apt": [
+          "libasound2t64",
+          "libatk-bridge2.0-0t64",
+          "libatk1.0-0t64",
+          "libatspi2.0-0t64",
+          "libcairo2",
+          "libcups2t64",
+          "libdbus-1-3",
+          "libdrm2",
+          "libgbm1",
+          "libglib2.0-0t64",
+          "libnspr4",
+          "libnss3",
+          "libpango-1.0-0",
+          "libx11-6",
+          "libxcb1",
+          "libxcomposite1",
+          "libxdamage1",
+          "libxext6",
+          "libxfixes3",
+          "libxkbcommon0",
+          "libxrandr2",
+          "xvfb",
+          "fonts-noto-color-emoji",
+          "fonts-unifont",
+          "libfontconfig1",
+          "libfreetype6",
+          "xfonts-cyrillic",
+          "xfonts-scalable",
+          "fonts-liberation",
+          "fonts-ipafont-gothic",
+          "fonts-wqy-zenhei",
+          "fonts-tlwg-loma-otf",
+          "fonts-freefont-ttf"
+        ]
+      }
+    }
+  }
+}

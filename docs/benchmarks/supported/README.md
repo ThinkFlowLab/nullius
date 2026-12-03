@@ -39,6 +39,7 @@ Every benchmark in the catalogue: where it runs, what it needs, the ways it runs
 <tr><td><a href="terminal-bench-pro.md">Terminal-Bench Pro</a><br><code>terminal-bench-pro</code></td><td><span class="what">Terminal tasks in a container, in eight balanced categories.</span></td><td>Terminal</td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td>200</td><td><a href="https://github.com/alibaba/terminal-bench-pro">Official</a></td></tr>
 <tr><td><a href="triggerbench.md">TriggerBench</a><br><code>triggerbench</code></td><td><span class="what">Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet when it is gone.</span></td><td>Proactivity</td><td><span class="mark">✓</span></td><td><span class="mark none">–</span></td><td>2530</td><td><a href="https://github.com/KristenZHANG/TriggerBench-Official">Official</a></td></tr>
 <tr><td><a href="vitabench.md">VitaBench</a><br><code>vitabench</code></td><td><span class="what">Food delivery, in-store and travel requests from a simulated user, with up to 66 tools.</span></td><td>Life services</td><td><span class="mark">✓</span></td><td><span class="mark none">–</span></td><td>400</td><td><a href="https://github.com/meituan-longcat/vitabench">Official</a></td></tr>
+<tr><td><a href="webarena-infinity.md">WebArena-Infinity</a><br><code>webarena-infinity</code></td><td><span class="what">Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), done through the browser.</span></td><td>Web browsing</td><td><span class="mark">✓</span></td><td><span class="mark none">–</span></td><td>1620</td><td><a href="https://github.com/web-arena-x/webarena-infinity#citation">Official</a></td></tr>
 </tbody></table>
 
 ### How each runs
@@ -73,6 +74,7 @@ Every benchmark in the catalogue: where it runs, what it needs, the ways it runs
 <tr><td><a href="terminal-bench-pro.md">Terminal-Bench Pro</a></td><td><code>agent.<wbr>workspace/<wbr>v1</code></td><td>Nullius</td><td>the authors</td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="triggerbench.md">TriggerBench</a></td><td><code>agent.<wbr>task/<wbr>v1</code></td><td>Nullius</td><td>Nullius</td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="vitabench.md">VitaBench</a></td><td><code>agent.<wbr>tools/<wbr>v1</code>, <code>agent.<wbr>conversation/<wbr>v1</code></td><td>Nullius</td><td><span class="mark none">–</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
+<tr><td><a href="webarena-infinity.md">WebArena-Infinity</a></td><td></td><td>Nullius</td><td>the authors</td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>
 
 - Nullius wrote a control where the upstream published none.
