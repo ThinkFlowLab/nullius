@@ -97,8 +97,6 @@
 .lb-tile.done { border: 0; }
 .lb-tile.done i { inset: 0; width: auto; height: auto; border-radius: 0; background: var(--c); }
 .lb-tile.dim, .lb-row.dim { opacity: .28; }
-/* a selected tile keeps its outline when a filter fades it */
-.lb-tile.dim[aria-current="true"] { opacity: 1; } .lb-tile.dim[aria-current="true"] i { opacity: .28; }
 .lb-tile[aria-current="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 .lb-tiles.many { gap: 4px; }
 .lb-tiles.many .lb-tile { width: 18px; height: 18px; border-radius: 3px; }
