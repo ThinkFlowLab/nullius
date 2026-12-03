@@ -18,7 +18,7 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from nullius import execution, hosts, workspace
 from nullius.runs import parse
@@ -617,6 +617,357 @@ class ReopenAtStart(unittest.TestCase):
             self.assertIn(str(self.tmp / "runs"), problem)
             self.assertEqual((started, execution.EXECUTIONS), ([], {}))
             self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
+
+    def test_a_refused_launch_leaves_no_root_it_added(self):
+        write, touch, release, retried = execution.ondisk.write_whole, workspace.touch, execution.release, []
+
+        def full(path, data, mode=None):                   # every first record refused
+            if Path(path).name == "run.json":
+                raise OSError(28, "No space left on device")
+            return write(path, data, mode)
+
+        def refused(ws):
+            raise OSError("disk failure")
+
+        def retry_once_released(runs, *kept):                # the same name launched again as soon as it is free
+            release(runs, *kept)
+            if not retried:
+                with patch.object(workspace, "touch", touch):
+                    retried.append(web.execute.begin([execution.Plan(name=runs[0].plan.name, script="true")], "trials"))
+
+        kept = str(self.tmp / "runs" / "kept" / "jobs")
+        ws = workspace.create(self.home, [str(self.root), kept], "trials")
+        web.shared.open_workspace(ws)
+        cases = {"record": [(execution.ondisk, "write_whole", full)], "state": [(workspace, "touch", refused)],
+                 "retry": [(workspace, "touch", refused), (execution, "release", retry_once_released)]}
+        for case, patches in cases.items():
+            for name in ("launch", "kept"):                    # a root it added; one held before
+                with self.subTest(case=case, name=name), patch.dict(execution.EXECUTIONS, clear=True), \
+                        patch.object(execution.Plan, "check", return_value=""), \
+                        patch.object(execution.Execution, "_main", lambda ex: None), ExitStack() as stack:
+                    for target, method, effect in patches:
+                        stack.enter_context(patch.object(target, method, effect))
+                    runs, problem, status = web.execute.begin([execution.Plan(name=name, script="true")], "trials")
+                    self.assertEqual((runs, status), ([], 503), problem)
+                    self.assertNotIn("could not be removed", problem)      # a retry's folder is its own
+                    roots = [str(self.root), kept] + [ex.jobs for r in retried for ex in r[0]]
+                    self.assertEqual(workspace.load(self.home, "trials").roots, roots)
+                    self.assertEqual((ws.roots, web.shared.STATE["roots"]), (roots, roots))
+        self.assertEqual([status for _, _, status in retried], [200])
+
+    def test_a_refused_launch_takes_back_only_what_it_added_and_frees_its_name(self):
+        write = execution.ondisk.write_whole
+        jobs = str(self.tmp / "runs" / "launch" / "jobs")
+        trials = workspace.create(self.home, [str(self.root)], "trials")
+        workspace.create(self.home, [jobs], "other", opened=False)
+        web.shared.open_workspace(trials)
+
+        def launch(*patches):
+            with patch.dict(execution.EXECUTIONS, clear=True), patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "_main", lambda ex: None), ExitStack() as stack:
+                for target, method, effect in patches:
+                    stack.enter_context(patch.object(target, method, effect))
+                return web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+
+        def full(path, data, mode=None):                       # no write goes through
+            raise OSError(28, "No space left on device")
+
+        def refused(ws):
+            raise OSError("disk failure")
+
+        def renamed_then_refused(ws):                          # another workspace with the same root renamed meanwhile
+            if workspace.load(self.home, "other"):
+                workspace.rename(self.home, workspace.load(self.home, "other"), "renamed")
+            refused(ws)
+
+        with self.subTest("a disk that stays full"):
+            runs, problem, status = launch((execution.ondisk, "write_whole", full))
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertEqual(workspace.load(self.home, "trials").roots, [str(self.root)])
+        with self.subTest("another workspace holding the root, renamed"):
+            runs, problem, status = launch((workspace, "touch", renamed_then_refused))
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertEqual(workspace.load(self.home, "renamed").roots, [jobs])
+            self.assertEqual(workspace.load(self.home, "trials").roots, [str(self.root)])
+        with self.subTest("a take-back the disk refuses is said"):
+            def touch_then_full(ws):
+                execution.ondisk.write_whole = full
+                refused(ws)
+            try:
+                runs, problem, status = launch((workspace, "touch", touch_then_full))
+            finally:
+                execution.ondisk.write_whole = write
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertIn(f"Workspace {trials.label} could not drop {jobs}", problem)
+            workspace.forget(trials, [jobs], [])
+        with self.subTest("another workspace damaged"):
+            (Path(self.home) / "damaged").mkdir()
+            (Path(self.home) / "damaged" / "workspace.json").write_text(json.dumps(
+                dict(name="damaged", label="Damaged", roots=None, created="", opened="")))
+            runs, problem, status = launch((workspace, "touch", refused))
+            self.assertEqual((runs, status), ([], 503), problem)
+            runs, problem, status = launch()                    # the name is free again
+            self.assertEqual(status, 200, problem)
+
+    def test_a_refused_launch_never_starts_files_where_it_ran_and_says_what_stays(self):
+        write, touch = execution.ondisk.write_whole, workspace.touch
+        jobs = str(self.tmp / "runs" / "launch" / "jobs")
+
+        def launch(into, *patches):
+            with patch.dict(execution.EXECUTIONS, clear=True), patch.object(execution.Plan, "check", return_value=""), \
+                    patch.object(execution.Execution, "_main", lambda ex: None), ExitStack() as stack:
+                for target, method, effect in patches:
+                    stack.enter_context(patch.object(target, method, effect))
+                return web.execute.begin([execution.Plan(name="launch", script="true")], into)
+
+        def full(path, data, mode=None):
+            raise OSError(28, "No space left on device")
+
+        def refused(ws):
+            raise OSError("disk failure")
+
+        def fresh(name="trials", open_=True):                # no run folder, one workspace
+            shutil.rmtree(self.tmp / "runs" / "launch", ignore_errors=True)
+            for decision in (self.tmp / "runs").glob(".launch-*"):
+                decision.unlink()
+            shutil.rmtree(self.home, ignore_errors=True)
+            ws = workspace.create(self.home, [str(self.root)], name)
+            web.shared.close_workspace(save=False)
+            if open_:
+                web.shared.open_workspace(ws)
+            return ws
+
+        with self.subTest("a failure once it is decided leaves it to the restart"):
+            fresh()
+            held = []
+
+            def unhold_once(ex):
+                if not held:
+                    held.append(ex)
+                    raise OSError("busy")
+                unhold(ex)
+            unhold = execution._unhold
+            self.addCleanup(lambda: [unhold(ex) for ex in held])
+            with self.assertRaises(OSError):
+                launch("trials", (execution, "_unhold", unhold_once))
+            self.assertTrue((self.tmp / "runs" / "launch" / "run.json").exists())
+            self.assertIn(jobs, workspace.load(self.home, "trials").roots)
+        with self.subTest("nothing open: a record that cannot name its workspace refuses the launch"):
+            fresh(open_=False)
+            saves = []
+
+            def first_record_only(path, data, mode=None):
+                if Path(path).name == "run.json":
+                    saves.append(path)
+                    if len(saves) > 1:
+                        raise OSError(28, "No space left on device")
+                return write(path, data, mode)
+            runs, problem, status = launch("", (execution.ondisk, "write_whole", first_record_only))
+            self.assertEqual((runs, status), ([], 503), problem)
+            self.assertEqual([ws.roots for ws in workspace.list_all(self.home) if jobs in ws.roots], [])
+        with self.subTest("its workspace moved, another made under its name"):
+            ws = fresh()
+
+            def moved_then_refused(handle):
+                if workspace.load(self.home, "trials").uid == ws.uid:
+                    workspace.rename(self.home, workspace.load(self.home, "trials"), "moved")
+                    workspace.create(self.home, [jobs], "trials", opened=False)
+                raise OSError("disk failure")
+            runs, problem, status = launch("trials", (workspace, "touch", moved_then_refused))
+            self.assertEqual(status, 503, problem)
+            self.assertNotIn("Workspace", problem)
+            self.assertEqual((workspace.load(self.home, "moved").roots, workspace.load(self.home, "trials").roots),
+                             ([str(self.root)], [jobs]))
+        with self.subTest("its workspace opened again meanwhile"):
+            fresh()
+
+            def reopened_then_refused(handle):
+                web.shared.STATE["workspace"] = workspace.load(self.home, "trials")
+                raise OSError("disk failure")
+            runs, problem, status = launch("trials", (workspace, "touch", reopened_then_refused))
+            self.assertEqual(status, 503, problem)
+            self.assertEqual((web.shared.STATE["workspace"].roots, web.shared.STATE["roots"]), ([str(self.root)], [str(self.root)]))
+            self.assertEqual(list((self.tmp / "runs").glob(".launch-*")), [])                # every folder went: its decision too
+        with self.subTest("its workspace, saved without a uid, moved"):
+            ws = fresh()
+            record = Path(ws.dir) / "workspace.json"
+            record.write_text(json.dumps({k: v for k, v in json.loads(record.read_text()).items() if k != "uid"}))
+            web.shared.open_workspace(workspace.load(self.home, "trials"))
+
+            def moved_then_refused(handle):
+                if workspace.load(self.home, "trials"):
+                    workspace.rename(self.home, workspace.load(self.home, "trials"), "moved")
+                raise OSError("disk failure")
+            runs, problem, status = launch("trials", (workspace, "touch", moved_then_refused))
+            self.assertEqual(status, 503, problem)
+            self.assertNotIn("list", problem)
+            self.assertEqual(workspace.load(self.home, "moved").roots, [str(self.root)])
+        with self.subTest("its workspace moved as it is changed"):
+            fresh()
+            change, moved = workspace._change, []
+
+            def moved_first(ws, how):
+                if not moved and ws.name == "trials" and getattr(how, "__name__", "") == "drop":
+                    moved.append(workspace.rename(self.home, workspace.load(self.home, "trials"), "moved"))
+                return change(ws, how)
+            runs, problem, status = launch("trials", (workspace, "touch", refused), (workspace, "_change", moved_first))
+            self.assertEqual(status, 503, problem)
+            self.assertNotIn("list", problem)
+            self.assertEqual(workspace.load(self.home, "moved").roots, [str(self.root)])
+        with self.subTest("its workspace unreadable: said, with the reason of the refusal"):
+            fresh()
+
+            def unreadable_then_refused(handle):
+                (Path(self.home) / "trials" / "workspace.json").write_text("{broken")
+                raise OSError("disk failure")
+            runs, problem, status = launch("trials", (workspace, "touch", unreadable_then_refused))
+            self.assertEqual(status, 503, problem)
+            self.assertIn("disk failure", problem)
+            self.assertIn(f"Workspace trials may still list {jobs}.", problem)
+        with self.subTest("its workspace moved, then the disk full: the one that lists it is named"):
+            fresh()
+
+            def moved_then_full(handle):
+                if not workspace.load(self.home, "moved"):
+                    workspace.rename(self.home, workspace.load(self.home, "trials"), "moved")
+                    workspace.create(self.home, [jobs], "trials", opened=False)
+                execution.ondisk.write_whole = full
+                refused(handle)
+            try:
+                runs, problem, status = launch("trials", (workspace, "touch", moved_then_full))
+            finally:
+                execution.ondisk.write_whole = write
+            self.assertEqual(status, 503, problem)
+            self.assertIn(f"Workspace moved could not drop {jobs}", problem)
+            self.assertNotIn("Workspace trials", problem)
+        with self.subTest("an error once its decision is written: it starts"):
+            fresh()
+            close, replace, published = execution.ondisk.os.close, execution.ondisk.os.replace, []
+
+            def replaced(src, dst):
+                replace(src, dst)
+                published.append(os.path.basename(dst).startswith(".launch-") and "committed" in Path(dst).read_text())
+
+            def closed(fd):
+                close(fd)
+                if published and published[-1]:
+                    published.append(False)
+                    raise OSError(errno.EIO, "Input/output error")
+            runs, problem, status = launch("trials", (execution.ondisk.os, "replace", replaced), (execution.ondisk.os, "close", closed))
+            self.assertEqual(status, 200, problem)
+            self.assertTrue((self.tmp / "runs" / "launch" / "run.json").exists())
+            self.assertIn(jobs, workspace.load(self.home, "trials").roots)
+        with self.subTest("its workspace moved as its lock is taken, another made under its name"):
+            fresh()
+            locked, armed = workspace._locked, []
+
+            def armed_then_refused(handle):
+                armed.append(True)
+                refused(handle)
+
+            def moved_at_lock(ws):
+                if armed and ws.name == "trials":
+                    armed.clear()
+                    workspace.rename(self.home, workspace.load(self.home, "trials"), "moved")
+                    workspace.create(self.home, [jobs], "trials", opened=False)
+                    raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+                return locked(ws)
+            runs, problem, status = launch("trials", (workspace, "touch", armed_then_refused), (workspace, "_locked", moved_at_lock))
+            self.assertEqual(status, 503, problem)
+            self.assertNotIn("Workspace", problem)
+            self.assertEqual((workspace.load(self.home, "moved").roots, workspace.load(self.home, "trials").roots),
+                             ([str(self.root)], [jobs]))
+        with self.subTest("a folder busy once: no advice to remove what a retry now holds"):
+            fresh()
+            rename = execution.os.rename
+
+            def busy_once(src, dst):
+                if ".released-" in os.fspath(dst) and not busy:
+                    busy.append(True)
+                    raise OSError(errno.EBUSY, "Device or resource busy")
+                return rename(src, dst)
+            busy = []
+            runs, problem, status = launch("trials", (workspace, "touch", refused), (execution.os, "rename", busy_once))
+            self.assertEqual(status, 503, problem)
+            self.assertIn("could not be removed: retry the launch.", problem)
+            self.assertNotIn("remove it", problem)
+            runs, problem, status = launch("trials")
+            self.assertEqual(status, 200, problem)
+        with self.subTest("a root it did not add: nothing said of it"):
+            ws = fresh()
+            workspace.add_roots(ws, [jobs])
+
+            def full_then_refused(handle):
+                execution.ondisk.write_whole = full
+                refused(handle)
+            try:
+                runs, problem, status = launch("trials", (workspace, "touch", full_then_refused))
+            finally:
+                execution.ondisk.write_whole = write
+            self.assertEqual(status, 503, problem)
+            self.assertNotIn("Workspace", problem)
+        with self.subTest("a refusal keeps its reason and says what it could not undo"):
+            ws = fresh()
+
+            def refused_and_full(handle):
+                execution.ondisk.write_whole = full
+                raise ValueError("Refused.")
+            try:
+                with patch.object(execution.os, "rename", side_effect=OSError("busy")):
+                    runs, problem, status = launch("trials", (workspace, "touch", refused_and_full))
+            finally:
+                execution.ondisk.write_whole = write
+            self.assertEqual(status, 400, problem)
+            for said in ("Refused.", f"Workspace {ws.label} could not drop {jobs}", f"{self.tmp / 'runs' / 'launch'} could not be removed"):
+                self.assertIn(said, problem)
+            self.assertEqual(len(list((self.tmp / "runs").glob(".launch-*"))), 1)    # its mark still names it
+
+    def test_a_launch_killed_while_taking_back_its_workspace_never_starts_and_frees_its_name(self):
+        runs = self.tmp / "runs"
+        workspace.create(self.home, [str(self.root)], "trials")
+        killed = ("import os, signal, sys; sys.path.insert(0, sys.argv[1])\n"
+                  "from unittest.mock import patch\nimport web, web.execute\nfrom nullius import execution, ondisk\n"
+                  "web.shared.WS_HOME = sys.argv[2]; write = ondisk.write_whole\n"
+                  "def undecided(path, data, mode=None):\n"
+                  "    if os.path.basename(path).startswith('.launch-') and 'committed' in str(data):\n"
+                  "        raise OSError(28, 'No space left on device')\n"
+                  "    return write(path, data, mode)\n"
+                  "with patch.object(execution.Plan, 'check', return_value=''), patch.object(ondisk, 'write_whole', undecided), \\\n"
+                  "        patch.object(web.execute, '_unadopt', lambda added: os.kill(os.getpid(), signal.SIGKILL)):\n"
+                  "    web.execute.begin([execution.Plan(name='launch', script='true')], 'trials')\n")
+        env = dict(os.environ, RUNS_DIR=str(runs), JOB_ROOTS="")
+        self.assertEqual(subprocess.run([shutil.which("python3"), "-c", killed, str(APP), self.home], env=env).returncode, -9)
+        resumed = []
+        with patch.dict(execution.EXECUTIONS, clear=True), patch.object(execution, "_follow", lambda root: None), \
+                patch.object(execution.Execution, "resume", lambda ex: resumed.append(ex) or ex):
+            execution.restore(str(runs))
+        self.assertEqual(resumed, [])
+        with patch.dict(execution.EXECUTIONS, clear=True), patch.object(execution.Plan, "check", return_value=""), \
+                patch.object(execution.Execution, "_main", lambda ex: None):
+            started, problem, status = web.execute.begin([execution.Plan(name="launch", script="true")], "trials")
+        self.assertEqual(status, 200, problem)
+
+    def test_a_launch_interrupted_once_decided_is_left_to_the_restart(self):
+        runs = self.tmp / "runs"
+        workspace.create(self.home, [str(self.root)], "trials")
+        interrupted = ("import os, signal, sys; sys.path.insert(0, sys.argv[1])\n"
+                       "from unittest.mock import patch\nimport web, web.execute\nfrom nullius import execution, ondisk\n"
+                       "web.shared.WS_HOME = sys.argv[2]; replace = os.replace\n"
+                       "def then_interrupted(src, dst):\n"
+                       "    replace(src, dst)\n"
+                       "    if os.path.basename(dst).startswith('.launch-') and 'committed' in open(dst).read():\n"
+                       "        os.kill(os.getpid(), signal.SIGINT)\n"
+                       "with patch.object(execution.Plan, 'check', return_value=''), patch.object(ondisk.os, 'replace', then_interrupted):\n"
+                       "    web.execute.begin([execution.Plan(name='launch', script='true')], 'trials')\n")
+        env = dict(os.environ, RUNS_DIR=str(runs), JOB_ROOTS="")
+        self.assertNotEqual(subprocess.run([shutil.which("python3"), "-c", interrupted, str(APP), self.home], env=env,
+                                           capture_output=True).returncode, 0)
+        self.assertIn(str(runs / "launch" / "jobs"), workspace.load(self.home, "trials").roots)
+        resumed = []
+        with patch.dict(execution.EXECUTIONS, clear=True), patch.object(execution, "_follow", lambda root: None), \
+                patch.object(execution.Execution, "resume", lambda ex: resumed.append(ex) or ex):
+            execution.restore(str(runs))
+        self.assertEqual([ex.plan.name for ex in resumed], ["launch"])
 
     def test_a_failed_workspace_save_does_not_add_roots_in_memory(self):
         ws = workspace.create(self.home, [str(self.root)], "trials")

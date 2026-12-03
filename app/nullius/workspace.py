@@ -227,11 +227,61 @@ def _set_state(ws: Workspace, **state) -> None:
     ws.opened, ws.closed = now.opened, now.closed
 
 
-def add_roots(ws: Workspace, roots) -> None:
-    """*ws* with *roots* it does not hold yet."""
+def add_roots(ws: Workspace, roots) -> list:
+    """*ws* with *roots* it does not hold yet: those it took, as its record was saved."""
+    added = []
+
     def add(now):
-        now.roots = list(now.roots) + [r for r in roots if r not in now.roots]
+        added[:] = [r for r in dict.fromkeys(roots) if r not in now.roots]
+        now.roots = list(now.roots) + added
     _change(ws, add)
+    return added
+
+
+def take_back(home_dir: str, ws: Workspace, roots) -> tuple:
+    """*ws* without *roots* in its record, the rest of it - parsed jobs, index, state - as it
+    is: (the workspace as found, "taken"), (it, "kept") when its record could not be saved
+    and it still lists some, or (*ws*, "unknown") when it cannot be found or read, so what
+    it lists is not known.
+    Found by its uid, or for one saved without, by its folder and created time; looked up
+    again when it moves meanwhile."""
+    for _ in range(3):
+        where = _found(home_dir, ws)
+        if where is None:
+            break
+        taken = []
+
+        def drop(now):
+            now.roots = [r for r in now.roots if r not in roots]
+            taken.append(now)
+        try:
+            _change(where, drop)
+        except OSError:
+            again = _found(home_dir, ws)                # where it is now: moved meanwhile, looked up again
+            if again is not None and again.dir == where.dir:
+                return again, "kept" if any(r in again.roots for r in roots) else "taken"
+            continue
+        except (TypeError, ValueError):
+            break
+        if taken:
+            return where, "taken"
+    return ws, "unknown"
+
+
+def _found(home_dir: str, ws: Workspace) -> Workspace | None:
+    """*ws* where it is now (``_still``): under its name, else under any other."""
+    try:
+        names = sorted(os.listdir(home_dir)) if ws.uid or ws.folder else []
+    except OSError:
+        names = []
+    for name in dict.fromkeys([ws.name] + names):
+        try:
+            there = _still(ws, load(home_dir, name))
+        except (TypeError, ValueError):
+            continue
+        if there is not None:
+            return there
+    return None
 
 
 def _state(ws_dir: str) -> dict | None:

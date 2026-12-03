@@ -181,43 +181,51 @@ def close_workspace(save=True):
     STATE.update({"workspace": None, "roots": [], "label": "", "job_roots": []})
 
 
-def adopt_roots(roots, label="", new=False, into=""):
+def adopt_roots(roots, label="", new=False, into="", added=None):
     """Roots the user just pointed at: into the open workspace, or a new one.
 
     Without a label, roots that already have a workspace reopen it — so a
     restart with the same argv lands in the same place, cache and all.
     ``into``: the workspace to add them to while it exists, left closed
     unless it is open already; once it is gone, never the open one.
+    ``added``: a list given (workspace, the roots it took) as its record is
+    saved, before it is opened.
     """
     ws = STATE["workspace"]
     if into and not (ws and ws.name == into):
         ws = workspace.load(WS_HOME, into)
     if ws and not new:
-        workspace.add_roots(ws, roots)
+        took = workspace.add_roots(ws, roots)
+        if added is not None and took:
+            added.append((ws, took))
         if STATE["workspace"] is ws:
             open_workspace(ws)
         return ws
     ws = None if label else workspace.find_by_roots(WS_HOME, roots, besides=execution.runs_root())
-    ws = ws or workspace.create(WS_HOME, roots, label)
+    if ws is None:
+        ws = workspace.create(WS_HOME, roots, label)
+        if added is not None:
+            added.append((ws, list(roots)))
     if new or not into or STATE["workspace"] is None:   # a gone ``into`` leaves the open workspace open
         open_workspace(ws)
     return ws
 
 
-def adopt_runs(runs, into="", *, persist=True):
+def adopt_runs(runs, into="", *, persist=True, added=None):
     """Runs just started: their jobs into a workspace as ``adopt_roots`` puts
     them - ``into``, made under that name when there is none, the open one
     left as it is. With ``persist=False``, the runs have not started: their
-    first record will name the workspace, without writing a resumable run yet."""
+    records, which name the workspace, are left to the launch to save.
+    ``added``: as ``adopt_roots``."""
     roots = [ex.jobs for ex in runs]
     if into:
         os.makedirs(WS_HOME, exist_ok=True)
         with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
             if workspace.load(WS_HOME, into, strict=True) is None:
                 workspace.create(WS_HOME, [], into, opened=False, exact=True)
-            ws = adopt_roots(roots, into=into)
+            ws = adopt_roots(roots, into=into, added=added)
     else:
-        ws = adopt_roots(roots)
+        ws = adopt_roots(roots, added=added)
     for ex in runs:
         if persist:
             ex.file_under(ws.name)

@@ -256,20 +256,62 @@ def begin(plans: list, into: str = "") -> tuple:
         return [], str(error), 409
     except OSError as error:
         return [], saving(error), 503
-    # Save the destination before any worker can run. Its name goes into
-    # the first run record, rather than a second write after launch.
+    # Records, then the workspace, then the decision (``start_all``): a
+    # refused record leaves the workspace untouched, and no run starts, now or
+    # after a restart, before its root is saved and its record names where.
+    # Until the decision a refusal takes back the roots it added while it
+    # still holds the names, so a retry's are its own.
+    added, unfinished, kept, step = [], [], [], "record"
+
+    def adopt():
+        nonlocal step
+        step = "workspace"
+        shared.adopt_runs(prepared, into, persist=False, added=added)
+        step = "record"
+
+    def undo():
+        nonlocal step
+        step = "refused" if step == "record" else "refused-workspace"
+        unfinished.extend(_unadopt(added))
+
     try:
-        shared.adopt_runs(prepared, into, persist=False)
-    except (ValueError, OSError) as error:
-        execution.release(prepared)
+        execution.start_all(prepared, reserved=True, then=adopt, undo=undo, kept=kept)
+    except execution.Undecided as error:
+        return [], f"The launch could not be confirmed ({error.__cause__ or error}). A restart starts it if it was saved.", 503
+    except BaseException as error:
+        if not step.startswith("refused"):
+            raise                                       # decided: it runs, whatever failed after
+        unfinished += [f"{d} could not be removed: retry the launch." for d in kept]
         if isinstance(error, ValueError):
-            return [], str(error), 400
-        return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
-    try:
-        execution.start_all(prepared, reserved=True)
-    except OSError as error:
-        return [], saving(error), 503
+            return [], " ".join([str(error)] + unfinished), 400
+        if not isinstance(error, OSError):
+            raise
+        why = saving(error) if step == "refused" else (f"The launch workspace could not be saved ({error.strerror or error}). "
+                                                       "Check its permissions and free space, then retry.")
+        return [], " ".join([why] + unfinished), 503
     return prepared, "", 200
+
+
+def _unadopt(added) -> list:
+    """The roots a refused launch added (``shared.adopt_roots``), out of each
+    workspace again (``workspace.take_back``); the one open shows it without
+    being opened again. One line per workspace that still lists some, or may."""
+    left = []
+    for ws, roots in added:
+        try:
+            where, done = workspace.take_back(shared.WS_HOME, ws, roots)
+        except Exception:
+            where, done = ws, "unknown"
+        if done == "kept":
+            left.append(f"Workspace {where.label} could not drop {', '.join(roots)}: retry the launch.")
+        elif done == "unknown":
+            left.append(f"Workspace {ws.label} may still list {', '.join(roots)}.")
+        shown = shared.STATE["workspace"]
+        if done == "taken" and shown is not None and (shown is ws or (shown.uid, shown.folder) == (where.uid, where.folder)):
+            shown.roots = where.roots
+            shared.set_source(shown.roots, shown.label)
+            shared.STATE["job_roots"] = workspace.walked(shown)
+    return left
 
 
 def _start(plan: execution.Plan, into: str = ""):
