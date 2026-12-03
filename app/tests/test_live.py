@@ -261,8 +261,15 @@ class Fold(unittest.TestCase):
                            ("e", "scored", None)))]
         bands = {t["trial"]: t["band"] for t in board_of(start, *ends).snapshot()["trials"] if "band" in t}
         self.assertEqual(bands, {"a": "full", "b": "zero", "c": "partial"})
-        off = board_of(start, *ends[1:], ev(9, "trial.end", trial="a", outcome="scored", score=3.0)).snapshot()["trials"]
-        self.assertEqual([t["trial"] for t in off if "band" in t], [])
+        for outcome in ("scored", "infra_error", "resolved", "unresolved"):
+            for score in (3.0, -0.1):
+                with self.subTest(outcome=outcome, score=score):
+                    off = board_of(start, *ends, ev(9, "trial.end", trial="d", outcome=outcome, score=score)).snapshot()["trials"]
+                    self.assertEqual([t["trial"] for t in off if "band" in t], [])
+        for score in (None, 1.0):
+            with self.subTest(score=score):
+                kept = board_of(start, *ends, ev(9, "trial.end", trial="d", outcome="infra_error", score=score)).snapshot()["trials"]
+                self.assertEqual({t["trial"]: t["band"] for t in kept if "band" in t}, bands)
 
     def test_eta_needs_two_finished_trials(self):
         start = datetime(2026, 9, 12, 18, 0, 0, tzinfo=timezone.utc)

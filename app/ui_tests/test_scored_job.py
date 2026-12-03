@@ -4,11 +4,12 @@ job page and the comparison break the mean score down by the field the
 parts name (`by`)."""
 from __future__ import annotations
 
+import io
 import json
 import re
 import tempfile
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -96,6 +97,44 @@ class ScoredJobFromDisk(unittest.TestCase):
         self.assertIn('title="Full score: 3&#10;Partial score: 2&#10;Zero score: 1&#10;"', runs)
         self.assertRegex(runs, r'<span class="seg oc-scored sb-full" style="flex:3"></span><span class="seg oc-scored sb-partial" style="flex:2"></span>'
                                r'<span class="seg oc-scored sb-zero" style="flex:1"></span>')
+
+    def test_every_trial_score_sets_the_scale_but_only_scored_trials_count(self):
+        from nullius.runs import cli
+        for score in (3.0, -0.1, None, 1.0):
+            with self.subTest(score=score), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                scored_job(root, "mixed", {"partial": [(1, .5)], "error": [(1, 1)]})
+                path = root / "mixed/error/result.json"
+                result = json.loads(path.read_text())
+                result["verifier_result"]["rewards"] = {} if score is None else {"score": score}
+                result["exception_info"] = {"exception_type": "ApiRateLimitError"}
+                path.write_text(json.dumps(result))
+                job = parse.parse_job(str(root / "mixed"))
+                self.assertEqual({t.trial_name: t.outcome for t in job.trials},
+                                 {"partial": "scored", "error": "rate_limited"})
+                expected = None if score in (3.0, -0.1) else {"full": 0, "partial": 1, "zero": 0}
+                self.assertEqual(job.score_bands, expected)
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(cli.main(["show", d, "mixed", "--json"]), 0)
+                self.assertEqual(json.loads(output.getvalue())["score_bands"], expected)
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(cli.main(["show", d, "mixed"]), 0)
+                with patch.object(web.shared, "_jobs_for_request", return_value=[job]), \
+                        patch.object(web.shared, "_load_jobs", return_value=[job]):
+                    html = self.page("/job/mixed")
+                    runs = self.page("/runs")
+                if expected is None:
+                    self.assertNotIn("full score", output.getvalue())
+                    self.assertNotIn("sb-", html + runs)
+                    self.assertNotIn('id="full-score"', html)
+                else:
+                    self.assertIn("scored: 0 full score · 1 partial · 0 zero", output.getvalue())
+                    self.assertRegex(html, r'<dt>full score</dt><dd id="full-score"[^>]*>0/1</dd>')
+                    self.assertIn('class="mseg fx hl oc-scored sb-partial" style="flex:1"', html)
+                    self.assertIn('class="seg oc-scored sb-partial" style="flex:1"', runs)
+
 
 class ScoredAttempts(unittest.TestCase):
     """A scored task's row: its mean score, and a square per attempt filled by its score."""

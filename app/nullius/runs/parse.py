@@ -708,7 +708,9 @@ class Job:
 
     @property
     def score_bands(self):
-        """The scored trials by band (``classify.score_bands``): None when none has a score, or one is off the scale."""
+        """The scored trials by band (``classify.score_bands``): None when none has a score, or any trial's is off the scale."""
+        if any(t.score is not None and classify.score_band(t.score) is None for t in self.trials):
+            return None
         return classify.score_bands([t.score for t in self.trials if t.outcome == classify.SCORED])
 
     @property

@@ -75,8 +75,8 @@ PHASES = ("env_setup", "agent_setup", "agent_run", "verify")
 #: resolved nor unresolved - with ``score`` on the event and, when that is a
 #: mean over the trial's parts, how many (``parts``). The snapshot says so only
 #: where there is one: a ``scored`` count, and ``score`` / ``parts`` on that
-#: trial, with its ``band`` when it has one and no scored trial's score is off
-#: the 0 to 1 scale (``classify.score_bands``).
+#: trial, with its ``band`` when it has one and no trial's score is off the 0
+#: to 1 scale (``classify.score_bands``).
 #: A feed without one folds to a snapshot with none of those keys.
 #: ``budget`` is a run's spending cap: a unit its relay cut off there (the
 #: standard's ``--max-usd``), outside the rates as ``infra_error`` is.
@@ -257,7 +257,7 @@ class TrialState:
         return (end - self.started_at).total_seconds() if end else None
 
     def snapshot(self, now: datetime, banded: bool = False) -> dict:
-        """``banded``: no scored trial on the board is off the bands' scale, and this one says its band if it has one."""
+        """``banded``: no trial's score on the board is off the bands' scale, and this one says its band if it has one."""
         elapsed = self.elapsed_in_phase(now)
         band = classify.score_band(self.score) if banded and self.outcome == "scored" else None
         return {
@@ -488,7 +488,7 @@ class Board:
         """The `/live` document: what a board renders, and nothing it computes
         on its own — every number here is a function of the file and ``now``."""
         now = self.now or datetime.now(timezone.utc)
-        banded = classify.score_bands([t.score for t in self.trials if t.outcome == "scored"]) is not None
+        banded = classify.score_bands([t.score for t in self.trials]) is not None
         return {
             "job": self.job, "now": _iso(now), "state": self.state,
             "launched_at": _iso(self.launched_at) if self.launched_at else None,
