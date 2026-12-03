@@ -62,7 +62,8 @@ and each part's ``run-<part>.sh``, nowhere else; a run of one part runs
 ``run.sh`` itself.
 ``restore`` reads those records when Nullius starts and reattaches to what
 is still running, waits again where it was paused, and settles what ended
-while nobody was looking; one process at a time, by the runs root's lock.
+while nobody was looking, once it holds the runs root's lock (``_follow``):
+one web UI per runs folder. What is supported: ``docs/concepts.md``.
 A record is checked against the part's files and processes on the target
 before it is trusted (``_settle``): a part whose pid
 was never saved, but which was claimed or started, is followed by the pid it
