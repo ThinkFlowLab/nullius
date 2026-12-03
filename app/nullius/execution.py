@@ -2037,8 +2037,8 @@ def _judged_elsewhere(home: str, paths: list, uids: set) -> set:
     """Which of the jobs *uids* of the run folders *paths*, deleted together,
     keep their judgements: those with another folder of the same identity
     outside them - a copy - under a root of any workspace or another run, read
-    afresh, never from a cache; all of them when one of those roots cannot be
-    read, since who owns them is then unknown."""
+    afresh, never from a cache; all of them when one of those roots, or a
+    workspace, cannot be read, since who owns them is then unknown."""
     try:
         return _copies(home, paths, uids)
     except OSError:
@@ -2048,10 +2048,10 @@ def _judged_elsewhere(home: str, paths: list, uids: set) -> set:
 def _copies(home: str, paths: list, uids: set) -> set:
     outside = lambda d: all(os.path.commonpath([os.path.realpath(d), p]) != p for p in paths)
     roots = []
-    for ws in workspace.list_all(home):
-        if not all(os.path.isdir(r) for r in ws.job_roots or ws.roots):
+    for ws in workspace.every(home):
+        if not all(os.path.isdir(r) for r in workspace.walked(ws)):
             return set(uids)
-        roots += ws.job_roots or ws.roots
+        roots += workspace.walked(ws)
     roots += [j for parent in {os.path.dirname(p) for p in paths} for e in os.scandir(parent)
               if e.is_dir(follow_symlinks=False) and e.path not in paths and os.path.isdir(j := os.path.join(e.path, "jobs"))]
     return {job_uid.strict(d) for d in parse.find_job_dirs(roots, strict=lambda name: True) if outside(d)} & uids
