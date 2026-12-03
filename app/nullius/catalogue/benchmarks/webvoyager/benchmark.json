@@ -10,26 +10,23 @@
   "origin": "official",
   "good_to_know": [
     "Pass or fail: a judge model reads the task, the agent's answer and its last 15 screenshots. A task with no answer fails without the judge.",
-    "Results change as the live websites change. Booking and Google Flights tasks name dates, and the README asks to update past dates by hand before a run.",
-    "The upstream's judge, GPT-4V, is no longer served: every run names its judge model. The paper also judged with GPT-4o (Table 3).",
-    "Original runs on OpenRouter, which still serves gpt-4o-2024-05-13. Any of your choice runs another model in its place; with screenshots, choose a model that takes images."
+    "Results change as the live websites change: compare runs made close in time.",
+    "GPT-4V, the upstream's judge, is no longer served: choose a judge model that takes images for every run. A judge without image input gives no verdict.",
+    "Like the paper needs an OpenRouter key: OpenRouter still serves gpt-4o-2024-05-13, the model it runs. With Any of your choice and Screenshots, choose a model that takes images."
   ],
   "upstream_limitations": [
     "Live websites show CAPTCHAs to the agent's browser. A task stopped by one counts as failed.",
-    "openai 1.1.1, the version requirements.txt pins, always calls api.openai.com: run.py builds its client from --api_key alone, and that version does not read OPENAI_BASE_URL.",
-    "requirements.txt leaves out numpy, which utils.py imports. It pins no httpx, and openai 1.1.1's client fails to start with httpx 0.28 or later.",
-    "run.py never sends --temperature: every call uses the provider's default temperature.",
-    "A downloaded PDF goes to OpenAI's Assistants API (shut down on 2026-08-26): the step fails and the agent is told its action could not be done.",
-    "The judge's reference answers (data/reference_answer.json) are not read by any script."
+    "The agent's model runs at the provider's default temperature: the upstream's agent never sends one.",
+    "The agent cannot read a PDF it downloads: the upstream sends PDFs to OpenAI's Assistants API, shut down on 2026-08-26, and tells the agent its action failed.",
+    "The judge sees no reference answer: no script reads the ones the upstream ships."
   ],
   "limitations": [
-    "The driver installs openai 1.3.0 in place of requirements.txt's 1.1.1, which does not read OPENAI_BASE_URL and sends run.py's calls around the relay. It adds numpy 1.26.4 and httpx 0.27.0: the upstream does not import without them.",
-    "gpt-4-vision-preview, no longer served, is sent as gpt-4o-2024-05-13, the replacement OpenAI named when it retired it. Its runs do not compare with the paper's GPT-4V rows.",
-    "The upstream ships 90 GAIA web tasks (data/GAIA_web.jsonl). This entry leaves them out: auto_eval's main never judges their folders.",
-    "gpt-4-1106-preview, the paper's text-only model, is not offered: OpenAI shut it down on 2026-10-23, and OpenRouter does not list it. Claude 3 Opus is not offered: run.py calls OpenAI's API only.",
-    "The paper's Table 1 rows were judged by the retired GPT-4V. Only its Table 3 cell with GPT-4o as judge can be approached, with --judge-model gpt-4o: runs here compare with each other.",
-    "Chrome for Testing 119 for Linux x64, as the driver's install downloads it. run.py's own headless user agent names Chrome 119.",
-    "Nullius updates no task's dates."
+    "Choosing gpt-4-vision-preview runs gpt-4o-2024-05-13: OpenAI shut GPT-4V down on 2024-12-06 and named GPT-4o its replacement. These runs do not compare with the paper's GPT-4V rows.",
+    "The upstream's 90 GAIA web tasks are left out: its judge script never scores them.",
+    "The paper's text-only model, gpt-4-1106-preview, is not offered: OpenAI shut it down on 2026-10-23, and OpenRouter does not list it. The paper's Claude 3 Opus runs are not in Like the paper: the upstream's agent calls OpenAI's API only.",
+    "The paper's Table 1 was judged by the retired GPT-4V. Only its Table 3 cell judged by GPT-4o can be approached: choose GPT-4o as judge. No run here is marked comparable with the paper.",
+    "Runs only on Linux x64 machines.",
+    "Nullius does not update the dates in Booking and Google Flights tasks: a task whose date has passed can fail whatever the agent does."
   ],
   "datasets": [
     {
@@ -40,7 +37,7 @@
       "source": "GitHub",
       "registry": "",
       "hub": "",
-      "verifier": "The upstream's auto_eval: a judge model reads the task, the answer and the last 15 screenshots.",
+      "verifier": "The upstream's judge: a model reads the task, the answer and the last 15 screenshots.",
       "notes": "643 tasks on 15 websites, 40 or more each. Apache License 2.0."
     }
   ],
