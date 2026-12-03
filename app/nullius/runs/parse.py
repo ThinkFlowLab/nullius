@@ -1525,9 +1525,36 @@ def split_agents(jobs: list) -> list:
     return out
 
 
-def load_all(roots) -> list[Job]:
+def views_of(jobs, folder: str, within: str = "") -> list[tuple]:
+    """The views ``split_agents`` made of each job folder named ``folder``, in
+    its config's order, as ``(view, opens)``: ``opens`` when the view's id
+    finds that view, the first of ``jobs`` (in the order the folders are found)
+    with it, and no other job. ``within``: that folder's alone."""
+    first = {}
+    for j in jobs:
+        first.setdefault(j.job_id, j)
+    real = os.path.realpath(within) if within else ""
+    return [(j, first[j.job_id] is j) for j in jobs if j.job_id.rpartition("~")[0] == folder
+            and os.path.basename(os.path.normpath(j.dir)) == folder and (not real or os.path.realpath(j.dir) == real)]
+
+
+def view_of_trial(views, trial_name: str):
+    """Of ``views_of``, the view that holds ``trial_name`` when exactly one
+    does and its id opens it; else None."""
+    held = [(v, opens) for v, opens in views if any(t.trial_name == trial_name for t in v.trials)]
+    return held[0][0] if len(held) == 1 and held[0][1] else None
+
+
+def load_all(roots, newest_first: bool = True) -> list[Job]:
+    """``newest_first`` False: in the order the folders are found, the order
+    in which, as on the pages, the first job of an id is the one it names."""
     jobs = split_agents([parse_job(d) for d in find_job_dirs(roots)])
-    # Newest first. Compared as epoch numbers, not datetimes: a job whose
+    return newest(jobs) if newest_first else jobs
+
+
+def newest(jobs: list) -> list:
+    """``jobs`` sorted newest first, in place."""
+    # Compared as epoch numbers, not datetimes: a job whose
     # result.json never got a started_at (a crashed run) yields None, and
     # datetime.min is naive where parsed stamps are aware — mixing the two
     # in one sort raises. -inf sorts the undated to the end instead.

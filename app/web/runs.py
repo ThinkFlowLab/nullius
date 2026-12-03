@@ -466,7 +466,10 @@ def change_source():
 @app.route("/job/<job_id>", methods=["GET", "HEAD"])
 def job(job_id):
     # every job, not the one alone: its Delete (_deletable) walks the workspace anyway, and one folder first costs more
-    j = shared._find_job(shared._jobs_for_request(), job_id)
+    jobs = shared._jobs_for_request()
+    j, views = shared._find_job(jobs, job_id), parse.views_of(jobs, job_id)
+    if j is None and views:         # a job folder of several agents: its views, before any run planning that name
+        return render_template("runs/folder.html", folder=job_id, views=views)
     ex = shared.run_on_page(job_id, j)
     if j is None and ex is None and request.args.get("workspace"):
         # not to be written under that workspace's roots: a run a written sibling brought there, as its Runs page
@@ -492,7 +495,7 @@ def job(job_id):
     waiting = waiting_of(j, (again or {}).get("trials") or [])
     analysis, versions = _analysis_of(j)
     return render_template("runs/job.html", job=j, live_board=board, view=_view_of(board, j, ex),
-                           execution=ex, csrf=shared._csrf_token(), set_link=_set_link(j), set_saving=_set_saving(j),
+                           execution=ex, csrf=shared._csrf_token(), views=parse.views_of(jobs, job_id, within=j.dir), set_link=_set_link(j), set_saving=_set_saving(j),
                            judgement=judge.job_summary(j) if j.trials else None,
                            control=feasibility.summary_of(j), ended=ended, own=own, deletable=_deletable(job_id, ex),
                            trial_rows=attempts.grouped(j), pass_k=attempts.for_job(j),

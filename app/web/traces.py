@@ -110,14 +110,21 @@ def _attempt_of(job, trial):
     return (_find_trial(job, m["trial"]) if m else None) or trial
 
 
-def _trial_evidence(job_id, trial_name, tries=False):
+def _trial_evidence(job_id, trial_name, tries=False, views=False):
     """Resolve URL identifiers through parsed runs, never as filesystem paths.
     ``tries``: an attempt's earlier try too, ``<trial>.try-N``: evidence to
-    read, never a trial to judge."""
-    job = shared._job_for_request(job_id)
-    if job is None:
-        abort(404)
-    trial = _find_trial(job, trial_name) or (_find_try(job, trial_name) if tries else None)
+    read, never a trial to judge. ``views``: a job folder of several agents
+    redirects to the view that holds the trial (``parse.views_of``)."""
+    one = shared._one_folder(job_id) if views else None
+    mine = parse.views_of(one, job_id) if one else []        # job_id names that one folder of several agents
+    job = shared._find_job(one, job_id) if mine else shared._job_for_request(job_id)
+    trial = job and (_find_trial(job, trial_name) or (_find_try(job, trial_name) if tries else None))
+    # a redirect is possible, or folders compete: whose each id is, over the whole workspace
+    if views and trial is None and (one is None or any(_find_trial(v, trial_name) for v, _ in mine)):
+        view = parse.view_of_trial(parse.views_of(shared._jobs_for_request(), job_id), trial_name)
+        if view is not None:        # the route's own path, the query as it came
+            target = url_for(request.endpoint, **dict(request.view_args, job_id=view.job_id), workspace=None)
+            abort(redirect(target + ("?" + request.query_string.decode() if request.query_string else "")))
     if trial is None:
         abort(404)
     return job, trial
@@ -295,7 +302,7 @@ def trace_span_data(job_id, trial_name):
 
 @app.route("/trial/<job_id>/<trial_name>")
 def trial(job_id, trial_name):
-    j, t = _trial_evidence(job_id, trial_name, tries=True)
+    j, t = _trial_evidence(job_id, trial_name, tries=True, views=True)
     attempt = _attempt_of(j, t)            # t itself, or the attempt's last try when t is an earlier one
     traj = trajectory.load(t.trajectory_path) if t.has_trajectory else None
     ok = traj is not None and not traj.error

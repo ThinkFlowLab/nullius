@@ -172,6 +172,53 @@ class JobShow(Scratch):
         self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n",
                       self.sh("runs.cli", "show", self.tmp, "scored").stdout)
 
+    def test_a_job_folder_of_several_agents_gives_its_views_as_its_page_does(self):
+        job = os.path.join(self.tmp, "pair")
+        for path, doc in [("config.json", {"agents": [{"name": "a", "model_name": "m/1"}, {"name": "b", "model_name": "m/2"}]}),
+                          ("result.json", {})] + [
+                         (f"t__{x}/result.json", {"task_name": "t", "trial_name": f"t__{x}", "agent_info": {"name": x}}) for x in "ab"]:
+            os.makedirs(os.path.dirname(os.path.join(job, path)), exist_ok=True)
+            with open(os.path.join(job, path), "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+        out = self.sh("runs.cli", "show", self.tmp, "pair")
+        self.assertEqual((out.returncode, out.stdout), (0, "pair~a-m-1\npair~b-m-2\n"), out.stderr)
+        out = self.sh("runs.cli", "show", self.tmp, "pair", "t__b")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("pair~b-m-2/t__b\n"), out.stdout)
+        # a trial of an agent its config does not list: the folder's own job, beside its agents' runs
+        os.makedirs(os.path.join(job, "t__z"))
+        with open(os.path.join(job, "t__z", "result.json"), "w", encoding="utf-8") as fh:
+            json.dump({"task_name": "t", "trial_name": "t__z", "agent_info": {"name": "z"}}, fh)
+        out = self.sh("runs.cli", "show", self.tmp, "pair")
+        self.assertTrue(out.stdout.startswith("pair\n  runs of its agents: pair~a-m-1, pair~b-m-2\n"), out.stdout)
+        self.assertTrue(self.sh("runs.cli", "show", self.tmp, "pair", "t__z").stdout.startswith("pair/t__z\n"))
+        self.assertTrue(self.sh("runs.cli", "show", self.tmp, "pair", "t__a").stdout.startswith("pair~a-m-1/t__a\n"))
+
+    def _harbor(self, name, agents, trials, started):
+        for path, doc in [("config.json", {"agents": [{"name": a, "model_name": m} for a, m in agents]}),
+                          ("result.json", {"started_at": started})] + [
+                         (f"{t}/result.json", {"task_name": "t", "trial_name": t, "agent_info": {"name": a}}) for t, a in trials]:
+            os.makedirs(os.path.dirname(os.path.join(self.tmp, name, path)), exist_ok=True)
+            with open(os.path.join(self.tmp, name, path), "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+
+    def test_a_view_id_a_newer_folder_also_holds_opens_what_the_page_opens(self):
+        # the page takes the first job of an id in the order the folders are found, not the newest
+        self._harbor("duo", [("a", "m/1"), ("b", "m/2")], [("a__t", "a"), ("b__t", "b")], "2026-01-01T00:00:00+00:00")
+        self._harbor("duo~a-m-1", [("x", "m/9")], [("x__t", "x")], "2026-02-01T00:00:00+00:00")
+        out = self.sh("runs.cli", "show", self.tmp, "duo")
+        self.assertEqual((out.returncode, out.stdout), (0, "duo~a-m-1\nduo~b-m-2\n"), out.stderr)
+        out = self.sh("runs.cli", "show", self.tmp, "duo", "a__t")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith("duo~a-m-1/a__t\n"), out.stdout)
+        self.assertEqual(self.sh("runs.cli", "list", self.tmp).stdout.split(), ["duo~a-m-1", "duo~a-m-1", "duo~b-m-2"])
+
+    def test_a_trial_no_run_of_the_folder_opens_is_named_with_the_folder(self):
+        self._harbor("duo", [("a", "m/1"), ("b", "m/2")], [("a__t", "a"), ("b__t", "b")], "2026-01-01T00:00:00+00:00")
+        out = self.sh("runs.cli", "show", self.tmp, "duo", "nope")
+        self.assertEqual(out.returncode, 3)
+        self.assertTrue(out.stderr.startswith("cannot resolve trial 'nope' in job folder 'duo' under "), out.stderr)
+
 
 # -------------------------------------------------------
 # The trial view, the comparison and the workspace list. Same table, same rules:

@@ -261,14 +261,15 @@ def _emit(doc) -> None:
     sys.stdout.write("\n")
 
 
-def _load(roots) -> list | None:
-    """The jobs under *roots*, or None (said on stderr) when a root is missing."""
+def _load(roots, newest_first=True) -> list | None:
+    """The jobs under *roots*, or None (said on stderr) when a root is missing.
+    ``newest_first``: ``parse.load_all``'s."""
     missing = [r for r in roots if not os.path.isdir(r)]
     if missing:
         for r in missing:
             print(f"no such directory: {r}", file=sys.stderr)
         return None
-    return parse.load_all(roots)
+    return parse.load_all(roots, newest_first)
 
 
 def _list(args) -> int:
@@ -287,12 +288,26 @@ def _list(args) -> int:
 
 
 def _show(args) -> int:
-    jobs = _load([args.root])
+    jobs = _load([args.root], newest_first=False)     # an id's job is the first found, as on the pages
     if jobs is None:
         return EXIT_NOT_FOUND
     job = next((j for j in jobs if j.job_id == args.job_id), None)
+    views = parse.views_of(jobs, args.job_id)     # a job folder of several agents, as its pages resolve it
+    if args.trial_name and views and not (job and any(t.trial_name == args.trial_name for t in job.trials)):
+        job = parse.view_of_trial(views, args.trial_name) or (job if args.call is not None or args.calls else None)
+        if job is None:
+            print(f"cannot resolve trial {args.trial_name!r} in job folder {args.job_id!r} under {args.root}",
+                  file=sys.stderr)
+            return EXIT_NOT_FOUND
+    elif views and job is None:
+        if args.json:
+            _emit([dict(job_row(v), opens=opens) for v, opens in views])
+        else:
+            for v, opens in views:
+                print(v.job_id if opens else f"{v.job_id}  (another job has this id)")
+        return EXIT_OK
     if job is None:
-        known = ", ".join(j.job_id for j in jobs) or "none"
+        known = ", ".join(j.job_id for j in parse.newest(list(jobs))) or "none"
         print(f"no job named {args.job_id!r} under {args.root} (jobs there: {known})",
               file=sys.stderr)
         return EXIT_NOT_FOUND
@@ -317,12 +332,16 @@ def _show(args) -> int:
         else:
             _print_trial(job, trial)
         return EXIT_OK
+    # beside a job of its unassigned trials, its own folder's runs, as its page links them
+    agents = [v.job_id for v, opens in parse.views_of(jobs, job.job_id, within=job.dir) if opens]
     if args.json:
-        _emit(job_detail(job))
+        _emit(dict(job_detail(job), views=agents) if agents else job_detail(job))
         return EXIT_OK
     row = job_row(job)
     rate = lambda v: "—" if v is None else f"{100 * v:.0f}%"
     print(f"{job.job_id}")
+    if agents:
+        print(f"  runs of its agents: {', '.join(agents)}")
     print(f"  dataset {row['dataset'] or '—'} · model {row['model_label'] or '—'} · "
           f"agent {row['agent'] or '—'} · {row['state']}")
     print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
@@ -376,7 +395,7 @@ def main(argv=None) -> int:
     sh = sub.add_parser("show", help="one job: its trials and their outcomes; or one trial",
                         epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     sh.add_argument("root", metavar="ROOT", help="the root the job is under")
-    sh.add_argument("job_id", metavar="JOB_ID", help="a job id, as `list` prints it")
+    sh.add_argument("job_id", metavar="JOB_ID", help="a job id, as `list` prints it; a job folder of several agents prints its ids")
     sh.add_argument("trial_name", metavar="TRIAL", nargs="?", default="",
                     help="a trial name, as `show` on the job prints it: that trial's outcome, "
                          "checks, usage, exception and steps, as /trial/<job>/<trial> shows them")

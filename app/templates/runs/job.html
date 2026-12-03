@@ -62,6 +62,8 @@
     {% endcall %}
   </div>{% endset %}
 {% set actions %}
+    {#- of a job folder of several agents, the runs of its agents (parse.views_of) beside its unassigned trials -#}
+    {% for v, opens in views or [] if opens %}<a class="btn sm ghost" href="{{ url_for('job', job_id=v.job_id) }}" title="{{ v.job_id }}">{{ v.agent_label or v.job_id }}</a>{% endfor %}
     {% if execution and execution.plan.recipe %}<a class="btn sm ghost" href="{{ url_for('new_run', run=job.job_id, workspace=request.args.get('workspace') or none) }}"
       title="Open the run builder with the recipe this run was started from, every setting as it was; Run gives it a new name">New run like this</a>
     {% else %}<a class="btn sm ghost" href="{{ url_for('new_run', like=job.job_id, workspace=request.args.get('workspace') or none) }}"
