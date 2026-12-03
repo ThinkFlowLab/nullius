@@ -5,6 +5,8 @@ import json
 import shlex
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -241,6 +243,174 @@ class FirstSave(Base):
         for ex in execution.start_all(runs):                                               # tried again: each with its plan, read back
             self.wait(ex)
         self.assertEqual([execution.recorded(ex.dir)[1]["name"] for ex in runs], ["s1", "s2"])
+
+    def test_a_launch_killed_before_or_after_its_decision_starts_none_or_all_of_its_runs_after_a_restart(self):
+        for kill, at, resumed in (("s2/run.json", "write_whole", []), ("s2/.launching", "unlink", ["s1", "s2"])):
+            with self.subTest(kill=kill):
+                root = self.tmp / kill.replace("/", "-")
+                runs = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
+                write, unlink = execution.ondisk.write_whole, os.unlink
+                def killed(real, name):
+                    def call(path, *a, **k):
+                        if path == str(root / kill) and name == at:
+                            raise SystemExit("killed")                            # nothing after it runs, as with a kill
+                        return real(path, *a, **k)
+                    return call
+                with patch.object(execution.ondisk, "write_whole", killed(write, "write_whole")), patch.object(execution.os, "unlink", killed(unlink, "unlink")), \
+                        self.assertRaises(SystemExit):
+                    execution.start_all(runs)
+                for ex in runs:
+                    execution._unhold(ex)                                         # the dead process's locks go with it
+                self.assertEqual(sorted(self.wait(ex).plan.name for ex in execution.restore(str(root))), resumed)   # never one shard alone
+                again = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
+                if resumed:
+                    self.assertRaises(execution.NameTaken, execution.start_all, again)
+                else:
+                    self.assertEqual([self.wait(ex).state for ex in execution.start_all(again)], ["done", "done"])   # both names free again
+
+    def test_an_older_nullius_mark_beside_a_record_is_restored_and_kept_as_it_was(self):
+        root = self.tmp / "runs"
+        ex = self.wait(execution.start(execution.Plan(name="old", script="true"), root=str(root)))
+        (root / "old" / ".reserved").write_text("")                              # its unlink failed, and its run went on
+        execution.EXECUTIONS.clear()
+        execution.restore(str(root))
+        self.assertEqual([e.state for e in execution.EXECUTIONS.values()], ["done"])
+        self.assertRaises(execution.NameTaken, execution.start, execution.Plan(name="old", script="true"), root=str(root))
+
+    KILLED = ("import json, os, signal, sys\n"
+              "sys.path.insert(0, sys.argv[1]); from nullius import execution\n"
+              "runs, op, attr, end, nth = json.loads(sys.argv[2])\n"
+              "module = execution.ondisk if attr == 'write_whole' else os\n"
+              "real, seen = getattr(module, attr), []\n"
+              "def call(path, *a, **k):\n"
+              "    out = real(path, *a, **k)\n"
+              "    if str(path).endswith(end):\n"
+              "        seen.append(path)\n"
+              "        if len(seen) > nth: os.kill(os.getpid(), signal.SIGKILL)\n"
+              "    return out\n"
+              "setattr(module, attr, call)\n"
+              "exs = [execution.Execution(execution.Plan(name=n, script='true'), root=r) for n, r in runs]\n"
+              "execution.start_all(exs) if op == 'start' else execution.reserve(exs)\n")
+
+    def killed(self, runs, op, attr, end, nth=0):
+        """*op* of *runs* ([name, root]) in a process of its own, killed just after its call to *attr* past *nth* on a path ending *end*."""
+        app = str(Path(execution.__file__).resolve().parents[1])
+        return subprocess.run([sys.executable, "-c", self.KILLED, app, json.dumps([[[n, str(r)] for n, r in runs], op, attr, end, nth])],
+                              timeout=60).returncode
+
+    def test_a_takeover_killed_at_any_point_leaves_its_folder_marked(self):
+        for nth in range(4):
+            with self.subTest(nth=nth):
+                root = self.tmp / f"take{nth}"
+                self.assertEqual(self.killed([("s1", root), ("s2", root)], "start", "write_whole", "s2/run.json"), -9)    # before its decision
+                self.killed([("s1", root)], "reserve", "unlink", "", nth)                 # the takeover of s1, killed after its nth removal
+                self.assertEqual(execution.restore(str(root)), [])
+                again = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
+                self.assertEqual([self.wait(ex).state for ex in execution.start_all(again)], ["done", "done"])
+
+    def test_a_decided_launch_whose_decision_is_gone_or_replaced_starts_and_frees_nothing(self):
+        for case in ("root moved", "root made again", "decision gone", "decision replaced"):    # made again: its inode may be the old one's
+            with self.subTest(case=case):
+                first, second = self.tmp / case / "a", self.tmp / case / "b"
+                self.assertEqual(self.killed([("s1", first), ("s2", second)], "start", "unlink", "s1/.launching"), -9)   # decided, s2 still marked
+                decision, = first.glob(".launch-*")
+                if case == "root moved":
+                    first.rename(first.with_name("moved"))
+                elif case == "root made again":
+                    shutil.rmtree(first); first.mkdir()
+                elif case == "decision gone":
+                    decision.unlink()
+                else:
+                    decision.unlink(); decision.mkdir()
+                self.assertEqual(execution.restore(str(second)), [])
+                with self.assertRaises(execution.NameTaken):                             # its record kept
+                    execution.reserve([execution.Execution(execution.Plan(name="s2", script="true"), root=str(second))])
+                self.assertTrue((second / "s2" / "run.json").is_file())
+
+    def test_a_decided_launch_whose_root_was_copied_back_starts_every_run(self):
+        first, second = self.tmp / "a", self.tmp / "b"
+        self.assertEqual(self.killed([("s1", first), ("s2", second)], "start", "unlink", "s1/.launching"), -9)
+        shutil.copytree(first, self.tmp / "copy"); shutil.rmtree(first); (self.tmp / "copy").rename(first)   # another inode, its decision intact
+        back = execution.restore(str(first)) + execution.restore(str(second))
+        self.assertEqual(sorted(self.wait(ex).plan.name for ex in back), ["s1", "s2"])
+
+    def test_a_recorded_run_whose_mark_is_of_another_shape_starts_and_frees_nothing(self):
+        for n, mark in enumerate(("", "null", "{}", "[]", '{"decision": false, "root": [1, 2]}', '{"decision": "/x/.launch-0", "token": "0"}')):
+            with self.subTest(mark=mark):
+                root = self.tmp / f"shape{n}"
+                self.assertEqual(self.killed([("s1", root), ("s2", root)], "start", "write_whole", "s2/run.json"), -9)    # before its decision
+                (root / "s1" / ".launching").write_text(mark)
+                self.assertEqual(execution.restore(str(root)), [])
+                with self.assertRaises(execution.NameTaken):
+                    execution.reserve([execution.Execution(execution.Plan(name="s1", script="true"), root=str(root))])
+                self.assertTrue((root / "s1" / "run.json").is_file())
+
+    def test_a_link_or_a_legacy_mark_beside_a_new_one_frees_nothing(self):
+        for case in ("decision a link", "legacy beside a malformed mark"):
+            with self.subTest(case=case):
+                root = self.tmp / case
+                self.assertEqual(self.killed([("s1", root), ("s2", root)], "start", "write_whole", "s2/run.json"), -9)    # preparing
+                if case == "decision a link":
+                    decision, = root.glob(".launch-*")
+                    decision.rename(root / "copy"); decision.symlink_to(root / "copy")            # what it says, through a link
+                    kept = root / "s1" / "run.json"
+                else:
+                    (root / "s1" / "run.json").unlink(); (root / "s1" / ".launching").write_text("null"); (root / "s1" / ".reserved").write_text("")
+                    kept = root / "s1" / ".launching"
+                with self.assertRaises(execution.NameTaken):
+                    execution.reserve([execution.Execution(execution.Plan(name="s1", script="true"), root=str(root))])
+                self.assertTrue(kept.is_file())
+
+    ROLLBACK = ("import errno, os, signal, sys\n"
+                "sys.path.insert(0, sys.argv[1]); from nullius import execution\n"
+                "write = execution.ondisk.write_whole\n"
+                "def full(path, *a, **k):\n"
+                "    if path.endswith('s2/run.json'): raise OSError(errno.ENOSPC, 'No space left on device')\n"
+                "    return write(path, *a, **k)\n"
+                "execution.ondisk.write_whole = full\n"
+                "scandir, unlink = os.scandir, os.unlink\n"
+                "class MarkFirst(list):\n"
+                "    def __enter__(self): return self\n"
+                "    def __exit__(self, *a): pass\n"
+                "def ordered(*a):\n"
+                "    with scandir(*a) as it: return MarkFirst(sorted(it, key=lambda e: e.name != '.launching'))\n"
+                "def killed(*a, **k):\n"
+                "    unlink(*a, **k); os.kill(os.getpid(), signal.SIGKILL)\n"
+                "os.scandir, os.unlink = ordered, killed\n"
+                "execution.start_all([execution.Execution(execution.Plan(name=n, script='true'), root=sys.argv[2]) for n in ('s1', 's2')])\n")
+
+    def test_a_rollback_killed_after_its_first_removal_starts_nothing(self):
+        root = self.tmp / "runs"
+        app = str(Path(execution.__file__).resolve().parents[1])
+        self.assertEqual(subprocess.run([sys.executable, "-c", self.ROLLBACK, app, str(root)], timeout=60).returncode, -9)
+        self.assertEqual(execution.restore(str(root)), [])
+        again = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
+        self.assertEqual([self.wait(ex).state for ex in execution.start_all(again)], ["done", "done"])
+
+    def test_a_rollback_that_cannot_remove_a_record_keeps_the_launch_preparing(self):
+        root = self.tmp / "runs"
+        runs = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
+        write, unlink = execution.ondisk.write_whole, os.unlink
+        def full(path, data, mode=None):
+            if path == str(root / "s2" / "run.json"):
+                raise OSError(28, "No space left on device")
+            return write(path, data, mode)
+        def refused(path, *a, **k):
+            if os.path.basename(path) == "run.json":                                 # s1's record cannot go, however it is named
+                raise PermissionError(13, "Permission denied")
+            return unlink(path, *a, **k)
+        with patch.object(execution.ondisk, "write_whole", full), patch.object(execution.os, "unlink", refused), self.assertRaises(OSError):
+            execution.start_all(runs)
+        self.assertEqual(execution.restore(str(root)), [])
+        again = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
+        self.assertEqual([self.wait(ex).state for ex in execution.start_all(again)], ["done", "done"])   # its decision kept: s1 is free
+
+    def test_a_root_through_a_link_and_dotdot_and_an_empty_launch(self):
+        (self.tmp / "a" / "b").mkdir(parents=True); (self.tmp / "link").symlink_to(self.tmp / "a" / "b")
+        root = str(self.tmp / "link" / ".." / "runs")
+        runs = [execution.Execution(execution.Plan(name=n, script="true"), root=root) for n in ("s1", "s2")]
+        self.assertEqual([self.wait(ex).state for ex in execution.start_all(runs)], ["done", "done"])
+        self.assertEqual(execution.start_all([]), [])
 
 
 class DockerHere(Base):
