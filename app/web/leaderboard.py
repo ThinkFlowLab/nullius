@@ -7,12 +7,12 @@ from .core import app
 from . import shared
 
 
-def _document(deferred=False):
+def _document(deferred=False, context=None, check=False):
     workspace = shared.STATE["workspace"]
     try:
         return service.document(service.qualified(shared._load_jobs()), workspace=workspace.name if workspace else "",
                                 workspace_open=workspace is not None or bool(shared.STATE["roots"]), deferred=deferred,
-                                **service.selection(request.args))
+                                context=context, check=check, **service.selection(request.args))
     except ValueError as error:                                        # an unknown row or axis, another view or mode
         abort(400, str(error))
 
@@ -62,11 +62,9 @@ def leaderboard_data():
 
 @app.get("/api/leaderboard/metrics")
 def leaderboard_metrics():
-    initial = _document()
-    if request.args.get("context") != initial["context"]:
-        return jsonify(error="The workspace or the selection changed. Reload the Leaderboard."), 409
-    completed = _document(deferred=True)
-    if completed["context"] != initial["context"]:
+    asked = request.args.get("context")
+    completed = _document(deferred=True, context=asked or "")
+    if completed["context"] != asked:
         return jsonify(error="The workspace or the selection changed. Reload the Leaderboard."), 409
     return jsonify(context=completed["context"], rows=[{"key": r["key"], **{view: r[view]["metrics"] for view in ("shared", "every") if r[view]}}
                                                        for r in completed["rows"]])

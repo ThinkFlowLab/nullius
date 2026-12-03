@@ -24,8 +24,11 @@ missing, lacks a task any row recorded, or a run records a dataset its version d
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from copy import copy, deepcopy
+from dataclasses import dataclass, fields, replace
 from datetime import timezone
+from operator import attrgetter
+from threading import Lock
 from typing import Mapping, Sequence
 
 from nullius.runs import attempts, classify
@@ -171,7 +174,8 @@ def _mean(pairs):
     return sum(v * (w / top) for v, w in pairs) / total if total else None
 
 
-def _view(tasks, shown, weights=None, vector=None):
+def _view(tasks, fixed, shown, weights=None, vector=None):
+    """One view's cells under the function, beside its pass^k (``fixed``, as ``_base`` gives it)."""
     evaluated = [t for t in tasks if t.resolved is not None]
     column = lambda a: None if weights is None else {b: own[a] for b, own in weights.items() if a in own}
     axes = {a: _cell([t for t in evaluated if a in t.axes], column(a)) for a in shown}
@@ -179,8 +183,34 @@ def _view(tasks, shown, weights=None, vector=None):
     for family, rate in ((f, r) for f in overall for r in ("resolved", "mean_score") if weights is not None or vector is not None):
         # a function with weights: the family's shown axes, each by the vector's weight or once
         overall[family][rate] = _mean([(axes[a][rate], (vector or {}).get(a, 1)) for a in labelling.FAMILIES[family] if a in axes])
-    return {"axes": axes, "overall": overall,
-            "pass_k": _pass_k(tasks), "evidence": {"pass_k": {a: _pass_k([t for t in tasks if a in t.axes]) for a in shown}}}
+    return {"axes": axes, "overall": overall, **deepcopy(fixed)}
+
+
+# The last ``_base`` alone, and what it was made of: a change of the function or its weights reuses it; another job,
+# label, listing, selection or order of the rows makes it again.
+_LAST = {}
+_LAST_LOCK = Lock()
+
+
+# what the board reads of a job and of a trial: here, in ``board``, ``attempts`` and ``Job.task_id``
+_JOB = attrgetter("job_id", "dir", "dataset", "finished_at", "kind", "n_running_trials", "n_pending_trials", "preparing",
+                  "forced_merge", "agent_name", "agent_version", "model_name", "reasoning_effort")
+# a score's type too: True equals 1, and only 1 is on the scale
+_TRIAL = attrgetter("outcome", "score", "score.__class__", "reward", "benchmark", "benchmark_version", "unit", "trial_name",
+                    "started_at", "dir", "dur_agent", "cost_usd")
+
+
+def _snapshot(job, trials):
+    """A job and its ``trials`` by value, as the board reads them: one changed in place, or a trial of it, is another job."""
+    return _JOB(job), repr((job.identity, job.launch.get("environment"), job.merged_from)), tuple(map(_TRIAL, trials))
+
+
+def _private(job, trials):
+    """A copy of a job with its ``trials``, as ``_snapshot`` reads it, sharing nothing it reads with the caller."""
+    own = copy(job)
+    own.identity, own.launch, own.merged_from = deepcopy(job.identity), deepcopy(job.launch), list(job.merged_from)
+    own.trials = list(map(copy, trials))
+    return own
 
 
 def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Mapping[str, labelling.Labels], *,
@@ -207,12 +237,43 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
     unknown = [k for k in cohort or () if k not in rows]
     if unknown:
         raise ValueError(f"unknown row {unknown[0]}")
-    defined = {(b["key"], definitions.version_identity(b)): b for b in benchmarks}
+    # what a benchmark gives here: its datasets, and the one each is cut from
+    defined = {(b["key"], definitions.version_identity(b)): tuple((d["id"], d.get("subset_of")) for d in b.get("datasets") or [])
+               for b in benchmarks}
+    inputs = (unchecked, tuple(axes), None if cohort is None else tuple(cohort), defined,
+              {k: tuple(v) for k, v in (listings or {}).items()}, dict(labels))
+    # each job's trials as the call found them: the key, the copies and the trials handed back all read these
+    held = {k: tuple((j, tuple(j.trials)) for j in v) for k, v in rows.items()}
+    key = (*inputs, tuple((k, tuple(_snapshot(j, ts) for j, ts in v)) for k, v in held.items()))
+    with _LAST_LOCK:
+        base = _LAST["base"] if _LAST.get("key") == key else None
+    if base is None:
+        # read from copies of its own, its key too: what the caller changes later never reaches the reuse
+        own = {k: tuple(_private(j, ts) for j, ts in v) for k, v in held.items()}
+        key, base = (*inputs, tuple((k, tuple(_snapshot(j, j.trials) for j in v)) for k, v in own.items())), _base(*inputs, own)
+        with _LAST_LOCK:
+            _LAST.update(key=key, base=base)
+    out = {}
+    for name, row in base["rows"].items():
+        out[name] = {"runs": list(row["runs"]), "warnings": list(row["warnings"]), "evaluated": row["evaluated"],
+                     "every": _view(row["tasks"], row["every"], axes, weights, vector),
+                     "shared": _view(row["shared_tasks"], row["shared"], axes, weights, vector) if row["shared"] is not None else None,
+                     "coverage": deepcopy(row["coverage"])}
+        if trials is not None:
+            # the caller's own trials, never the reuse's: each where it is among this row's runs
+            trials[name] = {view: {family: [held[name][j][1][t] for j, t in at] for family, at in families.items()}
+                            for view, families in row["trials"].items()}
+    return {"unchecked": unchecked, "axes": list(axes), "cohort": list(base["cohort"]), "warnings": list(base["warnings"]), "rows": out,
+            "held": deepcopy(base["held"]), "n": dict(base["n"])}
+
+
+def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
+    """What ``project`` gives that no function or weight changes: each row's tasks, its pass^k and coverage, the
+    cohort and the warnings."""
     none = labelling.Labels()
 
     def whole(benchmark, version, dataset):
-        cut = next((d for d in defined.get((benchmark, version), {}).get("datasets") or [] if d["id"] == dataset), {})
-        return cut.get("subset_of") or dataset
+        return next((cut for d, cut in defined.get((benchmark, version), ()) if d == dataset), None) or dataset
 
     cache = {}
 
@@ -254,12 +315,12 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
         own, counts = labels.get(benchmark, none), {}
         if (benchmark, version) not in defined:
             return dict.fromkeys(own.may(version, None, unchecked))
-        declared = [d["id"] for d in defined[benchmark, version].get("datasets") or [] if not d.get("subset_of")]
+        declared = [d for d, cut in defined[benchmark, version] if not cut]
         for dataset in sorted(set(recorded.get((benchmark, version), {})) - set(declared)):
             warnings.append(f"{benchmark} {version} {dataset}: recorded dataset is not in the definition at this version")
             counts.update(dict.fromkeys(own.may(version, dataset, unchecked)))
         for dataset in declared:
-            units = (listings or {}).get((benchmark, version, dataset))
+            units = listings.get((benchmark, version, dataset))
             stray = recorded.get((benchmark, version), {}).get(dataset, set()) - set(units or ())
             if units is not None and stray:
                 warnings.append(f"{benchmark} {version} {dataset}: {len(stray)} recorded tasks are not in its listing")
@@ -281,14 +342,16 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
 
     out = {}
     for key, (tasks, runs, said) in per_row.items():
+        own = [t for tid, t in tasks.items() if tid in shared]
+        where = {id(t): (j, i) for j, job in enumerate(rows[key]) for i, t in enumerate(job.trials)}
+        ran = lambda view: {family: tuple(where[id(t)] for task in view if task.resolved is not None and task.axes & set(names) & set(axes)
+                                          for t in attempts.ran(task.trials)) for family, names in labelling.FAMILIES.items()}
+        fixed = lambda view: {"pass_k": _pass_k(view), "evidence": {"pass_k": {a: _pass_k([t for t in view if a in t.axes]) for a in axes}}}
         out[key] = {"runs": [j.job_id for j in runs], "warnings": said, "evaluated": len(evaluated[key]),
-                    "every": _view(list(tasks.values()), axes, weights, vector),
-                    "shared": _view([t for tid, t in tasks.items() if tid in shared], axes, weights, vector) if key in cohort else None,
+                    "tasks": list(tasks.values()), "every": fixed(list(tasks.values())),
+                    "shared_tasks": own, "shared": fixed(own) if key in cohort else None,
                     "coverage": {a: {"evaluated": sum(a in tasks[tid].axes for tid in evaluated[key]), "labelled": total(runs, a)}
-                                 for a in axes}}
-        if trials is not None:
-            ran = lambda view: {family: [t for task in view if task.resolved is not None and task.axes & set(names) & set(axes)
-                                         for t in attempts.ran(task.trials)] for family, names in labelling.FAMILIES.items()}
-            trials[key] = {"every": ran(tasks.values()), "shared": ran([t for tid, t in tasks.items() if tid in shared])}
-    return {"unchecked": unchecked, "axes": list(axes), "cohort": cohort, "warnings": warnings, "rows": out, "held": held,
+                                 for a in axes},
+                    "trials": {"every": ran(tasks.values()), "shared": ran(own)}}
+    return {"cohort": cohort, "warnings": warnings, "rows": out, "held": held,
             "n": {a: sum(a in axes_of(tid) for tid in shared) for a in axes}}

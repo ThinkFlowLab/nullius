@@ -1,9 +1,11 @@
 """The board over labelled tasks: the cohort is applied before scoring, only shared tasks rank, a hidden axis leaves
 Overall, a hidden run lets another count, and runs set aside are said once per benchmark version."""
 import unittest
+from dataclasses import replace
+from unittest.mock import patch
 
 from tests.test_leaderboard_labels import BENCH, GOOD, run
-from nullius.leaderboard import board, labels
+from nullius.leaderboard import board, labels, projection
 
 AGENTS = [{"key": key, "label": key.capitalize(), "company": "Maker", "_version": "1", "_default": "1"} for key in ("codex", "goose", "idle")]
 BENCHMARKS = [dict(b, label="Shop") for b in BENCH]
@@ -103,6 +105,87 @@ class Board(unittest.TestCase):
         self.assertEqual({v: sorted(sources[row["key"]][v]) for v in sources[row["key"]]}, {"shared": ["capabilities", "domains"], "every": ["capabilities", "domains"]})
         self.assertEqual(got["empty"], "")
         self.assertEqual(board.build(self.jobs, AGENTS, BENCHMARKS, {})["empty"], "No labelled task in the runs shown")
+
+    def test_a_scoring_change_reads_the_tasks_again_only_when_the_jobs_change(self):
+        def fresh(jobs, **asked):
+            projection._LAST.clear()
+            return build(jobs, **asked)[0]
+        weighed = {"function": "matrix", "saved": {"shop": {"Safety": 3}}}
+        build(self.jobs)
+        with patch.object(projection, "_tasks", wraps=projection._tasks) as read:
+            for asked in (weighed, {"function": "vector", "vector": {"Safety": 2}}, {}):
+                self.assertEqual(build(self.jobs, **asked)[0], fresh(self.jobs, **asked), asked)
+                build(self.jobs, **asked)
+            self.assertEqual(read.call_count, 3 * len(build(self.jobs)[0]["rows"]))     # each fresh build alone
+            read.reset_mock()
+            changed = [self.jobs[0], of("goose", "two", {"a": "resolved", "c": "resolved"})]
+            got = build(changed, **weighed)[0]
+            self.assertEqual(read.call_count, len(got["rows"]))
+            self.assertEqual(got, fresh(changed, **weighed))
+            self.assertNotEqual(got["rows"], build(self.jobs, **weighed)[0]["rows"])
+
+    def test_a_reused_build_follows_a_trial_changed_in_place_and_the_order_of_the_rows(self):
+        def fresh(jobs, **asked):
+            projection._LAST.clear()
+            return build(jobs, **asked)[0]
+        ran = {}
+        projection.project({"codex": self.jobs[:1]}, BENCHMARKS, {"shop": GOOD}, trials=ran)
+        ran["codex"]["every"]["capabilities"][0].outcome = "agent_error"         # an attempt handed out, changed
+        self.assertEqual(build(self.jobs)[0], fresh(self.jobs))
+        self.jobs[1].trials.clear()
+        self.assertEqual(build(self.jobs)[0], fresh(self.jobs))
+        self.jobs[1].identity["benchmark_version"] = "v2"
+        self.assertEqual(build(self.jobs)[0], fresh(self.jobs))
+        jobs = [of("codex", "one", {"a": "resolved"}), of("goose", "two", {"a": "resolved"})]
+        build(jobs)
+        self.assertEqual(build(jobs[::-1])[0], fresh(jobs[::-1]))                 # the cohort in the rows' order
+
+    def test_a_reuse_owns_what_it_read_and_lends_none_of_it(self):
+        make = lambda: {"r": [of("codex", "one", {"a": "resolved", "b": "resolved"}, c=1)]}
+        project = lambda rows, **asked: (projection.project(rows, BENCHMARKS, {"shop": GOOD}, trials=asked.setdefault("ran", {})), asked["ran"])
+        def fresh(rows):
+            projection._LAST.clear()
+            return project(rows)
+        lent = project(make())[1]["r"]["every"]["capabilities"][0]               # a trial handed out, then changed
+        lent.cost_usd, lent.dir, lent.outcome = 99.0, "/elsewhere", "agent_error"
+        self.assertEqual(project(make()), fresh(make()))
+        rows, real = make(), projection._base
+        def changed_meanwhile(*inputs):                                        # a change after the reuse was missed
+            rows["r"][0].trials[0].outcome = "agent_error"
+            return real(*inputs)
+        projection._LAST.clear()
+        with patch.object(projection, "_base", side_effect=changed_meanwhile):
+            project(rows)
+        self.assertEqual(project(make()), fresh(make()))
+        # the caller's list changed during the call: its trials are those it had when the call began
+        for probe in (lambda ts: ts.insert(0, replace(ts[0], outcome="infra_error", cost_usd=99.0, dir="/infra")), list.clear):
+            rows = make()
+            def edited_meanwhile(*inputs, rows=rows, probe=probe):
+                probe(rows["r"][0].trials)
+                return real(*inputs)
+            projection._LAST.clear()
+            with patch.object(projection, "_base", side_effect=edited_meanwhile):
+                self.assertEqual(project(rows), fresh(make()))
+        # a score that is no number is never one that is
+        self.assertEqual(project(make()), fresh(make()))
+        flag = make()
+        next(t for t in flag["r"][0].trials if t.unit == "c").score = True
+        self.assertEqual(project(flag), fresh(flag))
+        self.assertIn("one: Unsupported score scale", project(flag)[0]["rows"]["r"]["warnings"])
+
+    def test_check_refuses_what_build_does_and_groups_the_runs_once(self):
+        keys = [r["key"] for r in build(self.jobs)[0]["rows"]]
+        with patch.object(board, "_rows", wraps=board._rows) as grouped:
+            board.check(self.jobs, AGENTS, rows=keys)
+            build(self.jobs, rows=keys)
+            board.check(self.jobs, AGENTS, function="vector")
+        self.assertEqual(grouped.call_count, 2)                                 # no row asked: nothing to group
+        for asked in ({"function": "other"}, {"tasks": "all"}, {"hide_axes": ["Speed"]}, {"unchecked": "sometimes"}, {"rows": ["nobody"]}):
+            with self.assertRaises(ValueError) as built:
+                build(self.jobs, **asked)
+            with self.assertRaises(ValueError) as checked:
+                board.check(self.jobs, AGENTS, **asked)
+            self.assertEqual(str(built.exception), str(checked.exception), asked)
 
 
 if __name__ == "__main__":

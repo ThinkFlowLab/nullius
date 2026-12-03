@@ -101,7 +101,7 @@ def main(argv=None):
         return 3
     try:
         jobs = service.qualified(parse.load_all(args.roots))
-        read = lambda deferred=False: service.document(jobs, workspace_open=bool(args.roots), deferred=deferred, **chosen(args))
+        read = lambda deferred=False, check=False: service.document(jobs, workspace_open=bool(args.roots), deferred=deferred, check=check, **chosen(args))
         service.weigh(read, function=args.function, cells=args.cells, axes=args.axis_weights, normalize=args.normalize_weights, reset=args.reset_weights)
         result = read(deferred=True)
     except ValueError as error:
