@@ -2040,6 +2040,11 @@ class NameTaken(ValueError):
     """A run's name another launch took after it was checked (``reserve``)."""
 
 
+class Undecided(OSError):
+    """A launch whose decision could not be read back after it was written
+    (``start_all``): a restart starts it or not, as the file says then."""
+
+
 RESERVED = ".launching"                        # in a run's folder from its reservation until it starts; names its launch's decision (``start_all``)
 LEGACY = ".reserved"                           # an older Nullius's mark, until its first record; one left beside a record is ignored, as it did
 # What a launch writes in its folder before its first record (``_save``): the
@@ -2191,13 +2196,13 @@ def reserve(runs: List[Execution]) -> None:
         raise
 
 
-def release(runs: List[Execution]) -> bool:
+def release(runs: List[Execution], kept: Optional[list] = None) -> bool:
     """The folders of *runs*, reserved and not started, removed with what was
     written there: their names are free again, and a later save writes the
     plan anew. Each record goes first, then its folder is moved aside whole,
     so no instant leaves a record without its mark; a record that cannot go
     keeps its folder as it is (``_orphan`` takes it over). True when every
-    folder went."""
+    folder went; *kept* given the folders that stay."""
     every = True
     for ex in runs:
         try:
@@ -2210,12 +2215,27 @@ def release(runs: List[Execution]) -> bool:
             pass
         except OSError:
             every = False
+            if kept is not None:
+                kept.append(ex.dir)
         _unhold(ex)
         ex._planned = False
     return every
 
 
-def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
+def _refuse(runs: List[Execution], decision: str, undo: Optional[Callable], kept: Optional[list]) -> None:
+    """A launch refused before its decision: ``undo``, then its folders
+    released and its decision removed once no mark is left to name it."""
+    try:
+        if undo is not None:
+            undo()
+    finally:
+        if release(runs, kept) and decision:         # else kept: a mark left may name it
+            with contextlib.suppress(OSError):
+                os.unlink(decision)
+
+
+def start_all(runs: List[Execution], reserved: bool = False, then: Optional[Callable] = None,
+              undo: Optional[Callable] = None, kept: Optional[list] = None) -> List[Execution]:
     """Start *runs*, those of one launch, once each has its first record: a
     run without one could not be picked up after a restart (``restore``).
     Their folders are reserved first unless ``reserved`` says they are. OSError
@@ -2223,6 +2243,14 @@ def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
     folders are released, since a restart would start them and their names
     would stay taken. ValueError, before anything is written, for a plan whose
     parts would run one script file (``Plan.colliding``).
+
+    ``then``: called once every record is saved, the records saved again
+    after it; ``undo``: called on a refusal before the folders go, while the
+    names and the decision are held, to take back what ``then`` did; *kept*:
+    as ``release``'s. What ``then`` raises refuses the launch as a failed
+    save does. A failed decision write is read back: written, the launch
+    starts (an interrupt leaves it to the restart); still ``preparing``, it
+    is refused; unknown, everything stays and ``Undecided`` says so.
 
     The launch starts by one decision: a file of this call's own token in the
     first run's root, ``preparing`` before any mark names it, ``committed``
@@ -2247,12 +2275,24 @@ def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
             ondisk.write_whole(os.path.join(ex.dir, RESERVED), json.dumps({"decision": decision, "token": token}))
         for ex in runs:
             ex._save(strict=True)
-        ondisk.write_whole(decision, json.dumps({"token": token, "state": "committed"}))
-    except OSError:
-        if release(runs) and decision:               # else kept: a mark left may name it
-            with contextlib.suppress(OSError):
-                os.unlink(decision)
+        if then is not None:
+            then()
+            for ex in runs:
+                ex._save(strict=True)
+    except BaseException:
+        _refuse(runs, decision, undo, kept)
         raise
+    try:
+        ondisk.write_whole(decision, json.dumps({"token": token, "state": "committed"}))
+    except BaseException as error:
+        said = _decided(runs[0].dir)                 # read back while the names are held
+        if said is False:
+            _refuse(runs, decision, undo, kept)
+            raise
+        if said is None and isinstance(error, Exception):
+            raise Undecided(f"the launch's decision, {decision}, could not be read back") from error
+        if said is None or not isinstance(error, Exception):
+            raise                                       # left as it is: a restart reads the decision
     unmarked = 0
     for ex in runs:
         try:
