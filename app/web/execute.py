@@ -330,7 +330,9 @@ def job_rerun(job_id):
     reason = " ".join(str(body.get("reason") or "").split())
     if len(reason) > REASON_MAX:
         return jsonify(ok=False, error=f"The reason is one line of at most {REASON_MAX} characters."), 400
-    budget = job_cap(j, ex, settle=True)        # one cap for the job: this run has what the runs before it left
+    budget = job_cap(j, ex)                     # one cap for the job: this run has what the runs before it left
+    set_here = (ex.caps or {}).get(job_id)
+    settle = (job_id, set_here) if set_here is not None and budget is not None and not budget["changed"] else None
     if budget and budget["closed"]:
         said = rerun.spent_out(budget, "change it to run more.")
         return jsonify(ok=False, error=said[0].upper() + said[1:]), 409
@@ -345,16 +347,22 @@ def job_rerun(job_id):
         return jsonify(ok=False, error=gone), 409
     n = 1 + sum(1 for p in ex.plan.parts if p.get("again"))
     try:
-        ex.again(standard_recipe.again(job_id, picked, reason=reason, max_usd=budget["max_usd"] if budget and budget["changed"] else None, n=n))
+        ex.again(standard_recipe.again(job_id, picked, reason=reason, max_usd=budget["max_usd"] if budget and budget["changed"] else None, n=n),
+                 settle=settle)              # with the record that starts it, as the run holds the cap then
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
+    except execution.Unreadable as e:
+        return jsonify(ok=False, error=f"{e}. Nothing was started."), 503
+    except OSError as e:
+        return jsonify(ok=False, error=f"The run's record could not be saved ({e.strerror or e}): nothing was started. "
+                                       f"Check the permissions and free space of {ex.dir}, then retry."), 503
     return jsonify(ok=True, **ex.summary())
 
 
-def job_cap(job, ex, settle: bool = False) -> dict | None:
+def job_cap(job, ex) -> dict | None:
     """The job's one spending cap as its page shows it and its next run has it (``rerun.budget``): the cap
-    set on the page (``Execution.caps``) where it differs from the job's own, else the job's. ``settle``: a cap set on the
-    page that the job's record now holds is dropped from the run's record. None for a job with no cap."""
+    set on the page (``Execution.caps``) where it differs from the job's own, else the job's. None for a job
+    with no cap. Nothing is written: a rerun drops the page's cap the job now holds (``Execution.again``)."""
     if not job.standard:
         return None
     set_here = (ex.caps or {}).get(job.job_id) if ex is not None else None
@@ -362,8 +370,6 @@ def job_cap(job, ex, settle: bool = False) -> dict | None:
         got = rerun.budget(job.dir, cap=set_here)
     except (OSError, ValueError, TypeError, KeyError):
         return None
-    if settle and set_here is not None and got is not None and not got["changed"]:
-        ex.drop_cap(job.job_id)
     return got
 
 

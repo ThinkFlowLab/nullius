@@ -508,8 +508,13 @@ class Execution:
         self._agent_keys = dict(agent_keys) if agent_keys is not None else (settings.agent_key_values(env) if plan.runner == "harbor" else {})
         if plan.runner == "standard" and (plan.recipe or {}).get("backend") == "boat":
             from nullius.standard.backends import boat      # the Boat key, to the standard run that starts VMs with it, and to no other command
-            if boat.key(env):
-                self._agent_keys[boat.NAME] = boat.key(env)
+            try:
+                held = boat.key(env)
+            except (OSError, ValueError) as e:
+                raise Unreadable(f"{boat.NAME} could not be read ({getattr(e, 'strerror', None) or e}): "
+                                 "set it again in Settings, then retry") from e
+            if held:
+                self._agent_keys[boat.NAME] = held
 
     def _read_log(self) -> None:
         self._unread = False
@@ -541,12 +546,14 @@ class Execution:
         self._unread, self._events = False, value
 
 
-    def _save(self, strict: bool = False) -> bool:
+    def _save(self, strict: bool = False, inline: bool = False) -> bool:
         """``run.json``, the run as it is now, with what may change after the
         start (``caps``, the parts run ``again``), after its plan
         (``_save_plan``) at the first save; True once written. A write that
         fails is let go, the last record saved standing; ``strict`` (the
-        first, ``start_all``): OSError. Nothing once ``deleted``: False."""
+        first, ``start_all``): OSError. ``inline``: a record from before
+        ``plan.json`` saved as one, its plan in it, no other file written.
+        Nothing once ``deleted``: False."""
         with self._turn:
             if self.deleted:
                 return False
@@ -560,9 +567,12 @@ class Execution:
                 data["pending"] = self._pending
             if self._seen_trials:
                 data["seen_trials"] = [list(k) for k in sorted(self._seen_trials, key=str)]
+            if inline:
+                del data["version"]
+                data["plan"] = self.plan.to_dict()
             try:
                 os.makedirs(self.dir, exist_ok=True)
-                if not self._planned:
+                if not self._planned and not inline:
                     self._save_plan()
                     self._planned = True
                 ondisk.write_whole(os.path.join(self.dir, RECORD), json.dumps(data, indent=1))
@@ -939,7 +949,7 @@ class Execution:
                 return f"{c['url_var']} is not set in Settings; the {role}'s endpoint has no default"
         return self._line_break()
 
-    def again(self, part: dict, env=os.environ) -> "Execution":
+    def again(self, part: dict, env=os.environ, settle: Optional[tuple] = None) -> "Execution":
         """One more part, in this ended run's folder where it ran - here, or on
         its host: a standard ``rerun`` of chosen tasks of one of its jobs
         (``part["again"]``, the job; ``standard/pages/recipe.py`` ``again``). The run
@@ -950,7 +960,12 @@ class Execution:
         mirrored back as it goes. The part's files are its own
         (``run-<part>``): nothing of a part before is read as its. Its end is
         the run's; each job's own end stays its first part's (``job_state``).
-        ValueError while the run lives or is being deleted."""
+        ValueError while the run lives or is being deleted, or a part before
+        has its id or script; OSError when its record cannot be saved,
+        ``Unreadable`` when a key Settings holds or a file there cannot be
+        read: the run then as it was and nothing started. ``settle``: (job,
+        cap), the cap set on the page that the job's record now holds, dropped
+        with the record that starts the part while ``caps`` still has it."""
         if self._deleting():                             # at once: a delete under way may hold the run's lock until it is done
             raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
         with self._turn:
@@ -958,15 +973,54 @@ class Execution:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
             if self._deleting():
                 raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
-            _write_script(self.dir, _base(part) + ".sh", part["script"])   # first: a record never names a script that is not there
-            self.plan.parts.append(dict(part))
-            self._credentials(None, None, env)
-            self.part = [p["id"] for p in self.plan.steps()].index(part["id"])
-            self.state, self.step, self.exit_code, self.error, self.question, self.finished = "preparing", "", None, None, None, None
-            self.pid, self._live, self.log_offset, self.progress = None, None, 0, None
-            self._stop, self._decision = threading.Event(), threading.Event()
+            name = _base(part) + ".sh"
+            if any(p.get("id") == part["id"] or _base(p) + ".sh" == name for p in self.plan.parts):
+                raise ValueError(f"{self.plan.name} ran {name} already: nothing was started")
+            path = os.path.join(self.dir, name)
+            text = part["script"] if part["script"].endswith("\n") else part["script"] + "\n"
+            if os.path.lexists(path):                    # left by a run killed before its record: kept as it is
+                try:
+                    orphan = False
+                    if stat.S_ISREG(os.lstat(path).st_mode):     # never a fifo's open, which waits with the lock held
+                        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                        with os.fdopen(fd, "rb") as fh:
+                            orphan = stat.S_ISREG(os.fstat(fd).st_mode) and fh.read() == text.encode("utf-8")
+                except OSError as e:
+                    raise Unreadable(f"{path} could not be read ({e.strerror or e})") from e
+                if not orphan:
+                    raise ValueError(f"{path} is there already and no part of {self.plan.name} runs it: "
+                                     "remove it, then retry. Nothing was started")
+            fields = ("part", "state", "step", "exit_code", "error", "question", "finished", "pid", "_live", "log_offset",
+                      "progress", "_stop", "_decision", "_key", "_url", "_roles", "_agent_keys", "caps")
+            was, made = {k: getattr(self, k) for k in fields}, False
+            try:
+                self._credentials(None, None, env)
+                if not os.path.lexists(path):
+                    _write_script(self.dir, name, text)  # first: a record never names a script that is not there
+                    made = True
+                self.plan.parts.append(dict(part))
+                self.part = [p["id"] for p in self.plan.steps()].index(part["id"])
+                self.state, self.step, self.exit_code, self.error, self.question, self.finished = "preparing", "", None, None, None, None
+                self.pid, self._live, self.log_offset, self.progress = None, None, 0, None
+                self._stop, self._decision = threading.Event(), threading.Event()
+                if settle and settle[0] in self.caps and self.caps[settle[0]] == settle[1]:
+                    self.caps = {k: v for k, v in self.caps.items() if k != settle[0]}
+                # a record from before plan.json stays one until the part has started: no file of the run's is rewritten here
+                if not self._save(strict=True, inline=not self._planned):
+                    raise ValueError(f"{self.plan.name} was deleted: nothing was started")
+            except BaseException as err:
+                for k, v in was.items():
+                    setattr(self, k, v)
+                if self.plan.parts and self.plan.parts[-1].get("id") == part["id"]:
+                    self.plan.parts.pop()
+                if made:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        if isinstance(err, OSError) and not isinstance(err, Unreadable):
+                            raise OSError(err.errno, f"{err.strerror or err}; {path} stays: remove it before a retry") from err
+                raise
             self.log(f"— {part['label']}, on {self.plan.host.label if self.on_host else 'this machine'}")
-            self._save()
         self.thread = threading.Thread(target=self._main_again, name=f"run-{self.plan.name}", daemon=True)
         self.thread.start()
         return self
@@ -974,14 +1028,6 @@ class Execution:
     def _deleting(self) -> bool:
         """Its folder went with Delete launch, or a delete holds it: nothing of it is written again."""
         return self.deleted or os.path.realpath(self.dir) in _DELETING
-
-    def drop_cap(self, job_id: str) -> None:
-        """The cap set on the page for ``job_id`` (``caps``) is dropped from the record, once the job's own
-        holds it; nothing is written for a run being deleted."""
-        with self._turn:
-            if job_id in self.caps and not self._deleting():
-                self.caps = {k: v for k, v in self.caps.items() if k != job_id}
-                self._save()
 
     def _main_again(self) -> None:
         try:
@@ -1984,6 +2030,10 @@ EXECUTIONS: Dict[str, Execution] = {}
 
 def start(plan: Plan, **kw) -> Execution:
     return start_all([Execution(plan, **kw)])[0]
+
+
+class Unreadable(OSError):
+    """A key Settings holds for a run, or a file in its folder, could not be read: its message names it."""
 
 
 class NameTaken(ValueError):
