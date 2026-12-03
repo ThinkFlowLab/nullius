@@ -43,8 +43,8 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 
 - Pass or fail: a judge model reads the task, the agent's answer and its last 15 screenshots. A task with no answer fails without the judge.
 - Results change as the live websites change: compare runs made close in time.
-- GPT-4V, the upstream's judge, is no longer served: choose a judge model that takes images for every run. A judge without image input gives no verdict.
-- Like the paper needs an OpenRouter key: OpenRouter still serves gpt-4o-2024-05-13, the model it runs. With Any of your choice and Screenshots, choose a model that takes images.
+- Like the paper sends the paper's judge as gpt-4o-2024-05-13. Any of your choice takes a judge of your choice: choose one that takes images, or the task gets no verdict.
+- Like the paper needs an OpenRouter key: OpenRouter serves gpt-4o-2024-05-13 to the agent and the judge. With Any of your choice and Screenshots, choose an agent model that takes images.
 
 ## Upstream limitations
 
@@ -58,7 +58,8 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 - Choosing gpt-4-vision-preview runs gpt-4o-2024-05-13: OpenAI shut GPT-4V down on 2024-12-06 and named GPT-4o its replacement. These runs do not compare with the paper's GPT-4V rows.
 - The upstream's 90 GAIA web tasks are left out: its judge script never scores them.
 - The paper's text-only model, gpt-4-1106-preview, is not offered: OpenAI shut it down on 2026-10-23, and OpenRouter does not list it. The paper's Claude 3 Opus runs are not in Like the paper: the upstream's agent calls OpenAI's API only.
-- The paper's Table 1 was judged by the retired GPT-4V. Only its Table 3 cell judged by GPT-4o can be approached: choose GPT-4o as judge. No run here is marked comparable with the paper.
+- No run here is marked comparable with the paper. Its Table 1 was judged by GPT-4V; the closest is its Table 3 cell judged by GPT-4o.
+- The paper's judge, GPT-4V (gpt-4-vision-preview), is retired: on OpenRouter it is sent as gpt-4o-2024-05-13. Its verdicts do not compare with GPT-4V's.
 - Runs only on Linux x64 machines.
 - Nullius does not update the dates in Booking and Google Flights tasks: a task whose date has passed can fail whatever the agent does.
 

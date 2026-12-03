@@ -75,8 +75,10 @@
     "says": "the upstream's judge on the task: with no answer in the agent's last message, 0; else a judge model reads the task, the answer and the last 15 screenshots, and the task passes when its reply contains SUCCESS without NOT SUCCESS. A reply with neither has no verdict",
     "judge": {
       "model": "gpt-4-vision-preview",
-      "retired": true,
-      "says": "the upstream's judge prompt at temperature 0, seed 42, at most 1000 output tokens: the paper's GPT-4V judge, shut down by OpenAI on 2024-12-06"
+      "served_as": {
+        "openrouter": "openai/gpt-4o-2024-05-13"
+      },
+      "says": "the upstream's judge prompt at temperature 0, seed 42, at most 1000 output tokens. The paper's judge, GPT-4V, was shut down by OpenAI on 2024-12-06: OpenRouter is sent gpt-4o-2024-05-13 in its place"
     }
   },
   "limits": {
