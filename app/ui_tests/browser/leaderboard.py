@@ -229,6 +229,40 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(evidence.locator('strong')).to_have_text('Retrieval')
         self.assertFalse(self.errors)
 
+    def test_a_radar_s_card_opens_next_to_its_node_or_name_and_the_pointer_reaches_it(self):
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
+            key: labels.check({"schema": 1, "labels": [{"axes": ["Retrieval", "Work"]}] if key == "gaia" else []},
+                              [b for b in benchmarks if b["key"] == key]) for key in {b["key"] for b in benchmarks}}))
+        box = "e=>{const b=e.getBoundingClientRect();return {l:b.left,t:b.top,r:b.right,b:b.bottom}}"
+        evidence = self.page.locator('#lb-evidence')
+        radar = self.page.locator('[data-chart="radars-domains"]')
+        for width, height in ((1400, 1000), (390, 844)):
+            self.page.set_viewport_size({"width": width, "height": height})
+            self.open("/leaderboard")
+            for target, said in ((radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Work"]'), 'Work · Codex'),
+                                 (radar.locator('[data-node="label:Work"]'), 'Work')):
+                self.page.mouse.move(0, 0)
+                target.scroll_into_view_if_needed()
+                target.hover()
+                expect(evidence.locator('strong')).to_have_text(said)
+                card, near = evidence.evaluate(box), target.evaluate(box)
+                self.assertTrue(card["l"] >= 0 and card["t"] >= 0 and card["r"] <= width and card["b"] <= height, (width, card))
+                apart = max(card["l"] - near["r"], near["l"] - card["r"], card["t"] - near["b"], near["t"] - card["b"])
+                self.assertLessEqual(apart, 16, (width, said, card, near))                 # next to what it explains
+                self.page.mouse.move((card["l"] + card["r"]) / 2, (card["t"] + card["b"]) / 2, steps=8)
+                self.page.wait_for_timeout(300)
+                expect(evidence.locator('strong')).to_have_text(said)                      # the pointer reaches it open
+            if width == 1400:                                                               # and it follows on scroll
+                target.evaluate("e=>e.scrollIntoView({block:'center'})")
+                target.click()
+                gap = "document.getElementById('lb-evidence').getBoundingClientRect().top - document.querySelector('[data-chart=\"radars-domains\"] [data-node=\"label:Work\"]').getBoundingClientRect().bottom"
+                before = self.page.evaluate(gap)
+                self.page.mouse.wheel(0, 40)
+                self.page.wait_for_timeout(200)
+                self.page.wait_for_timeout(200)
+                self.assertEqual(self.page.evaluate(gap), before)
+        self.assertFalse(self.errors)
+
     def test_the_card_closes_on_escape_or_a_focus_elsewhere_and_follows_its_score(self):
         self.open("/leaderboard")
         evidence = self.page.locator('#lb-evidence')
