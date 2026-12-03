@@ -67,6 +67,7 @@ class JudgementFollowsTheJob(unittest.TestCase):
         web.shared.open_workspace(a)
         self.judge("job-x")
         self.assertTrue(self.judged("job-x", b), "a judgement made in A does not show in B")
+        self.assertNotIn("judgements-move.js", web.app.test_client().get("/").get_data(as_text=True))   # nothing to move
         workspace.delete(web.shared.WS_HOME, a.name)
         self.assertTrue(self.judged("job-x", b), "deleting A deleted the judgement")
         c = workspace.create(web.shared.WS_HOME, [str(self.tmp / "runs")], "C")
@@ -221,7 +222,9 @@ class JudgementsKeptBefore(unittest.TestCase):
         self.assertEqual(tree(Path(self.ws.dir) / "judgements"), old)    # the old files stay as they were
         self.assertTrue(self.shown())
         self.assertEqual(self.get("/judgements/move").get_json(), {"workspaces": []})
-        self.assertNotIn("data-move-judgements", self.get("/settings?embedded=1").get_data(as_text=True))
+        settings = self.get("/settings?embedded=1").get_data(as_text=True)
+        self.assertIn("data-move-judgements", settings)                   # Move stays at hand; the dialog says what is left
+        self.assertNotIn("data-prompt", settings)
         self.assertNotIn("judgements-move.js", self.get("/").get_data(as_text=True))
 
     def test_judging_a_job_checks_the_form_token_first(self):

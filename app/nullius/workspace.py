@@ -315,7 +315,8 @@ def list_all(home_dir: str) -> list:
 
 def every(home_dir: str) -> list:
     """Every workspace under *home_dir*, for a reader that must miss none: OSError while one
-    there cannot be read (another version, damaged), since what it holds is unknown."""
+    there cannot be read (another version, damaged, denied, roots that are no list of paths),
+    since what it holds is unknown."""
     try:
         names = sorted(os.listdir(home_dir))
     except FileNotFoundError:
@@ -324,10 +325,15 @@ def every(home_dir: str) -> list:
     for name in names:
         try:
             ws = load(home_dir, name)
-        except (TypeError, ValueError) as error:
+            if ws is None and _NAME.fullmatch(name):
+                os.lstat(_path(home_dir, name))          # there, or not to be told: unread
+                raise ValueError("unread")
+            if ws and not all(isinstance(rs, list) and all(isinstance(r, str) for r in rs) for rs in (ws.roots, ws.job_roots)):
+                raise ValueError("invalid roots")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except (OSError, TypeError, ValueError) as error:
             raise OSError(f"workspace {name} cannot be read") from error
-        if ws is None and _NAME.fullmatch(name) and os.path.lexists(_path(home_dir, name)):
-            raise OSError(f"workspace {name} cannot be read")
         found += [ws] if ws else []
     return found
 
