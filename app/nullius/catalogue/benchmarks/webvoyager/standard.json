@@ -1,0 +1,140 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "webvoyager",
+  "label": "WebVoyager",
+  "summary": "Each task is one question on a live website: the upstream's own agent browses it in Chrome, and a judge model reads its answer and last screenshots.",
+  "family": "agent",
+  "needs": [],
+  "upstream": {
+    "repository": "https://github.com/MinorJerry/WebVoyager",
+    "tested": "5a7896738c10bfb8b9edccce6bb0e0411f8ae569",
+    "tested_date": "2024-03-04",
+    "license": "Apache-2.0"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py",
+      "{install}/selenium"
+    ],
+    "install": {
+      "python": "3.10",
+      "pip": [
+        "openai==1.3.0",
+        "selenium==4.15.2",
+        "pillow==10.1.0",
+        "numpy==1.26.4",
+        "httpx==0.27.0"
+      ],
+      "commands": [
+        [
+          "{install}/.venv/lib/python3.10/site-packages/selenium/webdriver/common/linux/selenium-manager",
+          "--browser",
+          "chrome",
+          "--browser-version",
+          "119",
+          "--cache-path",
+          "{install}/selenium",
+          "--force-browser-download"
+        ]
+      ]
+    },
+    "describe": true,
+    "list_command": [
+      "python3",
+      "{here}/driver.py"
+    ]
+  },
+  "datasets": [
+    {
+      "id": "webvoyager",
+      "label": "WebVoyager",
+      "summary": "The 643 tasks on 15 websites the upstream publishes (data/WebVoyager_data.jsonl).",
+      "path": "data/WebVoyager_data.jsonl",
+      "sha256": "69b19fd86c23f1a500244a3724e039aa7ca6a1223d03e11eb10e308d4f11c488",
+      "units": 643
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks",
+    "categories": {
+      "website": {
+        "label": "Website"
+      }
+    }
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no step runs, and the task's folder holds what run.py writes then, its system message alone. The upstream's auto_eval scores a folder with no ANSWER 0 without asking its judge."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the upstream's evaluation/auto_eval.py on the task's folder: with no ANSWER action in the agent's last message, 0; else its judge reads the task, the answer and the last 15 screenshots (run_eval.sh's --max_attached_imgs 15) and passes it when its reply contains SUCCESS and no NOT SUCCESS. A reply with neither has no verdict",
+    "judge": {
+      "model": "gpt-4-vision-preview",
+      "retired": true,
+      "says": "auto_eval_by_gpt4v: its system prompt, temperature 0, seed 42, 1000 output tokens; the paper's GPT-4V evaluator (shut down by OpenAI on 2024-12-06)"
+    }
+  },
+  "limits": {
+    "score_seconds": 600
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's own agent, run.py, on the one task with run.sh's settings: headless Chrome at 1024 by 768, at most 15 steps, the last 3 screenshots kept, the page's elements marked in black, seed 42. Each step it asks its model for one action: click, type, scroll, wait, go back, Google or answer.\n\nWith the accessibility tree, it reads the page as text with the last tree kept, as the README's text-only script runs it.\n\nThe upstream's auto_eval then judges the answer with the last 15 screenshots.",
+      "reference_agent": "WebVoyager",
+      "models": [
+        "gpt-4-vision-preview",
+        "gpt-4-1106-preview",
+        "gpt-4o"
+      ],
+      "default": "gpt-4o",
+      "served_as": {
+        "gpt-4-vision-preview": {
+          "openrouter": "openai/gpt-4o-2024-05-13"
+        },
+        "gpt-4o": {
+          "openrouter": "openai/gpt-4o-2024-05-13"
+        }
+      },
+      "providers": {
+        "openrouter": "openai/"
+      },
+      "comparable": [
+        "gpt-4o"
+      ],
+      "turn_seconds": 1800,
+      "paper": "Table 1 and Table 3: GPT-4V (gpt-4-vision-preview), its text-only baseline (gpt-4-1106-preview) and GPT-4o as the agent's model"
+    },
+    "model": {
+      "summary": "The same agent with any model in its model's place: run.py asks for gpt-4-vision-preview and the relay sends the model chosen. Its scores compare with other runs of this setup.",
+      "runs_as": "gpt-4-vision-preview"
+    }
+  },
+  "options": {
+    "observation": {
+      "label": "Observation",
+      "summary": "What the agent reads of each page (--text_only).",
+      "values": [
+        "screenshots",
+        "accessibility_tree"
+      ],
+      "names": {
+        "screenshots": "Screenshots",
+        "accessibility_tree": "Accessibility tree"
+      },
+      "default": "screenshots",
+      "about": {
+        "screenshots": "a screenshot with marked elements and their text, as run.sh runs it",
+        "accessibility_tree": "the page's accessibility tree alone, as the README's text-only script runs it"
+      },
+      "setups": [
+        "original",
+        "model"
+      ]
+    }
+  }
+}

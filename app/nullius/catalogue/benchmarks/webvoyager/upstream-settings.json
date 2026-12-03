@@ -1,0 +1,275 @@
+[
+  {
+    "entry": "run.py",
+    "setting": "--test_file",
+    "values": "a JSON-lines task file",
+    "default": "data/test.json",
+    "nullius": "dataset:webvoyager"
+  },
+  {
+    "entry": "run.py (README: data/GAIA_web.jsonl)",
+    "setting": "--test_file",
+    "values": "data/GAIA_web.jsonl",
+    "default": "data/test.json",
+    "nullius": "not offered - auto_eval's main judges only the 15 websites' folders, never GAIA's"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--max_iter",
+    "values": "an integer",
+    "default": "5",
+    "nullius": "fixed:15 - run.sh and the paper (at most 15 steps)"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--api_key",
+    "values": "an OpenAI key",
+    "default": "key",
+    "nullius": "fixed:the relay's word - the unit's relay holds the provider's key"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--api_model",
+    "values": "an OpenAI chat model",
+    "default": "gpt-4-vision-preview",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "run.py (model in another's place)",
+    "setting": "--api_model",
+    "values": "any chat model",
+    "default": "gpt-4-vision-preview",
+    "nullius": "setup:model"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--output_dir",
+    "values": "a folder",
+    "default": "results",
+    "nullius": "fixed:the unit's results folder - one trial per task"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--seed",
+    "values": "an integer or none",
+    "default": "none",
+    "nullius": "fixed:42 - run.sh and the README's text-only script"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--max_attached_imgs",
+    "values": "an integer",
+    "default": "1",
+    "nullius": "fixed:3 with screenshots, 1 with the accessibility tree - run.sh and the README's text-only script"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--temperature",
+    "values": "a decimal",
+    "default": "1.0",
+    "nullius": "not offered - its value never reaches the model: call_gpt4v_api sends no temperature"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--download_dir",
+    "values": "a folder",
+    "default": "downloads",
+    "nullius": "fixed:the unit's downloads folder - run.py empties it before each task"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--text_only",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "option:observation"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--headless",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:on - run.sh and the README's text-only script"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--save_accessibility_tree",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:off - neither script passes it"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--force_device_scale",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:off - neither script passes it"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--window_width",
+    "values": "an integer",
+    "default": "1024",
+    "nullius": "fixed:1024 - the paper's window"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--window_height",
+    "values": "an integer",
+    "default": "768",
+    "nullius": "fixed:768 - the paper's window"
+  },
+  {
+    "entry": "run.py",
+    "setting": "--fix_box_color",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:on with screenshots - run.sh; the text-only script marks no boxes"
+  },
+  {
+    "entry": "run.py (hard-coded)",
+    "setting": "OpenAI(api_key=...) base address",
+    "values": "https://api.openai.com/v1",
+    "default": "https://api.openai.com/v1",
+    "nullius": "fixed:OPENAI_BASE_URL, the unit's relay - read by openai 1.3.0, which the driver installs in place of the pinned 1.1.1"
+  },
+  {
+    "entry": "run.py (hard-coded)",
+    "setting": "chat.completions.create max_tokens",
+    "values": "1000",
+    "default": "1000",
+    "nullius": "fixed:1000 - the upstream's"
+  },
+  {
+    "entry": "run.py (hard-coded)",
+    "setting": "text-only call timeout",
+    "values": "30 s",
+    "default": "30 s",
+    "nullius": "fixed:30 s - the upstream's"
+  },
+  {
+    "entry": "run.py (hard-coded)",
+    "setting": "retries of a model call",
+    "values": "10, sleeping 10 s after a rate limit, 15 s after an API error; any other error ends the task",
+    "default": "10",
+    "nullius": "fixed:10 - the upstream's"
+  },
+  {
+    "entry": "run.py (utils.get_pdf_retrieval_ans_from_assistant)",
+    "setting": "a downloaded PDF read by the Assistants API (v1, retrieval tool)",
+    "values": "on",
+    "default": "on",
+    "nullius": "not offered - OpenAI shut the Assistants API down on 2026-08-26 and the relay serves chat only: the step fails, as run.py handles any failed action"
+  },
+  {
+    "entry": "run.py (prompts.py)",
+    "setting": "SYSTEM_PROMPT, SYSTEM_PROMPT_TEXT_ONLY",
+    "values": "the upstream's",
+    "default": "the upstream's",
+    "nullius": "fixed:prompts.py - the upstream's"
+  },
+  {
+    "entry": "run.py (webdriver.Chrome)",
+    "setting": "Chrome",
+    "values": "the machine's Chrome, or Selenium Manager's download",
+    "default": "the machine's",
+    "nullius": "fixed:Chrome for Testing 119 - run.py's headless user agent names Chrome 119; Selenium Manager downloads it into the driver's install"
+  },
+  {
+    "entry": "run.sh",
+    "setting": "the script as a whole",
+    "values": "--headless --max_iter 15 --max_attached_imgs 3 --temperature 1 --fix_box_color --seed 42",
+    "default": "",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "README (text-only script)",
+    "setting": "the script as a whole",
+    "values": "--headless --max_iter 15 --max_attached_imgs 1 --temperature 1 --text_only --api_model gpt-4-1106-preview --seed 42",
+    "default": "",
+    "nullius": "option:observation"
+  },
+  {
+    "entry": "README",
+    "setting": "dates of Booking and Google Flights tasks",
+    "values": "updated by hand before a run",
+    "default": "as published",
+    "nullius": "not offered - Nullius edits no task"
+  },
+  {
+    "entry": "data/tasks_test.jsonl",
+    "setting": "the README's test file",
+    "values": "one task (Cambridge Dictionary--29)",
+    "default": "",
+    "nullius": "not offered - an example of the file run.py reads; each unit writes its own"
+  },
+  {
+    "entry": "data/reference_answer.json",
+    "setting": "reference answers",
+    "values": "the upstream's",
+    "default": "",
+    "nullius": "not offered - no script reads it"
+  },
+  {
+    "entry": "evaluation/auto_eval.py",
+    "setting": "--process_dir",
+    "values": "a folder of task folders",
+    "default": "results",
+    "nullius": "fixed:the unit's task folder - auto_eval_by_gpt4v on one folder, as main calls it per folder"
+  },
+  {
+    "entry": "evaluation/auto_eval.py",
+    "setting": "--lesson_dir",
+    "values": "a folder",
+    "default": "results",
+    "nullius": "not offered - nothing reads it"
+  },
+  {
+    "entry": "evaluation/auto_eval.py",
+    "setting": "--api_key",
+    "values": "an OpenAI key",
+    "default": "key",
+    "nullius": "fixed:the relay's word - the judge's route holds the provider's key"
+  },
+  {
+    "entry": "evaluation/auto_eval.py",
+    "setting": "--api_model",
+    "values": "an OpenAI vision model",
+    "default": "gpt-4-vision-preview",
+    "nullius": "fixed:gpt-4-vision-preview - score.judge, retired: a run names its judge (--judge-model)"
+  },
+  {
+    "entry": "evaluation/auto_eval.py",
+    "setting": "--max_attached_imgs",
+    "values": "an integer",
+    "default": "1",
+    "nullius": "fixed:15 - run_eval.sh, the paper's full trajectory"
+  },
+  {
+    "entry": "evaluation/auto_eval.py (hard-coded)",
+    "setting": "webs and folder numbers main judges",
+    "values": "the 15 websites, 0 to 45",
+    "default": "",
+    "nullius": "fixed:each unit's folder - auto_eval_by_gpt4v, as main calls it for each website's task folder"
+  },
+  {
+    "entry": "evaluation/auto_eval.py (hard-coded)",
+    "setting": "temperature, seed, max_tokens",
+    "values": "0, 42, 1000",
+    "default": "",
+    "nullius": "fixed:0, 42, 1000 - the upstream's"
+  },
+  {
+    "entry": "evaluation/run_eval.sh",
+    "setting": "the script as a whole",
+    "values": "--process_dir ../results/examples --max_attached_imgs 15",
+    "default": "",
+    "nullius": "fixed:15 screenshots - the score"
+  },
+  {
+    "entry": "requirements.txt",
+    "setting": "openai, selenium, pillow",
+    "values": "openai==1.1.1, selenium==4.15.2, pillow==10.1.0",
+    "default": "",
+    "nullius": "fixed:openai 1.3.0, selenium 4.15.2, pillow 10.1.0, numpy 1.26.4, httpx 0.27.0 - 1.1.1 sends its calls around the relay; without numpy and httpx below 0.28 the upstream does not import"
+  }
+]
