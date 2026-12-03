@@ -186,7 +186,7 @@ class RunRoutes(unittest.TestCase):
         with patch.object(execution, "reserve", another):
             self.assertEqual(web.execute.begin(plans), ([], execution.name_taken("late"), 409))
         self.assertEqual((dict(execution.EXECUTIONS), self.adopted), ({}, []))   # no workspace was given the other launch's jobs
-        self.assertEqual(sorted(p.name for p in late.iterdir()), [".reserved", "plan.json"]); self.assertEqual((late / "plan.json").read_text(), "theirs")
+        self.assertEqual(sorted(p.name for p in late.iterdir()), [".launching", "plan.json"]); self.assertEqual((late / "plan.json").read_text(), "theirs")
         self.assertFalse((self.tmp / "runs" / "fresh").exists())                                  # this launch's own folder, plan and script included, gone
 
     def test_a_folder_a_killed_launch_left_without_its_record_frees_its_name_and_no_other_is_touched(self):
@@ -195,7 +195,7 @@ class RunRoutes(unittest.TestCase):
                  "ex = execution.Execution(execution.Plan(name='crashed', script='true'), root=sys.argv[2])\n"
                  "execution.reserve([ex]); ex._save_plan(); os.kill(os.getpid(), signal.SIGKILL)")
         self.assertEqual(subprocess.run([shutil.which("python3"), "-c", crash, str(APP), str(runs)]).returncode, -9)
-        self.assertEqual(sorted(p.name for p in (runs / "crashed").iterdir()), [".reserved", "plan.json", "run.sh"])
+        self.assertEqual(sorted(p.name for p in (runs / "crashed").iterdir()), [".launching", "plan.json", "run.sh"])
         started, problem, status = web.execute.begin([execution.Plan(name="crashed", script="true")])
         self.assertEqual((problem, status), ("", 200)); self.wait()
         self.assertEqual(execution.recorded(str(runs / "crashed"))[0]["id"], started[0].id)
