@@ -15,6 +15,8 @@ import time
 import unittest
 from unittest import mock
 
+from tests.execution_support import gone
+
 HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "nullius", "catalogue", "benchmarks", "webvoyager")
 TASK = {"web_name": "ArXiv", "id": "ArXiv--0", "ques": "Find the latest preprint.", "web": "https://arxiv.org/"}
@@ -29,15 +31,6 @@ def load(up, dataset, selenium):
             mock.patch.dict(os.environ, NULLIUS_UPSTREAM=up, NULLIUS_DATASET=dataset):
         spec.loader.exec_module(module)
     return module
-
-
-def gone(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    with open(f"/proc/{pid}/stat") as f:
-        return f.read().split()[2] == "Z"        # a zombie its reaper has not collected yet holds no process
 
 
 class Case(unittest.TestCase):
