@@ -116,6 +116,7 @@ a restart, and ``summary``'s ``stages`` is them folded for the page.
 from __future__ import annotations
 
 import base64
+import errno
 import fcntl
 import hashlib
 import json
@@ -2214,6 +2215,40 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
             "workspaces": list(dict.fromkeys(w["ws"].label for r in runs for w in r["workspaces"])), "hosts": copies}
 
 
+def _remove_run(path: str) -> None:
+    """Remove the run folder *path*: refused before anything goes when it, or
+    the runs root, does not let its entries go; else its subfolders, its other
+    files, ``plan.json`` and ``run.json`` last, and its scripts written again,
+    byte for byte, when one of its files cannot go, so a removal stopped part way leaves a run
+    still listed and deletable again. An entry gone since the listing (a save
+    completed) counts as removed."""
+    for folder in (path, os.path.dirname(path)):
+        if not os.access(folder, os.W_OK | os.X_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), folder)
+    last = {PLAN: 1, RECORD: 2}
+    with os.scandir(path) as listed:
+        entries = sorted(((e.path, e.is_dir(follow_symlinks=False), last.get(e.name, 0)) for e in listed),
+                         key=lambda e: (not e[1], e[2]))
+    scripts = {}
+    for entry, folder, _ in entries:
+        try:
+            if folder:
+                shutil.rmtree(entry)
+                continue
+            if entry.endswith(".sh"):
+                with open(entry, "rb") as fh:
+                    scripts[os.path.basename(entry)] = fh.read()
+            os.remove(entry)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            for name, data in scripts.items():
+                if not os.path.exists(os.path.join(path, name)):
+                    ondisk.write_whole(os.path.join(path, name), data)
+            raise
+    os.rmdir(path)
+
+
 def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), run: Optional[Callable] = None) -> dict:
     """Delete the runs *names* of one launch (``deletion`` says what goes):
     per run its folder, its entry here, its roots, parsed jobs and judgements
@@ -2227,7 +2262,7 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
     went = []
     for r in gone["runs"]:
         try:
-            shutil.rmtree(r["dir"])
+            _remove_run(r["dir"])
         except OSError as e:
             gone["stays"].append(r["name"])
             gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}")
