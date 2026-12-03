@@ -2384,13 +2384,15 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
         dirs = parse.find_job_dirs(roots)
         jobs = workspace.load_jobs(ws, roots, ends)
         judged = []
-        if final:                            # the workspace's records from before: those of its jobs alone copied in
+        # the workspace's records from before: those of its jobs alone copied in; one that cannot be read keeps its own
+        if final and workspace.readable(ws):
             done = judgements.adopt_owned(ws, dirs=set(dirs)) or set()
             judged = [d for d in judgements.job_dirs(ws.dir, [j.job_id for j in jobs])
                       if all(os.path.join(d, n) in done for n in os.listdir(d) if n.endswith(".json"))]
-        else:                                # else counted as they are
+        elif not final:                      # else counted as they are
             olds += [judgements.overlay(ws.dir, j) for j in jobs]
-        held.append({"ws": ws, "roots": roots, "jobs": dirs, "judged": judged})
+        unread = final and not workspace.readable(ws) and bool(judgements.job_dirs(ws.dir, [j.job_id for j in jobs]))
+        held.append({"ws": ws, "roots": roots, "jobs": dirs, "judged": judged, "unread": unread})
     uids = {j.uid: j.uid_source for j in (parse.parse_job(d, trials=False) for d in parse.find_job_dirs([os.path.join(path, "jobs")]))
             if j.uid}
     return {"name": name, "dir": path, "bytes": size_of(path), "host": host, "workspaces": held, "uids": uids,
@@ -2398,24 +2400,26 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
             "judgements": judgements.records_of(judgements.home(), uids, olds)}
 
 
-def _judged_elsewhere(home: str, paths: list, uids: set) -> set:
+def _judged_elsewhere(home: str, paths: list, uids: set) -> tuple:
     """Which of the jobs *uids* of the run folders *paths*, deleted together,
-    keep their judgements: those with another folder of the same identity
-    outside them - a copy - under a root of any workspace or another run, read
-    afresh, never from a cache; all of them when one of those roots, or a
-    workspace, cannot be read, since who owns them is then unknown."""
+    keep their judgements, and why when it is not a copy: those with another
+    folder of the same identity outside them - a copy - under a root of any
+    workspace or another run, read afresh, never from a cache; all of them when
+    one of those roots, or a workspace, cannot be read, since who owns them is
+    then unknown, with what could not be read."""
     try:
-        return _copies(home, paths, uids)
-    except OSError:
-        return set(uids)
+        return _copies(home, paths, uids), ""
+    except OSError as e:
+        return set(uids), f"{e.filename} cannot be read: {e.strerror}" if e.filename else str(e)
 
 
 def _copies(home: str, paths: list, uids: set) -> set:
     outside = lambda d: all(os.path.commonpath([os.path.realpath(d), p]) != p for p in paths)
     roots = []
     for ws in workspace.every(home):
-        if not all(os.path.isdir(r) for r in workspace.walked(ws)):
-            return set(uids)
+        for r in workspace.walked(ws):
+            if not os.path.isdir(r):
+                raise OSError(f"{r}, a root of workspace {ws.name}, cannot be found")
         roots += workspace.walked(ws)
     roots += [j for parent in {os.path.dirname(p) for p in paths} for e in os.scandir(parent)
               if e.is_dir(follow_symlinks=False) and e.path not in paths and os.path.isdir(j := os.path.join(e.path, "jobs"))]
@@ -2427,14 +2431,23 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
     """What deleting the runs *names* of one launch removes: per run (``runs``)
     its folder and size, the host copy that is its own, and per workspace that
     holds it its roots, parsed jobs and judgement folders; the totals, and the
-    number of copies per host. ValueError when any of them is alive or is not
-    a run: nothing goes then. ``holding``: a run folder's ``workspace.holding``,
+    number of copies per host. ValueError when any of them is alive, is not
+    a run or is among a workspace's roots that are not all paths: nothing goes then. ``holding``: a run folder's ``workspace.holding``,
     when the caller has it already. Its judgement folders in the user's store
     (``judged``) are those of every job of the runs; ``delete`` decides which
     go once the runs went."""
-    holding = holding or (lambda path: workspace.holding(home, path))
+    holding, memo = holding or (lambda path: workspace.holding(home, path)), {}
+
+    def held(path):
+        if path not in memo:
+            memo[path] = holding(path)
+        return memo[path]
+    for n in dict.fromkeys(names):           # every run first: a refusal writes nothing
+        for ws, _ in held(run_folder(n, root)):
+            if not workspace.path_list(ws.roots):    # its roots could not be written without the run's: nothing goes
+                raise ValueError(f"{n} is in workspace {ws.name}, whose roots are not all paths: repair its workspace.json")
     ends = run_ends()
-    runs = [_run_deletion(n, home, root, holding, ends, final) for n in dict.fromkeys(names)]
+    runs = [_run_deletion(n, home, root, held, ends, final) for n in dict.fromkeys(names)]
     copies: Dict[str, int] = {}
     for r in runs:
         if r["host"]:
@@ -2547,8 +2560,13 @@ def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optio
                 gone["kept"].append(f"the copy of {r['name']} on {host.label} stays: " + redact.redact(out.strip()[-200:]))
     # a run that stayed, even in part, keeps its jobs' identities as they were read before the delete
     uids = {u for r in went for u in r["uids"]} - {u for r in gone["runs"] if r not in went for u in r["uids"]}
+    # a workspace that cannot be read keeps its records from before, as the user's store does its own then
+    whys = [f"workspace {w['ws'].name} cannot be read" for r in went for w in r["workspaces"] if w["unread"]]
     if uids and judgements.job_dirs(judgements.home(), sorted(uids)):
-        uids -= _judged_elsewhere(home, [r["dir"] for r in went], uids)
+        kept, why = _judged_elsewhere(home, [r["dir"] for r in went], uids)
+        uids -= kept
+        whys.append(why)
         for d in judgements.job_dirs(judgements.home(), sorted(uids)):
             judgements.remove(d)
+    gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
     return gone

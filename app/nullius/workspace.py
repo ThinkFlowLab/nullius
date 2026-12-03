@@ -291,8 +291,7 @@ def load(home_dir: str, name: str, *, strict: bool = False) -> Workspace | None:
         if strict and (ws.name != name
                        or any(not isinstance(getattr(ws, k), str) for k in ("uid", "name", "label", "created", "opened"))
                        or not isinstance(ws.closed, bool)
-                       or any(not isinstance(roots, list) or any(not isinstance(r, str) for r in roots)
-                              for roots in (ws.roots, ws.job_roots))):
+                       or not readable(ws)):
             raise ValueError("invalid workspace fields")
         return ws
     except (TypeError, ValueError) as error:
@@ -313,6 +312,23 @@ def list_all(home_dir: str) -> list:
     return sorted(found, key=lambda w: w.opened, reverse=True)
 
 
+UNREADABLE = "Unreadable: repair its workspace.json"
+
+
+def _is_path(r) -> bool:
+    return isinstance(r, str) and r != "" and "\0" not in r
+
+
+def path_list(rs) -> bool:
+    """Whether *rs*, a workspace's roots or job roots, is a list of paths."""
+    return isinstance(rs, list) and all(map(_is_path, rs))
+
+
+def readable(ws: Workspace) -> bool:
+    """Whether *ws*'s roots and job roots are lists of paths: else what it holds is unknown."""
+    return path_list(ws.roots) and path_list(ws.job_roots)
+
+
 def every(home_dir: str) -> list:
     """Every workspace under *home_dir*, for a reader that must miss none: OSError while one
     there cannot be read (another version, damaged, denied, roots that are no list of paths),
@@ -328,7 +344,7 @@ def every(home_dir: str) -> list:
             if ws is None and _NAME.fullmatch(name):
                 os.lstat(_path(home_dir, name))          # there, or not to be told: unread
                 raise ValueError("unread")
-            if ws and not all(isinstance(rs, list) and all(isinstance(r, str) for r in rs) for rs in (ws.roots, ws.job_roots)):
+            if ws and not readable(ws):
                 raise ValueError("invalid roots")
         except (FileNotFoundError, NotADirectoryError):
             continue
@@ -345,9 +361,9 @@ def walked(ws: Workspace) -> list:
 
 
 def last_open(home_dir: str) -> Workspace | None:
-    """The workspace opened last, unless the user closed it."""
+    """The workspace opened last, unless the user closed it or it cannot be read."""
     last = next(iter(list_all(home_dir)), None)
-    return None if last is None or last.closed else last
+    return None if last is None or last.closed or not readable(last) else last
 
 
 def find_by_roots(home_dir: str, roots, besides: str = "") -> Workspace | None:
@@ -410,6 +426,8 @@ def rename(home_dir: str, ws: Workspace, label: str) -> Workspace:
         now = _still(ws, load(home_dir, ws.name))
         if now is None:
             return ws
+        if not readable(now):
+            raise ValueError(UNREADABLE)
         if name and name != ws.name:
             # a directory there that holds no workspace - left behind, half made - is taken too
             taken = {w.name for w in list_all(home_dir)} | set(os.listdir(home_dir))
@@ -552,7 +570,9 @@ def holding_all(home_dir: str, folders) -> dict:
     inside = {f: os.path.join(os.path.realpath(f), "") for f in folders}
     found = {f: [] for f in folders}
     for ws in list_all(home_dir):
-        real = [(r, os.path.join(os.path.realpath(r), "")) for r in ws.roots]
+        # the paths of roots it cannot all read too: a holder known, whose Delete is refused (``execution``)
+        listed = [r for r in ws.roots if _is_path(r)] if isinstance(ws.roots, list) else []
+        real = [(r, os.path.join(os.path.realpath(r), "")) for r in listed]
         for f, prefix in inside.items():
             roots = [r for r, rr in real if rr.startswith(prefix)]
             if roots:
@@ -562,11 +582,14 @@ def holding_all(home_dir: str, folders) -> dict:
 
 def forget(ws: Workspace, roots, job_dirs) -> None:
     """*ws* without *roots*, and without its parsed jobs of *job_dirs*."""
-    def drop_roots(now):
-        now.roots = [r for r in now.roots if r not in roots]
-        now.job_roots = [r for r in now.job_roots if r not in roots]
+    def drop_roots(now):                              # a field that is no list of paths stays as it is, to be repaired
+        if path_list(now.roots):
+            now.roots = [r for r in now.roots if r not in roots]
+        if path_list(now.job_roots):
+            now.job_roots = [r for r in now.job_roots if r not in roots]
     _change(ws, drop_roots)
-    ws.job_roots = [r for r in ws.job_roots if r not in roots]
+    if path_list(ws.job_roots):
+        ws.job_roots = [r for r in ws.job_roots if r not in roots]
 
     def drop(index):
         # a root already gone from disk finds no job dirs: its entries go by where they were
@@ -807,7 +830,11 @@ def _holds(ws: Workspace) -> Callable | None:
         now = None
     if now is None:
         return None
-    kept = walked(now)
+    if readable(now):
+        kept = walked(now)
+    else:                                # one that cannot all be read holds only what its paths name
+        listed = lambda rs: [r for r in rs if _is_path(r)] if isinstance(rs, list) else []
+        kept = listed(now.roots) + [r for r in listed(now.job_roots) if _inside(r, now.imports_dir)]
     return lambda job_dir: _under(job_dir, kept)
 
 
