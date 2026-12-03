@@ -19,11 +19,14 @@
     "setup.sh installs Chromium with playwright, which the project does not declare: at this commit the step fails. The coordinate-based agents import playwright too.",
     "The Kimi and Qwen agents call their providers at fixed addresses, with keys read from their own variables.",
     "The step limit does not reach the agent: the upstream passes it to Agent() (evaluation/agents.py:204) and calls agent.run() without it (:210). A run stops at browser-use's own default of 500 steps, the unit's time or the spend cap.",
-    "12 tasks pass on their seed state, before any agent acts: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20. The null control passes these 12."
+    "12 tasks pass on their seed state, before any agent acts: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20. The null control passes these 12.",
+    "While a unit or a control runs, the app's server.py listens on every interface and accepts PUT /api/state without authentication."
   ],
   "limitations": [
     "The upstream's GPT-4o and Claude agents run here. The paper's agents do not: Gemini's calls use Google's own API, which the relay does not serve, and Kimi's and Qwen's go to fixed addresses.",
     "The Claude agent asks for claude-sonnet-4-6-20250514, an ID OpenRouter does not list: it is sent as Claude Sonnet 4.6.",
+    "The Claude agent needs a provider that serves Anthropic's Messages API: OpenRouter or a custom provider. On the OpenAI provider its calls fail. Its tasks then count as agent misses.",
+    "The upstream's claude-cu and gemini-cu agents are not offered. Both import playwright. The project does not declare it, and the entry's environment does not install it. gemini-cu also calls Google's own API, which the relay does not serve.",
     "Runs compare with each other only: none of the paper's three agents runs here.",
     "Function tasks are not offered: the upstream uses them to test its apps; its reported rates are over real tasks.",
     "On a machine with Google Chrome in /usr/bin or /usr/local/bin, browser-use starts that Chrome instead of the entry's Chromium.",
