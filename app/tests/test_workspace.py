@@ -626,10 +626,81 @@ class Cache(unittest.TestCase):
         self.assertEqual(workspace.job_index(self.ws), {})
         self.assertEqual(self.ws.n_cached, 0)
 
+    def test_the_index_carries_a_version_and_one_without_is_read(self):
+        workspace.load_job(self.ws, self.job_dir)
+        with open(workspace._index_path(self.ws), encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertEqual((data["version"], list(data["jobs"])), (workspace.INDEX_VERSION, [self.job_dir]))
+        bare = {self.job_dir: {"job_id": "job-a", "n_trials": 2, "dataset": "tau3-bench", "agent": "MyAgent"}}
+        _write_json(workspace._index_path(self.ws), bare)                 # as written before the version
+        self.assertEqual(workspace.job_index(self.ws), bare)
+        for damaged in (b"\xff", json.dumps({"version": workspace.INDEX_VERSION, "jobs": {**bare, "/x": None}}).encode(),
+                        json.dumps({**bare, "/x": None}).encode()):
+            with open(workspace._index_path(self.ws), "wb") as fh:
+                fh.write(damaged)
+            self.assertIn(workspace.job_index(self.ws), ({}, bare))       # unreadable is no index; a bad entry is left out
+        _write_json(workspace._index_path(self.ws), {"/x": {"job_id": "job-a", "agent": 13}})
+        self.assertEqual(workspace.job_index(self.ws), {"/x": {"job_id": "job-a"}})      # nor a field of the wrong type
+
+    def test_a_load_and_a_forget_at_once_lose_neither_change(self):
+        other = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, other, True)
+        gone = _job_dir(other, "job-b")
+        workspace.load_jobs(self.ws, [self.root, other])
+        late = _job_dir(self.root, "job-c")
+        _job_dir(other, "job-d")                                          # first parsed after its root was forgotten
+        made = [_job_dir(self.ws.imports_dir, n) for n in ("kept", "stray")]          # converted before: one a job root
+        self.ws.job_roots = [self.root, other, made[0]]; workspace.save(self.ws)
+        load_job = workspace.load_job
+
+        def forget_meanwhile(ws, job_dir, *rest):                         # the other request, between read and write
+            if job_dir == late:
+                workspace.forget(workspace.load(self.home, self.ws.name), [other], [gone])
+            return load_job(ws, job_dir, *rest)
+        with patch.object(workspace, "load_job", side_effect=forget_meanwhile):
+            workspace.load_jobs(self.ws, [self.root, other, *made])
+        self.assertEqual(sorted(workspace.job_index(self.ws)), sorted([self.job_dir, late, made[0]]))
+
+    def test_a_slower_load_leaves_the_entry_a_newer_one_wrote(self):
+        parse_job = parse.parse_job
+
+        def newer_meanwhile(*args, **kwargs):                             # the other request, after this parse
+            job = parse_job(*args, **kwargs)
+            _job_dir(self.root, n=3); os.utime(self.job_dir, None)
+            with patch.object(parse, "parse_job", parse_job):
+                workspace.load_job(replace(self.ws), self.job_dir)
+            return job
+        with patch.object(parse, "parse_job", side_effect=newer_meanwhile):
+            workspace.load_job(self.ws, self.job_dir)
+        self.assertEqual(workspace.job_index(self.ws)[self.job_dir]["n_trials"], 3)
+
+    def test_a_load_that_outlives_a_rename_makes_no_old_folder(self):
+        write = workspace._write_cache
+
+        def renamed(ws, *rest):                                           # the other request, before the index write
+            write(ws, *rest)
+            workspace.rename(self.home, workspace.load(self.home, self.ws.name), "moved")
+        with patch.object(workspace, "_write_cache", side_effect=renamed):
+            workspace.load_job(self.ws, self.job_dir)
+        self.assertFalse(os.path.exists(self.ws.dir))
+
+    def test_a_refresh_waits_for_an_index_write_and_leaves_no_entry(self):
+        inside, go = threading.Event(), threading.Event()
+        write = workspace._write_index
+
+        def held_up(ws, index):
+            inside.set(); go.wait(5)
+            write(ws, index)
+        with patch.object(workspace, "_write_index", side_effect=held_up):
+            writer = threading.Thread(target=workspace.load_job, args=(self.ws, self.job_dir)); writer.start()
+            inside.wait(5)
+            refresh = threading.Thread(target=workspace.clear_cache, args=(self.ws,)); refresh.start()
+            refresh.join(0.2)                                             # held at the lock, or done before the write
+            go.set(); writer.join(); refresh.join()
+        self.assertEqual(workspace.job_index(self.ws), {})
+
     def test_corrupt_cache_falls_back_to_parse(self):
         workspace.load_job(self.ws, self.job_dir)
-        path = next(os.path.join(self.ws.jobs_dir, n) for n in os.listdir(self.ws.jobs_dir)
-                    if n != "index.json")
+        path = workspace._cache_file(self.ws, self.job_dir)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("{not json")
         workspace._DECODED.clear()                       # a new process: only the file on disk

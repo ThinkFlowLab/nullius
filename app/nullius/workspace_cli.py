@@ -57,7 +57,7 @@ def row(ws: workspace.Workspace) -> dict:
         "n_cached": ws.n_cached,
         "jobs": [{"dir": job_dir, "job_id": entry.get("job_id"), "n_trials": entry.get("n_trials"),
                   "dataset": entry.get("dataset"), "agent": entry.get("agent")}
-                 for job_dir, entry in index.items() if isinstance(entry, dict)],
+                 for job_dir, entry in index.items()],
         "created": ws.created,
         "opened": ws.opened,
     }
