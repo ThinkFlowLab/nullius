@@ -484,7 +484,8 @@ def run_stop(run_id):
     ex = execution.EXECUTIONS.get(run_id)
     if ex is None:
         abort(404)
-    ex.stop()
+    if not execution.stop(ex):                   # a suite's Stop is its whole queue's, saved before its runs are told
+        return jsonify({**ex.summary(), "ok": False, "error": "The Stop could not be saved, so no run was told: stop it again."}), 503
     return jsonify(ok=True, **ex.summary())
 
 
