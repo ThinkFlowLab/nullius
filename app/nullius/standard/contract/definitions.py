@@ -1943,6 +1943,10 @@ def problems(d: dict, kind: str) -> List[str]:
         if only is not None and (not isinstance(only, list) or not only or len(set(map(str, only))) != len(only)
                                  or not all(isinstance(k, str) and _KEY.match(k) for k in only)):
             bad.append("only_for: the keys of the benchmarks it is the reference agent of, each once")
+        only_on = d.get("backends")
+        if only_on is not None and (not isinstance(only_on, list) or not only_on or len(set(map(str, only_on))) != len(only_on)
+                                    or not all(k in names.BACKENDS for k in only_on)):
+            bad.append(f"backends: the backends it runs on alone, each once, of {', '.join(names.BACKENDS)}")
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))

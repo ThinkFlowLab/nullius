@@ -14,7 +14,7 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | List of units | The tasks a standard run takes by their ids, from a file ([`--units FILE`](cli/run.md#a-list-of-units)) |
 | Task set | A named, frozen list of a dataset's units that a run can take ([`--set NAME`](cli/task-sets.md)) |
 | Verifier | The benchmark's own scoring: tests, an exact answer, a judge model |
-| Suite | A fixed, dated selection of tasks from several benchmarks, each at its pin |
+| Suite | A fixed, dated selection of tasks from several benchmarks, each at its pin, run from the builder as one launch of ordinary runs, one after the other ([A suite](cli/run.md#a-suite)) |
 | Setup | Who answers: `original` (the published pipeline and models), `model` (that pipeline, your model), or your agent or Module |
 | Control | A run with no agent: `nop` does nothing, `oracle` applies the reference solution |
 
@@ -82,6 +82,7 @@ Several web UIs and commands may use one profile (`NULLIUS_HOME`) at once, withi
 
 - Each runs folder (`RUNS_DIR`) is followed by one web UI; a second on the same folder refuses to start. Stopping a run goes through the web UI that follows it.
 - A job folder has one writer at a time: `standard run`, `standard rerun` or the run itself.
+- A suite's runs start one after the other: each once the saved record of the run before it says it ended. A record that cannot be read holds the next run until it can.
 - Settings, Leaderboard weights, access tokens, proofs, task flags and task sets change under their own lock. Files are replaced whole, never half written.
 
 Supported:

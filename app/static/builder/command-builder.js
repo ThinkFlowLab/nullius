@@ -552,7 +552,7 @@
   // A check's chips on the Agent step: its proof on each chosen dataset (the first when none is), never a sum,
   // since a proof is a dataset's own and datasets can share tasks (GSM8K-Platinum is GSM8K test, cleaned).
   // Several: one row each, named by its dataset.
-  const controlChips = (o, b, ids) => { const chosen = b.datasets.filter(x => ids.includes(x.id)), ds = chosen.length ? chosen : b.datasets.slice(0, 1);
+  const controlChips = (o, b, ids) => { if (b.suite) return ''; const chosen = b.datasets.filter(x => ids.includes(x.id)), ds = chosen.length ? chosen : b.datasets.slice(0, 1);
     const chip = x => controlChip(((x || {}).controls || []).find(c => c.key === o.key) || {...o, from: o.summary}, true, ds.length > 1 ? x.label : '');
     return ds.length > 1 ? `<span class="std-ctls">${ds.map(chip).join('')}</span>` : chip(ds[0]); };
   const checkChip = (name, proven, failed, says) => { const p = proofOf(proven, failed); if (p.state === 'ok') { p.title = [says, proven.passed, p.title].filter(Boolean).join(' · '); p.text = ''; }
@@ -775,7 +775,7 @@
   // pressed as the recipe chooses (nullius-pick changes the recipe).
   const grids = [
     {slot: 'nb-bench-grid', store: 'nb-bench-view', url: () => '/new-run/benchmarks?', chosen: rec => [C.benchKey(rec)], after: benchTasks},
-    {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark}) + '&', chosen: rec => C.chosenOf(rec)},
+    {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark, ...((C.standardBench(rec) || {}).suite ? {members: (rec.datasets || []).join(',')} : {})}) + '&', chosen: rec => C.chosenOf(rec)},
   ];
   grids.forEach(g => { g.view = 'cards'; g.ref = ''; g.node = null; try { g.view = localStorage.getItem(g.store) === 'table' ? 'table' : 'cards'; } catch {} });
   const placeGrids = () => grids.forEach(placeGrid);
@@ -835,6 +835,7 @@
     placeGrid(g);
   }
   function modelChoiceCards(rec) {
+    if ((C.standardBench(rec) || {}).suite) return '';     // each member keeps its own judge and user simulator
     const hasPaper = C.paperOffered(rec), on = rec.model_choice || 'any';
     return `<div class="nb-pick-grid std-optgrid" role="group" aria-label="Model choice">${tile({attr:'model-choice',key:'paper',title:'Like the paper',on:on==='paper',disabled:!hasPaper,why:'Paper models unavailable',note:hasPaper?'':'Paper models unavailable'})}`
       + (C.leaderboard(rec) ? tile({attr:'model-choice',key:'leaderboard',title:'Like the leaderboard',on:on==='leaderboard'}) : '')
@@ -851,6 +852,9 @@
       const shown = nested ? b.datasets.filter(x => !x.subset_of) : b.datasets;
       const on = x => nested ? chosen.some(id => C.wholeOf(b, id) === x.id) : chosen.includes(x.id);
       const du = b.units || {noun: 'unit', nouns: 'units'};   // a dataset's count, and a task set's, is the benchmark's, whoever runs it
+      // a suite: its members are its datasets, each with the tasks the suite fixed, its options and proofs its benchmark's own
+      if (b.suite) return `<div class="nb-sectionhead"><h2>Which members?</h2></div>`
+        + `<div class="nb-pick-grid std-optgrid">${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label, meta: x.units + ' ' + (x.units === 1 ? du.noun : du.nouns)})).join('')}</div>`;
       return `<div class="nb-sectionhead"><h2>Which datasets?</h2></div>`
         + `<div class="nb-pick-grid std-optgrid">${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
           tip: x.summary || '', meta: x.units ? x.units + ' ' + du.nouns : '', foot: datasetChecks(b, x)})).join('')}</div>`
@@ -915,8 +919,8 @@
       const all = mine ? String(mine.units) : ds && ds.units ? String(ds.units) : 'all', most = /^\d+$/.test(all) ? all : '';
       // the field takes that many at most: more would be all of them
       return '<div class="nb-sectionhead"><h2>Scope</h2></div><div class="nb-two">'
-        + field('Number of ' + u.nouns, 'limit', rec.limit, {type: 'number', min: 1, max: most, placeholder: all,
-            hint: 'Empty: all' + (most ? ' ' + most : '') + per + '. Else the first ones, in order.'})
+        + (b.suite ? '' : field('Number of ' + u.nouns, 'limit', rec.limit, {type: 'number', min: 1, max: most, placeholder: all,
+            hint: 'Empty: all' + (most ? ' ' + most : '') + per + '. Else the first ones, in order.'}))
         + field('Concurrent ' + u.nouns, 'concurrency', rec.concurrency, {type: 'number', min: 1, max: 32, placeholder: rec.backend === 'boat' ? String((schema.standardHere || {}).boatSlots || 'Boat\'s limit') : '1'}) + '</div>'
         + '<div class="nb-two">' + field('Attempts per ' + u.noun, 'repeat', rec.repeat || '', {type: 'number', min: 1, max: 32, placeholder: '1',
             hint: 'Each ' + esc(u.noun) + ' is run and scored this many times.'})
@@ -1377,7 +1381,7 @@
     if(C.providerBlocker(rec))return;   // the button is disabled then; /run refuses the same
     if(!(prereq.out&&prereq.out.ready))return;   // Run waits for the prerequisites
     // A runner of its own sends its choices only: /run compiles them again from the definition file.
-    if(C.isStandard(rec)){body={name:rec.name,where:rec.where,recipe:rec};ask=runnerOut&&runnerOut.confirm;}
+    if(C.isStandard(rec)){body={name:rec.name,where:rec.where,recipe:rec,...(runnerOut&&runnerOut.suite?{reviewed:runnerOut.suite.digest}:{})};ask=runnerOut&&runnerOut.confirm;}   // a suite: what Review showed, by its digest
     else{const plan=C.runnable(rec); if(plan.errors.length)return; body={name:rec.name,script:plan.script,where:rec.where,tasks:plan.tasks,model:plan.model,jobs:plan.jobs,parts:plan.parts,recipe:rec}; ask=plan.confirm;}   // the recipe travels with the run
     if(ask&&!window.confirm(ask)){say('Not started.');return;}
     const b=$('#nb-run'); b.disabled=true; say('starting…');

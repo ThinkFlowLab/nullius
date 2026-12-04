@@ -209,3 +209,82 @@ def freeze(s: dict, benches: List[dict], chosen: Optional[List[str]] = None, *, 
         except sets.Refused as e:
             raise Refused(str(e))
     return out
+
+
+def backend_for(settings: dict, other: Optional[dict], asked: str = "local") -> Tuple[str, str]:
+    """(backend, why not) of one run: the suite's for the member's benchmark (``settings``), else the one its agent
+    needs (``backends``, the first of them when ``asked`` is not one), else ``asked``."""
+    fixed, needs = settings.get("backend") or "", list((other or {}).get("backends") or [])
+    if fixed and needs and fixed not in needs:
+        return fixed, f"{other['label']} runs on the {' or '.join(needs)} backend alone, and the suite runs this member on {fixed}"
+    return fixed or (asked if not needs or asked in needs else needs[0]), ""
+
+
+def plan(s: dict, defs: Dict[str, List[dict]], refs: List[str], *, chosen: Optional[List[str]] = None,
+         model: str = "", provider: str = "", backend: str = "local") -> dict:
+    """What a run of the suite with the participants ``refs`` (agents, ``nop``, ``oracle``) does:
+    {rows, agents, unfit}. ``rows``, by benchmark: {bench, members, settings, tasks, setup, why, controls, fit,
+    backend}. ``setup``: the procedure a member that takes no agent runs with ``model``, once, when an agent is
+    chosen, and ``why`` it cannot (""); ``controls``: the checks chosen that it declares; ``fit``: by agent, why it
+    cannot run this member (empty: it can), the backend its run gets (``backend``, by agent) included.
+    ``agents``: those that fit every member taking one, the only ones that run; ``unfit``: by any other, the
+    members it fails, [(benchmark label, why)]."""
+    rows = []
+    asked = [r for r in refs if r not in definitions.CONTROLS]
+    for g in groups(s, defs["benchmark"], chosen):
+        b, setup, why = g["bench"], g["settings"].get("setup") or "", ""
+        fit, backends = {}, {}
+        if setup and asked and model:            # no model yet: the recipe's own error
+            orig = (b.get("setups") or {}).get("original") or {}
+            o, why_not = definitions.setup(b, setup, definitions.upstream_name(orig, model, provider) if setup == "original" else model, provider)
+            why = "" if o is not None else why_not
+        for r in asked if not setup else ():
+            o = definitions.find(defs["agent" if b["family"] == "agent" else "module"], r)
+            backends[r], wrong = backend_for(g["settings"], o, backend)
+            fit[r] = ([f"takes {'an agent' if b['family'] == 'agent' else 'a Module'}"] if o is None else match.fit(b, o)) + ([wrong] if wrong else [])
+        rows.append(dict(g, tasks=tasks(s, g["members"]), setup=setup, why=why, fit=fit, backend=backends,
+                         controls=[r for r in refs if r in definitions.CONTROLS and definitions.control(b, r)]))
+    unfit = {r: [(row["bench"]["label"], "; ".join(row["fit"][r])) for row in rows if row["fit"].get(r)] for r in asked}
+    return {"rows": rows, "agents": [r for r in asked if not unfit[r]], "unfit": {r: w for r, w in unfit.items() if w}}
+
+
+def shares(cap: float, runs: List[Tuple[int, bool]]) -> List[Optional[float]]:
+    """One ceiling shared between a suite's runs, ``runs`` each (its tasks, whether it pays - a model, or a paid
+    judge): by task count, rounded down to a millionth so the shares never pass ``cap``; None for a run that pays
+    nothing, 0.0 for a share too small to hold."""
+    total = sum(n for n, pays in runs if pays)
+    return [math.floor(cap * n / total * 1e6) / 1e6 if pays else None for n, pays in runs]
+
+
+def pin(bench: dict, other: Optional[dict] = None) -> str:
+    """The sha256 of what a run resolves its benchmark and its participant to: each definition whole at its
+    version - commit, judge, user simulator, options and limits included - so a run that would resolve another
+    is told from the one reviewed (``run --suite``). ``other``: the agent or Module, None for a check or the
+    benchmark's own procedure, which are the benchmark's."""
+    whole = lambda d: {k: v for k, v in d.items() if not k.startswith("_") or k == "_version"} if d else None
+    doc = {"benchmark": whole(bench), "other": whole(other)}
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def mark(s: dict, digest_: str, pinned: str) -> str:
+    """A run's suite mark, as its command carries it (``run --suite``): KEY@VERSION:DIGEST:HASH:PIN."""
+    return f"{s['key']}@{s['version']}:{digest_}:{s['hash']}:{pinned}"
+
+
+def marked(text: str) -> Optional[dict]:
+    """``mark`` read back: {key, version, digest, hash, pin}, None when it is not one."""
+    ref, *rest = str(text or "").split(":")
+    key, _, version = ref.partition("@")
+    if not (key and version and len(rest) == 3 and all(len(x) == 64 and not set(x) - set("0123456789abcdef") for x in rest)):
+        return None
+    return {"key": key, "version": version, "digest": rest[0], "hash": rest[1], "pin": rest[2]}
+
+
+def digest(s: dict, runs: List[dict]) -> str:
+    """The sha256 of what one launch of the suite was reviewed to run (its manifest): the suite's key, version and
+    hash, and each run - its member, its units, its recipe (the name left out) and what its benchmark and
+    participant resolve to (``pin``)."""
+    doc = {"key": s["key"], "version": s["version"], "hash": s["hash"],
+           "runs": [{"member": r["member"], "units": r["units"], "pin": r["pin"],
+                     "recipe": {k: v for k, v in r["recipe"].items() if k not in ("name", "suite")}} for r in runs]}
+    return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()

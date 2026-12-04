@@ -78,8 +78,8 @@ job["adjusted_solve_rate"], job["counts"]
 | `judgements(job)`, `judgement(job, trial)` | A judge's stored answers; `lane="llm"` for the LLM judge |
 | `judge(job, trial)`, `judge_job(job, confirm=False)` | Ask a judge: [below](#asking-a-judge) |
 | `recipes()`, `recipe(id_or_name)`, `save_recipe(recipe)` | The builder's saved recipes |
-| `check(recipe, where=None)` | What Review shows: `ready`, `errors`, `confirm`, `machines` |
-| `start(recipe, where=None, name=None, confirm=False, workspace=None)` | `runs`: one per machine |
+| `check(recipe, where=None)` | What Review shows: `ready`, `errors`, `confirm`, `machines`; of a suite, `reviewed` |
+| `start(recipe, where=None, name=None, confirm=False, workspace=None, reviewed=None)` | `runs`: one per machine; of a suite, one per member and participant. A suite needs `reviewed`, the digest its check returned |
 | `runs()`, `run(id, since=0, job=None)`, `follow(id)`, `wait(id)` | State, stages, log |
 | `stop(id)`, `continue_(id)` | Stop; answer a paused run |
 

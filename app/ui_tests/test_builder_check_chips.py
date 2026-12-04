@@ -16,7 +16,7 @@ class CheckChips(CompilerCase):
         line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         program = ("const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(" + json.dumps(self.schema) + ");\n"
                    + line("esc") + cut("  const SOURCE_SAYS = ", "  const checkChip = ")
-                   + "const out={};for(const b of C.standard().benchmarks.filter(b=>b.datasets.length>1)){out[b.key]={};"
+                   + "const out={};for(const b of C.standard().benchmarks.filter(b=>b.datasets.length>1&&!b.suite)){out[b.key]={};"
                    + "for(const o of b.controls||[])out[b.key][o.key]=[...controlChips(o,b," + pick + ").matchAll(/title=\"([^\"]*)\"><b>[^<]*<\\/b>(?:<em>([^<]*)<\\/em>)?<span[^>]*>(?:<svg[^>]*><use[^>]*\\/><\\/svg>)? *([^<]*)</g)].map(m=>[m[1],m[3],m[2]||null]);"
                    + "out[b.key].$rows=controlChips((b.controls||[])[0]||{key:'nop'},b," + pick + ").startsWith('<span class=\"std-ctls\">');}"
                    + "process.stdout.write(JSON.stringify({out,data:Object.fromEntries(C.standard().benchmarks.map(b=>[b.key,b.datasets]))}));")

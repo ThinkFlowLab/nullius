@@ -64,8 +64,9 @@ TOOLS = {
                   "and the question to confirm.", {**_RECIPE, "where": _S}, ["recipe"],
                   lambda nx, a: nx.check(a["recipe"], a.get("where"))),
     "start_run": ("Start a recipe. It spends model tokens and machine time: call check_run first, and set confirm only "
-                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B, **_WORKSPACE}, ["recipe"],
-                  lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True, workspace=a.get("workspace"))),
+                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B, "reviewed": _S, **_WORKSPACE}, ["recipe"],
+                  lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True, workspace=a.get("workspace"),
+                                         reviewed=a.get("reviewed"))),
     "list_runs": ("The runs the server follows: state, stages, job ids.", {}, [], lambda nx, a: nx.runs()),
     "get_run": ("One run: state, stages, and its log lines from `since` on.", {**_RUN, "since": _I}, ["run_id"],
                 lambda nx, a: nx.run(a["run_id"], a.get("since") or 0)),

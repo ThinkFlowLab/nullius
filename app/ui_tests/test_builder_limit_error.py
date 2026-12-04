@@ -33,7 +33,7 @@ class LimitError(CompilerCase):
         page = PAGE.read_text(encoding="utf-8")
         unitsof = page[page.index("  const unitsOf = "):page.index("  // the first clause", page.index("  const unitsOf = "))]
         program = ("const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(" + json.dumps(self.schema) + ");\n" + unitsof
-                   + "const out=[];for(const b of C.standard().benchmarks)for(const runs of [b.setups.length?['original']:[],(b.controls||[]).slice(0,1).map(c=>c.key)]){"
+                   + "const out=[];for(const b of C.standard().benchmarks.filter(b=>!b.suite))for(const runs of [b.setups.length?['original']:[],(b.controls||[]).slice(0,1).map(c=>c.key)]){"
                    + "if(!runs.length)continue;const r=C.createStandard(b.key);r.others=runs;r.limit=-3;out.push([b.key,runs,'Number of '+unitsOf(r).nouns,r]);}"
                    + "process.stdout.write(JSON.stringify(out));")
         cases = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)

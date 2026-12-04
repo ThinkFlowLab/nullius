@@ -145,5 +145,246 @@ class TheSets(Scratch):
                 suites.freeze(self.suite(), self.defs["benchmark"], save=save)
 
 
+class TheFit(Scratch):
+    def test_an_agent_runs_when_it_fits_every_member_chosen_and_the_others_keep_why_by_member(self):
+        s = self.suite(TASKS[:4] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}])
+        p = suites.plan(s, self.defs, ["fake", "lesser", "nop"])
+        self.assertEqual(p["agents"], [])                                 # fakememo takes a Module: no agent fits every member
+        self.assertEqual([label for label, _ in p["unfit"]["fake"]], ["Fake memory bench"])
+        self.assertEqual([label for label, _ in p["unfit"]["lesser"]], ["Fake bench", "Fake memory bench", "Fake judged"])
+        p = suites.plan(s, self.defs, ["fake", "lesser", "nop"], chosen=["fakebench.all", "fakejudged.all"])     # the member unticked
+        self.assertEqual((p["agents"], list(p["unfit"])), (["fake"], ["lesser"]))
+        self.assertEqual([r["fit"]["fake"] for r in p["rows"]], [[], []])
+        self.assertIn("needs agent.task/v1", p["rows"][0]["fit"]["lesser"][0])
+        self.assertEqual([r["controls"] for r in p["rows"]], [["nop"], ["nop"]])
+
+    def test_the_backend_an_agent_needs_is_the_one_its_runs_get(self):
+        s = self.suite(TASKS[:3])
+        row, = suites.plan(s, self.defs, ["fake", "boxed"])["rows"]
+        self.assertEqual((row["backend"], row["fit"]), ({"fake": "local", "boxed": "container"}, {"fake": [], "boxed": []}))
+        s = self.suite(TASKS[:3], settings={"fakebench": {"backend": "local"}})                # the suite fixes another for the member
+        p = suites.plan(s, self.defs, ["boxed"])
+        self.assertEqual(p["unfit"]["boxed"], [("Fake bench", "Boxed runs on the container backend alone, and the suite runs this member on local")])
+
+    def test_a_ceiling_is_shared_by_task_count_between_the_runs_that_pay(self):
+        self.assertEqual(suites.shares(3, [(2, True), (1, True), (5, False)]), [2.0, 1.0, None])
+        self.assertEqual(suites.shares(1, [(1, True), (2, True)]), [0.333333, 0.666666])       # never more than the ceiling in all
+        self.assertEqual(suites.shares(0.000001, [(1, True), (9, True)])[0], 0.0)              # too small to hold
+
+
+class TheRecipe(Scratch):
+    MEMBERS = TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}]
+
+    def compile(self, **kw):
+        asks = {k: kw.pop(k) for k in ("unpriced",) if k in kw}
+        return recipe.compile(self.recipe(**kw), self.defs, **asks)
+
+    def test_each_member_with_each_participant_is_an_ordinary_run_bound_to_its_list(self):
+        s = self.suite(self.MEMBERS)
+        out = self.compile(others=["nop", "fake"])
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([r["name"] for r in out["runs"]],
+                         ["demo-run-fakebench-all-nop", "demo-run-fakebench-all-fake", "demo-run-fakebench-more-nop", "demo-run-fakebench-more-fake",
+                          "demo-run-fakejudged-nop", "demo-run-fakejudged-fake"])
+        one = out["runs"][3]
+        mark, set_hash = out["suite"]["digest"], sets.latest(suites.freeze(s, self.defs["benchmark"], save=False)["fakebench"])["hash"]
+        self.assertEqual(one["out"]["shards"][0]["command"],
+                         f'nullius standard run fakebench fake --model gpt-5-mini --provider openai --dataset more --set demo-2026-12 --set-hash {set_hash} '
+                         f'--suite demo@2026-12:{mark}:{s["hash"]}:{suites.pin(self.defs["benchmark"][0], self.defs["agent"][0])} -j 1 --name demo-run-fakebench-more-fake --unsandboxed --from-run --jobs "${{NULLIUS_JOBS:-jobs_standard}}"')
+        self.assertEqual(one["recipe"]["suite"]["bound"],                                      # what its command is held to
+                         {"benchmark": "fakebench", "other": "fake", "model": "gpt-5-mini", "dataset": "more", "limit": None, "backend": "local", "max_usd": None})
+        self.assertEqual([len(r["out"]["parts"]) for r in out["runs"]], [1] * 6)               # one part each: none ever pauses
+        self.assertEqual({j["launch"] for j in out["jobs"]}, {"demo-run"})                     # one launch on the Runs page
+        self.assertEqual((out["suite"]["workspace"], out["suite"]["tasks"], out["confirm"]), ("suite-demo-2026-12", 4, ""))
+        self.assertFalse((self.tmp / "catalogue" / "sets").exists())                           # compiled, nothing written
+        self.assertEqual(self.compile(others=["nop", "fake"], name="another")["suite"]["digest"], mark)      # the name is no part of what was reviewed
+        self.assertNotEqual(self.compile(others=["fake"])["suite"]["digest"], mark)
+
+    def test_a_check_alone_gets_no_key_and_a_judged_member_s_check_its_judge_s(self):
+        self.suite(self.MEMBERS)
+        out = self.compile(others=["nop"], model="")
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([(r["benchmark"], r["out"]["keyless"]) for r in out["runs"]], [("fakebench", True), ("fakebench", True), ("fakejudged", False)])
+
+    def test_an_agent_that_fails_a_member_is_refused_with_the_members_to_untick(self):
+        self.suite()
+        said, = [e["message"] for e in self.compile(others=["fake"])["errors"]]
+        self.assertEqual(said, "Fake bench takes an agent and Fake memory bench takes a Module: untick one kind, they run in launches of their own.")
+        self.assertIn("Choose the members of Demo to run.", [e["message"] for e in self.compile(datasets=[])["errors"]])     # never all by default
+        self.assertIn("Choose the members of Demo to run.", [e["message"] for e in self.compile(dataset="all")["errors"]])
+        out = self.compile(others=["fake", "lesser"], datasets=["fakebench.all", "fakebench.more"])
+        self.assertEqual([e["step"] for e in out["errors"]], [recipe.STEP["agent"]])
+        self.assertIn("Lesser cannot run Fake bench (needs agent.task/v1", out["errors"][0]["message"])
+        self.assertEqual(out["runs"], [])                                                      # nothing runs for one agent alone
+
+    def test_an_agent_of_one_backend_alone_gets_it_and_review_says_so(self):
+        self.suite(TASKS[:3])
+        out = self.compile(others=["boxed", "fake"])
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([(r["who"], r["backend"], "--backend container" in r["out"]["shards"][0]["command"]) for r in out["runs"][:2]],
+                         [("boxed", "container", True), ("fake", "container", True)])       # one backend for a member's agents
+        self.assertTrue(next(r[2] for r in out["review"] if r[1] == "Fake bench").endswith("Boxed, Fake agent · container backend"))
+        self.assertTrue(out["docker"])
+        with mock.patch.object(definitions, "boots_vms", lambda b: True):      # Boat would plan such a member by its dataset's count
+            said = [e["message"] for e in self.compile(others=["fake"], backend="boat")["errors"]]
+        self.assertIn("Fake bench on Boat runs each task whole in a VM, which takes no selection of tasks yet: untick it, or choose another backend.", said)
+        ordinary = recipe.compile(self.recipe(benchmark="fakebench", datasets=["all"], others=["boxed"]), self.defs)     # and outside a suite
+        self.assertIn("Boxed runs on the container backend alone: choose it.", [e["message"] for e in ordinary["errors"]])
+
+    def test_one_ceiling_is_shared_by_task_count_paid_judges_included_and_a_price_is_asked_for_once(self):
+        self.suite(self.MEMBERS)
+        asked = []
+        out = self.compile(others=["nop", "fake"], max_usd=4, unpriced=lambda models: asked.append(models) or ["gpt-5-mini"])
+        self.assertEqual([e["message"] for e in out["errors"]],
+                         ["A spending cap needs a price for gpt-5-mini: update the price list in Settings, or set a price there."])
+        self.assertGreater(len(asked), 1)
+        out = self.compile(others=["nop", "fake"], max_usd=4)
+        self.assertEqual(out["errors"], [])
+        # 2 + 1 + 1 tasks of the agent and 1 of the judged member's check: five paying tasks
+        self.assertEqual([r["max_usd"] for r in out["runs"]], [None, 1.6, None, 0.8, 0.8, 0.8])
+        self.assertIn("--max-usd 1.6 ", out["runs"][1]["out"]["shards"][0]["command"])
+        self.assertEqual(out["runs"][1]["recipe"]["suite"]["bound"]["max_usd"], 1.6)
+        # the rest of a launch: what is left of its ceiling, between the runs asked for alone
+        rest = self.compile(others=["nop", "fake"], max_usd=1.5, only=[["fakebench.more", "fake"], ["fakejudged.all", "fake"]])
+        self.assertEqual(([r["name"] for r in rest["runs"]], [r["max_usd"] for r in rest["runs"]]),
+                         (["demo-run-fakebench-more-fake", "demo-run-fakejudged-fake"], [0.75, 0.75]))
+        self.assertNotIn("--max-usd", out["runs"][0]["out"]["shards"][0]["command"])
+        rows = {r[1]: r[2] for r in out["review"]}
+        self.assertEqual(rows["Spending cap"], "$4.00 in all, shared by task count")
+        self.assertTrue(rows["Fake bench"].endswith("cap $2.40") and rows["Fake judged"].endswith("cap $1.60"), rows)
+
+    def test_no_ceiling_at_zero_and_one_too_small_to_share_is_refused(self):
+        self.suite(self.MEMBERS)
+        out = self.compile(max_usd=0)
+        self.assertEqual((out["errors"], [r["max_usd"] for r in out["runs"]]), ([], [None] * 3))
+        self.assertNotIn("Spending cap", [r[1] for r in out["review"]])
+        said = [e["message"] for e in self.compile(max_usd=0.000003)["errors"]]
+        self.assertEqual(said, ["The spending cap is too small to share: demo-run-fakebench-more-fake would get nothing of it.",
+                                "The spending cap is too small to share: demo-run-fakejudged-fake would get nothing of it."])
+
+    def test_a_host_a_setup_and_an_unknown_member_are_refused(self):
+        self.suite()
+        for kw, step, said in (({"where": "me@bench"}, "where", "A suite runs on this machine."),
+                               ({"others": ["original"]}, "agent", "Choose an agent for Demo: a member that takes none runs its own procedure."),
+                               ({"datasets": ["nope.all"]}, "dataset", "Choose members of Demo (nope.all is not one).")):
+            with self.subTest(kw=kw):
+                self.assertIn({"step": recipe.STEP[step], "message": said}, self.compile(**kw)["errors"])
+
+    def test_the_builder_reads_a_suite_as_a_benchmark_whose_datasets_are_its_members(self):
+        page = recipe.suite_page(self.suite(), self.defs["benchmark"])
+        self.assertEqual([(d["id"], d["label"], d["units"]) for d in page["datasets"]],
+                         [("fakebench.all", "Fake bench · all", 2), ("fakebench.more", "Fake bench · more", 1), ("fakememo.all", "Fake memory bench", 1)])
+        self.assertEqual(set(recipe._bench_page(self.defs["benchmark"][0])) - set(page), set())      # every field the builder reads
+
+
+class TheCommand(Scratch):
+    def said(self, command, **kw):
+        out = io.StringIO()
+        with mock.patch.object(cli, "_all", lambda: (self.defs, [])), redirect_stdout(out):
+            code = command(argparse.Namespace(**{"benchmark": "demo", "dataset": None, "backend": None, **kw}))
+        return code, out.getvalue().splitlines()
+
+    def test_run_is_refused_with_the_way_to_the_builder_and_nothing_is_written(self):
+        self.suite()
+        code, said = self.said(cli.cmd_run, other="fake", model="gpt-5-mini")
+        self.assertEqual((code, said), (2, ["refused: demo is a suite: run it from the builder (New run), which starts its runs one after the "
+                                            "other; nullius standard fit demo says which agents run it"]))
+        self.assertFalse((self.tmp / "catalogue" / "sets").exists())
+
+    def test_the_command_as_typed_names_the_builder_and_a_benchmark_still_asks_for_its_participant(self):
+        self.suite()
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch("sys.stderr", out), mock.patch.object(cli.settings, "load"):
+            self.assertEqual(cli.main(["run", "demo"]), 2)
+            self.assertIn("refused: demo is a suite: run it from the builder (New run)", out.getvalue())
+            with self.assertRaises(SystemExit) as stopped:
+                cli.main(["run", "fakebench"])
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("the following arguments are required: other", out.getvalue())
+
+    def test_fit_says_who_runs_every_member_and_which_members_fail_the_others(self):
+        self.suite(TASKS[:3])
+        code, said = self.said(cli.cmd_fit)
+        self.assertEqual((code, said[0], said[1], said[-1]),
+                         (0, "  ✓ fake: every member", "  ✗ lesser: 0 of 1 benchmarks", "  ✓ boxed: every member, on the container backend"))
+        self.assertTrue(said[2].startswith("      Fake bench: needs agent.task/v1"), said)
+        self.suite()                                                         # with a member that takes a Module: none runs every member
+        self.assertEqual(self.said(cli.cmd_fit)[1][0], "  ✗ fake: 1 of 2 benchmarks")
+        self.assertEqual(self.said(cli.cmd_fit, dataset=["fakebench.all"])[1][0], "  ✓ fake: every member")      # as the page, by the members taken
+        self.assertEqual(self.said(cli.cmd_fit, dataset=["nope"]), (2, ["refused: nope is no member of demo: fakebench.all, fakebench.more, fakememo.all"]))
+
+
+class TheMark(Scratch):
+    """``run --suite``: the mark a suite's launch writes is true of the run, or the run is refused."""
+
+    def setUp(self):
+        super().setUp()
+        self.bench = self.defs["benchmark"][0]
+        self.s = self.suite(TASKS[:3])
+        self.set_hash = sets.latest(suites.freeze(self.s, self.defs["benchmark"])["fakebench"])["hash"]
+        self.mark = suites.mark(self.s, "d" * 64, suites.pin(self.bench))
+        for p in (mock.patch.object(cli, "_bench", lambda key: self.bench), mock.patch.object(cli, "_exit_on_term"), mock.patch.object(cli.settings, "load")):
+            p.start(); self.addCleanup(p.stop)
+        self.jobs = self.tmp / "runs" / "demo-run-fakebench-all-nop" / "jobs"
+        self.jobs.mkdir(parents=True)
+        self.launched()
+
+    BOUND = {"benchmark": "fakebench", "other": "nop", "model": "", "dataset": "all", "limit": None, "backend": "local", "max_usd": None}
+
+    def launched(self, **plan):
+        (self.jobs.parent / "plan.json").write_text(json.dumps(dict({"queue": "one-launch", "recipe": {"suite": self.said()}}, **plan)))
+
+    def said(self, **more):
+        return dict({"mark": self.mark, "bound": self.BOUND, "set_hash": self.set_hash}, **more)
+
+    def go(self, *more, mark=None, hashed=True):
+        out = io.StringIO()
+        words = ["run", "fakebench", "nop", "--dataset", "all", "--set", "demo-2026-12", *(["--set-hash", self.set_hash] if hashed else []),
+                 "--suite", mark or self.mark, "--name", "one", "--jobs", str(self.jobs), "--from-run", *more]
+        with redirect_stdout(out), mock.patch("sys.stderr", out):
+            code = cli.main(words)
+        return code, out.getvalue()
+
+    def test_a_run_of_a_suite_s_launch_records_the_suite_its_hash_and_its_member(self):
+        code, said = self.go()
+        self.assertEqual(code, 0, said)
+        with open(self.jobs / "one" / "config.json") as fh:
+            got = json.load(fh)["standard"]["suite"]
+        self.assertEqual((got["key"], got["version"], got["hash"], got["digest"], got["members"]), ("demo", "2026-12", self.s["hash"], "d" * 64, ["fakebench.all"]))
+
+    def test_a_mark_no_launch_wrote_or_not_true_of_the_run_is_refused_before_anything_runs(self):
+        cases = []
+        self.launched(queue="")
+        cases.append((self.go(), "only a suite's own launch marks a run"))
+        self.launched(recipe={"suite": {"mark": self.mark.replace("d" * 64, "e" * 64)}})
+        cases.append((self.go(), "only a suite's own launch marks a run"))
+        self.launched()
+        cases.append((self.go(hashed=False), "a suite's run takes its suite's list, --set demo-2026-12 --set-hash"))
+        cases.append((self.go(mark="demo@2026-12:" + "d" * 64), "KEY@VERSION:DIGEST:HASH:PIN"))
+        other = suites.mark(dict(self.s, hash="f" * 64), "d" * 64, suites.pin(self.bench))
+        self.launched(recipe={"suite": {"mark": other}})
+        cases.append((self.go(mark=other), "the suite changed since Review"))
+        self.launched()
+        # the plan, the mark and the list's hash kept, the command changed: another member, model, limit, cap
+        for words in (["--dataset", "more"], ["--model", "gpt-5"], ["--limit", "1"], ["--max-usd", "5"]):
+            cases.append((self.go(*words), "the run is not the one reviewed"))
+        self.launched(recipe={"suite": self.said(set_hash="0" * 64)})          # the list changed and its new hash given: not the one reviewed
+        cases.append((self.go(), "the run is not the one reviewed"))
+        self.launched(recipe={"suite": {"mark": self.mark}})                   # a plan from before runs were bound
+        cases.append((self.go(), "the run is not the one reviewed"))
+        self.launched()
+        self.bench = dict(self.bench, limits={"turn_seconds": 7})             # the default moved while the run waited
+        cases.append((self.go(), "Fake bench or nop is no longer what was reviewed"))
+        self.bench = self.defs["benchmark"][0]
+        self.launched(recipe={"suite": self.said(bound=dict(self.BOUND, backend="boat"))})
+        with mock.patch.object(definitions, "boots_vms", lambda b: True):      # the path that plans by the dataset's count
+            cases.append((self.go("--backend", "boat"), "on Boat runs each task whole in a VM, which takes no selection of tasks yet"))
+        for (code, said), why in cases:
+            self.assertEqual(code, 2, said)
+            self.assertIn("refused: --suite: ", said)
+            self.assertIn(why, said)
+        self.assertFalse((self.jobs / "one").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

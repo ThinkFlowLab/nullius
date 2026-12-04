@@ -206,7 +206,7 @@
     if (was !== b) { delete r.task_sets; delete r.start_with; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
-    r.datasets = kept.length ? kept : [b.datasets[0].id];
+    r.datasets = kept.length ? kept : b.suite ? b.datasets.map(d => d.id) : [b.datasets[0].id];     // a suite: every member
     delete r.dataset;
     keepTaskSets(r);
     keepStartWith(r);
