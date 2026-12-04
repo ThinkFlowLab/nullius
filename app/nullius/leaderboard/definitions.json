@@ -118,12 +118,12 @@
    "family": "capabilities",
    "definition": "Answers from what it already knows, where the task gives no source and the setup turns web access off",
    "in": "a checked answer depends on a fact or a principle absent from the request, the task gives no document and no record store to get it from, and `setup` says web access is off",
-   "out": "the fact is in the request; a source is given or the web is open for it (Retrieval); it was given earlier (Memory); the answer follows from the given facts by combining or calculating alone (Reasoning). Everyday sense, arithmetic and the skill of writing or programming are not such knowledge. Where the setup does not say web access is off, an agent may have brought its own web tools: no label",
+   "out": "the fact is in the request; a source is given or the web is open for it (Retrieval); it was given earlier (Memory); the answer follows from the given facts by combining or calculating, or from a rule the given examples follow (Reasoning). Arithmetic, facts of no specific field, and the skill of writing or programming are not such knowledge. Where the setup does not say web access is off, an agent may have brought its own web tools: no label",
    "questions": [
     {
      "id": "closed_book",
      "instructions": "Does a check in `checks` expect an answer that depends on a fact or a principle `request` does not state, while the task gives the agent no document and no record store to get it from and `setup` says web access is off?",
-     "true": "The checked answer needs a fact or a principle, beyond everyday sense and arithmetic, that the request does not state; `request` and `given` hand the agent no document, no record store and no search to consult; and `setup` says web access is off: the agent can only answer from what it already knows.",
+     "true": "The checked answer needs a fact, or a principle of a specific field, that the request does not state; `request` and `given` hand the agent no document, no record store and no search to consult; and `setup` says web access is off: the agent can only answer from what it already knows.",
      "false": "Everything the checked answer needs is stated in the request and has only to be combined or calculated, or the task is to write or build something from a specification the request gives; or `request` or `given` hands the agent a document, a record store or a search that can hold the missing fact; or `setup` says web access is on or unknown, or does not say it is off."
     }
    ]
@@ -165,13 +165,13 @@
   "Reasoning": {
    "family": "capabilities",
    "definition": "Derives a conclusion that none of the given facts states",
-   "in": "every fact and every principle the answer needs is given or trivially fetched, nothing assumed beyond everyday sense and arithmetic, and the expected answer is a value none of them states",
+   "in": "every fact, and every principle of a specific field, the answer needs is given or trivially fetched, and the expected answer is a value none of them states",
    "out": "the answer is stated in a source (Retrieval); it depends on a fact or a principle the task does not give (Closed-book knowledge); the hard part is finding or doing",
    "questions": [
     {
      "id": "reasoning",
      "instructions": "Is a value that a check in `checks` expects one that nothing in `request` states, and that the agent can work out from what it is given alone?",
-     "true": "Everything the expected value depends on is stated in `request` or held by a source the task gives, with nothing assumed beyond everyday sense and arithmetic, and the value comes from combining or calculating what is given.",
+     "true": "The expected value is stated nowhere, but follows from what `request` and the sources the task gives contain: by combining or calculating their facts, or by finding the rule their examples follow and applying it. No fact, formula or principle of a specific field is needed that the task does not give.",
      "false": "The expected value is stated in the request or in a source the agent can read; or working it out needs a fact, a formula or a principle of a field that the task neither states nor gives a source for; or the hard part is finding the facts or carrying out steps."
     }
    ]
