@@ -2,7 +2,7 @@
   "schema": "nullius.benchmark/v1",
   "key": "osworld2",
   "label": "OSWorld2",
-  "summary": "Long multi-app tasks on an Ubuntu desktop VM, scored 0 to 1 by each task's own check.",
+  "summary": "Long multi-app tasks on an Ubuntu desktop VM; scored 0 to 1 by each task's own check.",
   "family": "agent",
   "gated": true,
   "needs": [
