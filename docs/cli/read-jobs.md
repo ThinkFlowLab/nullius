@@ -82,10 +82,11 @@ nullius leaderboard ./jobs --every-task --hide-axis Safety --show-axis Coding
 
 Supply the result roots of one workspace. This reads completed jobs; it never
 launches work. Without roots, catalogue rows have no recorded-run measurements. Exit 0 means
-the document was read; an invalid root exits 3, invalid arguments or an unknown row 2.
+the document was read; an invalid root exits 3, invalid arguments or an unknown suite or row 2.
 
 | Option | Meaning |
 | --- | --- |
+| `--suite KEY@VERSION` | The board of one [suite](../concepts.md): only the runs that record it, over its tasks alone. `KEY` is its default version |
 | `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
 | `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
 | `--hide-axis AXIS`, `--show-axis AXIS` | Leave an axis out of the columns and Overall; show one hidden by default |

@@ -7,6 +7,10 @@ on shared tasks; None is every row with an evaluated task, and an unknown key is
 before anything is scored, so another run may count; a hidden axis leaves Overall. ``unchecked``: ``labels.UNCHECKED``.
 ``about``: each shown axis's definition.
 
+``suite``: one version of a suite (``runner.suites``). The board is then that suite's: only the runs that record
+it at its hash, only its tasks, and only the rows that ran it; every other rule is the board's own. A run that
+records the version with another list is left out and said.
+
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
 version.
@@ -15,12 +19,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from math import isfinite
 from nullius.standard.contract import definitions
 
 from . import labels as labelling, projection, weighting, weights
 
 TASKS = ("shared", "every")
+
+
+def scoped(jobs, suite) -> tuple[list, int]:
+    """The runs that record ``suite`` at its hash, each with its trials on the suite's tasks alone, and how many
+    record the version with another list."""
+    units = {m["id"]: set(m["units"]) for m in suite["members"]}
+    of = [j for j in jobs if (j.suite.get("key"), j.suite.get("version")) == (suite["key"], suite["version"])]
+    same = [j for j in of if j.suite.get("hash") == suite["hash"]]
+    mine = lambda j: set().union(*(units.get(m, ()) for m in j.suite.get("members") or ()))
+    return [replace(j, trials=[t for t in j.trials if t.unit in mine(j)]) for j in same], len(of) - len(same)
 
 
 def row_identity(job):
@@ -63,8 +78,9 @@ def _pass3(estimate, name):
             for b in estimate["benchmarks"] if reads(b["pass_k"])]
 
 
-def _rows(jobs, agents):
-    """The agents ranked, and each row's runs and identity by its key: a catalogue agent never run is a row too."""
+def _rows(jobs, agents, never_run=True):
+    """The agents ranked, and each row's runs and identity by its key: a catalogue agent never run is a row too,
+    unless ``never_run`` is False."""
     agents = [a for a in agents if not a.get("example") and a["key"] not in ("nop", "oracle")]
     agents_by = {a["key"]: a for a in agents}
     grouped, identities = {}, {}
@@ -76,7 +92,7 @@ def _rows(jobs, agents):
         grouped.setdefault(key, []).append(job)
         identities[key] = identity
     measured_agents = {identity["agent"] for identity in identities.values()}
-    for agent in agents:
+    for agent in agents if never_run else ():
         if agent.get("_version", "") != agent.get("_default", agent.get("_version", "")):
             continue
         if agent["key"] in measured_agents:
@@ -102,17 +118,19 @@ def _refuse(grouped, *, rows, tasks, hide_axes, show_axes, unchecked, function):
         raise ValueError(f"unknown row {unknown[0]}")
 
 
-def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), unchecked="omit", function="counts", **_):
+def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), unchecked="omit", function="counts", suite=None, **_):
     """What ``build`` refuses, scoring nothing: an unknown function, view, axis, mode or row."""
-    _refuse(_rows(jobs, agents)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
+    _refuse(_rows(scoped(jobs, suite)[0] if suite else jobs, agents, not suite)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
 
 
 def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
-          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
+          hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None,
+          suite=None):
     """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
     (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
     Overall, and so the ranks, follow it."""
-    agents, grouped, identities = _rows(jobs, agents)
+    jobs, other = scoped(jobs, suite) if suite else (jobs, 0)
+    agents, grouped, identities = _rows(jobs, agents, not suite)
     _refuse(grouped, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
     shown = [a for a in labelling.AXES if a not in hide_axes and (a not in labelling.HIDDEN or a in show_axes)]
     agents_by = {a["key"]: a for a in agents}
@@ -175,12 +193,14 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     compared = next((r["shared"] for r in out if r["shared"]), None)
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
     counted = {id for r in out for id in r["runs"]}
-    return {"rows": out, "tasks": tasks, "unchecked": got["unchecked"], "cohort": got["cohort"],
+    ref = f"{suite['key']}@{suite['version']}" if suite else ""
+    return {"rows": out, "tasks": tasks, "suite": ref, "unchecked": got["unchecked"], "cohort": got["cohort"],
             "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
             "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
             **shown_by,
             "n": got["n"], "n_overall": {family: compared["overall"][family]["n"] if compared else 0 for family in labelling.FAMILIES},
-            "warnings": got["warnings"] + [f"{name(*version)}: {len(ids)} {'run' if len(ids) == 1 else 'runs'} set aside. Hide a run to count another."
+            "warnings": got["warnings"] + [f"{other} {'run records' if other == 1 else 'runs record'} {ref} with another task list: left out."] * bool(other)
+                        + [f"{name(*version)}: {len(ids)} {'run' if len(ids) == 1 else 'runs'} set aside. Hide a run to count another."
                                            for version, ids in sorted(aside.items())],
             "set_aside": [{"benchmark": b, "version": v, "runs": sorted(ids)} for (b, v), ids in sorted(aside.items())],
             "versions": [{"id": "@".join(version), "name": name(*version), "hidden": "@".join(version) in hide_versions}
@@ -188,5 +208,5 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
             "runs": [{"id": id, "row": key, "benchmark": name(*version), "version": "@".join(version), "dataset": dataset,
                       "hidden": id in hide_runs, "counts": id in counted} for version, id, key, dataset in recorded],
             "selected": out[0]["key"] if out else None,
-            "empty": "No workspace open" if not workspace_open else "No scored runs in this workspace" if not any(r["has_runs"] for r in out)
+            "empty": "No workspace open" if not workspace_open else f"No scored runs{' of ' + ref if ref else ''} in this workspace" if not any(r["has_runs"] for r in out)
                      else "" if any(r["every"]["overall"][family]["n"] for r in out for family in labelling.FAMILIES) else "No labelled task in the runs shown"}

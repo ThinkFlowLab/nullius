@@ -12,6 +12,7 @@ from . import labels as labelling, service, weighting, weights
 
 def options(parser):
     """The Leaderboard's input contract as options, the page's query string by other names."""
+    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: only the runs that record it, over its tasks alone; KEY is its default version")
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
     parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
@@ -41,7 +42,7 @@ def axis_weight(text):
 
 
 def chosen(args) -> dict:
-    return {name: getattr(args, name) for name in (*service.QUERY.values(), "tasks", "unchecked")}
+    return {name: getattr(args, name) for name in ("suite", *service.QUERY.values(), "tasks", "unchecked")}
 
 
 def _rates(cell):
@@ -83,7 +84,7 @@ def _lines(result, row):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nullius leaderboard", description=__doc__,
-        epilog="Exit 0: read; 2: usage, an unknown row or axis; 3: missing root. Rows are compared on the tasks they all evaluated; --json holds both views.")
+        epilog="Exit 0: read; 2: usage, an unknown suite, row or axis; 3: missing root. Rows are compared on the tasks they all evaluated; --json holds both views.")
     parser.add_argument("roots", nargs="*", help="result roots in one workspace; omit for catalogue rows without recorded-run measurements")
     options(parser)
     parser.add_argument("--function", choices=tuple(weighting.FUNCTIONS), help="the scoring function, saved in the profile, counts at first. counts: each task once; "
@@ -113,6 +114,8 @@ def main(argv=None):
     for line in filter(None, (result["notice"], *result["warnings"], result["empty"])):
         print(line)
     shared = result["tasks"] == "shared"
+    if result["suite"]:
+        print("Suite: " + next(s["name"] for s in result["suites"] if s["id"] == result["suite"]))
     print(("Shared tasks" if shared else "Every task (not comparable)") + f" · unchecked labels: {result['unchecked']}")
     matrix = result["weights"]
     print(" · ".join(filter(None, (f"Function: {matrix['name']}", matrix["note"]))))

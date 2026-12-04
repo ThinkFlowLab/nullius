@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "35"
+SCHEMA = "36"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -527,6 +527,9 @@ class Job:
     # The launch a Nullius standard job was one shard of (config
     # ``standard.launch``): grouped by launches.group. "" for every other job.
     launch_id: str = ""
+    # The suite launch the job was one run of (config ``standard.suite``): its key,
+    # version, hash and members. Empty for every other job.
+    suite: dict = field(default_factory=dict)
     # Source job names explicitly recorded by standard merge.
     merged_from: list[str] = field(default_factory=list)
     # The job's identity wherever its folder is (nullius.runs.uid), and whether it was
@@ -1432,6 +1435,7 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
     ctl = std.get("control") if isinstance(std.get("control"), dict) else {}
     job.control_source = str(ctl.get("source") or "control") if ctl.get("name") == job.agent_label.lower() else ""
     job.launch_id = str(std.get("launch") or "")
+    job.suite = std["suite"] if isinstance(std.get("suite"), dict) else {}
     merged = std.get("merged_from")
     job.merged_from = [s["job"] for s in merged if isinstance(s, dict) and isinstance(s.get("job"), str) and s["job"]] if isinstance(merged, list) else []
     ts = std.get("task_set") if isinstance(std.get("task_set"), dict) else {}
