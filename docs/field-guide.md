@@ -447,6 +447,7 @@ naming a removed axis, in `axes` or `not`, is rejected whole, with the other
 axes it gives. In both lists:
 
 - rename `Coding` and `Consistency` to `Software engineering` and `Updating`;
-- remove `Exactness` and `Money`, and a rule left with no axis;
+- remove `Exactness` and `Money`; remove an `axes` or `not` left empty, and the
+  rule if neither remains;
 - recheck Retrieval, Execution, Reasoning and Work: a rule kept on one counts
   under its new definition until rechecked.
