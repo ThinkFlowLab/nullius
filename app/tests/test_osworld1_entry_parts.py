@@ -818,7 +818,9 @@ class TaskGiven(unittest.TestCase):
     def test_the_driver_answers_once_the_runner_says_the_window_is_closed(self):
         sock_dir = self.runner("import os, sys, json, time\nfd, data = int(sys.argv[1]), b''\n"
                                "while b'task-given\\n' not in data:\n    data += os.read(fd, 64)\n"
-                               "json.dump({'ok': True}, open(os.path.join(sys.argv[2], 'given.json'), 'w'))\n"
+                               "said = os.path.join(sys.argv[2], 'given.json')\n"
+                               "json.dump({'ok': True}, open(said + '.part', 'w'))\n"   # whole, as computer_port.ready writes it
+                               "os.replace(said + '.part', said)\n"
                                "time.sleep(30)\n")
         self.assertEqual(self.d.task_given("os__t1", self.ws), {})
         self.assertFalse(os.path.exists(os.path.join(sock_dir, "given.json")))
