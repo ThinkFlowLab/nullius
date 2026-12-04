@@ -160,6 +160,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `counts` | Trials per outcome. | derived | any |
 | `total_input_tokens` | Prompt tokens across the run. | derived | any |
 | `total_cache_tokens` | The part of those served from cache, as each trial's `result.json` records it. | derived | any |
+| `performance.cacheHitRate` | Standard job report. P50, P95, mean and sample count of trial percentages (cache reads ÷ all input tokens × 100). Includes recorded trials with reported cache counts and positive input. | derived | standard |
 | `total_output_tokens` | Completion tokens. | derived | any |
 | `total_cost_usd` | The trials' recorded costs, each its last try's, summed: an estimate, not a bill. Shows — when none recorded one. | derived | any |
 | `total_cost_all_tries_usd` | `total_cost_usd` plus the recorded costs of the tries later tries replaced. | derived | any |
