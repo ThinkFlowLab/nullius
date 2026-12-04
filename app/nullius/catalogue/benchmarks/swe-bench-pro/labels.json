@@ -11,7 +11,7 @@
         "instance_qutebrowser__qutebrowser-cc360cd4a34a126274c7b51f3b63afbaf3e05a02-v5fc38aaf22415ab0b70567368332beee7955b367"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -1329,7 +1329,7 @@
         "instance_tutao__tutanota-f3ffe17af6e8ab007e8d461355057ad237846d9d-vbc0d9ba8f0071fbe982809910959a6ff8884dbbf"
       ],
       "axes": [
-        "Coding"
+        "Software engineering"
       ]
     }
   ]

@@ -234,7 +234,7 @@
         "research_assistant__task10"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -755,7 +755,7 @@
         "clinical_assistant__task2"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -1328,7 +1328,7 @@
         "insurance__task1"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -1660,7 +1660,7 @@
         "pm__task4"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -1878,7 +1878,7 @@
         "research_assistant__task10"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {

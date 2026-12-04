@@ -43,7 +43,7 @@
         "SM03_fact_correction"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -171,7 +171,7 @@
         "SM03_fact_correction.nop"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -574,7 +574,7 @@
         "PG06_kappa_integration_review"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
@@ -650,7 +650,7 @@
         "SM03_fact_correction"
       ],
       "axes": [
-        "Consistency"
+        "Updating"
       ]
     },
     {
