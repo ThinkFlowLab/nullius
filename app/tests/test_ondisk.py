@@ -8,10 +8,11 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 from unittest import mock
 
-from nullius import ondisk
+from nullius import ondisk, paths
 
 
 class Whole(unittest.TestCase):
@@ -327,6 +328,152 @@ class Lock(unittest.TestCase):
         with self.assertRaises(OSError):
             with ondisk.locked(path):
                 pass
+
+
+class Deadline(unittest.TestCase):
+    """The profile lock, waited for until a deadline."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.profile = {"NULLIUS_HOME": self.tmp}
+        os.makedirs(paths.data_dir(self.profile))
+        self.lock = paths.profile_lock(self.profile)
+
+    def held(self, path, seconds=None):
+        """A thread holding *path* now: for *seconds*, or until the test ends or sets what is returned."""
+        has, free = threading.Event(), threading.Event()
+        def hold():
+            with ondisk.locked(path):
+                has.set()
+                free.wait(seconds)
+        t = threading.Thread(target=hold)
+        t.start()
+        self.addCleanup(t.join, 5)
+        self.addCleanup(free.set)
+        self.assertTrue(has.wait(5))
+        return free
+
+    def test_a_thread_holding_it_is_waited_for_until_the_deadline_only(self):
+        with ondisk.locked(self.lock, ondisk.deadline()):          # free: had at once
+            pass
+        free, start = self.held(self.lock), time.monotonic()
+        with self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, ondisk.deadline()):      # the one-second default
+                self.fail("two holders")
+        took = time.monotonic() - start
+        self.assertTrue(ondisk.WAIT <= took < ondisk.WAIT + 0.5, took)
+        start = time.monotonic()
+        with self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, time.monotonic()):       # a deadline already past: one try
+                self.fail("two holders")
+        self.assertLess(time.monotonic() - start, 0.2)
+        threading.Timer(0.2, free.set).start()
+        start = time.monotonic()
+        with ondisk.locked(self.lock, ondisk.deadline()):
+            took = time.monotonic() - start
+        self.assertTrue(0.15 <= took < ondisk.WAIT, took)
+
+    def test_another_process_with_its_roots_elsewhere_takes_the_same_lock(self):
+        moved = {**self.profile, "WORKSPACES_DIR": os.path.join(self.tmp, "w"), "RUNS_DIR": os.path.join(self.tmp, "r")}
+        self.assertEqual(paths.profile_lock(moved), os.path.join(self.tmp, "data", "._home.lock"))
+        script = textwrap.dedent("""
+            import sys
+            from nullius import ondisk, paths
+            with ondisk.locked(paths.profile_lock()):
+                print("held", flush=True)
+                sys.stdin.read()
+        """)
+        app = os.path.dirname(os.path.dirname(os.path.abspath(ondisk.__file__)))
+        other = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                 env={**os.environ, **moved, "PYTHONPATH": app})
+        self.addCleanup(other.wait, 5)
+        self.addCleanup(other.stdin.close)
+        self.assertEqual(other.stdout.readline(), "held\n")
+        other.stdout.close()
+        start = time.monotonic()
+        with self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, ondisk.deadline(0.3)):
+                self.fail("two holders")
+        took = time.monotonic() - start
+        self.assertTrue(0.3 <= took < 0.8, took)
+        other.stdin.close()
+        with ondisk.locked(self.lock, ondisk.deadline()):
+            pass
+        self.assertTrue(os.path.exists(self.lock))                 # permanent
+
+    def test_one_deadline_covers_every_lock_and_a_timeout_releases_those_already_had(self):
+        first, second = self.lock, os.path.join(self.tmp, "second.lock")
+        self.held(first, 0.25)
+        self.held(second)
+        start, until = time.monotonic(), ondisk.deadline(0.5)
+        with self.assertRaises(ondisk.Busy) as busy:
+            with ondisk.locked(first, until):
+                had = time.monotonic() - start
+                with ondisk.locked(second, until):
+                    self.fail("two holders")
+        took = time.monotonic() - start
+        self.assertEqual(busy.exception.args, (second,))
+        self.assertTrue(0.2 <= had < 0.5 <= took < 0.9, (had, took))  # not 250 ms and then 500 more
+        with ondisk.locked(first, time.monotonic()):               # the first was given back
+            pass
+
+    def test_a_waiter_that_wakes_after_its_deadline_does_not_take_a_lock_freed_meanwhile(self):
+        free, nap = self.held(self.lock), time.sleep
+        def overslept(seconds):
+            free.set()                                             # the holder lets go while this waiter is late
+            nap(0.1)
+        with mock.patch.object(time, "sleep", overslept), self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, ondisk.deadline(0.025)):
+                self.fail("had after its deadline")
+
+    def test_the_deadline_covers_a_lock_file_that_stays_refused(self):
+        with ondisk.locked(self.lock):
+            pass
+        real = os.open
+        def refused(path, flags, *a, **k):
+            if path == self.lock and not flags & os.O_CREAT:
+                raise PermissionError("made at this moment, its mode not yet set")
+            return real(path, flags, *a, **k)
+        start = time.monotonic()
+        with mock.patch.object(os, "open", refused), self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, ondisk.deadline(0.2)):
+                self.fail("held")
+        self.assertTrue(0.2 <= time.monotonic() - start < 0.7)
+        with mock.patch.object(os, "open", refused), self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, time.monotonic()):       # the collector's one try
+                self.fail("held")
+        nap, late = time.sleep, []
+        def once(path, flags, *a, **k):
+            if path == self.lock and not flags & os.O_CREAT and not late:
+                raise PermissionError("refused this once")
+            return real(path, flags, *a, **k)
+        def overslept(seconds):
+            late.append(seconds)                                   # allowed from now on, and this waiter is late
+            nap(0.1)
+        with mock.patch.object(os, "open", once), mock.patch.object(time, "sleep", overslept), self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, ondisk.deadline(0.015)):
+                self.fail("had after its deadline")
+        self.assertTrue(late and max(late) <= 0.005, late)
+        def gone(path, flags, *a, **k):
+            if path == self.lock and not flags & os.O_CREAT:
+                raise FileNotFoundError("removed at this moment")
+            return real(path, flags, *a, **k)
+        start = time.monotonic()
+        with mock.patch.object(os, "open", gone), self.assertRaises(ondisk.Busy):
+            with ondisk.locked(self.lock, ondisk.deadline(0.05)):
+                self.fail("had after its deadline")
+        self.assertTrue(0.05 <= time.monotonic() - start < 0.5)
+        os.chmod(self.lock, 0o400)                                 # left by a maker that stopped: put right within one try
+        with ondisk.locked(self.lock, time.monotonic()):
+            pass
+
+    def test_a_caller_without_a_deadline_waits_past_the_default(self):
+        self.held(self.lock, ondisk.WAIT + 0.2)
+        start = time.monotonic()
+        with ondisk.locked(self.lock):
+            took = time.monotonic() - start
+        self.assertGreaterEqual(took, ondisk.WAIT + 0.1)
+
 
 class Digest(unittest.TestCase):
     def test_it_is_the_sha256_of_the_bytes(self):

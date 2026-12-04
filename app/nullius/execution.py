@@ -136,7 +136,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
-from nullius import hosts, ondisk, paths, prices as price_list, progress, providers, redact, secrets, settings, workspace
+from nullius import hosts, identity, ondisk, paths, prices as price_list, progress, providers, redact, secrets, settings, trash, workspace
 from nullius.judge import store as judgements
 from nullius.runs import parse, uid as job_uid
 from nullius.harbor import source as harbor_source
@@ -2818,3 +2818,95 @@ def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optio
             judgements.remove(d)
     gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
     return gone
+
+
+# --- cleaning a deleted run ----------------------------------------------------
+# Not called yet: Delete does not rename a run into the trash.
+
+def _run_payload(data: dict) -> bool:
+    """A run intent's payload. ``jobs``: per job folder, where it was in the run's own
+    folder, its ``uid`` and ``source``, or "" and ``pending``. ``workspaces``: per workspace
+    that held the run its ``identity`` and the ``roots`` and parsed ``jobs`` to forget, each
+    in the run's folder. ``host``: the label of the host that has a copy, or None.
+    ``kept``: what the steps report."""
+    import uuid
+    payload, was = data["payload"], os.path.join(data["origin"]["runs_root"], data["name"])
+
+    def texts(value):
+        return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
+    def own(path):
+        return isinstance(path, str) and os.path.normpath(path) == path and path.startswith(was + os.sep)
+
+    def identified(job):
+        if not isinstance(job, dict) or set(job) != {"uid", "source"} or job["uid"] == "":
+            return job == {"uid": "", "source": "pending"}
+        return job["source"] in ("declared", "derived") and isinstance(job["uid"], str) and str(uuid.UUID(job["uid"])) == job["uid"]
+    try:
+        return (set(payload) - {"kept"} == {"jobs", "workspaces", "host"} and isinstance(payload["jobs"], dict)
+                and all(own(d) and identified(j) for d, j in payload["jobs"].items())
+                and isinstance(payload["workspaces"], list)
+                and all(set(w) == {"identity", "roots", "jobs"} and identity.valid_workspace(w["identity"])
+                        and texts(w["roots"]) and texts(w["jobs"]) and all(map(own, w["roots"])) and set(w["jobs"]) <= set(payload["jobs"])
+                        for w in payload["workspaces"])
+                and (payload["host"] is None or isinstance(payload["host"], str) and bool(payload["host"]))
+                and texts(payload.get("kept", [])))
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def _held_workspace(folder: str):
+    """The workspace in *folder*, read whole or not at all: Pending for one damaged in any
+    part, which is never written again from what could be read of it."""
+    try:
+        ws = workspace.load(os.path.dirname(folder), os.path.basename(folder), strict=True)
+    except (TypeError, ValueError):
+        ws = None
+    if ws is None:
+        raise trash.Pending(f"workspace {os.path.basename(folder)} cannot be read")
+    return ws
+
+
+def _detach(path: str, data: dict, env) -> None:
+    """Every workspace that held the run, found by its identity, without the run's roots
+    and parsed jobs, under the profile lock, then read back. One deleted since held them
+    no more. First, with nothing held, each job in the entry is a folder and the one the
+    intent names, by identity and source read once. Pending while that, a workspace or its index cannot be told
+    or read, or while a root is there again or cannot be told gone: a run made under the
+    name since is not this one."""
+    was = os.path.join(data["origin"]["runs_root"], data["name"])
+    for folder, job in data["payload"]["jobs"].items():
+        there = os.path.join(path, os.path.relpath(folder, was))
+        try:
+            found = stat.S_ISDIR(os.lstat(there).st_mode) and job_uid.strict_of(there)
+        except (AttributeError, TypeError, FileNotFoundError, NotADirectoryError):
+            found = None                              # not there, or of a shape nothing is told from
+        if found != (job["uid"], job["source"]):
+            raise trash.Pending(f"{there} is not the job its intent names")
+    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
+        for held in data["payload"]["workspaces"]:
+            for folder in workspace.located(held["identity"], env):
+                ws, back = _held_workspace(folder), [r for r in held["roots"] if trash.there(r)]
+                if back:
+                    raise trash.Pending(f"{back[0]} is there again: workspace {ws.name} keeps its roots")
+                workspace.forget(ws, held["roots"], held["jobs"], held=True)
+                now = _held_workspace(folder)
+                if set(held["roots"]) & {*now.roots, *now.job_roots} or set(held["jobs"]) & set(workspace.job_index(now, strict=True)):
+                    raise trash.Pending(f"workspace {ws.name} still holds it")
+
+
+def _judgements(path: str, data: dict, env) -> list:
+    """The judgements of the run's jobs, in the user's store and in the workspaces that kept
+    some before, stay where they are, and that is reported: nothing here proves yet that
+    no copy of a job is left."""
+    return [workspace.UNSUPPORTED]
+
+
+def _host_copy(path: str, data: dict, env) -> None:
+    """A copy on a host is never removed from here: the entry keeps its intent until the user says it is handled."""
+    if data["payload"]["host"]:
+        raise trash.Pending(f"The copy of {data['name']} on {data['payload']['host']} stays: remove it there.")
+
+
+TRASHED = trash.Handler("run", RECORD, identity.run, identity.same_run, _run_payload,
+                        (("detach", _detach), ("judgements", _judgements)), (("host", _host_copy),))
