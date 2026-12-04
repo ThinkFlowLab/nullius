@@ -58,13 +58,13 @@ class NoAnswer(RuntimeError):
 
 
 def _docker(*args, env=None, until=None):
-    seconds = DOCKER_SECONDS if until is None else min(DOCKER_SECONDS, round(until - time.monotonic(), 1))
+    seconds = DOCKER_SECONDS if until is None else min(DOCKER_SECONDS, until - time.monotonic())
     if seconds <= 0:
         raise NoAnswer(f"docker {args[0]} was not asked: the time given for it ran out")
     try:
         return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=seconds, env=env)
     except subprocess.TimeoutExpired:
-        raise NoAnswer(f"docker {args[0]} got no answer in {seconds:g} s: is its daemon running?")
+        raise NoAnswer(f"docker {args[0]} got no answer in {round(seconds, 1):g} s: is its daemon running?")
     except OSError:
         raise RuntimeError("no docker on this machine's PATH: the proxy needs it")
 
@@ -152,15 +152,17 @@ def _ready(name, until):
         status, code, host = (seen.stdout.strip().split("\t") + ["", ""])[:3]
         if status not in ("running", "created"):
             raise RuntimeError(f"the proxy's container stopped, exit code {code or 'unknown'}")
-        if status == "running" and host:
+        left = until - time.monotonic()
+        if status == "running" and host and left > 0:
             try:
-                socket.create_connection((host, PORT), timeout=1).close()
+                socket.create_connection((host, PORT), timeout=min(1, left)).close()
                 return host
             except OSError:
                 pass
-        if time.monotonic() >= until:
+        left = until - time.monotonic()
+        if left <= 0:
             raise RuntimeError(f"the proxy at {host or 'no address'}:{PORT} {late}")
-        time.sleep(0.2)
+        time.sleep(min(0.2, left))
 
 
 def start(dir, disk=None):

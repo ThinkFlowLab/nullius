@@ -304,6 +304,17 @@ class Proxy(unittest.TestCase):
             self.proxy.start(self.unit)
         self.assertIn("did not answer", str(raised.exception))
 
+    def test_a_docker_call_gets_only_the_time_left_and_none_once_it_has_run_out(self):
+        self.proxy.time = types.SimpleNamespace(monotonic=lambda: 10.0)
+        with mock.patch.object(self.proxy.subprocess, "run") as run:
+            self.proxy._docker("ps", until=10.04)
+            self.assertEqual(run.call_count, 1)
+            self.assertTrue(0 < run.call_args.kwargs["timeout"] <= 0.04)
+            for until in (10.0, 9.96):
+                with self.assertRaises(self.proxy.NoAnswer):
+                    self.proxy._docker("ps", until=until)
+            self.assertEqual(run.call_count, 1)
+
     def test_a_refused_container_is_an_error_with_dockers_words(self):
         os.environ["FAKE_RUN_FAIL"] = "1"
         with self.assertRaises(RuntimeError) as raised, self.proxy.held(self.unit, True):
