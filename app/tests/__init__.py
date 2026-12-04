@@ -13,6 +13,9 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+# Seconds a test gives another process to answer or end. Each wait stops on its condition; this is only its
+# limit, long enough for a machine shared with other work.
+PATIENCE = 60
 
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
