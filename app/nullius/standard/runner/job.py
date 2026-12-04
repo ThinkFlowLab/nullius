@@ -199,11 +199,12 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
 REPLY_CHARS = 100_000      # a Module's reply in its trajectory: its memory and its trace, one request's
 
 
-def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: dict, model: str, session: str) -> dict:
+def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: dict, model: str, session: str, *, shown=None) -> dict:
     """ATIF for a Module: each request Nullius sent it (``add``, ``recall``)
     as a tool call and its reply as the observation, whole up to ``REPLY_CHARS``
     (a reply's ``trace`` is what the library did); then the benchmark's own
-    model calls, from the relay, as the reader's steps."""
+    model calls, from the relay, as the reader's steps. Keep the driver's
+    display fields separate so they never count as model steps."""
     steps = []
     for i, x in enumerate(exchanges):
         cid = f"{x['op']}-{i + 1}"
@@ -227,7 +228,9 @@ def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: 
             if isinstance(c.get("cost_usd"), (int, float)):
                 st["metrics"]["cost_usd"] = c["cost_usd"]
         steps.append(st)
+    fields = {k: v[:REPLY_CHARS] for k, v in traj.case_fields(shown).items()}
     return {"schema_version": "ATIF-v1.6", "session_id": session,
+            **({"extra": {"shown": fields}} if fields else {}),
             "agent": {"name": module.get("key"), "version": "", "model_name": model},
             "steps": steps, "final_metrics": _final_metrics(calls, steps)}
 

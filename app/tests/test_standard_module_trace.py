@@ -24,5 +24,26 @@ class ModuleTrace(unittest.TestCase):
         self.assertEqual(json.loads(content), reply)
 
 
+class Shown(unittest.TestCase):
+    """The question and answer are display fields, not recorded calls."""
+    SAID = {"question": "q?", "answer": "a!"}
+
+    def trajectory(self, *calls, shown=SAID):
+        return job.trajectory_from_exchanges([], list(calls), {"key": "original"}, "m", "s", shown=shown)
+
+    def test_display_fields_do_not_change_the_steps_or_totals(self):
+        spoke = {"t0": 0, "t1": 1, "model": "m", "status": 200, "request": {"last": [{"content": "own q"}]}, "reply": {"text": "own a"}}
+        t = self.trajectory(spoke, spoke)
+        self.assertEqual(t.pop("extra"), {"shown": self.SAID})
+        self.assertEqual(t, self.trajectory(spoke, spoke, shown=None))
+
+    def test_the_question_and_answer_survive_without_calls(self):
+        t = self.trajectory()
+        self.assertEqual(t["extra"]["shown"], self.SAID)
+        self.assertEqual((t["steps"], t["final_metrics"]["total_steps"]), ([], 0))
+        for bad in (None, "text", ["x"], {"question": 1, "answer": ""}):
+            self.assertNotIn("extra", self.trajectory(shown=bad))
+
+
 if __name__ == "__main__":
     unittest.main()

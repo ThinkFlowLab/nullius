@@ -308,6 +308,50 @@ class AnswerIsWhole(Base):
                 self.assertTrue(tail["text"].endswith("x" * 50 + "\"}"))
 
 
+class UnknownFormat(Base):
+    """A call sent in a format with no messages is shown as it went, as text; its answer as the relay reads it."""
+
+    def test_what_was_sent_and_answered_is_shown_and_nothing_secret(self):
+        key = "sk-or-v1-0123456789abcdef0123456789abcdef"
+        req = {"model": "m", "state": {"objective": "add a page", "key": key},
+               "credentials": {"password": "do not show this"}, "criteria": {"t1": "Title\nAsk: a"}}
+        got = load(self.trial([{"req": req, "body": chat_reply("ready")}]))["calls"][0]
+        sent, answer = got["sent"]["items"][0]["text"], got["answer"]["text"]
+        self.assertIn("objective: add a page", sent)
+        self.assertIn("t1:\n    Title\n    Ask: a", sent)
+        self.assertNotIn(key, sent)
+        self.assertNotIn("do not show this", sent)
+        self.assertEqual(answer, "ready")
+
+    def test_empty_parts_keep_the_task_but_never_expose_nested_credentials(self):
+        state = {"task": "select-file", "headers": [{"Cookie": "cookie-marker", "private_key": "private-marker"}]}
+        view = load(self.trial([{"req": {"state": state, field: []}, "body": chat_reply("ready")}
+                                for field in ("tools", "messages")]))
+        for call in view["calls"]:
+            text = call["sent"]["items"][0]["text"]
+            self.assertIn("task: select-file", text)
+            self.assertNotIn("parts:", text)
+            self.assertNotIn("-marker", text)
+        self.assertEqual(calls.page(view, query="select-file")["matches"], 2)
+        self.assertEqual(calls.page(view, query="-marker")["matches"], 0)
+
+    def test_structured_request_counts_distinct_parts_dropped_from_the_previous_call(self):
+        task = {"req": {"state": {"task": "select-file", "Cookie": "cookie-marker"}, "messages": []},
+                "body": chat_reply("ready")}
+        messages = [{"role": "user", "content": text} for text in ("one", "two", "two")]
+        chat = {"req": {"messages": messages}, "body": chat_reply("ready")}
+        first, _, last = load(self.trial([task, chat, task]))["calls"]
+        self.assertEqual(first["sent"]["dropped"], 0)
+        self.assertEqual(last["sent"]["dropped"], 2)
+        self.assertEqual(first["sent"]["items"], last["sent"]["items"])
+        self.assertNotIn("cookie-marker", last["sent"]["items"][0]["text"])
+
+    def test_vectors_are_never_shown(self):
+        vectors = {"path": "/embeddings", "req": {"model": "m", "input": "q"},
+                   "body": json.dumps({"object": "list", "data": [{"embedding": [0.5]}]}).encode()}
+        self.assertEqual(load(self.trial([vectors], name="other__u0001"))["calls"][0]["answer"]["text"], "")
+
+
 class Numbering(Base):
     def test_answered_calls_count_up_and_a_refused_or_failed_call_keeps_its_place_unnumbered(self):
         h = history()

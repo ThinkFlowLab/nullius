@@ -3,6 +3,16 @@
 .trial-tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--text-dim);font:inherit;padding:12px 0;cursor:pointer;white-space:nowrap}
 .trial-tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--accent)}
 .trial-tab[hidden]{display:none}
+.conversation-reader:has(#case-details:not([hidden])) :is(.reader-search,.reader-jump,.reader-status,.reader-layout,.reader-footnote){display:none}
+#case-details{margin-top:16px}
+#case-details table{width:100%;table-layout:fixed}
+#case-details th{width:150px;vertical-align:top;white-space:normal;overflow-wrap:anywhere}
+#case-details td{white-space:pre-wrap}
+@media(max-width:600px){
+  .reader-filters:has([data-kind="case"]){display:grid;grid-template-columns:repeat(3,1fr)}
+  #case-details :is(th,td){display:block;width:auto}
+  #case-details th{border-bottom:0;padding-bottom:0}
+}
 .reader-heading{display:flex;justify-content:space-between;gap:20px;align-items:center;margin:0 0 20px}
 .reader-total{font-size:13px;color:var(--text-dim);white-space:nowrap}
 .reader-search{display:flex;gap:10px;margin-bottom:16px}.reader-search input{flex:1;min-width:0}

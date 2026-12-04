@@ -99,5 +99,25 @@ class ScoreDetail(unittest.TestCase):
         self.assertEqual(got["groups"][0]["flags"][0]["text"], "4")
 
 
+class Overview(unittest.TestCase):
+    """The detail's own words for Case details in Conversation."""
+
+    def said(self, detail):
+        with tempfile.TemporaryDirectory() as trial:
+            os.makedirs(os.path.join(trial, "verifier"))
+            with open(os.path.join(trial, "verifier", "score.json"), "w") as f:
+                json.dump({"reward": 1, "detail": detail}, f)
+            return parse.score_overview(trial)
+
+    def test_names_and_text_in_their_order_and_nothing_else(self):
+        self.assertEqual(self.said({"overview": {"question": "q?", "right_answer": "a", "n": 3, "none": ""}}),
+                         [("Question", "q?"), ("Right answer", "a")])
+        for bad in ({}, {"overview": "text"}, {"overview": ["x"]}):
+            self.assertEqual(self.said(bad), [])
+
+    def test_a_key_in_the_text_is_redacted(self):
+        self.assertNotIn("0123456789abcdef", str(self.said({"overview": {"question": "sk-or-v1-0123456789abcdef0123456789abcdef"}})))
+
+
 if __name__ == "__main__":
     unittest.main()

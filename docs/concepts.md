@@ -64,7 +64,7 @@ A count of runs leaves out the checks. The checks have a count of their own.
 | --- | --- |
 | Outcome | The classifier's word: solved, failed, rate limited, timed out, broken task, and the rest (the [metric field guide](field-guide.md)) |
 | Verifier report | What the benchmark accepted or rejected |
-| Conversation | The setup's messages, tool calls and model calls |
+| Conversation | The setup's messages, tool calls and model calls; a call of a format Nullius does not read is shown as text |
 | Trace | Call timing and failures, where recorded |
 | Artifacts | Files the attempt produced |
 | Judgement | A judge model's answers about the evidence, kept beside it |
