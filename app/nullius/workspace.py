@@ -52,7 +52,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from nullius.runs import parse, verifier
-from nullius import ondisk, paths
+from nullius import identity, ondisk, paths, trash
 
 ADJECTIVES = """brisk quiet tidy sturdy curious gentle nimble patient plucky sunny wry keen
 mellow bold calm clever crisp eager fuzzy glossy humble jolly lucky merry neat proud quirky
@@ -601,7 +601,7 @@ def _keep_judgements(ws: Workspace) -> None:
     _check_roots(ws, made)
     if old and not store.moved(ws.dir):
         store.adopt_owned(ws)                # a record several jobs may own is not copied: it is kept below, whole
-    keep = os.path.join(store.home(), "judgements-of-deleted-workspaces", f"{ws.name}~{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}")
+    keep = os.path.join(store.home(), ARCHIVE, f"{ws.name}~{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}")
     os.makedirs(keep)
     for d in old:
         shutil.move(d, keep)
@@ -609,6 +609,121 @@ def _keep_judgements(ws: Workspace) -> None:
         to = os.path.join(keep, os.path.relpath(f, ws.dir))
         os.makedirs(os.path.dirname(to), exist_ok=True)
         shutil.move(f, to)
+
+
+# --- cleaning a deleted workspace ----------------------------------------------
+# Not called yet: Delete does not rename a workspace into the trash.
+
+ARCHIVE = "judgements-of-deleted-workspaces"          # in the user data directory
+KEPT_OF = "identity.json"                             # in a folder of it: the workspace it was kept from
+
+
+def located(wanted: dict, env=None, live: bool = False) -> list:
+    """Every folder that is the workspace of identity *wanted* (wherever it is: under its
+    name, renamed, in the trash) or keeps its judgements once deleted; *live*: those still
+    in the workspaces folder only. ``trash.Pending`` while a folder that may be it cannot
+    be told."""
+    def told(folder, record, read):
+        try:
+            found = read(folder)
+        except (OSError, ValueError):
+            found = None
+        if found is None and os.path.lexists(os.path.join(folder, record)):
+            raise trash.Pending(f"{folder} cannot be read")
+        return identity.same_workspace(found, wanted)
+
+    def under(parent):
+        try:
+            return [os.path.join(parent(), n) for n in sorted(os.listdir(parent()))]
+        except FileNotFoundError:
+            return []
+        except trash.Refused as error:
+            raise trash.Pending(str(error)) from error
+    found = [f for f in under(lambda: paths.workspaces_dir(env)) if told(f, "workspace.json", identity.workspace)]
+    if not live:
+        found += [f for f in under(lambda: trash.folder("workspace", env=env)) if told(f, "workspace.json", identity.workspace)]
+        found += [f for f in under(lambda: os.path.join(paths.data_dir(env), ARCHIVE))
+                  if told(f, KEPT_OF, lambda f: ondisk.read_record(os.path.join(f, KEPT_OF)))]
+    return found
+
+
+def _payload(payload) -> bool:
+    """A workspace intent's payload: ``prefix``, the folder it had; ``roots``, the folders
+    its jobs were read from (``walked``) as its Delete found them; ``kept``, what the steps report."""
+    return (isinstance(payload, dict) and set(payload) - {"kept"} == {"prefix", "roots"} and _is_path(payload["prefix"])
+            and path_list(payload["roots"]) and path_list(payload.get("kept", [])))
+
+
+def _trashed(path: str, data: dict) -> Workspace:
+    """The deleted workspace as its entry holds it: the roots that were in its own
+    ``imported/`` named where they are now, the others as they are."""
+    was = os.path.join(data["payload"]["prefix"], "imported")
+    roots = [os.path.join(path, "imported", os.path.relpath(os.path.abspath(r), os.path.abspath(was))) if _inside(r, was) else r
+             for r in data["payload"]["roots"]]
+    return Workspace(name=data["name"], label=data["name"], roots=roots, created="", opened="", dir=path)
+
+
+def _own_judgements(path: str, data: dict, env) -> None:
+    """The records it kept before they were kept by job, merged into the user's store under
+    the one job its roots hold that owns each: found with nothing held, merged and read
+    back under the profile lock. Pending while a root cannot be read, or while it holds a
+    rename that was not finished."""
+    from nullius.judge import store
+    if os.path.lexists(os.path.join(path, "rename.json")):
+        raise trash.Pending("its rename was not finished")
+    if not any(os.path.isdir(os.path.join(path, r)) for r in store.ROOTS.values()):
+        return
+    ws, into = _trashed(path, data), paths.data_dir(env)
+    owned = store.owners(ws, into) if all(map(_listable, ws.roots)) else None
+    if owned is None:
+        raise trash.Pending(f"a root of {data['name']} cannot be read, so its judgements cannot be kept")
+    merged: dict = {}
+    for src, (dest, _) in store.single(owned).items():
+        records = store._old(src)
+        if records:
+            merged.setdefault(dest, []).append(records)
+    with ondisk.locked(paths.profile_lock(env), until := ondisk.deadline()):
+        for dest, old in merged.items():
+            store.merge_held(dest, old, until)
+
+
+def _archive(path: str, data: dict, env) -> None:
+    """Its judgement folders from before, whole, and the failure analyses of its imports,
+    copied under ``ARCHIVE`` by the entry's own name with the identity they were kept from,
+    each file read back: a copy stopped part way is taken up again."""
+    from nullius.judge import store
+    from nullius.runs import failure_analysis
+    files = [os.path.join(d, n) for top in (*store.ROOTS.values(), "imported") if os.path.isdir(os.path.join(path, top))
+             for d, _, names in os.walk(os.path.join(path, top), onerror=store._raise)
+             for n in names if top != "imported" or n.startswith(failure_analysis.FILE)]
+    if not files:
+        return
+    keep = os.path.join(paths.data_dir(env), ARCHIVE, os.path.basename(path))
+    kept = {os.path.join(keep, KEPT_OF): json.dumps(data["subject"]).encode()}
+    for file in files:
+        with open(file, "rb") as fh:
+            kept[os.path.join(keep, os.path.relpath(file, path))] = fh.read()
+    for to, raw in kept.items():
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        if store._bytes(to) != raw:
+            ondisk.write_whole(to, raw, mode=0o600)
+        if store._bytes(to) != raw:
+            raise trash.Pending(f"{to} is not read back as copied")
+
+
+def _unmark(path: str, data: dict, env) -> None:
+    """Its mark of a store all copied (``store.MOVED``), kept under its entry's name since its Delete, removed."""
+    from nullius.judge import store
+    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
+        marker = store._marker(path, paths.data_dir(env))
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(marker)
+        if os.path.lexists(marker):
+            raise trash.Pending(f"{marker} is still there")
+
+
+TRASHED = trash.Handler("workspace", "workspace.json", identity.workspace, identity.same_workspace, _payload,
+                        (("evidence", _own_judgements), ("archive", _archive), ("marker", _unmark)))
 
 
 def holding(home_dir: str, folder: str) -> list:
