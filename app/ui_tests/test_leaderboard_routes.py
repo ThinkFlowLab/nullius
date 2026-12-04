@@ -28,8 +28,8 @@ class LeaderboardRoutes(unittest.TestCase):
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.jobs = []
         self.stack.enter_context(patch.object(web.shared, "_load_jobs", side_effect=lambda: self.jobs))
-        # GAIA's tasks labelled Retrieval, tau3-bench's banking ones Retrieval and Money: no entry ships labels
-        rules = {"gaia": [{"axes": ["Retrieval"]}], "tau3-bench": [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Money"]},
+        # GAIA's tasks labelled Retrieval, tau3-bench's banking ones Retrieval and Finance: no entry ships labels
+        rules = {"gaia": [{"axes": ["Retrieval"]}], "tau3-bench": [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Finance"]},
                                                                     {"dataset": "retail", "axes": ["Shopping"]}, {"dataset": "airline", "axes": ["Travel"]}]}
         by_key = lambda benchmarks, key: [b for b in benchmarks if b["key"] == key]
         self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
@@ -91,15 +91,15 @@ class LeaderboardRoutes(unittest.TestCase):
         cell = rows["codex"]["shared"]["axes"]["Retrieval"]
         self.assertEqual((document["n"]["Retrieval"], cell["n"], cell["resolved"], rows["codex"]["every"]["axes"]["Retrieval"]["n"]), (2, 2, .5, 4))
         self.assertEqual((rows["goose"]["rank"]["capabilities"], rows["codex"]["rank"]["capabilities"]), (1, 2))
-        # Money is shared by nobody: no task, no rate, and no rank in its family
-        self.assertEqual((document["n"]["Money"], rows["codex"]["shared"]["axes"]["Money"]["resolved"], rows["codex"]["rank"]["domains"]), (0, None, None))
+        # Finance is shared by nobody: no task, no rate, and no rank in its family
+        self.assertEqual((document["n"]["Finance"], rows["codex"]["shared"]["axes"]["Finance"]["resolved"], rows["codex"]["rank"]["domains"]), (0, None, None))
         gaia, = cell["benchmarks"]
         self.assertEqual(len(gaia["version"]), 40)
         key = rows["codex"]["key"]
         for query, words in (({}, []), ({"row": key}, ["--row", key]), ({"tasks": "every"}, ["--every-task"]),
-                             ({"hide_axis": "Retrieval", "show_axis": "Coding"}, ["--hide-axis", "Retrieval", "--show-axis", "Coding"]),
-                             ({"hide_run": "one", "hide_version": "tau3-bench@" + rows["codex"]["every"]["axes"]["Money"]["benchmarks"][0]["version"]},
-                              ["--hide-run", "one", "--hide-version", "tau3-bench@" + rows["codex"]["every"]["axes"]["Money"]["benchmarks"][0]["version"]]),
+                             ({"hide_axis": "Retrieval", "show_axis": "Software engineering"}, ["--hide-axis", "Retrieval", "--show-axis", "Software engineering"]),
+                             ({"hide_run": "one", "hide_version": "tau3-bench@" + rows["codex"]["every"]["axes"]["Finance"]["benchmarks"][0]["version"]},
+                              ["--hide-run", "one", "--hide-version", "tau3-bench@" + rows["codex"]["every"]["axes"]["Finance"]["benchmarks"][0]["version"]]),
                              ({"unchecked": "include"}, ["--unchecked-labels", "include"])):
             page = self.client.get("/api/leaderboard", query_string=query).get_json()
             output = io.StringIO()
@@ -110,7 +110,7 @@ class LeaderboardRoutes(unittest.TestCase):
                 self.assertEqual(command[part], page[part], (query, part))
         # the cohort is applied before scoring, and the address carries everything asked
         alone = self.client.get("/api/leaderboard", query_string={"row": key}).get_json()
-        self.assertEqual((alone["n"]["Retrieval"], alone["n"]["Money"], alone["cohort"]), (4, 1, [key]))
+        self.assertEqual((alone["n"]["Retrieval"], alone["n"]["Finance"], alone["cohort"]), (4, 1, [key]))
         # an empty ``row=`` is a cohort of none, not the default: nothing shared, nobody ranked
         empty = self.client.get("/api/leaderboard?row=").get_json()
         self.assertEqual((empty["cohort"], empty["n"]["Retrieval"], [r["rank"]["capabilities"] for r in empty["rows"] if r["rank"]["capabilities"]]), ([], 0, []))
@@ -165,8 +165,8 @@ class LeaderboardRoutes(unittest.TestCase):
         self.run_of("codex", "bank", {"x": "resolved"}, "tau3-bench", "banking_knowledge")
         self.run_of("codex", "shop", {"y": "resolved"}, "tau3-bench", "retail")
         row = next(r for r in self.client.get("/api/leaderboard").get_json()["rows"] if r["has_runs"])
-        self.assertEqual({axis: row["shared"]["axes"][axis]["benchmarks"][0]["runs"] for axis in ("Money", "Retrieval", "Shopping")},
-                         {"Money": ["bank"], "Retrieval": ["bank"], "Shopping": ["shop"]})
+        self.assertEqual({axis: row["shared"]["axes"][axis]["benchmarks"][0]["runs"] for axis in ("Finance", "Retrieval", "Shopping")},
+                         {"Finance": ["bank"], "Retrieval": ["bank"], "Shopping": ["shop"]})
         text = self.text()
         self.assertEqual((text.count("1 tasks · runs bank\n"), text.count("1 tasks · runs shop\n"), text.count("runs bank, shop")), (2, 1, 0))
 
@@ -187,7 +187,7 @@ class LeaderboardRoutes(unittest.TestCase):
             run.trials += [replace(run.trials[0], trial_name=f"{name}-x-{i}") for i in (2, 3)]
         lines = self.text().splitlines()
         said = lambda start: next(line for line in lines if line.startswith(start))
-        self.assertTrue(said("  Money: ").endswith("· pass^3 100% of 1 tasks"), said("  Money: "))
+        self.assertTrue(said("  Finance: ").endswith("· pass^3 100% of 1 tasks"), said("  Finance: "))
         self.assertTrue(said("  Travel: ").endswith("· pass^3 0% of 1 tasks"), said("  Travel: "))
         # a task attempted three times at $1 costs $1 per attempt, and each family counts its own attempts
         self.assertEqual((said("  Capabilities cost"), said("  Domains cost")),
@@ -219,7 +219,7 @@ class LeaderboardRoutes(unittest.TestCase):
         for function in ("counts", "vector", "matrix"):
             # one function set by the command, the others by the page
             self.text("--function", function) if function == "vector" else self.weigh({"function": function})
-            for query, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"hide_axis": "Money"}, ["--hide-axis", "Money"])):
+            for query, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"hide_axis": "Finance"}, ["--hide-axis", "Finance"])):
                 page, command = board(**query), json.loads(self.text("--json", *words))
                 self.assertEqual((command["function"], command["rows"], command["weights"]), (function, page["rows"], page["weights"]), (function, query))
                 row = next(r for r in page["rows"] if r["has_runs"])
@@ -307,7 +307,7 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertIn('id="lb-weights-on" hidden', html)
         self.assertIn("Function: Counts\n", self.text())
         self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}})
-        self.weigh({"cell": {"benchmark": "gaia", "axis": "Money", "weight": 2}})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Finance", "weight": 2}})
         self.weigh({"axis": {"axis": "Retrieval", "weight": 4}})
         for function, note in notes.items():
             self.weigh({"function": function})
@@ -323,10 +323,10 @@ class LeaderboardRoutes(unittest.TestCase):
         text = self.text("--function", "matrix")
         self.assertIn("Function: Weight matrix · Overall: the average of the weighted axes\n", text)
         self.assertIn("  Retrieval: GAIA 3 · τ³-bench 1\n", text)
-        self.assertIn("  Not applied: GAIA Money 2. No compared task of the benchmark has the label.\n", text)
+        self.assertIn("  Not applied: GAIA Finance 2. No compared task of the benchmark has the label.\n", text)
         document = json.loads(self.text("--json"))
         self.assertEqual((document["function"], document["weights"]["name"], document["weights"]["unused"]),
-                         ("matrix", "Weight matrix", [{"benchmark": "gaia", "name": "GAIA", "axis": "Money", "weight": 2}]))
+                         ("matrix", "Weight matrix", [{"benchmark": "gaia", "name": "GAIA", "axis": "Finance", "weight": 2}]))
 
     def test_saved_scoring_weights_are_said_and_the_file_is_never_touched(self):
         self.run_of("codex", "one", {"a": "resolved"})
