@@ -399,28 +399,28 @@ kept where it is; the page and the command say so once.
 The `/label-benchmark` skill proposes labels from these definitions, kept in
 `app/nullius/leaderboard/definitions.json`.
 
-| Axis | Family | Definition | On the board |
-| --- | --- | --- | --- |
-| Memory | Capability | Uses what it was told earlier and kept, and only where it applies | Shown |
-| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible | Shown |
-| Updating | Capability | When information has changed, acts on the newest and removes what is outdated | Shown |
-| Personalization | Capability | Chooses as the user, or the person served, would | Shown |
-| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly | Shown |
-| Retrieval | Capability | Gets a fact right from a source it reaches during the task: the web, or documents and records the task or its environment gives. Never from what the model already knows | Shown |
-| Closed-book knowledge | Capability | Answers from what it already knows, where the task gives no source and the setup turns web access off | Shown |
-| Communication | Capability | The messages a task requires reach the right people with the right content | Shown |
-| Execution | Capability | Leaves the right result behind: the verifier inspects or runs what the agent left, state, files or code | Shown |
-| Reasoning | Capability | Derives a conclusion that none of the given facts states | Hidden until selected |
-| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result | Hidden until selected |
-| Completeness | Capability | Does all that was asked and nothing more, within the constraints stated | Hidden until selected |
-| Travel | Domain | Getting somewhere and staying there | Shown |
-| Dining | Domain | Meals prepared by others, out or delivered | Shown |
-| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices | Shown |
-| Finance | Domain | A financial position, obligation or transaction of an actual party, personal or professional | Shown |
-| Health | Domain | The care of a person's or an animal's body or mind | Shown |
-| Home | Domain | Keeping a household or family running | Shown |
-| Work | Domain | Someone's job, business or studies, as such | Shown |
-| Mathematics | Domain | A mathematical relationship or procedure | Shown |
-| Natural sciences | Domain | A natural phenomenon or a principle of a natural science: physics, chemistry, biology, earth and space | Shown |
-| Telecommunications | Domain | Telecommunication networks and services: their standards, their operation, and a subscriber's own service | Shown |
-| Software engineering | Domain | Building or operating software: writing, changing, building, setting up or running it | Hidden until selected |
+| Axis | Family | Definition |
+| --- | --- | --- |
+| Memory | Capability | Uses what it was told earlier and kept, and only where it applies |
+| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible |
+| Updating | Capability | When information has changed, acts on the newest and removes what is outdated |
+| Personalization | Capability | Chooses as the user, or the person served, would |
+| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly |
+| Retrieval | Capability | Gets a fact right from a source it reaches during the task: the web, or documents and records the task or its environment gives. Never from what the model already knows |
+| Closed-book knowledge | Capability | Answers from what it already knows, where the task gives no source and the setup turns web access off |
+| Communication | Capability | The messages a task requires reach the right people with the right content |
+| Execution | Capability | Leaves the right result behind: the verifier inspects or runs what the agent left, state, files or code |
+| Reasoning | Capability | Derives a conclusion that none of the given facts states |
+| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result |
+| Completeness | Capability | Does all that was asked and nothing more, within the constraints stated |
+| Travel | Domain | Getting somewhere and staying there |
+| Dining | Domain | Meals prepared by others, out or delivered |
+| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices |
+| Finance | Domain | A financial position, obligation or transaction of an actual party, personal or professional |
+| Health | Domain | The care of a person's or an animal's body or mind |
+| Home | Domain | Keeping a household or family running |
+| Work | Domain | Someone's job, business or studies, as such |
+| Mathematics | Domain | A mathematical relationship or procedure |
+| Natural sciences | Domain | A natural phenomenon or a principle of a natural science: physics, chemistry, biology, earth and space |
+| Telecommunications | Domain | Telecommunication networks and services: their standards, their operation, and a subscriber's own service |
+| Software engineering | Domain | Building or operating software: writing, changing, building, setting up or running it |

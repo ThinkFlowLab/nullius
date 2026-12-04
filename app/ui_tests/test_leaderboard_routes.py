@@ -97,7 +97,7 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual(len(gaia["version"]), 40)
         key = rows["codex"]["key"]
         for query, words in (({}, []), ({"row": key}, ["--row", key]), ({"tasks": "every"}, ["--every-task"]),
-                             ({"hide_axis": "Retrieval", "show_axis": "Software engineering"}, ["--hide-axis", "Retrieval", "--show-axis", "Software engineering"]),
+                             ({"hide_axis": "Retrieval"}, ["--hide-axis", "Retrieval"]),
                              ({"hide_run": "one", "hide_version": "tau3-bench@" + rows["codex"]["every"]["axes"]["Finance"]["benchmarks"][0]["version"]},
                               ["--hide-run", "one", "--hide-version", "tau3-bench@" + rows["codex"]["every"]["axes"]["Finance"]["benchmarks"][0]["version"]]),
                              ({"unchecked": "include"}, ["--unchecked-labels", "include"])):
@@ -137,10 +137,10 @@ class LeaderboardRoutes(unittest.TestCase):
             loaded(benchmarks), gsm8k=labels.check(document, [b for b in benchmarks if b["key"] == "gsm8k"]))))
         self.run_of("codex", "test", {"5": "agent_error", "6": "resolved"}, "gsm8k", "test")
         self.run_of("codex", "platinum", {"0": "resolved"}, "gsm8k", "platinum")
-        page = self.client.get("/api/leaderboard", query_string={"show_axis": "Reasoning"}).get_json()
+        page = self.client.get("/api/leaderboard").get_json()
         output = io.StringIO()
         with patch.object(parse, "load_all", return_value=self.jobs), redirect_stdout(output):
-            self.assertEqual(cli.main(["leaderboard", self.folder, "--json", "--show-axis", "Reasoning"]), 0)
+            self.assertEqual(cli.main(["leaderboard", self.folder, "--json"]), 0)
         command = json.loads(output.getvalue())
         row, = [r for r in page["rows"] if r["has_runs"]]
         self.assertEqual((page["n"]["Reasoning"], row["shared"]["axes"]["Reasoning"]["n"]), (2, 2))
