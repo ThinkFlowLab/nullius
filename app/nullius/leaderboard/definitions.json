@@ -118,13 +118,13 @@
    "family": "capabilities",
    "definition": "Answers from what it already knows, where the task gives no source and the setup turns web access off",
    "in": "a checked answer depends on a fact or a principle absent from the request, the task gives no document and no record store to get it from, and `setup` says web access is off",
-   "out": "the fact is in the request; a source is given or the web is open for it (Retrieval); it was given earlier (Memory); the answer follows from the given facts by combining or calculating, or from a rule the given examples follow (Reasoning). Arithmetic, facts of no specific field, and the skill of writing or programming are not such knowledge. Where the setup does not say web access is off, an agent may have brought its own web tools: no label",
+   "out": "the fact is in the request; a source is given or the web is open for it (Retrieval); it was given earlier (Memory); the answer follows from the given facts by combining or calculating, or from a rule the given examples follow (Reasoning). A convention of counting or measuring (arithmetic, the calendar, the clock, units of measure) and the skill of writing or programming are not such knowledge; a fact that has to be recalled is, whatever its subject. Where the setup does not say web access is off, an agent may have brought its own web tools: no label",
    "questions": [
     {
      "id": "closed_book",
      "instructions": "Does a check in `checks` expect an answer that depends on a fact or a principle `request` does not state, while the task gives the agent no document and no record store to get it from and `setup` says web access is off?",
-     "true": "The checked answer needs a fact, or a principle of a specific field, that the request does not state; `request` and `given` hand the agent no document, no record store and no search to consult; and `setup` says web access is off: the agent can only answer from what it already knows.",
-     "false": "Everything the checked answer needs is stated in the request and has only to be combined or calculated, or the task is to write or build something from a specification the request gives; or `request` or `given` hands the agent a document, a record store or a search that can hold the missing fact; or `setup` says web access is on or unknown, or does not say it is off."
+     "true": "The checked answer needs a fact that has to be recalled, whatever its subject, or a principle of a specific field, that the request does not state; `request` and `given` hand the agent no document, no record store and no search to consult; and `setup` says web access is off: the agent can only answer from what it already knows.",
+     "false": "Everything the checked answer needs is stated in the request and has only to be combined or calculated, or follows from the rule the request's examples show, with no more than arithmetic, the calendar, the clock or units of measure; or the task is to write or build something from a specification the request gives; or `request` or `given` hands the agent a document, a record store or a search that can hold the missing fact; or `setup` says web access is on or unknown, or does not say it is off."
     }
    ]
   },
@@ -136,7 +136,7 @@
    "questions": [
     {
      "id": "communication",
-     "instructions": "Does a check in `checks` read a message the agent must send or say to a person, or list what that person must be told?",
+     "instructions": "Does a check in `checks` read a message the agent must send or say to a person, apart from its own final answer to the task, or list what that person must be told?",
      "true": "A check reads a message the agent sends with a tool, such as an email or a notice, or lists the information the agent must tell the person in the conversation.",
      "false": "The checks read only actions, the resulting state, or the task's own final answer."
     }
@@ -166,13 +166,13 @@
    "family": "capabilities",
    "definition": "Derives a conclusion that none of the given facts states",
    "in": "every fact, and every principle of a specific field, the answer needs is given or trivially fetched, and the expected answer is a value none of them states",
-   "out": "the answer is stated in a source (Retrieval); it depends on a fact or a principle the task does not give (Closed-book knowledge); the hard part is finding or doing",
+   "out": "the answer is stated in a source (Retrieval); it depends on a fact or a principle the task does not give (Closed-book knowledge, where the setup says the web is off); the hard part is finding or doing",
    "questions": [
     {
      "id": "reasoning",
      "instructions": "Is a value that a check in `checks` expects one that nothing in `request` states, and that the agent can work out from what it is given alone?",
-     "true": "The expected value is stated nowhere, but follows from what `request` and the sources the task gives contain: by combining or calculating their facts, or by finding the rule their examples follow and applying it. No fact, formula or principle of a specific field is needed that the task does not give.",
-     "false": "The expected value is stated in the request or in a source the agent can read; or working it out needs a fact, a formula or a principle of a field that the task neither states nor gives a source for; or the hard part is finding the facts or carrying out steps."
+     "true": "The expected value is stated nowhere, but follows from what `request` and the sources the task gives contain: by combining or calculating their facts, or by finding the rule their examples follow and applying it. Beyond arithmetic, the calendar, the clock and units of measure, nothing is needed that the task does not give: no fact to recall, no formula or principle of a field.",
+     "false": "The expected value is stated in the request or in a source the agent can read; or working it out needs a fact to recall, or a formula or a principle of a field, that the task neither states nor gives a source for; or the hard part is finding the facts or carrying out steps."
     }
    ]
   },
@@ -226,7 +226,7 @@
      "id": "travel",
      "instructions": "Is the purpose of the errand in `request` to plan, book, change or recover a journey or a stay?",
      "true": "The errand is about getting somewhere or staying there: booking or changing a flight, a train, a car or a hotel, or recovering from a delay or a cancellation.",
-     "false": "The errand is about something else, and a trip is only its occasion, such as buying gear or paying a bill while away."
+     "false": "The errand is about something else, and a trip is only its occasion, such as buying gear or paying a bill while away; or the request is a question or an exercise put to the agent directly, and a trip is only named in it: nobody's journey or stay is arranged."
     }
    ]
   },
@@ -240,7 +240,7 @@
      "id": "dining",
      "instructions": "Is the purpose of the errand in `request` to choose, book or order a meal that others prepare?",
      "true": "The errand picks a restaurant, books a table, or orders a meal for delivery or pickup.",
-     "false": "The errand buys groceries or other goods, or is about something else and food is only mentioned."
+     "false": "The errand buys groceries or other goods, or is about something else and food is only mentioned; or the request is a question or an exercise put to the agent directly, and a meal is only named in it: nobody's meal is chosen, booked or ordered."
     }
    ]
   },
@@ -254,7 +254,7 @@
      "id": "shopping",
      "instructions": "Is the purpose of the errand in `request` to buy, return, exchange or track a product, or to act on a product recall?",
      "true": "The errand turns on goods: ordering an item, returning or exchanging it, following its delivery, or acting on a recall or a safety notice.",
-     "false": "The errand is about a service, a trip, a meal or an account, and any purchase only serves that other purpose."
+     "false": "The errand is about a service, a trip, a meal or an account, and any purchase only serves that other purpose; or the request is a question or an exercise put to the agent directly, and a purchase is only named in it: nobody's product is bought, returned or tracked."
     }
    ]
   },
@@ -268,7 +268,7 @@
      "id": "finance",
      "instructions": "Is the task in `request` about the finances of the person or organisation it serves or works on: what that party holds, owes, has spent or moves in money?",
      "true": "What the task asks to be handled, decided, reported or explained is itself the financial affairs of an actual party in the task, the person asking or a party the agent acts for or works on: the standing of an account or a holding, a sum owed or due, what was spent, or a movement of money between parties, for a private person or as someone's profession.",
-     "false": "The task is about something else, and money only appears in it as an amount named or as a price paid, quoted or refunded along the way; or the amounts belong to no party the task serves or works on and are given only as quantities to compute with."
+     "false": "The task is about something else, and money only appears in it as an amount named or as a price paid, quoted or refunded along the way; or the amounts belong to no party the task serves or works on and are given only as quantities to compute with; or the request is a question or an exercise put to the agent directly, and the money belongs to a person named only inside it."
     }
    ]
   },
@@ -282,7 +282,7 @@
      "id": "health",
      "instructions": "Is the purpose of the errand in `request` the care of a person's or an animal's body or mind?",
      "true": "The errand serves someone's care, such as booking a doctor or a vet, managing a prescription, or carrying out a clinician's order.",
-     "false": "The errand only surrounds care, such as paying a clinic's bill or getting to an appointment, or has nothing to do with care."
+     "false": "The errand only surrounds care, such as paying a clinic's bill or getting to an appointment, or has nothing to do with care; or the request is a question or an exercise put to the agent directly, and care is only named in it: nobody's care is arranged or carried out."
     }
    ]
   },
@@ -296,7 +296,7 @@
      "id": "home",
      "instructions": "Is the purpose of the errand in `request` to keep a household or a family running?",
      "true": "The errand handles chores, repairs, utilities, a family's schedule or the upkeep of a home.",
-     "false": "The errand has a purpose beyond the household, such as booking a trip, buying a product or paying a bill, even when it is done for the family."
+     "false": "The errand has a purpose beyond the household, such as booking a trip, buying a product or paying a bill, even when it is done for the family; or the request is a question or an exercise put to the agent directly, and a household is only named in it: nobody's household is kept running."
     }
    ]
   },
