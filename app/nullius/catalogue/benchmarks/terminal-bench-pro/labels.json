@@ -21,80 +21,6 @@
       ],
       "tasks": [
         "analyze-and-run-encoded-payload",
-        "boot-debian-qemu-with-ssh-check",
-        "build-coq-from-source",
-        "build-graphicsmagick-1-3-45",
-        "build-nginx-1-24-production-server",
-        "build-qemu-arm-user-emulator",
-        "cache-bert-model-offline",
-        "capture-iot-firmware-boot-message",
-        "cmake-build-for-cpp-console-app",
-        "compare-cmake-build-types-performance",
-        "compile-postgresql-with-sanitizers",
-        "complete-sql-tutorial-game",
-        "configure-apache-analytics-virtualhost",
-        "configure-apache-logging-and-rate-limit",
-        "configure-localhost-ssh-key-login",
-        "diagnose-and-repair-broken-pip-installation",
-        "find-invalid-blockchain-transactions",
-        "fix-fasttext-import-on-python3-13",
-        "fix-jni-unsatisfiedlinkerror-path",
-        "fix-release-build-memory-corruption",
-        "fix-web-app-security-vulnerability",
-        "merge-git-bundles-and-implement-transform",
-        "merge-parser-branches",
-        "migrate-fortran-mcsim-to-gfortran",
-        "optimize-postgresql-analytics-query",
-        "rebuild-fastproc-for-python-3-13",
-        "recover-and-sanitize-git-db-credential",
-        "recover-and-sanitize-postgres-wal-secret",
-        "recover-git-reflog-commits",
-        "recover-multilayer-openssl-backup",
-        "restore-broken-pip-installation",
-        "sanitize-dclm-repo-secrets",
-        "secure-db-migration-and-wipe",
-        "secure-postgres-schema-migration",
-        "setup-mlflow-sqlite-server",
-        "setup-ubuntu-vm-ssh-key-auth"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "full",
-      "checked": [
-        "321216e78aa4c824f7877f45e3414ea235d7dd5c"
-      ],
-      "tasks": [
-        "compare-lasso-ridge-gene-expression",
-        "compute-symbolic-eigenpairs-3x3-matrix",
-        "fix-django-command-injection",
-        "fix-web-app-security-vulnerability",
-        "implement-bivariate-gibbs-sampler",
-        "implement-mitm-attack-for-24bit-double-cipher",
-        "jq-github-contributor-report",
-        "learn-gaussian-mrf-and-infer",
-        "linear-sem-causal-discovery-intervention",
-        "recover-and-sanitize-git-db-credential",
-        "recover-and-sanitize-postgres-wal-secret",
-        "secure-django-runserver-input-validation",
-        "secure-model-pipeline-deployment",
-        "train-disruption-model-with-hash-chain",
-        "train-fraud-detection-model",
-        "train-loan-default-logreg-model"
-      ],
-      "axes": [
-        "Exactness"
-      ]
-    },
-    {
-      "dataset": "full",
-      "checked": [
-        "321216e78aa4c824f7877f45e3414ea235d7dd5c"
-      ],
-      "tasks": [
-        "analyze-and-run-encoded-payload",
         "apache-log-security-analyzer",
         "bash-ddos-traffic-analyzer",
         "bash-tree-diff-sync",
@@ -230,7 +156,7 @@
         "validate-and-solve-sudoku"
       ],
       "axes": [
-        "Coding"
+        "Software engineering"
       ]
     }
   ]
