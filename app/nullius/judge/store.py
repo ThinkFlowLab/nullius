@@ -24,6 +24,7 @@ and falls back to the earlier ones the vocabulary still names
 (``questions.EARLIER``), newest first, so an earlier judgement is still shown, and a write always lands under the version the record names."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -95,6 +96,16 @@ def remove(folder: str) -> None:
     if os.path.isdir(folder):
         with ondisk.locked(os.path.join(folder, ".lock")):
             shutil.rmtree(folder, ignore_errors=True)
+
+
+def remove_held(folder: str, deadline=None) -> None:
+    """`remove` for a caller that holds the profile lock (`paths.profile_lock`), the folder's own
+    taken under it: OSError when the folder, or anything of it, is still there."""
+    if os.path.isdir(folder):
+        with ondisk.locked(os.path.join(folder, ".lock"), deadline):
+            shutil.rmtree(folder)
+    if os.path.lexists(folder):
+        raise OSError(errno.ENOTEMPTY, "still there", folder)
 
 
 def key(name: str) -> str:
@@ -398,6 +409,21 @@ def _merge_into(path: str, old, job_dir: Optional[str] = None) -> None:
         if got != cur:
             _written(os.path.dirname(path))
             ondisk.write_whole(path, json.dumps(got, indent=1), mode=0o600)
+
+
+def merge_held(path: str, old, deadline=None) -> None:
+    """`_merge_into` for a caller that holds the profile lock (`paths.profile_lock`), the file's
+    own taken under it: the file read again, `old` merged in, never written over, then read back.
+    `Unreadable` when it cannot be read, OSError when what is read back is not what was merged."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with ondisk.locked(os.path.join(os.path.dirname(path), ".lock"), deadline):
+        cur = _read([path], strict=True)
+        got = _with(cur, old)
+        if got != cur:
+            _written(os.path.dirname(path))
+            ondisk.write_whole(path, json.dumps(got, indent=1), mode=0o600)
+        if _read([path], strict=True) != got:
+            raise OSError(errno.EIO, "not read back as merged", path)
 
 
 def _raise(e: OSError):

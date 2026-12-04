@@ -194,21 +194,22 @@ def _still(ws: Workspace, now: Workspace | None) -> Workspace | None:
 
 
 @contextlib.contextmanager
-def _current(ws: Workspace):
+def _current(ws: Workspace, held: bool = False):
     """*ws* as it is on disk now, under its lock, to change and write: of two writers at
     once, each reads what the other wrote. None once the workspace is gone, renamed or
-    deleted: nothing here makes its folder again, nor changes another made under its name."""
+    deleted: nothing here makes its folder again, nor changes another made under its name.
+    *held*: by a caller that holds the profile lock, and nothing is locked here."""
     if not os.path.isdir(ws.dir):
         yield None
         return
-    with _locked(ws):
+    with contextlib.nullcontext() if held else _locked(ws):
         yield _still(ws, load(os.path.dirname(ws.dir), ws.name))
 
 
-def _change(ws: Workspace, change: Callable) -> None:
+def _change(ws: Workspace, change: Callable, held: bool = False) -> None:
     """``change`` made to *ws*'s record and saved, with its state: a record from before
     ``state.json`` leaves its opened and closed there. *ws* takes the roots and label saved."""
-    with _current(ws) as now:
+    with _current(ws, held) as now:
         if now is None:
             return
         change(now)
@@ -630,14 +631,15 @@ def holding_all(home_dir: str, folders) -> dict:
     return found
 
 
-def forget(ws: Workspace, roots, job_dirs) -> None:
-    """*ws* without *roots*, and without its parsed jobs of *job_dirs*."""
+def forget(ws: Workspace, roots, job_dirs, held: bool = False) -> None:
+    """*ws* without *roots*, and without its parsed jobs of *job_dirs*. *held*: its caller
+    holds the profile lock (``paths.profile_lock``), and nothing is locked here."""
     def drop_roots(now):                              # a field that is no list of paths stays as it is, to be repaired
         if path_list(now.roots):
             now.roots = [r for r in now.roots if r not in roots]
         if path_list(now.job_roots):
             now.job_roots = [r for r in now.job_roots if r not in roots]
-    _change(ws, drop_roots)
+    _change(ws, drop_roots, held)
     if path_list(ws.job_roots):
         ws.job_roots = [r for r in ws.job_roots if r not in roots]
 
@@ -645,7 +647,7 @@ def forget(ws: Workspace, roots, job_dirs) -> None:
         # a root already gone from disk finds no job dirs: its entries go by where they were
         for d in set(job_dirs) | {d for d in index if _under(d, roots)}:
             _drop(ws, index, d)
-    _update_index(ws, drop)
+    _update_index(ws, drop, held)
 
 
 def _under(job_dir: str, roots) -> bool:
@@ -888,7 +890,7 @@ def _holds(ws: Workspace) -> Callable | None:
     return lambda job_dir: _under(job_dir, kept)
 
 
-def _update_index(ws: Workspace, change: Callable) -> None:
+def _update_index(ws: Workspace, change: Callable, held: bool = False) -> None:
     """``change`` made in place to the index as the file holds it, under its lock: of two
     writers at once, each reads what the other wrote, so neither change is lost. Nothing
     once the workspace's folder is gone, renamed or deleted: no writer that began before
@@ -896,7 +898,7 @@ def _update_index(ws: Workspace, change: Callable) -> None:
     if not _jobs_folder(ws):
         return
     try:
-        with ondisk.locked(_index_path(ws) + ".lock"):
+        with contextlib.nullcontext() if held else ondisk.locked(_index_path(ws) + ".lock"):
             index = job_index(ws)
             before = dict(index)
             change(index)
