@@ -33,9 +33,10 @@ class StopBetweenParts(Base):
     def recorded_states(self, ex):
         """Every state the record took, in order."""
         states, real = [], ex._save
-        def save():
-            real()
+        def save(*a, **k):
+            saved = real(*a, **k)
             states.append(json.loads((Path(ex.dir) / "run.json").read_text())["state"])
+            return saved
         ex._save = save
         return states
 

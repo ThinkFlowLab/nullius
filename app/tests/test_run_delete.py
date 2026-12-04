@@ -406,6 +406,15 @@ class RunDelete(unittest.TestCase):
         self.run_("far", state="failed", host="ubuntu@10.0.0.4", step="name")          # that folder on the host is another run's
         self.assertEqual(execution.deletion(["far"], self.home, self.root)["hosts"], {})
 
+    def test_a_run_that_never_had_the_host_s_folder_leaves_it(self):
+        for name, fields in (("new", {"checked": False}), ("old", {})):              # failed before its name was checked there
+            self.run_(name, state="failed", host="ubuntu@10.0.0.4", step="credentials")
+            path = os.path.join(self.root, name, execution.RECORD)
+            with open(path) as fh:
+                rec = json.load(fh)
+            _write_json(path, {**rec, **fields})
+        self.assertEqual(execution.deletion(["new", "old"], self.home, self.root)["hosts"], {})
+
     def test_a_sharded_launch_goes_whole_each_copy_from_its_own_host(self):
         roots = [self.run_(f"s{i}", host=f"ubuntu@10.0.0.{3 + i}", job=f"L-shard-{i}of2") for i in (1, 2)]
         ws = workspace.create(self.home, roots, label="d"); workspace.load_jobs(ws, ws.roots)
