@@ -682,7 +682,7 @@ def job_task_set(job_id):
         return redirect(back)
     try:
         got = task_sets.from_job(bench, j.dir, outcomes=[outcome] if outcome else None)
-        entry = task_sets.create(bench, name, dataset=got["dataset"], units=got["units"],
+        entry = task_sets.create(bench, name, dataset=got["dataset"], units=got["units"], questions=got.get("questions"),
                                  description=(request.form.get("description") or "").strip(), note=got["note"])
     except task_sets.Refused as e:
         flash(str(e), "error")

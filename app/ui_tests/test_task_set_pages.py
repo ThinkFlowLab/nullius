@@ -1306,12 +1306,18 @@ class TheJobPage(Case):
 
     def test_save_as_task_set_stores_the_full_unit_ids_of_the_rows_shown(self):
         self.assertIn("Save the tasks shown", self.page("of-a-set"))
-        r = self.client.post("/job/of-a-set/task-set", data={"csrf": self.csrf, "name": "Solved ones", "outcome": "resolved"},
-                             headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
+        path = self.tmp / "jobs" / "of-a-set" / "config.json"           # the job ran a question selection
+        cfg = json.loads(path.read_text())
+        cfg["standard"]["task_set"]["questions"] = {"all": {"good": ["good:1"], "wrong": ["wrong:0"]}}
+        path.write_text(json.dumps(cfg))
+        with patch.object(sets, "question_rows", return_value={"good": [{"id": "good:0"}, {"id": "good:1"}]}):
+            r = self.client.post("/job/of-a-set/task-set", data={"csrf": self.csrf, "name": "Solved ones", "outcome": "resolved"},
+                                 headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
         self.assertEqual(r.status_code, 302)
         self.assertEqual(r.headers["Location"], "/benchmarks/fakebench/tasks/all?set=solved-ones")
         entry = sets.load("fakebench", "solved-ones")
         self.assertEqual((entry["label"], sets.revision(entry)["units"]), ("Solved ones", ["good", "slow"]))
+        self.assertEqual(sets.revision(entry)["questions"], {"all": {"good": ["good:1"]}})     # of the units it keeps
         r = self.client.post("/job/whole/task-set", data={"csrf": self.csrf, "name": "every"},
                              headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
         self.assertEqual(sets.revision(sets.load("fakebench", "every"))["units"], ["good"])
