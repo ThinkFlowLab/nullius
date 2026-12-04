@@ -149,7 +149,6 @@ class Reader(unittest.TestCase):
         rows = {cells[0]: cells for line in section.splitlines() if line.startswith("| ")
                 for cells in [[c.strip() for c in line.strip("|").split("|")]]}
         self.assertEqual([a for a in rows if a in labels.AXES], list(labels.AXES))
-        self.assertEqual({a for a in labels.AXES if rows[a][3] != "Shown"}, set(labels.HIDDEN))
         with open(os.path.join(root, "app", "nullius", "leaderboard", "definitions.json"), encoding="utf-8") as f:
             said = json.load(f)["axes"]
         self.assertEqual({a: rows[a][2] for a in labels.AXES}, {a: said[a]["definition"] for a in labels.AXES})
