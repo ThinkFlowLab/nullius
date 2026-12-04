@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -408,6 +409,119 @@ class RenameAndDelete(Scratch):
         code, out, err = self.cli("set", "delete", "fakebench", "old")
         self.assertEqual((code, out.strip(), err), (0, f"deleted {path}: an entry this version could not read", ""))
         self.assertFalse(os.path.exists(path))
+
+
+class AtOnce(Scratch):
+    """A create, rename or delete of one benchmark's sets waits for another one under way: the first is held at
+    its write while the second is started, and the second must not finish before the first lets go."""
+
+    def held(self, first, second):
+        at_write, go, real = threading.Event(), threading.Event(), sets.write
+        got = {}
+
+        def write(entry, root=None):
+            if not at_write.is_set():
+                at_write.set()
+                go.wait(10)
+            return real(entry, root)
+
+        def call(key, fn):
+            try:
+                got[key] = fn()
+            except Exception as e:                   # what each side ended with, to compare
+                got[key] = e
+
+        with mock.patch.object(sets, "write", write):
+            a = threading.Thread(target=call, args=("first", first))
+            a.start()
+            self.assertTrue(at_write.wait(10))
+            b = threading.Thread(target=call, args=("second", second))
+            b.start()
+            b.join(0.5)
+            got["second waited"] = b.is_alive()
+            go.set()
+            a.join(10)
+            b.join(10)
+        return got
+
+    def names(self):
+        return sorted(f[:-5] for f in os.listdir(os.path.join(self.cat, "sets", "fakebench")) if f.endswith(".json"))
+
+    def test_two_creates_with_one_label_make_two_sets(self):
+        def create(units):
+            return lambda: sets.create(self.b, "dev", dataset="all", units=units)
+        got = self.held(create(["good"]), create(["model"]))
+        self.assertEqual(self.names(), ["dev", "dev-2"])
+        self.assertEqual((got["first"]["name"], got["second"]["name"]), ("dev", "dev-2"))
+        self.assertEqual(sets.revision(sets.load("fakebench", "dev"))["units"], ["good"])
+        self.assertTrue(got["second waited"])
+
+    def test_a_rename_against_a_rename_leaves_the_set_once(self):
+        first = self.make("dev", "good\n")
+        got = self.held(lambda: sets.rename("fakebench", "dev", "June"), lambda: sets.rename("fakebench", "dev", "July"))
+        self.assertEqual(self.names(), ["june"])
+        self.assertEqual(got["first"]["name"], "june")
+        self.assertIsInstance(got["second"], sets.NotFound)
+        self.assertTrue(got["second waited"])
+        self.assertEqual(sets.load("fakebench", "june")["id"], first["id"])
+
+    def test_a_rename_against_a_delete_leaves_no_set_behind(self):
+        self.make("dev", "good\n")
+        got = self.held(lambda: sets.rename("fakebench", "dev", "June"), lambda: sets.delete("fakebench", "dev"))
+        self.assertEqual(self.names(), ["june"])
+        self.assertEqual(got["first"]["name"], "june")
+        self.assertIsInstance(got["second"], sets.NotFound)
+        self.assertTrue(got["second waited"])
+
+
+@unittest.skipIf(os.geteuid() == 0, "root writes whatever the modes say")
+class NothingLeftBehind(Scratch):
+    """The lock is ``sets/<benchmark>.lock``, made only where a change writes: a umask does not lock out the next
+    change, and a refusal or a change of nothing leaves the catalogue as it was."""
+
+    def tree(self):
+        return sorted((os.path.relpath(d, self.tmp), sorted(fs)) for d, _, fs in os.walk(self.tmp))
+
+    def test_a_second_save_under_a_tight_umask(self):
+        os.makedirs(os.path.join(self.cat, "sets", "fakebench"))
+        old = os.umask(0o277)
+        try:
+            names = [sets.create(self.b, "dev", dataset="all", units=[u])["name"] for u in ("good", "model")]
+        finally:
+            os.umask(old)
+        self.assertEqual(names, ["dev", "dev-2"])
+
+    def test_a_known_set_is_deleted_from_a_folder_that_cannot_be_listed(self):
+        self.make("dev", "good\n")
+        folder = os.path.join(self.cat, "sets", "fakebench")
+        os.chmod(folder, 0o300)
+        self.addCleanup(os.chmod, folder, 0o700)
+        self.assertEqual(sets.delete("fakebench", "dev")["name"], "dev")
+        self.assertFalse(os.path.lexists(os.path.join(folder, "dev.json")))
+
+    def test_refusals_and_changes_of_nothing_write_nothing(self):
+        bad = dict(self.b, key="Not a key")
+        with self.assertRaises(sets.Refused):
+            sets.create(bad, "dev", dataset="all", units=["good"])
+        self.assertFalse(os.path.exists(self.cat))
+        self.make("dev", "good\n")
+        exported = os.path.join(self.tmp, "dev.json")
+        shutil.copy(sets.path_of("fakebench", "dev"), exported)
+        os.unlink(os.path.join(self.cat, "sets", "fakebench.lock"))
+        top = os.path.join(self.cat, "sets")
+        os.chmod(top, 0o555)                         # a lock made now would be refused, and seen
+        self.addCleanup(os.chmod, top, 0o755)
+        before = self.tree()
+        self.assertFalse(sets.import_path(exported)[1])
+        with self.assertRaises(sets.Refused):
+            sets.rename("fakebench", "dev", "dev")
+        for change in (lambda: sets.rename("fakebench", "nowhere", "x"), lambda: sets.delete("fakebench", "nowhere"),
+                       lambda: sets.delete("otherbench", "nowhere")):
+            with self.assertRaises(sets.NotFound):
+                change()
+        sets.rows("fakebench")
+        sets.rows("otherbench")
+        self.assertEqual(self.tree(), before)
 
 
 class FromAJob(Scratch):

@@ -35,6 +35,7 @@ with another list is refused there.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -170,6 +171,16 @@ def _folder(benchmark: Optional[str], root: Optional[str]) -> str:
     if benchmark is not None:
         folder = os.path.join(folder, _bench_key(benchmark))
     return _contained(folder, folder)
+
+
+@contextlib.contextmanager
+def _changing(benchmark: str, root: Optional[str]):
+    """One change of ``benchmark``'s sets at a time, across processes: its free names are read and written under
+    ``sets/<benchmark>.lock``, made where a change will write (a refusal or a change of nothing comes first)."""
+    base = os.path.dirname(_folder(benchmark, root))
+    os.makedirs(base, exist_ok=True)
+    with ondisk.locked(os.path.join(base, benchmark + ".lock")):          # not a key: never read as a folder
+        yield
 
 
 def path_of(benchmark: str, name: str, root: Optional[str] = None) -> str:
@@ -482,19 +493,20 @@ def create(bench: dict, label: str, *, dataset: Optional[str] = None, units: Opt
             unknown = set(ids) - {q["id"] for q in available.get(u, [])}
             if unknown:
                 raise Refused(f"unknown or excluded questions of {u}: " + ", ".join(sorted(unknown)))
-    entry = {"id": uuid.uuid4().hex, "name": name_for(bench["key"], label, root), "label": label,
-             "description": description or "", "benchmark": bench["key"],
-             **({"version": version_of(bench)} if version_of(bench) else {}),
-             **({"datasets": list(given)} if len(given) > 1 else {"dataset": next(iter(given))})}
-    path = path_of(bench["key"], entry["name"], root)
-    if os.path.lexists(path):
-        raise Refused(f"a task set {entry['name']!r} of {bench['key']} exists already ({path})")
-    listed = given if len(given) > 1 else next(iter(given.values()))
-    entry["revisions"] = [{"revision": 1, "date": _now(), "note": note or "",
-                           "parts" if len(given) > 1 else "units": listed,
-                           **({"questions": questions} if questions else {}), "hash": _hash_of(entry, listed, questions)}]
-    write(entry, root)
-    return entry
+    with _changing(bench["key"], root):
+        entry = {"id": uuid.uuid4().hex, "name": name_for(bench["key"], label, root), "label": label,
+                 "description": description or "", "benchmark": bench["key"],
+                 **({"version": version_of(bench)} if version_of(bench) else {}),
+                 **({"datasets": list(given)} if len(given) > 1 else {"dataset": next(iter(given))})}
+        path = path_of(bench["key"], entry["name"], root)
+        if os.path.lexists(path):
+            raise Refused(f"a task set {entry['name']!r} of {bench['key']} exists already ({path})")
+        listed = given if len(given) > 1 else next(iter(given.values()))
+        entry["revisions"] = [{"revision": 1, "date": _now(), "note": note or "",
+                               "parts" if len(given) > 1 else "units": listed,
+                               **({"questions": questions} if questions else {}), "hash": _hash_of(entry, listed, questions)}]
+        write(entry, root)
+        return entry
 
 
 def _file_of(benchmark: str, name: str, root: Optional[str]) -> str:
@@ -510,33 +522,39 @@ def rename(benchmark: str, name: str, label: str, root: Optional[str] = None) ->
     """The entry labelled ``label`` and named by it (``name_for``, its own name free), its id, description and list
     kept: written under the new name, then the old file removed. Refused: a label it has already or one not
     allowed, and an entry that cannot be read."""
-    old = _file_of(benchmark, name, root)
-    entry = load(benchmark, name, root)
-    label = check_label(label)
-    if label == label_of(entry):
-        raise Refused(f"the task set {name} is named {label!r} already")
-    new = name_for(benchmark, label, root, but=name)
-    if new != name and os.path.lexists(os.path.join(_folder(benchmark, root), new + ".json")):
-        raise Refused(f"a task set {new!r} of {benchmark} exists already")
-    entry = dict(entry, name=new, label=label)
-    write(entry, root)
-    if new != name:
-        os.unlink(old)
-    return entry
+    _file_of(benchmark, name, root)                   # refused before the lock is made: a set not there,
+    if check_label(label) == label_of(load(benchmark, name, root)):                 # or its own label
+        raise Refused(f"the task set {name} is named {label.strip()!r} already")
+    with _changing(benchmark, root):
+        old = _file_of(benchmark, name, root)
+        entry = load(benchmark, name, root)
+        label = check_label(label)
+        if label == label_of(entry):
+            raise Refused(f"the task set {name} is named {label!r} already")
+        new = name_for(benchmark, label, root, but=name)
+        if new != name and os.path.lexists(os.path.join(_folder(benchmark, root), new + ".json")):
+            raise Refused(f"a task set {new!r} of {benchmark} exists already")
+        entry = dict(entry, name=new, label=label)
+        write(entry, root)
+        if new != name:
+            os.unlink(old)
+        return entry
 
 
 def delete(benchmark: str, name: str, root: Optional[str] = None) -> Optional[dict]:
     """Remove the entry's file: the entry as it was, or None when it could not be read (an earlier format, a file
     changed by hand). A job that ran it keeps its record."""
-    path = _file_of(benchmark, name, root)
-    try:
-        entry = load(benchmark, name, root)
-    except NotFound:
-        raise
-    except Refused:
-        entry = None
-    os.unlink(path)
-    return entry
+    _file_of(benchmark, name, root)                   # a set not there is refused before the lock is made
+    with _changing(benchmark, root):
+        path = _file_of(benchmark, name, root)
+        try:
+            entry = load(benchmark, name, root)
+        except NotFound:
+            raise
+        except Refused:
+            entry = None
+        os.unlink(path)
+        return entry
 
 
 def _job_config(job_dir: str) -> dict:
@@ -680,23 +698,32 @@ def import_path(path: str, root: Optional[str] = None) -> Tuple[dict, bool]:
         raise NotFound(f"{path}: no such file or job")
     check(incoming, path)
     bench, name = incoming["benchmark"], incoming["name"]
-    others, _ = entries(bench, root)
-    holder = next((e for e in others if e["id"] == incoming["id"] and e["name"] != name), None)
-    if holder:
-        raise Refused(f"the set {incoming['id']} is here already, named {holder['name']}")
-    target = path_of(bench, name, root)
-    if not os.path.exists(target):
-        incoming = {k: v for k, v in incoming.items() if k != "schema"}
-        write(incoming, root)
-        return incoming, True
-    here = load(bench, name, root)
-    if here["id"] != incoming["id"]:
-        raise Refused(f"a task set {name!r} of {bench} with another id is here already ({target})")
-    if datasets_of(here) != datasets_of(incoming):
-        raise Refused(f"the set {name} here differs in its datasets: {', '.join(datasets_of(here))}, "
-                      f"not {', '.join(datasets_of(incoming))}")
-    mine, theirs = latest(here), latest(incoming)
-    if mine["hash"] != theirs["hash"]:
-        raise Refused(f"the set {name} holds another list here (hash {mine['hash'][:12]}, not {theirs['hash'][:12]}): "
-                      "the same id with another list")
-    return here, False
+    def settle(held):
+        others, _ = entries(bench, root)
+        holder = next((e for e in others if e["id"] == incoming["id"] and e["name"] != name), None)
+        if holder:
+            raise Refused(f"the set {incoming['id']} is here already, named {holder['name']}")
+        target = path_of(bench, name, root)
+        if not os.path.exists(target):
+            if not held:                              # it will write: again, under the lock
+                return None, True
+            entry = {k: v for k, v in incoming.items() if k != "schema"}
+            write(entry, root)
+            return entry, True
+        here = load(bench, name, root)
+        if here["id"] != incoming["id"]:
+            raise Refused(f"a task set {name!r} of {bench} with another id is here already ({target})")
+        if datasets_of(here) != datasets_of(incoming):
+            raise Refused(f"the set {name} here differs in its datasets: {', '.join(datasets_of(here))}, "
+                          f"not {', '.join(datasets_of(incoming))}")
+        mine, theirs = latest(here), latest(incoming)
+        if mine["hash"] != theirs["hash"]:
+            raise Refused(f"the set {name} holds another list here (hash {mine['hash'][:12]}, not {theirs['hash'][:12]}): "
+                          "the same id with another list")
+        return here, False
+
+    got = settle(False)                               # a refusal or nothing to write takes no lock
+    if not got[1]:
+        return got
+    with _changing(bench, root):
+        return settle(True)
