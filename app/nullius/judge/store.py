@@ -24,6 +24,7 @@ and falls back to the earlier ones the vocabulary still names
 (``questions.EARLIER``), newest first, so an earlier judgement is still shown, and a write always lands under the version the record names."""
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -33,7 +34,7 @@ import shutil
 from types import SimpleNamespace
 from typing import Optional
 
-from nullius import ondisk, paths
+from nullius import ondisk, paths, trash
 
 from . import client, questions as Q
 
@@ -624,6 +625,42 @@ def adopt_owned(ws, into: Optional[str] = None, dirs=None) -> Optional[set]:
     for dest, (job_dir, old) in by_dest.items():
         _merge_into(dest, old, job_dir)
     return done
+
+
+def hand_over(base: str, jobs, folders, into: str, lock: str, still) -> None:
+    """The older records the deleted `jobs` own in `folders`, relative to `base` (a workspace's
+    store from before, wherever it is now), merged into the user's store `into`, then those
+    folders removed. One holding a file that cannot be read, or that not one file of `jobs`
+    alone owns, stays whole. Read with nothing held; then, under the profile lock `lock`, each
+    file's own under it: merged and read back (`merge_held`), the folder found as it was read,
+    and only then removed. `trash.Pending`, that folder left whole, when `still()` no longer
+    holds under the lock or the folder changed since it was read."""
+    read: dict = {}                      # folder: {older file: (its bytes, its records, the files they belong in)}
+    for job in jobs:
+        for src, dest in _places(base, job, into):
+            if os.path.relpath(os.path.dirname(src), base) in folders:
+                raw = _bytes(src)
+                read.setdefault(os.path.dirname(src), {}).setdefault(src, (raw, _old(src, raw), set()))[2].add(dest)
+    named = lambda folder: [os.path.join(folder, n) for n in _listed(folder) if n.endswith(".json")]
+    whole = {folder: files for folder, files in read.items() if named(folder) == sorted(files)
+             and all(records is not None and len(dests) == 1 and None not in dests for _, records, dests in files.values())}
+    if not whole:
+        return
+    with ondisk.locked(lock, until := ondisk.deadline()):
+        if not still():
+            raise trash.Pending(f"{base} changed during cleanup")
+        for folder, files in whole.items():
+            merged: dict = {}
+            for _, records, dests in files.values():
+                if records:
+                    merged.setdefault(*dests, []).append(records)
+            for dest, old in merged.items():
+                merge_held(dest, old, until)
+            if named(folder) != sorted(files) or any(_bytes(src) != raw for src, (raw, _, _) in files.items()):
+                raise trash.Pending(f"{folder} changed during cleanup")
+            shutil.rmtree(folder)
+            with contextlib.suppress(FileNotFoundError):     # read again until a later `move`, as after `forget`
+                os.remove(_marker(base, into))
 
 
 def records_of(base: str, uids, olds=()) -> int:

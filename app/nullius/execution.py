@@ -131,11 +131,11 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
-from nullius import hosts, ondisk, paths, prices as price_list, progress, providers, redact, secrets, settings, workspace
+from nullius import hosts, identity, ondisk, paths, prices as price_list, progress, providers, redact, secrets, settings, trash, workspace
 from nullius.judge import store as judgements
 from nullius.runs import parse, uid as job_uid
 from nullius.harbor import source as harbor_source
@@ -2746,3 +2746,168 @@ def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optio
             judgements.remove(d)
     gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
     return gone
+
+
+# --- cleaning a deleted run ----------------------------------------------------
+# Not called yet: Delete does not rename a run into the trash.
+
+def _run_payload(payload) -> bool:
+    """A run intent's payload. ``jobs``: per job folder, where it was, its ``uid`` ("" while
+    pending) and ``source``. ``workspaces``: per workspace that held the run its ``identity``,
+    the ``roots`` and parsed ``jobs`` to forget, and ``judged``, the folders of its store from
+    before that those jobs alone own, relative to it. ``host``: the label of the host that has
+    a copy, or None. ``kept``: what the steps report."""
+    def texts(value):
+        return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
+    def older(rel):
+        lane, _, name = rel.partition("/")
+        return lane in judgements.ROOTS.values() and name not in ("", ".", "..") and "/" not in name
+    try:
+        return (set(payload) - {"kept"} == {"jobs", "workspaces", "host"} and isinstance(payload["jobs"], dict)
+                and all(os.path.isabs(d) and set(j) == {"uid", "source"} and all(isinstance(v, str) for v in j.values())
+                        for d, j in payload["jobs"].items())
+                and isinstance(payload["workspaces"], list)
+                and all(set(w) == {"identity", "roots", "jobs", "judged"} and identity.valid_workspace(w["identity"])
+                        and all(map(texts, (w["roots"], w["jobs"], w["judged"]))) and all(map(older, w["judged"]))
+                        for w in payload["workspaces"])
+                and (payload["host"] is None or isinstance(payload["host"], str) and bool(payload["host"]))
+                and texts(payload.get("kept", [])))
+    except (AttributeError, TypeError):
+        return False
+
+
+def _detach(path: str, data: dict, env) -> None:
+    """Every workspace that held the run, found by its identity, without the run's roots
+    and parsed jobs, under the profile lock, then read back. One deleted since held them
+    no more. Pending while one cannot be told or read, or while a root is there again: a
+    run made under the name since is not this one."""
+    home = paths.workspaces_dir(env)
+    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
+        for held in data["payload"]["workspaces"]:
+            for folder in workspace.located(held["identity"], env, live=True):
+                name = os.path.basename(folder)
+
+                def read():
+                    try:
+                        ws = workspace.load(home, name)
+                    except (TypeError, ValueError):
+                        ws = None
+                    if ws is None or not workspace.readable(ws):
+                        raise trash.Pending(f"workspace {name} cannot be read")
+                    return ws
+                ws, back = read(), [r for r in held["roots"] if os.path.exists(r)]
+                if back:
+                    raise trash.Pending(f"{back[0]} is there again: workspace {name} keeps its roots")
+                workspace.forget(ws, held["roots"], held["jobs"], held=True)
+                now = read()
+                if set(held["roots"]) & {*now.roots, *now.job_roots} or set(held["jobs"]) & set(workspace.job_index(now)):
+                    raise trash.Pending(f"workspace {name} still holds it")
+
+
+def _older_judgements(path: str, data: dict, env) -> None:
+    """The records a workspace kept for the run's jobs before they were kept by job, handed
+    over to the user's store (``judgements.hand_over``) from where that workspace is now:
+    live, renamed, in the trash, or its archive once deleted. Nothing of one that left none.
+    Pending, the records left whole, while they are in several places."""
+    was, jobs = os.path.join(data["origin"]["runs_root"], data["name"]), None
+    for held in data["payload"]["workspaces"]:
+        found = workspace.located(held["identity"], env) if held["judged"] else []
+        if len(found) > 1:
+            raise trash.Pending(f"the judgements of one workspace are in several places: {', '.join(found)}")
+        for base in found:
+            if jobs is None:                          # the trashed folders say who owns what
+                inside = {d: os.path.relpath(d, was) for d in data["payload"]["jobs"]}
+                if any(rel.split(os.sep)[0] == os.pardir for rel in inside.values()):
+                    raise trash.Pending(trash.DAMAGED)
+                jobs = [replace(job, uid=j["uid"]) for d, j in data["payload"]["jobs"].items() if j["uid"]
+                        for job in parse.split_agents([parse.parse_job(os.path.join(path, inside[d]))])]
+            judgements.hand_over(base, jobs, held["judged"], paths.data_dir(env), paths.profile_lock(env),
+                                 lambda: workspace.located(held["identity"], env) == [base])
+
+
+def _seen(home: str, root: str) -> tuple:
+    """What tells whether a job has a copy, read with nothing held: every workspace's roots
+    and the runs root *root* as listed, to compare under the locks; the identities of the
+    jobs found there, "" for one that has none yet; and why a copy may come unseen, or "".
+    OSError when a workspace or a root cannot be read."""
+    held, why = [(ws.dir, workspace.walked(ws)) for ws in workspace.every(home)], ""
+    for folder, roots in held:
+        for r in roots:
+            if not os.path.isdir(r):
+                raise OSError(f"{r}, a root of workspace {os.path.basename(folder)}, cannot be found")
+            if all(os.path.commonpath([os.path.realpath(r), os.path.realpath(own)]) != os.path.realpath(own) for own in (root, home)):
+                why = why or f"{r}, a root of workspace {os.path.basename(folder)}, is written outside this Nullius"
+    roots = [r for _, roots in held for r in roots]
+    roots += [j for e in os.scandir(root) if e.is_dir(follow_symlinks=False) and os.path.isdir(j := os.path.join(e.path, "jobs"))]
+    listed = {r: sorted(os.listdir(r)) for r in dict.fromkeys([root, *roots])}
+    return (held, listed), {job_uid.strict(d) for d in parse.find_job_dirs(roots, strict=lambda name: True)}, why
+
+
+def _changed(home: str, root: str, seen: tuple) -> str:
+    """Under the locks: why what ``_seen`` read no longer tells, or "". A workspace or a
+    listing that changed; a run reserved, alive or unread, that may still write a job."""
+    held, listed = seen
+    try:
+        if held != [(ws.dir, workspace.walked(ws)) for ws in workspace.every(home)]:
+            return "a workspace changed during cleanup"
+        for folder, names in listed.items():
+            if sorted(os.listdir(folder)) != names:
+                return f"{folder} changed during cleanup"
+        for name in listed[root]:
+            folder = os.path.join(root, name)
+            try:
+                alive = ondisk.read_record(os.path.join(folder, RECORD)).get("state", "preparing") in ALIVE
+            except (FileNotFoundError, NotADirectoryError):
+                alive = False
+            if alive or os.path.lexists(os.path.join(folder, RESERVED)):
+                return f"{name} may still write its jobs"
+    except (OSError, ValueError) as error:
+        return str(error)
+    return ""
+
+
+def _judgements(path: str, data: dict, env) -> list:
+    """The judgements of the run's jobs in the user's store removed, read back: those of a
+    job no copy of which is found. The scan holds nothing and only finds candidates; then,
+    under the runs root's lock and the profile lock, both held through the removal, what it
+    read is compared by one listing each, no folder walked. Whenever that does not prove
+    the jobs are the run's alone before the deadline, they are kept, and why is reported."""
+    home, root, into = paths.workspaces_dir(env), data["origin"]["runs_root"], paths.data_dir(env)
+    uids = {j["uid"] for j in data["payload"]["jobs"].values() if j["uid"]}
+    if not judgements.job_dirs(into, sorted(uids)):
+        return []
+    try:
+        seen, found, why = _seen(home, root)
+    except OSError as e:
+        return [f"Judgements kept because {e.filename} cannot be read: {e.strerror}" if e.filename else f"Judgements kept because {e}"]
+    why = why or ("a job has no identity yet" if "" in found else "")
+    folders = judgements.job_dirs(into, sorted(uids - found))
+    if not why and folders:
+        until, lock = ondisk.deadline(), os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            while True:                               # the lock a reservation takes (``reserve``), not waited for past the deadline
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= until:
+                        raise ondisk.Busy(root) from None
+                    time.sleep(0.01)
+            with ondisk.locked(paths.profile_lock(env), until):
+                why = _changed(home, root, seen) or ("it could not be checked in time" if time.monotonic() >= until else "")
+                for folder in () if why else folders:
+                    judgements.remove_held(folder, until)
+        finally:
+            os.close(lock)
+    return [f"Judgements kept because {why}"] if why else []
+
+
+def _host_copy(path: str, data: dict, env) -> None:
+    """A copy on a host is never removed from here: the entry keeps its intent until the user says it is handled."""
+    if data["payload"]["host"]:
+        raise trash.Pending(f"The copy of {data['name']} on {data['payload']['host']} stays: remove it there.")
+
+
+TRASHED = trash.Handler("run", RECORD, identity.run, identity.same_run, _run_payload,
+                        (("detach", _detach), ("evidence", _older_judgements), ("judgements", _judgements)), (("host", _host_copy),))
