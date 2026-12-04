@@ -324,6 +324,7 @@ class RelayTest(unittest.TestCase):
                 ("hollow", "/chat/completions", 502, "no reply", "NetworkConnectionError"),
                 ("hollow", "/responses", 502, "no reply", "NetworkConnectionError"),
                 ("hollow-error", "/messages", 502, "an error 502", "NetworkConnectionError"),
+                ("hollow-429", "/decisions", 429, "an error 429", "RateLimitError"),
                 ("hollow-429", "/messages", 429, "an error 429", "RateLimitError"),
                 ("hollow-404", "/completions", 502, "an error 404", "NetworkConnectionError"),
                 ("hollow-402", "/messages", 402, "an error 402", "ApiUsageLimitError"),

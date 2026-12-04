@@ -306,6 +306,15 @@ class Rebuilt(ReplayCase):
 
 
 class Changes(ReplayCase):
+    def test_decisions_replay_uses_the_protocol_endpoint_unless_overridden(self):
+        Upstream.body = {"answers": {"q": {"choice": "a"}}}
+        self.record_trial("decision__u0002", 1, path="/decisions", req={"model": "m", "questions": {"q": {}}})
+        src = replay.source(self.job, "decision__u0002", 1)
+        prep = replay.prepare(src, env=self.env)
+        self.assertEqual(prep.endpoint, "https://openrouter.ai/api/alpha")
+        self.assertIn("--max-output", prep.unbounded())
+        self.assertEqual(replay.prepare(src, endpoint=self.base, env=self.env).endpoint, self.base)
+
     def test_responses_text_and_system_inputs_accept_prompt_changes(self):
         self.record_trial("text__u0002", 1, path="/responses", req={"model": "m", "input": "Open settings."})
         prep = self.prepared(replay.replace_text("settings", "browser"), trial="text__u0002", call=1)
