@@ -183,6 +183,16 @@ def read_detail(trial_dir: str) -> dict | None:
     return _options(detail) if isinstance(detail, dict) else None
 
 
+def score_overview(trial_dir: str, *, detail=None) -> list:
+    """Redacted overview rows, reusing the trial's score detail when available."""
+    if detail is None:
+        detail = read_detail(trial_dir) or {}
+    said = detail.get("overview")
+    if not isinstance(said, dict):
+        return []
+    return [(redact(k).replace("_", " ").capitalize(), redact(v)) for k, v in said.items() if isinstance(v, str) and v]
+
+
 def score_detail(trial_dir: str, leave_out=(), shown=None) -> dict | None:
     """Redacted score evidence for display. Nested objects become named groups,
     structured lists become numbered groups; no object is rendered as raw JSON.

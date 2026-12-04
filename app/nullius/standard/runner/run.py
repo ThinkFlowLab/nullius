@@ -3463,7 +3463,8 @@ class Run:
             raise _Ended("NonZeroAgentExitCodeError", f"{o['label']}: " + str(e),
                          job.trajectory_from_exchanges([], calls, o, self.model, f"{self.name}/{unit}"), retryable=not isinstance(e, jsonl.NoReply))
         transcript.append({"role": "upstream", "setup": o["key"], "asked": self.asked, "sent": self.model})
-        return out.get("answer"), job.trajectory_from_exchanges([], rl.calls(tag), o, self.model, f"{self.name}/{unit}")
+        return out.get("answer"), job.trajectory_from_exchanges(
+            [], rl.calls(tag), o, self.model, f"{self.name}/{unit}", shown=out.get("shown"))
 
 
 def _kind(e, otherwise):
