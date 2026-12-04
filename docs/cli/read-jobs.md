@@ -77,7 +77,7 @@ A trial that ended early kept no ACP events: its trace has the model calls, and 
 nullius leaderboard --help
 nullius leaderboard ./jobs
 nullius leaderboard ./jobs --row KEY --row KEY --json
-nullius leaderboard ./jobs --every-task --hide-axis Safety --show-axis Coding
+nullius leaderboard ./jobs --every-task --hide-axis Safety --show-axis "Software engineering"
 ```
 
 Supply the result roots of one workspace. This reads completed jobs; it never
