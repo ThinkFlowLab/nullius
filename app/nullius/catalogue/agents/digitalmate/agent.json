@@ -4,6 +4,7 @@
   "label": "DigitalMate",
   "company": "ThinkFlowLab",
   "summary": "DigitalMate's Personal Agent service, run as Hive Home with its owned WorkSwarm runtimes.",
+  "backends": ["container"],
   "model": {
     "apis": [
       "chat"

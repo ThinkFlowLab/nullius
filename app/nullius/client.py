@@ -186,10 +186,11 @@ class Client:
         return self.request("POST", "/runs/check", self._run_body(recipe, where))
 
     def start(self, recipe: Union[dict, str], where=None, name: Optional[str] = None, confirm: bool = False,
-              workspace: Optional[str] = None) -> dict:
-        """Start a recipe; ``runs`` holds one run per machine. ``confirm``: the yes to the question ``check`` returns.
-        ``workspace``: the one its jobs go into, made when there is none; the open one stays open."""
-        return self.request("POST", "/runs", self._run_body(recipe, where, name=name, confirm=confirm, workspace=workspace))
+              workspace: Optional[str] = None, reviewed: Optional[str] = None) -> dict:
+        """Start a recipe; ``runs`` holds one run per machine, or of a suite one per member and participant. ``confirm``: the yes to the question ``check`` returns.
+        ``workspace``: the one its jobs go into, made when there is none; the open one stays open.
+        ``reviewed``: of a suite, the digest ``check`` returned, without which it is refused."""
+        return self.request("POST", "/runs", self._run_body(recipe, where, name=name, confirm=confirm, workspace=workspace, reviewed=reviewed))
 
     def runs(self) -> list:
         return self.request("GET", "/runs")
@@ -299,6 +300,7 @@ def main(argv=None) -> int:
     p.add_argument("--name", help="the run's name (default: the recipe's name and the second)")
     p.add_argument("--workspace", help="the workspace its jobs go into, made when there is none (default: the open one)")
     p.add_argument("--yes", action="store_true", help="answer yes to the question the check returns")
+    p.add_argument("--reviewed", metavar="DIGEST", help="of a suite: the digest its check returned")
     p.add_argument("--follow", action="store_true", help="print the log until the run ends; exit 4 unless it ends done")
     sub.add_parser("runs", help="the runs the server follows")
     p = sub.add_parser("status", help="one run: its state, stages and log")
@@ -316,7 +318,7 @@ def main(argv=None) -> int:
         return EXIT_USAGE
     try:
         if a.cmd == "run":
-            out = nx.start(_recipe_arg(a.recipe), where=a.where, name=a.name, confirm=a.yes, workspace=a.workspace)
+            out = nx.start(_recipe_arg(a.recipe), where=a.where, name=a.name, confirm=a.yes, workspace=a.workspace, reviewed=a.reviewed)
             if a.follow:
                 ok = True
                 for r in out["runs"]:

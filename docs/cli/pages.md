@@ -16,7 +16,8 @@ Each page's command, or why there is none.
 | `/workspaces` | `nullius workspace list [--home DIR] [--json]` |
 | Settings popup (`/settings` opens it) | User `settings.json`, or the environment; `nullius paths` locates the file |
 | Settings, API access | `nullius access create`, `list`, `revoke` |
-| `/benchmarks` | `nullius standard list` for standard entries; Harbor entries on the page |
+| `/benchmarks` | `nullius standard list` for standard entries and suites; Harbor entries on the page |
+| `/suites/<key>` | `nullius standard list`; which agents run which members, `nullius standard fit KEY` |
 | `/agents`, `/modules` | `nullius standard list` includes agents, Modules and their proven ports |
 | A benchmark's *Task sets* | `nullius standard set list KEY` ([Task sets](task-sets.md)) |
 | `/benchmarks/<key>/tasks/<dataset>` | `nullius standard units KEY --dataset D`; a set's, `set show KEY NAME` |
@@ -26,6 +27,7 @@ Each page's command, or why there is none.
 | A benchmark's *Prove it* | `nullius standard prove KEY [--units FILE]` ([Prove](prove.md)) |
 | *Prove its ports* | `nullius standard conform KEY` ([Conform](conform.md)) |
 | `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)) |
+| `/run`, a suite; a launch's *Stop suite*, *Run the rest* | None: `nullius standard run SUITE` is refused until it launches through the same queue ([A suite](run.md#a-suite)). The API starts one with the `reviewed` digest its check returns ([API](../api.md)) |
 | A job's *Run selected again*, *Run the rest*, *Run a set* | `nullius standard rerun JOB_DIR --unit ID`, `--unfinished`, `--set NAME` ([Run tasks again](rerun.md)) |
 
 ## While the app runs

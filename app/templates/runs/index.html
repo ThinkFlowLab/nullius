@@ -56,7 +56,7 @@
         {%- if kind == 'control' %}
         <td class="num"><span class="faint" title="A check on the tasks, not a score">—</span></td>
         {%- else %}
-        <td class="num">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">0{% if g.n_tasks %}/{{ g.n_tasks }}{% endif %}</span>{% endif %}
+        <td class="num">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">0{% if g.n_tasks and not g.suite %}/{{ g.n_tasks }}{% endif %}</span>{% endif %}
           {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run</span>{% endif %}</td>
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
@@ -112,8 +112,8 @@
     {% set by_runner = g.agents|map(attribute='job')|select|map(attribute='runner')|select|first %}
     {% set words = g.agents|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
     <header class="launch-head">
-      <h2>{{ g.dataset_title if L.dataset else (L.name or g.dataset_title) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
-      <span class="launch-id mono" title="{{ 'Launched together by one Run from the builder' if L.source == 'record' and not L.launch_ids else 'Shards of one launch, run on several machines' if L.launch_ids else 'Grouped: the same dataset, started within half an hour of the first' }}">{{ L.title }}</span>
+      <h2>{{ g.suite or (g.dataset_title if L.dataset else (L.name or g.dataset_title)) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words and not g.suite %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
+      <span class="launch-id mono" title="{{ 'A suite: its runs start one after the other' if g.suite else 'Launched together by one Run from the builder' if L.source == 'record' and not L.launch_ids else 'Shards of one launch, run on several machines' if L.launch_ids else 'Grouped: the same dataset, started within half an hour of the first' }}">{{ L.title }}</span>
       <span class="launch-when">{% if L.started %}{{ L.started|dt }} · {% endif %}{{ g.n_runs }} run{{ '' if g.n_runs == 1 else 's' }}{% if g.n_checks %} · {{ g.n_checks }} check{{ '' if g.n_checks == 1 else 's' }}{% endif %}</span>
     </header>
     {# a runner's launch without controls is checked by its own floor and ceiling, which are arms in its table #}
@@ -140,6 +140,8 @@
       <span>{{ g.summary or 'checks only' }}</span>
       {% if g.paused %}<span class="launch-paused">Paused after a failure: <a href="{{ url_for('job', job_id=g.paused, workspace=workspace.name) }}">continue or stop</a></span>{% endif %}
       <span class="header-spacer"></span>
+      {% if g.queue and g.queue.open %}<form method="post" action="{{ url_for('launch_stop', key=g.queue.key) }}" onsubmit="return confirm('Stop the suite? Its runs still waiting will not start.')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button type="submit" class="btn sm ghost">Stop suite</button></form>
+      {%- elif g.queue and g.queue.rest %}<form method="post" action="{{ url_for('launch_rest', key=g.queue.key) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button type="submit" class="btn sm" title="A new launch of the {{ g.queue.rest }} that did not finish">Run the rest</button></form>{% endif %}
       {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Recipe</a>{% endif %}
       {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare {{ g.compare|length }}</a>
       {% elif g.agents %}<span class="faint" title="Two finished agents with a verdict are needed">Compare needs two finished agents</span>{% endif %}
