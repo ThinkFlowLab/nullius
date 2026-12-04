@@ -174,6 +174,65 @@
           "{install}"
         ]
       }
+    },
+    "release_v0.1.14": {
+      "upstream": {
+        "repository": "https://github.com/haowenz001/DigitalMate",
+        "branch": "nullius/release_v0.1.14",
+        "origin": "experiment",
+        "tested": "4f0334515ef6845bf2165dd87e3f00542a20cc03",
+        "license": "Apache-2.0",
+        "core": "release_v0.1.14 plus the Hive project workspace and session MCP ports, published on this fork branch; port proofs inherited from 0.1.13-fixes."
+      },
+      "install": {
+        "python": "3.13",
+        "project": ".",
+        "pip": [
+          "websockets==15.0.1",
+          "mcp==1.26.0"
+        ]
+      },
+      "start": {
+        "acp": [
+          "{install}/.venv/bin/python",
+          "{here}/hive_acp.py",
+          "--install",
+          "{install}",
+          "--revision",
+          "4f0334515ef6845bf2165dd87e3f00542a20cc03"
+        ]
+      }
+    },
+    "main-v31": {
+      "upstream": {
+        "repository": "https://github.com/openJiuwen-ai/DigitalMate",
+        "branch": "main",
+        "origin": "experiment",
+        "tested": "3667d5b82289ae7b781ca602fa5a88ef4f8fc726",
+        "license": "Apache-2.0",
+        "core": "DigitalMate main's v3.1 server, started as a local Home bring-up; text-only, no Host tool providers. Port proofs inherited from 0.1.13-fixes."
+      },
+      "install": {
+        "python": "3.13",
+        "project": ".",
+        "pip": [
+          "aiohttp==3.14.5",
+          "jsonschema==4.26.0",
+          "tzdata==2026.6",
+          "websockets==15.0.1"
+        ]
+      },
+      "start": {
+        "command": [
+          "{install}/.venv/bin/python",
+          "{here}/main_v31.py",
+          "--install",
+          "{install}",
+          "--template",
+          "{here}/startup.template.toml",
+          "{prompt}"
+        ]
+      }
     }
   }
 }
