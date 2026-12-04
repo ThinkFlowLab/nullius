@@ -53,7 +53,7 @@
     "setting": "claude-cu: vision_agents.ClaudeComputerUseAgent, claude-sonnet-4-6 with computer_20251124, ANTHROPIC_API_KEY",
     "values": "claude-sonnet-4-6",
     "default": "claude-sonnet-4-6",
-    "nullius": "not offered - it imports playwright, which the project does not declare"
+    "nullius": "not offered - not brought in yet: it imports playwright, which pyproject.toml leaves out and the upstream's machine setup installs (infra/setup/create_base_ami.sh)"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",

@@ -12,22 +12,19 @@
     "Pass or fail: each task's verifier reads the app's state after the agent. The score is the share passed.",
     "A task gets 10 minutes, as the upstream sets it. A task that times out counts as failed.",
     "The upstream's reported rates count a task passed when any of 3 tries passes; a task that timed out is not tried again. Set Tries per task to 3 to measure the same way.",
-    "The agent reads each page as text. With Screenshots on it also gets images of the page: choose a model that reads images."
+    "The agent reads each page as text. With Screenshots on it also gets images of the page: choose a model that reads images.",
+    "The GPT-4o agent runs on OpenAI or OpenRouter. The Claude agent needs OpenRouter or another provider that serves Anthropic Messages: on OpenAI its calls fail and its tasks count as failed."
   ],
   "upstream_limitations": [
     "The upstream's step limit never reaches its agent: a task runs until 500 steps, its 10 minutes or the run's spend cap.",
     "12 tasks already pass before the agent acts. An agent that does nothing passes these: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20.",
-    "While a task runs, its app listens on every network interface and lets anyone who reaches it change its state, with no password: run it on a network you trust."
+    "While a task runs, its app listens on every network interface and lets anyone who reaches it change its state, with no password: run it on a network you trust.",
+    "The Claude agent asks for claude-sonnet-4-6-20250514, an ID Anthropic does not serve: as published, its tasks fail. Nullius sends Claude Sonnet 4.6, the model the upstream's README names.",
+    "The agent's browser is the machine's Google Chrome when it has one in /usr/bin or /usr/local/bin, before the installed Chromium: the browser can differ between machines."
   ],
   "limitations": [
     "The paper's three agents do not run here: Nullius cannot route Gemini's calls to Google's own API, or Kimi's and Qwen's to their fixed addresses. Scores here do not compare with the paper's.",
-    "The Claude agent asks for claude-sonnet-4-6-20250514, an ID OpenRouter does not list. Nullius sends Claude Sonnet 4.6 in its place.",
-    "The Claude agent needs a provider that serves Anthropic Messages, such as OpenRouter. On the OpenAI provider its calls fail. Its tasks then count as failed.",
-    "The upstream's computer-use agents, claude-cu and gemini-cu, are not offered: they need a package the upstream does not declare. gemini-cu also calls Google's own API.",
-    "The upstream's function tasks are not offered. They test its apps; its reported rates use real tasks only.",
-    "On a machine with Google Chrome in /usr/bin or /usr/local/bin, the agent browses with that Chrome in place of the Chromium Nullius installs.",
-    "Keep the agent time limit at 34 minutes or more. Below it, a task cut by the limit ends as an error (\"no reply\") with no verdict. The task's browser can keep running after the stop.",
-    "When the agent time limit runs out, a task that is still ending counts as an error. Its verdict, already written, is not read."
+    "Of the upstream's other agents, gemini-pro and gemini-cu are left out for the same reason, and claude-cu is not brought in yet."
   ],
   "datasets": [
     {

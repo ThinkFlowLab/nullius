@@ -1154,7 +1154,7 @@ if __name__ == "__main__":
         self.assertEqual(self.sanity_seen()["tasks"], ["task_e1"])
         self.assertTrue(self.control(p, "shop__task_h1", "nop")[1]["passed"])  # its seed state already passes
         with self.assertRaisesRegex(jsonl.Failed, "node"):
-            self.control(self.driver(PATH=os.defpath), "shop__task_e1", "nop")
+            self.control(self.driver(PATH=os.path.join(self.tmp, "no-node")), "shop__task_e1", "nop")
 
     def test_a_runner_that_never_ends_is_stopped_with_the_drivers_reason_before_the_cores_limit(self):
         """The core waits for answer on its monotonic clock; the driver's bound fires first, its reason said,
