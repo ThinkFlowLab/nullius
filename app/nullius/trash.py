@@ -1,6 +1,7 @@
 """The trash of the configured runs and workspaces roots, ``<root>/.trash/<kind>/<name>.<token>/``:
 where an entry goes, what keeps it out of discovery, the intent it carries, one collector
-per kind. Nothing here removes anything.
+per kind, and the loop that cleans its entries step by step (``collect``). Not called yet:
+nothing is renamed into the trash.
 
 An intent is acted on only under the profile and roots it was written under
 (``identity``): a profile whose data directory changed path, device or inode, moved, copied
@@ -12,10 +13,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import stat
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Callable
 
 from nullius import identity, ondisk, paths
 
@@ -112,7 +116,7 @@ def in_trash(path, env=None) -> bool:
 def collector(kind: str, env=None):
     """The one collector of *kind*, never waited for: ``ondisk.Busy`` when cleanup is
     running elsewhere."""
-    return ondisk.locked(os.path.join(folder(kind, env=env), ".collector.lock"), deadline=time.monotonic())
+    return ondisk.locked(os.path.join(folder(kind, env=env), LOCK), deadline=time.monotonic())
 
 
 def intent(kind: str, name: str, token: str, subject: dict, payload: dict | None = None, env=None) -> dict:
@@ -187,3 +191,127 @@ def read(kind: str, entry: str, env=None) -> tuple:
         return VALID, validate(data, kind, *parsed, env=env)
     except Invalid as error:
         return str(error), None
+
+
+# --- cleaning entries ----------------------------------------------------------
+
+LOCK = ".collector.lock"
+BUSY = "Workspace storage is busy"
+UNPROVED = "cannot be proved to be what its intent names"
+_PART = re.compile(r"\.[0-9a-f]{32}\.part")           # what a write of the intent leaves when it is killed (``ondisk.write_whole``)
+
+
+class Pending(Exception):
+    """A step that cannot be done, or read back as done, now: why. Its entry stays as it is."""
+
+
+@dataclass(frozen=True)
+class Handler:
+    """How entries of one kind are cleaned. Each of ``steps``, ``(name, step)`` in order, is
+    called with the entry's folder, its intent and the environment: it returns once what it
+    did is read back as done, with the lines to report about what it kept, or raises
+    ``Pending`` or ``OSError``. It may be run again after a kill, so does again only what is
+    not done. Then the entry's bytes go, ``record`` last; ``after`` are steps left to the user."""
+    kind: str
+    record: str                                       # the file that proves the subject
+    subject: Callable                                 # the identity read from an entry's folder
+    same: Callable
+    payload: Callable                                 # whether a payload is one its steps read
+    steps: tuple
+    after: tuple = ()
+
+
+def _now() -> str:
+    return time.strftime(STAMP, time.gmtime())
+
+
+def _write(kind: str, entry: str, data: dict, env) -> dict:
+    """*data* as the entry's intent, once it is read back as written."""
+    ondisk.write_whole(os.path.join(folder(kind, env=env), entry, INTENT), json.dumps(data), mode=0o600)
+    if read(kind, entry, env) != (VALID, data):
+        raise Pending("its intent is not read back as written")
+    return data
+
+
+def _rest(path: str) -> list:
+    return [n for n in os.listdir(path) if n != INTENT]
+
+
+def _empty(path: str, last: str) -> None:
+    """Everything in the entry but its intent removed, *last* last: a removal stopped part
+    way leaves what proves whose bytes they are."""
+    for name in sorted(_rest(path), key=lambda n: n == last):
+        item = os.path.join(path, name)
+        if os.path.isdir(item) and not os.path.islink(item):
+            shutil.rmtree(item)
+        else:
+            os.unlink(item)
+    if _rest(path):
+        raise Pending("some of its files are still there")
+
+
+def _proved(handler: Handler, path: str, data: dict) -> bool:
+    """The entry is the subject its intent names; or holds nothing but that intent, every
+    step before the bytes recorded: only a removal of its bytes, stopped, leaves that."""
+    found = handler.subject(path)
+    if found is not None or os.path.lexists(os.path.join(path, handler.record)):
+        return found is not None and handler.same(found, data["subject"])
+    return all(_PART.fullmatch(n) for n in _rest(path)) and all(name in data["steps"] for name, _ in handler.steps)
+
+
+def _clean(handler: Handler, entry: str, data: dict, env) -> dict:
+    path, step, kept = os.path.join(folder(handler.kind, env=env), entry), "", list(data["payload"].get("kept") or ())
+    try:
+        for step, act in (*handler.steps, ("bytes", lambda path, data, env: _empty(path, handler.record)), *handler.after):
+            if step in data["steps"]:
+                continue
+            kept += act(path, data, env) or ()
+            data = _write(handler.kind, entry, {**data, "steps": {**data["steps"], step: _now()}, "pending": None,
+                                                "payload": {**data["payload"], **({"kept": kept} if kept else {})}}, env)
+        step = "bytes"
+        _empty(path, handler.record)                  # a killed write of the intent leaves a part
+        os.unlink(os.path.join(path, INTENT))         # last
+        os.rmdir(path)
+        return {"done": True, "step": None, "reason": "", "kept": kept}
+    except (Pending, OSError, ValueError) as error:
+        reason = (BUSY if isinstance(error, ondisk.Busy) else f"{error.filename}: {error.strerror}"
+                  if isinstance(error, OSError) and error.filename and error.strerror else str(error))
+        try:
+            _write(handler.kind, entry, {**data, "pending": {"step": step, "reason": reason, "at": _now()}}, env)
+        except (Pending, OSError, ValueError):
+            pass                                      # reported all the same
+        return {"done": False, "step": step, "reason": reason, "kept": kept}
+
+
+def collect(handler: Handler, only: str | None = None, env=None) -> list:
+    """Every entry of the handler's kind cleaned as far as it goes, or the one of token
+    *only*: per entry its ``entry`` folder name, ``done``, else the ``step`` that failed and
+    its ``reason``, and what was ``kept``. An entry whose intent is not ``VALID``, whose
+    payload its handler does not read or which is not proved to be its subject is left
+    whole, its ``reason`` saying which; one failing does not stop the next. ``ondisk.Busy``
+    when cleanup is running elsewhere."""
+    try:
+        held = collector(handler.kind, env)
+    except FileNotFoundError:
+        return []                                     # no trash yet
+    out = []
+    with held:
+        kind_dir = folder(handler.kind, env=env)
+        for entry in sorted(n for n in os.listdir(kind_dir) if n != LOCK):
+            if only and (parse(entry) or ("", ""))[1] != only:
+                continue
+            state, data = read(handler.kind, entry, env)
+            path, left = os.path.join(kind_dir, entry), {"done": False, "step": None, "kept": []}
+            if state == EMPTY:
+                os.rmdir(path)
+                found = {**left, "done": True, "reason": ""}
+            elif state != VALID:
+                found = {**left, "reason": state}
+            elif not handler.payload(data["payload"]):
+                found = {**left, "reason": DAMAGED}
+            elif not _proved(handler, path, data):
+                found = {**left, "reason": UNPROVED}
+            else:
+                found = _clean(handler, entry, data, env)
+            out.append({"entry": entry, **found})
+    return out

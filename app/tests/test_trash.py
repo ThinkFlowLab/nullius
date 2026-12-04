@@ -10,9 +10,63 @@ import time
 import unittest
 from unittest import mock
 
-from nullius import ondisk, paths, trash
+from nullius import identity, ondisk, paths, trash
 
 T1, T2 = "0123456789abcdef" * 2, "f" * 32
+APP = os.path.dirname(os.path.dirname(os.path.abspath(trash.__file__)))
+
+
+def _note(name, fail=False):
+    def step(path, data, env):
+        if fail and not os.path.exists(os.path.join(paths.data_dir(env), "let")):
+            raise trash.Pending("not yet")
+        with open(os.path.join(paths.data_dir(env), "did"), "a") as f:
+            f.write(name + "\n")
+        return [f"{name} kept"] if name == "one" else None
+    return name, step
+
+
+# a kind whose steps only note that they ran; ``two`` waits for a file named ``let``
+TOY = trash.Handler("run", "run.json", identity.run, identity.same_run, lambda payload: set(payload) <= {"kept"},
+                    (_note("one"), _note("two", fail=True)))
+
+KILLED = """
+import importlib, os, sys
+from nullius import trash
+module, _, name = sys.argv[1].rpartition(".")
+at, when, real, calls = int(sys.argv[2]), sys.argv[3], trash._write, []
+def write(*args):
+    calls.append(1)
+    if len(calls) == at and when == "before":
+        os._exit(9)                                   # the step done, its record not written
+    out = real(*args)
+    if len(calls) == at and when == "after":
+        os._exit(9)                                   # recorded, the next not begun
+    return out
+trash._write = write
+if when == "last":
+    rmdir = os.rmdir
+    os.rmdir = lambda path, **kw: rmdir(path, **kw) if kw else os._exit(9)   # the intent gone, its folder not
+trash.collect(getattr(importlib.import_module(module), name))
+"""
+
+
+def killed(env, handler, at, when) -> int:
+    """``collect`` in a process of its own that exits, as a kill does, at its *at*-th write of
+    an intent: before it, after it, or with ``last`` between the intent and its folder going."""
+    return subprocess.run([sys.executable, "-c", KILLED, handler, str(at), when], env={**os.environ, **env, "PYTHONPATH": APP},
+                          timeout=60).returncode
+
+
+def tree(path) -> dict:
+    """Every file under *path* with its bytes, every folder: what "left whole" compares."""
+    out = {}
+    for folder, _, files in os.walk(path):
+        out[os.path.relpath(folder, path)] = None
+        for name in files:
+            with open(os.path.join(folder, name), "rb") as f:
+                out[os.path.relpath(os.path.join(folder, name), path)] = f.read()
+    return out
 
 
 class Case(unittest.TestCase):
@@ -309,3 +363,127 @@ class Collector(Case):
             os.unlink(lock)
         self.assertLess(time.monotonic() - start, 2)
         self.assertFalse(os.path.lexists(outside))                 # nothing made where the link led
+
+
+class Collect(Case):
+    def setUp(self):
+        super().setUp()
+        self.did = os.path.join(paths.data_dir(self.env), "did")
+
+    def run_entry(self, name="bench", token=T1, **files):
+        return self.entry("run", name, token, self.intent(name=name, token=token), **{"run.json": '{"generation": "g1"}', "log": "x", **files})
+
+    def let(self):
+        open(os.path.join(paths.data_dir(self.env), "let"), "w").close()
+
+    def collect(self, **kw):
+        return trash.collect(TOY, env=self.env, **kw)
+
+    def test_each_step_is_recorded_once_done_and_the_intent_goes_last(self):
+        self.assertEqual(self.collect(), [])                       # no trash: nothing made
+        self.assertEqual(os.listdir(self.root), [])
+        path, other = self.run_entry(), self.run_entry("other", T2)
+        os.mkdir(os.path.join(path, "jobs"))
+        [first, second] = self.collect()
+        self.assertEqual(first, {"entry": f"bench.{T1}", "done": False, "step": "two", "reason": "not yet", "kept": ["one kept"]})
+        self.assertEqual(second["entry"], f"other.{T2}")           # one failing does not stop the next
+        state, intent = self.read("run", f"bench.{T1}")
+        self.assertEqual((state, list(intent["steps"]), intent["pending"]["step"], intent["pending"]["reason"], intent["payload"]),
+                         (trash.VALID, ["one"], "two", "not yet", {"kept": ["one kept"]}))
+        self.assertEqual(sorted(os.listdir(path)), ["intent.json", "jobs", "log", "run.json"])   # no byte goes before its steps
+        self.let()
+        self.assertEqual(self.collect(only=T2), [{"entry": f"other.{T2}", "done": True, "step": None, "reason": "", "kept": ["one kept"]}])
+        self.assertTrue(os.path.isdir(path))                       # retried by token: the other waits
+        self.assertEqual(self.collect(), [{"entry": f"bench.{T1}", "done": True, "step": None, "reason": "", "kept": ["one kept"]}])
+        with open(self.did) as f:
+            self.assertEqual(f.read().split(), ["one", "one", "two", "two"])   # a step recorded is not run again
+        self.assertEqual(os.listdir(os.path.join(self.root, ".trash", "run")), [".collector.lock"])
+
+    def test_an_entry_that_cannot_be_trusted_is_left_whole_and_reported(self):
+        self.let()
+        far = {**self.env, "NULLIUS_HOME": os.path.join(self.tmp, "far")}
+        os.makedirs(paths.data_dir(far))
+        made = {"none": (None, trash.MISSING), "damaged": ("{", trash.DAMAGED), "later": (None, trash.FUTURE),
+                "foreign": (None, trash.FOREIGN), "payload": (None, trash.DAMAGED), "another": (None, trash.UNPROVED),
+                "norecord": (None, trash.UNPROVED), "unread": (None, trash.UNREADABLE)}
+        if not os.geteuid():
+            del made["unread"]                                     # root lists a folder of mode 0
+        for name, (intent, _) in made.items():
+            files = {"run.json": '{"generation": "g1"}', "log": "x"}
+            if name == "foreign":
+                intent = trash.intent("run", name, T1, {"generation": "g1"}, env=far)   # another profile, the same runs root
+            elif name == "payload":
+                intent = trash.intent("run", name, T1, {"generation": "g1"}, {"other": 1}, env=self.env)
+            elif name == "later":
+                intent = {**self.intent(name=name), "version": 2}
+            elif name not in ("none", "damaged"):
+                intent = self.intent(name=name)
+            if name == "another":
+                files["run.json"] = '{"generation": "g2"}'         # a run of that name, not the one deleted
+            if name == "norecord":
+                del files["run.json"]
+            self.entry("run", name, T1, intent, **files)
+        folder = os.path.join(self.root, ".trash", "run")
+        with open(os.path.join(folder, "stray"), "w") as f:        # no entry's name
+            f.write("x")
+        os.mkdir(os.path.join(folder, f"empty.{T1}"))
+        before = {n: tree(os.path.join(folder, n)) for n in os.listdir(folder)}
+        if "unread" in made:
+            os.chmod(os.path.join(folder, f"unread.{T1}"), 0)
+            self.addCleanup(os.chmod, os.path.join(folder, f"unread.{T1}"), 0o700)
+        found = {r["entry"]: r for r in self.collect()}
+        self.assertEqual({n: r["reason"] for n, r in found.items() if not r["done"]},
+                         {**{f"{name}.{T1}": why for name, (_, why) in made.items()}, "stray": trash.UNRECOGNISED})
+        self.assertEqual([n for n, r in found.items() if r["done"]], [f"empty.{T1}"])   # recognised, seen to hold nothing
+        del before[f"empty.{T1}"]
+        if "unread" in made:
+            os.chmod(os.path.join(folder, f"unread.{T1}"), 0o700)
+        self.assertEqual({n: tree(os.path.join(folder, n)) for n in before}, before)
+        self.assertFalse(os.path.exists(self.did))                 # no step ran
+
+    def test_a_kill_between_any_two_writes_is_resumed(self):
+        self.let()
+        for at, when in (*((at, when) for at in (1, 2, 3) for when in ("before", "after")), (0, "last")):   # one, two, bytes
+            with self.subTest(at=at, when=when):
+                path = self.run_entry(token=T2)
+                os.mkdir(os.path.join(path, "jobs"))
+                self.assertEqual(killed(self.env, "tests.test_trash.TOY", at, when), 9)
+                if when == "last":
+                    self.assertEqual(os.listdir(path), [])         # the intent went last
+                self.assertEqual([r["done"] for r in self.collect()], [True])
+                self.assertFalse(os.path.lexists(path))
+                with open(self.did) as f:
+                    self.assertEqual(sorted(set(f.read().split())), ["one", "two"])
+                os.unlink(self.did)
+
+    def test_a_removal_of_bytes_stopped_part_way_is_finished(self):
+        self.let()
+        path = self.run_entry()
+        with mock.patch.object(os, "unlink", side_effect=PermissionError(13, "Permission denied", "log")):
+            [found] = self.collect()
+        self.assertEqual((found["done"], found["step"], found["reason"]), (False, "bytes", "log: Permission denied"))
+        self.assertEqual(sorted(os.listdir(path)), ["intent.json", "log", "run.json"])
+        os.unlink(os.path.join(path, "log"))
+        os.unlink(os.path.join(path, "run.json"))                  # as a kill after the record, removed last, leaves it
+        with open(os.path.join(path, "." + T2 + ".part"), "w") as f:   # and one in a write of the intent
+            f.write("{")
+        self.assertEqual([r["done"] for r in self.collect()], [True])
+        self.assertFalse(os.path.lexists(path))
+
+    def test_a_second_process_does_not_collect_meanwhile(self):
+        self.let()
+        path = self.run_entry()
+        script = "import sys\nfrom nullius import trash\nwith trash.collector('run'):\n    print('held', flush=True)\n    sys.stdin.read()\n"
+        other = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                 env={**os.environ, **self.env, "PYTHONPATH": APP})
+        self.addCleanup(other.wait, 5)
+        self.addCleanup(other.stdout.close)
+        self.addCleanup(other.stdin.close)
+        self.assertEqual(other.stdout.readline(), "held\n")
+        before = tree(path)
+        with self.assertRaises(ondisk.Busy):                       # cleanup is running elsewhere
+            self.collect()
+        self.assertEqual(tree(path), before)
+        other.stdin.close()
+        other.wait(5)
+        self.assertEqual([r["done"] for r in self.collect()], [True])
