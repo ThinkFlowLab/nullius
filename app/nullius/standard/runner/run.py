@@ -1870,8 +1870,10 @@ class Run:
             return
         ei = res.get("exception_info") or {}
         exc = (str(ei["exception_type"]), str(ei.get("exception_message") or "")) if ei.get("exception_type") else None
+        verifier = res.get("verifier_result") or {}
+        score = {**(verifier.get("rewards") or {}), "parts": verifier.get("parts")}
         self.feed.emit("trial.end", name, task=unit, agent=self.other["key"], back=True,
-                       **job.feed_outcome(self.bench["score"]["kind"], (res.get("verifier_result") or {}).get("rewards") or {}, exc),
+                       **job.feed_outcome(self.bench["score"]["kind"], score, exc),
                        **{k: v for k, v in (res.get("agent_result") or {}).items() if k in FEED_TOTALS},
                        durations=job.feed_durations(res))
 

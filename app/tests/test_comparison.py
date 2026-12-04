@@ -45,6 +45,48 @@ def timed(folder, firsts):
     return folder
 
 
+class Parts(unittest.TestCase):
+    """Tasks of parts are compared by the parts right, not by the whole task alone."""
+
+    def row(self, *rights):
+        jobs = [job([trial("a", "resolved" if r == 4 else "failed_verification", n_parts=4, parts_right=r)], job_id=f"run{i}")
+                for i, r in enumerate(rights)]
+        return comparison.build(selected(*jobs)).tasks[0]
+
+    def test_two_failed_tasks_with_different_parts_right_disagree(self):
+        self.assertTrue(self.row(2, 0).differs)
+        self.assertGreater(self.row(4, 0).movement, self.row(2, 0).movement)
+
+    def test_the_comparison_counts_all_attempts(self):
+        from nullius.compare import cli
+        trials = [trial("a", "failed_verification", n_parts=4, parts_right=r, trial_name=f"a__{r}") for r in (1, 3)]
+        view = comparison.build(selected(job(trials)))
+        self.assertEqual(cli.document(view)["tasks"][0]["parts"], [[4, 8]])
+
+    def test_a_timeout_counts_as_zero_parts_beside_a_scored_attempt(self):
+        def run(right):
+            trials = [trial("a", "failed_verification", n_parts=4, parts_right=right),
+                      trial("a", "agent_timeout", trial_name="a__2", reward=None, exception_type="AgentTimeoutError")]
+            return job(trials, job_id=f"job{right}")
+        row = comparison.build(selected(run(3), run(1))).tasks[0]
+        self.assertTrue(row.differs)
+        self.assertEqual(row.tried[0].parts, (3, 8))
+
+    def test_as_many_parts_right_agree(self):
+        self.assertFalse(self.row(2, 2).differs)
+
+    def test_beside_a_run_without_parts_the_whole_tasks_are_compared(self):
+        whole = job([trial("a", "failed_verification")], job_id="whole")
+        parts = job([trial("a", "failed_verification", n_parts=4, parts_right=2)], job_id="parts")
+        self.assertFalse(comparison.build(selected(whole, parts)).tasks[0].differs)
+
+    def test_the_command_line_says_them(self):
+        from nullius.compare import cli
+        doc = cli.document(comparison.build(selected(job([trial("a", "failed_verification", n_parts=4, parts_right=3)]))))
+        self.assertEqual((doc["runs"][0]["totals"]["n_parts_right"], doc["runs"][0]["totals"]["n_parts"]), (3, 4))
+        self.assertEqual(doc["tasks"][0]["parts"], [[3, 4]])
+
+
 class QualifiedSelections(unittest.TestCase):
     def test_duplicate_run_ids_in_different_workspaces_are_distinct(self):
         first, second = job([trial("a")]), job([trial("b")])

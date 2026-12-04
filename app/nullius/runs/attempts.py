@@ -85,6 +85,29 @@ def has_verdict(trials) -> bool:
     return any(t.outcome not in NO_VERDICT and not (graded and t.outcome not in VERIFIED) for t in ran(trials))
 
 
+def valid_parts_right(n, right) -> int | None:
+    """Validate a count of correct parts from a score or live event."""
+    return right if type(n) is int and n > 0 and type(right) is int and 0 <= right <= n else None
+
+
+def parts_right(score) -> int | None:
+    parts = score.get("parts") if isinstance(score, dict) else None
+    return valid_parts_right(parts.get("n"), parts.get("right")) if isinstance(parts, dict) else None
+
+
+def part_counts(trials) -> tuple | None:
+    """Correct parts and common trial size. Unscored attempts earn no credit."""
+    each, right = None, 0
+    for t in trials:
+        if t.reward is None or t.exception_type or t.outcome == classify.UNKNOWN:
+            continue
+        if t.parts_right is None or not t.n_parts or each not in (None, t.n_parts):
+            return None
+        each = t.n_parts
+        right += t.parts_right
+    return (right, each) if each else None
+
+
 @dataclass(frozen=True)
 class Attempts:
     """Every attempt at one task in one job, numbered from 1; ``scored_only``, the job's."""
@@ -137,6 +160,12 @@ class Attempts:
         if self.has_verdicts:
             return self.n_passed / self.n_ran
         return self.mean_score
+
+    @cached_property
+    def parts(self) -> tuple | None:
+        """Correct and total parts over attempts that ran."""
+        counts = part_counts(self.ran)
+        return (counts[0], counts[1] * self.n_ran) if counts else None
 
     @property
     def endings(self) -> frozenset:

@@ -103,13 +103,18 @@ Any Harbor run reads as is. A run of the standard is written in Harbor's shape b
 | mixed | Part of the rule is harness-level, part needs a per-dataset reader. | `outcome`: the exception branch travels, the failure detail does not. `f2p`: filled only for a benchmark whose entry describes its report (SWE-bench, Terminal-Bench). |
 | swe-bench | Needs fields only SWE-bench emits. Blank elsewhere. | `verifier/report.json` (`resolved`, the patch flags, `FAIL_TO_PASS` / `PASS_TO_PASS`) and the gold patch. |
 
-**The two solve rates travel.** Both count `outcome == resolved`: SWE-bench from its report, every other dataset from `verifier_result.rewards.reward`, and only once something in `verifier/` proves the verifier ran.
+**The two solve rates travel.** By default both count `outcome == resolved`: SWE-bench from its report, every other dataset from `verifier_result.rewards.reward`, and only once something in `verifier/` proves the verifier ran.
 
 ## Where the numbers come from {#sources}
 
 *Layer 1 · run*
 
 ### Job
+
+When every scored pass/fail trial reports the same number of parts and a count right,
+Solved and the solve rates count correct parts. Each eligible trial contributes all
+its parts to the denominator. A missing verdict contributes no correct parts.
+The trial still passes only when every part is right.
 
 `nullius/runs/parse.py`
 
@@ -151,8 +156,8 @@ How the agent worked, not whether it won. Computed over layer 3.
 
 | Field | What it is | Source | Works on |
 | --- | --- | --- | --- |
-| `raw_solve_rate` | Resolved ÷ all trials: Harbor's headline, which counts infra failures as misses. | derived | any |
-| `adjusted_solve_rate` | Resolved ÷ non-infrastructure trials. Only rate limits, API errors, setup errors, spending caps and stopped runs leave the denominator; unknowns remain. Read alongside the raw rate and infrastructure count. | derived | any |
+| `raw_solve_rate` | Solved ÷ all trials or their parts: Harbor's headline, which counts infra failures as misses. | derived | any |
+| `adjusted_solve_rate` | Solved ÷ non-infrastructure trials or their parts. Only rate limits, API errors, setup errors, spending caps and stopped runs leave the denominator; unknowns remain. Read alongside the raw rate and infrastructure count. | derived | any |
 | `filtered_score` | The adjusted solve rate without the trials of tasks with an accepted flag of the kinds switched on; shown only with a switch on. See [User judge](#user-judge). | derived | any |
 | `n_infra` | Trials removed from the adjusted denominator as infrastructure failures or run-imposed interruptions. | derived | any |
 | `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read –. | derived | mixed |

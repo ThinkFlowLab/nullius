@@ -11,6 +11,64 @@ import unittest
 from nullius.runs import parse
 
 
+class PartsRight(unittest.TestCase):
+    """How many of a unit's parts were right, where it passes only with all of them."""
+
+    def test_a_sound_count_and_nothing_else(self):
+        self.assertEqual(parse._parts_right({"parts": {"n": 4, "right": 3}}), 3)
+        self.assertEqual(parse._parts_right({"parts": {"n": 4, "right": 0}}), 0)
+        for bad in (None, {}, {"parts": None}, {"parts": {"n": 4}}, {"parts": {"n": 4, "right": 5}}, {"parts": {"n": 4, "right": True}},
+                    {"parts": {"right": 1}}, {"parts": {"n": 4, "right": -1}}, {"parts": {"n": 0, "right": 0}}):
+            self.assertIsNone(parse._parts_right(bad), bad)
+
+
+class SolvedParts(unittest.TestCase):
+    """A job whose tasks have parts counts them, in its solved count and its rates; its controls too."""
+
+    def read(self, *rights, missing=0):
+        from types import SimpleNamespace as Trial
+        job = parse.Job.__new__(parse.Job)
+        job.trials = [Trial(exception_type="", reward=1.0 if r == 4 else 0.0, n_parts=4, parts_right=r, outcome="resolved" if r == 4 else "unresolved", is_infra=False)
+                      for r in rights]
+        job.trials += [Trial(exception_type="", reward=None, n_parts=None, parts_right=None, outcome="api_error", is_infra=True) for _ in range(missing)]
+        return job
+
+    def test_the_parts_right_over_all_the_parts(self):
+        job = self.read(4, 2, 3, 2)
+        self.assertEqual((job.parts_each, job.n_solved, job.n_solvable, job.n_resolved), (4, 11, 16, 1))
+
+    def test_a_trial_with_no_score_has_none_right(self):
+        job = self.read(4, 1, missing=1)
+        self.assertEqual((job.n_solved, job.n_solvable, job.n_solvable_ran), (5, 12, 8))
+
+    def test_a_stale_reward_on_a_failed_attempt_earns_no_parts(self):
+        job = self.read(4, 4)
+        failed = job.trials[1]
+        failed.exception_type = "ApiError"
+        failed.is_infra = True
+        self.assertEqual((job.n_solved, job.n_solvable_ran), (4, 4))
+        failed.exception_type = "AgentTimeoutError"
+        failed.is_infra = False
+        self.assertEqual((job.n_solved, job.n_solvable_ran), (4, 8))
+
+    def test_tasks_not_all_with_parts_count_as_one(self):
+        job = self.read(4, 4)
+        job.trials[1].parts_right = None
+        self.assertEqual((job.parts_each, job.n_solved, job.n_solvable), (1, 2, 2))
+
+    def test_a_partial_nop_is_an_unexpected_reward(self):
+        from nullius.runs.feasibility import summary_of
+        from types import SimpleNamespace
+        trial = SimpleNamespace(trial_name="a", outcome="failed_verification", reward=0, parts_right=1,
+                                exception_type="", p2p_fail=0, p2p_failures=[])
+        job = SimpleNamespace(job_id="j", agent_label="nop", is_control=True, trials=[trial], parts_each=4,
+                              is_running=False, is_preparing=False)
+        summary = summary_of(job)
+        self.assertEqual((summary.n_behaved, summary.n, summary.n_unexpected, summary.state), (3, 4, 1, "warn"))
+        trial.parts_right = 0
+        self.assertTrue(summary_of(job).ok)
+
+
 class ScoreDetail(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

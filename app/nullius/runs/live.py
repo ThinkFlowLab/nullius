@@ -66,6 +66,7 @@ from pathlib import Path
 
 from nullius.redact import redact
 from nullius.runs import classify
+from nullius.runs.attempts import valid_parts_right
 
 EVENTS = ("job.prepare", "job.start", "trial.queued", "trial.phase", "trial.progress",
           "trial.log", "trial.end", "job.end")
@@ -227,6 +228,7 @@ class TrialState:
     reward: float | None = None
     score: float | None = None
     parts: int | None = None
+    right: int | None = None               #: of a passing benchmark's parts, those right
     durations: dict = field(default_factory=dict)
     started_at: datetime | None = None
     attempt: int = 1                  #: its attempt; above 1 when Harbor retried it under the same name
@@ -276,6 +278,7 @@ class TrialState:
             "total_sec": self.total_duration(),
             **({"score": self.score, "parts": self.parts} if self.outcome == "scored" else {}),
             **({"band": band} if band else {}),
+            **({"parts": self.parts, "right": self.right} if self.right is not None else {}),
             **({"attempt": self.attempt, "retried": list(self.retried)} if self.attempt > 1 else {}),
         }
 
@@ -631,7 +634,7 @@ def fold(events: list[Event], now: datetime | None = None, notices: list[str] | 
                 # its next attempt, running again; what the attempt before it ended with is kept beside it.
                 t.attempt += 1
                 t.retried.append(t.outcome)
-                t.outcome, t.reward, t.score, t.parts, t.finished_at = None, None, None, None, None
+                t.outcome = t.reward = t.score = t.parts = t.right = t.finished_at = None
                 t.phases_done, t.durations, t.started_at = [], {}, e.ts
                 # its counters are the new attempt's own: what the one before spent is not reported by this one,
                 # but it was paid for, and the board's cost goes on counting it
@@ -678,7 +681,9 @@ def fold(events: list[Event], now: datetime | None = None, notices: list[str] | 
                     t.cost_before = (t.cost_before - _num(d["cost_usd"])) or None
             t.outcome = d["outcome"]
             t.reward = _num(d.get("reward"))
-            t.score, t.parts = _num(d.get("score")), _num(d.get("parts"), int)
+            t.score = _num(d.get("score"))
+            t.right = valid_parts_right(d.get("parts"), d.get("right")) if t.outcome in ("resolved", "unresolved") else None
+            t.parts = _num(d.get("parts"), int) if t.outcome == "scored" or t.right is not None else None
             t.finished_at = e.ts
             if t.phase and t.phase not in t.phases_done:
                 t.phases_done.append(t.phase)
