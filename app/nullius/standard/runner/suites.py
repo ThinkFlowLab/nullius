@@ -16,9 +16,10 @@ A member is one dataset of one benchmark at its pin, with its unit ids. What
 runs is the member benchmark's own definition and driver: ``freeze`` makes of
 each benchmark's tasks an ordinary task set (``sets.frozen``), and ``plan``
 says, for the participants chosen, what runs each member, for the recipe's
-compile and the command alike. An agent runs the suite only when it fits
-every chosen member that takes an agent, on the backend each run gets
-(``backend_for``): ``plan`` keeps why not, by member.
+compile and the command alike. An agent runs the chosen members it fits, on
+the backend each run gets (``backend_for``); each other member that takes an
+agent is unsupported for it (``UNSUPPORTED``), with why: no run, and a record
+in the suite block of each of its runs. One that fits none is refused.
 
 A suite's key is no benchmark's: one that is, is left out and said (``load``).
 
@@ -47,6 +48,8 @@ SETTINGS = ("setup", "backend", "bench_options")
 _VERSION = re.compile(r"^\d{4}-\d{2}(?:-\d{2})?(?:\.\d+)?$")
 _FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.json$")
 _NAMESPACE = uuid.UUID("6f1c2d3e-5b7a-4c8d-9e0f-1a2b3c4d5e6f")
+# a member an agent does not fit: never run, no trial takes it (so it is no outcome of ``classify.ORDER``)
+UNSUPPORTED, UNSUPPORTED_LABEL = "unsupported", "Unsupported"
 
 
 class Refused(Exception):
@@ -223,12 +226,14 @@ def backend_for(settings: dict, other: Optional[dict], asked: str = "local") -> 
 def plan(s: dict, defs: Dict[str, List[dict]], refs: List[str], *, chosen: Optional[List[str]] = None,
          model: str = "", provider: str = "", backend: str = "local") -> dict:
     """What a run of the suite with the participants ``refs`` (agents, ``nop``, ``oracle``) does:
-    {rows, agents, unfit}. ``rows``, by benchmark: {bench, members, settings, tasks, setup, why, controls, fit,
+    {rows, agents, unfit, unsupported, mixed}. ``rows``, by benchmark: {bench, members, settings, tasks, setup, why, controls, fit,
     backend}. ``setup``: the procedure a member that takes no agent runs with ``model``, once, when an agent is
     chosen, and ``why`` it cannot (""); ``controls``: the checks chosen that it declares; ``fit``: by agent, why it
     cannot run this member (empty: it can), the backend its run gets (``backend``, by agent) included.
-    ``agents``: those that fit every member taking one, the only ones that run; ``unfit``: by any other, the
-    members it fails, [(benchmark label, why)]."""
+    ``agents``: those that fit a member taking one (every agent when none does), the only ones that run, each on
+    the members it fits; ``unsupported``: by agent that runs, the others, [(benchmark label, why)]; ``unfit``: the
+    same by agent that fits none. ``mixed``: why nothing runs when members that take an agent and members that take
+    a Module are chosen together, "" else: no participant is both, so none runs and none is unfit."""
     rows = []
     asked = [r for r in refs if r not in definitions.CONTROLS]
     for g in groups(s, defs["benchmark"], chosen):
@@ -244,8 +249,16 @@ def plan(s: dict, defs: Dict[str, List[dict]], refs: List[str], *, chosen: Optio
             fit[r] = ([f"takes {'an agent' if b['family'] == 'agent' else 'a Module'}"] if o is None else match.fit(b, o)) + ([wrong] if wrong else [])
         rows.append(dict(g, tasks=tasks(s, g["members"]), setup=setup, why=why, fit=fit, backend=backends,
                          controls=[r for r in refs if r in definitions.CONTROLS and definitions.control(b, r)]))
-    unfit = {r: [(row["bench"]["label"], "; ".join(row["fit"][r])) for row in rows if row["fit"].get(r)] for r in asked}
-    return {"rows": rows, "agents": [r for r in asked if not unfit[r]], "unfit": {r: w for r, w in unfit.items() if w}}
+    kinds = {f: [row["bench"]["label"] for row in rows if not row["setup"] and row["bench"]["family"] == f] for f in ("agent", "module")}
+    if kinds["agent"] and kinds["module"]:
+        takes = lambda f: f"{', '.join(kinds[f])} take{'s' if len(kinds[f]) == 1 else ''} {'an agent' if f == 'agent' else 'a Module'}"
+        return {"rows": rows, "agents": [], "unfit": {}, "unsupported": {},
+                "mixed": f"{takes('agent')} and {takes('module')}: untick one kind, they run in launches of their own"}
+    no = {r: [(row["bench"]["label"], "; ".join(row["fit"][r])) for row in rows if row["fit"].get(r)] for r in asked}
+    takes = sum(1 for row in rows if not row["setup"])
+    runs = [r for r in asked if not takes or len(no[r]) < takes]
+    return {"rows": rows, "agents": runs, "unfit": {r: w for r, w in no.items() if r not in runs},
+            "unsupported": {r: no[r] for r in runs if no[r]}, "mixed": ""}
 
 
 def shares(cap: float, runs: List[Tuple[int, bool]]) -> List[Optional[float]]:
@@ -280,11 +293,23 @@ def marked(text: str) -> Optional[dict]:
     return {"key": key, "version": version, "digest": rest[0], "hash": rest[1], "pin": rest[2]}
 
 
-def digest(s: dict, runs: List[dict]) -> str:
+def recorded(value) -> Optional[List[dict]]:
+    """A record of the members unsupported for a run's agent (``unsupported`` in its suite block), as a job keeps
+    it: [{member, why}] by member, [] for none; None when it is no list of members."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, dict) and isinstance(x.get("member"), str) and x["member"] for x in value):
+        return None
+    return sorted(({"member": x["member"], "why": str(x.get("why") or "")} for x in value), key=lambda x: x["member"])
+
+
+def digest(s: dict, runs: List[dict], unsupported: Optional[List[dict]] = None) -> str:
     """The sha256 of what one launch of the suite was reviewed to run (its manifest): the suite's key, version and
     hash, and each run - its member, its units, its recipe (the name left out) and what its benchmark and
-    participant resolve to (``pin``)."""
-    doc = {"key": s["key"], "version": s["version"], "hash": s["hash"],
+    participant resolve to (``pin``) - and the members unsupported for an agent, when there are some, whatever
+    their order in the suite's file."""
+    unsupported = sorted(unsupported or (), key=lambda x: (x["who"], x["member"]))
+    doc = {"key": s["key"], "version": s["version"], "hash": s["hash"], **({"unsupported": unsupported} if unsupported else {}),
            "runs": [{"member": r["member"], "units": r["units"], "pin": r["pin"],
                      "recipe": {k: v for k, v in r["recipe"].items() if k not in ("name", "suite")}} for r in runs]}
     return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()

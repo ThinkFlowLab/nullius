@@ -146,14 +146,19 @@ class TheSets(Scratch):
 
 
 class TheFit(Scratch):
-    def test_an_agent_runs_when_it_fits_every_member_chosen_and_the_others_keep_why_by_member(self):
-        s = self.suite(TASKS[:4] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}])
-        p = suites.plan(s, self.defs, ["fake", "lesser", "nop"])
-        self.assertEqual(p["agents"], [])                                 # fakememo takes a Module: no agent fits every member
-        self.assertEqual([label for label, _ in p["unfit"]["fake"]], ["Fake memory bench"])
-        self.assertEqual([label for label, _ in p["unfit"]["lesser"]], ["Fake bench", "Fake memory bench", "Fake judged"])
+    def test_an_agent_runs_the_members_it_fits_the_others_are_unsupported_and_one_that_fits_none_is_unfit(self):
+        s = self.suite(TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}], settings={"fakebench": {"backend": "local"}})
+        p = suites.plan(s, self.defs, ["fake", "boxed", "lesser", "nop"])
+        self.assertEqual((p["agents"], p["mixed"]), (["fake", "boxed"], ""))      # Boxed cannot run Fake bench on local: unsupported for it, the other runs
+        self.assertEqual(p["unsupported"], {"boxed": [("Fake bench", "Boxed runs on the container backend alone, and the suite runs this member on local")]})
+        self.assertEqual([label for label, _ in p["unfit"]["lesser"]], ["Fake bench", "Fake judged"])
+        # members that take an agent beside one that takes a Module: none runs, none is unfit, and why
+        p = suites.plan(self.suite(TASKS[:4]), self.defs, ["fake", "lesser"])
+        self.assertEqual((p["agents"], p["unfit"], p["unsupported"]), ([], {}, {}))
+        self.assertEqual(p["mixed"], "Fake bench takes an agent and Fake memory bench takes a Module: untick one kind, they run in launches of their own")
+        s = self.suite(TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}])
         p = suites.plan(s, self.defs, ["fake", "lesser", "nop"], chosen=["fakebench.all", "fakejudged.all"])     # the member unticked
-        self.assertEqual((p["agents"], list(p["unfit"])), (["fake"], ["lesser"]))
+        self.assertEqual((p["agents"], list(p["unfit"]), p["unsupported"]), (["fake"], ["lesser"], {}))
         self.assertEqual([r["fit"]["fake"] for r in p["rows"]], [[], []])
         self.assertIn("needs agent.task/v1", p["rows"][0]["fit"]["lesser"][0])
         self.assertEqual([r["controls"] for r in p["rows"]], [["nop"], ["nop"]])
@@ -165,6 +170,7 @@ class TheFit(Scratch):
         s = self.suite(TASKS[:3], settings={"fakebench": {"backend": "local"}})                # the suite fixes another for the member
         p = suites.plan(s, self.defs, ["boxed"])
         self.assertEqual(p["unfit"]["boxed"], [("Fake bench", "Boxed runs on the container backend alone, and the suite runs this member on local")])
+        self.assertEqual((p["agents"], p["unsupported"]), ([], {}))        # its one member: it fits none
 
     def test_a_ceiling_is_shared_by_task_count_between_the_runs_that_pay(self):
         self.assertEqual(suites.shares(3, [(2, True), (1, True), (5, False)]), [2.0, 1.0, None])
@@ -214,8 +220,42 @@ class TheRecipe(Scratch):
         self.assertIn("Choose the members of Demo to run.", [e["message"] for e in self.compile(dataset="all")["errors"]])
         out = self.compile(others=["fake", "lesser"], datasets=["fakebench.all", "fakebench.more"])
         self.assertEqual([e["step"] for e in out["errors"]], [recipe.STEP["agent"]])
-        self.assertIn("Lesser cannot run Fake bench (needs agent.task/v1", out["errors"][0]["message"])
+        self.assertIn("Lesser fits no member chosen: Fake bench (needs agent.task/v1", out["errors"][0]["message"])
         self.assertEqual(out["runs"], [])                                                      # nothing runs for one agent alone
+
+    def test_an_agent_runs_the_members_it_fits_and_each_of_its_runs_records_the_others_as_unsupported(self):
+        s = self.suite(self.MEMBERS, settings={"fakebench": {"backend": "local"}})             # Boxed cannot run on local
+        out = self.compile(others=["nop", "boxed", "fake"])
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([r["name"] for r in out["runs"]],
+                         ["demo-run-fakebench-all-nop", "demo-run-fakebench-all-fake", "demo-run-fakebench-more-nop", "demo-run-fakebench-more-fake",
+                          "demo-run-fakejudged-nop", "demo-run-fakejudged-boxed", "demo-run-fakejudged-fake"])
+        why = "Boxed runs on the container backend alone, and the suite runs this member on local"
+        record = [{"member": "fakebench.all", "label": "Fake bench all", "tasks": 2, "why": why},
+                  {"member": "fakebench.more", "label": "Fake bench more", "tasks": 1, "why": why}]
+        # the agent's own runs alone: never a check's, nor another agent's
+        self.assertEqual([r["recipe"]["suite"].get("unsupported") for r in out["runs"]], [None] * 5 + [record, None])
+        self.assertEqual(out["suite"]["unsupported"], [dict(x, who="boxed", name="Boxed") for x in record])
+        # the backend an agent needs moves only the members it runs
+        self.assertEqual([r["backend"] for r in out["runs"]], ["local"] * 4 + ["local", "container", "container"])
+        rows = {r[1]: r[2] for r in out["review"]}
+        self.assertIn("Fake agent · unsupported: Boxed", rows["Fake bench"])
+        self.assertNotIn("unsupported", rows["Fake judged"])
+        self.assertTrue(rows["Scope"].endswith("7 runs, one after the other · 3 tasks unsupported"), rows["Scope"])
+        # what is unsupported is part of what was reviewed, and a launch with none keeps its digest
+        runs = [dict(r, recipe=dict(r["recipe"], max_usd=None)) for r in out["runs"]]
+        self.assertEqual(suites.digest(s, runs, [dict(member=x["member"], who="boxed", why=why) for x in record]), out["suite"]["digest"])
+        self.assertNotEqual(suites.digest(s, runs), out["suite"]["digest"])
+        self.assertEqual(suites.digest(s, runs, []), suites.digest(s, runs))
+        self.assertEqual(suites.digest(s, runs, [dict(member=x["member"], who="boxed", why=why) for x in record[::-1]]), out["suite"]["digest"])     # in any order
+        # the rest of a launch: each run carries the same record, whichever runs are asked for
+        rest = self.compile(others=["nop", "boxed", "fake"], only=[["fakejudged.all", "boxed"]])
+        self.assertEqual([r["recipe"]["suite"]["unsupported"] for r in rest["runs"]], [record])
+        # a member no agent chosen fits is not run, and said; its checks still are
+        out = self.compile(others=["nop", "boxed"])
+        self.assertEqual(([r["name"] for r in out["runs"]], out["errors"]),
+                         (["demo-run-fakebench-all-nop", "demo-run-fakebench-more-nop", "demo-run-fakejudged-nop", "demo-run-fakejudged-boxed"], []))
+        self.assertIn("Null control · unsupported: Boxed", {r[1]: r[2] for r in out["review"]}["Fake bench"])
 
     def test_an_agent_of_one_backend_alone_gets_it_and_review_says_so(self):
         self.suite(TASKS[:3])
@@ -308,8 +348,11 @@ class TheCommand(Scratch):
         self.assertEqual((code, said[0], said[1], said[-1]),
                          (0, "  ✓ fake: every member", "  ✗ lesser: 0 of 1 benchmarks", "  ✓ boxed: every member, on the container backend"))
         self.assertTrue(said[2].startswith("      Fake bench: needs agent.task/v1"), said)
-        self.suite()                                                         # with a member that takes a Module: none runs every member
-        self.assertEqual(self.said(cli.cmd_fit)[1][0], "  ✗ fake: 1 of 2 benchmarks")
+        self.suite(TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}], settings={"fakebench": {"backend": "local"}})
+        self.assertEqual(self.said(cli.cmd_fit)[1][-2:], ["  ✓ boxed: 1 of 2 benchmarks, on the container backend",
+                                                          "      unsupported: Fake bench: Boxed runs on the container backend alone, and the suite runs this member on local"])
+        self.suite()                                                         # with a member that takes a Module: refused, as Review refuses it
+        self.assertEqual(self.said(cli.cmd_fit), (2, ["refused: Fake bench takes an agent and Fake memory bench takes a Module: untick one kind, they run in launches of their own"]))
         self.assertEqual(self.said(cli.cmd_fit, dataset=["fakebench.all"])[1][0], "  ✓ fake: every member")      # as the page, by the members taken
         self.assertEqual(self.said(cli.cmd_fit, dataset=["nope"]), (2, ["refused: nope is no member of demo: fakebench.all, fakebench.more, fakememo.all"]))
 
@@ -351,6 +394,12 @@ class TheMark(Scratch):
         with open(self.jobs / "one" / "config.json") as fh:
             got = json.load(fh)["standard"]["suite"]
         self.assertEqual((got["key"], got["version"], got["hash"], got["digest"], got["members"]), ("demo", "2026-12", self.s["hash"], "d" * 64, ["fakebench.all"]))
+        self.assertNotIn("unsupported", got)
+        # the members unsupported for its agent, as its launch recorded them: the board reads them from the job
+        self.launched(recipe={"suite": self.said(unsupported=[{"member": "fakebench.more", "label": "Fake bench more", "tasks": 1, "why": "no"}])})
+        self.assertEqual(self.go("--name", "two")[0], 0)
+        with open(self.jobs / "two" / "config.json") as fh:
+            self.assertEqual(json.load(fh)["standard"]["suite"]["unsupported"], [{"member": "fakebench.more", "why": "no"}])
 
     def test_a_mark_no_launch_wrote_or_not_true_of_the_run_is_refused_before_anything_runs(self):
         cases = []
@@ -376,6 +425,9 @@ class TheMark(Scratch):
         self.bench = dict(self.bench, limits={"turn_seconds": 7})             # the default moved while the run waited
         cases.append((self.go(), "Fake bench or nop is no longer what was reviewed"))
         self.bench = self.defs["benchmark"][0]
+        for record in (["fakebench.more"], [{"member": "nope", "why": "no"}], {"member": "fakebench.more"}):      # a record that is none: refused, never a crash
+            self.launched(recipe={"suite": self.said(unsupported=record)})
+            cases.append((self.go(), "its launch's record of the members unsupported for its agent is not one"))
         self.launched(recipe={"suite": self.said(bound=dict(self.BOUND, backend="boat"))})
         with mock.patch.object(definitions, "boots_vms", lambda b: True):      # the path that plans by the dataset's count
             cases.append((self.go("--backend", "boat"), "on Boat runs each task whole in a VM, which takes no selection of tasks yet"))

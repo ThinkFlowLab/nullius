@@ -78,7 +78,13 @@ class SuiteRoutes(unittest.TestCase):
 
     def test_the_agent_grid_greys_an_agent_by_the_members_chosen_and_says_its_backend(self):
         every = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
-        self.assertIn("Cannot run", every)                                   # no agent runs a desktop and a conversation member alike
+        self.assertIn("Cannot run", every)                                   # one that fits no member stays greyed
+        # one that fits some is offered, with the members unsupported for it and why
+        at = every.index('id="pick-opencode"')
+        card = every[at:every.index("</article>", at)]
+        self.assertIn("Unsupported: OSWorld1", card)
+        self.assertIn("OSWorld1: needs agent.computer/v1", card)
+        self.assertNotIn("disabled", every[every.rindex("<article", 0, at):at] + card)
         some = self.get("/new-run/agents?benchmark=smoke&members=gsm8k.test,simpleqa.simpleqa").get_data(as_text=True)
         card = some[some.index('id="pick-digitalmate-0.1.13"') - 2000:some.index('id="pick-digitalmate-0.1.13"') + 3000]
         self.assertIn("container backend", card)
@@ -159,6 +165,102 @@ class SuiteRoutes(unittest.TestCase):
             r = self.client.post(f"/launch/{rest.plan.queue}/rest", data={"csrf": self.headers["X-CSRF-Token"]}, headers={"Origin": "http://localhost"})
             self.addCleanup(r.close)
         self.assertEqual(len(self.started), 3)
+
+    PARTIAL = dict(CHECKS, name="smoke-some", others=["opencode"], model="gpt-5-mini", datasets=["gsm8k.test", "osworld1.test_all"], unsandboxed=True)
+
+    def test_an_agent_runs_the_members_it_fits_and_the_launch_says_the_unsupported_ones(self):
+        out = self.post("/new-run/runner", {"recipe": self.PARTIAL}).get_json()
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([(x["member"], x["name"], x["tasks"]) for x in out["suite"]["unsupported"]], [("osworld1.test_all", "OpenCode", 1)])
+        self.assertEqual(self.post("/run", {"recipe": self.PARTIAL, "reviewed": out["suite"]["digest"]}).status_code, 200)
+        run, = self.started                                                   # the member it fits, alone
+        self.assertEqual((run.plan.name, [x["member"] for x in run.plan.recipe["suite"]["unsupported"]]), ("smoke-some-gsm8k-opencode", ["osworld1.test_all"]))
+        self.assertEqual(sorted(x for x in os.listdir(self.tmp / "catalogue" / "sets") if not x.endswith(".lock")), ["gsm8k"])     # no task set for a member not run
+        page = self.get("/runs?view=launch").get_data(as_text=True)
+        self.assertIn("<summary>1 task unsupported</summary>", page)
+        self.assertIn("<li>OpenCode: OSWorld1: needs agent.computer/v1", page)
+        # the rest never retries an unsupported member: it has no run
+        run.state = "failed"; run._save()
+        self.assertEqual(list(web.execute.rest(run.plan.queue)["marks"]), [("gsm8k.test", "opencode")])
+
+    def test_the_rest_is_refused_when_the_unsupported_members_of_a_run_changed(self):
+        self.assertEqual(self.run_it().status_code, 200)
+        first, second = self.started
+        first.state = "failed"; first._save()
+        second.state = "stopped"; second._save()
+        real = web.execute.standard_recipe.compile
+
+        def changed(recipe, *a, **kw):
+            out = real(recipe, *a, **kw)
+            if out.get("suite"):
+                out["runs"][0]["recipe"]["suite"]["unsupported"] = [{"member": "osworld1.test_all", "why": "new"}]
+            return out
+        with patch.object(web.execute.standard_recipe, "compile", changed):
+            r, status = self.rest(first.plan.queue)
+        self.assertEqual((status, len(self.started)), (409, 2))
+        self.assertIn("no longer what was reviewed: review the suite again in the builder.", r.get_json()["error"])
+
+    def unfit(self, *pairs):
+        """``suites.plan``'s fit, with these (agent, benchmark) pairs no longer fitting: the catalogue moved."""
+        from nullius.standard.runner import suites
+        real = suites.match.fit
+        return patch.object(suites.match, "fit", lambda b, o: real(b, o) + (["no longer"] if (o["key"], b["key"]) in pairs else []))
+
+    def rest(self, queue):
+        with web.app.test_request_context():
+            got = web.execute.rest_of(queue)
+        return got if isinstance(got, tuple) else (got, got.status_code)
+
+    def test_a_run_its_agent_lost_the_fit_of_is_refused_as_stale_at_run_and_at_the_rest(self):
+        two = dict(self.PARTIAL, datasets=["gsm8k.test", "simpleqa.simpleqa"])
+        digest = self.post("/new-run/runner", {"recipe": two}).get_json()["suite"]["digest"]
+        with self.unfit(("opencode", "gsm8k"), ("opencode", "simpleqa")):         # it fits none of them now
+            r = self.post("/run", {"recipe": two, "reviewed": digest})
+        self.assertEqual((r.status_code, self.started), (409, []))
+        self.assertIn("The suite's runs changed since Review: review them again.", r.get_json()["error"])
+        self.assertEqual(self.post("/run", {"recipe": two, "reviewed": digest}).status_code, 200)
+        first, second = self.started
+        first.state = "failed"; first._save()
+        second.state = "done"; second._save()
+        with self.unfit(("opencode", "gsm8k")):                                   # its only run left no longer runs
+            r, status = self.rest(first.plan.queue)
+        self.assertEqual((status, len(self.started)), (409, 2))
+        self.assertIn("no longer what was reviewed: review the suite again in the builder.", r.get_json()["error"])
+
+    def test_the_rest_keeps_the_backend_reviewed(self):
+        both = dict(self.PARTIAL, others=["opencode", "digitalmate@0.1.13"], datasets=["gsm8k.test", "simpleqa.simpleqa"])
+        self.assertEqual(self.run_it(both).status_code, 200)
+        runs = {(ex.plan.recipe["suite"]["member"], ex.plan.recipe["suite"]["who"]): ex for ex in self.started}
+        self.assertEqual({ex.plan.recipe["suite"]["bound"]["backend"] for ex in runs.values()}, {"container"})     # DigitalMate's, for both agents
+        for key, ex in runs.items():
+            ex.state = "failed" if key == ("gsm8k.test", "opencode") else "done"; ex._save()
+        with self.unfit(("digitalmate", "gsm8k")):                               # the agent that needed the container is gone from the member
+            r, status = self.rest(self.started[0].plan.queue)
+        self.assertEqual((status, len(self.started)), (409, 4), r.get_json())
+        self.assertIn("is no longer what was reviewed", r.get_json()["error"])
+
+    def test_the_rest_reads_the_unsupported_members_whatever_their_order_in_the_suite_s_file(self):
+        many = dict(self.PARTIAL, datasets=["gsm8k.test", "humaneval.humaneval", "osworld1.test_all"])
+        with self.unfit(("opencode", "humaneval")):
+            self.assertEqual(self.run_it(many).status_code, 200)
+            run, = self.started
+            self.assertEqual([x["member"] for x in run.plan.recipe["suite"]["unsupported"]], ["humaneval.humaneval", "osworld1.test_all"])
+            run.state = "failed"; run._save()
+            tasks = self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json"
+            doc = json.loads(tasks.read_text())
+            doc["tasks"].sort(key=lambda t: t["benchmark"] != "osworld1")     # OSWorld1 first: the same list, in another order
+            tasks.write_text(json.dumps(doc))
+            r, status = self.rest(run.plan.queue)
+        self.assertEqual((status, len(self.started)), (200, 2), r.get_data(as_text=True))
+
+    def test_a_copied_launch_says_its_unsupported_members_as_its_jobs_recorded_them(self):
+        from types import SimpleNamespace
+        from nullius.standard.runner import suites
+        s = suites.find("smoke")
+        job = lambda agent, **more: SimpleNamespace(identity={"agent": agent}, agent_name=agent, suite=dict(key="smoke", version="2026-12", hash=s["hash"], **more))
+        got = web.runs._unsupported_of([job("nop"), job("opencode", unsupported=[{"member": "osworld1.test_all", "why": "needs a desktop"}]),
+                                        job("opencode", unsupported=[{"member": "osworld1.test_all", "why": "needs a desktop"}]), job("goose", unsupported="no")])
+        self.assertEqual(got, [{"member": "osworld1.test_all", "why": "needs a desktop", "name": "opencode", "tasks": 1}])
 
     def test_the_rest_of_a_launch_gets_what_is_left_of_its_ceiling(self):
         self.assertEqual(self.run_it().status_code, 200)

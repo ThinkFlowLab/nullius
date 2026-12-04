@@ -122,9 +122,9 @@ def new_run_agents():
 
 
 def _suite_agents(s: dict, benches: list):
-    """The Agent step's grid for a suite: an agent is offered when it fits every member chosen that takes one
-    (``?members=``, ids with commas; all without it), on the backend its runs get (``suites.plan``); greyed, the
-    members it fails."""
+    """The Agent step's grid for a suite: an agent is offered when it fits a member chosen that takes one
+    (``?members=``, ids with commas; all without it), on the backend its runs get (``suites.plan``), with the
+    members unsupported for it; greyed, one that fits none, and every one beside members that take a Module."""
     ids = [m["id"] for m in s["members"]]
     chosen = [x for x in request.args.get("members", "").split(",") if x in ids] or None
     defs = standard_recipe._all()
@@ -139,11 +139,16 @@ def _suite_agents(s: dict, benches: list):
     for e in entries:
         ref = e["d"]["_ref"]
         failed = plan["unfit"].get(ref) or []
-        card = _pick_card(b, dict(e, fits=[{"why": [f"{label}: {why}" for label, why in failed]}]))
-        if failed:
-            card["alert"] = {"text": "Cannot run " + ", ".join(label for label, _ in failed), "title": card["alert"]["title"]}
-        on = sorted({r["backend"][ref] for r in plan["rows"] if r["backend"].get(ref, "local") != "local" and not r["settings"].get("backend")})
-        if on and not failed:
+        card = _pick_card(b, dict(e, fits=[{"why": [plan["mixed"]] if plan["mixed"] else [f"{label}: {why}" for label, why in failed]}]))
+        no = plan["unsupported"].get(ref) or []
+        if plan["mixed"]:                        # as Review says it: no agent runs these members together
+            card["alert"] = {"text": f"{plan['mixed']}.", "title": f"{plan['mixed']}."}
+        elif failed or no:
+            card["alert"] = {"text": ("Cannot run " if failed else f"{suites.UNSUPPORTED_LABEL}: ") + ", ".join(label for label, _ in failed or no),
+                             "title": "; ".join(f"{label}: {why}" for label, why in failed or no)}
+        on = sorted({r["backend"][ref] for r in plan["rows"] if r["backend"].get(ref, "local") != "local" and not r["settings"].get("backend")
+                     and not r["fit"].get(ref)})
+        if on and not failed and not plan["mixed"]:
             card["ticks"] = card["ticks"] + [{"text": f"{' and '.join(on)} backend", "title": "Its runs use this backend, whatever the Where step says."}]
         items.append(card)
     choices = {"fit": [(v, t) for v, t in (("fit", "Can run it"), ("unfit", "Cannot")) if any(i["fit"]["value"] == v for i in items)]}

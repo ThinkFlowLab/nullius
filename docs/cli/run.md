@@ -185,7 +185,7 @@ It runs from the builder: an ordinary run per member and participant, one after 
 | Members | One per benchmark dataset, the Dataset step's choices. A launch names the ones it takes. Members that take an agent and members that take a Module run in launches of their own |
 | Tasks | The suite's, as the task set `<suite>-<version>` of each benchmark, made at Run. Each run is bound to that list (`--set-hash`) and records the suite, its hash and its member (`--suite`) |
 | As reviewed | Run takes the digest Review showed and refuses another. A run whose suite, list, benchmark or participant changed while it waited, or whose command is not the member, participant, model, limit, cap and backend reviewed, is refused at its turn: review the suite again |
-| Agents | An agent runs when it fits every chosen member that takes one: `nullius standard fit SUITE [--dataset MEMBER ...] [--backend B]`. Untick the members it fails, or choose another |
+| Agents | An agent runs the chosen members it fits: `nullius standard fit SUITE [--dataset MEMBER ...] [--backend B]`. Each other member that takes an agent is Unsupported for it: never run, recorded with its reason in each of its runs, never retried by Run the rest. An agent that fits none is refused |
 | Checks | `nop` and `oracle` run on each member that declares them |
 | A member that takes no agent | Runs its own procedure once, with the model |
 | Backend | The suite's for a member, else the one an agent chosen needs, for every agent of that member, else the Where step's. Boat is refused for a member whose tasks boot VMs |

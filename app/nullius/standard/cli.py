@@ -317,7 +317,7 @@ def cmd_check(a):
 @definitions.reading()
 def cmd_fit(a):
     s = suites.find(a.benchmark)
-    if s:                                        # a suite: each agent runs every member that takes one, or none (suites.plan)
+    if s:                                        # a suite: each agent runs the members it fits, the others unsupported for it (suites.plan)
         got = _all()[0]
         ids = [m["id"] for m in s["members"]]
         wrong = [x for x in a.dataset or () if x not in ids]
@@ -327,12 +327,16 @@ def cmd_fit(a):
         try:
             for o in got["agent"]:
                 p = suites.plan(s, got, [o["_ref"]], chosen=a.dataset or None, backend=definitions.names.backend(a.backend or "local"))
+                if p["mixed"]:                   # as Review says it: no agent runs these members together
+                    print(f"refused: {p['mixed']}")
+                    return 2
                 own = [r for r in p["rows"] if not r["setup"]]
-                no = p["unfit"].get(o["_ref"]) or []
-                on = sorted({b for r in own for b in r["backend"].values() if b != "local"})
-                print(f"  {'✗' if no else '✓'} {o['_ref']}: " + (f"{len(own) - len(no)} of {len(own)} benchmarks" if no else
-                      "every member" + (f", on the {' and '.join(on)} backend" if on else ""))
-                      + "".join(f"\n      {label}: {why}" for label, why in no))
+                unfit, no = p["unfit"].get(o["_ref"]) or [], p["unsupported"].get(o["_ref"]) or []
+                on = sorted({b for r in own if not r["fit"].get(o["_ref"]) for b in r["backend"].values() if b != "local"})
+                print(f"  {'✗' if unfit else '✓'} {o['_ref']}: " + (f"{len(own) - len(unfit or no)} of {len(own)} benchmarks" if unfit or no else "every member")
+                      + (f", on the {' and '.join(on)} backend" if on else "")
+                      + "".join(f"\n      {label}: {why}" for label, why in unfit)
+                      + "".join(f"\n      {suites.UNSUPPORTED}: {label}: {why}" for label, why in no))
         except suites.Refused as e:
             print("refused:", e)
             return 2
@@ -659,18 +663,24 @@ def cmd_run(a):
             # the member, the participant and the options Review showed for this run, against what this command was given
             bound = said.get("set_hash") == a.set_hash and said.get("bound") == {"benchmark": a.benchmark, "other": a.other, "model": a.model or "", "dataset": a.dataset,
                                           "limit": a.limit, "backend": a.backend, "max_usd": a.max_usd}
+            apart = suites.recorded(said.get("unsupported"))
         except (OSError, ValueError, AttributeError):
             launched = bound = False
+            apart = []
         why = ("KEY@VERSION:DIGEST:HASH:PIN, as a suite's launch writes it" if not suite else
                f"no suite {suite['key']}@{suite['version']} here" if not s else
                "the suite changed since Review: review it again" if s["hash"] != suite["hash"] else
                f"a suite's run takes its suite's list, --set {suites.set_name(s)} --set-hash" if a.task_set != suites.set_name(s) or not a.set_hash else
                "only a suite's own launch marks a run: run the suite from the builder (New run)" if not launched else
-               "the run is not the one reviewed (its list, member, participant, model, limit, cap or backend differs): review the suite again" if not bound else "")
+               "the run is not the one reviewed (its list, member, participant, model, limit, cap or backend differs): review the suite again" if not bound else
+               "its launch's record of the members unsupported for its agent is not one: review the suite again"
+               if apart is None or any(x["member"] not in {m["id"] for m in s["members"]} for x in apart) else "")
         if why:
             print("refused: --suite:", why)
             return 2
-        suite = dict(suite, members=[m["id"] for m in s["members"] if m["benchmark"] == b["key"] and m["dataset"] == dataset])
+        suite = dict(suite, members=[m["id"] for m in s["members"] if m["benchmark"] == b["key"] and m["dataset"] == dataset],
+                     # the members unsupported for this run's agent, as its launch recorded them: the suite's board reads them
+                     **({"unsupported": apart} if apart else {}))
     if a.other in definitions.CONTROLS:
         other = definitions.control(b, a.other)
         if other is None:
@@ -1618,7 +1628,7 @@ def main(argv=None):
     sub.add_parser("list", help="every definition, and which pairs fit")
     c = sub.add_parser("check", help="check the definitions, or one file")
     c.add_argument("path", nargs="?")
-    f = sub.add_parser("fit", help="what can run a benchmark, and why the rest cannot")
+    f = sub.add_parser("fit", help="what can run a benchmark, and why the rest cannot; of a suite, the members each agent fits and those unsupported for it")
     f.add_argument("benchmark")
     f.add_argument("--dataset", action="append", metavar="MEMBER", help="of a suite: the members taken, as the Dataset step ticks them (default: every member)")
     f.add_argument("--backend", help="of a suite: the backend its runs are asked on (default: local)")

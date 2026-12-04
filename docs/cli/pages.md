@@ -17,7 +17,7 @@ Each page's command, or why there is none.
 | Settings popup (`/settings` opens it) | User `settings.json`, or the environment; `nullius paths` locates the file |
 | Settings, API access | `nullius access create`, `list`, `revoke` |
 | `/benchmarks` | `nullius standard list` for standard entries and suites; Harbor entries on the page |
-| `/suites/<key>` | `nullius standard list`; which agents run which members, `nullius standard fit KEY` |
+| `/suites/<key>` | `nullius standard list`; which agents run which members, and which are Unsupported for them, `nullius standard fit KEY` |
 | `/agents`, `/modules` | `nullius standard list` includes agents, Modules and their proven ports |
 | A benchmark's *Task sets* | `nullius standard set list KEY` ([Task sets](task-sets.md)) |
 | `/benchmarks/<key>/tasks/<dataset>` | `nullius standard units KEY --dataset D`; a set's, `set show KEY NAME` |

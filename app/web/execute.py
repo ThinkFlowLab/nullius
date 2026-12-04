@@ -202,7 +202,10 @@ def _start_suite(recipe: dict, into: str = "", reviewed: str = ""):
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
                                   boat_size_problem=boat_size_problem, unpriced=unpriced)
     if out["errors"]:
-        return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
+        said = " ".join(e["message"] for e in out["errors"])
+        if reviewed and (out.get("suite") or {}).get("digest") not in (None, reviewed):     # what Review showed, changed since: not a new request's fault
+            return jsonify(ok=False, error=f"The suite's runs changed since Review: review them again. {said}"), 409
+        return jsonify(ok=False, error=said), 400
     info = out["suite"]
     if into and into != info["workspace"]:
         return jsonify(ok=False, error=f"A suite's runs go into its own workspace, {info['workspace']}."), 400
@@ -340,8 +343,8 @@ def rest_of(queue: str):
     that ceiling in all. What the suite had spent is kept with each rest (``RESTS``), so
     deleting an ended launch gives nothing back; a rest whose runs were deleted leaves it unknown, and the next is refused.
     One at a time: refused while the launch or a rest of it is open, when all finished,
-    when nothing is left of the ceiling, and when a run's benchmark or participant is no longer what was
-    reviewed."""
+    when nothing is left of the ceiling, and when a run's benchmark, participant, backend or the members unsupported
+    for its agent are no longer what was reviewed, or it no longer runs."""
     with _RESTS:
         try:
             return _rest_of(queue)
@@ -384,11 +387,19 @@ def _rest_of(queue: str):
                   **({"max_usd": left} if left is not None else {}))
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
                                   boat_size_problem=boat_size_problem, unpriced=unpriced)
+    # a run its agent no longer fits is never dropped unsaid, the last one neither: before any error of the compile
+    if {tuple(x) for x in (out.get("suite") or {}).get("pairs", ())} != set(marks):
+        return jsonify(ok=False, error="A run of the launch is no longer what was reviewed: review the suite again in the builder."), 409
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
+    members = lambda record: [x["member"] for x in record] if record is not None else None
     for run in out["runs"]:
-        was = suites.marked(marks[(run["member"], run["who"])].get("mark")) or {}
-        if was.get("pin") != run["pin"] or was.get("hash") != out["suite"]["hash"]:
+        mark = marks[(run["member"], run["who"])]
+        was = suites.marked(mark.get("mark")) or {}
+        # the backend reviewed (another agent's need may have gone), and the members unsupported for its agent, by id
+        if was.get("pin") != run["pin"] or was.get("hash") != out["suite"]["hash"] \
+                or (mark.get("bound") or {}).get("backend") != (run["recipe"]["suite"].get("bound") or {}).get("backend") \
+                or members(suites.recorded(mark.get("unsupported"))) != members(suites.recorded(run["recipe"]["suite"].get("unsupported"))):
             return jsonify(ok=False, error=f"{run['name']} is no longer what was reviewed: review the suite again in the builder."), 409
     # what the suite had spent before this rest, kept beside the runs: it outlives the launches it counted
     path = os.path.join(runs[0].root, RESTS)

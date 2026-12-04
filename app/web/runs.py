@@ -23,7 +23,7 @@ from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
 from nullius import workspace
 from nullius.standard.contract import definitions as standard_definitions
-from nullius.standard.runner import sets as task_sets
+from nullius.standard.runner import sets as task_sets, suites
 
 from .core import app
 from . import shared
@@ -360,6 +360,17 @@ def offered(ws=None) -> list:
     return out
 
 
+def _unsupported_of(jobs) -> list:
+    """The members unsupported for the agents of a suite's launch as its jobs recorded them (``Job.suite``), once
+    per agent: [{member, why, name, tasks}], ``tasks`` 0 when the suite at that hash is not here."""
+    out = []
+    for name, j in {j.identity.get("agent") or j.agent_name: j for j in jobs if j.suite.get("unsupported")}.items():
+        s = suites.find(f"{j.suite.get('key')}@{j.suite.get('version')}")
+        units = {m["id"]: len(m["units"]) for m in s["members"]} if s and s["hash"] == j.suite.get("hash") else {}
+        out += [dict(x, name=name, tasks=units.get(x["member"], 0)) for x in suites.recorded(j.suite["unsupported"]) or ()]
+    return out
+
+
 def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
     """One launch as its block draws it: the task checks, the agents ranked on
     one scale, the runs its record named that Harbor has not written yet.
@@ -426,7 +437,12 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
         # offered once: not while a rest of this launch runs, nor once each of its runs finished there
         queue = {"key": queued[0].plan.queue, "open": execution.queue_open(queued[0]),
                  "rest": len(rest["marks"]) if rest["recipe"] and not rest["open"] else 0}
+    # the members unsupported for an agent of the suite's launch, as each of its runs recorded them: once per agent;
+    # with no plan here (a copied tree), as its jobs did
+    apart = [dict(x, name=m.get("name") or who) for who, m in {m.get("who"): m for m in ((e.plan.recipe or {}).get("suite") or {} for e in queued)}.items()
+             for x in m.get("unsupported") or () if isinstance(x, dict)] if suite else [] if queued else _unsupported_of(jobs)
     return {"gone": _deletion(_runs_of(g, owner, twice)), "suite": f"{suite['label']} {suite['version']}" if suite else "",
+            "unsupported": apart, "unsupported_tasks": sum(x.get("tasks") or 0 for x in apart),
             "launch": g, "checks": checks, "verdict": verdict, "queue": queue,
             "controls": controls, "checked": checked, "agents": rows,
             "n_tasks": n_tasks, "compare": finished,

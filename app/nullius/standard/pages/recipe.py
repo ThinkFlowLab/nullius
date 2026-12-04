@@ -1403,10 +1403,12 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     (``execution.Plan.after``). Nothing is written: the task sets are read as they will be made at Run
     (``suites.freeze``), each run bound to its list's hash.
 
-    An agent runs when it fits every member chosen that takes one (``suites.plan``); else an error names the
-    members it fails, to untick. ``max_usd`` is the suite's one ceiling, shared by task count between the runs
-    that pay (``suites.shares``), 0 or empty for none; a model without a price is said once. ``suite``: its key,
-    version, label, tasks chosen, workspace and the digest of what was compiled (``suites.digest``).
+    An agent runs the members chosen that it fits (``suites.plan``); each other one that takes an agent is
+    unsupported for it: no run, and said in the suite block of each of its runs (``unsupported``: [{member, label,
+    tasks, why}]) and of the launch (``who`` and ``name`` too). One that fits none is an error. ``max_usd`` is the
+    suite's one ceiling, shared by task count between the runs that pay (``suites.shares``), 0 or empty for none; a
+    model without a price is said once. ``suite``: its key, version, label, tasks chosen, workspace, the digest of
+    what was compiled (``suites.digest``) and its runs as [member, participant] (``pairs``), errors or not.
     ``hosts``: what each member needs of the machine."""
     errors, notes, review = [], [], []
     out = {"errors": errors, "notes": notes, "review": review, "jobs": [], "confirm": "", "script": "", "parts": [], "model": "",
@@ -1441,31 +1443,32 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     try:
         p = suites.plan(s, d, [r for r in refs if r not in definitions.SETUPS], chosen=chosen,
                         model=str(recipe.get("model") or "").strip(), provider=str(recipe.get("provider") or ""), backend=asked_backend)
-        entries = suites.freeze(s, d["benchmark"], chosen, save=False)
     except suites.Refused as e:
         add("benchmark", f"{e}.")
-        p, entries = {"rows": [], "agents": [], "unfit": {}}, {}
+        p = {"rows": [], "agents": [], "unfit": {}, "unsupported": {}, "mixed": ""}
     rows = p["rows"]
     labels = {x: definitions.title(o) for x in refs if (o := definitions.find(d["agent"] + d["module"], x))}
-    kinds = {f: [r["bench"]["label"] for r in rows if not r["setup"] and r["bench"]["family"] == f] for f in ("agent", "module")}
-    mixed = bool(kinds["agent"] and kinds["module"])
-    if mixed:                                    # no participant is both: said once, not as every agent's misfit
-        add("dataset", f"{', '.join(kinds['agent'])} take{'s' if len(kinds['agent']) == 1 else ''} an agent and {', '.join(kinds['module'])} "
-                       f"take{'s' if len(kinds['module']) == 1 else ''} a Module: untick one kind, they run in launches of their own.")
-    for r, failed in ({} if mixed else p["unfit"]).items():
-        add("agent", f"{labels.get(r, r)} cannot run {'; '.join(f'{label} ({why})' for label, why in failed)}: "
-                     f"untick {'it' if len(failed) == 1 else 'them'} on the Dataset step, or choose another agent.")
+    if p["mixed"]:                               # no participant is both: said once, not as every agent's misfit
+        add("dataset", f"{p['mixed']}.")
+    for r, failed in p["unfit"].items():
+        add("agent", f"{labels.get(r, r)} fits no member chosen: {'; '.join(f'{label} ({why})' for label, why in failed)}: "
+                     "choose another agent, or other members on the Dataset step.")
     for r in rows:
         if r["why"]:
             add("dataset", f"{r['bench']['label']} cannot run its own procedure: {r['why']}: untick it.")
     base = {k: v for k, v in recipe.items() if k not in _MEMBERS_OWN}
     several = {b for b in {m["benchmark"] for m in s["members"]} if sum(1 for m in s["members"] if m["benchmark"] == b) > 1}
     runs = []
+    # by agent, the members it does not fit: never run, the same list whichever of its runs are asked for (``only``)
+    unsupported = {a: [{"member": m["id"], "label": " ".join([r["bench"]["label"]] + ([m["dataset"]] if r["bench"]["key"] in several else [])),
+                        "tasks": len(m["units"]), "why": "; ".join(r["fit"][a])} for r in rows for m in r["members"] if r["fit"].get(a)]
+                   for a in p["agents"]}
     for r in rows:
         b = r["bench"]
-        who = r["controls"] + ([r["setup"]] if r["setup"] and p["agents"] and not r["why"] else [] if r["setup"] else p["agents"])
+        fits = [a for a in p["agents"] if not r["fit"].get(a)]
+        who = r["controls"] + ([r["setup"]] if r["setup"] and p["agents"] and not r["why"] else [] if r["setup"] else fits)
         # one backend for every agent of a member, so they work its tasks alike: the one an agent needs, when one does
-        needed = list(dict.fromkeys(x for x in (r["backend"].get(a) for a in p["agents"]) if x and x != (r["settings"].get("backend") or asked_backend)))
+        needed = list(dict.fromkeys(x for x in (r["backend"].get(a) for a in fits) if x and x != (r["settings"].get("backend") or asked_backend)))
         if len(needed) > 1 and not r["setup"]:
             add("agent", f"The agents chosen need different backends for {b['label']} ({', '.join(needed)}): choose agents of one.")
         for m in r["members"]:
@@ -1489,11 +1492,19 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     only = recipe.get("only")
     kept = (lambda run: True) if not isinstance(only, list) else (lambda run: [run["member"], run["who"]] in only)
     runs = [run for run in runs if kept(run)]
-    mark = suites.digest(s, [dict(run, recipe=dict(run["recipe"], max_usd=cap)) for run in runs])
+    try:                                         # the task sets of the benchmarks that run, as Run makes them
+        entries = suites.freeze(s, d["benchmark"], [run["member"] for run in runs], save=False)
+    except suites.Refused as e:
+        add("benchmark", f"{e}.")
+        runs, entries = [], {}
+    apart = [dict(x, who=a, name=labels.get(a, a)) for a, own in unsupported.items() for x in own]
+    mark = suites.digest(s, [dict(run, recipe=dict(run["recipe"], max_usd=cap)) for run in runs],
+                         [{k: x[k] for k in ("member", "who", "why")} for x in apart])
     selected = suites.tasks(s, [m for r in rows for m in r["members"]])
     info = {"key": s["key"], "version": s["version"], "label": s["label"], "hash": s["hash"], "selected": selected,
             "tasks": suites.tasks(s, [m for r in rows for m in r["members"] if any(run["member"] == m["id"] and kept(run) for run in runs)]),
-            "workspace": suites.workspace(s), "digest": mark}
+            "workspace": suites.workspace(s), "digest": mark, "unsupported": apart,
+            "pairs": [[run["member"], run["who"]] for run in runs]}
     # a model without a price is one problem of the suite's, not one of each run's
     missing = []
 
@@ -1507,7 +1518,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     def one(run, share=None):
         b = run["benchmark"]
         said = dict({k: info[k] for k in ("key", "version", "label", "tasks", "digest", "hash")}, member=run["member"], who=run["who"],
-                    set_hash=sets.latest(entries[b])["hash"], pins=run["pins"], mark=suites.mark(s, mark, run["pin"]))
+                    set_hash=sets.latest(entries[b])["hash"], pins=run["pins"], mark=suites.mark(s, mark, run["pin"]),
+                    **({"name": labels.get(run["who"], run["who"]), "unsupported": unsupported[run["who"]]} if unsupported.get(run["who"]) else {}))
         sub = dict(run["recipe"], suite=said, **({"max_usd": share} if share else {}))
         run.update(recipe=sub, out=compile(sub, d, set_entries={suites.set_name(s): entries[b]}, suite_mark=said, **asks), name=sub["name"], max_usd=share)
         said["bound"] = run["out"].get("bound")  # kept with the run's plan, in its recipe
@@ -1540,6 +1552,7 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     for r in rows:
         b = r["bench"]
         mine = [run for run in runs if run["benchmark"] == b["key"]]
+        no = [labels.get(a, a) for a in unsupported if r["fit"].get(a)]
         # the member's own judge and user simulator, as its recipe's Model row says them
         roles = list(dict.fromkeys(x for run in mine for row in run.get("out", {}).get("review", ()) if row[1] == "Model"
                                    for x in row[2].split(" · ") if x.startswith(("judge ", "user simulator "))))
@@ -1551,7 +1564,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
         review.append([STEP["dataset"], b["label"], " · ".join(filter(None, [
             sets.version_label(b, b.get("_version") or "") or r["members"][0]["version"][:7],
             ", ".join(m["dataset"] for m in r["members"]) if len(b["datasets"]) > 1 else "",
-            count(r["tasks"]), ", ".join(dict.fromkeys(said(run) for run in mine)) or ("not run: it declares none of the checks chosen" if runs else ""), *roles,
+            count(r["tasks"]), ", ".join(dict.fromkeys(said(run) for run in mine)) or ("not run: it declares none of the checks chosen" if runs and not no else ""),
+            f"{suites.UNSUPPORTED}: {', '.join(no)}" if no else "", *roles,
             *on, f"cap ${ledger.usd(share)}" if share else ""]))])
     model_row = next((row for run in runs for row in run.get("out", {}).get("review", ()) if row[1] == "Model" and not run["control"]), None)
     review += [[STEP["model"], "Model", " · ".join(model_row[2].split(" · ")[:2])]] if model_row else []
@@ -1559,7 +1573,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
         add("agent", f"Nothing chosen runs a member of {s['label']}.")
     if runs:
         review.append([STEP["limits"], "Scope", (f"{info['tasks']} of {count(selected)}" if info["tasks"] != selected else count(selected))
-                       + f" · {len(runs)} run{'' if len(runs) == 1 else 's'}, one after the other"])
+                       + f" · {len(runs)} run{'' if len(runs) == 1 else 's'}, one after the other"
+                       + (f" · {count(sum(x['tasks'] for x in apart))} {suites.UNSUPPORTED}" if apart else "")])
     if cap is not None:
         review.append([STEP["limits"], "Spending cap", f"${ledger.usd(cap)} in all, shared by task count"])
     review.append([STEP["where"], "Where", "this machine"])
