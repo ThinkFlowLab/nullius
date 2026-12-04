@@ -44,6 +44,7 @@ TASKS = "task"                       # the lane of task-instruction judgements, 
 ADOPTED = "~adopted"                 # in a file: the digests of the older records copied in, so none is copied twice
 MOVED = ".moved"                     # in ``<home>/judgements/``: a file per workspace whose older records are all in the user's store
 CURRENT = ".current"                 # in ``<home>/judgements/``: the folders this version wrote, ``<lane root>/<name>``, ``*`` after one holding files before
+STORED = "stored_by_identity"        # in a record this version saved or copied in: the job's identity of now, never moved as an earlier one's
 SETTLED = ".settled"                 # in ``<home>/judgements/``: the folders a scan found a current job's or all copied; the first-load prompt's alone
 
 
@@ -245,10 +246,16 @@ def save(base: str, job_id: str, trial_name: str, record: dict, lane: str = "dec
         if data.get(version) and mine != version:    # another try's, or an older revision: kept beside, and none
             _aside(data, version)                    # of its answers are this one's
         earlier = data.pop(mine) if mine and mine != version else data.get(version) or {}
+        if (earlier and not earlier.get(STORED) and _candidate(os.path.basename(os.path.dirname(path)), _DERIVED)
+                and not (started and earlier.get("trial_started_at") == started)):
+            data[version] = earlier                  # from before, and maybe an earlier identity's: kept whole, beside
+            _aside(data, version)
+            earlier = {}
         merged = dict(record, **({"trial_started_at": started} if started else {}))
         merged["answers"] = {**(earlier.get("answers") or {}), **(record.get("answers") or {})}
         if "hygiene" in earlier or "hygiene" in record:
             merged["hygiene"] = {**(earlier.get("hygiene") or {}), **(record.get("hygiene") or {})}
+        merged[STORED] = True                        # with the verdict, in one write: `move` never copies it
         data[version] = merged
         _written(os.path.dirname(path))
         ondisk.write_whole(path, json.dumps(data, indent=1), mode=0o600)
@@ -350,6 +357,11 @@ def _digest(rec) -> str:
     return hashlib.sha256(json.dumps(rec, sort_keys=True).encode("utf-8")).hexdigest()[:10]
 
 
+def _verdict(rec) -> str:
+    """`_digest` of a record without `STORED`: one verdict, wherever it was saved."""
+    return _digest({k: v for k, v in rec.items() if k != STORED})
+
+
 def _merged(cur: dict, data: dict) -> dict:
     """`cur`, a file's records, with the records `data` of an older store
     added: each one not there yet. Where `cur` has another under its key, the
@@ -360,12 +372,13 @@ def _merged(cur: dict, data: dict) -> dict:
     copied again (`ADOPTED`), even after a save has changed it."""
     cur = dict(cur)
     adopted = set(cur.get(ADOPTED) or ())
-    have = {_digest(r) for r in cur.values() if isinstance(r, dict)}
+    have = {_verdict(r) for r in cur.values() if isinstance(r, dict)}
     for k, rec in data.items():
         if not isinstance(rec, dict) or k == ADOPTED:
             continue
         d = _digest(rec)
-        if d in adopted or d in have:
+        rec = dict(rec, **{STORED: True})
+        if d in adopted or _verdict(rec) in have:
             adopted.add(d)
             continue
         adopted.add(d)
@@ -380,7 +393,7 @@ def _merged(cur: dict, data: dict) -> dict:
             cur[k] = other
             _aside(cur, k)
             cur[k] = shown
-        have |= {_digest(r) for r in cur.values() if isinstance(r, dict)}
+        have |= {_verdict(r) for r in cur.values() if isinstance(r, dict)}
     if adopted:
         cur[ADOPTED] = sorted(adopted)
     return cur
@@ -636,6 +649,7 @@ EARLIER_LANES = (("decision", ""), ("llm", ""), (TASKS, "job:"))     # a dataset
 EARLIER_LABEL = "Earlier job identities"
 UNLISTED = "a folder of judgements cannot be listed"
 _UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_DERIVED = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}")     # `uid._derived`'s uuid5: every earlier identity is one
 
 
 def _entry(label: str, n: int) -> tuple:
@@ -696,9 +710,9 @@ def _lane_entry(into: str, lane: str, name: str) -> str:
     return os.path.relpath(os.path.join(_root(into, lane), name), into)
 
 
-def _candidate(name: str) -> bool:
+def _candidate(name: str, uid=_UID) -> bool:
     """Whether a folder of a lane is named by a job identity (`key`), as an earlier one would be."""
-    return any(_UID.fullmatch(name.partition("~")[0].removeprefix(_SAFE.sub("_", prefix))) for _, prefix in EARLIER_LANES)
+    return any(uid.fullmatch(name.partition("~")[0].removeprefix(_SAFE.sub("_", prefix))) for _, prefix in EARLIER_LANES)
 
 
 def earlier_maybe(into: str, hint: bool = False) -> bool:
@@ -749,7 +763,7 @@ def stray(home_dir: str, into: str) -> tuple:
     cur = _lane_list(into, CURRENT)
     if cur is None:
         why.append("the list of judgements written cannot be read")
-    names = {(lane, n) for lane, n in names if _lane_entry(into, lane, n) not in (cur or ())}
+    every, names = names, {(lane, n) for lane, n in names if _lane_entry(into, lane, n) not in (cur or ())}
     written = {e[:-1] for e in cur or () if e.endswith("*")}
     jobs = {}
     for root in dict.fromkeys(r for ws in spaces for r in _walked(ws)):
@@ -764,7 +778,8 @@ def stray(home_dir: str, into: str) -> tuple:
     uid_of = lambda lane, n: n.partition("~")[0][len("job_"):] if lane == TASKS else n    # `key("job:" + uid)`
     held = {uid_of(lane, n) for lane, n in names}
     _note(into, SETTLED, {_lane_entry(into, lane, n) for lane, n in names if uid_of(lane, n) in now})
-    unknown = {(lane, n) for lane, n in names if _candidate(n) and uid_of(lane, n) not in now}
+    unknown = {(lane, n) for lane, n in every if why and _candidate(n) and uid_of(lane, n) not in now
+               and _held_before(os.path.join(_root(into, lane), n))}     # from its records: the list may miss a save
     out: dict = {}
     for d, (u, olds) in jobs.items():
         for o in (olds & held) - now:
@@ -776,12 +791,22 @@ def stray(home_dir: str, into: str) -> tuple:
 WRITTEN = "written"     # `_earlier_left`: a folder this version wrote into while it held files, never copied
 
 
+def _held_before(folder: str) -> bool:
+    """Whether the folder may hold a record not `STORED`: one, a file that cannot be read, or a folder that cannot be listed."""
+    try:
+        files = [f for f in _listed(folder) if f.endswith(".json")]
+    except OSError:
+        return True
+    return any(data is None or any(not r.get(STORED) for k, r in data.items() if k != ADOPTED)
+               for data in (_old(os.path.join(folder, f)) for f in files))
+
+
 def _copied(dest: str, data: dict) -> bool:
     """Whether every record of `data` is in the file `dest` already, or was copied into it (`ADOPTED`).
     `Unreadable` when that file cannot be read."""
     cur = _read([dest], strict=True)
-    have = set(cur.get(ADOPTED) or ()) | {_digest(r) for r in cur.values() if isinstance(r, dict)}
-    return all(_digest(r) in have for k, r in data.items() if k != ADOPTED and isinstance(r, dict))
+    adopted, have = set(cur.get(ADOPTED) or ()), {_verdict(r) for r in cur.values() if isinstance(r, dict)}
+    return all(_digest(r) in adopted or _verdict(r) in have for k, r in data.items() if k != ADOPTED and isinstance(r, dict))
 
 
 def _earlier_left(into: str, found: tuple) -> list:
@@ -809,6 +834,12 @@ def _earlier_left(into: str, found: tuple) -> list:
             n = len(out)
             for f in files:
                 data, to = _old(os.path.join(src, f)), dest and os.path.join(dest, f)
+                if data:                                 # `STORED`: this version's, never copied; a start that is no text: damaged
+                    data = {k: r for k, r in data.items() if k != ADOPTED and not r.get(STORED)}
+                    if not data:
+                        continue
+                    if any(not isinstance(r.get("trial_started_at"), (str, type(None))) for r in data.values()):
+                        data = None
                 try:
                     if to and data is not None and _copied(to, data):
                         continue
