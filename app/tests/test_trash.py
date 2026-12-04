@@ -27,7 +27,7 @@ def _note(name, fail=False):
 
 
 # a kind whose steps only note that they ran; ``two`` waits for a file named ``let``
-TOY = trash.Handler("run", "run.json", identity.run, identity.same_run, lambda payload: set(payload) <= {"kept"},
+TOY = trash.Handler("run", "run.json", identity.run, identity.same_run, lambda data: set(data["payload"]) <= {"kept"},
                     (_note("one"), _note("two", fail=True)))
 
 KILLED = """
@@ -469,6 +469,34 @@ class Collect(Case):
             f.write("{")
         self.assertEqual([r["done"] for r in self.collect()], [True])
         self.assertFalse(os.path.lexists(path))
+
+    def test_steps_recorded_out_of_order_or_a_folder_among_the_parts_are_not_acted_on(self):
+        self.let()
+        skipped = self.run_entry("skipped")
+        intent = self.intent(name="skipped")
+        with open(os.path.join(skipped, trash.INTENT), "w") as f:  # ``two`` without ``one``: ``one`` would never run
+            json.dump({**intent, "steps": {"two": intent["written"]}}, f)
+        bare = self.entry("run", "bare", T2, {**self.intent(name="bare", token=T2), "steps": dict.fromkeys(("one", "two"), intent["written"])})
+        os.mkdir(os.path.join(bare, "." + T1 + ".part"))           # named as a killed write's file, and no file
+        with open(os.path.join(bare, "." + T1 + ".part", "verdict.json"), "w") as f:
+            f.write("{}")
+        whole = tree(skipped), tree(bare)
+        self.assertEqual({r["entry"]: r["reason"] for r in self.collect()}, {f"skipped.{T1}": trash.DAMAGED, f"bare.{T2}": trash.UNPROVED})
+        self.assertEqual(((tree(skipped), tree(bare)), os.path.exists(self.did)), (whole, False))
+
+    def test_an_entry_the_filesystem_refuses_does_not_stop_the_next_and_a_token_is_one_or_none(self):
+        self.let()
+        folder = os.path.join(self.root, ".trash", "run")
+        self.run_entry()
+        os.mkdir(os.path.join(folder, f"a-empty.{T2}"))
+        rmdir = os.rmdir
+        with mock.patch.object(os, "rmdir", lambda path, **kw: rmdir(path, **kw) if kw or "a-empty" not in path else rmdir(os.path.join(path, "no"))):
+            first, second = self.collect()
+        self.assertEqual((first["done"], "No such file" in first["reason"], second["done"]), (False, True, True))
+        for token in ("", "nope", T1.upper(), 0):
+            with self.assertRaises(trash.Refused):                 # never taken for "every entry"
+                self.collect(only=token)
+        self.assertTrue(os.path.isdir(os.path.join(folder, f"a-empty.{T2}")))
 
     def test_a_second_process_does_not_collect_meanwhile(self):
         self.let()

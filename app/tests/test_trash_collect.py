@@ -42,6 +42,7 @@ class Case(unittest.TestCase):
         self.data, self.home, self.root = paths.data_dir(), paths.workspaces_dir(), paths.runs_dir()
         for folder in (self.data, self.home, self.root):
             os.makedirs(folder)
+        _write_json(os.path.join(self.data, execution.PUBLISHERS), {"version": 1, "roots": [self.root]})   # the one runs folder of the profile
 
     def run_(self, name, job="job-a", state="done", **record):
         """A run as it ended, live: its record and one job."""
@@ -65,7 +66,9 @@ class Case(unittest.TestCase):
 
     def trash_workspace(self, ws, token=T2):
         """The workspace *ws* as its Delete leaves it: intent, its mark moved to the entry's name, one rename."""
-        payload = {"prefix": ws.dir, "roots": workspace.walked(ws)}
+        owners = {os.path.relpath(src, ws.dir): [os.path.relpath(d, self.data) if isinstance(d, str) else None for d in dests]
+                  for src, dests in store.owners(ws).items()}     # who claimed each older file, as its Delete found them
+        payload = {"prefix": ws.dir, "roots": workspace.walked(ws), "owners": owners}
         _write_json(os.path.join(ws.dir, trash.INTENT), trash.intent("workspace", ws.name, token, identity.workspace(ws.dir), payload))
         entry = trash.destination("workspace", ws.name, token)
         if os.path.exists(store._marker(ws.dir, self.data)):
@@ -108,6 +111,17 @@ class Held(Case):
         os.makedirs(os.path.join(self.data, "judgements", "u2"))
         with ondisk.locked(os.path.join(self.data, "judgements", "u2", ".lock")), self.assertRaises(ondisk.Busy):
             store.remove_held(os.path.join(self.data, "judgements", "u2"), time.monotonic())   # its saves' lock, under the deadline
+
+    def test_a_merge_does_not_wait_past_its_deadline_for_the_list_of_folders(self):
+        uid = "6f0f3a52-5c1e-4d39-9a2b-6a4c1f0e7d21"               # a folder the list would note
+        path, start = os.path.join(self.data, "judgements", uid, "t0.json"), time.monotonic()
+        os.makedirs(os.path.join(self.data, "judgements"))
+        waited = threading.Thread(target=store.merge_held, args=(path, [{Q.VERSION: rec("older")}], start + 0.1), daemon=True)
+        with ondisk.locked(os.path.join(self.data, "judgements", store.CURRENT + ".lock")):
+            waited.start()
+            waited.join(3)
+            self.assertFalse(waited.is_alive())                    # the note is skipped, the merge made
+        self.assertEqual((self.shown(uid), time.monotonic() - start < 3), (["older"], True))
 
 
 class Run(Case):
@@ -185,9 +199,9 @@ class Run(Case):
                     self.cleaned(kept)
 
     def test_a_step_stopped_part_way_is_done_again(self):
-        stops = {"detach": (workspace, "_update_index"), "evidence": (store.shutil, "rmtree"),
-                 "judgements": (store, "remove_held"), "judgements, one gone": (store, "remove_held")}
-        for step, (where, name) in stops.items():
+        stops = {"detach": (workspace, "_update_index", ""), "evidence": (os, "unlink", os.path.join("ws", "a", "judgements")),
+                 "judgements": (store, "remove_held", ""), "judgements, one gone": (store, "remove_held", "")}
+        for step, (where, name, at) in stops.items():
             for kept in (False, True):
                 with self.subTest(step=step, kept=kept):
                     self.world()
@@ -196,8 +210,8 @@ class Run(Case):
                     real, calls = getattr(where, name), []
 
                     def stop(*args, **kw):                         # as a kill: nothing after it runs, nothing is recorded
-                        calls.append(args)
-                        if step.endswith("one gone") and len(calls) == 1:
+                        calls.extend([args] if at in str(args[0]) else [])
+                        if not calls or step.endswith("one gone") and len(calls) == 1:
                             return real(*args, **kw)
                         raise KeyboardInterrupt
                     with patch.object(where, name, stop):
@@ -250,19 +264,26 @@ class Run(Case):
             return "workspace c cannot be read"
 
         def missing():
-            shutil.rmtree(os.path.join(self.root, "r0"))
-            return f"{self.others}, a root of workspace a, cannot be found"
+            gone = os.path.join(self.root, "r7", "jobs")
+            workspace.create(self.home, [gone], label="d")
+            return f"{gone}, a root of workspace d, cannot be found"
+
+        def unrecorded():
+            os.unlink(os.path.join(self.data, execution.PUBLISHERS))
+            return "the runs folders of this profile are not recorded, and one may hold a copy"
+
+        def another_ui():                                          # a second web UI of the profile, on a runs folder of its own
+            _write_json(os.path.join(self.data, execution.PUBLISHERS), {"version": 1, "roots": [self.root, os.path.join(self.tmp, "runs2")]})
+            return "another runs folder of this profile may hold a copy"
 
         def late():
             patcher = patch.object(execution, "_changed", lambda *args: time.sleep(0.01) or ""); patcher.start(); self.addCleanup(patcher.stop)
             patcher = patch.object(ondisk, "deadline", lambda: time.monotonic() + 0.005); patcher.start(); self.addCleanup(patcher.stop)
             return "it could not be checked in time"
-        for make in (outside, alive, reserved, pending, unread, missing, late):
+        for make in (outside, alive, reserved, pending, unread, missing, unrecorded, another_ui, late):
             with self.subTest(make.__name__):
                 self.world()
                 why = make()
-                if make is missing:
-                    self.c.roots = []; workspace.save(self.c)       # a alone names it
                 [found] = self.collect()
                 self.assertEqual((found["done"], found["kept"]), (True, [f"Judgements kept because {why}"]))
                 self.assertEqual(store.job_dirs(self.data, [self.u]), self.judged)
@@ -323,65 +344,196 @@ class Run(Case):
 
     def test_a_record_saved_or_a_source_changed_meanwhile_is_never_lost(self):
         self.twin()
-        merge, older = store.merge_held, os.path.join(self.a.dir, "judgements", "job-a", TRIAL + ".json")
+        hand_over, older = store.hand_over, os.path.join(self.a.dir, "judgements", "job-a", TRIAL + ".json")
 
-        def meanwhile(path, old, deadline=None):
-            if not os.path.exists(os.path.join(self.tmp, "once")):
-                open(os.path.join(self.tmp, "once"), "w").close()
-                store.save(self.data, self.u, TRIAL, rec("saved meanwhile", "2026-03-01T00:00:00Z"))   # after the copy was read
-                merge(path, old, deadline)
-                store.save(self.a.dir, "job-a", TRIAL, rec("changed meanwhile", "2026-03-02T00:00:00Z"))
-            else:
-                merge(path, old, deadline)
-        with patch.object(store, "merge_held", meanwhile):
+        def meanwhile(base, jobs, folders, into, lock, still):
+            def then():                                            # after the copy was read, before it is merged
+                if base == self.a.dir and not os.path.exists(os.path.join(self.tmp, "once")):
+                    open(os.path.join(self.tmp, "once"), "w").close()
+                    store.save(self.data, self.u, TRIAL, rec("saved meanwhile", "2026-03-01T00:00:00Z"))
+                    _write_json(older, {Q.VERSION: rec("changed meanwhile", "2026-03-02T00:00:00Z")})
+                return still()
+            return hand_over(base, jobs, folders, into, lock, then)
+        with patch.object(store, "hand_over", meanwhile):
             [found] = self.collect()
             self.assertEqual((found["done"], found["step"]), (False, "evidence"))
-            self.assertIn("changed during cleanup", found["reason"])
+            self.assertIn("as it was read", found["reason"])
             with open(older) as f:
-                self.assertIn("changed meanwhile", f.read())       # left whole
-            self.assertEqual(self.shown(self.u), ["a job-a", "saved meanwhile"])
+                self.assertIn("changed meanwhile", f.read())       # left whole, nothing of it merged
+            self.assertEqual(self.shown(self.u), ["saved meanwhile"])
             self.assertTrue(os.path.isdir(os.path.join(self.entry, "jobs")))     # no byte before its evidence
             self.collect()
         self.assertFalse(os.path.lexists(self.entry))
-        self.assertEqual(self.shown(self.u), ["a job-a", "b job-a", "changed meanwhile", "saved meanwhile"])
+        self.assertEqual(self.shown(self.u), ["b job-a", "changed meanwhile", "saved meanwhile"])
 
-    def test_a_folder_holding_a_file_that_cannot_be_read_stays_whole(self):
+    def test_a_folder_holding_more_than_was_read_is_left_whole_and_pending(self):
         self.twin()
-        damaged = os.path.join(self.a.dir, "judgements", "job-a", "another-trial.json")
-        with open(damaged, "w") as f:
-            f.write("{")
+        folder = os.path.join(self.a.dir, "judgements", "job-a")
+        def text(path, what="{"):
+            with open(path, "w") as f:
+                f.write(what)
+        made = {"damaged.json": text, "note.txt": text, "nested": lambda p: _write_json(os.path.join(p, TRIAL + ".json"), {Q.VERSION: rec("nested")})}
+        for name, make in made.items():
+            with self.subTest(name):
+                make(os.path.join(folder, name))
+                whole = tree(folder)
+                [found] = self.collect()
+                self.assertEqual((found["done"], found["step"]), (False, "evidence"))
+                self.assertIn(os.path.join(folder, name), found["reason"])
+                self.assertEqual((tree(folder), "a job-a" in self.shown(self.u)), (whole, False))
+                shutil.rmtree(os.path.join(folder, name)) if name == "nested" else os.unlink(os.path.join(folder, name))
         self.assertTrue(self.collect()[0]["done"])
-        self.assertEqual(sorted(os.listdir(os.path.dirname(damaged))), [".lock", "another-trial.json", TRIAL + ".json"])
-        self.assertEqual(self.shown(self.u), ["b job-a", "mine"])
+        self.cleaned(kept=True)
 
-    def test_the_older_records_are_found_where_their_workspace_is_now(self):
-        for where in ("renamed", "trash", "archive", "both"):
-            with self.subTest(where):
+    def detached(self):
+        """Its roots gone from the workspaces, its older judgements not yet handed over."""
+        with patch.object(store, "hand_over", side_effect=trash.Pending("later")):
+            self.assertEqual(self.collect()[0]["step"], "evidence")
+        return workspace.load(self.home, "a")
+
+    def test_a_renamed_workspace_hands_its_older_records_over(self):
+        self.twin()
+        workspace.rename(self.home, self.detached(), "elsewhere")
+        self.assertTrue(self.collect()[0]["done"])
+        self.assertEqual(self.shown(self.u), ["a job-a", "b job-a", "mine"])
+
+    def test_a_workspace_in_the_trash_is_read_by_its_own_cleanup_alone(self):
+        for valid in (True, False):
+            with self.subTest(valid=valid):
                 self.world()
                 self.twin()
-                with patch.object(store, "hand_over", side_effect=trash.Pending("later")):
-                    self.assertEqual(self.collect()[0]["step"], "evidence")   # detached; then its workspace is renamed or deleted
-                a = workspace.load(self.home, "a")
-                held = workspace.rename(self.home, a, "elsewhere").dir if where == "renamed" else self.trash_workspace(a)
-                if where in ("archive", "both"):
-                    with patch.object(trash, "_empty", side_effect=KeyboardInterrupt if where == "both" else trash._empty):
-                        try:
-                            trash.collect(workspace.TRASHED)
-                        except KeyboardInterrupt:                  # archived, its bytes not yet gone
-                            pass
-                    self.assertEqual(os.path.isdir(held), where == "both")
-                if where == "both":                                # in its entry and its archive at once: neither is touched
+                held = self.trash_workspace(self.detached())
+                if not valid:                                      # written by a later Nullius: nobody here acts on it
+                    _write_json(os.path.join(held, trash.INTENT), {**ondisk.read_record(os.path.join(held, trash.INTENT)), "version": 2})
+                whole = tree(held)
+                [found] = self.collect()
+                self.assertEqual((found["done"], found["step"], tree(held)), (False, "evidence", whole))
+                self.assertEqual((self.shown(self.u), trash.collect(workspace.TRASHED)[0]["done"]), (["mine"], valid))
+                [found] = self.collect()
+                self.assertEqual(found["done"], valid)
+                if valid:                                          # deleted: its archive keeps them whole, unattributed
+                    archive = os.path.join(self.data, workspace.ARCHIVE, os.path.basename(held))
+                    self.assertEqual(found["kept"], [f"Older judgements of the jobs of r1 stay in {archive}"])
+                    self.assertEqual(sorted(os.listdir(os.path.join(archive, "judgements"))), ["job-a", "job-b"])
+                    self.assertEqual(self.shown(self.u), ["b job-a", "mine"])
+
+    def test_a_job_of_the_same_name_that_joined_since_leaves_the_older_records_where_they_are(self):
+        self.twin()
+        a = self.detached()
+        again = _job_dir(os.path.join(self.root, "r3", "jobs"), "job-a")           # the name, another job
+        _write_json(os.path.join(again, "config.json"), {"job_name": "another", "agents": [{"name": "b", "model_name": "m"}]})
+        self.assertNotEqual(self.uid(again), self.u)
+        workspace.add_roots(a, [os.path.dirname(again)])
+        whole = tree(os.path.join(a.dir, "judgements"))
+        [found] = self.collect()
+        self.assertEqual((found["done"], found["step"]), (False, "evidence"))
+        self.assertIn("has the name of one of r1", found["reason"])
+        self.assertEqual((tree(os.path.join(a.dir, "judgements")), self.shown(self.uid(again))), (whole, []))
+
+    def test_a_workspace_that_moves_as_it_is_read_is_checked_all_the_same(self):
+        self.twin()
+        a, places = self.detached(), store._places
+
+        def moved(base, *args):
+            if os.path.isdir(self.a.dir):
+                workspace.rename(self.home, a, "elsewhere")        # between its lookup and its read: nothing is found there
+            return places(base, *args)
+        with patch.object(store, "_places", moved):
+            [found] = self.collect()
+        self.assertEqual((found["done"], found["step"]), (False, "evidence"))
+        self.assertTrue(self.collect()[0]["done"])
+        self.assertEqual(self.shown(self.u), ["a job-a", "b job-a", "mine"])
+
+    def test_what_tells_a_copy_is_read_once_and_read_again_under_the_locks(self):
+        def first_jobs():                                          # a run listed without jobs gets its first
+            shutil.copytree(os.path.join(self.entry, "jobs", "job-a"), os.path.join(self.root, "r3", "jobs", "job-a"))
+            return f"{os.path.join(self.root, 'r3', 'jobs')} changed during cleanup"
+
+        def in_place():                                            # a job there becomes another, its folder's name the same
+            _write_json(os.path.join(self.others, "job-b", "config.json"), {"job_name": "another", "agents": [{"name": "b", "model_name": "m"}]})
+            return f"{os.path.join(self.others, 'job-b')} changed during cleanup"
+        for make in (first_jobs, in_place):
+            with self.subTest(make.__name__):
+                self.world()
+                _write_json(os.path.join(self.root, "r3", execution.RECORD), {"state": "done", "generation": "g3"})
+                seen, why = execution._seen, []
+
+                def then(*args):
+                    try:
+                        return seen(*args)
+                    finally:
+                        why.append(make())
+                with patch.object(execution, "_seen", then):
                     [found] = self.collect()
-                    self.assertEqual((found["done"], found["step"]), (False, "evidence"))
-                    self.assertIn("several places", found["reason"])
-                    self.assertEqual(self.shown(self.u), ["mine"])
-                    trash.collect(workspace.TRASHED)
+                self.assertEqual((found["done"], found["kept"]), (True, [f"Judgements kept because {why[0]}"]))
+                self.assertEqual(store.job_dirs(self.data, [self.u]), self.judged)
+        listed, real = [], os.listdir
+        with patch.object(os, "listdir", lambda path=".": listed.append(path) or real(path)):
+            execution._seen(self.home, self.root)
+        self.assertEqual(listed.count(self.root), 1)               # one listing names the runs scanned and those read again
+
+    def test_a_lane_that_appears_under_the_locks_goes_with_the_others(self):
+        shutil.rmtree(os.path.join(self.data, "judgements-llm"))
+        changed = execution._changed
+
+        def then(*args):
+            store.save(self.data, self.u, TRIAL, rec("late"), lane="llm")
+            return changed(*args)
+        with patch.object(execution, "_changed", then):
+            self.assertTrue(self.collect()[0]["done"])
+        self.assertEqual(store.job_dirs(self.data, [self.u]), [])
+
+    def test_a_payload_that_names_what_is_not_the_run_s_is_not_acted_on(self):
+        away = os.path.join(self.tmp, "offline", "jobs")           # nobody's to detach
+        workspace.add_roots(self.c, [away])
+        intent = trash.read("run", f"r1.{T1}")[1]
+        held, job = intent["payload"]["workspaces"][0], intent["payload"]["jobs"][self.job]
+        bad = {"a root elsewhere": {"workspaces": [{**held, "identity": identity.workspace(self.c.dir), "roots": [away]}]},
+               "a job elsewhere": {"jobs": {os.path.join(away, "job-a"): job}, "workspaces": []},
+               "no identity": {"jobs": {self.job: {"uid": "../../judgements", "source": "derived"}}},
+               "a pending job with one": {"jobs": {self.job: {**job, "source": "pending"}}},
+               "a job no run names": {"workspaces": [{**held, "jobs": [os.path.join(self.jobs, "job-z")]}]}}
+        for name, change in bad.items():
+            with self.subTest(name):
+                _write_json(os.path.join(self.entry, trash.INTENT), {**intent, "payload": {**intent["payload"], **change}})
+                whole = {k: v for k, v in tree(self.tmp).items() if not k.endswith(trash.LOCK)}
+                self.assertEqual(self.collect(), [{"entry": f"r1.{T1}", "done": False, "step": None, "reason": trash.DAMAGED, "kept": []}])
+                self.assertEqual({k: v for k, v in tree(self.tmp).items() if not k.endswith(trash.LOCK)}, whole)
+
+    def test_what_cannot_be_read_is_not_taken_for_gone(self):
+        def unsearchable_workspace():
+            os.chmod(self.b.dir, 0); self.addCleanup(os.chmod, self.b.dir, 0o700)
+            return lambda: os.chmod(self.b.dir, 0o700)
+
+        def unsearchable_run():                                    # one made under the name since
+            os.mkdir(os.path.join(self.root, "r1"), 0)
+            return lambda: os.rmdir(os.path.join(self.root, "r1"))
+
+        def damaged_state():
+            with open(os.path.join(self.b.dir, "state.json"), "w") as f:
+                f.write("{")
+            return lambda: workspace.save(self.b)
+
+        def refused_parse():
+            patcher = patch.object(workspace.os, "remove", side_effect=PermissionError(13, "Permission denied", "parse")); patcher.start()
+            return patcher.stop
+        for make in (unsearchable_workspace, unsearchable_run, damaged_state, refused_parse):
+            with self.subTest(make.__name__):
+                self.world()
+                if os.geteuid() == 0 and make.__name__.startswith("unsearchable"):
+                    continue                                       # root searches a folder of mode 0
+                repair = make()
+                [found] = self.collect()
+                self.assertEqual((found["done"], found["step"]), (False, "detach"), found)
+                if make is damaged_state:                          # never written again from what could be read of it
+                    self.assertEqual(os.path.getsize(os.path.join(self.b.dir, "state.json")), 1)
+                if make is refused_parse:
+                    self.assertIn(self.job, workspace.job_index(workspace.load(self.home, "a")))
+                repair()
+                self.assertEqual(workspace.load(self.home, "b").roots, [self.jobs])
+                self.assertEqual(store.job_dirs(self.data, [self.u]), self.judged)
                 self.assertTrue(self.collect()[0]["done"])
-                self.assertEqual(self.shown(self.u), ["a job-a", "b job-a", "mine"])
-                if where in ("archive", "both"):
-                    self.assertFalse(os.path.lexists(held))
-                    held = os.path.join(self.data, workspace.ARCHIVE, os.path.basename(held))
-                self.assertEqual(os.listdir(os.path.join(held, "judgements")), ["job-b"])   # removed where they were, the others whole
+                self.cleaned()
 
     def test_a_host_copy_is_never_removed_and_keeps_the_entry_pending(self):
         self.world(host="gpu-1")
@@ -447,7 +599,8 @@ class Workspaces(Case):
                 self.cleaned()
 
     def test_a_step_stopped_part_way_is_done_again(self):
-        stops = ((store, "merge_held", "judgements", 2), (ondisk, "write_whole", workspace.ARCHIVE, 2), (os, "remove", store.MOVED, 1))
+        stops = ((store, "merge_held", "judgements", 2), (ondisk, "write_whole", workspace.ARCHIVE, 2),
+                 (os, "unlink", os.path.join(".trash", "workspace"), 2), (os, "remove", store.MOVED, 1))
         for where, name, at, nth in stops:                         # the *nth* call on a path holding *at*
             with self.subTest(name):
                 self.world()
@@ -460,7 +613,11 @@ class Workspaces(Case):
                     return real(path, *args, **kw)
                 with patch.object(where, name, stop), self.assertRaises(KeyboardInterrupt):
                     self.collect()
-                self.assertTrue(os.path.isfile(os.path.join(self.entry, "judgements", "job-gone", TRIAL + ".json")))   # no byte went
+                gone = os.path.join("judgements", "job-gone", TRIAL + ".json")
+                if name != "unlink":                               # stopped among the removals: some are left
+                    self.assertEqual(os.path.isfile(os.path.join(self.entry, gone)), name in ("merge_held", "write_whole"))
+                self.assertEqual(os.path.isfile(os.path.join(self.archive, gone)), name in ("unlink", "remove"))   # in one or the other, the archive whole or not there
+                self.assertEqual(workspace.located(self.subject)["archive"], [self.archive] if name in ("unlink", "remove") else [])
                 self.collect()
                 self.cleaned()
 
@@ -480,7 +637,7 @@ class Workspaces(Case):
         whole = tree(self.entry)
         [found] = self.collect()
         self.assertEqual((found["done"], found["step"], found["reason"]),
-                         (False, "evidence", "a root of w cannot be read, so its judgements cannot be kept"))
+                         (False, "evidence", f"{self.jobs}, a root of w, cannot be read, so its judgements cannot be kept"))
         os.rename(os.path.join(self.root, "away"), os.path.join(self.root, "r0"))
         _write_json(os.path.join(self.entry, "rename.json"), {"version": 1})
         [found] = self.collect()
@@ -490,6 +647,53 @@ class Workspaces(Case):
         self.assertFalse(os.path.exists(self.archive))
         self.collect()
         self.cleaned()
+
+    def test_a_verdict_saved_after_the_copy_was_read_is_not_lost(self):
+        kept, source = workspace._to_keep, os.path.join(self.entry, "judgements", "job-gone", TRIAL + ".json")
+        added = os.path.join(self.entry, "judgements", "job-late", TRIAL + ".json")
+        for late in (lambda: _write_json(source, {Q.VERSION: rec("newer")}), lambda: _write_json(added, {Q.VERSION: rec("added")})):
+            calls = []
+
+            def then(path):                                        # read with nothing held, then again under the profile lock
+                calls.append(path)
+                if len(calls) == 2:
+                    late()
+                return kept(path)
+            with patch.object(workspace, "_to_keep", then):
+                [found] = self.collect()
+            self.assertEqual((found["done"], found["step"]), (False, "archive"))
+            self.assertIn("changed during cleanup", found["reason"])
+            self.assertEqual((os.path.exists(self.archive), os.path.isfile(source)), (False, True))   # nothing published, nothing removed
+        self.assertTrue(self.collect()[0]["done"])
+        with open(os.path.join(self.archive, "judgements", "job-gone", TRIAL + ".json")) as f:
+            self.assertIn("newer", f.read())
+        self.assertTrue(os.path.isfile(os.path.join(self.archive, "judgements", "job-late", TRIAL + ".json")))
+
+    def test_a_job_made_since_under_a_name_it_read_owns_none_of_its_records(self):
+        _write_json(os.path.join(self.job, "config.json"), {"job_name": "another", "agents": [{"name": "b", "model_name": "m"}]})
+        self.assertNotEqual(self.uid(self.job), self.uids[0])      # the root it read, the job's name, another job
+        self.collect()
+        self.assertEqual((self.shown(self.uids[0]), self.shown(self.uid(self.job))), (["job-a"], []))
+
+    def test_bookkeeping_that_would_skip_a_step_or_name_another_folder_is_not_acted_on(self):
+        intent, path = trash.read("workspace", f"w.{T2}")[1], os.path.join(self.entry, trash.INTENT)
+        bad = {"a later step alone": {"steps": {"archive": intent["written"]}},
+               "another folder": {"payload": {**intent["payload"], "prefix": os.path.join(self.home, "other")}},
+               "a file outside its store": {"payload": {**intent["payload"], "owners": {"../x/y.json": ["judgements/u/t.json"]}}},
+               "a place outside the store": {"payload": {**intent["payload"], "owners": {"judgements/job-a/t.json": ["../u/t.json"]}}}}
+        for name, change in bad.items():
+            with self.subTest(name):
+                _write_json(path, {**intent, **change})
+                whole = tree(self.entry)
+                self.assertEqual(self.collect(), [{"entry": f"w.{T2}", "done": False, "step": None, "reason": trash.DAMAGED, "kept": []}])
+                self.assertEqual((tree(self.entry), os.path.exists(self.archive)), (whole, False))
+
+    def test_a_root_that_cannot_be_read_holds_it_even_with_no_judgement_folder(self):
+        for lane in store.ROOTS.values():
+            shutil.rmtree(os.path.join(self.entry, lane), True)    # only the failure analysis of an import
+        os.rename(os.path.join(self.root, "r0"), os.path.join(self.root, "away"))
+        [found] = self.collect()
+        self.assertEqual((found["done"], found["step"], os.path.exists(self.archive)), (False, "evidence", False))
 
     def test_a_copy_of_its_record_elsewhere_is_not_it(self):
         shutil.copytree(self.entry, self.entry + ".copy")

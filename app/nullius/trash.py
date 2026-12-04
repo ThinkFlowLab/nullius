@@ -216,13 +216,23 @@ class Handler:
     record: str                                       # the file that proves the subject
     subject: Callable                                 # the identity read from an entry's folder
     same: Callable
-    payload: Callable                                 # whether a payload is one its steps read
+    payload: Callable                                 # whether an intent's payload is one its steps read, every path in it its subject's
     steps: tuple
     after: tuple = ()
 
 
 def _now() -> str:
     return time.strftime(STAMP, time.gmtime())
+
+
+def there(path) -> bool:
+    """*path* is there; False only when it is seen not to be. OSError when that cannot be
+    told: one that cannot be reached is not one that is gone."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
 
 
 def _write(kind: str, entry: str, data: dict, env) -> dict:
@@ -250,13 +260,24 @@ def _empty(path: str, last: str) -> None:
         raise Pending("some of its files are still there")
 
 
+def _ordered(handler: Handler, data: dict) -> bool:
+    """The steps recorded are the handler's first ones, none skipped: a record of a later
+    step alone would let the earlier ones never run."""
+    names = [name for name, _ in handler.steps] + ["bytes"] + [name for name, _ in handler.after]
+    return set(data["steps"]) == set(names[:len(data["steps"])])
+
+
 def _proved(handler: Handler, path: str, data: dict) -> bool:
-    """The entry is the subject its intent names; or holds nothing but that intent, every
-    step before the bytes recorded: only a removal of its bytes, stopped, leaves that."""
+    """The entry is the subject its intent names; or holds nothing but that intent and
+    the files a killed write of it left, every step before the bytes recorded: only a
+    removal of its bytes, stopped, leaves that."""
     found = handler.subject(path)
-    if found is not None or os.path.lexists(os.path.join(path, handler.record)):
-        return found is not None and handler.same(found, data["subject"])
-    return all(_PART.fullmatch(n) for n in _rest(path)) and all(name in data["steps"] for name, _ in handler.steps)
+    try:
+        os.lstat(os.path.join(path, handler.record))
+    except FileNotFoundError:
+        return (found is None and all(name in data["steps"] for name, _ in handler.steps)
+                and all(_PART.fullmatch(n) and stat.S_ISREG(os.lstat(os.path.join(path, n)).st_mode) for n in _rest(path)))
+    return found is not None and handler.same(found, data["subject"])
 
 
 def _clean(handler: Handler, entry: str, data: dict, env) -> dict:
@@ -287,9 +308,12 @@ def collect(handler: Handler, only: str | None = None, env=None) -> list:
     """Every entry of the handler's kind cleaned as far as it goes, or the one of token
     *only*: per entry its ``entry`` folder name, ``done``, else the ``step`` that failed and
     its ``reason``, and what was ``kept``. An entry whose intent is not ``VALID``, whose
-    payload its handler does not read or which is not proved to be its subject is left
-    whole, its ``reason`` saying which; one failing does not stop the next. ``ondisk.Busy``
-    when cleanup is running elsewhere."""
+    payload or recorded steps its handler does not read or which is not proved to be its
+    subject is left whole, its ``reason`` saying which; one failing, or refused by the
+    filesystem, does not stop the next. ``Refused`` for an *only* that is no token;
+    ``ondisk.Busy`` when cleanup is running elsewhere."""
+    if only is not None and not _named("a", only):
+        raise Refused(f"{only!r} is no token")
     try:
         held = collector(handler.kind, env)
     except FileNotFoundError:
@@ -298,20 +322,23 @@ def collect(handler: Handler, only: str | None = None, env=None) -> list:
     with held:
         kind_dir = folder(handler.kind, env=env)
         for entry in sorted(n for n in os.listdir(kind_dir) if n != LOCK):
-            if only and (parse(entry) or ("", ""))[1] != only:
+            if only is not None and (parse(entry) or ("", ""))[1] != only:
                 continue
-            state, data = read(handler.kind, entry, env)
             path, left = os.path.join(kind_dir, entry), {"done": False, "step": None, "kept": []}
-            if state == EMPTY:
-                os.rmdir(path)
-                found = {**left, "done": True, "reason": ""}
-            elif state != VALID:
-                found = {**left, "reason": state}
-            elif not handler.payload(data["payload"]):
-                found = {**left, "reason": DAMAGED}
-            elif not _proved(handler, path, data):
-                found = {**left, "reason": UNPROVED}
-            else:
-                found = _clean(handler, entry, data, env)
+            try:
+                state, data = read(handler.kind, entry, env)
+                if state == EMPTY:
+                    os.rmdir(path)
+                    found = {**left, "done": True, "reason": ""}
+                elif state != VALID:
+                    found = {**left, "reason": state}
+                elif not (_ordered(handler, data) and handler.payload(data)):
+                    found = {**left, "reason": DAMAGED}
+                elif not _proved(handler, path, data):
+                    found = {**left, "reason": UNPROVED}
+                else:
+                    found = _clean(handler, entry, data, env)
+            except OSError as error:
+                found = {**left, "reason": f"{error.filename}: {error.strerror}" if error.filename and error.strerror else str(error)}
             out.append({"entry": entry, **found})
     return out

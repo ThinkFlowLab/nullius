@@ -618,97 +618,135 @@ ARCHIVE = "judgements-of-deleted-workspaces"          # in the user data directo
 KEPT_OF = "identity.json"                             # in a folder of it: the workspace it was kept from
 
 
-def located(wanted: dict, env=None, live: bool = False) -> list:
-    """Every folder that is the workspace of identity *wanted* (wherever it is: under its
-    name, renamed, in the trash) or keeps its judgements once deleted; *live*: those still
-    in the workspaces folder only. ``trash.Pending`` while a folder that may be it cannot
-    be told."""
+def located(wanted: dict, env=None) -> dict:
+    """Where the workspace of identity *wanted* is: ``live``, its folders in the workspaces
+    folder, under its name or another; ``trash``, its entries there, each a valid intent of
+    this profile naming it; ``archive``, the folders that keep its judgements once deleted.
+    ``trash.Pending`` while a folder that may be it cannot be told, or its trash entry is
+    not one to act on: only its own cleanup reads that."""
     def told(folder, record, read):
         try:
             found = read(folder)
         except (OSError, ValueError):
             found = None
-        if found is None and os.path.lexists(os.path.join(folder, record)):
+        if found is None and trash.there(os.path.join(folder, record)):
             raise trash.Pending(f"{folder} cannot be read")
         return identity.same_workspace(found, wanted)
 
     def under(parent):
         try:
-            return [os.path.join(parent(), n) for n in sorted(os.listdir(parent()))]
+            return [os.path.join(parent(), n) for n in sorted(os.listdir(parent())) if not n.startswith(".")]
         except FileNotFoundError:
             return []
         except trash.Refused as error:
             raise trash.Pending(str(error)) from error
-    found = [f for f in under(lambda: paths.workspaces_dir(env)) if told(f, "workspace.json", identity.workspace)]
-    if not live:
-        found += [f for f in under(lambda: trash.folder("workspace", env=env)) if told(f, "workspace.json", identity.workspace)]
-        found += [f for f in under(lambda: os.path.join(paths.data_dir(env), ARCHIVE))
-                  if told(f, KEPT_OF, lambda f: ondisk.read_record(os.path.join(f, KEPT_OF)))]
+    found = {"live": [f for f in under(lambda: paths.workspaces_dir(env)) if told(f, "workspace.json", identity.workspace)],
+             "trash": [f for f in under(lambda: trash.folder("workspace", env=env)) if told(f, "workspace.json", identity.workspace)],
+             "archive": [f for f in under(lambda: os.path.join(paths.data_dir(env), ARCHIVE))
+                         if told(f, KEPT_OF, lambda f: ondisk.read_record(os.path.join(f, KEPT_OF)))]}
+    for folder in found["trash"]:
+        state, data = trash.read("workspace", os.path.basename(folder), env)
+        if state != trash.VALID or not _payload(data) or not identity.same_workspace(data["subject"], wanted):
+            raise trash.Pending(f"{folder} is not a trash entry to act on")
     return found
 
 
-def _payload(payload) -> bool:
-    """A workspace intent's payload: ``prefix``, the folder it had; ``roots``, the folders
-    its jobs were read from (``walked``) as its Delete found them; ``kept``, what the steps report."""
-    return (isinstance(payload, dict) and set(payload) - {"kept"} == {"prefix", "roots"} and _is_path(payload["prefix"])
-            and path_list(payload["roots"]) and path_list(payload.get("kept", [])))
+def _payload(data: dict) -> bool:
+    """A workspace intent's payload: ``prefix``, the folder it had, in the workspaces folder
+    under its name; ``roots``, the folders its jobs were read from (``walked``) as its Delete
+    found them; ``owners``, per file of its store from before, by its path in it, the files
+    of the user's store its jobs claimed it for then (``store.owners``), by their path there,
+    None for a job with no identity; ``kept``, what the steps report."""
+    from nullius.judge import store
+    payload = data["payload"]
 
-
-def _trashed(path: str, data: dict) -> Workspace:
-    """The deleted workspace as its entry holds it: the roots that were in its own
-    ``imported/`` named where they are now, the others as they are."""
-    was = os.path.join(data["payload"]["prefix"], "imported")
-    roots = [os.path.join(path, "imported", os.path.relpath(os.path.abspath(r), os.path.abspath(was))) if _inside(r, was) else r
-             for r in data["payload"]["roots"]]
-    return Workspace(name=data["name"], label=data["name"], roots=roots, created="", opened="", dir=path)
+    def within(rel, tops):
+        parts = rel.split("/") if isinstance(rel, str) else []
+        return len(parts) == 3 and parts[0] in tops and parts[2].endswith(".json") and all(p not in ("", ".", "..") and "\0" not in p for p in parts)
+    try:
+        return (set(payload) - {"kept"} == {"prefix", "roots", "owners"}
+                and payload["prefix"] == os.path.join(data["origin"]["workspaces_root"], data["name"])
+                and path_list(payload["roots"]) and path_list(payload.get("kept", [])) and isinstance(payload["owners"], dict)
+                and all(within(src, store.ROOTS.values()) and isinstance(dests, list) and bool(dests)
+                        and all(d is None or within(d, (*store.ROOTS.values(), "judgements-tasks")) for d in dests)
+                        for src, dests in payload["owners"].items()))
+    except (AttributeError, TypeError):
+        return False
 
 
 def _own_judgements(path: str, data: dict, env) -> None:
-    """The records it kept before they were kept by job, merged into the user's store under
-    the one job its roots hold that owns each: found with nothing held, merged and read
-    back under the profile lock. Pending while a root cannot be read, or while it holds a
-    rename that was not finished."""
+    """The records it kept before they were kept by job, merged into the user's store where
+    one job alone claimed each when it was deleted: no folder is read by its name now, a
+    job made under one since owns none. Read with nothing held, merged and read back under
+    the profile lock. Pending while a root cannot be read, or while it holds a rename
+    that was not finished."""
     from nullius.judge import store
-    if os.path.lexists(os.path.join(path, "rename.json")):
+    if trash.there(os.path.join(path, "rename.json")):
         raise trash.Pending("its rename was not finished")
-    if not any(os.path.isdir(os.path.join(path, r)) for r in store.ROOTS.values()):
-        return
-    ws, into = _trashed(path, data), paths.data_dir(env)
-    owned = store.owners(ws, into) if all(map(_listable, ws.roots)) else None
-    if owned is None:
-        raise trash.Pending(f"a root of {data['name']} cannot be read, so its judgements cannot be kept")
+    was, payload = os.path.join(data["payload"]["prefix"], "imported"), data["payload"]
+    for root in payload["roots"]:                     # one that was in its own ``imported/`` is read where it is now
+        if not _listable(os.path.join(path, "imported", os.path.relpath(os.path.abspath(root), os.path.abspath(was))) if _inside(root, was) else root):
+            raise trash.Pending(f"{root}, a root of {data['name']}, cannot be read, so its judgements cannot be kept")
     merged: dict = {}
-    for src, (dest, _) in store.single(owned).items():
-        records = store._old(src)
+    for src, dests in payload["owners"].items():
+        records = store._old(os.path.join(path, src)) if len(dests) == 1 and dests[0] else None
         if records:
-            merged.setdefault(dest, []).append(records)
+            merged.setdefault(os.path.join(paths.data_dir(env), dests[0]), []).append(records)
     with ondisk.locked(paths.profile_lock(env), until := ondisk.deadline()):
         for dest, old in merged.items():
             store.merge_held(dest, old, until)
 
 
-def _archive(path: str, data: dict, env) -> None:
-    """Its judgement folders from before, whole, and the failure analyses of its imports,
-    copied under ``ARCHIVE`` by the entry's own name with the identity they were kept from,
-    each file read back: a copy stopped part way is taken up again."""
+def _to_keep(path: str) -> list:
+    """Every file of its judgement folders from before, and the failure analyses of its imports, by their path in it."""
     from nullius.judge import store
     from nullius.runs import failure_analysis
-    files = [os.path.join(d, n) for top in (*store.ROOTS.values(), "imported") if os.path.isdir(os.path.join(path, top))
-             for d, _, names in os.walk(os.path.join(path, top), onerror=store._raise)
-             for n in names if top != "imported" or n.startswith(failure_analysis.FILE)]
+    return sorted(os.path.relpath(os.path.join(d, n), path) for top in (*store.ROOTS.values(), "imported") if os.path.isdir(os.path.join(path, top))
+                  for d, _, names in os.walk(os.path.join(path, top), onerror=store._raise)
+                  for n in names if top != "imported" or n.startswith(failure_analysis.FILE))
+
+
+def _archive(path: str, data: dict, env) -> None:
+    """Its judgement folders from before, whole, and the failure analyses of its imports,
+    kept under ``ARCHIVE`` by the entry's own name, with the identity they were kept from.
+    Copied with nothing held into a folder of this step's own; then, under the profile
+    lock a save takes: the entry still that workspace, its files those copied, none more,
+    the copy given its name by one rename, and those files removed from the entry. A file
+    changed or added since leaves everything where it is, pending. After a kill, the files
+    left in the entry go once each is the one archived."""
+    from nullius.judge import store
+    home, name = os.path.join(paths.data_dir(env), ARCHIVE), os.path.basename(path)
+    keep, staged = os.path.join(home, name), os.path.join(home, f".{name}.staged")
+    made = trash.there(keep)
+    if trash.there(staged):
+        shutil.rmtree(staged)                         # a copy a kill left: made again
+    files = _to_keep(path)
     if not files:
         return
-    keep = os.path.join(paths.data_dir(env), ARCHIVE, os.path.basename(path))
-    kept = {os.path.join(keep, KEPT_OF): json.dumps(data["subject"]).encode()}
-    for file in files:
-        with open(file, "rb") as fh:
-            kept[os.path.join(keep, os.path.relpath(file, path))] = fh.read()
-    for to, raw in kept.items():
-        os.makedirs(os.path.dirname(to), exist_ok=True)
-        if store._bytes(to) != raw:
-            ondisk.write_whole(to, raw, mode=0o600)
-        if store._bytes(to) != raw:
-            raise trash.Pending(f"{to} is not read back as copied")
+    for rel in () if made else (*files, KEPT_OF):
+        os.makedirs(os.path.dirname(os.path.join(staged, rel)), exist_ok=True)
+        raw = json.dumps(data["subject"]).encode() if rel == KEPT_OF else store._bytes(os.path.join(path, rel))
+        if raw is None:
+            raise trash.Pending(f"{os.path.join(path, rel)} cannot be read")
+        ondisk.write_whole(os.path.join(staged, rel), raw, mode=0o600)
+    copy = keep if made else staged
+    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
+        now = _to_keep(path)                          # its own few folders, no root
+        if not identity.same_workspace(identity.workspace(path), data["subject"]) or (not made and now != files):
+            raise trash.Pending(f"{path} changed during cleanup")
+        for rel in now:
+            raw = store._bytes(os.path.join(path, rel))
+            if raw is None or raw != store._bytes(os.path.join(copy, rel)):
+                raise trash.Pending(f"{os.path.join(path, rel)} changed during cleanup")
+        if not made:
+            os.rename(staged, keep)
+        for rel in now:
+            os.unlink(os.path.join(path, rel))
+        for top in store.ROOTS.values():              # emptied: a folder that is not stays, and the step with it
+            for folder, _, _ in os.walk(os.path.join(path, top), topdown=False):
+                os.rmdir(folder)
+        if _to_keep(path):
+            raise trash.Pending(f"{path} still holds judgements")
 
 
 def _unmark(path: str, data: dict, env) -> None:
@@ -718,7 +756,7 @@ def _unmark(path: str, data: dict, env) -> None:
         marker = store._marker(path, paths.data_dir(env))
         with contextlib.suppress(FileNotFoundError):
             os.remove(marker)
-        if os.path.lexists(marker):
+        if trash.there(marker):
             raise trash.Pending(f"{marker} is still there")
 
 
@@ -748,7 +786,8 @@ def holding_all(home_dir: str, folders) -> dict:
 
 def forget(ws: Workspace, roots, job_dirs, held: bool = False) -> None:
     """*ws* without *roots*, and without its parsed jobs of *job_dirs*. *held*: its caller
-    holds the profile lock (``paths.profile_lock``), and nothing is locked here."""
+    holds the profile lock (``paths.profile_lock``), nothing is locked here, and a parse
+    that cannot be removed is an OSError, its entry left in the index."""
     def drop_roots(now):                              # a field that is no list of paths stays as it is, to be repaired
         if path_list(now.roots):
             now.roots = [r for r in now.roots if r not in roots]
@@ -761,8 +800,10 @@ def forget(ws: Workspace, roots, job_dirs, held: bool = False) -> None:
     def drop(index):
         # a root already gone from disk finds no job dirs: its entries go by where they were
         for d in set(job_dirs) | {d for d in index if _under(d, roots)}:
-            _drop(ws, index, d)
+            _drop(ws, index, d, strict=held)
     _update_index(ws, drop, held)
+    if held and any(trash.there(_cache_file(ws, d)) for d in job_dirs):
+        raise trash.Pending(f"workspace {ws.name} still holds a parse of it")
 
 
 def _under(job_dir: str, roots) -> bool:
@@ -771,18 +812,21 @@ def _under(job_dir: str, roots) -> bool:
     return os.path.normpath(job_dir) in roots or os.path.dirname(os.path.normpath(job_dir)) in roots
 
 
-def _drop(ws: Workspace, index: dict, job_dir: str, keep=()) -> None:
-    """*job_dir*'s entry in *index* and its parsed job, unless its cache file is one of *keep*."""
-    index.pop(job_dir, None)
+def _drop(ws: Workspace, index: dict, job_dir: str, keep=(), strict: bool = False) -> None:
+    """*job_dir*'s entry in *index* and its parsed job, unless its cache file is one of *keep*.
+    *strict*: OSError, the entry left, when the file is there and cannot be removed."""
     path = _cache_file(ws, job_dir)
-    if path in keep:
-        return
-    with _DECODED_LOCK:
-        _DECODED.pop(path, None)
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    if path not in keep:
+        with _DECODED_LOCK:
+            _DECODED.pop(path, None)
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            if strict:
+                raise
+    index.pop(job_dir, None)
 
 
 def _schema() -> str:

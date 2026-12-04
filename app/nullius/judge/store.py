@@ -421,7 +421,7 @@ def merge_held(path: str, old, deadline=None) -> None:
         cur = _read([path], strict=True)
         got = _with(cur, old)
         if got != cur:
-            _written(os.path.dirname(path))
+            _written(os.path.dirname(path), deadline)
             ondisk.write_whole(path, json.dumps(got, indent=1), mode=0o600)
         if _read([path], strict=True) != got:
             raise OSError(errno.EIO, "not read back as merged", path)
@@ -629,36 +629,38 @@ def adopt_owned(ws, into: Optional[str] = None, dirs=None) -> Optional[set]:
 
 def hand_over(base: str, jobs, folders, into: str, lock: str, still) -> None:
     """The older records the deleted `jobs` own in `folders`, relative to `base` (a workspace's
-    store from before, wherever it is now), merged into the user's store `into`, then those
-    folders removed. One holding a file that cannot be read, or that not one file of `jobs`
-    alone owns, stays whole. Read with nothing held; then, under the profile lock `lock`, each
-    file's own under it: merged and read back (`merge_held`), the folder found as it was read,
-    and only then removed. `trash.Pending`, that folder left whole, when `still()` no longer
-    holds under the lock or the folder changed since it was read."""
-    read: dict = {}                      # folder: {older file: (its bytes, its records, the files they belong in)}
+    store from before), merged into the user's store `into`, then removed where they were.
+    Read with nothing held. Then, under the profile lock `lock`, whatever was read: `still()`
+    holds, and per folder, its own lock under it, every file in it is one that was read, as it
+    was read, of one place in the user's store; they are merged and read back (`merge_held`),
+    those files alone removed, then the folder. `trash.Pending`, the folder left whole, when
+    `still()` does not hold or the folder holds anything else: a file changed, added, nested,
+    unreadable or of no single place. A folder gone already was handed over before."""
+    read: dict = {}                      # older file: (its bytes, its records, the files they belong in)
     for job in jobs:
         for src, dest in _places(base, job, into):
             if os.path.relpath(os.path.dirname(src), base) in folders:
                 raw = _bytes(src)
-                read.setdefault(os.path.dirname(src), {}).setdefault(src, (raw, _old(src, raw), set()))[2].add(dest)
-    named = lambda folder: [os.path.join(folder, n) for n in _listed(folder) if n.endswith(".json")]
-    whole = {folder: files for folder, files in read.items() if named(folder) == sorted(files)
-             and all(records is not None and len(dests) == 1 and None not in dests for _, records, dests in files.values())}
-    if not whole:
-        return
+                read.setdefault(src, (raw, _old(src, raw), set()))[2].add(dest)
     with ondisk.locked(lock, until := ondisk.deadline()):
         if not still():
             raise trash.Pending(f"{base} changed during cleanup")
-        for folder, files in whole.items():
-            merged: dict = {}
-            for _, records, dests in files.values():
-                if records:
-                    merged.setdefault(*dests, []).append(records)
-            for dest, old in merged.items():
-                merge_held(dest, old, until)
-            if named(folder) != sorted(files) or any(_bytes(src) != raw for src, (raw, _, _) in files.items()):
-                raise trash.Pending(f"{folder} changed during cleanup")
-            shutil.rmtree(folder)
+        for folder in (os.path.join(base, rel) for rel in folders):
+            if not trash.there(folder):
+                continue
+            with ondisk.locked(os.path.join(folder, ".lock"), until):
+                files, merged = [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n != ".lock"], {}
+                for src in files:
+                    raw, records, dests = read.get(src, (None, None, ()))
+                    if raw is None or records is None or len(dests) != 1 or None in dests or os.path.islink(src) or _bytes(src) != raw:
+                        raise trash.Pending(f"{src} is not a record of the deleted jobs alone, as it was read")
+                    if records:
+                        merged.setdefault(*dests, []).append(records)
+                for dest, old in merged.items():
+                    merge_held(dest, old, until)
+                for src in (*files, os.path.join(folder, ".lock")):
+                    os.unlink(src)
+            os.rmdir(folder)
             with contextlib.suppress(FileNotFoundError):     # read again until a later `move`, as after `forget`
                 os.remove(_marker(base, into))
 
@@ -724,15 +726,16 @@ def _lane_list(into: str, which: str) -> Optional[set]:
         return None
 
 
-def _note(into: str, which: str, entries: set) -> None:
-    """`entries` added to the list `which`, under its lock. Best effort: a list that cannot be
-    read or written is left as it is, and the move stays offered."""
+def _note(into: str, which: str, entries: set, deadline=None) -> None:
+    """`entries` added to the list `which`, under its lock, not waited for past `deadline`. Best
+    effort: a list that cannot be read, written or locked in time is left as it is, and the move
+    stays offered."""
     if not entries or entries <= (_lane_list(into, which) or set()):
         return
     root = _root(into, "decision")
     try:
         os.makedirs(root, exist_ok=True)
-        with ondisk.locked(os.path.join(root, which + ".lock")):
+        with ondisk.locked(os.path.join(root, which + ".lock"), deadline):
             have = _lane_list(into, which)
             if have is not None:
                 ondisk.write_whole(os.path.join(root, which), "".join(n + "\n" for n in sorted(have | entries)), mode=0o600)
@@ -740,7 +743,7 @@ def _note(into: str, which: str, entries: set) -> None:
         pass
 
 
-def _written(folder: str) -> None:
+def _written(folder: str, deadline=None) -> None:
     """Before a write into the lane folder `folder`: it noted in `CURRENT` as this version's, with
     a ``*`` when it held files already, records an earlier identity's may be among."""
     into, name = os.path.dirname(os.path.dirname(folder)), os.path.basename(folder)
@@ -752,7 +755,7 @@ def _written(folder: str) -> None:
         held = any(n.endswith(".json") for n in _listed(folder))
     except OSError:
         held = True
-    _note(into, CURRENT, {entry + "*" if held else entry})
+    _note(into, CURRENT, {entry + "*" if held else entry}, deadline)
 
 
 def _lane_entry(into: str, lane: str, name: str) -> str:
