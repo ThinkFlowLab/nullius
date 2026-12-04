@@ -9,87 +9,6 @@
       "tasks": [
         "Financier",
         "law_trainee",
-        "marketer",
-        "pharmacist",
-        "researcher"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "Financier",
-        "law_trainee",
-        "researcher"
-      ],
-      "axes": [
-        "Communication"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "Financier",
-        "law_trainee",
-        "researcher"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "pharmacist"
-      ],
-      "axes": [
-        "Exactness"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "law_trainee",
-        "marketer",
-        "pharmacist",
-        "researcher"
-      ],
-      "axes": [
-        "Work"
-      ]
-    },
-    {
-      "dataset": "pi-bench-researcher",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "researcher"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "pi-bench-researcher",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
         "researcher"
       ],
       "axes": [
@@ -105,102 +24,6 @@
         "researcher"
       ],
       "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "pi-bench-researcher",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "researcher"
-      ],
-      "axes": [
-        "Work"
-      ]
-    },
-    {
-      "dataset": "pi-bench-marketer",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "marketer"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "pi-bench-marketer",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "marketer"
-      ],
-      "axes": [
-        "Work"
-      ]
-    },
-    {
-      "dataset": "pi-bench-pharmacist",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "pharmacist"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "pi-bench-pharmacist",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "pharmacist"
-      ],
-      "axes": [
-        "Exactness"
-      ]
-    },
-    {
-      "dataset": "pi-bench-pharmacist",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "pharmacist"
-      ],
-      "axes": [
-        "Work"
-      ]
-    },
-    {
-      "dataset": "pi-bench-law-trainee",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "law_trainee"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "pi-bench-law-trainee",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "law_trainee"
-      ],
-      "axes": [
         "Communication"
       ]
     },
@@ -211,42 +34,6 @@
       ],
       "tasks": [
         "law_trainee"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "pi-bench-law-trainee",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "law_trainee"
-      ],
-      "axes": [
-        "Work"
-      ]
-    },
-    {
-      "dataset": "pi-bench-financier",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "Financier"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "pi-bench-financier",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "Financier"
       ],
       "axes": [
         "Communication"
@@ -261,7 +48,7 @@
         "Financier"
       ],
       "axes": [
-        "Execution"
+        "Communication"
       ]
     }
   ]
