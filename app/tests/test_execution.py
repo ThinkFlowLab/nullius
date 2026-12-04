@@ -279,7 +279,7 @@ class FirstSave(Base):
 
     KILLED = ("import json, os, signal, sys\n"
               "sys.path.insert(0, sys.argv[1]); from nullius import execution\n"
-              "runs, op, attr, end, nth = json.loads(sys.argv[2])\n"
+              "runs, op, attr, end, nth, plan = json.loads(sys.argv[2])\n"
               "module = execution.ondisk if attr == 'write_whole' else os\n"
               "real, seen = getattr(module, attr), []\n"
               "def call(path, *a, **k):\n"
@@ -289,13 +289,14 @@ class FirstSave(Base):
               "        if len(seen) > nth: os.kill(os.getpid(), signal.SIGKILL)\n"
               "    return out\n"
               "setattr(module, attr, call)\n"
-              "exs = [execution.Execution(execution.Plan(name=n, script='true'), root=r) for n, r in runs]\n"
+              "exs = [execution.Execution(execution.Plan(name=n, script='true', **plan), root=r) for n, r in runs]\n"
               "execution.start_all(exs) if op == 'start' else execution.reserve(exs)\n")
 
-    def killed(self, runs, op, attr, end, nth=0):
-        """*op* of *runs* ([name, root]) in a process of its own, killed just after its call to *attr* past *nth* on a path ending *end*."""
+    def killed(self, runs, op, attr, end, nth=0, plan=None):
+        """*op* of *runs* ([name, root]) in a process of its own, killed just after its call to *attr* past *nth* on a path ending *end*;
+        *plan*: more of each run's ``Plan`` fields."""
         app = str(Path(execution.__file__).resolve().parents[1])
-        return subprocess.run([sys.executable, "-c", self.KILLED, app, json.dumps([[[n, str(r)] for n, r in runs], op, attr, end, nth])],
+        return subprocess.run([sys.executable, "-c", self.KILLED, app, json.dumps([[[n, str(r)] for n, r in runs], op, attr, end, nth, plan or {}])],
                               timeout=60).returncode
 
     def test_a_takeover_killed_at_any_point_leaves_its_folder_marked(self):
@@ -307,6 +308,57 @@ class FirstSave(Base):
                 self.assertEqual(execution.restore(str(root)), [])
                 again = [execution.Execution(execution.Plan(name=n, script="true"), root=str(root)) for n in ("s1", "s2")]
                 self.assertEqual([self.wait(ex).state for ex in execution.start_all(again)], ["done", "done"])
+
+    def test_a_decided_launch_killed_before_it_started_is_checked_as_a_fresh_one_after_a_restart(self):
+        plan = {"runner": "standard", "key_var": "TEST_RUN_KEY", "url_var": "", "base_url": "https://example.invalid"}
+        key = "TEST_RUN_KEY is not set in Settings; the producers and the judge would have no model key"
+        for case, docker, step, why in (("key removed", None, "credentials", key), ("docker quit", "docker is gone", "docker", "docker is gone")):
+            with self.subTest(case=case):
+                root = self.tmp / case.replace(" ", "-")
+                with patch.dict(os.environ, {"TEST_RUN_KEY": "k" * 20}):
+                    self.assertEqual(self.killed([("s1", root)], "start", "unlink", "s1/.launching", plan=dict(plan, docker=True)), -9)
+                    if case == "key removed":
+                        del os.environ["TEST_RUN_KEY"]                              # removed from Settings while Nullius was gone
+                    with patch.object(execution, "docker_here", return_value=docker):
+                        ex, = execution.restore(str(root))
+                        self.wait(ex)
+                self.assertEqual((ex.state, ex.step, ex.error), ("failed", step, why), ex.lines)
+                rec, _ = execution.recorded(ex.dir)
+                self.assertEqual((rec["state"], rec["error"]), ("failed", why))
+                self.assertIn(f"✕ {step}: {why}", (root / "s1" / "nullius.log").read_text())
+                self.assertFalse(list((root / "s1").glob("run*.log")))                  # nothing launched
+
+    def test_a_part_that_ran_keeps_its_result_after_a_restart_whatever_progress_was_saved(self):
+        real = execution.Execution._save
+        for case in ("progress saves refused", "record from before the launch checkpoint"):
+            with self.subTest(case=case):
+                root, ran = self.tmp / case.replace(" ", "-"), self.tmp / f"{case}.ran"
+                plan = execution.Plan(name="r", script=f"echo x >> '{ran}'", runner="standard", key_var="TEST_RUN_KEY", url_var="", base_url="https://example.invalid")
+                with patch.dict(os.environ, {"TEST_RUN_KEY": "k" * 20}):
+                    if case == "progress saves refused":
+                        with patch.object(execution.Execution, "_save", lambda ex, strict=False, inline=False: real(ex, strict, inline) if strict else False):
+                            self.wait(execution.start(plan, root=str(root)))
+                    else:
+                        self.wait(execution.start(plan, root=str(root)))
+                        rec = json.loads((root / "r" / "run.json").read_text())
+                        rec.update(state="preparing", step="", launched="", pid=None, exit_code=None, finished=None, ends={}, part=0)
+                        rec.pop("checked", None)
+                        (root / "r" / "run.json").write_text(json.dumps(rec))
+                execution.EXECUTIONS.clear()                                          # its key removed meanwhile
+                ex, = execution.restore(str(root))
+                self.assertEqual((self.wait(ex).state, ex.exit_code), ("done", 0), ex.lines)
+                self.assertEqual(ran.read_text(), "x\n")                                # once
+
+    def test_a_launch_saved_before_its_part_reached_this_machine_is_checked_as_a_fresh_one(self):
+        root, ran = self.tmp / "runs", self.tmp / "ran"
+        plan = execution.Plan(name="r", script=f"echo x >> '{ran}'", runner="standard", key_var="TEST_RUN_KEY", url_var="", base_url="https://example.invalid")
+        ex = execution.Execution(plan, root=str(root), key="k" * 20)
+        ex.state, ex.launched = "running", "run"                                    # saved, and Nullius gone before the launcher ran
+        ex._save()
+        execution.EXECUTIONS.clear()
+        back, = execution.restore(str(root))                                       # its key removed meanwhile
+        self.assertEqual((self.wait(back).state, back.step), ("failed", "credentials"), back.lines)
+        self.assertFalse(ran.exists())
 
     def test_a_decided_launch_whose_decision_is_gone_or_replaced_starts_and_frees_nothing(self):
         for case in ("root moved", "root made again", "decision gone", "decision replaced"):    # made again: its inode may be the old one's
@@ -909,17 +961,60 @@ class NameOnHost(LocalHost):
         self.assertFalse((self.tmp / "ran").exists())
         self.assertEqual(execution.name_taken("r"), "a run named r exists already; press Run again for a new name")   # the route's words
 
-    def test_a_restored_run_is_not_refused_its_own_directory(self):
-        """Nullius gone while a run on a host was being prepared: its
-        directory there is its own, and the run goes on."""
-        ex = execution.Execution(self.plan([{"id": "a", "label": "a", "script": "echo a-out"}]), root=str(self.tmp / "runs"), key="k" * 20)
+    def restored(self, ran, folder, state="preparing", checked=True, **env):
+        """A run of one part recorded as Nullius left it before sending the part, restored: its record
+        ``checked`` (None: from before the field), its host folder made or not, the key ``env`` holds."""
+        plan = self.plan([{"id": "a", "label": "a", "script": f': "$NULLIUS_HARBOR"; echo a-out; echo ran >> {ran}'}])
+        plan.key_var, plan.url_var, plan.model = "TEST_RUN_KEY", "", "m"
+        ex = execution.Execution(plan, root=str(self.tmp / "runs"), key="k" * 20)
+        ex.state, ex.checked, ex.launched = state, checked, "a" if state == "running" else ""
         ex._save()
-        self.on_host().mkdir(parents=True)                                         # the run's own, made before Nullius went
+        if checked is None:
+            rec = json.loads((Path(ex.dir) / "run.json").read_text()); del rec["checked"]
+            (Path(ex.dir) / "run.json").write_text(json.dumps(rec))
+        if folder:
+            self.on_host().mkdir(parents=True)
+            (self.on_host() / "run.sh").write_text("echo other\n"); (self.on_host() / "run-other.log").write_text("other\n")
         execution.EXECUTIONS.clear()
-        back = execution.restore(str(self.tmp / "runs"), key="k" * 20)
-        self.assertEqual(len(back), 1); self.wait(back[0])
-        self.assertEqual((back[0].state, back[0].error), ("done", None), back[0].lines)
-        self.assertIn("a-out", back[0].lines)
+        with patch.dict(os.environ, env):
+            back, = execution.restore(str(self.tmp / "runs"))
+            return self.wait(back)
+
+    def test_a_restored_run_never_writes_into_a_host_folder_it_cannot_prove_its_own(self):
+        for state, checked in (("preparing", True), ("preparing", None), ("preparing", False), ("running", True)):
+            with self.subTest(state=state, checked=checked):
+                self.setUp()
+                ran = self.tmp / "ran"
+                back = self.restored(ran, True, state, checked, TEST_RUN_KEY="k" * 20)
+                self.assertEqual((back.state, back.step, back.error),
+                                 ("failed", "name", "cannot confirm the host folder belongs to this run; delete it and launch again"), back.lines)
+                self.assertEqual(sorted(p.name for p in self.on_host().iterdir()), ["run-other.log", "run.sh"])
+                self.assertEqual((self.on_host() / "run.sh").read_text(), "echo other\n")
+                self.assertFalse(ran.exists())
+                self.assertEqual(execution.deletion(["r"], str(self.tmp / "ws"), str(self.tmp / "runs"))["hosts"], {})   # nor removes it
+
+    def test_a_restored_run_that_sent_no_part_is_checked_as_a_fresh_one(self):
+        for state, checked in (("preparing", True), ("preparing", None), ("running", True)):
+            with self.subTest(state=state, checked=checked):
+                self.setUp()
+                ran = self.tmp / "ran"
+                back = self.restored(ran, False, state, checked)                     # its key removed meanwhile
+                self.assertEqual((back.state, back.step), ("failed", "credentials"), back.lines)
+                self.assertFalse(ran.exists())
+                back = self.restored(ran, False, state, checked, TEST_RUN_KEY="k" * 20)
+                self.assertEqual((back.state, back.error), ("done", None), back.lines)
+                self.assertEqual(ran.read_text(), "ran\n")
+
+    def test_a_run_gone_before_its_name_was_checked_is_refused_a_leftover_directory(self):
+        d, was = self.leftover()
+        ex = execution.Execution(self.plan([{"id": "a", "label": "a", "script": f"echo new > {self.tmp / 'ran'}"}]), root=str(self.tmp / "runs"), key="k" * 20)
+        ex.step = "connect"                                                        # saved, and Nullius gone before the host was asked
+        ex._save()
+        execution.EXECUTIONS.clear()
+        back, = execution.restore(str(self.tmp / "runs"), key="k" * 20)
+        self.assertEqual((self.wait(back).state, back.step), ("failed", "name"), back.lines)
+        self.assertEqual(sorted(p.name for p in d.iterdir()), was)                 # the leftover's part neither adopted nor overwritten
+        self.assertFalse((self.tmp / "ran").exists())
 
 
 class Recipe(Base):

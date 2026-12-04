@@ -467,11 +467,12 @@ class CrashBetweenParts(Base):
         snaps = self.tmp / "snaps"
         ex = execution.Execution(execution.Plan(name="r", script="", parts=parts), root=str(self.tmp / "live"))
         records, pids, real_save, real_launch = [], {}, ex._save, ex._launch
-        def save():
-            real_save()
+        def save(*a, **k):
+            saved = real_save(*a, **k)
             dest = snaps / str(len(records)) / "r"
             shutil.copytree(ex.dir, dest)
             records.append(json.loads((dest / "run.json").read_text()))
+            return saved
         def launch(part):
             ok = real_launch(part); pids[part["id"]] = ex.pid
             return ok
