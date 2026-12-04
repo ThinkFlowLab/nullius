@@ -424,3 +424,29 @@ The `/label-benchmark` skill proposes labels from these definitions, kept in
 | Natural sciences | Domain | A natural phenomenon or a principle of a natural science: physics, chemistry, biology, earth and space |
 | Telecommunications | Domain | Telecommunication networks and services: their standards, their operation, and a subscriber's own service |
 | Software engineering | Domain | Building or operating software: writing, changing, building, setting up or running it |
+
+### From the 2026-11 axes
+
+Version 2026-12 renamed Consistency to Updating and Coding to Software
+engineering. Retrieval, Execution, Reasoning and Work changed meaning;
+Exactness and Money are gone, and Completeness and Finance are not their new
+names.
+
+**Saved weights.** A weight on an axis no longer defined is left out and said,
+and every weight change is refused until `leaderboard-weights.json` is
+corrected. *Reset* then clears both the vector and the matrix, valid weights
+included. To keep
+them, edit the file, in `vector` and in each benchmark of `weights`:
+
+- rename the keys `Coding` and `Consistency` to `Software engineering` and `Updating`;
+- remove the keys `Exactness` and `Money`, and set Completeness and Finance
+  weights afresh if wanted.
+
+**Custom labels.** A user catalogue entry's `labels.json` is not migrated. A rule
+naming a removed axis, in `axes` or `not`, is rejected whole, with the other
+axes it gives. In both lists:
+
+- rename `Coding` and `Consistency` to `Software engineering` and `Updating`;
+- remove `Exactness` and `Money`, and a rule left with no axis;
+- recheck Retrieval, Execution, Reasoning and Work: a rule kept on one counts
+  under its new definition until rechecked.
