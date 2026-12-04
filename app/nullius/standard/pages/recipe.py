@@ -47,7 +47,7 @@ from nullius.standard.calls import exchanges, ledger, relay
 from nullius.standard.contract import definitions, match, ports
 from nullius.standard.proofs import prove
 from nullius.standard.requirements import hostreq
-from nullius.standard.runner import run, sets
+from nullius.standard.runner import run, sets, suites
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
 
@@ -247,6 +247,32 @@ def _bench_page(b: dict) -> dict:
                                         version_label=sets.version_label(b, s["version"]) if s["version"] else "")
                                    for s in task_sets if d["id"] in s["parts"]]}
                          for d in b["datasets"]]}
+
+
+def suite_page(s: dict, benches: List[dict]) -> dict:
+    """A suite as the builder reads a benchmark (``_bench_page``'s fields): its members are its datasets, each named
+    by its benchmark, with no task set, option or proof of its own to choose - those are each member's. It takes
+    agents; the checks are the ones a member declares. ``members``: its rows by benchmark, as its page lists them
+    (``setup``: the procedure a member that takes no agent runs)."""
+    rows = suites.groups(s, benches)
+    retired = [(g["bench"].get("score") or {}).get("judge") for g in rows if ((g["bench"].get("score") or {}).get("judge") or {}).get("retired")]
+    blank = _bench_page({"key": s["key"], "label": s["label"], "summary": s["summary"], "family": "agent", "datasets": []})
+    several = lambda g: len(g["bench"]["datasets"]) > 1
+    label_of = lambda g, m: next(x.get("label") or x["id"] for x in g["bench"]["datasets"] if x["id"] == m["dataset"])
+    return dict(blank, suite=True, ref=s["ref"], version=s["version"], procedure="", units={"noun": "task", "nouns": "tasks"},
+                versions=[{"ref": s["key"] if v == s["default"] else f"{s['key']}@{v}", "version": v, "default": v == s["default"],
+                           "choice_label": v, "label": v, "origin": "official"} for v in s["versions"]],
+                controls=[{"key": c, "label": definitions.CONTROL_LABEL[c], "source": "nullius", "from": "Each member's own check.",
+                           "expect": {}, "must": ""} for c in definitions.CONTROLS if any(definitions.control(g["bench"], c) for g in rows)],
+                judged=any((g["bench"].get("score") or {}).get("judge") for g in rows), judge=", ".join(j["model"] for j in retired),
+                judge_retired=bool(retired), simulator="each member's own" if any(g["bench"].get("simulator") for g in rows) else "",
+                datasets=[{"id": m["id"], "label": g["bench"]["label"] + (f" · {label_of(g, m)}" if several(g) else ""), "summary": "",
+                           "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
+                           "proofs": {}, "failed": {}, "sets": []} for g in rows for m in g["members"]],
+                members=[{"key": g["bench"]["key"], "label": g["bench"]["label"], "setup": g["settings"].get("setup", ""),
+                          "backend": g["settings"].get("backend", ""), "pin": g["members"][0]["version"], "version": g["bench"].get("_version") or "",
+                          "datasets": [{"id": m["dataset"], "label": label_of(g, m), "tasks": len(m["units"])} for m in g["members"]],
+                          "tasks": suites.tasks(s, g["members"])} for g in rows])
 
 
 def protocol(o: dict) -> str:
