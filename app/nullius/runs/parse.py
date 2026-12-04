@@ -528,7 +528,8 @@ class Job:
     # ``standard.launch``): grouped by launches.group. "" for every other job.
     launch_id: str = ""
     # The suite launch the job was one run of (config ``standard.suite``): its key,
-    # version, hash and members. Empty for every other job.
+    # version, hash and members, and the members unsupported for its agent
+    # (``unsupported``). Empty for every other job.
     suite: dict = field(default_factory=dict)
     # Source job names explicitly recorded by standard merge.
     merged_from: list[str] = field(default_factory=list)

@@ -5,7 +5,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from tests.test_leaderboard_labels import BENCH, GOOD, run
-from nullius.leaderboard import board, labels, projection
+from nullius.leaderboard import board, cli, labels, projection
 
 AGENTS = [{"key": key, "label": key.capitalize(), "company": "Maker", "_version": "1", "_default": "1"} for key in ("codex", "goose", "idle")]
 BENCHMARKS = [dict(b, label="Shop") for b in BENCH]
@@ -186,6 +186,96 @@ class Board(unittest.TestCase):
             with self.assertRaises(ValueError) as checked:
                 board.check(self.jobs, AGENTS, **asked)
             self.assertEqual(str(built.exception), str(checked.exception), asked)
+
+
+class Unsupported(unittest.TestCase):
+    """A suite's board: each row's Suite line counts every task of the suite, the members its runs record as
+    unsupported for its agent and the tasks it did not measure as misses, apart; outside the suite they count nowhere."""
+    SUITE = {"key": "demo", "version": "2026-12", "hash": "h", "members": [
+        {"id": "shop.retail", "benchmark": "shop", "version": "v1", "dataset": "retail", "units": ["a", "b", "c"]},
+        {"id": "desk.all", "benchmark": "desk", "version": "d1", "dataset": "all", "units": ["x", "y"]}]}
+    BENCHMARKS = BENCHMARKS + [{"key": "desk", "_version": "d1", "label": "Desk", "datasets": [{"id": "all"}]}]
+    LABELS = {"shop": GOOD, "desk": labels.check({"schema": 1, "labels": [{"axes": ["Execution"]}]}, BENCHMARKS)}
+
+    def desk(self, outcomes):
+        desk = of("codex", "desk", {})
+        desk.trials = [replace(t, task_name=f"desk/{t.unit}", benchmark="desk", benchmark_version="d1") for t in of("codex", "desk", outcomes).trials]
+        return replace(desk, dataset="all", identity=dict(desk.identity, benchmark="desk", benchmark_version="d1", backend="container"),
+                       suite=self.mark("desk.all"))
+
+    def mark(self, *members, **more):
+        return dict({k: self.SUITE[k] for k in ("key", "version", "hash")}, members=list(members), **more)
+
+    def setUp(self):
+        self.jobs = [replace(of("codex", "one", {"a": "resolved", "b": "resolved", "c": "agent_error"}), suite=self.mark("shop.retail")),
+                     self.desk({"x": "resolved", "y": "agent_error"}),
+                     replace(of("goose", "two", {"a": "resolved", "b": "resolved", "c": "resolved"}),
+                             suite=self.mark("shop.retail", unsupported=[{"member": "desk.all", "why": "needs a desktop"}]))]
+
+    def build(self, labels_=None, **asked):
+        got = board.build(self.jobs, AGENTS, self.BENCHMARKS, labels_ or self.LABELS, **asked)
+        return got, {r["agent"]: r for r in got["rows"] if r["has_runs"]}
+
+    def goose(self, suite):
+        return {"n": 5, "resolved": .6, "mean_score": .6, "supported": 3, "unsupported": 2, "unmeasured": 0,
+                "adjusted": {"n": 3, "resolved": 1, "mean_score": 1}, "benchmarks": [{"benchmark": "desk", "version": "d1", "name": "Desk d1"}]} == suite
+
+    def test_the_suite_line_counts_every_task_with_the_unsupported_ones_apart_and_the_adjusted_rates(self):
+        got, rows = self.build(suite=self.SUITE)
+        self.assertTrue(self.goose(rows["goose"]["suite"]), rows["goose"]["suite"])
+        self.assertEqual({k: rows["codex"]["suite"][k] for k in ("n", "resolved", "supported", "unsupported", "unmeasured")},
+                         {"n": 5, "resolved": .6, "supported": 5, "unsupported": 0, "unmeasured": 0})
+        # the axes compare the measured tasks, as anywhere: Goose's own three, never ranked on the record
+        self.assertEqual((rows["goose"]["every"]["overall"]["capabilities"]["n"], rows["goose"]["evaluated"]), (3, 3))
+        self.assertIn({"id": "desk@d1", "name": "Desk d1", "hidden": False}, got["versions"])
+        lines = list(cli._lines(got, rows["goose"]))
+        self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", lines)
+        self.assertIn("  Suite adjusted: 100% · mean score 100% · 3 supported", lines)
+        self.assertFalse(any("Suite adjusted" in line for line in cli._lines(got, rows["codex"])))
+        # a hidden version takes its tasks out of every row's line, and stays listed to show again
+        got, rows = self.build(suite=self.SUITE, hide_versions=["desk@d1"])
+        self.assertEqual({k: rows["goose"]["suite"][k] for k in ("n", "resolved", "unsupported", "benchmarks")}, {"n": 3, "resolved": 1, "unsupported": 0, "benchmarks": []})
+        self.assertIn({"id": "desk@d1", "name": "Desk d1", "hidden": True}, got["versions"])
+
+    def test_the_suite_line_is_the_rows_own_whatever_the_others_measured_the_view_or_the_axes(self):
+        self.jobs[1] = self.desk({"x": "setup_error", "y": "setup_error"})             # Codex measured no Desk task
+        got, rows = self.build(suite=self.SUITE)
+        self.assertTrue(self.goose(rows["goose"]["suite"]), rows["goose"]["suite"])
+        self.assertEqual({k: rows["codex"]["suite"][k] for k in ("resolved", "supported", "unsupported", "unmeasured")},
+                         {"resolved": .4, "supported": 3, "unsupported": 0, "unmeasured": 2})
+        # Desk with no axis, or Execution hidden: the line still counts it
+        bare = dict(self.LABELS, desk=labels.check({"schema": 1, "labels": []}, self.BENCHMARKS))
+        for asked in ({"labels_": bare, "tasks": "every"}, {"hide_axes": ["Execution"]}):
+            got, rows = self.build(suite=self.SUITE, **asked)
+            self.assertTrue(self.goose(rows["goose"]["suite"]), (asked, rows["goose"]["suite"]))
+            self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", list(cli._lines(got, rows["goose"])))
+
+    def test_a_run_of_the_member_wins_over_a_record_and_a_change_of_the_record_is_read_again(self):
+        self.jobs[2] = replace(self.jobs[2], suite=dict(self.jobs[2].suite, unsupported=[]))        # the same runs, another record
+        _, rows = self.build(suite=self.SUITE)
+        self.assertEqual({k: rows["goose"]["suite"][k] for k in ("resolved", "unsupported", "unmeasured")}, {"resolved": .6, "unsupported": 0, "unmeasured": 2})
+        self.jobs[0] = replace(self.jobs[0], suite=dict(self.jobs[0].suite, unsupported=[{"member": "desk.all", "why": "once"}]))
+        _, rows = self.build(suite=self.SUITE)                                 # codex ran Desk: its run counts, not the record
+        self.assertEqual((rows["codex"]["suite"]["unsupported"], rows["codex"]["suite"]["resolved"]), (0, .6))
+
+    def test_a_member_a_run_names_counts_as_run_only_on_its_own_benchmark_version_and_dataset(self):
+        self.jobs[2] = replace(self.jobs[2], suite=dict(self.jobs[2].suite, members=["shop.retail", "desk.all"]))
+        _, rows = self.build(suite=self.SUITE)
+        self.assertTrue(self.goose(rows["goose"]["suite"]), rows["goose"]["suite"])
+
+    def test_under_a_suite_an_agent_is_one_row_whatever_backend_each_member_got(self):
+        got, rows = self.build(suite=self.SUITE)
+        self.assertEqual((sorted(r["agent"] for r in got["rows"]), rows["codex"]["runs"], "backend" in rows["codex"]["identity"]),
+                         (["codex", "goose"], ["desk", "one"], False))
+        board.check(self.jobs, AGENTS, suite=self.SUITE, rows=[rows["codex"]["key"]])       # the key the board gave is one it knows
+
+    def test_outside_a_suite_unsupported_counts_nowhere(self):
+        got, _ = self.build()
+        rows = [r for r in got["rows"] if r["has_runs"]]
+        self.assertEqual(sorted(r["agent"] for r in rows), ["codex", "codex", "goose"])       # a backend is a row of its own
+        goose = next(r for r in rows if r["agent"] == "goose")
+        self.assertEqual((goose["every"]["overall"]["capabilities"]["n"], goose["suite"]), (3, None))
+        self.assertNotIn("unsupported", str(got))
 
 
 if __name__ == "__main__":

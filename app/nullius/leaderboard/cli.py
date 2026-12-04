@@ -12,7 +12,7 @@ from . import labels as labelling, service, weighting, weights
 
 def options(parser):
     """The Leaderboard's input contract as options, the page's query string by other names."""
-    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: only the runs that record it, over its tasks alone; KEY is its default version")
+    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: only the runs that record it, over its tasks alone, each row's Suite line over all of them; KEY is its default version")
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
     parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
@@ -62,6 +62,13 @@ def _lines(result, row):
     # a row outside the view still says why: a run that cannot score has its warning
     for warning in row["warnings"]:
         yield f"  Warning: {warning}"
+    own = row["suite"]
+    if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
+        yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{own['n']} tasks · {own['supported']} supported"
+               f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] for b in own['benchmarks'])}" if own["benchmarks"] else "")
+               + f" · {own['unmeasured']} unmeasured")
+        if own["supported"] < own["n"]:
+            yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{own['supported']} supported"
     if not view:
         return
     counted = lambda cell: f"{cell['n']} shared" if shared else f"{cell['n']} tasks, not comparable"

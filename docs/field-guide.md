@@ -327,8 +327,13 @@ the page, and the command's text, give its definition.
 dialog, `--suite KEY@VERSION` on the command), the board counts only the runs
 that record that suite, over its tasks alone, and its rows are the agents that
 ran it. A run that records the version with another task list is left out and
-named in a warning. Every other rule is unchanged; coverage still counts against the whole
-benchmark version's labelled tasks.
+named in a warning. An agent is one row there, whatever backend each member's run got.
+Each row's *Suite* line counts every task of the suite, of the versions shown, whatever the view, the axes or
+the other rows: a member its runs record as Unsupported for it, and a task it did not measure, count as misses,
+so every row shares one denominator. It says how many tasks are supported (measured), Unsupported and unmeasured;
+*Suite adjusted* is the rates over the supported ones. Neither is ranked. Outside a suite nothing is Unsupported.
+Every other rule is unchanged: the axes, Overall and ranks compare the measured tasks, and coverage still counts
+against the whole benchmark version's labelled tasks.
 
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved

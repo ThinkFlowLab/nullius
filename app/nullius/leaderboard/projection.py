@@ -19,7 +19,15 @@ graded attempt at its score. A cell is their mean over its tasks, None with none
 ``shared`` reads the tasks every cohort row evaluated; ``every`` a row's own. pass^k is ``attempts.for_tasks``
 over the same tasks, those of runs ``attempts.for_job`` reads (``attempts.readable``), each benchmark version
 apart as a cell's rates are, a version with no task it reads there left out: beside the cells, per axis under
-``evidence``, in no rate. Coverage is a row's evaluated tasks of an axis over the tasks the labels give it at the
+``evidence``, in no rate.
+
+``suite``, a suite's board alone: the suite's tasks (benchmark, version, dataset, unit), and by row those of the
+members its agent does not fit (``unsupported``). Each row then holds ``suite``, over every one of those tasks
+whatever its axes or the other rows: both rates with the tasks it did not measure as misses, so every row shares one
+denominator, how many it measured (``supported``), how many are unsupported and how many are still unmeasured, and
+``adjusted``, both rates over the tasks it measured. A task of the row's own runs wins over a record. Never ranked.
+
+Coverage is a row's evaluated tasks of an axis over the tasks the labels give it at the
 versions its own runs record, counted from the listings given; ``labelled`` is None, shown "?", when one of them is
 missing, lacks a task any row recorded under that list's own id or a listed copy's task, or a run records a dataset
 its version does not declare.
@@ -219,7 +227,8 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
             cohort: Sequence[str] | None = None, axes: Sequence[str] = labelling.AXES, unchecked: str = "omit",
             listings: Mapping[tuple, Sequence[str]] | None = None, trials: dict | None = None,
             weights: Mapping[str, Mapping[str, float]] | None = None,
-            vector: Mapping[str, float] | None = None) -> dict:
+            vector: Mapping[str, float] | None = None, suite: Sequence[tuple] | None = None,
+            unsupported: Mapping[str, Sequence[tuple]] | None = None) -> dict:
     """``rows``: each row's runs by its key. ``benchmarks``: every version, resolved. ``labels``: ``labels.load``'s.
     ``cohort``: the rows compared on shared tasks; None is every row with an evaluated task of a shown axis, and an
     unknown key is refused. ``axes``: those shown; another leaves Overall. ``listings``: the unit ids of
@@ -231,7 +240,7 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
     with no weight counts by 1. Overall is then the mean of its family's shown axes'
     values, each axis once, one with no value left out. ``vector``: a number per axis, None for no vector; an axis's
     value stays the tasks', and Overall is its family's shown axes' values, each by its weight, 1 with none, over
-    their total. pass^k and coverage count each task once.
+    their total. pass^k and coverage count each task once. ``suite`` and ``unsupported``: the module's docstring.
     ``held``, per view, is the benchmarks that give each axis a task: of the shared ones, of every row's evaluated
     tasks under ``every``."""
     if unchecked not in labelling.UNCHECKED:
@@ -243,7 +252,8 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
     defined = {(b["key"], definitions.version_identity(b)): tuple((d["id"], d.get("subset_of")) for d in b.get("datasets") or [])
                for b in benchmarks}
     inputs = (unchecked, tuple(axes), None if cohort is None else tuple(cohort), defined,
-              {k: tuple(v) for k, v in (listings or {}).items()}, dict(labels))
+              {k: tuple(v) for k, v in (listings or {}).items()}, dict(labels),
+              None if suite is None else tuple(sorted(set(suite))), {k: tuple(sorted(set(v))) for k, v in (unsupported or {}).items() if v})
     # each job's trials as the call found them: the key, the copies and the trials handed back all read these
     held = {k: tuple((j, tuple(j.trials)) for j in v) for k, v in rows.items()}
     key = (*inputs, tuple((k, tuple(_snapshot(j, ts) for j, ts in v)) for k, v in held.items()))
@@ -260,7 +270,7 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
         out[name] = {"runs": list(row["runs"]), "warnings": list(row["warnings"]), "evaluated": row["evaluated"],
                      "every": _view(row["tasks"], row["every"], axes, weights, vector),
                      "shared": _view(row["shared_tasks"], row["shared"], axes, weights, vector) if row["shared"] is not None else None,
-                     "coverage": deepcopy(row["coverage"])}
+                     "coverage": deepcopy(row["coverage"]), "suite": deepcopy(row["suite"])}
         if trials is not None:
             # the caller's own trials, never the reuse's: each where it is among this row's runs
             trials[name] = {view: {family: [held[name][j][1][t] for j, t in at] for family, at in families.items()}
@@ -269,7 +279,7 @@ def project(rows: Mapping[str, Sequence], benchmarks: Sequence[dict], labels: Ma
             "held": deepcopy(base["held"]), "n": dict(base["n"])}
 
 
-def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
+def _base(unchecked, axes, cohort, defined, listings, labels, suite, unsupported, rows) -> dict:
     """What ``project`` gives that no function or weight changes: each row's tasks, its pass^k and coverage, the
     cohort and the warnings."""
     none = labelling.Labels()
@@ -279,11 +289,12 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
 
     copied, observed = {}, {}
 
-    def same(benchmark, version, dataset, unit):
+    def same(benchmark, version, dataset, unit, recorded=True):
         """The task's id: its whole dataset's, then its copy's. The unit is kept as its own list recorded it, which its
-        listing is checked against."""
+        listing is checked against; ``recorded`` False for one no run recorded."""
         dataset = whole(benchmark, version, dataset)
-        observed.setdefault((benchmark, version), {}).setdefault(dataset, set()).add(unit)
+        if recorded:
+            observed.setdefault((benchmark, version), {}).setdefault(dataset, set()).add(unit)
         if (benchmark, version, dataset) not in copied:
             copied[benchmark, version, dataset] = labels.get(benchmark, none).same(version, dataset)
         return (benchmark, version, *copied[benchmark, version, dataset].get(unit, (dataset, unit)))
@@ -296,6 +307,18 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
         return cache[tid]
 
     per_row = {key: _tasks(jobs, same, axes_of) for key, jobs in rows.items()}
+    every = {same(*raw, recorded=False) for raw in suite or ()}
+
+    def summary(tasks, key):
+        """The row over the suite's every task (the module's docstring); None outside a suite."""
+        if suite is None:
+            return None
+        got = [tasks[tid] for tid in every if tid in tasks and tasks[tid].resolved is not None]
+        no = {same(*raw, recorded=False) for raw in unsupported.get(key, ())} & every - {t.id for t in got}
+        n = len(every)
+        return {"n": n, "resolved": sum(t.resolved for t in got) / n if n else None, "mean_score": sum(t.score for t in got) / n if n else None,
+                "supported": len(got), "unsupported": len(no), "unmeasured": n - len(got) - len(no), "adjusted": _rates(got),
+                "benchmarks": [dict(benchmark=b, version=v) for b, v in sorted({tid[:2] for tid in no})]}
     evaluated = {key: {tid for tid, t in tasks.items() if t.resolved is not None} for key, (tasks, _, _) in per_row.items()}
     # nothing asked: the rows a shown axis can score; one with other tasks only would leave no task shared
     cohort = (list(dict.fromkeys(cohort)) if cohort is not None else
@@ -376,6 +399,6 @@ def _base(unchecked, axes, cohort, defined, listings, labels, rows) -> dict:
                     "shared_tasks": own, "shared": fixed(own) if key in cohort else None,
                     "coverage": {a: {"evaluated": sum(a in tasks[tid].axes for tid in evaluated[key]), "labelled": total(runs, a)}
                                  for a in axes},
-                    "trials": {"every": ran(tasks.values()), "shared": ran(own)}}
+                    "trials": {"every": ran(tasks.values()), "shared": ran(own)}, "suite": summary(tasks, key)}
     return {"cohort": cohort, "warnings": warnings, "rows": out, "held": held,
             "n": {a: sum(a in axes_of(tid) for tid in shared) for a in axes}}
