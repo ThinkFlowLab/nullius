@@ -160,7 +160,14 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `counts` | Trials per outcome. | derived | any |
 | `total_input_tokens` | Prompt tokens across the run. | derived | any |
 | `total_cache_tokens` | The part of those served from cache, as each trial's `result.json` records it. | derived | any |
-| `performance.cacheHitRate` | Standard job report. P50, P95, mean and sample count of trial percentages (cache reads ÷ all input tokens × 100). Includes recorded trials with reported cache counts and positive input. | derived | standard |
+| `performance` | Standard job report. P50, interpolated P95, mean and sample count `n` per metric across recorded trials with that measurement. | derived | standard |
+| `performance.wallMs` | Agent execution window in milliseconds, expanded to include its observed trace when available. | measured | standard |
+| `performance.modelCalls` | Model calls sent through the trial's relay. | measured | standard |
+| `performance.inputTokens`, `performance.outputTokens` | Total prompt and completion tokens reported by the trial's relay. | measured | standard |
+| `performance.llmMs`, `performance.toolMs` | Milliseconds attributed to model and tool calls by the trace. Overlapping intervals count once. Missing call timings leave the corresponding metric absent. | derived | standard |
+| `performance.toolCalls` | Observed tool executions. Absent when the trace contains no tool events. | measured | standard |
+| `performance.otherMs` | Milliseconds in the trace window outside the measured LLM and tool intervals, including uninstrumented work. | derived | standard |
+| `performance.cacheHitRate` | Percentage of the trial's input tokens served from cache. Requires reported cache counts and positive input. | derived | standard |
 | `total_output_tokens` | Completion tokens. | derived | any |
 | `total_cost_usd` | The trials' recorded costs, each its last try's, summed: an estimate, not a bill. Shows — when none recorded one. | derived | any |
 | `total_cost_all_tries_usd` | `total_cost_usd` plus the recorded costs of the tries later tries replaced. | derived | any |

@@ -717,7 +717,8 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         every = list(now.values())
         updated = merge.result_of([{"result": old, "trials": list(now)}], every)
         performance = dict(old.get("performance") or {})
-        performance.pop("cacheHitRate", None)
+        for key in job.PERFORMANCE_METRICS:
+            performance.pop(key, None)
         performance.update(updated.pop("performance", {}))
         out = dict(old, **{k: v for k, v in updated.items() if k != "budget"})
         out.pop("performance", None)

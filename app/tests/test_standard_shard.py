@@ -118,6 +118,39 @@ class JobFiles(unittest.TestCase):
         merged = merge.result_of([{"result": report, "trials": trials}], trials)
         self.assertEqual(merged["performance"], expected)
 
+    def test_trial_and_report_include_observed_performance(self):
+        calls = [
+            {"status": 200, "t0": 1, "t1": 5, "reply": {"usage": {
+                "input": 20, "output": 5, "cached": 10, "cache_read_reported": True,
+            }}},
+            {"refused": True, "t0": 5, "t1": 6},
+        ]
+        steps = [{"source": "agent", "timestamp": job.iso(2), "tool_calls": [
+            {"tool_call_id": "a", "function_name": "a"}, {"tool_call_id": "b", "function_name": "b"},
+        ], "extra": {"ended_at": job.iso(3)}}]
+        expected = {"wallMs": 6000, "modelCalls": 1, "llmMs": 3000, "inputTokens": 20,
+                    "outputTokens": 5, "toolCalls": 2, "toolMs": 1000, "otherMs": 2000, "cacheHitRate": 50}
+
+        def write_trial(directory, steps):
+            return job.write_trial(directory, job="test", bench=BENCH, other=AGENT, model="m", unit="u",
+                                   t0=1, t1=7, produce=(1, 7), score=None, exception=None, calls=calls,
+                                   trajectory={"steps": steps})
+
+        with tempfile.TemporaryDirectory() as directory:
+            trial = write_trial(os.path.join(directory, "full"), steps)
+            job.write_result(directory, "test", 1, 7, [trial], 1)
+            report = read(os.path.join(directory, "result.json"))
+            self.assertEqual(report["performance"], {
+                key: {"p50": value, "p95": value, "mean": value, "n": 1} for key, value in expected.items()
+            })
+
+            unknown = write_trial(os.path.join(directory, "unknown"), [])
+            self.assertNotIn("toolCalls", unknown["agent_result"])
+            self.assertNotIn("toolMs", unknown["agent_result"])
+            incomplete = write_trial(os.path.join(directory, "incomplete"), [dict(steps[0], extra={})])
+            self.assertEqual(incomplete["agent_result"]["toolCalls"], 2)
+            self.assertNotIn("toolMs", incomplete["agent_result"])
+
     def test_a_write_that_fails_leaves_the_file_as_it_was(self):
         tmp = tempfile.mkdtemp(prefix="nullius-jobfiles-"); self.addCleanup(shutil.rmtree, tmp, True)
         d = write_shard(tmp, "j", ["u-1"], 1, 1)
