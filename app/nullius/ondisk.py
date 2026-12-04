@@ -6,6 +6,7 @@ import errno
 import hashlib
 import os
 import stat
+import time
 import uuid
 
 # a handle that searches a folder without reading it: a folder its writer cannot list (0300) is written all the same
@@ -57,16 +58,60 @@ def write_whole(path, data, mode=None) -> None:
             os.close(folder)
 
 
+FIRST_WAIT = 1.0         # seconds an opener waits for a lock file made at this moment by another to get its mode
+
+
+def _lock_file(path) -> int:
+    """*path* open to write, as a lock wants it (NFS locks need a writable descriptor): a regular file, no link
+    followed, never replaced nor removed. Made when missing, owner read and write whatever the umask; one of
+    this user's left without owner write (its maker stopped before setting its mode) gets it back, in place;
+    another refusal is tried again for a moment."""
+    until = time.monotonic() + FIRST_WAIT
+    while True:
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+            made = True
+        except FileExistsError:
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                continue                              # gone since: made again
+            except PermissionError:
+                st = os.lstat(path)
+                if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o200:
+                    os.chmod(path, stat.S_IMODE(st.st_mode) | 0o200, follow_symlinks=False)
+                    continue
+                if time.monotonic() >= until:
+                    raise
+                time.sleep(0.005)
+                continue
+            made = False
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise OSError(errno.EINVAL, "not a regular file", os.fspath(path))
+            if made and stat.S_IMODE(st.st_mode) != 0o600:
+                os.fchmod(fd, 0o600)                  # published already: on failure it stays, for the next to repair
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+
 @contextlib.contextmanager
 def locked(path):
-    """One holder of ``path`` at a time, across processes. The file holds nothing."""
+    """One holder of ``path`` at a time, across processes and threads. The file holds
+    nothing and is never a link or a special file."""
     import fcntl                                      # POSIX only: imported where the lock is taken
-    with open(path, "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    fd = _lock_file(os.fspath(path))
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 def sha256_of(path) -> str:

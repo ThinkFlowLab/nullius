@@ -218,6 +218,116 @@ class Lock(unittest.TestCase):
             pass
 
 
+    def lock_path(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        return tmp, os.path.join(tmp, "thing.lock")
+
+    def test_two_first_holders_under_a_strict_umask_both_get_it(self):
+        # the second, refused while the first sets the new file's mode, tries again instead of failing
+        tmp, path = self.lock_path()
+        old = os.umask(0o277); self.addCleanup(os.umask, old)
+        real, paused, resume, got = os.fchmod, threading.Event(), threading.Event(), []
+
+        def fchmod(fd, mode):
+            if not paused.is_set():
+                paused.set(); resume.wait(5)
+            real(fd, mode)
+
+        def hold():
+            with ondisk.locked(path):
+                got.append(1)
+        with mock.patch.object(os, "fchmod", fchmod):
+            one = threading.Thread(target=hold); one.start(); self.assertTrue(paused.wait(5))
+            two = threading.Thread(target=hold); two.start(); two.join(0.2)
+            resume.set(); one.join(5); two.join(5)
+        self.assertEqual(got, [1, 1])
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        with ondisk.locked(path):                                  # and again, the file there
+            pass
+        self.assertEqual(os.listdir(tmp), ["thing.lock"])
+
+    def test_a_write_only_lock_in_a_folder_that_cannot_be_written_is_held(self):
+        tmp, path = self.lock_path()
+        open(path, "w").close(); os.chmod(path, 0o200); os.chmod(tmp, 0o500)
+        self.addCleanup(os.chmod, tmp, 0o700)
+        with ondisk.locked(path):
+            pass
+
+    def test_no_hard_link_is_needed(self):
+        tmp, path = self.lock_path()
+        with mock.patch.object(os, "link", side_effect=OSError(95, "Operation not supported")):
+            with ondisk.locked(path):
+                pass
+
+    def test_a_lock_that_cannot_be_made_holds_no_descriptor(self):
+        tmp, path = self.lock_path()
+        old = os.umask(0o277); self.addCleanup(os.umask, old)                  # a new file that needs its mode set
+        before = len(os.listdir("/proc/self/fd"))
+        with mock.patch.object(os, "fchmod", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                with ondisk.locked(path):
+                    pass
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        with ondisk.locked(path):                                  # the file left is the lock, held as any other
+            pass
+
+    def test_a_maker_that_fails_after_another_entered_never_lets_a_third_in(self):
+        tmp, path = self.lock_path()
+        old = os.umask(0o277); self.addCleanup(os.umask, old)
+        paused, resume, inside, leave, order = threading.Event(), threading.Event(), threading.Event(), threading.Event(), []
+
+        def fchmod(fd, mode):
+            paused.set(); resume.wait(5)
+            raise OSError(5, "Input/output error")
+
+        def make():
+            with self.assertRaises(OSError):
+                with ondisk.locked(path):
+                    order.append("A")
+
+        def second():
+            with ondisk.locked(path):
+                inside.set(); leave.wait(5); order.append("B")
+
+        def third():
+            with ondisk.locked(path):
+                order.append("C")
+        with mock.patch.object(os, "fchmod", fchmod):
+            a = threading.Thread(target=make); a.start(); self.assertTrue(paused.wait(5))
+            b = threading.Thread(target=second); b.start(); self.assertTrue(inside.wait(5))
+            resume.set(); a.join(5)
+        c = threading.Thread(target=third); c.start(); c.join(0.3)
+        self.assertTrue(c.is_alive())                              # B still holds the one lock
+        leave.set(); b.join(5); c.join(5)
+        self.assertEqual(order, ["B", "C"])
+
+    def test_a_lock_left_by_a_maker_killed_before_its_mode_is_used_again(self):
+        tmp, path = self.lock_path()
+        app = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(ondisk.__file__))))
+        killed = textwrap.dedent(f"""
+            import os, signal, sys
+            sys.path.insert(0, {os.path.join(app, "app")!r})
+            from nullius import ondisk
+            os.umask(0o277)
+            os.fchmod = lambda fd, mode: os.kill(os.getpid(), signal.SIGKILL)
+            with ondisk.locked({path!r}):
+                pass
+        """)
+        self.assertEqual(subprocess.run([sys.executable, "-c", killed]).returncode, -9)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o400)
+        later = f"import sys; sys.path.insert(0, {os.path.join(app, 'app')!r}); from nullius import ondisk\nwith ondisk.locked({path!r}): pass"
+        for _ in range(2):
+            self.assertEqual(subprocess.run([sys.executable, "-c", later], capture_output=True).returncode, 0)
+        self.assertEqual(os.listdir(tmp), ["thing.lock"])
+
+    def test_a_linked_lock_is_refused(self):
+        tmp, path = self.lock_path()
+        target = os.path.join(tmp, "elsewhere")
+        open(target, "w").close(); os.symlink(target, path)
+        with self.assertRaises(OSError):
+            with ondisk.locked(path):
+                pass
+
 class Digest(unittest.TestCase):
     def test_it_is_the_sha256_of_the_bytes(self):
         with tempfile.NamedTemporaryFile(delete=False) as f:

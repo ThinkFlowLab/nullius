@@ -22,6 +22,7 @@ cannot drift (a test compares them).
 """
 from __future__ import annotations
 
+import io
 import os
 import json
 import re
@@ -268,11 +269,17 @@ INSTEAD: Dict[str, str] = {**RENAMED, "API_TOKEN": "MODEL_API_KEY", "API_URL": "
 def parse(path: str) -> List[Tuple[str, Optional[str], Optional[str]]]:
     """The file as a list of (line, key, value): key and value are None for
     a comment or blank line. Quotes around a value are dropped."""
-    out = []
     if not os.path.isfile(path):
-        return out
-    with open(path, encoding="utf-8") as fh:
-        if str(path).endswith(".json"):
+        return []
+    with open(path, "rb") as fh:
+        return _entries(fh.read(), str(path).endswith(".json"))
+
+
+def _entries(data: bytes, as_json: bool) -> List[Tuple[str, Optional[str], Optional[str]]]:
+    """``parse`` of a file's bytes."""
+    out = []
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as fh:
+        if as_json:
             try:
                 values = json.load(fh)
             except (ValueError, UnicodeError) as e:
@@ -457,6 +464,11 @@ def in_file(path: str) -> Dict[str, str]:
     return {k: v or "" for _, k, v in parse(path) if k}
 
 
+def values_of(data: bytes) -> Dict[str, str]:
+    """``in_file`` of settings.json's bytes, read once by the caller."""
+    return {k: v or "" for _, k, v in _entries(data, True) if k}
+
+
 def agent_key_names(env=None) -> List[str]:
     """The agent keys' names, as AGENT_KEYS lists them, each once: a name that
     is not one, or is already something else's (``reserved_agent_keys``), is
@@ -531,6 +543,13 @@ def agent_variable(name: str) -> Variable:
     return Variable(name, GROUPS[2], f"An agent key, {name}: sent to Harbor runs, to the agent that reads it.", "secret")
 
 
+def changing(path: str):
+    """One change of the file at a time, the page's and the command's: a lock beside it, owner-only like the file."""
+    path = os.fspath(path)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
+    return ondisk.locked(path + ".lock")
+
+
 def _write_lines(path: str, lines: List[str]) -> None:
     """Atomically replace one owner-only settings file; never print values."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
@@ -550,16 +569,20 @@ def take(path: str, name: str) -> Optional[str]:
     setting reads (``unread``)."""
     if name in BY_NAME or name in STARTUP or name in set(agent_key_names()):
         raise ValueError(f"{name} is a setting of its own; it is not moved")
-    value = in_file(path).get(name)
-    if value is None:
-        return None
-    lines = [line for line, key, _ in parse(path) if key != name]
-    while lines and not lines[-1].strip():
-        lines.pop()
-    _write_lines(path, lines)
-    if name in LOADED_KEYS:
-        os.environ.pop(name, None)
-        LOADED_KEYS.discard(name)
+    path = os.fspath(path)
+    if name not in in_file(path):
+        return None                     # nothing to take: no lock, nothing created
+    with changing(path):
+        value = in_file(path).get(name)
+        if value is None:
+            return None
+        lines = [line for line, key, _ in parse(path) if key != name]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        _write_lines(path, lines)
+        if name in LOADED_KEYS:
+            os.environ.pop(name, None)
+            LOADED_KEYS.discard(name)
     return value
 
 
@@ -619,13 +642,8 @@ def save(path: str, name: str, value: Optional[str]) -> None:
     save_many(path, {name: value})
 
 
-def save_many(path: str, changes: Dict[str, Optional[str]]) -> None:
-    """Set (or, with None, remove) variables in the file, keeping every
-    other line as it was, and apply each change to the process environment
-    unless the environment already held that variable. Every value is
-    validated before any is written - one bad value and nothing changes;
-    the file is written whole to a temporary name beside the target, then
-    renamed."""
+def _valid(changes: Dict[str, Optional[str]]) -> None:
+    """Every value valid, or ValueError naming each that is not."""
     problems = []
     listed = changes.get("AGENT_KEYS") if "AGENT_KEYS" in changes else os.environ.get("AGENT_KEYS", "")
     agents = set() if listed is None or _agent_key_names(listed) else {n.strip() for n in listed.split(",") if n.strip()}
@@ -640,42 +658,78 @@ def save_many(path: str, changes: Dict[str, Optional[str]]) -> None:
                 problems.append(f"{name} must be {why}.")
     if problems:
         raise ValueError(" ".join(problems))
-    # a setting saved under its new name takes its old one out of the file
-    old = {o for o, n in RENAMED.items() if n in changes and o not in changes}
-    lines, done = [], set()
-    for line, key, _ in parse(path):
-        if key in old:
-            if key in LOADED_KEYS:
-                os.environ.pop(key, None)
-                LOADED_KEYS.discard(key)
-            continue
-        if key in changes:
-            value = changes[key]
-            if value is not None and key not in done:
-                lines.append(f"{key}={value}")
-            done.add(key)       # a duplicate line is dropped rather than kept
-            continue
-        lines.append(line)
-    for name, value in changes.items():
-        if value is not None and name not in done:
-            lines.append(f"{name}={value}")
-    while lines and not lines[-1].strip():
-        lines.pop()
-    _write_lines(path, lines)
-    for name, value in changes.items():
-        if is_record(name) and name in os.environ and name not in LOADED_KEYS:
-            _merge_env(name, value or "")     # a record: the environment's fields stay over the file's
-            _FROM[name] = os.path.abspath(path)
-            continue
-        if name in os.environ and name not in LOADED_KEYS:
-            continue        # the process environment holds it; the file is for the next start
-        if value is None:
-            os.environ.pop(name, None)
-            LOADED_KEYS.discard(name)
-        else:
-            os.environ[name] = value
-            LOADED_KEYS.add(name)
-            _FROM[name] = os.path.abspath(path)
+
+
+def _not_shadowed(path: str, changes: Dict[str, Optional[str]]) -> None:
+    """ValueError when a custom provider's old name or URL is set while the file's record of it now holds
+    that field: the edit would be saved and never read (``providers.record``)."""
+    old = [(n, m.group(1), "name" if m.group(2) == "NAME" else "base") for n, v in changes.items()
+           if v is not None and (m := _ENDPOINT_VAR.match(n)) and m.group(2) != "API_KEY" and f"MODEL_{m.group(1)}" not in changes]
+    if not old:
+        return
+    held = in_file(path)
+    for name, i, field in old:
+        if field in (json_object(held.get(f"MODEL_{i}")) or {}):
+            raise ValueError(f"{name} is now part of the provider record MODEL_{i}. Reload, then save again.")
+
+
+def save_many(path: str, changes) -> Dict[str, Optional[str]]:
+    """Set (or, with None, remove) variables in the file, keeping every
+    other line as it was, and apply each change to the process environment
+    unless the environment already held that variable. Every value is
+    validated before any is written - one bad value and nothing changes;
+    the file is read, changed and written whole under ``changing``'s lock,
+    to a temporary name beside the target, then renamed, and the environment
+    changed before the lock is let go. ``changes`` may be a function of the
+    file's values, called under the lock, so it changes what is there now.
+    Returns the changes made."""
+    path = os.fspath(path)
+    if not callable(changes):
+        _valid(changes)
+    with changing(path):
+        if callable(changes):
+            changes = changes(in_file(path))
+            if not changes:
+                return changes
+            _valid(changes)
+        _not_shadowed(path, changes)
+        # a setting saved under its new name takes its old one out of the file
+        old = {o for o, n in RENAMED.items() if n in changes and o not in changes}
+        lines, done = [], set()
+        for line, key, _ in parse(path):
+            if key in old:
+                if key in LOADED_KEYS:
+                    os.environ.pop(key, None)
+                    LOADED_KEYS.discard(key)
+                continue
+            if key in changes:
+                value = changes[key]
+                if value is not None and key not in done:
+                    lines.append(f"{key}={value}")
+                done.add(key)       # a duplicate line is dropped rather than kept
+                continue
+            lines.append(line)
+        for name, value in changes.items():
+            if value is not None and name not in done:
+                lines.append(f"{name}={value}")
+        while lines and not lines[-1].strip():
+            lines.pop()
+        _write_lines(path, lines)
+        for name, value in changes.items():
+            if is_record(name) and name in os.environ and name not in LOADED_KEYS:
+                _merge_env(name, value or "")     # a record: the environment's fields stay over the file's
+                _FROM[name] = os.path.abspath(path)
+                continue
+            if name in os.environ and name not in LOADED_KEYS:
+                continue        # the process environment holds it; the file is for the next start
+            if value is None:
+                os.environ.pop(name, None)
+                LOADED_KEYS.discard(name)
+            else:
+                os.environ[name] = value
+                LOADED_KEYS.add(name)
+                _FROM[name] = os.path.abspath(path)
+    return changes
 
 
 def example() -> str:
