@@ -1,0 +1,216 @@
+{
+  "key": "webarena-infinity",
+  "title": "WebArena-Infinity",
+  "category": "Web browsing",
+  "domain": "Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), done through the browser.",
+  "scoring": "Task verifiers",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Pass or fail: each task's verifier reads the app's state after the agent. The score is the share passed.",
+    "A task gets 10 minutes, as the upstream sets it. A task that times out counts as failed.",
+    "The upstream's reported rates count a task passed when any of 3 tries passes; a task that timed out is not tried again. Set Tries per task to 3 to measure the same way.",
+    "The agent reads each page as text. With Screenshots on it also gets images of the page: choose a model that reads images."
+  ],
+  "upstream_limitations": [
+    "The upstream's step limit never reaches its agent: a task runs until 500 steps, its 10 minutes or the run's spend cap.",
+    "12 tasks already pass before the agent acts. An agent that does nothing passes these: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20.",
+    "While a task runs, its app listens on every network interface and lets anyone who reaches it change its state, with no password: run it on a network you trust."
+  ],
+  "limitations": [
+    "The paper's three agents do not run here: Nullius cannot route Gemini's calls to Google's own API, or Kimi's and Qwen's to their fixed addresses. Scores here do not compare with the paper's.",
+    "The Claude agent asks for claude-sonnet-4-6-20250514, an ID OpenRouter does not list. Nullius sends Claude Sonnet 4.6 in its place.",
+    "The Claude agent needs a provider that serves Anthropic Messages, such as OpenRouter. On the OpenAI provider its calls fail. Its tasks then count as failed.",
+    "The upstream's computer-use agents, claude-cu and gemini-cu, are not offered: they need a package the upstream does not declare. gemini-cu also calls Google's own API.",
+    "The upstream's function tasks are not offered. They test its apps; its reported rates use real tasks only.",
+    "On a machine with Google Chrome in /usr/bin or /usr/local/bin, the agent browses with that Chrome in place of the Chromium Nullius installs.",
+    "Keep the agent time limit at 34 minutes or more. Below it, a task cut by the limit ends as an error (\"no reply\") with no verdict. The task's browser can keep running after the stop.",
+    "When the agent time limit runs out, a task that is still ending counts as an error. Its verdict, already written, is not read."
+  ],
+  "datasets": [
+    {
+      "key": "all-apps",
+      "title": "All apps",
+      "tasks": 1620,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "Real tasks of 13 generated apps, graded easy, medium and hard. MIT License."
+    },
+    {
+      "key": "paper-apps",
+      "title": "Ten apps of the paper",
+      "tasks": 1260,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "The apps of the upstream's reported success rates. MIT License."
+    },
+    {
+      "key": "elation-clinical-records",
+      "title": "Elation clinical records",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "elation-patient-communication",
+      "title": "Elation patient communication",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "elation-prescriptions",
+      "title": "Elation prescriptions",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "figma-slides",
+      "title": "Figma Slides",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "figma-text-and-typography",
+      "title": "Figma text and typography",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "gitlab-plan-and-track",
+      "title": "GitLab plan and track",
+      "tasks": 140,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "gmail",
+      "title": "Gmail",
+      "tasks": 60,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "gmail-accounts-and-contacts",
+      "title": "Gmail accounts and contacts",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "handshake-career-exploration",
+      "title": "Handshake career exploration",
+      "tasks": 200,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "linear-account-settings",
+      "title": "Linear account settings",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "paypal-my-wallet",
+      "title": "PayPal My Wallet",
+      "tasks": 140,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "superhuman-general",
+      "title": "Superhuman",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    },
+    {
+      "key": "xero-invoicing",
+      "title": "Xero invoicing",
+      "tasks": 120,
+      "official": "https://github.com/web-arena-x/webarena-infinity",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own verifier reads the app's state after the agent: passed or failed.",
+      "notes": "MIT License."
+    }
+  ],
+  "citation": "@article{zhou2026wainf,\n  title   = \"WebArena-Infinity: Generating Browser Environments with Verifiable Tasks at Scale\",\n  author  = \"Shuyan Zhou\",\n  journal = \"shuyanzhou.com\",\n  year    = \"2026\",\n  month   = \"March\",\n  url     = \"https://webarena.dev/webarena-infinity/\"\n}",
+  "citation_source": "https://github.com/web-arena-x/webarena-infinity#citation",
+  "task_count": 1620,
+  "evidence": [
+    {
+      "label": "Verifier said",
+      "path": "verifier"
+    },
+    {
+      "label": "Steps",
+      "path": "steps"
+    },
+    {
+      "label": "Agent errors",
+      "path": "agent_errors"
+    }
+  ]
+}

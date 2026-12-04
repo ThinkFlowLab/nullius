@@ -1,0 +1,275 @@
+[
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--model",
+    "values": "gpt, gemini-flash, gemini-pro, claude, gemini-cu, claude-cu, kimi, qwen",
+    "default": "gpt",
+    "nullius": "option:agent"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "gpt: browser-use ChatOpenAI(model=\"gpt-4o\"), OPENAI_API_KEY",
+    "values": "gpt-4o",
+    "default": "gpt-4o",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "gpt in another model's place",
+    "values": "any chat model",
+    "default": "gpt-4o",
+    "nullius": "setup:model"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "gemini-flash: browser-use ChatGoogle(model=\"gemini-3-flash-preview\"), GOOGLE_API_KEY",
+    "values": "gemini-3-flash-preview",
+    "default": "gemini-3-flash-preview",
+    "nullius": "not offered - it calls Google's own Gemini API, which the relay does not serve"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "gemini-pro: browser-use ChatGoogle(model=\"gemini-3-pro-preview\"), GOOGLE_API_KEY",
+    "values": "gemini-3-pro-preview",
+    "default": "gemini-3-pro-preview",
+    "nullius": "not offered - Google's own Gemini API, which the relay does not serve; OpenRouter no longer lists the model"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "claude: browser-use ChatAnthropic(model=\"claude-sonnet-4-6-20250514\"), ANTHROPIC_API_KEY",
+    "values": "claude-sonnet-4-6-20250514, sent as Claude Sonnet 4.6 (anthropic/claude-sonnet-4.6 on OpenRouter, the model vision_agents.ClaudeComputerUseAgent names): OpenRouter lists no model dated 20250514",
+    "default": "claude-sonnet-4-6-20250514",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "gemini-cu: vision_agents.GeminiComputerUseAgent, gemini-2.5-computer-use-preview-10-2025, GOOGLE_API_KEY",
+    "values": "gemini-2.5-computer-use-preview-10-2025",
+    "default": "gemini-2.5-computer-use-preview-10-2025",
+    "nullius": "not offered - Google's own Gemini API, which the relay does not serve; it also imports playwright, which the project does not declare"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "claude-cu: vision_agents.ClaudeComputerUseAgent, claude-sonnet-4-6 with computer_20251124, ANTHROPIC_API_KEY",
+    "values": "claude-sonnet-4-6",
+    "default": "claude-sonnet-4-6",
+    "nullius": "not offered - it imports playwright, which the project does not declare"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "kimi: vision_agents.KimiVisionAgent, kimi-k2.5 at https://api.moonshot.ai/v1, KIMI_API_KEY",
+    "values": "kimi-k2.5",
+    "default": "kimi-k2.5",
+    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
+    "setting": "qwen: vision_agents.Qwen35VLAgent, qwen3.5-plus at https://dashscope-intl.aliyuncs.com/compatible-mode/v1, DASHSCOPE_API_KEY",
+    "values": "qwen3.5-plus",
+    "default": "qwen3.5-plus",
+    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--task-id",
+    "values": "task ids, comma-separated",
+    "default": "none (every task)",
+    "nullius": "fixed:the unit's task - one unit is one task"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--difficulty",
+    "values": "easy, medium, hard",
+    "default": "none (every task)",
+    "nullius": "not offered - a task set cuts a dataset by its Difficulty category"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--max-steps",
+    "values": "a whole number",
+    "default": "50",
+    "nullius": "not offered - evaluation/agents.py:204 passes it to Agent(), which browser-use 0.11.9 never reads, and :210 calls agent.run() without it: browser-use's own default of 500 applies"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--use-vision",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "option:use_vision"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--workers",
+    "values": "a whole number",
+    "default": "4",
+    "nullius": "fixed:1 - one unit is one task; Nullius runs units side by side"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--base-port",
+    "values": "a port",
+    "default": "8001",
+    "nullius": "fixed:a free port the unit holds - the runner kills whatever listens on the port it is given"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--env-host",
+    "values": "localhost or a host of running app servers",
+    "default": "localhost",
+    "nullius": "fixed:localhost - the runner starts the app's server itself"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--output-dir",
+    "values": "a folder",
+    "default": "<web-app>/results",
+    "nullius": "fixed:the unit's folder - the trial keeps it"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--web-app",
+    "values": "an app folder",
+    "default": "apps/gitlab-org-management",
+    "nullius": "dataset:all-apps"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--task-suite real-tasks",
+    "values": "real-tasks, function-tasks",
+    "default": "real-tasks",
+    "nullius": "dataset:all-apps"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--task-suite function-tasks",
+    "values": "function-tasks",
+    "default": "real-tasks",
+    "nullius": "not offered - the upstream's functional tests of each app, used to filter its apps; its reported rates are over real tasks"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--repetitions",
+    "values": "a whole number",
+    "default": "1",
+    "nullius": "option:repetitions"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--failed-only",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:on with more than one try - as run_all_apps.sh and pipeline.py pass it"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--no-skip-timeout",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:off - the upstream's default: a timed-out task is not tried again"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--resume-dir",
+    "values": "a partial results folder",
+    "default": "none",
+    "nullius": "not offered - nullius standard rerun runs unfinished tasks again"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "--tag",
+    "values": "a word",
+    "default": "none",
+    "nullius": "fixed:none - it only names the results folder"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "STAGGER_DELAY",
+    "values": "seconds between worker starts",
+    "default": "5",
+    "nullius": "fixed:5 - the upstream's; one worker starts at once"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "load_dotenv()",
+    "values": "a .env file in or above the evaluation folder",
+    "default": "the first one found",
+    "nullius": "fixed:not read - PYTHON_DOTENV_DISABLED; the agent's key is the relay's word"
+  },
+  {
+    "entry": "evaluation/tasks.py",
+    "setting": "TASK_TIMEOUT",
+    "values": "seconds",
+    "default": "600",
+    "nullius": "fixed:600 - the upstream's"
+  },
+  {
+    "entry": "evaluation/run_eval_parallel.py",
+    "setting": "headless",
+    "values": "True, False",
+    "default": "True",
+    "nullius": "fixed:True - the upstream's"
+  },
+  {
+    "entry": "evaluation/agents.py",
+    "setting": "_EXTRA_CHROME_ARGS",
+    "values": "Chrome flags",
+    "default": "--disable-gpu --disable-software-rasterizer --disable-extensions --no-sandbox",
+    "nullius": "fixed:the upstream's flags - as published"
+  },
+  {
+    "entry": "setup.sh",
+    "setting": "playwright install chromium",
+    "values": "Chromium",
+    "default": "the newest playwright's",
+    "nullius": "fixed:playwright 1.58.0's Chromium in the driver's install, named by PLAYWRIGHT_BROWSERS_PATH - setup.sh's step fails at this commit; browser-use 0.11.9 tries Google Chrome at /usr/bin/google-chrome-stable, /usr/bin/google-chrome and /usr/local/bin/google-chrome first"
+  },
+  {
+    "entry": "setup.sh",
+    "setting": "playwright install-deps chromium",
+    "values": "Chromium's system packages",
+    "default": "with sudo",
+    "nullius": "option:browser"
+  },
+  {
+    "entry": "infra/run_all_apps.sh",
+    "setting": "--repetitions",
+    "values": "a whole number",
+    "default": "3",
+    "nullius": "option:repetitions"
+  },
+  {
+    "entry": "infra/run_all_apps.sh",
+    "setting": "--workers",
+    "values": "a whole number",
+    "default": "8",
+    "nullius": "fixed:1 - one unit is one task; Nullius runs units side by side"
+  },
+  {
+    "entry": "infra/run_all_apps.sh",
+    "setting": "apps",
+    "values": "every app with a real-tasks.json",
+    "default": "all 13",
+    "nullius": "dataset:all-apps"
+  },
+  {
+    "entry": "infra/pipeline.py",
+    "setting": "the generation pipeline",
+    "values": "--app-name, --docs-path, --model, --workers, --repetitions",
+    "default": "none",
+    "nullius": "not offered - it generates new apps and tasks with Claude Code; its phase 5 evaluates them with run_eval_parallel.py"
+  },
+  {
+    "entry": "browser_use/config.py (a dependency, browser-use 0.11.9)",
+    "setting": "ANONYMIZED_TELEMETRY",
+    "values": "true, false",
+    "default": "true",
+    "nullius": "fixed:false - its PostHog client joins its sender thread at exit with no time limit; a stalled DNS lookup keeps a runner that has written its verdict from ending"
+  },
+  {
+    "entry": "bench/analysis/plot_main_results.py",
+    "setting": "APPS",
+    "values": "the apps of the reported rates",
+    "default": "ten apps",
+    "nullius": "dataset:paper-apps"
+  }
+]
