@@ -532,7 +532,8 @@ def api_run(run_id):
 @api("run")
 def api_run_stop(run_id):
     ex = _run(run_id)
-    ex.stop()
+    if not execution.stop(ex):                   # a suite's Stop is its whole queue's, saved before its runs are told
+        raise _Refused(503, "the Stop could not be saved, so no run was told: stop it again")
     return _json(ex.summary())
 
 

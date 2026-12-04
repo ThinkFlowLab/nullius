@@ -549,6 +549,10 @@ class RunRoutes(unittest.TestCase):
         for _ in range(200):
             if ex.pid: break
             time.sleep(0.02)
+        with patch.object(execution, "stop", lambda ex: False):              # a queue's Stop that could not be saved: said, none told
+            s = self.client.post(f"/run/{r.json['id']}/stop", headers={"Origin": "http://localhost", "X-CSRF-Token": self.csrf}); self.addCleanup(s.close)
+        self.assertEqual((s.status_code, s.json["ok"], ex.state), (503, False, "running"))
+        self.assertIn("no run was told", s.json["error"])
         s = self.client.post(f"/run/{r.json['id']}/stop", headers={"Origin": "http://localhost", "X-CSRF-Token": self.csrf}); self.addCleanup(s.close)
         self.assertEqual(s.status_code, 200); self.assertEqual(s.json["state"], "stopping")       # said at once
         ex.thread.join(10); self.assertEqual((ex.state, ex.exit_code), ("stopped", 130))

@@ -683,6 +683,9 @@ class Runs(Case):
         for _ in range(400):
             if "started" in "\n".join(self.get(f"/runs/{run_id}").json["log"]): break
             time.sleep(0.02)
+        with patch.object(execution, "stop", lambda ex: False):              # a queue's Stop that could not be saved
+            s = self.post(f"/runs/{run_id}/stop", environ_base={"REMOTE_ADDR": "10.0.0.7"})
+        self.assertEqual((s.status_code, "no run was told" in s.json["error"]), (503, True))
         s = self.post(f"/runs/{run_id}/stop", environ_base={"REMOTE_ADDR": "10.0.0.7"})
         self.assertEqual((s.status_code, s.json["id"]), (200, run_id))
         self.assertIn(s.json["state"], ("stopping", "stopped"))

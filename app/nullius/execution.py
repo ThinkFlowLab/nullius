@@ -108,6 +108,25 @@ removes when it ends, a Stop included. On this machine the run reads the
 store itself, and nothing is sent. Log lines pass through
 ``redact`` before they are kept.
 
+Runs of one queue (``Plan.queue``, the id of one submission of a suite, in
+every run's plan and record) are started by one launch and
+run one after the other: each names the run before it (``Plan.after``) in the
+plan saved before the launch's decision. A run waits, ``preparing``, until the
+record of that run on disk says it ended, whatever its outcome; a record
+missing or unreadable holds the queue. Its turn is saved (``promoted``) before
+anything of it starts, so a restart waits again or goes on, never both. One
+Stop is the queue's (``stop``): saved as a flag in its first run's folder
+(``QUEUE_STOP``, naming the queue) before any run is told, it ends the run
+under way and every run still waiting. While a run of the queue has not ended
+none of them runs a part again nor is deleted (``queue_open``); once all have,
+a run that runs tasks again is no longer the queue's: its Stop is its own and
+the queue's flag does not reach it. A queue's records are of ``QUEUE_VERSION``,
+so a Nullius from before queues leaves them alone. What a queue's run is to
+its queue is in its record too (``member``): a run whose plan cannot be read
+back at ``restore`` is held as that (``Execution.lost``), on the pages and
+under the queue's Stop, and holds the runs after it until no process of it is
+left on this machine; then it ends ``failed`` and the queue goes on.
+
 What the run is doing is said in stages (``nullius/progress.py``): the steps
 here that get a host ready - connect, uv, the tasks, app/, a pinned Harbor -
 each a ``[nullius] stage=...`` line in the run's log, and the run's own (the
@@ -127,6 +146,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -157,6 +177,9 @@ STOP_POLL = 0.5                               # how often a running command look
 STOP_WAIT = 20.0                              # seconds a Stop's own commands on the target take at most: the kill and the last copy back, together
 LAUNCH_GRACE = 5.0                            # seconds a restart waits for a part a launcher claimed to start (_settle)
 UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh"
+QUEUE_STOP = "queue.stop"                     # in a queue's first run's folder: its Stop, saved before any of its runs is told (``stop``)
+QUEUE_VERSION = 2                             # of a queue's run's record: a Nullius that knows no queue reads it as a later one's and leaves it
+QUEUE_POLL = 1.0                              # seconds between a waiting run's looks at the record of the run before it
 RECORD = "run.json"                           # the run as it is now (``Execution._save``)
 PLAN = "plan.json"                            # its plan, recipe included, without the scripts: they are run.sh and each part's file
 VERSION = 1                                   # of the record; one without it holds its plan and every trial it said (``recorded``)
@@ -289,6 +312,10 @@ class Plan:
     keyless: bool = False                     # nothing in it calls a model (the standard's controls): handed no key and no endpoint at all
     licences: dict = field(default_factory=dict)     # the standard's on a host: {"benchmark", "names", "providers"} - what it is sent of that benchmark's licences
     roles: dict = field(default_factory=dict)        # by role, its own provider's {key_var, url_var, base_url}: the standard's judge or user simulator
+    queue: str = ""                           # the queue it is a run of, the id of one submission: a suite's runs, one after the other (``Execution._turn_comes``)
+    queue_runs: list = field(default_factory=list)   # every run of that queue, by name, in order: the first holds its Stop (``QUEUE_STOP``)
+    queue_recipe: dict = field(default_factory=dict) # the suite's own recipe the queue was compiled from: what "Run the rest" compiles again
+    after: str = ""                           # the run of its queue it waits for: it starts once that run's saved record says it ended
 
     def steps(self) -> List[dict]:
         return [p for p in self.parts if p.get("script")] or [{"id": "run", "label": "the run", "script": self.script, "whole": True}]
@@ -425,6 +452,7 @@ class Execution:
         self._run_plain = run or subprocess_run
         self._run = run or (lambda argv, timeout=600.0, stdin=None: subprocess_run(argv, timeout, stdin, stop=self._stop))
         self._credentials(key, url, env, agent_keys)
+        self._given = (key, url, env, agent_keys)    # read again when its turn in a queue comes (``_turn_comes``)
         # the benchmark's licences a standard run on a host is sent: read from its store at each launch, unless given
         self._licences_given = licences
         self._redact: List[str] = []              # the licences' values sent, as text: never in a log line
@@ -455,6 +483,10 @@ class Execution:
         self.launched: str = rec.get("launched") or ""
         # the fresh checks passed, the run's name on a host its own (``_checked``): None for a record from before the field
         self.checked: Optional[bool] = rec.get("checked") if record else False
+        # its turn in its queue came, saved before anything of it starts (``_turn_comes``); a run of no queue has no turn to wait for
+        self.promoted: bool = bool(rec.get("promoted")) or not plan.after
+        # why its plan could not be read back (``_lost``): held as its record says it, nothing of it run from here
+        self.lost: str = ""
         if self.state == "stopping":               # a Stop that a restart interrupted: finish it, do not run on
             self._stop.set()
         self.log_offset = int(rec.get("log_offset", 0))
@@ -558,14 +590,18 @@ class Execution:
         ``plan.json`` saved as one, its plan in it, no other file written.
         Nothing once ``deleted``: False."""
         with self._turn:
-            if self.deleted:
+            if self.deleted or self.lost:                # a run held without its plan is saved by ``_keep_lost`` alone
                 return False
-            data = {"version": VERSION, "id": self.id, "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
+            data = {"version": QUEUE_VERSION if self.plan.queue else VERSION, **({"queue": self.plan.queue} if self.plan.queue else {}), "id": self.id, "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
                     "log_offset": self.log_offset, "exit_code": self.exit_code, "error": self.error, "question": self.question, "ends": self.ends,
                     "started": self.started, "finished": self.finished, "harbor": self.harbor, "tasks_on_target": self.tasks_on_target, "app_on_target": self.app_on_target,
                     "catalogue_on_target": self.catalogue_on_target, "workspace": self.workspace,
-                    "launched": self.launched, "checked": self.checked, "feeds": self._feeds, "caps": self.caps,
+                    "launched": self.launched, "checked": self.checked, **({"promoted": self.promoted} if self.plan.after else {}), "feeds": self._feeds, "caps": self.caps,
                     "again": [{k: v for k, v in p.items() if k != "script"} for p in self.plan.parts if p.get("again")]}
+            if self.plan.queue:                          # what it is to its queue, should its plan not be read back (``_lost``)
+                data["member"] = {"runs": self.plan.queue_runs, "jobs": self.plan.jobs, "runner": self.plan.runner, "remote": bool(self.plan.host),
+                                  "recipe": {k: v for k, v in (self.plan.recipe or {}).items() if k in ("suite", "max_usd")},
+                                  "rest_of": (self.plan.queue_recipe or {}).get("rest_of")}
             if self._pending:
                 data["pending"] = self._pending
             if self._seen_trials:
@@ -758,12 +794,15 @@ class Execution:
     def live_state(self, job_id: str) -> Optional[str]:
         """What one job of this run is doing while the run lives: the run's
         state for the part running now, ``queued`` for a part still to come
-        (the parts run one after another), and the run's own while it
+        (the parts run one after another) and for a run waiting for its turn
+        in its queue, and the run's own while it
         prepares or stops, which is every part's. ``not run`` for one held
         back by a pause: nothing starts it unless the page says continue. None
         once the run ended."""
         if self.state not in ALIVE:
             return None
+        if self.state == "preparing" and not self.promoted:      # a run waiting for its turn in its queue
+            return "queued"
         part = self.part_for(job_id)
         if self.state in ("preparing", "stopping") or part is None or part == self.launched or self.again_of(job_id) is not None:
             return self.state
@@ -828,9 +867,64 @@ class Execution:
     def resume(self) -> "Execution":
         """Pick a recorded run up where it was: the part that was running is
         followed again, a pause waits again, the rest runs on."""
+        if self.plan.queue and not self.rerunning() and _queue_stopped(self.root, self.plan):
+            self.state = "stopping"                      # its queue's Stop was saved, and Nullius went before this run was told
+            self._stop.set()
         self.thread = threading.Thread(target=self._main_resumed, name=f"run-{self.plan.name}", daemon=True)
         self.thread.start()
         return self
+
+    def _keep_lost(self, rec: dict, remote: bool, kw: dict) -> None:
+        """A run whose plan could not be read back (``_lost``), looked at until it ends or can be picked up: its
+        record stays as it was, so the runs after it wait. Each look reads the plan again: readable, the run is
+        picked up as any other. Else, once no process of it is left on this machine (``_in_folder``) and its
+        turn has come - the run before it ended - it is recorded ``failed`` with the reason, and the queue goes
+        on. Under the queue's Stop its processes are ended, by their groups, and it is recorded ``stopped``.
+        One on a host, or where processes cannot be listed, is never known to be gone: it is held until a
+        Stop, which records it ``stopped`` and says its processes were not reached."""
+        runs = self.plan.queue_runs
+        before = runs[runs.index(self.plan.name) - 1] if self.plan.name in runs[1:] else ""
+        while True:
+            try:
+                again, plan = recorded(self.dir)
+                new = Execution(Plan.from_dict(plan), root=self.root, record=again, **kw)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            else:
+                with _QUEUES:
+                    EXECUTIONS[self.id] = new
+                if new.state in ALIVE:
+                    new.resume()
+                return
+            stopping = self._stop.is_set() or (not self.rerunning() and _queue_stopped(self.root, self.plan))
+            left = None if remote else _in_folder(self.dir)
+            for pid in (left or ()) if stopping else ():
+                try:
+                    group = os.getpgid(pid)
+                    os.killpg(group, signal.SIGTERM) if group != os.getpgid(0) else os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            turn = self.promoted or not before
+            if not turn:
+                try:
+                    with open(os.path.join(self.root, before, RECORD), encoding="utf-8") as fh:
+                        turn = json.load(fh).get("state") in ENDED
+                except (OSError, ValueError, AttributeError):
+                    pass
+            if (stopping and not left) or (left == [] and turn):
+                state = "stopped" if stopping else "failed"
+                said = self.lost + ("; its processes could not be reached" if stopping and left is None else "")
+                try:
+                    with _QUEUES:                        # as a turn is saved: a Stop of the queue is before or after, never during
+                        ondisk.write_whole(os.path.join(self.dir, RECORD), json.dumps(dict(rec, state=state, error=said, finished=time.time()), indent=1))
+                except OSError:
+                    pass                                 # held, and written at the next look
+                else:
+                    self.log(f"✕ {said}" + ("" if stopping else "; the runs after it go on"))
+                    with self._turn:
+                        self.state, self.error, self.finished = state, said, time.time()
+                    return
+            time.sleep(QUEUE_POLL)
 
     def continue_(self) -> None:
         """Answer a pause: go on with the next agent."""
@@ -920,8 +1014,78 @@ class Execution:
             self.pid, self._live = None, None
         return int(code)
 
+    def rerunning(self) -> bool:
+        """Whether the run is running tasks again (``again``, a part only a run of a closed queue is given): it is
+        then no longer its queue's, from that part's start until the run's end is recorded."""
+        return self.state in ALIVE and any(p.get("again") for p in self.plan.parts)
+
+    def _turn_comes(self) -> bool:
+        """Wait, ``preparing``, for this run's turn in its queue: until the
+        record on disk of the run before it (``Plan.after``) says that run
+        ended, whatever its outcome. True once the turn is saved
+        (``promoted``, a strict save: nothing of the run starts before);
+        False when the run ended here instead - the queue's Stop, saved
+        (``QUEUE_STOP``) or said to this run, or the run before it recorded
+        ``stopped``. A record missing, unreadable, of another queue, of another run
+        (its id), of another version or of a later attempt, or not yet ended holds the
+        queue, and a turn that cannot be saved is tried again: the log says
+        why once. A run before it that ended in this process but whose record
+        does not say so is asked to save it again."""
+        said = None
+        while not self.promoted:
+            why = None
+            with _QUEUES:                                # a Stop of the queue is saved before or after this turn, never during
+                state = None
+                try:
+                    with open(os.path.join(self.root, self.plan.after, RECORD), encoding="utf-8") as fh:
+                        before = json.load(fh)
+                    state = before.get("state")
+                    if before.get("queue") != self.plan.queue:      # a folder of that name another launch made: never this run's turn
+                        state, why = None, f"the record of {self.plan.after} is not this launch's"
+                    elif (not re.fullmatch(re.escape(self.plan.after) + r"-\d+", str(before.get("id"))) or before.get("version") != QUEUE_VERSION
+                          or before.get("again")):                  # another run's record, or one of a later attempt: not the end waited for
+                        state, why = None, f"the record of {self.plan.after} is not that run's first attempt"
+                except (OSError, ValueError, AttributeError):
+                    why = f"the record of {self.plan.after} cannot be read"
+                if self._stop.is_set() or state == "stopped" or _queue_stopped(self.root, self.plan):
+                    self._stop.set()
+                elif state in ENDED:
+                    self.promoted, was = True, self.started
+                    self.started = time.time()
+                    try:
+                        self._credentials(*self._given)   # the keys as Settings holds them now, not as the launch read them
+
+                        if not self._save(strict=True):
+                            return False                 # deleted
+                    except OSError as e:
+                        self.promoted, self.started = False, was
+                        why = str(e) if isinstance(e, Unreadable) else f"its turn could not be saved ({e.strerror or e})"
+                    else:
+                        self.log(f"— {self.plan.after} ended ({state}): starting")
+                        return True
+                elif why is None:
+                    before = next((e for e in list(EXECUTIONS.values()) if e.plan.name == self.plan.after and e.root == self.root), None)
+                    if before is not None and before.state in ENDED:
+                        before._save()                   # its end was not saved: tried again, read at the next look
+                        why = f"the end of {self.plan.after} is not saved yet"
+            if self._stop.is_set():
+                self._done(130)
+                return False
+            now = why or f"waiting for {self.plan.after} to end"
+            if now != said:
+                said = now
+                self.log(f"— {now}" + ("; the queue is held until it can" if why else ""))
+                with self._turn:
+                    if self.state == "preparing":
+                        self.step = "queued"
+                        self._save()
+            self._stop.wait(QUEUE_POLL)
+        return True
+
     def _main(self) -> None:
         try:
+            if not self._turn_comes():
+                return
             os.makedirs(self.jobs, exist_ok=True)
             problem = self.plan.check()
             if problem:
@@ -1022,6 +1186,8 @@ class Execution:
         with self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
+            if queue_open(self):
+                raise ValueError(f"{self.plan.name} is one of a suite's runs, and some have not ended: nothing was started")
             if self._deleting():
                 raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
             name = _base(part) + ".sh"
@@ -1111,6 +1277,8 @@ class Execution:
     def _main_resumed(self) -> None:
         try:
             self.log(f"— Nullius is back; picking the run up at {self.plan.steps()[min(self.part, len(self.plan.steps()) - 1)]['label']}")
+            if not self._turn_comes():
+                return
             unbegun = self._unbegun()
             if unbegun is None:
                 return
@@ -2104,6 +2272,99 @@ def start(plan: Plan, **kw) -> Execution:
     return start_all([Execution(plan, **kw)])[0]
 
 
+_QUEUES = threading.Lock()                     # a queue's Stop and each of its runs' turn, one at a time (``stop``, ``Execution._turn_comes``)
+
+
+def _queue_stop(root: str, plan: Plan) -> str:
+    return os.path.join(root, (plan.queue_runs or [plan.name])[0], QUEUE_STOP)
+
+
+def _queue_stopped(root: str, plan: Plan) -> bool:
+    """Whether the Stop of *plan*'s queue is saved: its flag, naming that queue. One that cannot be read counts,
+    one another launch left in a folder of that name does not."""
+    try:
+        with open(_queue_stop(root, plan), encoding="utf-8") as fh:
+            return json.load(fh).get("queue") == plan.queue
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def queue_of(ex: Execution) -> List[Execution]:
+    """The runs of *ex*'s queue this process holds, *ex* alone when it is of none."""
+    if not ex.plan.queue:
+        return [ex]
+    return [e for e in list(EXECUTIONS.values()) if e.plan.queue == ex.plan.queue and e.root == ex.root] or [ex]
+
+
+def _unended(ex: Execution) -> List[str]:
+    """The runs of *ex*'s queue whose saved record does not say they ended: one waiting or under way, one whose
+    end was not saved, one whose record cannot be read, one this process does not hold included. Its members are
+    the plan's (``Plan.queue_runs``), not what this process holds; one whose folder is gone, or holds the readable
+    record of another queue's run, is left out."""
+    out = []
+    for name in ex.plan.queue_runs or [e.plan.name for e in queue_of(ex)]:
+        if not os.path.isdir(os.path.join(ex.root, name)):
+            continue                                     # deleted, once the queue had closed
+        try:
+            with open(os.path.join(ex.root, name, RECORD), encoding="utf-8") as fh:
+                rec = json.load(fh)
+            if rec.get("queue") != ex.plan.queue or rec.get("state") in ENDED:
+                continue                                 # ended, or another launch's run in a folder of that name: its own was deleted
+        except (OSError, ValueError, AttributeError):
+            pass
+        out.append(name)
+    return out
+
+
+def queue_open(ex: Execution) -> bool:
+    """Whether a run of *ex*'s queue has not ended: one running, one still waiting for its turn, or one whose
+    saved record does not say it ended (``_unended``), held by this process or not. A run that runs tasks again
+    once all had ended does not open it again."""
+    if not ex.plan.queue:
+        return False
+    held = {e.plan.name: e for e in queue_of(ex)}
+    return (any(e.state in ALIVE and not e.rerunning() for e in held.values())
+            or any(not (name in held and held[name].rerunning()) for name in _unended(ex)))
+
+
+def _first_is_ours(ex: Execution) -> bool:
+    """Whether the folder that holds the queue's Stop is known to be its first run's: its record there names
+    the queue, or, that not readable, its plan does, or this process holds that run. False otherwise - the first
+    run was deleted once the queue had closed and its name taken by another launch, which may have no record
+    yet (``reserve``): nothing of this queue is written into a folder that is not shown to be its own."""
+    folder = os.path.dirname(_queue_stop(ex.root, ex.plan))
+    for name in (RECORD, PLAN):
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                return json.load(fh).get("queue") == ex.plan.queue
+        except (OSError, ValueError, AttributeError):
+            pass
+    return any(e.dir == folder and not e.deleted for e in queue_of(ex))
+
+
+def stop(ex: Execution) -> bool:
+    """Stop *ex*; of an open queue, the queue: its Stop saved first (``QUEUE_STOP``), then the run under way and
+    every run waiting told, each ending ``stopped`` by itself. Saved too while a record of the queue does not say
+    its run ended, though every run this process holds has: a Stop asked again after one that could not be saved.
+    False when the Stop could not be saved: no run is told, since one ending without the flag would let the run
+    after it start. A run running tasks again is stopped alone."""
+    if not ex.plan.queue or ex.rerunning():
+        ex.stop()
+        return True
+    with _QUEUES:
+        runs = [e for e in queue_of(ex) if not e.rerunning()]
+        if (any(e.state in ALIVE for e in runs) or _unended(ex)) and _first_is_ours(ex):
+            try:
+                ondisk.write_whole(_queue_stop(ex.root, ex.plan), json.dumps({"queue": ex.plan.queue, "at": time.time()}))
+            except OSError:
+                return False
+        for e in runs:
+            e.stop()
+    return True
+
+
 class Unreadable(OSError):
     """A key Settings holds for a run, or a file in its folder, could not be read: its message names it."""
 
@@ -2480,10 +2741,12 @@ def recorded(path: str, scripts: bool = True) -> tuple:
         plan = rec["plan"]
         rec.setdefault("caps", plan.pop("caps", None) or {})
         return rec, plan
-    if rec.get("version", 0) > VERSION:
+    if rec.get("version", 0) > QUEUE_VERSION:
         raise ValueError(f"{path} was recorded by a later Nullius")
     with open(os.path.join(path, PLAN), encoding="utf-8") as fh:
         plan = json.load(fh)
+    if plan.get("go_on"):
+        raise ValueError(f"{path} is a suite's joined plan, of a design that was dropped: it is not picked up; run the suite again")
     rec.setdefault("caps", plan.pop("caps", None) or {})
     ids = {p.get("id") for p in plan.get("parts") or ()}
     plan["parts"] = (plan.get("parts") or []) + [dict(p) for p in rec.get("again") or () if p.get("id") not in ids]
@@ -2513,13 +2776,60 @@ def restore(root: Optional[str] = None, **kw) -> List[Execution]:
         try:
             rec, plan = recorded(os.path.join(root, name))
             plan = Plan.from_dict(plan)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            _lost(root, name, e, kw)
             continue
         ex = Execution(plan, root=root, record=rec, **kw)
         EXECUTIONS[ex.id] = ex
         if ex.state in ALIVE:
             back.append(ex.resume())
     return back
+
+
+def _lost(root: str, name: str, why: Exception, kw: dict) -> Optional[Execution]:
+    """A run of a queue whose plan ``restore`` cannot read back, held as its record says it (``member``): on the
+    pages, in its queue (``queue_of``) and under its Stop, with a plan of what the record kept and nothing to
+    run. While the record says it is alive it is looked at again (``Execution._keep_lost``). None, and nothing held,
+    for a run of no queue, and for a record that cannot be read or is a later Nullius's: the queue is held by
+    that record."""
+    try:
+        with open(os.path.join(root, name, RECORD), encoding="utf-8") as fh:
+            rec = json.load(fh)
+        if not rec.get("queue") or rec.get("version", 0) > QUEUE_VERSION:
+            return None
+        member = rec.get("member") if isinstance(rec.get("member"), dict) else {}
+        # the parts it ran again stay its plan's: a run running tasks again is not its queue's, held or not (``rerunning``)
+        plan = Plan(name=name, script="", queue=str(rec["queue"]), queue_runs=[str(n) for n in member.get("runs") or [name]],
+                    parts=[dict(p) for p in rec.get("again") or () if isinstance(p, dict)],
+                    jobs=[dict(j) for j in member.get("jobs") or ()], runner=str(member.get("runner") or "harbor"),
+                    recipe=dict(member.get("recipe") or {}), queue_recipe={"rest_of": member["rest_of"]} if member.get("rest_of") else {})
+        ex = Execution(plan, root=root, record=rec, **kw)
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        return None
+    ex.lost = f"could not be picked up again: {getattr(why, 'strerror', None) or why}"
+    ex.promoted = bool(rec.get("promoted", True))
+    EXECUTIONS[ex.id] = ex
+    if ex.state in ALIVE:
+        ex.thread = threading.Thread(target=ex._keep_lost, args=(rec, bool(member.get("remote")), kw), name=f"run-{name}", daemon=True)
+        ex.thread.start()
+    return ex
+
+
+def _in_folder(path: str) -> Optional[List[int]]:
+    """The processes of this machine whose working directory is the run folder *path* or under it: a part's
+    detached shell stays there until its script ends. None where that cannot be told (no ``PROC``)."""
+    if not os.path.isdir(PROC):
+        return None
+    real, out = os.path.realpath(path), []
+    for p in os.listdir(PROC):
+        if p.isdigit() and int(p) != os.getpid():
+            try:
+                cwd = os.readlink(os.path.join(PROC, p, "cwd"))
+            except OSError:
+                continue
+            if cwd == real or cwd.startswith(real + os.sep):
+                out.append(int(p))
+    return out
 
 
 # --- deleting a launch ---------------------------------------------------------
@@ -2602,6 +2912,8 @@ def _deletable(name: str, root: Optional[str]) -> tuple:
     state = ex.state if ex is not None else rec.get("state")
     if state in ALIVE:
         raise ValueError(f"{name} is {state}: stop it before you delete it")
+    if ex is not None and queue_open(ex):
+        raise ValueError(f"{name} is one of a suite's runs, and some have not ended: stop the suite before you delete it")
     return path, rec
 
 
@@ -2767,6 +3079,8 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
                 with ex._turn:
                     if ex.state in ALIVE:
                         raise ValueError(f"{n} is {ex.state}: stop it before you delete it")
+                if queue_open(ex):
+                    raise ValueError(f"{n} is one of a suite's runs, and some have not ended: stop the suite before you delete it")
         return _delete(names, home, root, copies, run)
     finally:
         with _CLAIMS:
