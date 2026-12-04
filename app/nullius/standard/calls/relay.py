@@ -10,9 +10,9 @@ it without reading its content.
 A reply is passed through as it arrives - a streamed one (server-sent events)
 byte for byte - and recorded once it is complete, one line per call in
 ``<record_dir>/<tag>.jsonl``: when it started and ended, the model, the status,
-the tokens, and an abridged request and reply. Four API shapes are read,
-Chat Completions, Responses, Anthropic's Messages and Gemini's own
-(``generateContent``), streamed or not. An answered model call is timed as its
+the tokens, and an abridged request and reply. The relay reads streamed and whole
+replies from Chat Completions, Responses, Anthropic Messages and Gemini,
+plus whole Decisions replies. An answered model call is timed as its
 reply arrives (:func:`latency`): ``ttfb``, the seconds to its headers, ``ttft``, to its first piece, ``tpot``, the
 seconds each later output token took, ``reasoning_time``, ``stall`` and ``pieces``; a reply not streamed arrives
 whole and says ``null`` for each, never 0. A call keeps the provider's names for it: ``request_id``, its reply
@@ -121,7 +121,7 @@ CONTEXT_ERROR = "ContextWindowExceededError"
 STOP = "stop"
 FATAL = "fatal.json"
 OVERFLOW = "context window"
-COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses|(?:models|tunedModels)/[^/:]+:generateContent)$")
+COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses|decisions|(?:models|tunedModels)/[^/:]+:generateContent)$")
 # Gemini's own API: the model in the path, the method after its last colon (generateContent, streamGenerateContent,
 # countTokens); a gateway's model can hold one (gemma3:27b)
 _NAMED = re.compile(r"^/(models|tunedModels)/([^/]+):([A-Za-z]+)$")
@@ -131,6 +131,13 @@ _WHOLE = ((b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82", "image/png"), (b"\xff\xd8\xf
           (b"GIF87a", b";", "image/gif"), (b"GIF89a", b";", "image/gif"))
 _CONTEXT = re.compile(r"context[ _-]?(length|window|limit)|prompt is too long|token count .{0,40}exceeds"
                       r"|input length .{0,40}exceeds", re.I)          # the last: vLLM's, DeepInfra's
+
+
+def decisions_base(url: str, refused) -> str:
+    """Runs and replays append /decisions to the relay base."""
+    if not url.endswith("/decisions"):
+        raise refused("a decisions endpoint must end in /decisions")
+    return url.removesuffix("/decisions")
 
 
 def _cut(text, n=4000):
@@ -422,6 +429,26 @@ def read_reply(path: str, body: bytes, streamed: bool, reasoning: bool = False, 
     return got
 
 
+def _decision_answer(answer, kind) -> bool:
+    """A native Decisions answer or refusal, in the forms read by nullius.judge.client."""
+    if not isinstance(answer, dict):
+        return False
+    if answer.get("type") == "refusal" or answer.get("refusal"):
+        return True
+    if kind in (None, "choice") and isinstance(answer.get("choice"), str) and answer["choice"]:
+        return True
+    return any(kind in (None, field) and type(answer.get(field)) in (int, float) for field in ("noul", "score"))
+
+
+def decision_answers(answers, questions=None) -> bool:
+    if not isinstance(answers, dict) or not answers:
+        return False
+    if questions is None:
+        return all(_decision_answer(a, None) for a in answers.values())
+    return isinstance(questions, dict) and answers.keys() == questions.keys() and all(
+        isinstance(q, dict) and _decision_answer(answers[name], q.get("type")) for name, q in questions.items())
+
+
 def _read_reply(path: str, body: bytes, events, reasoning: bool, limit: Optional[int]) -> dict:
     if named(path):
         return _gemini_reply(_gemini_chunks(body, events), limit)
@@ -432,6 +459,12 @@ def _read_reply(path: str, body: bytes, events, reasoning: bool, limit: Optional
             return {}
         if not isinstance(got, dict):            # a list (a rerank server's), a number, null: no reply to read
             return {}
+        if path.split("?", 1)[0].endswith("/decisions"):
+            answers = got.get("answers")
+            if not decision_answers(answers):
+                return {}
+            return {"text": _cut(json.dumps(answers, ensure_ascii=False), limit),
+                    "usage": _usage(got.get("usage"))}
         if "choices" in got:
             m = ((got.get("choices") or [{}])[0].get("message")) or {}
             calls = [{"name": (c.get("function") or {}).get("name"), "arguments": _cut((c.get("function") or {}).get("arguments"), limit)}
@@ -947,6 +980,8 @@ def _request_tail(req: dict) -> dict:
     agent resends its whole context on every call; the trajectory comes from
     the session, not from here."""
     items = req.get("messages") if isinstance(req.get("messages"), list) else req.get("input") or req.get("contents")
+    if isinstance(req.get("questions"), dict) and "state" in req:
+        items = json.dumps(_clean({"state": req["state"], "questions": req["questions"]}), ensure_ascii=False)
     if isinstance(items, str):
         items = [{"role": "user", "content": items}]
     items = items if isinstance(items, list) else []

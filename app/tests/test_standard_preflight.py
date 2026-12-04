@@ -60,6 +60,19 @@ class PreflightTest(unittest.TestCase):
             self.check()                       # fake provider answers in Chat Completions format
         self.assertEqual(len(Upstream.seen), 1)
 
+    def test_decisions_checks_each_requested_answer_before_caching(self):
+        self.request = {"role": "agent", "path": "/v1/decisions", "body": {"model": "m", "questions": {
+            "first": {"type": "choice"}, "second": {"type": "score"}}}}
+        first = {"first": {"choice": "yes"}}
+        for answers in (first, {**first, "other": {"score": 1}}, {**first, "second": {"choice": "yes"}},
+                        {**first, "second": {}}):
+            with patch("tests.test_standard_relay.CHAT", {"answers": answers}), self.assertRaises(preflight.Rejected):
+                self.check()
+        with patch("tests.test_standard_relay.CHAT", {"answers": {**first, "second": {"type": "refusal"}}}):
+            self.assertEqual(self.check(), {"agent": "checked"})
+            self.assertEqual(self.check(), {"agent": "cached"})
+        self.assertEqual(len(Upstream.seen), 5)
+
     def test_streamed_request_and_judge_route_are_supported(self):
         self.request["body"]["stream"] = True
         judge = dict(self.request, role="judge")

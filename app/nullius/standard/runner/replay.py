@@ -635,9 +635,9 @@ def count(labels: List[str], recorded: Optional[str] = None, by_tool: bool = Tru
 
 # -- prepared: what would be sent ----------------------------------------------------------------------------
 def protocol(path: str) -> str:
-    """The protocol a recorded path speaks: ``messages``, ``responses`` or ``chat``."""
-    p = path.split("?")[0].rstrip("/")
-    return "messages" if p.endswith("/messages") else "responses" if p.endswith("/responses") else "chat"
+    """The protocol of a recorded call."""
+    route = path.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    return route if route in ("messages", "responses", "decisions") else "chat"
 
 
 def _stored_conversation(req: dict) -> Optional[str]:
@@ -672,8 +672,11 @@ class Prepared:
     def unbounded(self, change: str = "--param {}=N") -> str:
         """Why the most a send can cost is unknown, and what bounds it: ``change``, the request's own limit set
         (``{}`` its field), or the model's output limit in the price list."""
+        proto = protocol(self.source.path)
+        if proto == "decisions":
+            return f"set the model output limit with nullius prices set {self.model} INPUT OUTPUT --max-output N"
         return (f"nothing bounds the length of an answer to {self.model}, so the most a send can cost is unknown: "
-                f"{change.format(LIMIT_FIELD[protocol(self.source.path)])} bounds it, or the model's output limit in the "
+                f"{change.format(LIMIT_FIELD[proto])} bounds it, or the model's output limit in the "
                 f"price list (nullius prices set {self.model} INPUT OUTPUT --max-output N)")
 
     def per_call_usd(self) -> float:
@@ -782,6 +785,8 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     if chosen != src.provider and providers.serves(rec, proto) is False:
         raise Refused(f"{rec['name']} does not serve {providers.PROTOCOLS[proto]['label']}, the protocol of the recorded call")
     base = endpoint or rec["base"]
+    if proto == "decisions" and not endpoint:
+        base = relay.decisions_base(providers.url(rec, proto), Refused)
     if not base:
         raise Refused(f"{rec['name']} has no endpoint set (Settings)")
     problem = settings.endpoint_url_problem(base)
