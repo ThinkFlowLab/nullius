@@ -349,22 +349,30 @@ class Adopt(unittest.TestCase):
         f = dict(job_uid.facts(pair, *files), folder="")
         old = str(uuid.uuid5(job_uid.NS_JOB, json.dumps(f, sort_keys=True, separators=(",", ":"))))
         name = "job:" + old if lane == store.TASKS else old
-        store.save(self.home, name, j.trials[0].trial_name, rec("2026-01-01T00:00:00Z", "before"), lane=lane)
-        os.remove(os.path.join(self.home, "judgements", store.CURRENT))                # a store from before keeps no list
+        self.t0 = j.trials[0].task_base + "@3a826e8bb00afa4e" if lane == store.TASKS else j.trials[0].trial_name   # its slot
+        self._before(name, self.t0, "before", lane)
         return home_dir, pair, j, old
+
+    def _before(self, name, trial, choice, lane="decision", **more):
+        """A record as the version before #793 wrote it: no start, no `store.STORED`, and no list."""
+        path = store._paths(self.home, name, trial, lane)[0]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({Q.VERSION: dict(rec("2026-01-01T00:00:00Z", choice), **more)}, fh, indent=1)
+        return path
 
     def _copy(self, pair, home_dir, folder="copy"):
         shutil.copytree(pair, os.path.join(self.tmp, "other", folder))
         return workspace.create(home_dir, [os.path.join(self.tmp, "other")], label="v")
 
     def test_a_record_under_an_identity_from_before_793_moves_when_asked_to_its_one_owner(self):
-        for root_is_job, lane in ((True, "decision"), (False, "decision"), (True, store.TASKS)):
+        for root_is_job, lane in ((True, "decision"), (False, "decision"), (True, "llm"), (True, store.TASKS)):
             with self.subTest(root_is_job=root_is_job, lane=lane):
                 self.tmp = tempfile.mkdtemp(prefix="nullius-judge-adopt-"); self.addCleanup(shutil.rmtree, self.tmp, True)
                 self.home = os.path.join(self.tmp, "data")
                 patcher = patch.object(store, "home", return_value=self.home); patcher.start(); self.addCleanup(patcher.stop)
                 home_dir, _, j, old = self._saved_before_793(root_is_job, lane)
-                name, t0 = ("job:" if lane == store.TASKS else "") + j.uid, j.trials[0].trial_name
+                name, t0 = ("job:" if lane == store.TASKS else "") + j.uid, self.t0
                 self.assertIsNone(store.load(self.home, name, t0, lane=lane))           # never merged on its own
                 self.assertEqual([(w.label, n) for w, n in store.old_stores(home_dir, hint=True)], [("Earlier job identities", 0)])
                 self.assertEqual([(w.label, n) for w, n in store.old_stores(home_dir, exact=True)], [("Earlier job identities", 1)])
@@ -434,8 +442,7 @@ class Adopt(unittest.TestCase):
                 self.assertEqual([w.label for w, _ in store.old_stores(home_dir, exact=True)],
                                  ["Earlier job identities (a folder of judgements cannot be listed)"])
                 self.assertEqual(store.move(home_dir), ["Earlier job identities (a folder of judgements cannot be listed)"])
-            store.save(self.home, old, t0, rec("2026-01-01T00:00:00Z", "llm"), lane="llm")
-            os.remove(os.path.join(self.home, "judgements", store.CURRENT))            # saved before #793
+            self._before(old, t0, "llm", lane="llm")                                    # saved before #793
             lane = os.path.join(self.home, "judgements-llm", old)                   # its own folder this time
             with patch("os.listdir", denied):
                 self.assertEqual(store.move(home_dir), ["Earlier job identities (1 folder cannot be listed)"])
@@ -470,8 +477,7 @@ class Adopt(unittest.TestCase):
             with open(os.path.join(self.home, "judgements", store.CURRENT), "wb") as fh:
                 fh.write(b"\xff\xfe")                                                     # damaged list: offered
             self.assertEqual(len(store.old_stores(home_dir, hint=True)), 1)
-        self.assertEqual([w.label for w, _ in store.old_stores(home_dir, exact=True)],   # read when the dialog opens
-                         ["Earlier job identities (the list of judgements written cannot be read)"])
+        self.assertEqual(store.old_stores(home_dir, exact=True), [])                      # read when the dialog opens: none from before
 
     def test_a_record_under_an_identity_from_before_793_its_destination_refuses_stays_for_later(self):
         home_dir, pair, j, old = self._saved_before_793()
@@ -501,6 +507,72 @@ class Adopt(unittest.TestCase):
         store.save(self.home, old, t0, rec("2026-06-01T00:00:00Z", "new"))               # only this version's
         self.assertEqual((store.old_stores(home_dir, exact=True), store.move(home_dir)), ([], []))
         self.assertIsNone(store.load(self.home, j.uid, t0))
+
+    def test_a_verdict_this_version_saved_is_never_moved_whatever_the_list(self):
+        """A job declaring B's earlier identity saves under it: its verdict is never B's, however the list missed it."""
+        home_dir, pair, j, old = self._saved_before_793()
+        t0, listed = j.trials[0].trial_name, os.path.join(self.home, "judgements", store.CURRENT)
+        def saved_during_the_scan(*a, real=store.stray):
+            found = real(*a)
+            store.save(self.home, old, "t-new", rec("2026-06-01T00:00:00Z", "new"))
+            return found
+        for schedule in ("before the list", "the list unreadable", "during the move"):
+            with self.subTest(schedule):
+                if schedule != "during the move":
+                    if schedule == "the list unreadable":
+                        with open(listed, "wb") as fh:
+                            fh.write(b"\xff\xfe")
+                    store.save(self.home, old, "t-new", rec("2026-06-01T00:00:00Z", "new"))
+                    os.remove(listed)                                                     # gone, or access back: an empty list
+                with patch.object(store, "stray", saved_during_the_scan if schedule == "during the move" else store.stray):
+                    self.assertEqual(store.move(home_dir), [])
+                self.assertEqual(store.load(self.home, j.uid, t0)["answers"]["q"]["choice"], "before")
+                self.assertIsNone(store.load(self.home, j.uid, "t-new"))
+                shutil.rmtree(os.path.join(self.home, "judgements", j.uid))
+                os.remove(os.path.join(self.home, "judgements", old, "t-new.json"))
+                for f in (listed, os.path.join(self.home, "judgements", store.SETTLED)):
+                    if os.path.exists(f):
+                        os.remove(f)
+
+    def test_a_partial_save_keeps_a_record_from_before_whole_under_a_derived_identity(self):
+        for name, apart in ((str(uuid.uuid5(job_uid.NS_JOB, "x")), True), (str(uuid.uuid4()), False)):   # a declared one is never earlier
+            with self.subTest(apart=apart):
+                path = self._before(name, "t0", "B")
+                store.save(self.home, name, "t0", dict(rec("2026-06-01T00:00:00Z"), answers={"r": {"choice": "A"}}))
+                self.assertEqual(sorted(store.load(self.home, name, "t0")["answers"]), ["r"] if apart else ["q", "r"])
+                with open(path, encoding="utf-8") as fh:
+                    kept = [r["answers"] for r in json.load(fh).values() if isinstance(r, dict) and not r.get(store.STORED)]
+                self.assertEqual(kept, [{"q": {"choice": "B"}}] if apart else [])
+
+    def test_a_record_with_a_damaged_start_is_reported_and_its_neighbours_move(self):
+        home_dir, pair, j, old = self._saved_before_793()
+        self._before(old, "t-bad", "bad", trial_started_at=["2026"])
+        self.assertEqual([(w.label, n) for w, n in store.old_stores(home_dir, exact=True)],
+                         [("Earlier job identities", 1), ("Earlier job identities (a file cannot be read)", 1)])
+        self.assertEqual(store.move(home_dir), ["Earlier job identities (1 file cannot be read)"])
+        self.assertEqual(store.load(self.home, j.uid, j.trials[0].trial_name)["answers"]["q"]["choice"], "before")
+
+    def test_an_unknown_owner_is_told_from_the_records_not_the_list(self):
+        home_dir, pair, j, old = self._saved_before_793()
+        [ws] = workspace.list_all(home_dir)
+        manifest = os.path.join(ws.dir, "workspace.json")
+        with open(manifest, encoding="utf-8") as fh:
+            data = json.load(fh)
+        with open(manifest, "w", encoding="utf-8") as fh:
+            json.dump(dict(data, roots=None), fh)
+        with open(os.path.join(self.home, "judgements", store.CURRENT), "w") as fh:
+            fh.write(f"judgements/{old}\n")
+        line = f"Earlier job identities (workspace {ws.name} cannot be read)"
+        self.assertEqual([w.label for w, _ in store.old_stores(home_dir, exact=True)], [line])
+        self.assertEqual(store.move(home_dir), [line])
+
+    def test_a_verdict_copied_already_is_not_copied_again_for_its_mark(self):
+        home_dir, pair, j, old = self._saved_before_793()
+        t0 = j.trials[0].trial_name
+        store.save(self.home, j.uid, t0, rec("2026-01-01T00:00:00Z", "before"))           # the same verdict, marked
+        self.assertEqual((store.old_stores(home_dir, exact=True), store.move(home_dir)), ([], []))
+        with open(os.path.join(self.home, "judgements", j.uid, t0 + ".json"), encoding="utf-8") as fh:
+            self.assertEqual([k for k in json.load(fh) if k != store.ADOPTED], [Q.VERSION])
 
     def test_an_unreadable_list_of_folders_written_is_left_as_it_is(self):
         listed = os.path.join(self.home, "judgements", store.CURRENT)
