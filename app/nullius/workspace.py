@@ -616,137 +616,114 @@ def _keep_judgements(ws: Workspace) -> None:
 
 ARCHIVE = "judgements-of-deleted-workspaces"          # in the user data directory
 KEPT_OF = "identity.json"                             # in a folder of it: the workspace it was kept from
+SET_ASIDE = ".kept"                                   # in a trash entry: what its archive is copied from, out of a writer's reach
+UNSUPPORTED = "Judgements kept: removing them is not supported yet"
 
 
-def located(wanted: dict, env=None) -> dict:
-    """Where the workspace of identity *wanted* is: ``live``, its folders in the workspaces
-    folder, under its name or another; ``trash``, its entries there, each a valid intent of
-    this profile naming it; ``archive``, the folders that keep its judgements once deleted.
-    ``trash.Pending`` while a folder that may be it cannot be told, or its trash entry is
-    not one to act on: only its own cleanup reads that."""
-    def told(folder, record, read):
-        try:
-            found = read(folder)
-        except (OSError, ValueError):
-            found = None
-        if found is None and trash.there(os.path.join(folder, record)):
+def located(wanted: dict, env=None) -> list:
+    """The folders of the workspaces folder that are the workspace of identity *wanted*,
+    under its name or another. ``trash.Pending`` while one that may be it cannot be told:
+    its record unreadable, or missing from the very folder that identity names."""
+    home, found = paths.workspaces_dir(env), []
+    try:
+        names = sorted(os.listdir(home))
+    except FileNotFoundError:
+        return []
+    for folder in (os.path.join(home, n) for n in names if not n.startswith(".")):
+        got, at = identity.workspace(folder), os.stat(folder)
+        if got is None and (trash.there(os.path.join(folder, "workspace.json")) or (at.st_dev, at.st_ino) == (wanted["device"], wanted["inode"])):
             raise trash.Pending(f"{folder} cannot be read")
-        return identity.same_workspace(found, wanted)
-
-    def under(parent):
-        try:
-            return [os.path.join(parent(), n) for n in sorted(os.listdir(parent())) if not n.startswith(".")]
-        except FileNotFoundError:
-            return []
-        except trash.Refused as error:
-            raise trash.Pending(str(error)) from error
-    found = {"live": [f for f in under(lambda: paths.workspaces_dir(env)) if told(f, "workspace.json", identity.workspace)],
-             "trash": [f for f in under(lambda: trash.folder("workspace", env=env)) if told(f, "workspace.json", identity.workspace)],
-             "archive": [f for f in under(lambda: os.path.join(paths.data_dir(env), ARCHIVE))
-                         if told(f, KEPT_OF, lambda f: ondisk.read_record(os.path.join(f, KEPT_OF)))]}
-    for folder in found["trash"]:
-        state, data = trash.read("workspace", os.path.basename(folder), env)
-        if state != trash.VALID or not _payload(data) or not identity.same_workspace(data["subject"], wanted):
-            raise trash.Pending(f"{folder} is not a trash entry to act on")
+        found += [folder] if identity.same_workspace(got, wanted) else []
     return found
 
 
 def _payload(data: dict) -> bool:
     """A workspace intent's payload: ``prefix``, the folder it had, in the workspaces folder
     under its name; ``roots``, the folders its jobs were read from (``walked``) as its Delete
-    found them; ``owners``, per file of its store from before, by its path in it, the files
-    of the user's store its jobs claimed it for then (``store.owners``), by their path there,
-    None for a job with no identity; ``kept``, what the steps report."""
-    from nullius.judge import store
+    found them; ``kept``, what the steps report. Its cleanup reads no root: it ends whether
+    or not they are still there."""
     payload = data["payload"]
-
-    def within(rel, tops):
-        parts = rel.split("/") if isinstance(rel, str) else []
-        return len(parts) == 3 and parts[0] in tops and parts[2].endswith(".json") and all(p not in ("", ".", "..") and "\0" not in p for p in parts)
-    try:
-        return (set(payload) - {"kept"} == {"prefix", "roots", "owners"}
-                and payload["prefix"] == os.path.join(data["origin"]["workspaces_root"], data["name"])
-                and path_list(payload["roots"]) and path_list(payload.get("kept", [])) and isinstance(payload["owners"], dict)
-                and all(within(src, store.ROOTS.values()) and isinstance(dests, list) and bool(dests)
-                        and all(d is None or within(d, (*store.ROOTS.values(), "judgements-tasks")) for d in dests)
-                        for src, dests in payload["owners"].items()))
-    except (AttributeError, TypeError):
-        return False
+    return (set(payload) - {"kept"} == {"prefix", "roots"} and path_list(payload["roots"]) and path_list(payload.get("kept", []))
+            and payload["prefix"] == os.path.join(data["origin"]["workspaces_root"], data["name"]))
 
 
-def _own_judgements(path: str, data: dict, env) -> None:
-    """The records it kept before they were kept by job, merged into the user's store where
-    one job alone claimed each when it was deleted: no folder is read by its name now, a
-    job made under one since owns none. Read with nothing held, merged and read back under
-    the profile lock. Pending while a root cannot be read, or while it holds a rename
-    that was not finished."""
+def _evidence(path: str) -> list:
+    """Its judgement folders from before and the failure analyses of its imports, where a writer would put them."""
+    from nullius.judge import store
+    from nullius.runs import failure_analysis
+    lanes, imports = [os.path.join(path, r) for r in store.ROOTS.values() if trash.there(os.path.join(path, r))], os.path.join(path, "imported")
+    return lanes + sorted(os.path.join(d, n) for d, _, names in (os.walk(imports, onerror=store._raise) if trash.there(imports) else ())
+                          for n in names if n.startswith(failure_analysis.FILE))
+
+
+def _new_evidence(path: str, data: dict, env) -> None:
+    """Before its bytes go: no judgement or failure analysis its archive was not made from,
+    its imports walked with nothing held; then, under the profile lock a save takes, the
+    entry still that workspace, none of that identity in the workspaces folder for a save
+    to find, and still no judgement folder. Pending otherwise. Nothing to tell once its
+    record went: a removal stopped part way left parts alone."""
+    from nullius.judge import store
+    if not trash.there(os.path.join(path, "workspace.json")):
+        return
+    late = _evidence(path)
+    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
+        late += [d for r in store.ROOTS.values() if trash.there(d := os.path.join(path, r))]
+        if late:
+            raise trash.Pending(f"{late[0]} was written after its archive: move it out, then retry")
+        if not identity.same_workspace(identity.workspace(path), data["subject"]) or located(data["subject"], env):
+            raise trash.Pending(f"{path} changed during cleanup")
+
+
+def _archive(path: str, data: dict, env) -> list:
+    """Its judgement folders from before, whole, and the failure analyses of its imports,
+    kept under ``ARCHIVE`` by the entry's own name with the identity they were kept from;
+    none is copied to its job or removed, here or in the user's store, which is reported.
+    First, under the profile lock a save takes and only for those renames, the entry
+    still that workspace, they are set aside
+    in the entry (``SET_ASIDE``), where no writer looks. Then, with nothing held, they are
+    copied to a folder of this step's own, read back, and given the archive's name by one
+    rename. An archive there already must name this workspace and hold each file as it
+    is here. One written since they were set aside holds the bytes (``_new_evidence``).
+    Pending while a rename of the workspace was not finished."""
     from nullius.judge import store
     if trash.there(os.path.join(path, "rename.json")):
         raise trash.Pending("its rename was not finished")
-    was, payload = os.path.join(data["payload"]["prefix"], "imported"), data["payload"]
-    for root in payload["roots"]:                     # one that was in its own ``imported/`` is read where it is now
-        if not _listable(os.path.join(path, "imported", os.path.relpath(os.path.abspath(root), os.path.abspath(was))) if _inside(root, was) else root):
-            raise trash.Pending(f"{root}, a root of {data['name']}, cannot be read, so its judgements cannot be kept")
-    merged: dict = {}
-    for src, dests in payload["owners"].items():
-        records = store._old(os.path.join(path, src)) if len(dests) == 1 and dests[0] else None
-        if records:
-            merged.setdefault(os.path.join(paths.data_dir(env), dests[0]), []).append(records)
-    with ondisk.locked(paths.profile_lock(env), until := ondisk.deadline()):
-        for dest, old in merged.items():
-            store.merge_held(dest, old, until)
-
-
-def _to_keep(path: str) -> list:
-    """Every file of its judgement folders from before, and the failure analyses of its imports, by their path in it."""
-    from nullius.judge import store
-    from nullius.runs import failure_analysis
-    return sorted(os.path.relpath(os.path.join(d, n), path) for top in (*store.ROOTS.values(), "imported") if os.path.isdir(os.path.join(path, top))
-                  for d, _, names in os.walk(os.path.join(path, top), onerror=store._raise)
-                  for n in names if top != "imported" or n.startswith(failure_analysis.FILE))
-
-
-def _archive(path: str, data: dict, env) -> None:
-    """Its judgement folders from before, whole, and the failure analyses of its imports,
-    kept under ``ARCHIVE`` by the entry's own name, with the identity they were kept from.
-    Copied with nothing held into a folder of this step's own; then, under the profile
-    lock a save takes: the entry still that workspace, its files those copied, none more,
-    the copy given its name by one rename, and those files removed from the entry. A file
-    changed or added since leaves everything where it is, pending. After a kill, the files
-    left in the entry go once each is the one archived."""
-    from nullius.judge import store
+    aside, found = os.path.join(path, SET_ASIDE), _evidence(path)       # the walk of its imports holds nothing
+    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
+        if not identity.same_workspace(identity.workspace(path), data["subject"]):
+            raise trash.Pending(f"{path} changed during cleanup")
+        for item in found:
+            to = os.path.join(aside, os.path.relpath(item, path))
+            if trash.there(to):
+                raise trash.Pending(f"{item} was written after its archive: move it out, then retry")
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            os.rename(item, to)
+    files = sorted(os.path.relpath(os.path.join(d, n), aside) for d, _, names in os.walk(aside, onerror=store._raise) for n in names)
     home, name = os.path.join(paths.data_dir(env), ARCHIVE), os.path.basename(path)
     keep, staged = os.path.join(home, name), os.path.join(home, f".{name}.staged")
-    made = trash.there(keep)
     if trash.there(staged):
         shutil.rmtree(staged)                         # a copy a kill left: made again
-    files = _to_keep(path)
     if not files:
-        return
-    for rel in () if made else (*files, KEPT_OF):
-        os.makedirs(os.path.dirname(os.path.join(staged, rel)), exist_ok=True)
-        raw = json.dumps(data["subject"]).encode() if rel == KEPT_OF else store._bytes(os.path.join(path, rel))
-        if raw is None:
-            raise trash.Pending(f"{os.path.join(path, rel)} cannot be read")
-        ondisk.write_whole(os.path.join(staged, rel), raw, mode=0o600)
-    copy = keep if made else staged
-    with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
-        now = _to_keep(path)                          # its own few folders, no root
-        if not identity.same_workspace(identity.workspace(path), data["subject"]) or (not made and now != files):
-            raise trash.Pending(f"{path} changed during cleanup")
-        for rel in now:
-            raw = store._bytes(os.path.join(path, rel))
-            if raw is None or raw != store._bytes(os.path.join(copy, rel)):
-                raise trash.Pending(f"{os.path.join(path, rel)} changed during cleanup")
-        if not made:
-            os.rename(staged, keep)
-        for rel in now:
-            os.unlink(os.path.join(path, rel))
-        for top in store.ROOTS.values():              # emptied: a folder that is not stays, and the step with it
-            for folder, _, _ in os.walk(os.path.join(path, top), topdown=False):
-                os.rmdir(folder)
-        if _to_keep(path):
-            raise trash.Pending(f"{path} still holds judgements")
+        return [UNSUPPORTED]
+    if not trash.there(keep):
+        for rel in (*files, KEPT_OF):
+            raw = json.dumps(data["subject"]).encode() if rel == KEPT_OF else store._bytes(os.path.join(aside, rel))
+            if raw is None:
+                raise trash.Pending(f"{os.path.join(aside, rel)} cannot be read")
+            os.makedirs(os.path.dirname(os.path.join(staged, rel)), exist_ok=True)
+            ondisk.write_whole(os.path.join(staged, rel), raw, mode=0o600)
+        os.rename(staged, keep)
+    try:
+        whose = ondisk.read_record(os.path.join(keep, KEPT_OF))
+    except (OSError, ValueError):
+        whose = None
+    if not identity.same_workspace(whose, data["subject"]):
+        raise trash.Pending(f"{keep} is not the archive of this workspace")
+    for rel in files:
+        raw = store._bytes(os.path.join(aside, rel))
+        if raw is None or raw != store._bytes(os.path.join(keep, rel)):
+            raise trash.Pending(f"{os.path.join(keep, rel)} is not the file archived")
+    return [UNSUPPORTED]
 
 
 def _unmark(path: str, data: dict, env) -> None:
@@ -761,7 +738,7 @@ def _unmark(path: str, data: dict, env) -> None:
 
 
 TRASHED = trash.Handler("workspace", "workspace.json", identity.workspace, identity.same_workspace, _payload,
-                        (("evidence", _own_judgements), ("archive", _archive), ("marker", _unmark)))
+                        (("archive", _archive), ("marker", _unmark)), guard=_new_evidence)
 
 
 def holding(home_dir: str, folder: str) -> list:
@@ -972,20 +949,28 @@ INDEX_VERSION = 1   # bump when what index.json holds changes
 _ENTRY = {"job_id": str, "n_trials": int, "dataset": str, "agent": str, "signature": str, "head": str}
 
 
-def job_index(ws: Workspace) -> dict:
+def job_index(ws: Workspace, strict: bool = False) -> dict:
     """job dir → {job_id, n_trials, dataset, agent}: what the rail lists without parsing;
     an ended job's also its signature and head (_note_in_index). The file is
     ``{"version", "jobs"}``; one written before it had a version is the bare map.
     A file that cannot be read is no index, and an entry that is not one is left out, as
-    is a field of the wrong type: no reader has to check one."""
+    is a field of the wrong type: no reader has to check one. *strict*, for one that
+    changes it or must know a job is out of it: only a file seen not to be there is no
+    index, any other that is not one is a ValueError."""
     try:
         with open(_index_path(ws), encoding="utf-8") as fh:
             data = json.load(fh)
-    except (OSError, ValueError):                     # not JSON, not UTF-8
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:            # not JSON, not UTF-8
+        if strict:
+            raise ValueError(f"{_index_path(ws)} cannot be read") from error
         return {}
     if isinstance(data, dict) and "version" in data:
         data = data.get("jobs") if data["version"] == INDEX_VERSION else None
     if not isinstance(data, dict):
+        if strict:
+            raise ValueError(f"{_index_path(ws)} cannot be read")
         return {}
     return {d: {k: v for k, v in e.items() if v is None or isinstance(v, _ENTRY.get(k, object))}
             for d, e in data.items() if isinstance(e, dict)}
@@ -1058,7 +1043,7 @@ def _update_index(ws: Workspace, change: Callable, held: bool = False) -> None:
         return
     try:
         with contextlib.nullcontext() if held else ondisk.locked(_index_path(ws) + ".lock"):
-            index = job_index(ws)
+            index = job_index(ws, strict=held)
             before = dict(index)
             change(index)
             if index != before:

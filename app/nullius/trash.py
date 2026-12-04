@@ -211,7 +211,8 @@ class Handler:
     called with the entry's folder, its intent and the environment: it returns once what it
     did is read back as done, with the lines to report about what it kept, or raises
     ``Pending`` or ``OSError``. It may be run again after a kill, so does again only what is
-    not done. Then the entry's bytes go, ``record`` last; ``after`` are steps left to the user."""
+    not done. Then the entry's bytes go, ``record`` last, unless ``guard`` raises ``Pending``
+    for what they still hold; ``after`` are steps left to the user."""
     kind: str
     record: str                                       # the file that proves the subject
     subject: Callable                                 # the identity read from an entry's folder
@@ -219,6 +220,7 @@ class Handler:
     payload: Callable                                 # whether an intent's payload is one its steps read, every path in it its subject's
     steps: tuple
     after: tuple = ()
+    guard: Callable = lambda path, data, env: None
 
 
 def _now() -> str:
@@ -267,30 +269,38 @@ def _ordered(handler: Handler, data: dict) -> bool:
     return set(data["steps"]) == set(names[:len(data["steps"])])
 
 
+def _parts(path: str) -> bool:
+    """The entry holds nothing but its intent and the regular files a killed write of it left."""
+    return all(_PART.fullmatch(n) and stat.S_ISREG(os.lstat(os.path.join(path, n)).st_mode) for n in _rest(path))
+
+
 def _proved(handler: Handler, path: str, data: dict) -> bool:
-    """The entry is the subject its intent names; or holds nothing but that intent and
-    the files a killed write of it left, every step before the bytes recorded: only a
-    removal of its bytes, stopped, leaves that."""
+    """The entry is the subject its intent names, its bytes not recorded as gone; or holds
+    nothing but that intent and what a killed write of it left, every step before the
+    bytes recorded: only a removal of its bytes, stopped or done, leaves that."""
     found = handler.subject(path)
-    try:
-        os.lstat(os.path.join(path, handler.record))
-    except FileNotFoundError:
-        return (found is None and all(name in data["steps"] for name, _ in handler.steps)
-                and all(_PART.fullmatch(n) and stat.S_ISREG(os.lstat(os.path.join(path, n)).st_mode) for n in _rest(path)))
-    return found is not None and handler.same(found, data["subject"])
+    if not there(os.path.join(path, handler.record)):
+        return found is None and all(name in data["steps"] for name, _ in handler.steps) and _parts(path)
+    return found is not None and handler.same(found, data["subject"]) and "bytes" not in data["steps"]
 
 
 def _clean(handler: Handler, entry: str, data: dict, env) -> dict:
     path, step, kept = os.path.join(folder(handler.kind, env=env), entry), "", list(data["payload"].get("kept") or ())
     try:
-        for step, act in (*handler.steps, ("bytes", lambda path, data, env: _empty(path, handler.record)), *handler.after):
+        def remove(path, data, env):
+            handler.guard(path, data, env)
+            _empty(path, handler.record)
+        for step, act in (*handler.steps, ("bytes", remove), *handler.after):
             if step in data["steps"]:
                 continue
             kept += act(path, data, env) or ()
             data = _write(handler.kind, entry, {**data, "steps": {**data["steps"], step: _now()}, "pending": None,
                                                 "payload": {**data["payload"], **({"kept": kept} if kept else {})}}, env)
         step = "bytes"
-        _empty(path, handler.record)                  # a killed write of the intent leaves a part
+        if not _parts(path):                          # its bytes recorded as gone: nothing else is this cleanup's to remove
+            raise Pending("it holds files again")
+        for name in _rest(path):                      # a killed write of the intent leaves a part
+            os.unlink(os.path.join(path, name))
         os.unlink(os.path.join(path, INTENT))         # last
         os.rmdir(path)
         return {"done": True, "step": None, "reason": "", "kept": kept}
