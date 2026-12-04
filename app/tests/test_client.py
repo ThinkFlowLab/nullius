@@ -95,9 +95,9 @@ class Calls(Case):
                 (lambda: self.nx.leaderboard(), "GET", "/leaderboard", "", None),
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
                 (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
-                (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], show_axes=["Coding"], hide_versions=["gaia@v1"],
+                (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], show_axes=["Abstention"], hide_versions=["gaia@v1"],
                                              hide_runs=["old"], unchecked_labels="include"), "GET", "/leaderboard",
-                 "row=k1&row=k2&tasks=every&hide_axis=Safety&show_axis=Coding&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
+                 "row=k1&row=k2&tasks=every&hide_axis=Safety&show_axis=Abstention&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
                 (lambda: self.nx.judgements("j"), "GET", "/jobs/j/judgements", "lane=decision", None),
                 (lambda: self.nx.judgement("j", "t", lane="llm"), "GET", "/jobs/j/trials/t/judgement", "lane=llm", None),
                 (lambda: self.nx.judge("j", "t"), "POST", "/jobs/j/trials/t/judge", "", {"lane": "decision"}),
