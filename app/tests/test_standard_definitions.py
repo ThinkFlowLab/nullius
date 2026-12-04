@@ -206,8 +206,13 @@ class Problems(unittest.TestCase):
         self.bad(BENCH, "benchmark", lambda d: d["driver"].update(command=["sh", "-c", "rm -rf ~"]), "is not a plain word")
 
     def test_upstream_at_a_full_commit(self):
-        self.bad(BENCH, "benchmark", lambda d: d.update(upstream={"repository": "https://github.com/a/b", "tested": "main", "license": "MIT"}),
-                 "upstream.tested")
+        upstream = {"repository": "https://github.com/a/b", "license": "MIT"}
+        for pin in ("1" * 40, "1" * 64, "ab" * 32):
+            with self.subTest(pin=pin):
+                self.assertEqual(definitions.problems(dict(BENCH, upstream=dict(upstream, tested=pin)), "benchmark"), [])
+        for pin in ("main", "a" * 50, int("1" * 40), int("1" * 64)):
+            with self.subTest(pin=pin):
+                self.bad(BENCH, "benchmark", lambda d: d.update(upstream=dict(upstream, tested=pin)), "upstream.tested")
 
     def test_an_agents_cli_offers_only_what_its_commands_take(self):
         """Tools need the {mcp} file in each of its commands, a conversation a resume; ACP carries every port; either

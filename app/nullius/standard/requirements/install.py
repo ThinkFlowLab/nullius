@@ -279,10 +279,7 @@ def _steps(inst: dict, where: str, up: Optional[dict], src: Optional[str], log: 
         if inst.get("project"):
             if src is None:
                 src = os.path.join(where, SRC)
-                os.makedirs(src)
-                for cmd in (["git", "init", "--quiet"], ["git", "fetch", "--quiet", "--depth", "1", up["repository"], up["tested"]],
-                            ["git", "checkout", "--quiet", "FETCH_HEAD"]):
-                    _run(cmd, src, log, env=git_env())
+                _checkout(up, src, log)
             proj = os.path.normpath(os.path.join(src, inst["project"]))
             extras = "[" + ",".join(inst["extras"]) + "]" if inst.get("extras") else ""
             if locked:
@@ -396,6 +393,17 @@ def upstream(bench: dict, home: str = HOME) -> Optional[str]:
         return _upstream(u, where)
 
 
+def _checkout(up: dict, where: str, log: str) -> None:
+    """Fetch the pinned commit into a repository with the same object format."""
+    os.makedirs(where)
+    commit = up["tested"]
+    fmt = "sha256" if len(commit) == 64 else "sha1"
+    env = git_env()
+    _run(["git", "init", "--quiet", f"--object-format={fmt}"], where, log, env=env)
+    _run(["git", "fetch", "--quiet", "--depth", "1", up["repository"], commit], where, log, env=env)
+    _run(["git", "checkout", "--quiet", "FETCH_HEAD"], where, log, env=env)
+
+
 def upstream_dir(bench: dict, home: str = HOME) -> Optional[str]:
     """Where ``upstream`` clones a benchmark's upstream; None when it has none."""
     u = bench.get("upstream") or {}
@@ -407,11 +415,8 @@ def _upstream(u: dict, where: str) -> str:
         return where
     if os.path.isdir(where):
         shutil.rmtree(where)
-    os.makedirs(where)
     log = os.path.join(os.path.dirname(where), u["tested"] + ".log")
-    _run(["git", "init", "--quiet"], where, log)
-    _run(["git", "fetch", "--quiet", "--depth", "1", u["repository"], u["tested"]], where, log, env=git_env())
-    _run(["git", "checkout", "--quiet", "FETCH_HEAD"], where, log)
+    _checkout(u, where, log)
     open(os.path.join(where, MARK), "w").close()
     return where
 

@@ -367,7 +367,7 @@ TEMPLATES = {
         "standard.json": {
             "schema": "nullius.benchmark/v1", "key": "<KEY>", "label": "<KEY>", "summary": "SAY WHAT ONE UNIT IS AND HOW IT IS SCORED.",
             "family": "{family}", "needs": ["{port}"],
-            "upstream": {"repository": "https://github.com/OWNER/REPO", "tested": "FULL 40-CHARACTER COMMIT", "license": "LICENSE"},
+            "upstream": {"repository": "https://github.com/OWNER/REPO", "tested": "FULL COMMIT", "license": "LICENSE"},
             "driver": {"command": ["python3", "{here}/driver.py"]},
             "datasets": [{"id": "main", "label": "main", "path": "PATH/IN/THE/UPSTREAM", "sha256": "SHA256 OF THE FILE", "units": 1}],
             "units": {"noun": "task", "nouns": "tasks"},

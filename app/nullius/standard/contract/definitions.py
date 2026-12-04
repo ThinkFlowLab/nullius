@@ -165,7 +165,7 @@ _INSTALL_WORD = re.compile(r"^(?:[A-Za-z0-9_./:=@+,\[\]~-]|\{[a-z]+\})+$")
 _KEY = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}$")
-_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # SHA-1 or SHA-256
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _HTTPS = re.compile(r"^https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_.%@+-]+)+$")
 _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")
@@ -1057,7 +1057,7 @@ def _upstream(u) -> List[str]:
     if "repository" in u:
         if not _HTTPS.match(str(u["repository"])):
             bad.append("upstream.repository: an https address")
-        if not _COMMIT.match(str(u.get("tested", ""))):
+        if not isinstance(u.get("tested"), str) or not _COMMIT.fullmatch(u["tested"]):
             bad.append("upstream.tested: the full commit the definition was checked against")
     if "tag" in u and not tag_ok(u["tag"]):
         bad.append("upstream.tag: the release tag the tested commit is, a plain tag name (v1.0.1)")

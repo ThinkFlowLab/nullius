@@ -15,6 +15,8 @@ from nullius.standard.requirements import install
 
 
 class UpstreamTest(unittest.TestCase):
+    FORMAT = "sha1"
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.repo = os.path.join(self.tmp, "repo")
@@ -22,11 +24,14 @@ class UpstreamTest(unittest.TestCase):
         with open(os.path.join(self.repo, "data", "items.json"), "w") as f:
             f.write("[1, 2, 3]\n")
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
-        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        subprocess.run(["git", "init", "-q", f"--object-format={self.FORMAT}", self.repo], check=True)
         subprocess.run(git + ["-C", self.repo, "add", "."], check=True)
         subprocess.run(git + ["-C", self.repo, "commit", "-qm", "data"], check=True)
         self.commit = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         self.bench = {"key": "b", "_here": self.tmp, "upstream": {"repository": self.repo, "tested": self.commit}}
+        # A checkout must follow the pin even when this machine defaults to the other format.
+        other = "sha256" if self.FORMAT == "sha1" else "sha1"
+        self.enterContext(mock.patch.dict(os.environ, GIT_DEFAULT_HASH=other))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -58,6 +63,11 @@ class UpstreamTest(unittest.TestCase):
     def test_slots_stay_inside_their_word(self):
         self.assertEqual(install.words(["{here}/a b.py", "--x={install}"], {"here": "/p q", "install": "/i"}),
                          ["/p q/a b.py", "--x=/i"])
+
+
+class Sha256UpstreamTest(UpstreamTest):
+    """The same of a repository whose commits are 64 characters."""
+    FORMAT = "sha256"
 
 
 class PipPins(unittest.TestCase):
