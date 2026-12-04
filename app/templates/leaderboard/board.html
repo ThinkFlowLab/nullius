@@ -40,7 +40,8 @@
 {%- endmacro %}
 {% block body %}
 {% set actions %}<button type="button" class="btn ghost" id="lb-scoring-open" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-scoring"/></svg>Scoring</button>{% endset %}
-{{ page_head('Leaderboard', id='lb-title', actions=actions) }}
+{% set scope %}{% for s in board.suites if s.id == board.suite %}<span class="cat-tag">Suite</span> <a href="{{ url_for('suite_page', key=s.id.split('@')[0], v=s.id.split('@')[1]) }}">{{ s.name }}</a>{% endfor %}{% endset %}
+{{ page_head('Leaderboard', id='lb-title', sub=scope, actions=actions) }}
 {% for warning in board.warnings %}<p class="alert warn">{{ warning }}</p>{% endfor %}
 {% if board.empty %}<p id="lb-empty">{{ board.empty }}</p>{% endif %}
 <section class="lb-panel" id="leaderboard-board">
@@ -78,6 +79,8 @@
 <div id="lb-evidence" class="lb-evidence" role="dialog" aria-label="Score evidence" hidden></div>
 <dialog class="std-how lb-scoring" id="lb-scoring" aria-labelledby="lb-scoring-h" data-csrf="{{ csrf_token() }}">
   <div class="std-how-head"><h2 id="lb-scoring-h">Scoring</h2><button type="button" class="std-how-x" id="lb-scoring-close" aria-label="Close" data-scoring-close><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  {% if board.suites %}<div class="lb-scoring-row"><h3>Suite</h3>
+    <select data-suite aria-label="Suite"><option value="">None</option>{% for s in board.suites %}<option value="{{ s.id }}"{{ ' selected' if s.id == board.suite }}>{{ s.name }}</option>{% endfor %}</select></div>{% endif %}
   <div class="lb-scoring-row"><h3>Tasks</h3>
     <div class="seg-toggle" aria-label="Tasks">{% for value, text in [('shared', 'Shared'), ('every', 'Every task')] %}<button type="button" data-set="tasks" value="{{ value }}" aria-pressed="{{ 'true' if board.tasks == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
   <div class="lb-scoring-row"><h3>Measure</h3>

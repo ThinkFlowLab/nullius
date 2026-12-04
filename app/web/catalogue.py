@@ -75,7 +75,10 @@ def suite_page(key):
               "datasets": ", ".join(d["label"] for d in m["datasets"]), "tasks": {"text": m["tasks"], "value": m["tasks"]},
               "runs": "Its own procedure" if m["setup"] else "The agent",
               "backend": m["backend"].capitalize()} for m in (page or {}).get("members") or []]
-    return render_template("catalogue/suite.html", s=s, items=items, problem=problem)
+    # its board reads the suite's own workspace, once a launch has made it
+    made = shared.workspace.load(shared.WS_HOME, suites.workspace(s)) is not None
+    board = url_for("leaderboard", suite=f"{s['key']}@{s['version']}", workspace=suites.workspace(s) if made else None)
+    return render_template("catalogue/suite.html", s=s, items=items, problem=problem, board=board)
 
 
 NEEDS_NOTHING = ("none", "Nothing")   # the Needs filter's value for a benchmark that needs nothing of a machine
