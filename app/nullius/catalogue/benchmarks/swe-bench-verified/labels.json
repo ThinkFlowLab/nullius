@@ -509,7 +509,26 @@
         "sympy__sympy-24661"
       ],
       "axes": [
+        "Execution",
         "Software engineering"
+      ]
+    },
+    {
+      "dataset": "verified",
+      "checked": [
+        "87ab1f6ced28f75ba73ca899dc759b019310944a"
+      ],
+      "tasks": [
+        "django__django-11400",
+        "django__django-12406",
+        "django__django-16256",
+        "mwaskom__seaborn-3069",
+        "pylint-dev__pylint-7277",
+        "scikit-learn__scikit-learn-14983",
+        "sympy__sympy-15809"
+      ],
+      "axes": [
+        "Completeness"
       ]
     }
   ]
