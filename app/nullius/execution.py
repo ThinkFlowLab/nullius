@@ -2798,14 +2798,18 @@ def _held_workspace(folder: str):
 def _detach(path: str, data: dict, env) -> None:
     """Every workspace that held the run, found by its identity, without the run's roots
     and parsed jobs, under the profile lock, then read back. One deleted since held them
-    no more. First, with nothing held, each job in the entry is the one the intent names,
-    by identity and source. Pending while that, a workspace or its index cannot be told
+    no more. First, with nothing held, each job in the entry is a folder and the one the
+    intent names, by identity and source read once. Pending while that, a workspace or its index cannot be told
     or read, or while a root is there again or cannot be told gone: a run made under the
     name since is not this one."""
     was = os.path.join(data["origin"]["runs_root"], data["name"])
     for folder, job in data["payload"]["jobs"].items():
         there = os.path.join(path, os.path.relpath(folder, was))
-        if (job_uid.strict(there), parse.parse_job(there, trials=False).uid_source) != (job["uid"], job["source"]):
+        try:
+            found = stat.S_ISDIR(os.lstat(there).st_mode) and job_uid.strict_of(there)
+        except (AttributeError, TypeError, FileNotFoundError, NotADirectoryError):
+            found = None                              # not there, or of a shape nothing is told from
+        if found != (job["uid"], job["source"]):
             raise trash.Pending(f"{there} is not the job its intent names")
     with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
         for held in data["payload"]["workspaces"]:

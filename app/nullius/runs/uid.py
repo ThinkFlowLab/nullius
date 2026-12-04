@@ -117,10 +117,15 @@ def strict(job_dir: str) -> str:
     """The job's uid (`of`) from its files read strictly: OSError when one that is there cannot be
     read, so a caller that must know who owns a judgement (a delete) is told the owner is unknown,
     never another uid. The trials are listed strictly too."""
+    return strict_of(job_dir)[0]
+
+
+def strict_of(job_dir: str) -> tuple:
+    """``(uid, source)`` (`of`), both from the one strict read `strict` describes."""
     cfg, res = _strict_json(os.path.join(job_dir, "config.json")), _strict_json(os.path.join(job_dir, "result.json"))
     if not _declared(cfg) and not res.get("started_at") and not isinstance(cfg.get("harness"), str):
         searched(job_dir)                                # the trials `_has_trial` looks for, each one strictly
-    return of(job_dir, cfg, res)[0]
+    return of(job_dir, cfg, res)
 
 
 def searched(folder: str) -> None:

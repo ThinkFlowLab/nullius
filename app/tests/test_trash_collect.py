@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from nullius import execution, identity, ondisk, paths, trash, workspace
 from nullius.judge import questions as Q, store
-from nullius.runs import failure_analysis, parse
+from nullius.runs import failure_analysis, parse, uid
 
 from tests.test_trash import T1, T2, killed, tree
 from tests.test_workspace import _job_dir, _write_json
@@ -182,10 +182,10 @@ class Run(Case):
                     held.append(real.__name__)
                 return real(*args, **kw)
             return call
-        with patch.object(os, "walk", probed(os.walk)), patch.object(parse, "parse_job", probed(parse.parse_job)), \
+        with patch.object(os, "walk", probed(os.walk)), patch.object(uid, "strict_of", probed(uid.strict_of)), \
                 patch.object(parse, "find_job_dirs", probed(parse.find_job_dirs)):
             self.assertTrue(self.collect()[0]["done"])
-        self.assertEqual((held, "parse_job" in seen), ([], True))
+        self.assertEqual((held, "strict_of" in seen), ([], True))
 
     def test_a_busy_profile_leaves_the_step_pending_and_nothing_changed(self):
         whole = tree(self.home)
@@ -218,6 +218,34 @@ class Run(Case):
                 self.assertIn("is not the job its intent names", found["reason"])
                 self.assertEqual(tree(self.home), whole)
         _write_json(os.path.join(self.entry, trash.INTENT), intent)
+        self.collect()
+        self.cleaned()
+
+    def test_a_job_that_is_gone_or_cannot_be_told_holds_its_entry_alone(self):
+        def gone():
+            shutil.rmtree(os.path.join(self.entry, "jobs", "job-a"))
+            return {"uid": "", "source": "pending"}                # claimed as never begun
+
+        def shapeless():
+            _write_json(os.path.join(self.entry, "jobs", "job-a", "config.json"), {"agents": [None], "datasets": 3})
+            return None
+        for make in (gone, shapeless):
+            with self.subTest(make.__name__):
+                self.world()
+                self.run_("r2")
+                self.trash_run("r2", token=T2)                     # a sibling, whole
+                intent, claimed = trash.read("run", f"r1.{T1}")[1], make()
+                if claimed:
+                    _write_json(os.path.join(self.entry, trash.INTENT), {**intent, "payload": {**intent["payload"], "jobs": {self.job: claimed}}})
+                first, second = self.collect()
+                self.assertEqual((first["done"], first["step"], second["done"]), (False, "detach", True))
+                self.assertEqual(workspace.load(self.home, "b").roots, [self.jobs])
+
+    def test_a_workspaces_folder_that_is_not_there_holds_the_detach(self):
+        os.rename(self.home, self.home + ".away")                  # put back, its workspaces would show the run again
+        [found] = self.collect()
+        self.assertEqual((found["done"], found["step"], found["reason"]), (False, "detach", f"{self.home} is not there"))
+        os.rename(self.home + ".away", self.home)
         self.collect()
         self.cleaned()
 
@@ -265,17 +293,27 @@ class Run(Case):
             os.rename(path, os.path.join(self.tmp, "kept.json"))
             return lambda: os.rename(os.path.join(self.tmp, "kept.json"), path)
 
-        def damaged_index():
+        def index(text):
             path = os.path.join(self.a.jobs_dir, "index.json")
             os.rename(path, path + ".whole")
             with open(path, "w") as f:
-                f.write("{")
+                f.write(text)
             return lambda: os.replace(path + ".whole", path)
+
+        def damaged_index():
+            return index("{")
+
+        def index_row_not_one():                                   # left out by a page, never by a removal
+            return index(json.dumps({"version": workspace.INDEX_VERSION, "jobs": {self.job: "x"}}))
+
+        def index_version_not_a_number():
+            return index(json.dumps({"version": True, "jobs": {self.job: {"job_id": "j1"}}}))
 
         def refused_parse():
             patcher = patch.object(workspace.os, "remove", side_effect=PermissionError(13, "Permission denied", "parse")); patcher.start()
             return patcher.stop
-        for make in (unsearchable_workspace, unsearchable_run, damaged_state, damaged_record, record_gone_from_its_folder, damaged_index, refused_parse):
+        for make in (unsearchable_workspace, unsearchable_run, damaged_state, damaged_record, record_gone_from_its_folder, damaged_index,
+                     index_row_not_one, index_version_not_a_number, refused_parse):
             with self.subTest(make.__name__):
                 self.world()
                 if os.geteuid() == 0 and make.__name__.startswith("unsearchable"):
@@ -288,7 +326,7 @@ class Run(Case):
                 if make is damaged_index:
                     self.assertEqual(os.path.getsize(os.path.join(self.a.jobs_dir, "index.json")), 1)
                 repair()
-                if make in (refused_parse, damaged_index):
+                if make is refused_parse or "index" in make.__name__:
                     self.assertIn(self.job, workspace.job_index(workspace.load(self.home, "a")))
                 self.assertEqual(workspace.load(self.home, "b").roots, [self.jobs])
                 self.assertTrue(os.path.isdir(os.path.join(self.entry, "jobs", "job-a")))
@@ -342,12 +380,11 @@ class Workspaces(Case):
 
     def cleaned(self):
         self.assertFalse(os.path.lexists(self.entry))
-        kept = {k: v for k, v in tree(self.archive).items() if os.path.isfile(os.path.join(self.archive, k))}
+        kept = {k: v for k, v in tree(self.archive).items() if v is not None}
         self.assertEqual(json.loads(kept.pop(workspace.KEPT_OF)), self.subject)   # whose they were
         analysis = os.path.join("imported", "atif__x", failure_analysis.FILE)
-        self.assertEqual(kept, {k: v for k, v in self.before.items()
-                                if k.startswith(("judgements", analysis)) and os.path.isfile(os.path.join(self.archive, k))})
-        self.assertIn(self.gone, kept)
+        self.assertEqual(kept, {k: v for k, v in self.before.items() if k.startswith(("judgements", analysis)) and v is not None})
+        self.assertTrue({self.gone, analysis} <= set(kept))
         self.assertEqual(os.listdir(os.path.join(self.data, "judgements")), [store.MOVED])    # none copied to a job
         self.assertEqual(os.listdir(os.path.join(self.data, "judgements", store.MOVED)), [])
         self.assertFalse(os.path.exists(os.path.join(self.data, workspace.ARCHIVE, f".w.{T2}.staged")))
@@ -381,6 +418,26 @@ class Workspaces(Case):
     def test_it_ends_whether_or_not_the_roots_it_read_are_still_there(self):
         os.rename(os.path.join(self.root, "r0"), os.path.join(self.root, "away"))     # deleted, or out of reach: it reads none
         self.assertTrue(self.collect()[0]["done"])
+        self.cleaned()
+
+    def test_one_with_no_judgement_of_its_own_ends(self):
+        shutil.rmtree(os.path.join(self.entry, "judgements"))
+        for name in os.listdir(os.path.join(self.entry, "imported", "atif__x")):
+            if name.startswith(failure_analysis.FILE):
+                os.unlink(os.path.join(self.entry, "imported", "atif__x", name))
+        self.assertEqual(self.collect(), [{"entry": f"w.{T2}", "done": True, "step": None, "reason": "", "kept": KEPT}])
+        self.assertEqual((os.path.lexists(self.entry), os.path.exists(self.archive)), (False, False))
+
+    def test_an_archive_moved_since_it_was_made_keeps_what_was_set_aside(self):
+        with stopped(os, "remove", store.MOVED, 1), self.assertRaises(KeyboardInterrupt):
+            self.collect()                                         # archived, recorded
+        os.rename(self.archive, self.archive + ".away")
+        for _ in range(2):
+            [found] = self.collect()
+            self.assertEqual((found["done"], found["step"], found["reason"]), (False, "bytes", f"{self.archive} is not the archive of this workspace"))
+            self.assertTrue(os.path.isfile(os.path.join(self.entry, workspace.SET_ASIDE, self.gone)))
+        os.rename(self.archive + ".away", self.archive)
+        self.collect()
         self.cleaned()
 
     def test_a_name_taken_again_is_another_workspace(self):

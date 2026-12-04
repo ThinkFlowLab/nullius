@@ -623,12 +623,13 @@ UNSUPPORTED = "Judgements kept: removing them is not supported yet"
 def located(wanted: dict, env=None) -> list:
     """The folders of the workspaces folder that are the workspace of identity *wanted*,
     under its name or another. ``trash.Pending`` while one that may be it cannot be told:
-    its record unreadable, or missing from the very folder that identity names."""
+    its record unreadable, or missing from the very folder that identity names; or the
+    workspaces folder itself not there, which put back would hold them all again."""
     home, found = paths.workspaces_dir(env), []
     try:
         names = sorted(os.listdir(home))
     except FileNotFoundError:
-        return []
+        raise trash.Pending(f"{home} is not there")
     for folder in (os.path.join(home, n) for n in names if not n.startswith(".")):
         got, at = identity.workspace(folder), os.stat(folder)
         if got is None and (trash.there(os.path.join(folder, "workspace.json")) or (at.st_dev, at.st_ino) == (wanted["device"], wanted["inode"])):
@@ -660,11 +661,14 @@ def _new_evidence(path: str, data: dict, env) -> None:
     """Before its bytes go: no judgement or failure analysis its archive was not made from,
     its imports walked with nothing held; then, under the profile lock a save takes, the
     entry still that workspace, none of that identity in the workspaces folder for a save
-    to find, and still no judgement folder. Pending otherwise. Nothing to tell once its
-    record went: a removal stopped part way left parts alone."""
+    to find, and still no judgement folder. What was set aside is first read against its
+    archive again: one moved or changed since the archive step keeps them. Pending
+    otherwise. Nothing to tell once its record went: a removal stopped part way left
+    parts alone."""
     from nullius.judge import store
     if not trash.there(os.path.join(path, "workspace.json")):
         return
+    _archived(path, data, env)
     late = _evidence(path)
     with ondisk.locked(paths.profile_lock(env), ondisk.deadline()):
         late += [d for r in store.ROOTS.values() if trash.there(d := os.path.join(path, r))]
@@ -672,6 +676,33 @@ def _new_evidence(path: str, data: dict, env) -> None:
             raise trash.Pending(f"{late[0]} was written after its archive: move it out, then retry")
         if not identity.same_workspace(identity.workspace(path), data["subject"]) or located(data["subject"], env):
             raise trash.Pending(f"{path} changed during cleanup")
+
+
+def _set_aside(path: str) -> list:
+    """The files set aside in the entry, by their path in it; none when nothing was."""
+    from nullius.judge import store
+    aside = os.path.join(path, SET_ASIDE)
+    if not trash.there(aside):
+        return []
+    return sorted(os.path.relpath(os.path.join(d, n), aside) for d, _, names in os.walk(aside, onerror=store._raise) for n in names)
+
+
+def _archived(path: str, data: dict, env) -> None:
+    """Pending unless the archive of the entry names this workspace and holds each file set aside as it is here."""
+    from nullius.judge import store
+    files, keep = _set_aside(path), os.path.join(paths.data_dir(env), ARCHIVE, os.path.basename(path))
+    if not files:
+        return
+    try:
+        whose = ondisk.read_record(os.path.join(keep, KEPT_OF))
+    except (OSError, ValueError):
+        whose = None
+    if not identity.same_workspace(whose, data["subject"]):
+        raise trash.Pending(f"{keep} is not the archive of this workspace")
+    for rel in files:
+        raw = store._bytes(os.path.join(path, SET_ASIDE, rel))
+        if raw is None or raw != store._bytes(os.path.join(keep, rel)):
+            raise trash.Pending(f"{os.path.join(keep, rel)} is not the file archived")
 
 
 def _archive(path: str, data: dict, env) -> list:
@@ -698,7 +729,7 @@ def _archive(path: str, data: dict, env) -> list:
                 raise trash.Pending(f"{item} was written after its archive: move it out, then retry")
             os.makedirs(os.path.dirname(to), exist_ok=True)
             os.rename(item, to)
-    files = sorted(os.path.relpath(os.path.join(d, n), aside) for d, _, names in os.walk(aside, onerror=store._raise) for n in names)
+    files = _set_aside(path)
     home, name = os.path.join(paths.data_dir(env), ARCHIVE), os.path.basename(path)
     keep, staged = os.path.join(home, name), os.path.join(home, f".{name}.staged")
     if trash.there(staged):
@@ -713,16 +744,7 @@ def _archive(path: str, data: dict, env) -> list:
             os.makedirs(os.path.dirname(os.path.join(staged, rel)), exist_ok=True)
             ondisk.write_whole(os.path.join(staged, rel), raw, mode=0o600)
         os.rename(staged, keep)
-    try:
-        whose = ondisk.read_record(os.path.join(keep, KEPT_OF))
-    except (OSError, ValueError):
-        whose = None
-    if not identity.same_workspace(whose, data["subject"]):
-        raise trash.Pending(f"{keep} is not the archive of this workspace")
-    for rel in files:
-        raw = store._bytes(os.path.join(aside, rel))
-        if raw is None or raw != store._bytes(os.path.join(keep, rel)):
-            raise trash.Pending(f"{os.path.join(keep, rel)} is not the file archived")
+    _archived(path, data, env)
     return [UNSUPPORTED]
 
 
@@ -956,7 +978,8 @@ def job_index(ws: Workspace, strict: bool = False) -> dict:
     A file that cannot be read is no index, and an entry that is not one is left out, as
     is a field of the wrong type: no reader has to check one. *strict*, for one that
     changes it or must know a job is out of it: only a file seen not to be there is no
-    index, any other that is not one is a ValueError."""
+    index; any other that is not one, of this version, every entry and field as written
+    here, is a ValueError."""
     try:
         with open(_index_path(ws), encoding="utf-8") as fh:
             data = json.load(fh)
@@ -967,8 +990,9 @@ def job_index(ws: Workspace, strict: bool = False) -> dict:
             raise ValueError(f"{_index_path(ws)} cannot be read") from error
         return {}
     if isinstance(data, dict) and "version" in data:
-        data = data.get("jobs") if data["version"] == INDEX_VERSION else None
-    if not isinstance(data, dict):
+        data = data.get("jobs") if data["version"] == INDEX_VERSION and (type(data["version"]) is int or not strict) else None
+    if not isinstance(data, dict) or strict and not all(
+            isinstance(e, dict) and all(v is None or type(v) is _ENTRY.get(k, type(v)) for k, v in e.items()) for e in data.values()):
         if strict:
             raise ValueError(f"{_index_path(ws)} cannot be read")
         return {}
