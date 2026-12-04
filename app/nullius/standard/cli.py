@@ -111,7 +111,7 @@ from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, relay
 from nullius.standard.contract import definitions, match, ports, proofs
 from nullius.standard.proofs import conform, fidelity, pins, prove
-from nullius.standard.runner import job, merge, rerun, run, sets, shard
+from nullius.standard.runner import job, merge, rerun, run, sets, shard, suites
 from nullius.standard.runner import units as unit_list
 
 ENV_FILE = paths.settings_file()
@@ -245,6 +245,13 @@ def cmd_list(a):
                 print(f"  {'':<18}   and the skills " + "; ".join(f"{', '.join(s)} of {p}" for p, s in d["needs_skills"].items()))
             for note in ([] if kind == "benchmark" else older(d) + skills(d)):
                 print(f"  {'':<18}   {note}")
+    found, bad_suites = suites.load()
+    bad += bad_suites
+    if found:
+        print("suites:")
+    for s in found:
+        print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks"
+              + (f" · {s['left_out']} without an id left out" if s["left_out"] else ""))
     t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
