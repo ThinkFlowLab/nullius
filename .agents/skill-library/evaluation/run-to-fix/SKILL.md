@@ -238,8 +238,10 @@ These follow `run-analysis`, with what the loop adds.
 - **Respect the noise.** Quote the verdict and its p value with any gain. Do not call a round an improvement on a
   noise verdict. The verdict on the page is the verdict of `compare`. The gap in standard errors that `runs.py
   analyze` prints may stand beside it. When the two disagree, the page gives both.
-- **Separate the layers.** Model, agent, harness or benchmark. A claim that a benchmark is defective needs the check
-  its warning names.
+- **Separate the layers.** Model, agent, harness or benchmark. A task the benchmark may have wrong goes to
+  `/find-flawed-tasks`.
+- **The answers stay here.** A fix changes how the agent works on any task. It never holds a value, a name or a text
+  that one task's check expects. The loop reads the verifier's output inside a trial folder only to group failures.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,
   `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores four
   answers in `input.json` as values without words: the budget, the pass threshold, the baseline, and the SHA-256 of
