@@ -214,3 +214,36 @@ class Check(RepoCase):
         self.assertEqual(good["touched"], ["f1__r", "f2__r"])
         self.assertEqual(good["changed_trials"], ["f1__r", "f2__r"])
         self.assertEqual((bad["false_success_after"], bad["false_success_new"]), (0, []))
+
+
+class OneNameSeveralUnits(LoopCase):
+    def test_a_flag_reaches_a_unit_whose_name_differs_from_it(self) -> None:
+        t = failing("q__r", "bench/q-1")
+        t.unit = "q/1"
+        run_dir = write_job(self.jobs, "run", "alpha", "standard", [t, trial("p__r", "bench/p", 1.0)])
+        set_flag(run_dir, "q-1", "flawed", True, None)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        self.assertEqual(load(self.round_file(LEFT_OUT))["tasks"],
+                         {"bench/q-1": {"name": "q/1", "reason": "flag:flawed"}})
+
+    def test_two_units_of_one_task_name_are_refused(self) -> None:
+        first, second = failing("u1__r", "bench/x-y"), failing("u2__r", "bench/x-y")
+        first.unit, second.unit = "x/y", "x-y"
+        run_dir = write_job(self.jobs, "run", "alpha", "standard", [first, second, trial("p__r", "bench/p", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read(run_dir, None)
+        self.assertNotEqual(r.code, 0)
+        self.assertIn("bench/x-y", r.err)
+        self.assertIn("x-y, x/y", r.err)
+        self.assertIn("counts by task name", r.err)
+        self.assertNotIn("Traceback", r.err)
+        self.assertFalse(os.path.exists(self.round_file("input.json")))
+
+    def test_two_datasets_of_a_harbor_job_with_one_task_name_are_read(self) -> None:
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", [
+            failing("a__r", "ds1/foo"), failing("b__r", "ds2/foo"), trial("p__r", "ds1/p", 1.0)])
+        set_flag(run_dir, "foo", "flawed", True, None)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        self.assertEqual(sorted(load(self.round_file(LEFT_OUT))["tasks"]), ["ds1/foo", "ds2/foo"])

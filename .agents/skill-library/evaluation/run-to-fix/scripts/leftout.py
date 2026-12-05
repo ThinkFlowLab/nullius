@@ -110,11 +110,13 @@ def build(job_dir: str, rows: List[TrialRow], copy: Optional[str]) -> dict:
     trials: Dict[str, dict] = {}
     kept: Dict[str, dict] = {}
     pending: Set[str] = set()
+    units: Dict[str, Set[str]] = {}
     for row in rows:
         trial = by_dir.get(os.path.realpath(row.dir))
         if trial is None:
             raise LoopError(f"Nullius reads no trial in {row.dir}, so its task flags cannot be matched")
         task = failure_analysis.task_of(trial)
+        units.setdefault(row.task, set()).add(failure_analysis.name_of(task))
         flag = flags.get(task)
         if flag is not None and flag.status == "pending":
             pending.add(row.task)
@@ -127,6 +129,11 @@ def build(job_dir: str, rows: List[TrialRow], copy: Optional[str]) -> dict:
         label = analysis.labels.get(row.trial)
         if label is not None and label.label in OUTSIDE_LABELS:
             trials[row.trial] = {"task": row.task, "reason": f"label:{label.label}"}
+    for name, held in sorted(units.items()):
+        if len(held) > 1:
+            raise LoopError(f"the task {name} of the run holds the units {', '.join(sorted(held))}. Every stage of "
+                            "run-to-fix counts by task name, so these units cannot be told apart, and the run is "
+                            "refused.")
     return {"schema": SCHEMA, "job_dir": job_dir,
             "failure_analysis": file if os.path.isfile(file) else None, "fixed_copy": copy_record,
             "tasks": dict(sorted(tasks.items())), "trials": dict(sorted(trials.items())),

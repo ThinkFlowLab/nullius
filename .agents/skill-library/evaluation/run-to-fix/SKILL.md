@@ -258,6 +258,8 @@ These follow `run-analysis`, with what the loop adds.
 - `--fixed-copy` applies where `/fix-flawed-tasks` can make a copy: a dataset with one folder per task, directly under
   the dataset folder. A task's folder must have the name `nullius flags` shows for that task; a copy whose names match
   no task of the run is refused.
+- A job of the standard whose units share one task name, as `x/y` and `x-y` both named `x-y`, is refused by `read`:
+  every stage counts by task name and cannot tell such units apart.
 - Labels are read from the round's run only: the labels of the baseline, of a trial job and of the new run of
   `compare` change nothing. Flags are read from the round's run and leave their tasks out of every job by task name.
 - A task is left out whole when its accepted flag covers one of its trials: a job that ran two versions of the task,

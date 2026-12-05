@@ -4,8 +4,8 @@ from __future__ import annotations
 import os
 from typing import List
 
-from agentrepo import REPLAY, RepoCase, recorded_trials
-from jobs import Result, Trial, load, run, trial, write, write_job, write_json
+from agentrepo import RepoCase, recorded_trials
+from jobs import Result, Trial, adapter, load, run, trial, write, write_job, write_json
 
 KEEP_GOOD = "Keep good. bad breaks test_other."
 
@@ -702,17 +702,14 @@ class StandardUnitIds(Flow):
 
     def test_a_task_with_two_unit_ids_is_refused(self) -> None:
         extra = trial("p2b__r", "bench/p2", 1.0)
-        extra.cost = 0.01
         self.run_dir = write_job(self.jobs, "recorded-standard", "alpha", "standard", recorded_trials() + [extra])
         self.set_unit("p2b__r", "p2-other")
-        write(os.path.join(self.stubs, "replay.py"),
-              REPLAY.replace("labels[n]", 'labels.get(n, {"label": "done", "touched": False})'))
-        job = self.chosen()
-        r = run(["decide", "--loop", self.loop, "--stop", "2", "--trial-job", job, "--code-ref", self.code_ref()])
+        self.set_adapter(adapter("alpha", {}, {}))
+        r = self.read(self.run_dir, None)
         self.assertNotEqual(r.code, 0)
         for text in ("bench/p2", "p2-other"):
             self.assertIn(text, r.err)
-        self.assertEqual(load(os.path.join(self.loop, "ledger.json"))["rounds"][0]["trial_runs"], [])
+        self.assertFalse(os.path.exists(self.round_file("input.json")))
 
 
 class RecordedAmounts(Flow):

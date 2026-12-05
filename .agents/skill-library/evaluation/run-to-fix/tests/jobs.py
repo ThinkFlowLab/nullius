@@ -36,12 +36,13 @@ class Trial:
     files: Dict[str, str]
     cost: Optional[float]
     checksum: Optional[str]
+    unit: Optional[str]          # on a job of the standard; None gives the last segment of the task name
 
 
 def trial(name: str, task: str, reward: Optional[float]) -> Trial:
     """A trial of 5 model calls, 60 s, 100 tokens per reply, 0.01 USD, no exception, no extra files."""
     return Trial(name=name, task=task, reward=reward, exception=None, agent_s=60.0, calls=5, max_output=100,
-                 verifier_text="", files={}, cost=0.01, checksum=None)
+                 verifier_text="", files={}, cost=0.01, checksum=None, unit=None)
 
 
 def iso(t: dt.datetime) -> str:
@@ -91,8 +92,8 @@ def write_trial(job_dir: str, t: Trial, agent: str, model: str, runner: str, ind
         write(os.path.join(d, "exception.txt"), t.exception[1] + "\n")
     if runner == "standard":
         res["agent_result"]["n_model_calls"] = t.calls
-        res["standard"] = {"benchmark": "made-up-bench", "unit": t.task.split("/")[-1], "plugged": f"{agent}@1.0",
-                           "job": os.path.basename(job_dir)}
+        res["standard"] = {"benchmark": "made-up-bench", "unit": t.unit or t.task.split("/")[-1],
+                           "plugged": f"{agent}@1.0", "job": os.path.basename(job_dir)}
         if t.reward is not None:
             write_json(os.path.join(d, "verifier", "score.json"),
                        {"reward": t.reward, "reason": t.verifier_text, "says": "pass"})
