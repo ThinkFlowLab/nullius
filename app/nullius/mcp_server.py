@@ -51,7 +51,7 @@ TOOLS = {
                         "(`shared`); `every` holds each row's own tasks, not comparable. `rows` is applied before scoring.",
                         {"rows": dict(_LIST, description="row keys to compare; default: every row with an evaluated task"),
                          "every_task": dict(_B, description="ask the every-task view: never ranked"),
-                         "hide_axes": _LIST, "show_axes": dict(_LIST, description="axes hidden by default"),
+                         "hide_axes": _LIST,
                          "hide_versions": dict(_LIST, description="benchmark@version"), "hide_runs": _LIST,
                          "unchecked_labels": dict(_S, enum=["omit", "include"])}, [],
                         lambda nx, a: _ranked(nx.leaderboard(**{k: v for k, v in a.items() if v is not None}))),

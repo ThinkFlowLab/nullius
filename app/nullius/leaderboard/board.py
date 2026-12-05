@@ -2,9 +2,9 @@
 
 One input contract, for the page, the command, the API and the MCP tool. ``rows``: the keys of the rows compared
 on shared tasks; None is every row with an evaluated task, and an unknown key is refused. ``tasks``: the view asked,
-``shared`` or ``every``; a row holds both. The selection: ``hide_axes``, ``show_axes`` for those hidden unless asked
-(``labels.HIDDEN``), ``hide_versions`` as ``benchmark@version``, ``hide_runs``. A hidden run or version is left out
-before anything is scored, so another run may count; a hidden axis leaves Overall. ``unchecked``: ``labels.UNCHECKED``.
+``shared`` or ``every``; a row holds both. The selection: ``hide_axes``, ``hide_versions`` as ``benchmark@version``,
+``hide_runs``. A hidden run or version is left out before anything is scored, so another run may count; a hidden axis
+leaves Overall. ``unchecked``: ``labels.UNCHECKED``.
 ``about``: each shown axis's definition.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
@@ -87,12 +87,12 @@ def _rows(jobs, agents):
     return agents, grouped, identities
 
 
-def _refuse(grouped, *, rows, tasks, hide_axes, show_axes, unchecked, function):
+def _refuse(grouped, *, rows, tasks, hide_axes, unchecked, function):
     if function not in weighting.FUNCTIONS:
         raise ValueError(f"function: {' or '.join(weighting.FUNCTIONS)}")
     if tasks not in TASKS:
         raise ValueError(f"tasks: {' or '.join(TASKS)}")
-    unknown = [a for a in (*hide_axes, *show_axes) if a not in labelling.AXES]
+    unknown = [a for a in hide_axes if a not in labelling.AXES]
     if unknown:
         raise ValueError(f"unknown axis {unknown[0]}")
     if unchecked not in labelling.UNCHECKED:
@@ -102,19 +102,19 @@ def _refuse(grouped, *, rows, tasks, hide_axes, show_axes, unchecked, function):
         raise ValueError(f"unknown row {unknown[0]}")
 
 
-def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), unchecked="omit", function="counts", **_):
+def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), unchecked="omit", function="counts", **_):
     """What ``build`` refuses, scoring nothing: an unknown function, view, axis, mode or row."""
-    _refuse(_rows(jobs, agents)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
+    _refuse(_rows(jobs, agents)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, unchecked=unchecked, function=function)
 
 
-def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
+def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), hide_versions=(),
           hide_runs=(), unchecked="omit", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
     """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
     (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
     Overall, and so the ranks, follow it."""
     agents, grouped, identities = _rows(jobs, agents)
-    _refuse(grouped, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
-    shown = [a for a in labelling.AXES if a not in hide_axes and (a not in labelling.HIDDEN or a in show_axes)]
+    _refuse(grouped, rows=rows, tasks=tasks, hide_axes=hide_axes, unchecked=unchecked, function=function)
+    shown = [a for a in labelling.AXES if a not in hide_axes]
     agents_by = {a["key"]: a for a in agents}
     at = lambda j: (j.identity.get("benchmark") or "", j.identity.get("benchmark_version") or "")
     kept = lambda j: j.job_id not in hide_runs and "@".join(at(j)) not in hide_versions
