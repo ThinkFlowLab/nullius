@@ -1,6 +1,19 @@
 {
   "schema": 1,
-  "labels": [],
+  "labels": [
+    {"dataset": "teletables-full", "axes": ["Telecommunications"]},
+    {"dataset": "teletables-lite", "axes": ["Telecommunications"]},
+    {"dataset": "telelogs-full", "axes": ["Telecommunications"]},
+    {"dataset": "telelogs-lite", "axes": ["Telecommunications"]},
+    {"dataset": "3gpp_tsg-full", "axes": ["Telecommunications"]},
+    {"dataset": "3gpp_tsg-lite", "axes": ["Telecommunications"]},
+    {"dataset": "oranbench-full", "axes": ["Telecommunications"]},
+    {"dataset": "oranbench-lite", "axes": ["Telecommunications"]},
+    {"dataset": "sixg_bench-full", "axes": ["Telecommunications"]},
+    {"dataset": "sixg_bench-lite", "axes": ["Telecommunications"]},
+    {"dataset": "telemath-full", "axes": ["Mathematics"]},
+    {"dataset": "telemath-lite", "axes": ["Mathematics"]}
+  ],
   "copies": [
     {
       "dataset": "teleqna-lite",
