@@ -290,5 +290,72 @@
         "Completeness"
       ]
     }
+  ],
+  "copies": [
+    {
+      "dataset": "pi-bench-researcher",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "researcher",
+          "researcher"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "marketer",
+          "marketer"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-pharmacist",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "pharmacist",
+          "pharmacist"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "law_trainee",
+          "law_trainee"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "Financier",
+          "Financier"
+        ]
+      ]
+    }
   ]
 }
