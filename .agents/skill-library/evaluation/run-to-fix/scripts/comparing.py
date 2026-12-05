@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
 import leftout
-from classifying import classes_of, cross_check, failure_groups, found_counts, found_values, read_rows
+from classifying import classes_of, cross_check, failure_groups, found_counts, found_values, pairs_of, read_rows
 from found import Rule, load_rules
 from reading import adapter_of, analyze, health
 from rounds import (STOP_RULE, LoopError, call_runs, ledger_round, load_ledger, now, open_round, read_input, read_json,
@@ -20,15 +20,6 @@ from trials import TrialRow, solved_tasks
 TARGET_TRIALS = 3
 REPORT_NOT_READ = "this version does not read the agent's report in the new run"
 GROUP_MIN_TRIALS = 3
-
-
-def pairs_of(before: List[TrialRow], new: List[TrialRow]) -> dict:
-    """The tasks both runs hold, by whether each run solved them: the rule of run-analysis, as cross_check holds."""
-    sb, sn = solved_tasks(before)[0], solved_tasks(new)[0]
-    common = set(sb) & set(sn)
-    return {"common_tasks": len(common), "both": sum(sb[t] and sn[t] for t in common),
-            "won": sum(sn[t] and not sb[t] for t in common), "lost": sum(sb[t] and not sn[t] for t in common),
-            "neither": sum(not sb[t] and not sn[t] for t in common)}
 
 
 def page_labels(before_job: str, new_job: str) -> Tuple[str, str]:

@@ -61,6 +61,15 @@ def pair_of(task: str, run_solved: Dict[str, bool], base_solved: Optional[Dict[s
     return "both" if r and b else "run_only" if r else "baseline_only" if b else "neither"
 
 
+def pairs_of(before: List[TrialRow], new: List[TrialRow]) -> dict:
+    """The tasks both runs hold, by whether each run solved them: the rule of run-analysis, as cross_check holds."""
+    sb, sn = solved_tasks(before)[0], solved_tasks(new)[0]
+    common = set(sb) & set(sn)
+    return {"common_tasks": len(common), "both": sum(sb[t] and sn[t] for t in common),
+            "won": sum(sn[t] and not sb[t] for t in common), "lost": sum(sb[t] and not sn[t] for t in common),
+            "neither": sum(not sb[t] and not sn[t] for t in common)}
+
+
 def cross_check(metrics_path: str, runs: List[Tuple[str, List[TrialRow]]]) -> None:
     """Stop when the counts of these trial readers and of run-analysis differ. `runs` is in the order of
     `runs.py analyze`, so a pair is first against second."""
@@ -75,10 +84,8 @@ def cross_check(metrics_path: str, runs: List[Tuple[str, List[TrialRow]]]) -> No
             problems.append(f"{label}: trials and passes {mine} here, {theirs} in {name}")
     if len(runs) == 2:
         (first, a), (second, b) = runs
-        sa, sb = solved_tasks(a)[0], solved_tasks(b)[0]
-        common = set(sa) & set(sb)
-        mine_p = (sum(sa[t] and sb[t] for t in common), sum(sa[t] and not sb[t] for t in common),
-                  sum(sb[t] and not sa[t] for t in common), sum(not sa[t] and not sb[t] for t in common))
+        pairs = pairs_of(a, b)
+        mine_p = (pairs["both"], pairs["lost"], pairs["won"], pairs["neither"])
         pair = metrics["pairs"][0]
         theirs_p = (pair["both"], pair["first_only"], pair["second_only"], pair["neither"])
         if mine_p != theirs_p:
