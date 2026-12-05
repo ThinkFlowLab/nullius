@@ -36,7 +36,7 @@ round that has no `result.json`.
 | `logs/classes.log` | 2 | `classify` | the output of `commands.classes` |
 | `causes/<id>.md` | 2 | the assistant | one cause, below |
 | `candidates/<id>/candidate.json` | 3 | `candidate` | the cause, the rule, the effect (`outcome` or `report`), the fix commit, the test and its commit, the trials of the cause and the tasks expected to pass; registering a candidate again removes its `checks.json` |
-| `candidates/<id>/checks.json` | 3 | `check` | the test before and after the fix, the suite against `base_ref`, the replay table at the ref before the fix and at the fix with both refs, the trials of the cause whose label changes, every trial whose label changes, the diff size |
+| `candidates/<id>/checks.json` | 3 | `check` | the test before and after the fix, the suite against `base_ref`, the replay table at the ref before the fix and at the fix with both refs, the trials of the cause whose label changes, every trial whose label changes, the diff size; the replay table, its false successes, the trials that keep their recorded label, `touched` and the trials whose label changes count only the trials outside the flagged tasks |
 | `candidates/<id>/*.log` | 3 | `check` | the output of each command |
 | `base/suite.json`, `base/suite.log` | 3 | `check` | the suite's failures on `base_ref`, made once per round, and the suite's output |
 | `replays/<ref>-against-<before ref>.json`, `.log` | 3 | `check` | one replay per pair of refs of a round, made once |

@@ -262,7 +262,8 @@ def check_replay(adapter: Adapter, args: argparse.Namespace, round_dir: str, bef
             "before": cross(labels["before"], counted, success), "after": cross(labels["after"], counted, success),
             "false_success_before": len(before), "false_success_after": len(after),
             "false_success_added": len(after) - len(before), "false_success_new": sorted(set(after) - set(before)),
-            "kept_recorded": {w: len(labels[w].get("kept_recorded") or []) for w in ("before", "after")},
+            "kept_recorded": {w: len(set(labels[w].get("kept_recorded") or []) & set(names))
+                              for w in ("before", "after")},
             "touched": sorted(n for n in names if labels["after"]["trials"][n].get("touched") is True)
             if touched_given else None,
             "changed_trials": sorted(n for n in names

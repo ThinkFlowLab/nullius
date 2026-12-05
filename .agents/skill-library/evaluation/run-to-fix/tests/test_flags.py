@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 
 from jobs import (NO_LIMITS, LoopCase, Trial, adapter, load, run, set_flag, set_label, trial, write, write_job,
                   write_json)
-from agentrepo import RepoCase
+from agentrepo import REPLAY, RepoCase
 from test_decide import Flow
 
 LEFT_OUT = "left-out.json"
@@ -205,6 +205,9 @@ class Check(RepoCase):
         # f3 fails and the bad fix makes it a false success; p1 passes and the good fix marks it touched
         for task in ("f3", "p1"):
             set_flag(self.run_dir, task, "flawed", True, None)
+        # the replay keeps the recorded label of f1 and of the flagged f3
+        write(os.path.join(self.stubs, "replay.py"),
+              REPLAY.replace('labels.get("_kept", [])', '["f1__r", "f3__r"]'))
         self.start(self.commands(), ["run_tasks"])
         self.candidate("good", self.repo.good, self.repo.test_ref, "outcome")
         self.candidate("bad", self.repo.bad, self.repo.test_ref, "outcome")
@@ -214,6 +217,7 @@ class Check(RepoCase):
         self.assertEqual(good["touched"], ["f1__r", "f2__r"])
         self.assertEqual(good["changed_trials"], ["f1__r", "f2__r"])
         self.assertEqual((bad["false_success_after"], bad["false_success_new"]), (0, []))
+        self.assertEqual(good["kept_recorded"], {"before": 1, "after": 1})
 
 
 class OneNameSeveralUnits(LoopCase):
