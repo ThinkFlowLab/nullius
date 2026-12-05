@@ -58,17 +58,15 @@ class Board(unittest.TestCase):
                          ({"capabilities": 0, "domains": 0}, None, None))
         self.assertRaises(ValueError, build, self.jobs, rows=["nobody"])
 
-    def test_a_hidden_axis_leaves_overall_and_four_are_hidden_unless_asked(self):
+    def test_a_hidden_axis_leaves_overall_and_every_axis_is_shown_by_default(self):
         got, rows = build(self.jobs)
-        self.assertEqual((got["hidden"], "Coding" in got["domains"]), (list(labels.HIDDEN), False))
+        self.assertEqual((got["hidden"], got["domains"][-1], rows["codex"]["shared"]["axes"]["Software engineering"]["n"]), ([], "Software engineering", 2))
         overall = lambda rows: rows["codex"]["shared"]["overall"]["capabilities"]
         self.assertEqual((overall(rows)["n"], overall(rows)["resolved"]), (2, .5))
         less, rows = build(self.jobs, hide_axes=["Execution"])
         self.assertEqual((overall(rows)["n"], overall(rows)["resolved"], "Execution" in less["axes"]), (1, 1, False))
-        shown, rows = build(self.jobs, show_axes=["Coding"])
-        self.assertEqual((shown["domains"][-1], rows["codex"]["shared"]["axes"]["Coding"]["n"]), ("Coding", 2))
         # with nothing asked, a row no shown axis can score stays out of the cohort
-        self.assertEqual([len(build(self.jobs, hide_axes=["Execution", "Shopping", "Safety"], show_axes=shown)[0]["cohort"]) for shown in ([], ["Coding"])], [0, 2])
+        self.assertEqual([len(build(self.jobs, hide_axes=["Execution", "Shopping", "Safety", *more])[0]["cohort"]) for more in (["Software engineering"], [])], [0, 2])
         self.assertRaises(ValueError, build, self.jobs, hide_axes=["Speed"])
 
     def test_a_hidden_run_lets_another_count_and_runs_set_aside_are_said_once_a_version(self):
@@ -92,9 +90,9 @@ class Board(unittest.TestCase):
         self.assertEqual(mixed["pass3"], [{"name": "Shop v1", "value": .5, "n": 2}])
 
     def test_each_shown_axis_says_what_it_is(self):
-        got = build(self.jobs, show_axes=["Coding"], hide_axes=["Safety"])[0]
+        got = build(self.jobs, hide_axes=["Safety"])[0]
         self.assertEqual(got["about"], {a: {"definition": labels.DEFINITIONS[a]} for a in got["axes"]})
-        self.assertEqual(("Coding" in got["about"], "Safety" in got["about"]), (True, False))
+        self.assertEqual(("Software engineering" in got["about"], "Safety" in got["about"]), (True, False))
 
     def test_time_and_cost_are_read_from_each_view_and_familys_own_trials(self):
         sources = {}
