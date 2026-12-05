@@ -77,7 +77,7 @@ A trial that ended early kept no ACP events: its trace has the model calls, and 
 nullius leaderboard --help
 nullius leaderboard ./jobs
 nullius leaderboard ./jobs --row KEY --row KEY --json
-nullius leaderboard ./jobs --every-task --hide-axis Safety --show-axis Coding
+nullius leaderboard ./jobs --every-task --hide-axis Safety
 ```
 
 Supply the result roots of one workspace. This reads completed jobs; it never
@@ -88,7 +88,7 @@ the document was read; an invalid root exits 3, invalid arguments or an unknown 
 | --- | --- |
 | `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
 | `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
-| `--hide-axis AXIS`, `--show-axis AXIS` | Leave an axis out of the columns and Overall; show one hidden by default |
+| `--hide-axis AXIS` | Leave an axis out of the columns and Overall |
 | `--hide-version BENCHMARK@VERSION`, `--hide-run ID` | Leave a benchmark version or a run out |
 | `--unchecked-labels omit\|include` | Count labels not checked at a run's version; the `LEADERBOARD_UNCHECKED_LABELS` setting by default |
 | `--function counts\|vector\|matrix` | The scoring function, saved in the profile; `counts` at first. `vector`: Overall weighs each axis. `matrix`: an axis weighs each benchmark, and Overall is the average of the axes |
