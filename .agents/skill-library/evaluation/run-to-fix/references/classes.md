@@ -60,11 +60,12 @@ A warning is attached to a group, with its count, and points a person to a check
 | warning | when |
 |---|---|
 | `frequent` | the group has at least 3 trials and at least 5% of the failing trials |
-| `fails_on_baseline` | every task of the group also fails on the baseline; for a group of 3 tasks or more the text names the benchmark as a suspect, for a smaller group it says only that the tasks fail on both runs |
+| `fails_on_baseline` | one task of the group or more is a suspect: unsolved on the run and on the baseline, and not left out; the warning counts and names them |
 | `fails_in_every_repeat` | some tasks of the group have several trials and fail in all of them; only a run with repeats gets it |
 
-A claim that a benchmark is defective needs the check the warning names: read the verifier and the expected answer
-of one task.
+A suspect goes to `/find-flawed-tasks` on the run and the baseline. Only an accepted flag leaves it out; until then it
+stays in this search for an agent cause. `groups.json` lists every suspect under `suspects`, with `pending_flag` when
+a flag waits for a person.
 
 ## Found classes
 

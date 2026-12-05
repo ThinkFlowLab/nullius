@@ -43,8 +43,8 @@ python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-thre
 The person names `B`, the budget of the round. Before the person names it, say that `B` also pays for the new run
 that `compare` reads, unless that run is the round's own run or one of its trial runs (`references/files.md`, the
 ledger). Ask the person whether a baseline run exists, for `--baseline`, and which reward is a pass, for
-`--pass-threshold`: 1 unless the person names another. A round without a baseline gives no group the warning
-`fails_on_baseline`.
+`--pass-threshold`: 1 unless the person names another. A round without a baseline has no suspects and gives no
+group the warning `fails_on_baseline`.
 
 `read` runs `health` and `analyze` of `run-analysis`, writes `input.json`, `health.txt`, `metrics.json` and
 `left-out.json`, and refuses a run that `health` calls not analysable (no trials, one shared error, an incomplete or
@@ -85,8 +85,10 @@ When you see a pattern the seven classes do not separate, write it as a found cl
 `classify` again, so that the script counts it on every trial, the passing ones included. Write each cause to
 `round-NN/causes/<id>.md`: the claim, a line `Rule: <group or found class>` that counts its trials, the trials and
 their count, the code lines at fault at `base_ref`, the layer (model, agent, harness or benchmark), and what you did
-not check. A group with the warning `fails_on_baseline` points at the benchmark; read one task's verifier and
-expected answer before you write that the benchmark is defective.
+not check. A suspect is a task unsolved on the run and on the baseline and not left out; `groups.json` lists the
+suspects, each marked when it has a pending flag, and the warning `fails_on_baseline` counts a group's suspects. Send
+the suspects to `/find-flawed-tasks` on the run and the baseline. A suspect with no accepted flag stays in this search
+for an agent cause; run-to-fix writes nothing into `failure-analysis.json`.
 
 ## Stage 3. Prove and fix
 

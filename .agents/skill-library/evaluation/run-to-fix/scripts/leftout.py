@@ -27,9 +27,11 @@ NO_FIX = "no-fix"
 
 @dataclass(frozen=True)
 class LeftOut:
-    """Task names (as `trials.py` names them) and trial names of the round's run, each to its reason."""
+    """Task names (as `trials.py` names them) and trial names of the round's run, each to its reason, and the tasks
+    with a pending flag, which stay in."""
     tasks: Dict[str, str]
     trials: Dict[str, str]
+    pending: Set[str]
 
     def reason(self, row: TrialRow) -> str:
         """Why a trial of the round's run is out of the search; empty when it is in. A task's flag comes first."""
@@ -129,7 +131,7 @@ def load(round_dir: str) -> LeftOut:
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise LoopError(f"{path} is not a record of schema {SCHEMA}")
     return LeftOut(tasks={t: v["reason"] for t, v in data["tasks"].items()},
-                   trials={t: v["reason"] for t, v in data["trials"].items()})
+                   trials={t: v["reason"] for t, v in data["trials"].items()}, pending=set(data["pending"]))
 
 
 def summary(record: dict, rows: List[TrialRow]) -> List[str]:

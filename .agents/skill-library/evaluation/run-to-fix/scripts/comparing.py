@@ -202,7 +202,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
     ledger = load_ledger(args.loop)
     entry = ledger_round(ledger, os.path.basename(round_dir))
     classes, signatures = classes_of(new_rows, adapter.limits)
-    groups = failure_groups(new_rows, classes, signatures, None)
+    groups = failure_groups(new_rows, classes, signatures, set())
     # the tasks the verdict pairs, as cross_check counts them
     shared = set(solved_tasks(before_rows)[0]) & set(solved_tasks(new_rows)[0])
     found = found_on_both(rules, shared, [("before", before_rows, classes_of(before_rows, adapter.limits)[0]),

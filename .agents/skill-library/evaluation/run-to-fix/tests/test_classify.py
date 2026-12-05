@@ -158,7 +158,7 @@ class GroupsAndPairs(LoopCase):
         self.assertEqual(sorted(shared["trial_names"]), ["a__r", "b__r", "c__r", "d__r"])
         kinds = {w["kind"]: w for w in shared["warnings"]}
         self.assertEqual(set(kinds), {"frequent", "fails_on_baseline"})
-        self.assertIn("benchmark", kinds["fails_on_baseline"]["text"])
+        self.assertEqual(kinds["fails_on_baseline"]["suspects"], ["bench/a", "bench/b", "bench/c", "bench/d"])
         self.assertEqual(kinds["frequent"]["trials"], 4)
         lone = next(g for g in groups["groups"] if g["trial_names"] == ["e__r"])
         self.assertEqual(lone["warnings"], [])
@@ -416,7 +416,7 @@ class QuotedStrings(LoopCase):
 
 
 class BaselineWarningText(LoopCase):
-    def test_a_small_group_only_says_the_task_fails_on_both_runs(self) -> None:
+    def test_a_group_of_one_task_names_the_suspect_and_where_to_check_it(self) -> None:
         run_dir = write_job(self.jobs, "run", "alpha", "harbor",
                             [shared_failure("a__r", "bench/a"), trial("p__r", "bench/p", 1.0)])
         base_dir = write_job(self.jobs, "base", "alpha", "harbor",
@@ -425,9 +425,8 @@ class BaselineWarningText(LoopCase):
         self.read_ok(run_dir, base_dir)
         self.classify_ok()
         warning = load(self.round_file("groups.json"))["groups"][0]["warnings"][0]
-        self.assertEqual(warning["kind"], "fails_on_baseline")
-        self.assertIn("fails on both runs", warning["text"])
-        self.assertNotIn("benchmark", warning["text"])
+        self.assertEqual((warning["kind"], warning["tasks"], warning["suspects"]), ("fails_on_baseline", 1, ["bench/a"]))
+        self.assertIn("/find-flawed-tasks", warning["text"])
 
 
 class RetriedTries(LoopCase):

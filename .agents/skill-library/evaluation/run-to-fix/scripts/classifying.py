@@ -5,7 +5,7 @@ import argparse
 import collections
 import csv
 import os
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import leftout
 from adapter import Adapter, Limits
@@ -16,7 +16,6 @@ from trials import CLASSES, Signature, TrialRow, classify, read_trial, rules_off
 
 FREQUENT_MIN_TRIALS = 3
 FREQUENT_MIN_SHARE = 0.05
-BENCHMARK_SUSPECT_TASKS = 3
 BASE_COLUMNS = ["trial", "task", "class", "signature", "reward", "pair", "left_out", "cost_usd", "model_calls",
                 "agent_s", "max_completion_tokens", "exception_type"]
 
@@ -113,19 +112,19 @@ def agent_classes(adapter: Adapter, round_dir: str, job_dir: str, timeout_s: flo
 
 
 def warnings_of(group_rows: List[TrialRow], failures: int, by_task: Dict[str, List[TrialRow]],
-                base_solved: Optional[Dict[str, bool]]) -> List[dict]:
+                suspects: Set[str]) -> List[dict]:
     out = []
     n = len(group_rows)
     if n >= FREQUENT_MIN_TRIALS and n >= FREQUENT_MIN_SHARE * failures:
         out.append({"kind": "frequent", "trials": n,
                     "text": f"{n} of {failures} failing trials share this signature. Read two or three of them."})
     tasks = sorted({r.task for r in group_rows})
-    if base_solved is not None and all(t in base_solved and not base_solved[t] for t in tasks):
-        text = (f"All {len(tasks)} tasks of this group also fail on the baseline, so the benchmark is a suspect. "
-                "Check one task's verifier and expected answer before any claim that the benchmark is defective."
-                if len(tasks) >= BENCHMARK_SUSPECT_TASKS else
-                ("The task fails on both runs." if len(tasks) == 1 else f"The {len(tasks)} tasks fail on both runs."))
-        out.append({"kind": "fails_on_baseline", "tasks": len(tasks), "text": text})
+    mine = [t for t in tasks if t in suspects]
+    if mine:
+        out.append({"kind": "fails_on_baseline", "tasks": len(mine), "suspects": mine,
+                    "text": f"{len(mine)} of the {len(tasks)} tasks of this group fail on the run and on the baseline. "
+                            "Run /find-flawed-tasks on the run and the baseline; a suspect with no accepted flag "
+                            "stays in this search for an agent cause."})
     repeated = [t for t in tasks if len(by_task[t]) > 1]
     every = [t for t in repeated if not any(r.passed for r in by_task[t])]
     if every:
@@ -178,7 +177,8 @@ def cmd_classify(args: argparse.Namespace) -> None:
 
     searched = left.searched(rows)
     failing = [r for r in searched if classes[r.trial] != "pass"]
-    groups = failure_groups(searched, classes, signatures, base_solved)
+    suspects = sorted(t for t in run_solved if pair_of(t, run_solved, base_solved) == "neither" and t not in left.tasks)
+    groups = failure_groups(searched, classes, signatures, set(suspects))
 
     in_search = {r.trial for r in searched}
     with open(os.path.join(round_dir, "trials.csv"), "w", encoding="utf-8", newline="") as fh:
@@ -194,6 +194,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
         "trials": len(rows), "failures": len(failing),
         "classes": {c: count[c] for c in CLASSES}, "rules_off": rules_off(adapter.limits, rows),
         "left_out": left_out_counts(rows, left),
+        "suspects": [{"task": t, "pending_flag": t in left.pending} for t in suspects],
         "groups": groups,
         "found_classes": {r.id: dict({"meaning": r.meaning, "file": r.file},
                                      **found_counts({t: v for t, v in found[r.id].items() if t in in_search}, classes))
@@ -215,7 +216,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
 
 
 def failure_groups(rows: List[TrialRow], classes: Dict[str, str], signatures: Dict[str, Signature],
-                   base_solved: Optional[Dict[str, bool]]) -> List[dict]:
+                   suspects: Set[str]) -> List[dict]:
     """The failing trials grouped by signature, largest first, each with its warnings."""
     _, by_task = solved_tasks(rows)
     failing = [r for r in rows if classes[r.trial] != "pass"]
@@ -228,5 +229,5 @@ def failure_groups(rows: List[TrialRow], classes: Dict[str, str], signatures: Di
         "example": signatures[members[0].trial].example, "trials": len(members),
         "tasks": len({m.task for m in members}), "trial_names": sorted(m.trial for m in members),
         "task_names": sorted({m.task for m in members}),
-        "warnings": warnings_of(members, len(failing), by_task, base_solved),
+        "warnings": warnings_of(members, len(failing), by_task, suspects),
     } for i, (sig, members) in enumerate(ordered)]
