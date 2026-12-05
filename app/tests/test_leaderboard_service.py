@@ -196,6 +196,22 @@ class DeferredMetrics(unittest.TestCase):
                 self.assertEqual(load.call_count, 3)
 
 
+class SuiteScope(unittest.TestCase):
+    def test_a_trial_counts_on_its_member_s_benchmark_version_and_dataset_alone(self):
+        from dataclasses import replace
+        from nullius.leaderboard import board
+        suite = {"key": "s", "version": "2026-12", "hash": "h", "members": [
+            {"id": "shop.retail", "benchmark": "shop", "version": "c0ffee", "dataset": "retail", "units": ["a"]}]}
+        run = lambda name, version, dataset, members=["shop.retail"]: replace(
+            job([trial("a", unit="a")], dataset=dataset, job_id=name), identity={"benchmark": "shop", "benchmark_version": version},
+            suite={"key": "s", "version": "2026-12", "hash": "h", "members": members})
+        jobs = [run("own", "v1", "retail"), run("other", "v1", "other"), run("v2", "v2", "retail"),
+                run("malformed", "v1", "retail", [{"id": "shop.retail"}]), run("none", "v1", "retail", None)]
+        # the member's pin, a tested commit, is recorded as its definition's version identity
+        kept, _ = board.scoped(jobs, suite, [{"key": "shop", "_version": "v1", "upstream": {"tested": "c0ffee"}}])
+        self.assertEqual({j.job_id: len(j.trials) for j in kept}, {"own": 1, "other": 0, "v2": 0, "malformed": 0, "none": 0})
+
+
 def suite_runs(root):
     """A two-agent suite that runs on the fixture catalogue, under ``root``, the caller's ``NULLIUS_CATALOGUE`` being
     its ``catalogue``: Demo, two tasks of Fake bench, run by the Fake agent and by a second, and a third agent's run

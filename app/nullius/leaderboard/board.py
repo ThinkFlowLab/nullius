@@ -22,20 +22,31 @@ import json
 from dataclasses import replace
 from math import isfinite
 from nullius.standard.contract import definitions
+from nullius.standard.runner import suites
 
 from . import labels as labelling, projection, weighting, weights
 
 TASKS = ("shared", "every")
 
 
-def scoped(jobs, suite) -> tuple[list, int]:
+def scoped(jobs, suite, benchmarks=()) -> tuple[list, int]:
     """The runs that record ``suite`` at its hash, each with its trials on the suite's tasks alone, and how many
-    record the version with another list."""
-    units = {m["id"]: set(m["units"]) for m in suite["members"]}
+    record the version with another list. A trial counts when its run's benchmark, version and dataset are those of
+    a member the run names: the member's pin read as the version identity its definition in ``benchmarks`` records."""
+    def pinned(m):
+        b = suites.bench_of(benchmarks, m)
+        return (m["benchmark"], definitions.version_identity(b) if b else m["version"], m["dataset"])
+    members = {m["id"]: (pinned(m), set(m["units"])) for m in suite["members"]}
     of = [j for j in jobs if (j.suite.get("key"), j.suite.get("version")) == (suite["key"], suite["version"])]
     same = [j for j in of if j.suite.get("hash") == suite["hash"]]
-    mine = lambda j: set().union(*(units.get(m, ()) for m in j.suite.get("members") or ()))
-    return [replace(j, trials=[t for t in j.trials if t.unit in mine(j)]) for j in same], len(of) - len(same)
+    out = []
+    for j in same:
+        named = j.suite.get("members")
+        at = (j.identity.get("benchmark"), j.identity.get("benchmark_version"), j.dataset)
+        units = set().union(*(members[m][1] for m in named if isinstance(m, str) and m in members and members[m][0] == at)) \
+            if isinstance(named, list) else set()
+        out.append(replace(j, trials=[t for t in j.trials if t.unit in units]))
+    return out, len(of) - len(same)
 
 
 def row_identity(job):
@@ -118,9 +129,9 @@ def _refuse(grouped, *, rows, tasks, hide_axes, show_axes, unchecked, function):
         raise ValueError(f"unknown row {unknown[0]}")
 
 
-def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), unchecked="omit", function="counts", suite=None, **_):
+def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), unchecked="omit", function="counts", suite=None, benchmarks=(), **_):
     """What ``build`` refuses, scoring nothing: an unknown function, view, axis, mode or row."""
-    _refuse(_rows(scoped(jobs, suite)[0] if suite else jobs, agents, not suite)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
+    _refuse(_rows(scoped(jobs, suite, benchmarks)[0] if suite else jobs, agents, not suite)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
 
 
 def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), show_axes=(), hide_versions=(),
@@ -129,7 +140,7 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
     (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
     Overall, and so the ranks, follow it."""
-    jobs, other = scoped(jobs, suite) if suite else (jobs, 0)
+    jobs, other = scoped(jobs, suite, benchmarks) if suite else (jobs, 0)
     agents, grouped, identities = _rows(jobs, agents, not suite)
     _refuse(grouped, rows=rows, tasks=tasks, hide_axes=hide_axes, show_axes=show_axes, unchecked=unchecked, function=function)
     shown = [a for a in labelling.AXES if a not in hide_axes and (a not in labelling.HIDDEN or a in show_axes)]
