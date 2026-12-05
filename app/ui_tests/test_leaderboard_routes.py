@@ -342,5 +342,50 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual((saved.read_text(), saved.stat().st_mtime_ns), ("{", before))
 
 
+class SuiteBoardRoutes(unittest.TestCase):
+    """A suite's board: the two-agent suite of the fixture catalogue, in the suite's own workspace, which is not the open one."""
+
+    def setUp(self):
+        from tests.test_leaderboard_service import suite_runs
+        from nullius import workspace
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.folder = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_HOME": str(self.folder / "profile"), "NULLIUS_CATALOGUE": str(self.folder / "catalogue")}))
+        self.stack.enter_context(patch.dict(web.shared.STATE, workspace=None, roots=[], job_roots=[], label=""))
+        self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.folder / "workspaces")))
+        self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
+        self.client = web.app.test_client()
+        suite_runs(self.folder)
+        self.made = lambda: workspace.create(str(self.folder / "workspaces"), [str(self.folder / "jobs")], "suite-demo-2026-12", opened=False, exact=True)
+
+    def test_the_suite_s_page_links_to_its_board_and_page_and_command_agree_on_it(self):
+        self.assertIn('href="/leaderboard?suite=demo@2026-12"', self.client.get("/suites/demo").get_data(as_text=True))
+        self.made()
+        self.assertIn('href="/leaderboard?suite=demo@2026-12&amp;workspace=suite-demo-2026-12"', self.client.get("/suites/demo").get_data(as_text=True))
+        query = {"suite": "demo@2026-12", "workspace": "suite-demo-2026-12"}
+        html = self.client.get("/leaderboard", query_string=query).get_data(as_text=True)
+        self.assertIn('<span class="cat-tag">Suite</span> <a href="/suites/demo?v=2026-12">Demo 2026-12</a>', html)
+        self.assertIn('<select data-suite aria-label="Suite"><option value="">None</option><option value="demo@2026-12" selected>Demo 2026-12</option></select>', html)
+        self.assertEqual(html.count("<tr data-key="), 2)                 # the two agents that ran it: no third, no catalogue row
+        for more, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"hide_run": "run-second"}, ["--hide-run", "run-second"])):
+            page = self.client.get("/api/leaderboard", query_string=dict(query, **more)).get_json()
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli.main(["leaderboard", str(self.folder / "jobs"), "--suite", "demo@2026-12", "--json", *words]), 0)
+            command = json.loads(output.getvalue())
+            for row in command["rows"] + page["rows"]:                   # the command alone reads the trajectories, for Steps and Tool calls
+                for view in ("shared", "every"):
+                    (row[view] or {}).pop("metrics", None)
+            self.assertEqual(sorted(command["cohort"]), sorted(page["cohort"]), more)       # in the order the jobs were read
+            for part in ("suite", "suites", "rows", "tasks", "axes", "n", "n_overall", "warnings", "versions", "selected", "empty"):
+                self.assertEqual(command[part], page[part], (more, part))
+        self.assertEqual([(r["agent"], r["shared"]["overall"]["capabilities"]["n"]) for r in page["rows"] if r["shared"]], [("fake", 2)])
+        # no workspace open, none named: the scope holds, and nothing ran it here
+        self.assertIn("No workspace open", self.client.get("/leaderboard?suite=demo@2026-12").get_data(as_text=True))
+        for url in ("/leaderboard", "/api/leaderboard"):
+            self.assertEqual(self.client.get(url, query_string={"suite": "nothing@2026-12"}).status_code, 400, url)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -323,6 +323,13 @@ the versions the map was checked at. A variant, another context size or
 language, is never mapped and counts apart. Each axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
 the page, and the command's text, give its definition.
 
+**Suite.** Scoped to one version of a suite (*Suite* in the page's *Scoring*
+dialog, `--suite KEY@VERSION` on the command), the board counts only the runs
+that record that suite, over its tasks alone, and its rows are the agents that
+ran it. A run that records the version with another task list is left out and
+named in a warning. Every other rule is unchanged; coverage still counts against the whole
+benchmark version's labelled tasks.
+
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved
 weights. Every weight is 1 until changed, and an emptied one is 1 again.

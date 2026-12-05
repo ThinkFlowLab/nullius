@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
+import threading
 import time
 from flask import abort, jsonify, request, url_for
 from nullius import execution, hosts, prerequisites, prices, providers, settings, workspace
@@ -11,7 +13,7 @@ from nullius.harbor import source as harbor_source
 from nullius.standard.backends import boat
 from nullius.standard.calls import ledger
 from nullius.standard.pages import recipe as standard_recipe
-from nullius.standard.runner import rerun
+from nullius.standard.runner import rerun, sets, suites
 
 from .core import app
 from . import shared
@@ -40,6 +42,10 @@ def start(body: dict):
         return jsonify(ok=False, error="A workspace's name is lowercase letters, digits and dashes."), 400
     into = into or ""
     if recipe.get("harness") == standard_recipe.HARNESS:
+        if suites.find(str(recipe.get("benchmark") or "")):
+            return _start_suite({k: v for k, v in recipe.items() if k not in ("only", "rest_of")}, into, str(body.get("reviewed") or ""))
+        if "suite" in recipe:                    # the mark of a suite's run: its launch alone writes it
+            return jsonify(ok=False, error="This recipe is one run of a suite: run the suite, or remove its suite field."), 400
         return _start_standard(recipe, into)
     where = str(body.get("where") or "local")
     host = None
@@ -180,6 +186,225 @@ def _start_standard(recipe: dict, into: str = ""):
         return jsonify(ok=False, error=problem), status
     return jsonify(ok=True, open=url_for("index", view="launch"), runs=[ex.summary() for ex in started],
                    **started[0].summary())
+
+
+def _start_suite(recipe: dict, into: str = "", reviewed: str = ""):
+    """A suite: each member with each participant an ordinary run of its own (``recipe.compile``'s ``runs``), every
+    one checked - its own providers' keys, its plan - before any starts; then one launch of them all, a queue: each
+    run waits for the one before it (``execution.Plan.after``). The members' task sets are made or reused here,
+    under each benchmark's sets lock, and each run is bound to its list's hash. The runs go into the suite's own
+    workspace, opened so the Runs page shows them; another ``into`` is refused. ``reviewed``: the digest
+    Review showed (the page's, or the API's check), required, refused when the suite compiles to another now.
+    The launch is one queue (``execution.Plan.queue``): an id of its own in every run, which the Runs page
+    groups by; a name a suite's launch has had is refused."""
+    if len(json.dumps(recipe)) > 200_000:
+        return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
+    out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
+                                  boat_size_problem=boat_size_problem, unpriced=unpriced)
+    if out["errors"]:
+        return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
+    info = out["suite"]
+    if into and into != info["workspace"]:
+        return jsonify(ok=False, error=f"A suite's runs go into its own workspace, {info['workspace']}."), 400
+    if not reviewed:
+        return jsonify(ok=False, error="A suite starts from its Review: send the digest it showed as \"reviewed\"."), 400
+    if reviewed != info["digest"]:
+        return jsonify(ok=False, error="The suite's runs changed since Review: review them again."), 409
+    for run in out["runs"]:
+        missing = providers_problem(run["recipe"], run["out"])
+        if missing:
+            return jsonify(ok=False, error=missing), 400
+    s = suites.find(recipe["benchmark"])
+    try:
+        entries = suites.freeze(s, standard_recipe._all()["benchmark"], [run["member"] for run in out["runs"]])
+    except suites.Refused as e:
+        return jsonify(ok=False, error=f"{e}."), 409
+    except OSError as e:
+        return jsonify(ok=False, error=f"The suite's task sets could not be saved ({e.strerror or e})."), 503
+    plans = []
+    for run in out["runs"]:
+        if sets.latest(entries[run["benchmark"]])["hash"] != run["recipe"]["suite"]["set_hash"]:
+            return jsonify(ok=False, error="The suite's task sets changed since Review: review them again."), 409
+        made, problem = standard_plans(run["recipe"], run["out"], set())
+        if problem:
+            return jsonify(ok=False, error=problem), 400
+        plans += made
+    name = str(recipe.get("name") or "")
+    queue = f"{name}-{secrets.token_hex(4)}"
+    for before, plan in zip([None] + plans, plans):
+        plan.queue, plan.queue_runs, plan.after, plan.queue_recipe = queue, [p.name for p in plans], before.name if before else "", recipe
+        for j in plan.jobs:
+            j["launch"] = queue
+    with _SUITES:                                # one launch at a time takes a suite's name
+        if any((e.plan.queue_recipe or {}).get("name") == name or e.plan.name == name for e in list(execution.EXECUTIONS.values())):
+            return jsonify(ok=False, error=f"{name} is a launch already: give this one another name."), 409
+        started, problem, status = begin(plans, info["workspace"])
+    if problem:
+        return jsonify(ok=False, error=problem), status
+    ws = workspace.load(shared.WS_HOME, info["workspace"])
+    if ws is not None and workspace.readable(ws):
+        shared.open_workspace(ws)                # the Runs page shows the launch at once
+    return jsonify(ok=True, open=url_for("index", view="launch"), runs=[ex.summary() for ex in started], **started[0].summary())
+
+
+_SUITES = threading.Lock()
+
+
+_RESTS = threading.Lock()
+RESTS = ".suite-rests.json"                    # in the runs folder: by first launch, each rest's runs and what the suite had spent before it
+
+
+def _rests(root: str) -> dict:
+    """The rests started under the runs folder *root*: {first launch's queue: [{"before": USD, "runs": [names]}]}.
+    {} when none was; OSError or ValueError when the file is there and cannot be read."""
+    try:
+        with open(os.path.join(root, RESTS), encoding="utf-8") as fh:
+            got = json.load(fh)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(got, dict):
+        raise ValueError("not a rests file")
+    return got
+
+
+def _spent(ex) -> float:
+    """What the run *ex* spent of its cap, by its jobs' own account (``rerun.budget``); its whole share where a
+    job cannot say."""
+    share = (ex.plan.recipe or {}).get("max_usd")
+    share = float(share) if isinstance(share, (int, float)) and not isinstance(share, bool) else 0.0
+    spent = 0.0
+    for j in ex.plan.jobs:
+        folder = os.path.join(ex.dir, "jobs", str(j.get("name")))
+        if not os.path.isdir(folder):
+            continue                             # never started: nothing spent
+        try:
+            got = rerun.spent(folder)            # a run stopped before its result: its first ledger
+        except (OSError, ValueError, TypeError, KeyError):
+            got = None
+        if got is None:
+            return share
+        spent += got
+    return spent
+
+
+def _unheld(root: str, queue: str, name: str) -> bool:
+    """Whether the runs folder *root* holds a run this process does not - its record could not be read at the
+    restart - that is of a rest of the launch *queue*, by its plan, or, that unreadable too, by its name."""
+    held = {e.plan.name for e in execution.EXECUTIONS.values() if e.root == root}
+    try:
+        names = [n for n in os.listdir(root) if n not in held and os.path.isdir(os.path.join(root, n))]
+    except OSError:
+        return False
+    for n in names:
+        try:
+            with open(os.path.join(root, n, execution.PLAN), encoding="utf-8") as fh:
+                of = (json.load(fh).get("queue_recipe") or {}).get("rest_of") or {}
+            if of.get("queue") == queue:
+                return True
+        except (OSError, ValueError, AttributeError):
+            if name and n.startswith(f"{name}-rest"):
+                return True
+    return False
+
+
+def rest(queue: str) -> dict:
+    """What "Run the rest" of the suite's launch *queue* has to go on: {"root": the first launch's queue,
+    "recipe": the suite's own as this launch kept it, or None, "marks": {(member, participant): what its run was
+    marked with} for each whose last run - in that launch or a rest of it - did not finish, "open": whether one
+    of those launches has a run that has not ended, "ceiling": the first launch's spending cap, or None,
+    "family": the runs of those launches}. Its members are the records' (a run held
+    without its plan included, ``execution._lost``); a rest whose record
+    could not be read at the restart keeps it open (``_unheld``)."""
+    of = lambda e: (e.plan.queue_recipe or {}).get("rest_of") if isinstance((e.plan.queue_recipe or {}).get("rest_of"), dict) else {}
+    mine = [e for e in execution.EXECUTIONS.values() if e.plan.queue == queue]
+    root = next((of(e)["queue"] for e in mine if of(e).get("queue")), queue)
+    family = sorted((e for e in execution.EXECUTIONS.values() if e.plan.queue and root in (e.plan.queue, of(e).get("queue"))), key=lambda e: e.started or 0)
+    recipe = next((e.plan.queue_recipe for e in mine if (e.plan.queue_recipe or {}).get("benchmark")), None)
+    last = {}
+    for e in family:
+        m = (e.plan.recipe or {}).get("suite") or {}
+        if m.get("member"):
+            last[(m["member"], m.get("who"))] = (e.state, m)
+    ceiling = next((of(e)["max_usd"] for e in mine if of(e).get("queue")), (recipe or {}).get("max_usd"))
+    ceiling = float(ceiling) if isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool) and ceiling > 0 else None
+    return {"root": root, "recipe": recipe, "marks": {k: m for k, (state, m) in last.items() if state != "done"},
+            "open": any(execution.queue_open(e) for e in {e.plan.queue: e for e in family}.values())
+                    or bool(mine) and _unheld(mine[0].root, root, str((recipe or {}).get("name") or "").split("-rest")[0]),
+            "ceiling": ceiling, "family": family}
+
+
+def rest_of(queue: str):
+    """"Run the rest" of a suite's launch that ended: a new launch of the runs whose last run did not finish -
+    cancelled, stopped or failed - from the suite's own recipe as that launch kept it. Its cap is what is left
+    of the first launch's ceiling, shared between its runs: the launch and its rests never spend more than
+    that ceiling in all. What the suite had spent is kept with each rest (``RESTS``), so
+    deleting an ended launch gives nothing back; a rest whose runs were deleted leaves it unknown, and the next is refused.
+    One at a time: refused while the launch or a rest of it is open, when all finished,
+    when nothing is left of the ceiling, and when a run's benchmark or participant is no longer what was
+    reviewed."""
+    with _RESTS:
+        try:
+            return _rest_of(queue)
+        except (OSError, ValueError) as e:      # the rests file: what earlier rests spent cannot be told
+            return jsonify(ok=False, error=f"What the suite has spent could not be read ({getattr(e, 'strerror', None) or e}): the rest was not started."), 503
+
+
+def _rest_of(queue: str):
+    runs = [e for e in execution.EXECUTIONS.values() if e.plan.queue == queue]
+    r = rest(queue)
+    if not runs or not r["recipe"]:
+        abort(404)
+    if r["open"]:
+        return jsonify(ok=False, error="The launch has runs that have not ended: stop the suite first." if execution.queue_open(runs[0]) else
+                       "The rest of this launch is running already.", ), 409
+    marks = r["marks"]
+    if not marks:
+        return jsonify(ok=False, error="Every run of the launch finished."), 409
+    left, book, spent = None, _rests(runs[0].root), 0.0
+    chain = book.get(r["root"]) or []
+    if r["ceiling"] is not None:
+        spent = sum(_spent(e) for e in r["family"])
+        if chain:                                # the launches before the last rest may be deleted: it kept what they had spent
+            last, held = chain[-1], {e.plan.name: e for e in r["family"]}
+            if not set(last["runs"]) <= set(held):
+                return jsonify(ok=False, error="A run of this launch's last rest was deleted, so what the suite spent cannot be told: "
+                                               "launch the suite again from the builder."), 409
+            spent = max(spent, last["before"] + sum(_spent(held[n]) for n in last["runs"]))
+        elif not set(runs[0].plan.queue_runs) <= {e.plan.name for e in r["family"]}:
+            # before the first rest nothing kept what the launch's runs spent: one deleted alone took its spending with it
+            return jsonify(ok=False, error="A run of this launch was deleted, so what the suite spent cannot be told: "
+                                           "launch the suite again from the builder."), 409
+        left = round(r["ceiling"] - spent, 6)
+    if left is not None and left <= 0:
+        return jsonify(ok=False, error="The suite's spending cap is spent: nothing is left for the rest."), 409
+    base = str(r["recipe"].get("name") or "")
+    taken = {(e.plan.queue_recipe or {}).get("name") for e in execution.EXECUTIONS.values()}
+    name = next(n for n in (f"{base}-rest" + (f"-{i}" if i > 1 else "") for i in range(1, 1000)) if n not in taken)
+    recipe = dict(r["recipe"], name=name, only=[list(k) for k in marks], rest_of={"queue": r["root"], "max_usd": r["ceiling"]},
+                  **({"max_usd": left} if left is not None else {}))
+    out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
+                                  boat_size_problem=boat_size_problem, unpriced=unpriced)
+    if out["errors"]:
+        return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
+    for run in out["runs"]:
+        was = suites.marked(marks[(run["member"], run["who"])].get("mark")) or {}
+        if was.get("pin") != run["pin"] or was.get("hash") != out["suite"]["hash"]:
+            return jsonify(ok=False, error=f"{run['name']} is no longer what was reviewed: review the suite again in the builder."), 409
+    # what the suite had spent before this rest, kept beside the runs: it outlives the launches it counted
+    path = os.path.join(runs[0].root, RESTS)
+    if left is None:                             # no ceiling: nothing to keep
+        return _start_suite(recipe, "", out["suite"]["digest"])
+    try:
+        execution.ondisk.write_whole(path, json.dumps({**book, r["root"]: chain + [{"before": spent, "runs": [run["name"] for run in out["runs"]]}]}))
+    except OSError as e:
+        return jsonify(ok=False, error=f"What the suite has spent could not be saved ({e.strerror or e}): the rest was not started."), 503
+    started = _start_suite(recipe, "", out["suite"]["digest"])
+    if not (started[0] if isinstance(started, tuple) else started).get_json().get("ok"):
+        try:
+            execution.ondisk.write_whole(path, json.dumps(book))
+        except OSError:
+            pass                                 # an entry of runs that never were: the next rest is refused, not overspent
+    return started
 
 
 _PRICED = {"at": float("-inf"), "rows": {}}
@@ -339,6 +564,8 @@ def again_offer(job, ex) -> dict | None:
         return {"why": "Not started from here: no record of where it ran."}
     if ex.state in execution.ALIVE or job.is_running or job.is_preparing:
         return {"why": "Still running: more tasks can be started once it has ended."}
+    if execution.queue_open(ex):
+        return {"why": "One of a suite's runs: more tasks can be started once every run of its launch has ended."}
     if ex.plan.host is not None and ex.plan.host.entry not in {h.entry for h in _hosts()}:
         return {"why": f"Its host, {ex.plan.host.label}, is no longer in Settings."}
     return {"where": ex.plan.host.label if ex.plan.host else "this machine"}
@@ -484,7 +711,8 @@ def run_stop(run_id):
     ex = execution.EXECUTIONS.get(run_id)
     if ex is None:
         abort(404)
-    ex.stop()
+    if not execution.stop(ex):                   # a suite's Stop is its whole queue's, saved before its runs are told
+        return jsonify({**ex.summary(), "ok": False, "error": "The Stop could not be saved, so no run was told: stop it again."}), 503
     return jsonify(ok=True, **ex.summary())
 
 

@@ -1070,6 +1070,10 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "progress.jsonl")) as f:
             units = [e for e in map(json.loads, f) if e.get("stage") == "units" and e.get("state") == "start"]
         self.assertEqual(units[0]["detail"], "no spending cap: the price list could not be fetched, and m-1 has no price")
+        # a suite's run holds a share of one ceiling: refused before any call, never run without it
+        with self.assertRaisesRegex(run.Refused, "its share of the suite's spending cap cannot be applied.*m-1 has no price. Nothing was called"):
+            run.run(b, o, name="suite-run", prices_unreachable="could not fetch the price list: offline", suite={"key": "demo"}, **kw)
+        self.assertFalse([n for n in os.listdir(os.path.join(self.tmp, "suite-run")) if "__u" in n] if os.path.isdir(os.path.join(self.tmp, "suite-run")) else [])
         with self.assertRaises(run.Refused) as e:                                       # the list reached, the model not in it
             run.run(b, o, name="capped", say=lambda s: None, **kw)
         self.assertIn("a spending cap needs a price for every model the run calls, and there is none for m-1", str(e.exception))

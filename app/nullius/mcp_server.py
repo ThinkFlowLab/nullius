@@ -49,7 +49,8 @@ TOOLS = {
     "get_leaderboard": ("The open workspace's agents that have a run, each over its labelled tasks by axis: Resolved, Mean score, "
                         "N, rank, coverage, pass^k and the runs read. Rows are compared on the tasks they all evaluated "
                         "(`shared`); `every` holds each row's own tasks, not comparable. `rows` is applied before scoring.",
-                        {"rows": dict(_LIST, description="row keys to compare; default: every row with an evaluated task"),
+                        {"suite": dict(_S, description="KEY@VERSION: the board of one suite, over its tasks alone"),
+                         "rows": dict(_LIST, description="row keys to compare; default: every row with an evaluated task"),
                          "every_task": dict(_B, description="ask the every-task view: never ranked"),
                          "hide_axes": _LIST, "show_axes": dict(_LIST, description="axes hidden by default"),
                          "hide_versions": dict(_LIST, description="benchmark@version"), "hide_runs": _LIST,
@@ -64,8 +65,9 @@ TOOLS = {
                   "and the question to confirm.", {**_RECIPE, "where": _S}, ["recipe"],
                   lambda nx, a: nx.check(a["recipe"], a.get("where"))),
     "start_run": ("Start a recipe. It spends model tokens and machine time: call check_run first, and set confirm only "
-                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B, **_WORKSPACE}, ["recipe"],
-                  lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True, workspace=a.get("workspace"))),
+                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B, "reviewed": _S, **_WORKSPACE}, ["recipe"],
+                  lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True, workspace=a.get("workspace"),
+                                         reviewed=a.get("reviewed"))),
     "list_runs": ("The runs the server follows: state, stages, job ids.", {}, [], lambda nx, a: nx.runs()),
     "get_run": ("One run: state, stages, and its log lines from `since` on.", {**_RUN, "since": _I}, ["run_id"],
                 lambda nx, a: nx.run(a["run_id"], a.get("since") or 0)),

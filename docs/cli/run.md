@@ -175,6 +175,32 @@ HumanEval/12
 | The builder | A recipe has no field for a list |
 | A named list | A [task set](task-sets.md) keeps one, frozen: `--set NAME` |
 
+## A suite
+
+A suite is a fixed selection of tasks from several benchmarks, each at its pin (`nullius standard list` names them).
+It runs from the builder: an ordinary run per member and participant, one after the other. `nullius standard run SUITE` is refused.
+
+| Rule | Detail |
+| --- | --- |
+| Members | One per benchmark dataset, the Dataset step's choices. A launch names the ones it takes. Members that take an agent and members that take a Module run in launches of their own |
+| Tasks | The suite's, as the task set `<suite>-<version>` of each benchmark, made at Run. Each run is bound to that list (`--set-hash`) and records the suite, its hash and its member (`--suite`) |
+| As reviewed | Run takes the digest Review showed and refuses another. A run whose suite, list, benchmark or participant changed while it waited, or whose command is not the member, participant, model, limit, cap and backend reviewed, is refused at its turn: review the suite again |
+| Agents | An agent runs when it fits every chosen member that takes one: `nullius standard fit SUITE [--dataset MEMBER ...] [--backend B]`. Untick the members it fails, or choose another |
+| Checks | `nop` and `oracle` run on each member that declares them |
+| A member that takes no agent | Runs its own procedure once, with the model |
+| Backend | The suite's for a member, else the one an agent chosen needs, for every agent of that member, else the Where step's. Boat is refused for a member whose tasks boot VMs |
+| Judge | Each member's own; the recipe's reaches only a member whose official judge is retired |
+| Spending cap | One for the suite, shared by task count between the runs that pay, a paid judge's check included. Empty or 0: none. A run that cannot apply its share (no price for a model) is refused before it calls one |
+| A run that fails | The next still starts |
+| Stop suite | Stops the run under way; the runs waiting end `cancelled`. A Stop that cannot be saved stops nothing: stop it again |
+| After a restart | A run whose plan cannot be read back holds the runs after it until none of its processes is left on this machine, then ends `failed`. One on a host is held until Stop suite |
+| Run the rest | On the launch once it ended: a new launch of the runs that did not finish, each as reviewed. One at a time. Its cap is what the launch and its earlier rests left of the suite's, so they never spend more than it in all |
+| Rerun, Delete | Refused until every run of the launch has ended; then each run is its own |
+| Licences | One a member may need and Settings does not hold is named at Review; it is asked for as that member's tasks start |
+| An older Nullius | Leaves a suite's runs alone |
+| Where | This machine. The runs go into the suite's own workspace, `suite-<key>-<version>` |
+| Key | A suite named as a benchmark is left out, and `nullius standard list` says so |
+
 ## Plan the whole, start with some of it
 
 `--start-with` plans the whole run and starts with some of it; the rest stay planned, run later in the same job by [`rerun`](rerun.md).

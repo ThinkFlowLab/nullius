@@ -230,6 +230,19 @@ def _spent(job_dir: str, res: dict, unknown: Optional[List[str]] = None) -> floa
     return sum(c for c in (_cost(merge._read(os.path.join(t, "result.json"))) for t in tries) if c is not None) + extra
 
 
+def spent(job_dir: str) -> Optional[float]:
+    """What the job has spent, every run counted (:func:`_spent`); for one with no result yet, what its first
+    run's ledger holds, 0 when it began no unit. None when that cannot be told."""
+    res, unknown = merge._read(os.path.join(job_dir, "result.json")), []
+    if res:
+        got = _spent(job_dir, res, unknown)
+    else:
+        got = _ledger_spent(_ledger_path(job_dir, 0), None, unknown)
+        if got is None and not merge._trials(job_dir):
+            got = 0.0
+    return None if unknown else got
+
+
 def budget(job_dir: str, res: Optional[dict] = None, cap: Optional[float] = None) -> Optional[dict]:
     """The job's one spending cap as its next run has it: {"max_usd", "spent_usd" (every run), "left_usd",
     "closed" (nothing left, or the last run stopped at the cap and it has not changed since, or what an earlier run

@@ -29,7 +29,7 @@ class BenchmarkGrid(unittest.TestCase):
     def test_it_lists_the_benchmarks_pages_benchmarks_each_a_single_choice(self):
         html = self.get("/new-run/benchmarks")
         cards = {m.group(1): m.group(0) for m in re.finditer(r'<article class="bench-card".*?data-pick="([^"]+)".*?</article>', html, re.S)}
-        listed = re.findall(r'<a class="card-link" href="/benchmarks/([^"]+)"', self.get("/benchmarks"))
+        listed = re.findall(r'<a class="card-link" href="/(?:benchmarks|suites)/([^"]+)"', self.get("/benchmarks"))    # and the suites
         self.assertEqual(sorted(cards), sorted(listed))                                              # one listing
         for k, c in cards.items():
             self.assertIn(f'data-pick="{k}" data-pick-one aria-pressed="false"', c)

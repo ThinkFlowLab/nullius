@@ -196,5 +196,125 @@ class DeferredMetrics(unittest.TestCase):
                 self.assertEqual(load.call_count, 3)
 
 
+class SuiteScope(unittest.TestCase):
+    def test_a_trial_counts_on_its_member_s_benchmark_version_and_dataset_alone(self):
+        from dataclasses import replace
+        from nullius.leaderboard import board
+        suite = {"key": "s", "version": "2026-12", "hash": "h", "members": [
+            {"id": "shop.retail", "benchmark": "shop", "version": "c0ffee", "dataset": "retail", "units": ["a"]}]}
+        run = lambda name, version, dataset, members=["shop.retail"]: replace(
+            job([trial("a", unit="a")], dataset=dataset, job_id=name), identity={"benchmark": "shop", "benchmark_version": version},
+            suite={"key": "s", "version": "2026-12", "hash": "h", "members": members})
+        jobs = [run("own", "v1", "retail"), run("other", "v1", "other"), run("v2", "v2", "retail"),
+                run("malformed", "v1", "retail", [{"id": "shop.retail"}]), run("none", "v1", "retail", None)]
+        # the member's pin, a tested commit, is recorded as its definition's version identity
+        kept, _ = board.scoped(jobs, suite, [{"key": "shop", "_version": "v1", "upstream": {"tested": "c0ffee"}}])
+        self.assertEqual({j.job_id: len(j.trials) for j in kept}, {"own": 1, "other": 0, "v2": 0, "malformed": 0, "none": 0})
+
+    def test_a_damaged_suite_entry_leaves_the_board_whole(self):
+        from dataclasses import replace
+        from nullius.standard.runner import suites
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"NULLIUS_HOME": f"{root}/profile", "NULLIUS_CATALOGUE": f"{root}/catalogue"}):
+            folder = Path(root, "catalogue", "suites", "broken")
+            folder.mkdir(parents=True)
+            (folder / "suite.json").write_text(json.dumps({"schema": suites.SCHEMA, "key": "broken", "label": "Broken", "summary": "S",
+                                                           "default": ["2026-12"], "versions": {"2026-12": {"tasks": "t.json"}}}))
+            # a recorded suite whose definition is gone is not offered
+            self.assertEqual(service.document([replace(job([]), suite={"key": "gone", "version": "2026-12"})])["suites"], [])
+            with self.assertRaisesRegex(ValueError, "unknown suite broken; suite broken: versions, and the default among them"):
+                service.document([], suite="broken")
+
+
+def suite_runs(root):
+    """A two-agent suite that runs on the fixture catalogue, under ``root``, the caller's ``NULLIUS_CATALOGUE`` being
+    its ``catalogue``: Demo, two tasks of Fake bench, run by the Fake agent and by a second, and a third agent's run
+    of the same tasks outside the suite, in ``jobs``. Returns the suite."""
+    from http.server import ThreadingHTTPServer
+    import threading
+    from tests import test_standard_run as standard
+    from nullius.standard.runner import run, suites
+    fixture, catalogue, pin = Path(standard.ROOT), Path(root) / "catalogue", "a" * 40
+    bench = json.loads((fixture / "benchmarks" / "fakebench" / "standard.json").read_text())
+    shutil.copytree(fixture / "benchmarks" / "fakebench", catalogue / "benchmarks" / "fakebench")
+    (catalogue / "benchmarks" / "fakebench" / "standard.json").write_text(json.dumps(dict(bench, upstream={"tested": pin, "license": "unknown"})))
+    (catalogue / "benchmarks" / "fakebench" / "labels.json").write_text(json.dumps({"schema": 1, "labels": [{"axes": ["Execution"]}]}))
+    agent = json.loads((fixture / "agents" / "fake" / "agent.json").read_text())
+    for key, label in (("fake", "Fake agent"), ("second", "Second fake"), ("third", "Third fake")):
+        (catalogue / "agents" / key).mkdir(parents=True)
+        (catalogue / "agents" / key / "agent.json").write_text(json.dumps(dict(
+            agent, key=key, label=label, start={"acp": ["python3", str(fixture.parent / "fake_acp_agent.py")]})))
+    (catalogue / "suites" / "demo").mkdir(parents=True)
+    (catalogue / "suites" / "demo" / "2026-12.json").write_text(json.dumps({"tasks": [
+        {"benchmark": "fakebench", "version": pin, "dataset": "all", "task": task} for task in ("good", "wrong")]}))
+    (catalogue / "suites" / "demo" / "suite.json").write_text(json.dumps({
+        "schema": suites.SCHEMA, "key": "demo", "label": "Demo", "summary": "Two tasks.", "default": "2026-12",
+        "versions": {"2026-12": {"tasks": "2026-12.json"}}}))
+    suite = suites.find("demo")
+    recorded = {"key": "demo", "version": "2026-12", "hash": suite["hash"], "members": ["fakebench.all"]}
+    up = ThreadingHTTPServer(("127.0.0.1", 0), standard.Echo)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    try:
+        with patch.object(standard.install, "HOME", str(Path(root) / "installs")):
+            for who in ("fake", "second", "third"):
+                run.run(definitions.get("benchmark", "fakebench"), definitions.get("agent", who), model="m-1", provider="custom",
+                        jobs_root=str(Path(root) / "jobs"), name=f"run-{who}", limit=2, concurrency=2, say=lambda s: None, unsandboxed=True,
+                        env={"MODEL_API_URL": f"http://127.0.0.1:{up.server_address[1]}/v1", "MODEL_API_KEY": "sk-real"},
+                        suite=None if who == "third" else recorded)
+    finally:
+        up.shutdown()
+        up.server_close()
+    return suite
+
+
+class SuiteBoard(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        env = patch.dict(os.environ, {"NULLIUS_HOME": str(self.folder / "profile"), "NULLIUS_CATALOGUE": str(self.folder / "catalogue")})
+        env.start(); self.addCleanup(env.stop)
+        self.suite = suite_runs(self.folder)
+
+    def board(self, *words, code=0):
+        from contextlib import redirect_stderr, redirect_stdout
+        from nullius.leaderboard import cli
+        import io
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            self.assertEqual(cli.main([str(self.folder / "jobs"), *words]), code, out.getvalue())
+        return out.getvalue()
+
+    def test_a_suite_s_board_is_the_agents_that_ran_it_over_its_tasks_alone(self):
+        whole = json.loads(self.board("--json"))
+        self.assertEqual((whole["suite"], whole["suites"], sorted(r["agent"] for r in whole["rows"] if r["has_runs"])),
+                         ("", [{"id": "demo@2026-12", "name": "Demo 2026-12"}], ["fake", "second", "third"]))
+        for ref in ("demo@2026-12", "demo"):                             # the key alone is its default version
+            scoped = json.loads(self.board("--suite", ref, "--json"))
+            self.assertEqual((scoped["suite"], [(r["agent"], r["runs"], r["rank"]["capabilities"]) for r in scoped["rows"]]),
+                             ("demo@2026-12", [("fake", ["run-fake"], 1), ("second", ["run-second"], 1)]))
+            cell = scoped["rows"][0]["shared"]["axes"]["Execution"]
+            self.assertEqual((scoped["n"]["Execution"], cell["n"], cell["resolved"], [r["id"] for r in scoped["runs"]]), (2, 2, .5, ["run-fake", "run-second"]))
+        self.assertIn("Suite: Demo 2026-12\nShared tasks", self.board("--suite", "demo@2026-12"))
+        self.assertIn("unknown suite demo@2027-01", self.board("--suite", "demo@2027-01", code=2))
+        # a row of another scope is unknown to this one
+        third = next(r["key"] for r in whole["rows"] if r["agent"] == "third")
+        self.assertIn("unknown row", self.board("--suite", "demo", "--row", third, code=2))
+
+    def test_a_run_that_records_another_list_of_the_version_is_left_out_and_said(self):
+        tasks = self.folder / "catalogue" / "suites" / "demo" / "2026-12.json"
+        tasks.write_text(json.dumps({"tasks": json.loads(tasks.read_text())["tasks"][:1]}))
+        scoped = json.loads(self.board("--suite", "demo@2026-12", "--json"))
+        self.assertEqual((scoped["rows"], scoped["warnings"], scoped["empty"]),
+                         ([], ["2 runs record demo@2026-12 with another task list: left out."], "No scored runs of demo@2026-12 in this workspace"))
+
+    def test_a_trial_outside_the_suite_s_list_is_not_counted(self):
+        from dataclasses import replace
+        from nullius.leaderboard import board
+        jobs = parse.load_all([str(self.folder / "jobs")])
+        less = dict(self.suite, members=[dict(m, units=["good"]) for m in self.suite["members"]])
+        kept, other = board.scoped(jobs, less)
+        self.assertEqual((sorted(j.job_id for j in kept), {t.unit for j in kept for t in j.trials}, other), (["run-fake", "run-second"], {"good"}, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

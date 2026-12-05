@@ -795,7 +795,7 @@ class Run:
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
                  proving: bool = False, unsandboxed: bool = False, judge_model: Optional[str] = None,
                  backend: str = "local", options: Optional[dict] = None, shard: Optional[tuple] = None, shard_by: str = "id",
-                 launch: Optional[str] = None, repeat: int = 1, retries: Optional[int] = None,
+                 launch: Optional[str] = None, suite: Optional[dict] = None, repeat: int = 1, retries: Optional[int] = None,
                  retry_if: Optional[Callable[[dict], bool]] = None, simulator_model: Optional[str] = None,
                  licences: Optional[Licences] = None, bench_options: Optional[dict] = None, which=shutil.which,
                  remove_images: bool = False, prices: Optional[dict] = None, max_usd: Optional[float] = None,
@@ -823,6 +823,8 @@ class Run:
         ``shard``: (I, N), only the units of shard I of N (``shard``), before
         ``limit``, ``shard_by`` its units' id (by hash) or place (``shard.BY``); ``launch``: the id every
         shard of one launch records.
+        ``suite``: the suite launch this run is one of, {key, version, digest}
+        (``runner.suites``), kept in the job's config.
         ``units_file``: the units a file lists (:func:`units_file`): only
         those of the dataset run, in the dataset's order, before ``limit``;
         an id the dataset does not hold refuses the run before any unit
@@ -915,6 +917,8 @@ class Run:
             why = boat.unusable(env=env, which=which)
             if why:
                 raise Refused(f"the Boat backend cannot run here: {why}")
+        if other.get("backends") and backend not in other["backends"]:
+            raise Refused(f"{other['label']} runs on the {' or '.join(other['backends'])} backend alone (--backend {other['backends'][0]})")
         if backend == "local" and other.get("_kind") == "agent" and not unsandboxed:
             raise Refused(f"{other['label']} would run commands as you: the local backend is not a sandbox. "
                           "Say so explicitly to go on (--unsandboxed), or run it in a container (--backend container).")
@@ -1042,6 +1046,10 @@ class Run:
         self.cap_dropped = None                  # why the spending cap asked for is not applied
         if self.max_usd is not None or self.unit_max_usd is not None:
             unpriced = [m for m in self.models_called() if m not in self.prices]
+            if unpriced and prices_unreachable and suite:
+                # a suite's run holds a share of one ceiling: without it nothing bounds the launch
+                raise Refused("its share of the suite's spending cap cannot be applied: the price list could not be fetched, and "
+                              + ", ".join(unpriced) + f" {'has' if len(unpriced) == 1 else 'have'} no price. Nothing was called")
             if unpriced and prices_unreachable:
                 # the price list could not be fetched before the run (``cli run``): no price, no cap, and the user told
                 self.cap_dropped = (f"no spending cap: the price list could not be fetched, and "
@@ -1177,6 +1185,7 @@ class Run:
         if shard_by not in shards.BY:
             raise Refused(f"--shard-by {shard_by!r}: one of {', '.join(shards.BY)}")
         self.shard_by = shard_by
+        self.suite = suite
         self.launch = launch or (shards.launch_id(definitions.job_word(bench), definitions.job_word(other), model)
                                  if self.shard else None)
         self.name = name or (f"{stamp}__{definitions.job_word(bench)}__{definitions.job_word(other)}"
@@ -1420,7 +1429,7 @@ class Run:
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
                          boat_size=self.boat.size if getattr(self, "boat", None) is not None else "",
                          image=self.setup_driver.image if self.setup_driver else self.image,
-                         options=self.options, launch=self.launch or "", bench_options=self.bench_options,
+                         options=self.options, launch=self.launch or "", suite=self.suite, bench_options=self.bench_options,
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,

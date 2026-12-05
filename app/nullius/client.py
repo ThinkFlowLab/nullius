@@ -138,12 +138,13 @@ class Client:
     def compare(self, *job_ids: str, matched: bool = False, workspace: Optional[str] = None) -> dict:
         return self.request("GET", "/compare", job=list(job_ids), matched=matched, workspace=workspace)
 
-    def leaderboard(self, workspace: Optional[str] = None, *, rows=None, every_task: bool = False, hide_axes=(), show_axes=(),
+    def leaderboard(self, workspace: Optional[str] = None, *, suite: Optional[str] = None, rows=None, every_task: bool = False, hide_axes=(), show_axes=(),
                     hide_versions=(), hide_runs=(), unchecked_labels: Optional[str] = None) -> dict:
-        """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``rows``: the keys of the rows
+        """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``suite``: ``KEY@VERSION``, the board of
+        one suite, over its tasks alone. ``rows``: the keys of the rows
         compared on shared tasks, every row by default, none when empty; ``every_task``: the view asked, never ranked; the rest
         leaves an axis, a ``benchmark@version`` or a run out. ``steps`` and ``calls`` stay uncounted."""
-        return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
+        return self.request("GET", "/leaderboard", workspace=workspace, suite=suite, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
                             hide_axis=list(hide_axes), show_axis=list(show_axes), hide_version=list(hide_versions),
                             hide_run=list(hide_runs), unchecked=unchecked_labels)
 
@@ -186,10 +187,11 @@ class Client:
         return self.request("POST", "/runs/check", self._run_body(recipe, where))
 
     def start(self, recipe: Union[dict, str], where=None, name: Optional[str] = None, confirm: bool = False,
-              workspace: Optional[str] = None) -> dict:
-        """Start a recipe; ``runs`` holds one run per machine. ``confirm``: the yes to the question ``check`` returns.
-        ``workspace``: the one its jobs go into, made when there is none; the open one stays open."""
-        return self.request("POST", "/runs", self._run_body(recipe, where, name=name, confirm=confirm, workspace=workspace))
+              workspace: Optional[str] = None, reviewed: Optional[str] = None) -> dict:
+        """Start a recipe; ``runs`` holds one run per machine, or of a suite one per member and participant. ``confirm``: the yes to the question ``check`` returns.
+        ``workspace``: the one its jobs go into, made when there is none; the open one stays open.
+        ``reviewed``: of a suite, the digest ``check`` returned, without which it is refused."""
+        return self.request("POST", "/runs", self._run_body(recipe, where, name=name, confirm=confirm, workspace=workspace, reviewed=reviewed))
 
     def runs(self) -> list:
         return self.request("GET", "/runs")
@@ -273,6 +275,7 @@ def main(argv=None) -> int:
     p.add_argument("--workspace")
     p = sub.add_parser("leaderboard", help="the workspace's agents over their labelled tasks, ranked on shared tasks")
     p.add_argument("--workspace")
+    p.add_argument("--suite", metavar="KEY@VERSION")
     p.add_argument("--row", dest="rows", action="append", metavar="KEY")
     p.add_argument("--every-task", action="store_true")
     for flag, dest, value in (("hide-axis", "hide_axes", "AXIS"), ("show-axis", "show_axes", "AXIS"),
@@ -299,6 +302,7 @@ def main(argv=None) -> int:
     p.add_argument("--name", help="the run's name (default: the recipe's name and the second)")
     p.add_argument("--workspace", help="the workspace its jobs go into, made when there is none (default: the open one)")
     p.add_argument("--yes", action="store_true", help="answer yes to the question the check returns")
+    p.add_argument("--reviewed", metavar="DIGEST", help="of a suite: the digest its check returned")
     p.add_argument("--follow", action="store_true", help="print the log until the run ends; exit 4 unless it ends done")
     sub.add_parser("runs", help="the runs the server follows")
     p = sub.add_parser("status", help="one run: its state, stages and log")
@@ -316,7 +320,7 @@ def main(argv=None) -> int:
         return EXIT_USAGE
     try:
         if a.cmd == "run":
-            out = nx.start(_recipe_arg(a.recipe), where=a.where, name=a.name, confirm=a.yes, workspace=a.workspace)
+            out = nx.start(_recipe_arg(a.recipe), where=a.where, name=a.name, confirm=a.yes, workspace=a.workspace, reviewed=a.reviewed)
             if a.follow:
                 ok = True
                 for r in out["runs"]:
@@ -331,7 +335,7 @@ def main(argv=None) -> int:
                    "jobs": lambda: nx.jobs(a.workspace),
                    "job": lambda: nx.trial(a.job_id, a.trial, a.workspace) if a.trial else nx.job(a.job_id, a.workspace),
                    "compare": lambda: nx.compare(*a.job_ids, matched=a.matched, workspace=a.workspace),
-                   "leaderboard": lambda: nx.leaderboard(a.workspace, rows=a.rows, every_task=a.every_task, hide_axes=a.hide_axes,
+                   "leaderboard": lambda: nx.leaderboard(a.workspace, suite=a.suite, rows=a.rows, every_task=a.every_task, hide_axes=a.hide_axes,
                                                          show_axes=a.show_axes, hide_versions=a.hide_versions, hide_runs=a.hide_runs,
                                                          unchecked_labels=a.unchecked_labels),
                    "judgements": lambda: nx.judgements(a.job_id, a.lane, a.workspace),

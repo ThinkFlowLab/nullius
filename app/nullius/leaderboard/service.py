@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from nullius import paths
 from nullius.standard.contract import definitions
-from nullius.standard.runner import units
+from nullius.standard.runner import suites, units
 from . import board, labels as labelling, metrics, weighting
 
 # a query string's names for ``board.build``'s lists, each repeated
@@ -24,11 +24,12 @@ def catalogue():
 
 
 def selection(args) -> dict:
-    """``board.build``'s inputs from a query string, the page's and the API's: ``?row=KEY&tasks=every&hide_axis=A&
+    """``board.build``'s inputs from a query string, the page's and the API's: ``?suite=KEY@VERSION&row=KEY&tasks=every&hide_axis=A&
     show_axis=A&hide_version=BENCHMARK@VERSION&hide_run=ID&unchecked=include``. No ``row`` is every row; an empty
     ``row=`` alone is none."""
     chosen = {name: [v for v in dict.fromkeys(args.getlist(key)) if v] for key, name in QUERY.items()}
-    return dict(chosen, rows=chosen["rows"] if "row" in args else None, tasks=args.get("tasks") or "shared", unchecked=args.get("unchecked") or None)
+    return dict(chosen, suite=args.get("suite") or None, rows=chosen["rows"] if "row" in args else None, tasks=args.get("tasks") or "shared",
+                unchecked=args.get("unchecked") or None)
 
 
 def unchecked_default() -> str:
@@ -74,16 +75,27 @@ def weigh(read, *steps, **one) -> None:
         weighting.change(*(dict(s, normalize=matrix if s.get("normalize") else None) for s in steps))
 
 
-def document(jobs, *, workspace="", workspace_open=False, deferred=False, context=None, check=False, unchecked=None, **chosen):
+def document(jobs, *, workspace="", workspace_open=False, deferred=False, context=None, check=False, unchecked=None, suite=None, **chosen):
     """The Leaderboard's document under ``board.build``'s input contract; ``unchecked`` None is the setting's.
+    ``suite``: ``KEY@VERSION``, or ``KEY`` for its default version; one the catalogue does not have is refused.
+    ``suites``: those the workspace's runs record and the catalogue still has, to choose from, each ``{id, name}``;
+    a damaged entry is left out, and said when asked for.
     ``deferred``: with the counts read late, only when the document's context is ``context``, given. ``check``:
     ``board.check`` of the selection alone, None."""
     agents, benchmarks = catalogue()
+    loaded, damaged = suites.load()
+    known = {f"{s['key']}@{s['version']}": s for s in loaded}
+    if suite:
+        chosen["suite"] = known.get(suite) or next((s for s in loaded if s["ref"] == suite), None)
+        if chosen["suite"] is None:
+            raise ValueError("; ".join([f"unknown suite {suite}", *(p for p in damaged if p.startswith(f"suite {suite.split('@')[0]}:"))]))
     if check:
-        return board.check(jobs, agents, unchecked=unchecked or unchecked_default(), **chosen)
+        return board.check(jobs, agents, unchecked=unchecked or unchecked_default(), benchmarks=benchmarks, **chosen)
     sources, saved = {}, weighting.load()
     result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
                          metric_sources=sources, unchecked=unchecked or unchecked_default(), function=saved["function"], saved=saved["weights"], vector=saved["vector"], **chosen)
+    recorded = {f"{j.suite.get('key')}@{j.suite.get('version')}" for j in jobs if j.suite} | {result["suite"]} - {""}
+    result["suites"] = [{"id": id, "name": f"{known[id]['label']} {known[id]['version']}"} for id in sorted(recorded) if id in known]
     result["warnings"] += [f"{weighting.FILE}: {p}. To reset it: {weighting.RESET}" for p in saved["problems"]]
     # what a late answer is checked against: everything asked and everything read, before the deferred counts
     result["context"] = hashlib.sha256(json.dumps([workspace, result], sort_keys=True, default=str).encode()).hexdigest()

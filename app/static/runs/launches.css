@@ -46,7 +46,7 @@
 .la-state.finished i { background: var(--resolved); }
 .la-state.running i, .la-state.preparing i { background: var(--resolved); animation: la-beat 2s infinite; }
 .la-state.paused i, .la-state.stopping i { background: var(--patch_failed_tests); }
-.la-state.stopped i, .la-state.failed i, .la-state.refused i, .la-state.not-run i { background: var(--bad); }
+.la-state.stopped i, .la-state.failed i, .la-state.refused i, .la-state.not-run i, .la-state.cancelled i { background: var(--bad); }
 .la-state.not-run, .launch-paused { color: var(--bad); }
 @keyframes la-beat { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--resolved) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 .la-rate { display: grid; grid-template-columns: 3.2em minmax(90px, 1fr); gap: 10px; align-items: center; min-width: 160px; }

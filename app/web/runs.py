@@ -220,8 +220,13 @@ def _launched_here(ex, have, real) -> bool:
 
 # A launch's runs, in the order the block lists them: finished first, best
 # adjusted rate on top; then those still going; then the ones that stopped.
-_STATE_ORDER = {"finished": 0, "running": 1, "preparing": 2, "queued": 3, "stopping": 4, "paused": 5, "failed": 6, "refused": 7, "stopped": 8, execution.NOT_RUN: 8.5,
+_STATE_ORDER = {"finished": 0, "running": 1, "preparing": 2, "queued": 3, "stopping": 4, "paused": 5, "failed": 6, "refused": 7, "stopped": 8, "cancelled": 8.4, execution.NOT_RUN: 8.5,
                 "not in this workspace": 9}
+
+
+def _cancelled(ex) -> bool:
+    """Whether the run was one of a suite's still waiting when the suite was stopped: it never had its turn."""
+    return ex is not None and bool(getattr(ex.plan, "queue", "")) and not ex.promoted and ex.state == "stopped"
 
 
 def _said(state) -> str:
@@ -242,7 +247,7 @@ def _state_of(job_id, j, ended, owner):
         # named by a run record and not under this workspace's roots: still to be written while the run lives, refused
         # before it started (its folder says so, or no part was launched), else elsewhere
         if ex is not None and ex.state not in execution.ALIVE:
-            return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else "not in this workspace"
+            return "refused" if ex.refused(job_id) else "cancelled" if _cancelled(ex) else execution.NOT_RUN if ex.never_ran(job_id) else "not in this workspace"
         return ex.state if ex is not None else "preparing"
     if j.is_preparing:
         return "preparing"
@@ -266,7 +271,7 @@ def _control_of(job: dict) -> str:
 
 
 # A control in one of these states ended before it checked every task.
-_ENDED_SHORT = ("failed", "refused", "stopped", execution.NOT_RUN, "not in this workspace")
+_ENDED_SHORT = ("failed", "refused", "stopped", "cancelled", execution.NOT_RUN, "not in this workspace")
 
 
 def _cut_short(r) -> str:
@@ -283,7 +288,7 @@ def _cut_short(r) -> str:
 # A shard's job as a recipe names it (standard/pages/recipe.py): ``<launch>-shard-<I>of<N>``.
 _SHARD = re.compile(r"-shard-(\d+)of\d+$")
 # A participant's state is its shards' most telling: one still working, else the one that ended worst.
-_TELLING = ("running", "preparing", "stopping", "paused", "queued", "failed", "refused", "stopped", execution.NOT_RUN,
+_TELLING = ("running", "preparing", "stopping", "paused", "queued", "failed", "refused", "stopped", "cancelled", execution.NOT_RUN,
             "not in this workspace", "finished")
 
 
@@ -405,9 +410,24 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
     for r in leaves(controls + rows):
         counts[r["state"]] = counts.get(r["state"], 0) + 1
     ex = owner((g.job_ids + g.pending)[0])
+    # a suite's launch: named by the suite, its tasks those of the members chosen, not one member's
+    suite = (ex.plan.recipe or {}).get("suite") if ex is not None else None
+    if isinstance(suite, dict) and suite.get("label"):
+        n_tasks = suite.get("tasks") or None
+    else:
+        suite = None
     known = not set(twice) & set(g.job_ids + g.pending)         # else the links that open a run would open another
-    return {"gone": _deletion(_runs_of(g, owner, twice)),
-            "launch": g, "checks": checks, "verdict": verdict,
+    # a suite's launch, one queue: stopped as one while a run of it has not ended; then the runs that did not finish can be run
+    queued = [e for e in _runs_of(g, owner, twice) if getattr(e.plan, "queue", "")]
+    queue = None
+    if queued and len({e.plan.queue for e in queued}) == 1:
+        from . import execute
+        rest = execute.rest(queued[0].plan.queue)
+        # offered once: not while a rest of this launch runs, nor once each of its runs finished there
+        queue = {"key": queued[0].plan.queue, "open": execution.queue_open(queued[0]),
+                 "rest": len(rest["marks"]) if rest["recipe"] and not rest["open"] else 0}
+    return {"gone": _deletion(_runs_of(g, owner, twice)), "suite": f"{suite['label']} {suite['version']}" if suite else "",
+            "launch": g, "checks": checks, "verdict": verdict, "queue": queue,
             "controls": controls, "checked": checked, "agents": rows,
             "n_tasks": n_tasks, "compare": finished,
             **_tally(g, by_id, owner),
@@ -480,7 +500,7 @@ def job(job_id):
         ex = None if job_id in twice else runs.get(job_id)
     ended = ex.job_state(job_id) if ex is not None else None
     # this job's own state beside the run's: ended, or a part still to come while another runs
-    own = ((execution.NOT_RUN, None) if ex is not None and ex.state not in execution.ALIVE and ex.never_ran(job_id)
+    own = (("cancelled" if _cancelled(ex) else execution.NOT_RUN, None) if ex is not None and ex.state not in execution.ALIVE and ex.never_ran(job_id)
            else ended or ((ex.live_state(job_id), None)
                 if ex is not None and ex.live_state(job_id) in ("queued", execution.NOT_RUN) else None))
     if not j:
@@ -818,6 +838,11 @@ def launches_page():
     std = standard_definitions.load("benchmark")[0]
     for r in rows:
         r["bench"], r["datasets"] = _catalogued(r["runs"][0].plan.recipe if r["runs"] else {}, r["launch"].dataset, std)
+        suite = (r["runs"][0].plan.recipe or {}).get("suite") if r["runs"] else None
+        if isinstance(suite, dict) and suite.get("label"):       # a suite's launch: the suite, and every member's dataset
+            r["bench"] = (f"{suite['label']} {suite['version']}", url_for("suite_page", key=suite["key"], v=suite["version"]) if suite.get("key") else None)
+            r["datasets"] = list(dict.fromkeys(d for e in r["runs"] for d in _catalogued(e.plan.recipe or {}, None, std)[1]))
+            r["shards"] = 1                                     # its runs follow one another: none is a shard
     choices = {"bench": [("", "none")] + sorted({(r["bench"][0], r["bench"][0]) for r in rows if r["bench"]}),
                "dataset": [("", "none")] + sorted({(d, d) for r in rows for d, _ in r["datasets"]}),
                "state": [(s, s) for s in _TELLING if any(r["state"] == s for r in rows)],
@@ -825,6 +850,40 @@ def launches_page():
                "ws": [("", "none")] + [(w.name, w.label) for w in wss]}
     only = {"ws": request.args["ws"]} if request.args.get("ws") in {w.name for w in wss} else {}
     return render_template("runs/launches.html", rows=rows, workspaces=wss, choices=choices, telling=_TELLING, only=only)
+
+
+def _queue_here(key) -> list:
+    """The runs of the suite's launch (its queue) *key*; 404 for none."""
+    runs = [e for e in execution.EXECUTIONS.values() if e.plan.queue == key]
+    if not runs:
+        abort(404)
+    return runs
+
+
+@app.route("/launch/<key>/stop", methods=["POST"])
+def launch_stop(key):
+    """Stop suite: the run under way and every run of the launch still waiting (``execution.stop``)."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    if not execution.stop(_queue_here(key)[0]):
+        flash("The Stop could not be saved, so no run was told: stop it again.", "error")
+    return redirect(url_for("index", view="launch", _anchor=key.replace(":", "-")))
+
+
+@app.route("/launch/<key>/rest", methods=["POST"])
+def launch_rest(key):
+    """Run the rest: a new launch of the runs of this one that did not finish (``execute.rest_of``)."""
+    from . import execute
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    _queue_here(key)
+    out = execute.rest_of(key)
+    doc, status = (out[0].get_json(), out[1]) if isinstance(out, tuple) else (out.get_json(), 200)
+    if not doc.get("ok"):
+        flash(doc.get("error") or "The rest did not start.", "error")
+    return redirect(url_for("index", view="launch"))
 
 
 @app.route("/launch/<key>/ask")

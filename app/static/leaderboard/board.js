@@ -593,7 +593,7 @@
     const says=document.getElementById('lb-weights-on');says.hidden=!data.weights.note;says.textContent=data.weights.note;if(!scoring.open){draft=fresh();weights();}deferred(turn).catch(()=>{});}
   /* Scoring, a dialog, is a draft: nothing is saved or read until Apply, which saves its weights in one request, in
      the order changed, and opens the board its view and selection name. Cancel, Escape and the backdrop drop it */
-  const weightsBox=document.getElementById('lb-weights'), applyButton=document.getElementById('lb-scoring-apply'), boxes=()=>[...scoring.querySelectorAll('[data-choose]')];
+  const weightsBox=document.getElementById('lb-weights'), applyButton=document.getElementById('lb-scoring-apply'), boxes=()=>[...scoring.querySelectorAll('[data-choose]')], suite=scoring.querySelector('[data-suite]');
   const fresh=()=>{const w=data.weights;return {function:data.function,changes:[],vector:{...w.vector},unused:w.unused.map(u=>({...u})),
     cells:Object.fromEntries(w.benchmarks.map(b=>[b.key,Object.fromEntries(Object.entries(b.cells).map(([a,c])=>[a,c.weight]))]))};};
   const state=d=>JSON.stringify([d.function,d.cells,d.vector,d.unused.map(u=>u.weight)]);
@@ -610,6 +610,8 @@
       if(name==='row'){if(on.length<all.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
       else all.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
     });
+    /* another suite is other rows: the agents named are left */
+    if(suite&&suite.value!==data.suite){q.delete('row');if(suite.value)q.set('suite',suite.value);else q.delete('suite');}
     return q;
   }
   /* each tab counts its ticked boxes; Apply waits for a draft that differs from the board, and for every weight to be a number */
@@ -649,8 +651,10 @@
   scoring.addEventListener('close',()=>{
     boxes().forEach(b=>{b.checked=b.defaultChecked;});scoring.querySelectorAll('[data-selection] table').forEach(t=>t.dispatchEvent(new Event('table:update')));
     scoring.querySelectorAll('[data-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.value===data[b.dataset.set])));
+    if(suite)setSelect(suite,data.suite);
     chosen=measure;press('lb-measure','data-measure',measure);draft=fresh();weights();
   });
+  if(suite)suite.onchange=refresh;
   /* the header's box changes every row shown (tables.js `checks`, before this) */
   scoring.addEventListener('change',e=>{if(e.target.matches('[data-selection] :is([data-choose], [data-check-all])'))refresh();});
   scoring.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{scoring.querySelectorAll(`[data-set="${b.dataset.set}"]`).forEach(x=>x.setAttribute('aria-pressed',String(x===b)));refresh();});

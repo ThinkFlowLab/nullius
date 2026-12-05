@@ -9,11 +9,13 @@ from . import shared
 
 def _document(deferred=False, context=None, check=False):
     workspace = shared.STATE["workspace"]
+    # ``?workspace=`` reads another workspace without opening it, as the API's does: a suite's board is its own workspace's
+    name = request.args.get("workspace") or (workspace.name if workspace else "")
     try:
-        return service.document(service.qualified(shared._load_jobs()), workspace=workspace.name if workspace else "",
-                                workspace_open=workspace is not None or bool(shared.STATE["roots"]), deferred=deferred,
+        return service.document(service.qualified(shared._jobs_for_request()), workspace=name,
+                                workspace_open=bool(name or shared.STATE["roots"]), deferred=deferred,
                                 context=context, check=check, **service.selection(request.args))
-    except ValueError as error:                                        # an unknown row or axis, another view or mode
+    except ValueError as error:                                        # an unknown suite, row or axis, another view or mode
         abort(400, str(error))
 
 
