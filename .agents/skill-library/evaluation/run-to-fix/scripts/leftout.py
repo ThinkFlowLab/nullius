@@ -61,7 +61,10 @@ def fixed_copy(copy: str, job: parse.Job) -> Tuple[dict, Dict[object, List[str]]
     path = os.path.join(copy, "APPLIED.json")
     if not os.path.isfile(path):
         raise LoopError(f"{copy} holds no APPLIED.json, so it is no fixed copy of /fix-flawed-tasks")
-    records = read_json(path)
+    try:
+        records = read_json(path)
+    except (OSError, ValueError) as exc:
+        raise LoopError(f"{path} cannot be read as JSON: {exc}") from exc
     if not isinstance(records, list) or not all(
             isinstance(r, dict) and isinstance(r.get("task"), str) and isinstance(r.get("label"), str) for r in records):
         raise LoopError(f"{path} is not a list of records with a task and a label")

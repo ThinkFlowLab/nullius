@@ -90,3 +90,26 @@ class FixedCopy(LoopCase):
 
     def test_a_manifest_that_is_not_json_is_refused(self) -> None:
         self.refused_manifest("not json\n")
+
+    def refused_applied(self, mode: int) -> None:
+        copy = self.fixed_copy([], False)
+        path = os.path.join(copy, "APPLIED.json")
+        write(path, "not json\n")
+        run_dir = self.flagged_run("harbor")
+        os.chmod(path, mode)
+        try:
+            r = self.read_with(run_dir, copy)
+        finally:
+            os.chmod(path, 0o644)
+        self.assertNotEqual(r.code, 0)
+        self.assertIn(path, r.err)
+        self.assertNotIn("Traceback", r.err)
+        self.assertFalse(os.path.exists(self.round_file("input.json")))
+
+    def test_an_applied_that_is_not_json_is_refused(self) -> None:
+        self.refused_applied(0o644)
+
+    def test_an_applied_that_cannot_be_read_is_refused(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("root reads a file without read permission")
+        self.refused_applied(0o000)
