@@ -78,8 +78,10 @@ signature, and attaches warnings (`references/classes.md`). It writes `trials.cs
 with the reason of each left-out one in `left_out`.
 
 Then read two or three trials of each group, largest first, as `run-analysis/references/investigation.md` describes.
-Read groups of one size in the order of their numbers. Of a group with fewer than 3 trials, read one trial or name
-the group as not read; name each group not read in the `issues` slot of the round's page (stage 5).
+A trial's verifier output serves to group failures and to understand them; what it shows of the expected outcome goes
+into no test and no fix. Read groups of one size in the order of their numbers. Of a group with fewer than 3 trials,
+read one trial or name the group as not read; name each group not read in the `issues` slot of the round's page
+(stage 5).
 
 When you see a pattern the seven classes do not separate, write it as a found class in `found-classes.json` and run
 `classify` again, so that the script counts it on every trial, the passing ones included. Write each cause to
@@ -241,7 +243,8 @@ These follow `run-analysis`, with what the loop adds.
 - **Separate the layers.** Model, agent, environment or evaluator: the four labels Nullius gives a failed trial. A
   task the benchmark may have wrong goes to `/find-flawed-tasks`.
 - **The answers stay here.** A fix changes how the agent works on any task. It never holds a value, a name or a text
-  that one task's check expects. The loop reads the verifier's output inside a trial folder only to group failures.
+  that one task's check expects. Neither the test of stage 3 nor anything it records holds such a value. The loop
+  reads the verifier's output inside a trial folder only to group failures.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,
   `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores four
   answers in `input.json` as values without words: the budget, the pass threshold, the baseline, and the SHA-256 of
