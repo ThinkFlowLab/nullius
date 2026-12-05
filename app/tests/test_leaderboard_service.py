@@ -211,6 +211,19 @@ class SuiteScope(unittest.TestCase):
         kept, _ = board.scoped(jobs, suite, [{"key": "shop", "_version": "v1", "upstream": {"tested": "c0ffee"}}])
         self.assertEqual({j.job_id: len(j.trials) for j in kept}, {"own": 1, "other": 0, "v2": 0, "malformed": 0, "none": 0})
 
+    def test_a_damaged_suite_entry_leaves_the_board_whole(self):
+        from dataclasses import replace
+        from nullius.standard.runner import suites
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"NULLIUS_HOME": f"{root}/profile", "NULLIUS_CATALOGUE": f"{root}/catalogue"}):
+            folder = Path(root, "catalogue", "suites", "broken")
+            folder.mkdir(parents=True)
+            (folder / "suite.json").write_text(json.dumps({"schema": suites.SCHEMA, "key": "broken", "label": "Broken", "summary": "S",
+                                                           "default": ["2026-12"], "versions": {"2026-12": {"tasks": "t.json"}}}))
+            # a recorded suite whose definition is gone is not offered
+            self.assertEqual(service.document([replace(job([]), suite={"key": "gone", "version": "2026-12"})])["suites"], [])
+            with self.assertRaisesRegex(ValueError, "unknown suite broken; suite broken: versions, and the default among them"):
+                service.document([], suite="broken")
+
 
 def suite_runs(root):
     """A two-agent suite that runs on the fixture catalogue, under ``root``, the caller's ``NULLIUS_CATALOGUE`` being

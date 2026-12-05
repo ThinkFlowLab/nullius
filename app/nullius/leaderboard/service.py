@@ -78,22 +78,24 @@ def weigh(read, *steps, **one) -> None:
 def document(jobs, *, workspace="", workspace_open=False, deferred=False, context=None, check=False, unchecked=None, suite=None, **chosen):
     """The Leaderboard's document under ``board.build``'s input contract; ``unchecked`` None is the setting's.
     ``suite``: ``KEY@VERSION``, or ``KEY`` for its default version; one the catalogue does not have is refused.
-    ``suites``: those the workspace's runs record, to choose from, each ``{id, name}``.
+    ``suites``: those the workspace's runs record and the catalogue still has, to choose from, each ``{id, name}``;
+    a damaged entry is left out, and said when asked for.
     ``deferred``: with the counts read late, only when the document's context is ``context``, given. ``check``:
     ``board.check`` of the selection alone, None."""
     agents, benchmarks = catalogue()
-    known = {f"{s['key']}@{s['version']}": s for s in suites.load()[0]}
+    loaded, damaged = suites.load()
+    known = {f"{s['key']}@{s['version']}": s for s in loaded}
     if suite:
-        chosen["suite"] = suites.find(suite)
+        chosen["suite"] = known.get(suite) or next((s for s in loaded if s["ref"] == suite), None)
         if chosen["suite"] is None:
-            raise ValueError(f"unknown suite {suite}")
+            raise ValueError("; ".join([f"unknown suite {suite}", *(p for p in damaged if p.startswith(f"suite {suite.split('@')[0]}:"))]))
     if check:
         return board.check(jobs, agents, unchecked=unchecked or unchecked_default(), benchmarks=benchmarks, **chosen)
     sources, saved = {}, weighting.load()
     result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
                          metric_sources=sources, unchecked=unchecked or unchecked_default(), function=saved["function"], saved=saved["weights"], vector=saved["vector"], **chosen)
     recorded = {f"{j.suite.get('key')}@{j.suite.get('version')}" for j in jobs if j.suite} | {result["suite"]} - {""}
-    result["suites"] = [{"id": id, "name": f"{known[id]['label']} {known[id]['version']}" if id in known else id} for id in sorted(recorded)]
+    result["suites"] = [{"id": id, "name": f"{known[id]['label']} {known[id]['version']}"} for id in sorted(recorded) if id in known]
     result["warnings"] += [f"{weighting.FILE}: {p}. To reset it: {weighting.RESET}" for p in saved["problems"]]
     # what a late answer is checked against: everything asked and everything read, before the deferred counts
     result["context"] = hashlib.sha256(json.dumps([workspace, result], sort_keys=True, default=str).encode()).hexdigest()

@@ -105,7 +105,7 @@ def _read(folder: str, key: str) -> List[dict]:
         if not isinstance(d.get(k), str) or not d[k]:
             raise ValueError(f"no {k}")
     versions = d.get("versions")
-    if not isinstance(versions, dict) or not versions or d.get("default") not in versions:
+    if not isinstance(versions, dict) or not versions or not isinstance(d.get("default"), str) or d["default"] not in versions:
         raise ValueError("versions, and the default among them")
     out = []
     for v, block in versions.items():
