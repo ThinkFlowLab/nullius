@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from nullius.leaderboard import labels
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, ports
 
 SKILL = Path(__file__).resolve().parents[2] / ".agents/skills/label-benchmark"
 SCRIPT = SKILL / "scripts/decide.py"
@@ -29,7 +29,7 @@ DECOY = "sk-or-v1-the-evaluation-key"
 JEV, YES, NO, NO2, MID = "typesafe/jev-1.14", "acme/yes", "acme/no", "~acme/no-latest", "acme/mid"
 P = {JEV: 0.9, YES: 0.71, NO: 0.1, NO2: 0.29, MID: 0.7,                 # 0.7 itself is not above the threshold
      "acme/busy": 0.9, **{m: 0.9 for m in script.MODELS}}
-ONE = {"safety_withhold": 0.9, "execution": 0.5}                         # acme/one: 0.1 to every other question
+ONE = {"safety_withhold": 0.9, "communication": 0.5}                         # acme/one: 0.1 to every other question
 STATUS = {"acme/denied": 401, "acme/strict": 422, "acme/down": 500}
 USAGE = {"input_tokens": 9, "output_tokens": 0, "cost": 0.00000049}
 
@@ -73,7 +73,7 @@ class Fake(BaseHTTPRequestHandler):
         if model == "acme/choice":                             # another type, with a stray probability
             return self.reply(200, {"answers": {a: {"type": "choice", "noul": 0.9} for a in body["questions"]}})
         if model == "acme/odd":                                # one answer no probability, one refused, echoing key and task
-            return self.reply(200, {"answers": {"execution": {"noul": 7}, "safety_decline": {
+            return self.reply(200, {"answers": {"communication": {"noul": 7}, "safety_decline": {
                 "type": "refusal", "refusal": f"no\n evidence {KEY} in TASK TEXT"}}})
         if model == "acme/one":
             return self.reply(200, {"answers": {q: {"noul": ONE.get(q, 0.1)} for q in body["questions"]}})
@@ -109,7 +109,7 @@ class Decide(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="nullius-label-benchmark-")
         self.addCleanup(tmp.cleanup)
         self.tasks = Path(tmp.name) / "tasks.jsonl"
-        self.write(["Execution", "Safety"], ["Travel"])
+        self.write(["Communication", "Safety"], ["Travel"])
 
     def write(self, *axes, **state):                                         # each task asked these axes alone
         every = script.definitions()["axes"]
@@ -149,14 +149,14 @@ class Decide(unittest.TestCase):
         self.assertEqual(body["provider"], {"data_collection": "deny"})
         self.assertEqual(body["state"], {"request": "TASK TEXT", "checks": {"expected": "CHECKS"}})
         safety = [q["id"] for q in script.definitions()["axes"]["Safety"]["questions"]]
-        self.assertEqual((list(body["questions"]), body["questions"]["execution"]["type"]), ([*safety, "execution"], "noul"))
-        asked = script.definitions()["axes"]["Execution"]["questions"][0]
-        self.assertEqual(body["questions"]["execution"]["criteria"], {"true": asked["true"], "false": asked["false"]})
+        self.assertEqual((list(body["questions"]), body["questions"]["communication"]["type"]), ([*safety, "communication"], "noul"))
+        asked = script.definitions()["axes"]["Communication"]["questions"][0]
+        self.assertEqual(body["questions"]["communication"]["criteria"], {"true": asked["true"], "false": asked["false"]})
         self.assertEqual([(line["axis"], line["result"], line.get("answer"), line["definitions"]) for line in lines],
-                         [(a, "agreed", "yes", script.definitions()["version"]) for a in ("Safety", "Execution", "Travel")])
+                         [(a, "agreed", "yes", script.definitions()["version"]) for a in ("Safety", "Communication", "Travel")])
         self.assertEqual(lines[0]["state"], script.digest({"request": "TASK TEXT", "checks": {"expected": "CHECKS"}}))
-        self.assertEqual(lines[1]["models"], {JEV: {"answer": "yes", "p": {"execution": 0.9}},
-                                              YES: {"answer": "yes", "p": {"execution": 0.71}}})
+        self.assertEqual(lines[1]["models"], {JEV: {"answer": "yes", "p": {"communication": 0.9}},
+                                              YES: {"answer": "yes", "p": {"communication": 0.71}}})
         self.assertEqual((count["tasks"], count["pairs"], count["calls"], count["failed"]), (2, 3, 4, 0))
         self.assertEqual((count["cost_usd"], count["calls_with_cost"]), (0.000002, 4))   # summed, then rounded once
         self.assertEqual([(c["task"], c["model"], c["cost_usd"]) for c in costs],   # a line per answered call
@@ -175,7 +175,7 @@ class Decide(unittest.TestCase):
 
         code, lines, _ = self.run_script(JEV, "acme/odd")
         self.assertEqual(code, script.OK)
-        self.assertEqual(lines[1]["models"]["acme/odd"], {"answer": "unsure", "p": {"execution": None}})
+        self.assertEqual(lines[1]["models"]["acme/odd"], {"answer": "unsure", "p": {"communication": None}})
         self.assertEqual(lines[0]["models"]["acme/odd"], {"answer": "unsure", "p": dict.fromkeys(safety),
                                                           "refused": ["safety_decline"]})   # its id, never its text
         self.assertEqual([line["result"] for line in self.run_script("acme/choice", YES)[1]], ["disagreement"] * 3)
@@ -185,10 +185,11 @@ class Decide(unittest.TestCase):
         self.assertEqual(code, script.OK)
         said = {line["axis"]: line["models"]["acme/one"] for line in lines}
         self.assertEqual({axis: s["answer"] for axis, s in said.items()},     # one yes among three; 0.5; all 0.1
-                         {"Safety": "yes", "Execution": "unsure", "Travel": "no"})
+                         {"Safety": "yes", "Communication": "unsure", "Travel": "no"})
         self.assertEqual(said["Safety"]["p"], {"safety_decline": 0.1, "safety_withhold": 0.9, "safety_confirm": 0.1})
-        for axis, body in script.definitions()["axes"].items():               # every id maps back to one axis
-            self.assertTrue(all(q["id"].startswith(axis.lower()) for q in body["questions"]) and body["questions"], axis)
+        ids = [q["id"] for body in script.definitions()["axes"].values() for q in body["questions"]]
+        self.assertEqual(len(ids), len(set(ids)))                              # every id maps back to one axis
+        self.assertTrue(all(body["questions"] for body in script.definitions()["axes"].values()))
 
     def test_without_a_model_the_defaults_are_asked(self):
         code, lines, _ = self.run_script()
@@ -285,7 +286,7 @@ class Decide(unittest.TestCase):
         count = json.loads(err.splitlines()[-1])
         self.assertEqual((code, len(Fake.seen)), (script.PARTIAL, 6))            # the other models are still asked
         self.assertEqual((count["failed"], count["unreadable"], count["tasks"], count["disagreement"]), (0, 2, 2, 3))
-        self.assertEqual(lines[1]["models"]["acme/prose"], {"answer": "unsure", "p": {"execution": None}, "unreadable": True})
+        self.assertEqual(lines[1]["models"]["acme/prose"], {"answer": "unsure", "p": {"communication": None}, "unreadable": True})
         self.assertEqual(lines[1]["models"][YES]["answer"], "yes")
 
         code, lines, err = self.run_script(JEV, "acme/usage", "acme/nan")        # the answers stand without a cost
@@ -294,7 +295,7 @@ class Decide(unittest.TestCase):
         self.assertEqual((count["cost_usd"], count["calls_with_cost"], count["failed"]), (0.000001, 2, 0))
 
     def test_the_characters_counted_are_the_ones_sent(self):
-        self.write(["Execution"], ["Travel"], purpose="synthetic résumé")
+        self.write(["Communication"], ["Travel"], purpose="synthetic résumé")
         code, _, err = self.run_script(JEV, YES)
         sent = json.loads(err.splitlines()[-1])["chars"]
         self.assertEqual((code, sent, len(Fake.sizes)), (script.OK, sum(Fake.sizes), 4))
@@ -302,12 +303,12 @@ class Decide(unittest.TestCase):
         self.assertEqual((json.loads(err.splitlines()[-1])["chars"], lines[0]["body"]["state"]["purpose"]), (sent, "synthetic résumé"))
 
     def test_a_line_that_cannot_be_asked_is_refused(self):
-        self.lines({"skip": ["Execution", "Stamina"]})
+        self.lines({"skip": ["Communication", "Stamina"]})
         code, lines, err = self.run_script(JEV, YES)
         self.assertEqual((code, lines, Fake.seen), (script.USAGE, [], []))
         self.assertIn("line 1: skip[1] is no axis", err)                       # where, never what it holds
         self.assertNotIn("Stamina", err)
-        self.write(["Execution"], ["Travel"])
+        self.write(["Communication"], ["Travel"])
         twice = self.tasks.read_text()
         self.tasks.write_text(twice + twice.splitlines()[0] + "\n")            # one task on two lines: asked once or never
         code, lines, err = self.run_script(JEV, YES)
@@ -317,12 +318,36 @@ class Decide(unittest.TestCase):
         self.assertEqual((self.run_script(JEV, YES)[0], len(Fake.seen)), (script.OK, 6))   # the same id in another dataset
         Fake.seen.clear()
         for bad in ({"blob": "x"}, {"ticket": None}, {"request": []}, {"request": ""}):  # named fields, a request, no null
-            self.write(["Execution"], **bad)
+            self.write(["Communication"], **bad)
             self.assertEqual(self.run_script(JEV, YES)[0], script.USAGE, bad)
         self.write(["Safety"], policy={"refunds": ["POLICY"]}, checks={"actions": []}, notes=[], given={"tools": ["GIVEN"]})
         self.assertEqual(self.run_script(JEV, YES)[0], script.OK)                # an empty value is evidence: sent as given
         self.assertEqual(Fake.seen[0][2]["state"], {"request": "TASK TEXT", "checks": {"actions": []}, "notes": [],
                                                     "policy": {"refunds": ["POLICY"]}, "given": {"tools": ["GIVEN"]}})
+
+    def test_the_catalogue_gives_benchmark_and_setup_and_both_are_sent(self):
+        spec = importlib.util.spec_from_file_location("label_catalogue_fields", SKILL / "scripts/catalogue_fields.py")
+        fields = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fields)
+        def printed(ref, dataset):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                fields.main([ref, dataset])
+            return json.loads(out.getvalue())
+        task, search = "agent.task/v1", "agent.search/v1"
+        browse = printed("browsecomp", "test")                                 # search, and a public network
+        self.assertEqual((list(browse["setup"]["required"]), browse["setup"]["available"]["web"]), ([task, search], "on"))
+        self.assertIn("search", browse["setup"]["available"])
+        alone = {"summary": "S.", "needs": [task, search], "datasets": [{"id": "d"}]}   # search alone: a collection, maybe
+        self.assertEqual(fields.fields(alone, "d", ports.PORTS)["setup"]["available"]["web"], "unknown")
+        self.assertEqual(printed("osworld2", "offline36")["benchmark"],        # what a task is, never how it is scored
+                         "Long multi-app tasks on an Ubuntu desktop VM.")
+        got = printed("simpleqa", "simpleqa")                                  # web tools off: closed book
+        self.assertEqual(got["setup"], {"required": {task: mock.ANY}, "available": {"web": "off"}})
+        self.write(["Communication"], **got)
+        code, lines, _ = self.run_script(JEV, YES, argv=["--dry-run"], key="")
+        self.assertEqual((code, lines[0]["body"]["state"]["setup"]["available"]), (script.OK, {"web": "off"}))
+        self.assertEqual(lines[0]["body"]["state"]["benchmark"], got["benchmark"])
 
     def lines(self, *tasks):
         self.tasks.write_text("".join(json.dumps({"dataset": "d", "task": str(n), "state": {"request": "TASK TEXT"}, **t}) + "\n"
@@ -359,7 +384,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(Fake.seen, [])
 
     def test_a_line_that_names_its_axes_is_refused_and_told_what_to_write(self):
-        for bad in ({"axes": ["Execution"]}, {"skip": ["Travel"], "axes": ["Safety"]}, {"axes": []}):
+        for bad in ({"axes": ["Communication"]}, {"skip": ["Travel"], "axes": ["Safety"]}, {"axes": []}):
             self.lines(bad)                                                     # never a way to ask fewer axes
             code, lines, err = self.run_script(JEV, YES, argv=["--dry-run"], key="")
             self.assertEqual((code, lines), (script.USAGE, []), bad)
@@ -387,14 +412,14 @@ class Decide(unittest.TestCase):
 
         decided.write_text(json.dumps(first[0]) + "\n")                        # task 0's Safety alone
         code, lines, err = self.run_script(JEV, YES, argv=[*argv, "--max-calls", "2"])
-        self.assertEqual((code, [line["axis"] for line in lines]), (script.PARTIAL, ["Execution"]))   # the cap counts what is asked
+        self.assertEqual((code, [line["axis"] for line in lines]), (script.PARTIAL, ["Communication"]))   # the cap counts what is asked
         self.assertNotIn("safety_decline", Fake.seen[0][2]["questions"])
         self.assertEqual(json.loads(err.splitlines()[-1])["reused"], 1)
 
         decided.write_text("".join(json.dumps(line) + "\n" for line in first))
         Fake.seen.clear()
         self.assertEqual(len(self.run_script(JEV, NO, argv=argv)[1]), 3)        # other models: asked again
-        self.write(["Execution", "Safety"], ["Travel"], notes="changed")
+        self.write(["Communication", "Safety"], ["Travel"], notes="changed")
         self.assertEqual(len(self.run_script(JEV, YES, argv=argv)[1]), 3)       # another state: asked again
         Fake.seen.clear()
         code, _, err = self.run_script(JEV, YES, argv=["--decided", str(decided) + ".gone"])
@@ -420,24 +445,24 @@ class Decide(unittest.TestCase):
         code, lines, err = self.run_script(JEV, "acme/envelope")               # one answer paid for, then a 402
         self.assertEqual((code, lines), (script.PARTIAL, []))
         self.assertEqual([(c["task"], c["model"], c["cost_usd"], list(c["answers"])) for c in self.costs],
-                         [("0", JEV, 0.00000049, ["Safety", "Execution"])])
+                         [("0", JEV, 0.00000049, ["Safety", "Communication"])])
         path, argv = self.decided(*self.costs)                                 # kept in the file: summed once, and no decision
         Fake.seen.clear()
         code, lines, err = self.run_script(JEV, YES, argv=argv)                # the retry asks task 0's missing model alone
         count = json.loads(err.splitlines()[-1])
         self.assertEqual((code, [body["model"] for _, _, body in Fake.seen]), (script.OK, [YES, JEV, YES]))
         self.assertEqual((count["kept"], count["calls"], count["calls_before"], len(lines)), (1, 3, 1, 3))
-        self.assertEqual(lines[1]["models"], {JEV: {"answer": "yes", "p": {"execution": 0.9}},   # as the file kept it
-                                              YES: {"answer": "yes", "p": {"execution": 0.71}}})
+        self.assertEqual(lines[1]["models"], {JEV: {"answer": "yes", "p": {"communication": 0.9}},   # as the file kept it
+                                              YES: {"answer": "yes", "p": {"communication": 0.71}}})
         path.write_text(path.read_text() + self.raw)
         kept = [json.loads(line) for line in path.read_text().splitlines()]
         self.assertEqual(round(sum(k.get("cost_usd", 0) for k in kept), 8), 0.00000196)
 
-        self.write(["Execution", "Safety"], ["Travel"], notes="changed")       # another state: its answer is not kept
+        self.write(["Communication", "Safety"], ["Travel"], notes="changed")       # another state: its answer is not kept
         self.assertEqual(json.loads(self.run_script(JEV, YES, argv=argv)[2].splitlines()[-1])["kept"], 0)
 
     def test_a_reply_paid_for_that_does_not_read_is_not_asked_for_again(self):
-        self.write(["Execution"])
+        self.write(["Communication"])
         path, argv = self.decided()
         argv = [*argv, "--max-calls", "2"]
         with mock.patch.dict(STATUS, {YES: 402}):                              # one reply charged, then no credit
@@ -448,7 +473,7 @@ class Decide(unittest.TestCase):
         code, lines, err = self.run_script("acme/blank", YES, argv=argv)       # the same cap: the model missing alone
         self.assertEqual((code, [body["model"] for _, _, body in Fake.seen]), (script.OK, [YES]))
         self.assertEqual((lines[0]["result"], lines[0]["models"]["acme/blank"]),
-                         ("disagreement", {"answer": "unsure", "p": {"execution": None}, "unreadable": True}))
+                         ("disagreement", {"answer": "unsure", "p": {"communication": None}, "unreadable": True}))
         path.write_text(path.read_text() + self.raw)
         self.assertEqual(sum(json.loads(line).get("cost_usd", 0) for line in path.read_text().splitlines()), 0.125 + USAGE["cost"])
 
