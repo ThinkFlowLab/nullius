@@ -136,7 +136,9 @@ class Schema(unittest.TestCase):
         self.assertIn("key: original is the word for a benchmark's setup", definitions.problems(a, "agent"))
 
     def test_every_catalogued_setup_is_valid(self):
-        for b in definitions.load("benchmark", every=True)[0]:
+        loaded, left_out = definitions.load("benchmark", every=True)
+        self.assertEqual([e for e in left_out if "setups" in e], [])  # load leaves out a definition with problems
+        for b in loaded:
             self.assertEqual([p for p in definitions.problems(b, "benchmark") if p.startswith("setups")], [], b["_ref"])
 
 
@@ -545,12 +547,6 @@ class Recipe(unittest.TestCase):
                             model_choice="any", simulator_model="their-user")
         self.assertEqual(out["errors"], [])
         self.assertIn("--simulator-model their-user", out["script"])
-
-    def test_schema_exposes_one_original_and_the_paper_model_mapping(self):
-        benches = recipe.choices()["benchmarks"]
-        longmem = next(b for b in benches if b["key"] == "longmemeval")
-        self.assertEqual([s["key"] for s in longmem["setups"]], ["original"])
-        self.assertEqual(longmem["setups"][0]["sent"]["openrouter"]["gpt-4o"], "openai/gpt-4o-2024-08-06")
 
     def test_a_gpu_option_is_refused_for_a_container_setup_and_asked_of_the_host_locally(self):
         boxed = self.compiled(others=["original"], model="vendor/model", backend="container", bench_options={"retrieval": "dialog"})

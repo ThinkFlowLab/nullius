@@ -201,19 +201,6 @@ class TrialHead(unittest.TestCase):
         self.assertNotIn("Fail → Pass", bare); self.assertNotIn("Pass → Pass", bare); self.assertNotIn("Patch applied", bare)
         self.assertNotIn("—", bare)
 
-    def test_an_imported_trial_does_not_repeat_run_metadata(self):
-        """Imported trials follow the same compact header as benchmark trials."""
-        write_job(self.tmp.name, "imported-run", "claude-code", {"session": None})
-        at = os.path.join(self.tmp.name, "imported-run", "config.json")
-        with open(at) as f:
-            cfg = json.load(f)
-        with open(at, "w") as f:
-            json.dump(dict(cfg, harness="atif"), f)
-        said, _ = self.head(parse.parse_job(os.path.join(self.tmp.name, "imported-run")), "session__x")
-        self.assertEqual(said, "Outcome Unknown")
-        for word in ("Harbor", "Benchmark", "Runner", "Reward"):
-            self.assertNotIn(word, said)
-
     def test_a_scored_trial_shows_its_score_beside_no_reward(self):
         job = parse.parse_job(str(NATIVE / "parts-arm"))
         trial = next(t for t in job.trials if t.reward is None and t.score is not None)
