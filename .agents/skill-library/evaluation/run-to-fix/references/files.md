@@ -63,15 +63,20 @@ round that has no `result.json`.
   "schema": "run-to-fix.left-out/v1",
   "job_dir": "<the run's job folder>",
   "failure_analysis": "<its failure-analysis.json, or null when the job has none>",
+  "fixed_copy": {"dir": "<the folder of read --fixed-copy>", "manifest_sha256": "<of its MANIFEST.json, or null>",
+                 "not_in_run": ["task-12"]},
   "tasks": {"bench/task-7": {"name": "task-7", "reason": "flag:flawed"}},
   "trials": {"task-3__a1b2": {"task": "bench/task-3", "reason": "label:environment"}},
+  "kept": {"bench/task-8": {"name": "task-8", "labels": ["strict"]}},
   "pending": ["bench/task-9"]
 }
 ```
 
 `tasks` are named as `trials.csv` names them, with the name `nullius flags` takes; a task is here when an accepted flag
 covers one of its trials (the flag names no version, or the one the trial recorded). `trials` holds the trials of the
-run labelled `environment` or `evaluator`. `pending` lists the tasks whose flag waits for a person; they stay in.
+run labelled `environment` or `evaluator`. `fixed_copy` is null without `--fixed-copy`; `not_in_run` names the tasks of
+its `APPLIED.json` the run does not hold. `kept` holds the flagged tasks the fixed copy fixed, with their labels; they
+stay in. `pending` lists the tasks whose flag waits for a person; they stay in.
 `select`, `decide --stop 2` and `compare` read `tasks` and leave those tasks out of every job; `classify` also
 `trials`.
 

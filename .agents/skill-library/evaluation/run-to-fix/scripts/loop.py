@@ -52,6 +52,7 @@ def main(argv: List[str]) -> int:
     rd.add_argument("--baseline", help="the job folder the run is compared with, as for --run")
     rd.add_argument("--budget-usd", type=usd_amount, required=True, help="the budget the person named for this round")
     rd.add_argument("--pass-threshold", type=float, default=1.0, help="reward at or above this is a pass (default 1)")
+    rd.add_argument("--fixed-copy", help="the fixed copy of /fix-flawed-tasks the person states the run used")
     rd.add_argument("--continue-after-stop", help="the person's words to start a round after a stop rule said stop")
     rd.set_defaults(func=cmd_read)
     timeout = argparse.ArgumentParser(add_help=False)

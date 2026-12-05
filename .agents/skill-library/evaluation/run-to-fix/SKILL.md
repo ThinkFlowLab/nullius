@@ -37,7 +37,7 @@ lists every file the loop writes and reads.
 ## Stage 1. Read the run
 
 ```bash
-python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-threshold 1]
+python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-threshold 1] [--fixed-copy COPY]
 ```
 
 The person names `B`, the budget of the round. Before the person names it, say that `B` also pays for the new run
@@ -59,6 +59,12 @@ candidates built on them; `agent` and `model` change nothing. A pending flag lea
 tasks have one; ask the person to accept or remove them first. A `failure-analysis.json` that Nullius refuses stops
 `read` with the file and the error. Every later command of the round reads this record. A round read by an earlier
 version of the skill has none and is refused: keep that loop folder as it is and start a new one.
+
+When the run used a fixed copy of the dataset that `/fix-flawed-tasks` wrote, ask the person and pass its folder with
+`--fixed-copy`. A flagged task with a record in its `APPLIED.json` whose label is not `no-fix` stays in the search; a
+flagged task with only `no-fix` records, or none, stays out. `read` refuses a folder without `APPLIED.json`, and a copy
+that names no task of the run. A Harbor run records each task's checksum, and a flag that names the original version
+covers no trial of a fixed task. A job of the standard records none: there only `--fixed-copy` keeps a fixed task in.
 
 ## Stage 2. Find causes
 

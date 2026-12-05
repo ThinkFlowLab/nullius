@@ -175,7 +175,8 @@ def cmd_read(args: argparse.Namespace) -> None:
         record["baseline"]["job_dir"] = by_label["baseline"]["dir"]
     job_dir = record["run"]["job_dir"]
     rows = [read_trial(d, args.pass_threshold) for d in trial_dirs(job_dir)]
-    left = leftout.build(job_dir, rows)
+    copy = os.path.abspath(os.path.expanduser(args.fixed_copy)) if args.fixed_copy is not None else None
+    left = leftout.build(job_dir, rows, copy)
     leftout.write(round_dir, left)
     write_json(os.path.join(round_dir, "input.json"), record)
     for line in leftout.summary(left, rows):

@@ -6,9 +6,9 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set, Tuple
 
-from rounds import LEFT_OUT, LoopError, read_json, write_json
+from rounds import LEFT_OUT, LoopError, read_json, sha256_of, write_json
 from trials import TrialRow
 
 APP = Path(__file__).resolve().parents[5] / "app"
@@ -21,6 +21,8 @@ from nullius.runs import failure_analysis, parse  # noqa: E402  (the Nullius che
 SCHEMA = "run-to-fix.left-out/v1"
 #: the labels that put a trial's failure outside the agent; `agent` and `model` leave the trial in
 OUTSIDE_LABELS = ("environment", "evaluator")
+#: the label of APPLIED.json for a task /fix-flawed-tasks left unchanged
+NO_FIX = "no-fix"
 
 
 @dataclass(frozen=True)
@@ -50,9 +52,35 @@ def _job(job_dir: str) -> parse.Job:
     return found[0]
 
 
-def build(job_dir: str, rows: List[TrialRow]) -> dict:
+def fixed_copy(copy: str, job: parse.Job) -> Tuple[dict, Dict[object, List[str]]]:
+    """The fixed copy /fix-flawed-tasks wrote, as the record holds it, and the labels of its records by the job's task
+    (`failure_analysis.task_of`). APPLIED.json names a task by its folder, matched as `nullius flags` names a task
+    (`failure_analysis.named`); a name the job does not hold is not guessed."""
+    path = os.path.join(copy, "APPLIED.json")
+    if not os.path.isfile(path):
+        raise LoopError(f"{copy} holds no APPLIED.json, so it is no fixed copy of /fix-flawed-tasks")
+    records = read_json(path)
+    if not isinstance(records, list) or not all(
+            isinstance(r, dict) and isinstance(r.get("task"), str) and isinstance(r.get("label"), str) for r in records):
+        raise LoopError(f"{path} is not a list of records with a task and a label")
+    named = failure_analysis.named(job)
+    labels: Dict[object, List[str]] = {}
+    for r in records:
+        if r["task"] in named:
+            labels.setdefault(named[r["task"]], []).append(r["label"])
+    given = sorted({r["task"] for r in records})
+    if not labels:
+        raise LoopError(f"the fixed copy {copy} names no task of the run. APPLIED.json names: {', '.join(given)}. "
+                        f"The run's tasks, as nullius flags names them: {', '.join(sorted(named))}.")
+    manifest = os.path.join(copy, "MANIFEST.json")
+    return ({"dir": copy, "manifest_sha256": sha256_of(manifest) if os.path.isfile(manifest) else None,
+             "not_in_run": [name for name in given if name not in named]}, labels)
+
+
+def build(job_dir: str, rows: List[TrialRow], copy: Optional[str]) -> dict:
     """The record of what the round leaves out, from the run's `failure-analysis.json`. A task is out when an
-    accepted flag covers one of its trials (`failure_analysis.applies`); then all of its trials are out."""
+    accepted flag covers one of its trials (`failure_analysis.applies`); then all of its trials are out. With
+    *copy*, the fixed copy the person states the run used, a flagged task it fixed stays in."""
     file = failure_analysis.path(job_dir)
     try:
         analysis = failure_analysis.load(job_dir)
@@ -60,10 +88,12 @@ def build(job_dir: str, rows: List[TrialRow]) -> dict:
         raise LoopError(f"{file}: {exc}. Correct it with nullius flags, or move it away to read the run "
                         "without flags and labels.") from exc
     job = _job(job_dir)
+    copy_record, fixes = fixed_copy(copy, job) if copy is not None else (None, {})
     flags = failure_analysis.for_job(job, analysis).flags
     by_dir = {os.path.realpath(t.dir): t for t in job.trials}
     tasks: Dict[str, dict] = {}
     trials: Dict[str, dict] = {}
+    kept: Dict[str, dict] = {}
     pending: Set[str] = set()
     for row in rows:
         trial = by_dir.get(os.path.realpath(row.dir))
@@ -74,14 +104,18 @@ def build(job_dir: str, rows: List[TrialRow]) -> dict:
         if flag is not None and flag.status == "pending":
             pending.add(row.task)
         if flag is not None and flag.status == "accepted" and failure_analysis.applies(flag, trial):
-            tasks[row.task] = {"name": failure_analysis.name_of(task), "reason": f"flag:{flag.kind}"}
+            name = failure_analysis.name_of(task)
+            if any(label != NO_FIX for label in fixes.get(task, [])):
+                kept[row.task] = {"name": name, "labels": sorted(set(fixes[task]))}
+            else:
+                tasks[row.task] = {"name": name, "reason": f"flag:{flag.kind}"}
         label = analysis.labels.get(row.trial)
         if label is not None and label.label in OUTSIDE_LABELS:
             trials[row.trial] = {"task": row.task, "reason": f"label:{label.label}"}
     return {"schema": SCHEMA, "job_dir": job_dir,
-            "failure_analysis": file if os.path.isfile(file) else None,
+            "failure_analysis": file if os.path.isfile(file) else None, "fixed_copy": copy_record,
             "tasks": dict(sorted(tasks.items())), "trials": dict(sorted(trials.items())),
-            "pending": sorted(pending)}
+            "kept": dict(sorted(kept.items())), "pending": sorted(pending)}
 
 
 def write(round_dir: str, record: dict) -> None:
@@ -104,7 +138,12 @@ def summary(record: dict, rows: List[TrialRow]) -> List[str]:
     flagged = sum(r.task in out_tasks for r in rows)
     labelled = sum(r.task not in out_tasks for r in rows if r.trial in record["trials"])
     noun = "task" if len(out_tasks) == 1 else "tasks"
-    return [f"left out: {len(out_tasks)} {noun} with an accepted flag ({flagged} trials), {labelled} other trials "
+    copy = record["fixed_copy"]
+    fixed = ([f"kept by the fixed copy: {len(record['kept'])} flagged task"
+              + ("" if len(record["kept"]) == 1 else "s") + f" it fixed ({', '.join(record['kept']) or 'none'}); "
+              + (f"its tasks not in the run: {', '.join(copy['not_in_run'])}" if copy["not_in_run"]
+                 else "every task of it is in the run")] if copy is not None else [])
+    return fixed + [f"left out: {len(out_tasks)} {noun} with an accepted flag ({flagged} trials), {labelled} other trials "
             "labelled environment or evaluator; see left-out.json",
             f"tasks of the run with a pending flag: {len(record['pending'])}; a pending flag leaves nothing out "
             "until a person accepts it"]
