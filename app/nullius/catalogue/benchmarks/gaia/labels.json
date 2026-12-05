@@ -1,4 +1,12 @@
 {
   "schema": 1,
-  "labels": []
+  "labels": [
+    {
+      "dataset": "gaia-validation",
+      "axes": [
+        "Reasoning",
+        "Retrieval"
+      ]
+    }
+  ]
 }
