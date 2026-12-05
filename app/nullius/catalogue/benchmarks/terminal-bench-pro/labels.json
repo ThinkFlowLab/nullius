@@ -497,6 +497,7 @@
         "recover-git-reflog-commits",
         "recover-multilayer-openssl-backup",
         "recover-prod-db-password-from-git-history",
+        "recover-stream-cipher-key",
         "regex-bitcoin-p2pkh-extraction",
         "repair-broken-shell-data-pipeline",
         "retrieve-vault-root-token",
