@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+import leftout
 from adapter import Adapter, source_of
 from checkout import diff_size, resolve, worktree, write_paid_on_ref
 from classifying import read_rows
@@ -223,9 +224,10 @@ def label_changes(before: dict, after: dict, names: List[str]) -> dict:
 
 
 def check_replay(adapter: Adapter, args: argparse.Namespace, round_dir: str, before_ref: str, ref: str, base: str,
-                 job_dir: str, rows: List[TrialRow], cause: List[str]) -> dict:
+                 job_dir: str, rows: List[TrialRow], counted: List[TrialRow], cause: List[str]) -> dict:
     """The replays at the ref before the fix and at the fix, each once per round; the second is given the first as
-    {before_ref}, so `touched` is the code that changed between the two."""
+    {before_ref}, so `touched` is the code that changed between the two. A replay labels every recorded trial in
+    `rows`; the table, the false successes, `touched` and the changed trials count the `counted` ones only."""
     labels = {}
     for when, sha, against in (("before", before_ref, before_ref), ("after", ref, before_ref)):
         out = replay_file(round_dir, sha, against)
@@ -250,16 +252,18 @@ def check_replay(adapter: Adapter, args: argparse.Namespace, round_dir: str, bef
         write_json(out, dict(data, _loop_ref=sha, _loop_before_ref=against, _loop_adapter_sha256=adapter.sha256))
         labels[when] = data
     success = adapter.replay_success_labels
-    before, after = false_successes(labels["before"], rows, success), false_successes(labels["after"], rows, success)
+    before = false_successes(labels["before"], counted, success)
+    after = false_successes(labels["after"], counted, success)
     touched_given = any("touched" in v for v in labels["after"]["trials"].values())
-    names = [r.trial for r in rows]
+    names = [r.trial for r in counted]
     return {"ran": True, "reason": None, "before_ref": before_ref, "ref": ref,
-            "counts": "recorded trials: done and passed / done and failed / not done and passed / not done and failed",
-            "before": cross(labels["before"], rows, success), "after": cross(labels["after"], rows, success),
+            "counts": "recorded trials outside the flagged tasks: done and passed / done and failed / not done and "
+                      "passed / not done and failed",
+            "before": cross(labels["before"], counted, success), "after": cross(labels["after"], counted, success),
             "false_success_before": len(before), "false_success_after": len(after),
             "false_success_added": len(after) - len(before), "false_success_new": sorted(set(after) - set(before)),
             "kept_recorded": {w: len(labels[w].get("kept_recorded") or []) for w in ("before", "after")},
-            "touched": sorted(n for n, v in labels["after"]["trials"].items() if v.get("touched") is True)
+            "touched": sorted(n for n in names if labels["after"]["trials"][n].get("touched") is True)
             if touched_given else None,
             "changed_trials": sorted(n for n in names
                                      if labels["before"]["trials"][n]["label"] != labels["after"]["trials"][n]["label"]),
@@ -288,7 +292,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         "test": check_test(adapter, args, round_dir, cdir, cand),
         "suite": check_suite(adapter, args, round_dir, cdir, base, cand["ref"]),
         "replay": check_replay(adapter, args, round_dir, before_ref, cand["ref"], base, job_dir, rows,
-                               cand["prediction"]["trials"]),
+                               leftout.load(round_dir).unflagged(rows), cand["prediction"]["trials"]),
         "diff": diff_size(adapter.checkout, before_ref, cand["ref"]),
     }
     write_json(os.path.join(cdir, "checks.json"), checks)

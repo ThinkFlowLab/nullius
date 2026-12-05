@@ -79,8 +79,8 @@ SHA-256 of the copy's `MANIFEST.json` file and `manifest_hash` the copy's total 
 `/fix-flawed-tasks` reports; `not_in_run` names the tasks of its `APPLIED.json` the run does not hold. `kept` holds
 the flagged tasks the fixed copy fixed, with their labels; they stay in. `pending` lists the tasks whose flag waits
 for a person; they stay in.
-`select`, `decide --stop 2` and `compare` read `tasks` and leave those tasks out of every job; `classify` also
-`trials`.
+`check`, `select`, `decide --stop 2` and `compare` read `tasks` and leave those tasks out of every job: `check` asks
+the replay for a label on every recorded trial and counts none of theirs. `classify` also reads `trials`.
 
 ## A cause
 

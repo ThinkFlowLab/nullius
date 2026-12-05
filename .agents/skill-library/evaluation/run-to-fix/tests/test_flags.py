@@ -6,6 +6,7 @@ from typing import Dict, List, Optional
 
 from jobs import (NO_LIMITS, LoopCase, Trial, adapter, load, run, set_flag, set_label, trial, write, write_job,
                   write_json)
+from agentrepo import RepoCase
 from test_decide import Flow
 
 LEFT_OUT = "left-out.json"
@@ -197,3 +198,19 @@ class Compare(LoopCase):
         self.assertEqual(result["left_out"], {"tasks": ["bench/t5"], "trials": {"before": 1, "new": 1}})
         self.assertEqual(result["pass_rate"]["new"]["trials"], 8)
 
+
+
+class Check(RepoCase):
+    def test_the_replay_counts_no_trial_of_a_flagged_task(self) -> None:
+        # f3 fails and the bad fix makes it a false success; p1 passes and the good fix marks it touched
+        for task in ("f3", "p1"):
+            set_flag(self.run_dir, task, "flawed", True, None)
+        self.start(self.commands(), ["run_tasks"])
+        self.candidate("good", self.repo.good, self.repo.test_ref, "outcome")
+        self.candidate("bad", self.repo.bad, self.repo.test_ref, "outcome")
+        good, bad = self.check("good")["replay"], self.check("bad")["replay"]
+        self.assertEqual(good["before"], {"done_pass": 1, "done_fail": 2, "not_done_pass": 1, "not_done_fail": 0})
+        self.assertEqual(good["after"], {"done_pass": 1, "done_fail": 0, "not_done_pass": 1, "not_done_fail": 2})
+        self.assertEqual(good["touched"], ["f1__r", "f2__r"])
+        self.assertEqual(good["changed_trials"], ["f1__r", "f2__r"])
+        self.assertEqual((bad["false_success_after"], bad["false_success_new"]), (0, []))
