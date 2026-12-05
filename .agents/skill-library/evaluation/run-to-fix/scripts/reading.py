@@ -8,9 +8,11 @@ import subprocess
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
+import leftout
 from adapter import Adapter, load_adapter
-from rounds import (STOP_RULE, LoopError, call_runs, last_result, ledger_round, load_ledger, now, round_for_read,
-                    runs_py, save_ledger, sha256_of, write_json)
+from rounds import (LEFT_OUT, STOP_RULE, LoopError, call_runs, last_result, ledger_round, load_ledger, now,
+                    round_for_read, runs_py, save_ledger, sha256_of, write_json)
+from trials import read_trial, trial_dirs
 
 #: verdicts of `runs.py health` that make a run not analysable, matched by their opening words
 REFUSING = ("no trials ran", "every trial raised an exception", "systemic failure", "incomplete:",
@@ -133,7 +135,7 @@ def cmd_read(args: argparse.Namespace) -> None:
     answer = gate(args.loop, args.continue_after_stop)
     round_dir = round_for_read(args.loop)
     name = os.path.basename(round_dir)
-    for stale in ("metrics.json", "input.json", "health.txt"):
+    for stale in ("metrics.json", "input.json", "health.txt", LEFT_OUT):
         if os.path.exists(os.path.join(round_dir, stale)):
             os.remove(os.path.join(round_dir, stale))
     ledger = load_ledger(args.loop)
@@ -171,5 +173,11 @@ def cmd_read(args: argparse.Namespace) -> None:
     record["run"]["job_dir"] = by_label["run"]["dir"]
     if args.baseline:
         record["baseline"]["job_dir"] = by_label["baseline"]["dir"]
+    job_dir = record["run"]["job_dir"]
+    rows = [read_trial(d, args.pass_threshold) for d in trial_dirs(job_dir)]
+    left = leftout.build(job_dir, rows)
+    leftout.write(round_dir, left)
     write_json(os.path.join(round_dir, "input.json"), record)
-    print(f"wrote {round_dir}: input.json, health.txt, metrics.json")
+    for line in leftout.summary(left, rows):
+        print(line)
+    print(f"wrote {round_dir}: input.json, health.txt, metrics.json, {LEFT_OUT}")

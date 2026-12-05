@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from jobs import (LIMITS, LOOP, NO_LIMITS, LoopCase, adapter, load, run, trial, write, write_job, write_json)
 
@@ -152,11 +153,15 @@ class ReadRefuses(LoopCase):
         self.assertIn("unpack", r.err)
 
 
-class ReadWithoutRunAnalysis(LoopCase):
-    def test_names_the_missing_skill(self) -> None:
-        lone = os.path.join(self.tmp, "skills", "run-to-fix")
+class ReadWithoutItsNeighbours(LoopCase):
+    def read_alone(self, with_nullius: bool) -> "subprocess.CompletedProcess[str]":
+        """read from a copy of the skill in a made-up checkout: no run-analysis beside it, and Nullius only when asked."""
+        checkout = os.path.join(self.tmp, "checkout")
+        lone = os.path.join(checkout, ".agents", "skill-library", "evaluation", "run-to-fix")
         shutil.copytree(os.path.dirname(os.path.dirname(LOOP)), lone,
                         ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        if with_nullius:
+            os.symlink(str(Path(LOOP).resolve().parents[5] / "app"), os.path.join(checkout, "app"))
         run_dir = healthy(self.jobs, "run", "alpha")
         self.set_adapter(adapter("alpha", NO_LIMITS, {}))
         p = subprocess.run([sys.executable, os.path.join(lone, "scripts", "loop.py"), "read", "--loop", self.loop,
@@ -164,8 +169,17 @@ class ReadWithoutRunAnalysis(LoopCase):
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
         self.assertNotEqual(p.returncode, 0)
+        return p
+
+    def test_names_the_missing_skill(self) -> None:
+        p = self.read_alone(True)
         self.assertIn("run-analysis", p.stderr)
         self.assertIn("runs.py", p.stderr)
+
+    def test_names_the_missing_nullius(self) -> None:
+        p = self.read_alone(False)
+        self.assertIn(os.path.join(self.tmp, "checkout", "app", "nullius"), p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
 
 
 class ShellBraces(LoopCase):

@@ -11,15 +11,16 @@ A round stops twice and waits for a person: which candidates to keep, and what t
 names every budget and starts every command that costs money.
 
 The work splits as in `run-analysis`. The bundled script counts and keeps the records, all in one folder. It reads
-only the files both run paths write. Explaining is done by you: reading trials, naming
-causes, writing tests and fixes in the agent's code.
+only the files both run paths write, and the run's task flags and trial labels. Explaining is done by you: reading
+trials, naming causes, writing tests and fixes in the agent's code.
 
 ## What it needs
 
 - The `run-analysis` skill in a folder beside this one. `loop.py` calls its `runs.py` for `health`, `analyze` and
   `render`, and stops with a message naming the missing file when it is absent.
-- Python 3 with the standard library, git, and bash on a POSIX system: Linux or WSL. The tests of this skill ran
-  on Python 3.12.
+- The Nullius checkout this skill is in, and the Python that runs Nullius: `read` reads the run's
+  `failure-analysis.json` with Nullius's own `nullius.runs.failure_analysis`. Git and bash on a POSIX system: Linux
+  or WSL. The tests of this skill ran on Python 3.12.
 - A loop folder the person names, outside every git repository or in a folder its repository ignores. `loop.py`
   writes only there, and `read` refuses a loop folder that git would list as untracked. An adapter command is the
   agent's own program and can write elsewhere; the adapter's description names where (`references/adapter.md`).
@@ -45,11 +46,19 @@ ledger). Ask the person whether a baseline run exists, for `--baseline`, and whi
 `--pass-threshold`: 1 unless the person names another. A round without a baseline gives no group the warning
 `fails_on_baseline`.
 
-`read` runs `health` and `analyze` of `run-analysis`, writes `input.json`, `health.txt` and `metrics.json`, and
-refuses a run that `health` calls not analysable (no trials, one shared error, an incomplete or unfinished job) or
-whose trials name another agent than the adapter. A refusal is the answer: give its cause, as `run-analysis`
-describes for a broken run, and stop. After a round whose stop rule said stop, `read` also refuses until the
-person's words are passed with `--continue-after-stop "..."`.
+`read` runs `health` and `analyze` of `run-analysis`, writes `input.json`, `health.txt`, `metrics.json` and
+`left-out.json`, and refuses a run that `health` calls not analysable (no trials, one shared error, an incomplete or
+unfinished job) or whose trials name another agent than the adapter. A refusal is the answer: give its cause, as
+`run-analysis` describes for a broken run, and stop. After a round whose stop rule said stop, `read` also refuses
+until the person's words are passed with `--continue-after-stop "..."`.
+
+`left-out.json` records what the round leaves out, from the task flags and trial labels a person set on the run
+(`nullius flags`, the trial page's User judge tab). A task with an accepted flag is out of every stage, on every run
+the round reads. A trial labelled `environment` or `evaluator` is out of the groups of stage 2 and of the causes and
+candidates built on them; `agent` and `model` change nothing. A pending flag leaves nothing out: `read` prints how many
+tasks have one; ask the person to accept or remove them first. A `failure-analysis.json` that Nullius refuses stops
+`read` with the file and the error. Every later command of the round reads this record. A round read by an earlier
+version of the skill has none and is refused: keep that loop folder as it is and start a new one.
 
 ## Stage 2. Find causes
 
@@ -57,9 +66,10 @@ person's words are passed with `--continue-after-stop "..."`.
 python3 L classify --loop DIR
 ```
 
-`classify` gives each trial one of seven classes and a signature, groups the failing trials by signature, and
-attaches warnings (`references/classes.md`). It writes `trials.csv` and `groups.json`, and runs `commands.classes` of
-the adapter for the agent's own classes when the adapter has it.
+`classify` gives each trial one of seven classes and a signature, groups the failing trials in the search by
+signature, and attaches warnings (`references/classes.md`). It writes `trials.csv` and `groups.json`, and runs
+`commands.classes` of the adapter for the agent's own classes when the adapter has it. `trials.csv` keeps every trial,
+with the reason of each left-out one in `left_out`.
 
 Then read two or three trials of each group, largest first, as `run-analysis/references/investigation.md` describes.
 Read groups of one size in the order of their numbers. Of a group with fewer than 3 trials, read one trial or name
@@ -235,6 +245,12 @@ These follow `run-analysis`, with what the loop adds.
 - The classes read only shared files. What one agent writes reaches the loop through a found class or
   `commands.classes`.
 - A trial job gives every task the same number of trials, because `run_tasks` takes one `{repeat}`.
+- Labels are read from the round's run only: the labels of the baseline, of a trial job and of the new run of
+  `compare` change nothing. Flags are read from the round's run and leave their tasks out of every job by task name.
+- A task is left out whole when its accepted flag covers one of its trials: a job that ran two versions of the task,
+  only one of them flagged, loses both.
+- `compare` leaves the flagged tasks out of its pairs, verdict, targets, predictions, groups and found classes. Its
+  pass rates and `report.html` come from `run-analysis` and count every task.
 - A round reads one job folder as its run and one as its new run. A trial that was run again in another job folder
   enters neither `read` nor `compare`; its effect is then a count by hand, marked as one.
 - A loop stopped with SIGTERM or Ctrl+C stops the adapter command it runs and removes its worktree. A loop killed with

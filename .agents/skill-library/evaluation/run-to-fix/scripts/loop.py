@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Counting and bookkeeping of the run-to-fix loop. Standard library only.
+"""Counting and bookkeeping of the run-to-fix loop. Standard library, and Nullius from the checkout it is in.
 
   read      stage 1: health and metrics of the run and its baseline; refuses a run that is not analysable
   classify  stage 2: one class and signature per trial, groups and their warnings

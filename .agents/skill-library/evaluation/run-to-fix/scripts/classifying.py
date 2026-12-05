@@ -7,6 +7,7 @@ import csv
 import os
 from typing import Dict, List, Optional, Tuple
 
+import leftout
 from adapter import Adapter, Limits
 from found import UNREADABLE, Rule, apply, load_rules
 from reading import adapter_of
@@ -16,8 +17,8 @@ from trials import CLASSES, Signature, TrialRow, classify, read_trial, rules_off
 FREQUENT_MIN_TRIALS = 3
 FREQUENT_MIN_SHARE = 0.05
 BENCHMARK_SUSPECT_TASKS = 3
-BASE_COLUMNS = ["trial", "task", "class", "signature", "reward", "pair", "cost_usd", "model_calls", "agent_s",
-                "max_completion_tokens", "exception_type"]
+BASE_COLUMNS = ["trial", "task", "class", "signature", "reward", "pair", "left_out", "cost_usd", "model_calls",
+                "agent_s", "max_completion_tokens", "exception_type"]
 
 
 def read_rows(job_dir: str, threshold: float) -> List[TrialRow]:
@@ -36,6 +37,15 @@ def classes_of(rows: List[TrialRow], limits: Limits) -> Tuple[Dict[str, str], Di
 def found_values(rule: Rule, rows: List[TrialRow]) -> Dict[str, str]:
     """The value of a found class on each trial, by trial name."""
     return {row.trial: apply(rule, row.dir) for row in rows}
+
+
+def left_out_counts(rows: List[TrialRow], left: leftout.LeftOut) -> Dict[str, dict]:
+    """The trials and tasks of the run left out of the search, by reason."""
+    out: Dict[str, dict] = {}
+    for reason in sorted({left.reason(r) for r in rows} - {""}):
+        mine = [r for r in rows if left.reason(r) == reason]
+        out[reason] = {"tasks": len({r.task for r in mine}), "trials": len(mine)}
+    return out
 
 
 def found_counts(values: Dict[str, str], classes: Dict[str, str]) -> dict:
@@ -130,6 +140,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
     record = read_input(round_dir)
     rules: List[Rule] = load_rules(args.loop)
     threshold = float(record["pass_threshold"])
+    left = leftout.load(round_dir)
     rows = read_rows(record["run"]["job_dir"], threshold)
     base_rows = read_rows(record["baseline"]["job_dir"], threshold) if record["baseline"] else None
     cross_check(os.path.join(round_dir, "metrics.json"),
@@ -150,6 +161,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
         cls, sig = classes[row.trial], signatures[row.trial].text
         cells = {"trial": row.trial, "task": row.task, "class": cls, "signature": sig,
                  "reward": "" if row.reward is None else row.reward, "pair": pair_of(row.task, run_solved, base_solved),
+                 "left_out": left.reason(row),
                  "cost_usd": "" if row.cost_usd is None else row.cost_usd,
                  "model_calls": "" if row.model_calls is None else row.model_calls,
                  "agent_s": "" if row.agent_s is None else round(row.agent_s, 1),
@@ -164,9 +176,11 @@ def cmd_classify(args: argparse.Namespace) -> None:
             cells[f"agent_flag:{f}"] = int(f in own.get("flags", []))
         table.append(cells)
 
-    failing = [r for r in rows if classes[r.trial] != "pass"]
-    groups = failure_groups(rows, classes, signatures, base_solved)
+    searched = left.searched(rows)
+    failing = [r for r in searched if classes[r.trial] != "pass"]
+    groups = failure_groups(searched, classes, signatures, base_solved)
 
+    in_search = {r.trial for r in searched}
     with open(os.path.join(round_dir, "trials.csv"), "w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
@@ -174,18 +188,23 @@ def cmd_classify(args: argparse.Namespace) -> None:
     count = collections.Counter(classes.values())
     write_json(os.path.join(round_dir, "groups.json"), {
         "schema": "run-to-fix.groups/v1",
-        "counts": "trials of the run; each trial has one class, and a group is the failing trials of one signature",
+        "counts": "trials and classes: every trial of the run, each with one class; failures, groups and found "
+                  "classes: the trials in the search, a group being the failing ones of one signature; left_out: "
+                  "the trials and tasks out of the search, by reason",
         "trials": len(rows), "failures": len(failing),
         "classes": {c: count[c] for c in CLASSES}, "rules_off": rules_off(adapter.limits, rows),
+        "left_out": left_out_counts(rows, left),
         "groups": groups,
-        "found_classes": {r.id: dict({"meaning": r.meaning, "file": r.file}, **found_counts(found[r.id], classes))
+        "found_classes": {r.id: dict({"meaning": r.meaning, "file": r.file},
+                                     **found_counts({t: v for t, v in found[r.id].items() if t in in_search}, classes))
                           for r in rules},
         "agent_classes": {"ran": agent["ran"], "reason": agent["reason"],
                           "classes": {c: sum(c in v.get("classes", []) for v in agent["trials"].values()) for c in own_classes},
                           "flags": {f: sum(f in v.get("flags", []) for v in agent["trials"].values()) for f in own_flags}},
     })
     print(f"wrote {round_dir}: trials.csv, groups.json")
-    print(f"{len(rows)} trials of the run, {len(failing)} failing, in {len(groups)} groups")
+    print(f"{len(rows)} trials of the run, {len(rows) - len(searched)} of them left out of the search; "
+          f"{len(failing)} failing trials in the search, in {len(groups)} groups")
     for c in CLASSES:
         print(f"  {c:16s} {count[c]:5d} trials")
     for g in groups[:15]:

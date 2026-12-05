@@ -49,7 +49,8 @@ def cause_trials(round_dir: str, cause: str, effect: str) -> Tuple[str, List[str
     if rule in groups:
         names = set(groups[rule]["trial_names"])
     elif table and f"found:{rule}" in table[0]:
-        names = {r["trial"] for r in table if r[f"found:{rule}"] == "1" and (effect == "report" or r["class"] != "pass")}
+        names = {r["trial"] for r in table if r[f"found:{rule}"] == "1" and not r["left_out"]
+                 and (effect == "report" or r["class"] != "pass")}
     else:
         raise LoopError(f"{path} names the rule {rule}, which is neither a group of groups.json nor a found class "
                         "of trials.csv; run loop.py classify after adding a found class")

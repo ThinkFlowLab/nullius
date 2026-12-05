@@ -7,6 +7,7 @@ import os
 import re
 from typing import Dict, List, Optional
 
+import leftout
 from adapter import source_of
 from checking import candidate_id, load_candidate, load_checks
 from checkout import resolve
@@ -129,8 +130,9 @@ def decide_two(args: argparse.Namespace, round_dir: str, record: dict) -> None:
         raise LoopError(f"adapter.json is for the agent {adapter.agent!r}, and the trial run names "
                         + ", ".join(repr(a) for a in checked.agents))
     job_dir = checked.dir
+    # the trial job is checked against the selection and costed whole; a flagged task in it is outside the selection
     this_run: List[TrialRow] = read_rows(job_dir, threshold)
-    before = read_rows(record["run"]["job_dir"], threshold)
+    before = leftout.load(round_dir).unflagged(read_rows(record["run"]["job_dir"], threshold))
     code_ref = resolve(checkout, args.code_ref)
     if code_ref != selection["ref"]:
         raise LoopError(f"a trial run of this round runs the commit select chose, {selection['ref'][:12]}; --code-ref "

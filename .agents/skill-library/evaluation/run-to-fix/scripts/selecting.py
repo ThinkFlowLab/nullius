@@ -7,6 +7,7 @@ import os
 import random
 from typing import Dict, List, Optional, Tuple
 
+import leftout
 from adapter import Adapter, source_of
 from checking import load_checks
 from checkout import is_ancestor, resolve, worktree, write_paid_on_ref
@@ -92,7 +93,8 @@ def cmd_select(args: argparse.Namespace) -> None:
             raise LoopError(f"{args.ref} does not contain the kept candidate {checks['id']} ({checks['ref'][:12]}): "
                             "merge the kept candidates into one commit of the work branch and select that")
 
-    rows = read_rows(record["run"]["job_dir"], float(record["pass_threshold"]))
+    left = leftout.load(round_dir)
+    rows = left.unflagged(read_rows(record["run"]["job_dir"], float(record["pass_threshold"])))
     solved, _ = solved_tasks(rows)
     if any(p.get("effect") not in ("outcome", "report") for p in entry["predictions"]):
         raise LoopError("a prediction of stop 1 names no effect; record the answer of stop 1 again")
@@ -103,7 +105,8 @@ def cmd_select(args: argparse.Namespace) -> None:
     sizes = {"targets": targets, "guards": targets + guards, "canaries": targets + guards + canaries}
     names = {"targets": "targets", "guards": "targets and guards", "canaries": "targets, guards and canaries"}
     threshold = float(record["pass_threshold"])
-    on_ref = [r for t in entry.get("trial_runs") or [] if t["ref"] == ref for r in read_rows(t["job_dir"], threshold)]
+    on_ref = left.unflagged([r for t in entry.get("trial_runs") or [] if t["ref"] == ref
+                             for r in read_rows(t["job_dir"], threshold)])
     sources = [task_costs(on_ref), task_costs(rows)]
     price = {k: price_of(v, TARGET_TRIALS, sources) for k, v in sizes.items()}
 

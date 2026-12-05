@@ -11,7 +11,11 @@ import sys
 import tempfile
 import unittest
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "app"))
+from nullius.runs import failure_analysis  # noqa: E402  (the Nullius checkout this skill is in)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -31,12 +35,13 @@ class Trial:
     verifier_text: str
     files: Dict[str, str]
     cost: Optional[float]
+    checksum: Optional[str]
 
 
 def trial(name: str, task: str, reward: Optional[float]) -> Trial:
     """A trial of 5 model calls, 60 s, 100 tokens per reply, 0.01 USD, no exception, no extra files."""
     return Trial(name=name, task=task, reward=reward, exception=None, agent_s=60.0, calls=5, max_output=100,
-                 verifier_text="", files={}, cost=0.01)
+                 verifier_text="", files={}, cost=0.01, checksum=None)
 
 
 def iso(t: dt.datetime) -> str:
@@ -76,6 +81,8 @@ def write_trial(job_dir: str, t: Trial, agent: str, model: str, runner: str, ind
         "agent_result": {"n_input_tokens": 1000 * t.calls, "n_output_tokens": 100 * t.calls, "n_cache_tokens": 0,
                          "cost_usd": t.cost},
     }
+    if t.checksum is not None:
+        res["task_checksum"] = t.checksum
     if t.reward is not None:
         res["verifier"] = {"started_at": iso(agent_end), "finished_at": iso(end)}
         res["verifier_result"] = {"rewards": {"reward": t.reward}}
@@ -114,6 +121,19 @@ def write_job(root: str, name: str, agent: str, runner: str, trials: List[Trial]
         "started_at": iso(T0), "finished_at": iso(T0 + dt.timedelta(hours=1)), "n_total_trials": len(trials),
         "stats": {"n_completed_trials": len(trials), "n_cancelled_trials": 0}})
     return job_dir
+
+
+def set_flag(job_dir: str, task: str, kind: str, accepted: bool, version: Optional[str]) -> None:
+    """A flag on `task`, as `nullius flags` names it, written by Nullius's own module: accepted, or pending."""
+    def change(analysis: failure_analysis.Analysis) -> None:
+        analysis.set_flag(task, kind, "made-up category", by="tester", task_version=version,
+                          source="person" if accepted else "proposed:tester")
+    failure_analysis.update(job_dir, change)
+
+
+def set_label(job_dir: str, trial_name: str, label: str) -> None:
+    """A label on one trial, written by Nullius's own module."""
+    failure_analysis.update(job_dir, lambda analysis: analysis.set_label(trial_name, label, by="tester"))
 
 
 def adapter(agent: str, limits: Dict[str, Optional[float]], commands: Dict[str, Optional[str]]) -> dict:

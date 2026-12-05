@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
+import leftout
 from classifying import classes_of, cross_check, failure_groups, found_counts, found_values, read_rows
 from found import Rule, load_rules
 from reading import adapter_of, analyze, health
@@ -19,6 +20,15 @@ from trials import TrialRow, solved_tasks
 TARGET_TRIALS = 3
 REPORT_NOT_READ = "this version does not read the agent's report in the new run"
 GROUP_MIN_TRIALS = 3
+
+
+def pairs_of(before: List[TrialRow], new: List[TrialRow]) -> dict:
+    """The tasks both runs hold, by whether each run solved them: the rule of run-analysis, as cross_check holds."""
+    sb, sn = solved_tasks(before)[0], solved_tasks(new)[0]
+    common = set(sb) & set(sn)
+    return {"common_tasks": len(common), "both": sum(sb[t] and sn[t] for t in common),
+            "won": sum(sn[t] and not sb[t] for t in common), "lost": sum(sb[t] and not sn[t] for t in common),
+            "neither": sum(not sb[t] and not sn[t] for t in common)}
 
 
 def page_labels(before_job: str, new_job: str) -> Tuple[str, str]:
@@ -180,11 +190,13 @@ def cmd_compare(args: argparse.Namespace) -> None:
     metrics = read_json(metrics_path)
     runs: Dict[str, dict] = dict(zip(("before", "new"), metrics["runs"]))
     new_dir = runs["new"]["dir"]
-    before_rows, new_rows = read_rows(against["job_dir"], threshold), read_rows(new_dir, threshold)
-    cross_check(metrics_path, [(labels[0], before_rows), (labels[1], new_rows)])
+    all_before, all_new = read_rows(against["job_dir"], threshold), read_rows(new_dir, threshold)
+    cross_check(metrics_path, [(labels[0], all_before), (labels[1], all_new)])
+    left = leftout.load(round_dir)
+    before_rows, new_rows = left.unflagged(all_before), left.unflagged(all_new)
 
-    pair = metrics["pairs"][0]
-    won, lost = pair["second_only"], pair["first_only"]
+    pairs = pairs_of(before_rows, new_rows)
+    won, lost = pairs["won"], pairs["lost"]
     p = binomial_two_sided(won, lost)
     result_verdict = verdict(p, won > lost, lost > won)
     ledger = load_ledger(args.loop)
@@ -195,22 +207,24 @@ def cmd_compare(args: argparse.Namespace) -> None:
     shared = set(solved_tasks(before_rows)[0]) & set(solved_tasks(new_rows)[0])
     found = found_on_both(rules, shared, [("before", before_rows, classes_of(before_rows, adapter.limits)[0]),
                                           ("new", new_rows, classes)])
-    missing = sum(r.cost_usd is None for r in new_rows)
-    recorded = sum(r.cost_usd for r in new_rows if r.cost_usd is not None)
+    missing = sum(r.cost_usd is None for r in all_new)
+    recorded = sum(r.cost_usd for r in all_new if r.cost_usd is not None)
     if args.new_cost_usd is not None and not missing:
         raise LoopError("every trial of the new run reports its cost; --new-cost-usd is for a run whose trials do not")
     if args.new_cost_usd is not None and args.new_cost_usd < recorded:
         raise LoopError(f"--new-cost-usd {usd(args.new_cost_usd)} is under the recorded {usd(recorded)}")
-    new_cost = (args.new_cost_usd if missing else recorded) if new_rows else None
+    new_cost = (args.new_cost_usd if missing else recorded) if all_new else None
     spent = spent_in_round(entry, record, new_dir, new_cost)
     rule = stop_rule(result_verdict, groups, float(record["budget_usd"]), spent, task_costs(new_rows))
     result = {
         "schema": "run-to-fix.result/v1", "created": now(), "round": os.path.basename(round_dir),
-        "counts": "tasks for pairs; a task is solved when at least half of its trials pass. Trials for targets.",
+        "counts": "tasks for pairs; a task is solved when at least half of its trials pass. Trials for targets. "
+                  "pass_rate counts every task; pairs and what follows leave out the tasks of left_out",
         "against": {"label": args.against, "job_dir": against["job_dir"]}, "new": {"spec": args.new, "job_dir": new_dir},
         "pass_rate": {"before": rate_of(runs["before"]), "new": rate_of(runs["new"])},
-        "pairs": {"common_tasks": metrics["overlap"]["common_tasks"], "both": pair["both"], "won": won, "lost": lost,
-                  "neither": pair["neither"]},
+        "pairs": pairs,
+        "left_out": {"tasks": sorted({r.task for r in all_before + all_new} & set(left.tasks)),
+                     "trials": {"before": len(all_before) - len(before_rows), "new": len(all_new) - len(new_rows)}},
         "test": {"name": "exact two-sided binomial test on won and lost tasks", "p": p}, "verdict": result_verdict,
         "targets": targets_of(entry.get("selection"), before_rows, new_rows),
         "predictions": predictions_of(entry.get("predictions") or [], new_rows),

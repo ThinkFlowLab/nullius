@@ -22,6 +22,8 @@ STOP_RULE = ("No new round when the verdict is noise and no group of failing tri
              "or more, or when the budget left is under the price of the cheapest option: the lowest-priced trial run "
              "of the tasks of one such group, 3 trials each, each task at the mean cost of its trials in the new run.")
 TAIL_LINES = 12
+#: what read leaves out of the round's search (leftout.py); every later command of the round reads it
+LEFT_OUT = "left-out.json"
 
 
 class LoopError(Exception):
@@ -123,6 +125,10 @@ def read_input(round_dir: str) -> dict:
     if data.get("refused"):
         raise LoopError(f"{os.path.basename(round_dir)}: read refused this run ({data.get('reason')}); "
                         "start a new loop folder for another run")
+    if not os.path.isfile(os.path.join(round_dir, LEFT_OUT)):
+        raise LoopError(f"{round_dir} was read by a version of the skill that records no {LEFT_OUT}, the flagged "
+                        f"tasks and labelled trials a round leaves out. Keep the loop folder "
+                        f"{os.path.dirname(round_dir)} as it is and start a new loop folder.")
     data["budget_usd"] = recorded_amount(data.get("budget_usd"), f"{path}, budget_usd,")
     return data
 
