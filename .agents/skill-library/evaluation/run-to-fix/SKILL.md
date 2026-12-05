@@ -84,7 +84,7 @@ the group as not read; name each group not read in the `issues` slot of the roun
 When you see a pattern the seven classes do not separate, write it as a found class in `found-classes.json` and run
 `classify` again, so that the script counts it on every trial, the passing ones included. Write each cause to
 `round-NN/causes/<id>.md`: the claim, a line `Rule: <group or found class>` that counts its trials, the trials and
-their count, the code lines at fault at `base_ref`, the layer (model, agent, harness or benchmark), and what you did
+their count, the code lines at fault at `base_ref`, the layer (model, agent, environment or evaluator), and what you did
 not check. A suspect is a task unsolved on the run and on the baseline and not left out; `groups.json` lists the
 suspects, each marked when it has a pending flag, and the warning `fails_on_baseline` counts a group's suspects. Send
 the suspects to `/find-flawed-tasks` on the run and the baseline. A suspect with no accepted flag stays in this search
@@ -238,8 +238,8 @@ These follow `run-analysis`, with what the loop adds.
 - **Respect the noise.** Quote the verdict and its p value with any gain. Do not call a round an improvement on a
   noise verdict. The verdict on the page is the verdict of `compare`. The gap in standard errors that `runs.py
   analyze` prints may stand beside it. When the two disagree, the page gives both.
-- **Separate the layers.** Model, agent, harness or benchmark. A task the benchmark may have wrong goes to
-  `/find-flawed-tasks`.
+- **Separate the layers.** Model, agent, environment or evaluator: the four labels Nullius gives a failed trial. A
+  task the benchmark may have wrong goes to `/find-flawed-tasks`.
 - **The answers stay here.** A fix changes how the agent works on any task. It never holds a value, a name or a text
   that one task's check expects. The loop reads the verifier's output inside a trial folder only to group failures.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,

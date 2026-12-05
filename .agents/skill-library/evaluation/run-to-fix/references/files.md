@@ -92,7 +92,7 @@ Rule: g02
 
 Trials: 7 (list them). Tasks: 7.
 Code: the lines at fault, as path:line at base_ref.
-Layer: agent (model, agent, harness or benchmark).
+Layer: agent (model, agent, environment or evaluator).
 Not checked: what the files cannot tell.
 ```
 
