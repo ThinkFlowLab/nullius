@@ -15,7 +15,6 @@ def options(parser):
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
     parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
-    parser.add_argument("--show-axis", dest="show_axes", action="append", default=[], metavar="AXIS", help=f"show an axis hidden by default: {', '.join(labelling.HIDDEN)}")
     parser.add_argument("--hide-version", dest="hide_versions", action="append", default=[], metavar="BENCHMARK@VERSION", help="leave a benchmark version's runs out")
     parser.add_argument("--hide-run", dest="hide_runs", action="append", default=[], metavar="ID", help="leave a run out, so another may count")
     parser.add_argument("--unchecked-labels", dest="unchecked", choices=labelling.UNCHECKED, help=f"task labels not checked at a run's benchmark version; default: LEADERBOARD_UNCHECKED_LABELS, else omit")
