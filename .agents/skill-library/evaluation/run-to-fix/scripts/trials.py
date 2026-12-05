@@ -144,9 +144,6 @@ def run_names(rows: List[TrialRow], tasks: List[str], standard: bool) -> List[st
         if len(ids) < len(given):
             raise TrialError(f"a trial of {task} gives no unit id while other trials of the job give one; the runner "
                              "takes one unit id per task")
-        if len(ids) > 1:
-            raise TrialError(f"the trials of {task} give {len(ids)} unit ids, {', '.join(ids)}; the runner takes one "
-                             "unit id per task")
         names.append(ids[0])
     return names
 
