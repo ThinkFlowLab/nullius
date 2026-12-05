@@ -47,7 +47,8 @@ class FixedCopy(LoopCase):
         self.assertEqual(record["kept"], {"bench/a": {"name": "a", "labels": ["strict"]}})
         with open(os.path.join(copy, "MANIFEST.json"), "rb") as fh:
             digest = hashlib.sha256(fh.read()).hexdigest()
-        self.assertEqual(record["fixed_copy"], {"dir": copy, "manifest_sha256": digest, "not_in_run": ["zz"]})
+        self.assertEqual(record["fixed_copy"], {"dir": copy, "manifest_sha256": digest, "manifest_hash": "abc",
+                                                "not_in_run": ["zz"]})
 
     def test_a_fixed_task_stays_in_the_search(self) -> None:
         self.keeps_the_fixed_task("harbor")
@@ -72,5 +73,20 @@ class FixedCopy(LoopCase):
         r = self.read_with(self.flagged_run("harbor"), self.fixed_copy([applied("c", "lenient")], False))
         self.assertEqual(r.code, 0, r.out + r.err)
         record = load(self.round_file(LEFT_OUT))
-        self.assertIsNone(record["fixed_copy"]["manifest_sha256"])
+        self.assertEqual((record["fixed_copy"]["manifest_sha256"], record["fixed_copy"]["manifest_hash"]), (None, None))
         self.assertEqual(sorted(record["tasks"]), ["bench/a", "bench/b"])
+
+    def refused_manifest(self, text: str) -> None:
+        copy = self.fixed_copy([applied("a", "strict")], False)
+        write(os.path.join(copy, "MANIFEST.json"), text)
+        r = self.read_with(self.flagged_run("harbor"), copy)
+        self.assertNotEqual(r.code, 0)
+        self.assertIn(os.path.join(copy, "MANIFEST.json"), r.err)
+        self.assertNotIn("Traceback", r.err)
+        self.assertFalse(os.path.exists(self.round_file("input.json")))
+
+    def test_a_manifest_without_its_hash_is_refused(self) -> None:
+        self.refused_manifest('{"files": {}}\n')
+
+    def test_a_manifest_that_is_not_json_is_refused(self) -> None:
+        self.refused_manifest("not json\n")

@@ -75,7 +75,17 @@ def fixed_copy(copy: str, job: parse.Job) -> Tuple[dict, Dict[object, List[str]]
         raise LoopError(f"the fixed copy {copy} names no task of the run. APPLIED.json names: {', '.join(given)}. "
                         f"The run's tasks, as nullius flags names them: {', '.join(sorted(named))}.")
     manifest = os.path.join(copy, "MANIFEST.json")
-    return ({"dir": copy, "manifest_sha256": sha256_of(manifest) if os.path.isfile(manifest) else None,
+    digest, total = None, None
+    if os.path.isfile(manifest):
+        try:
+            data = read_json(manifest)
+        except ValueError as exc:
+            raise LoopError(f"{manifest} is not JSON: {exc}") from exc
+        total = data.get("hash") if isinstance(data, dict) else None
+        if not isinstance(total, str) or not total:
+            raise LoopError(f"{manifest} holds no hash of the copy; freeze the copy with /fix-flawed-tasks again")
+        digest = sha256_of(manifest)
+    return ({"dir": copy, "manifest_sha256": digest, "manifest_hash": total,
              "not_in_run": [name for name in given if name not in named]}, labels)
 
 

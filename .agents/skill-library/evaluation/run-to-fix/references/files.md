@@ -64,7 +64,7 @@ round that has no `result.json`.
   "job_dir": "<the run's job folder>",
   "failure_analysis": "<its failure-analysis.json, or null when the job has none>",
   "fixed_copy": {"dir": "<the folder of read --fixed-copy>", "manifest_sha256": "<of its MANIFEST.json, or null>",
-                 "not_in_run": ["task-12"]},
+                 "manifest_hash": "<the hash field of its MANIFEST.json, or null>", "not_in_run": ["task-12"]},
   "tasks": {"bench/task-7": {"name": "task-7", "reason": "flag:flawed"}},
   "trials": {"task-3__a1b2": {"task": "bench/task-3", "reason": "label:environment"}},
   "kept": {"bench/task-8": {"name": "task-8", "labels": ["strict"]}},
@@ -74,9 +74,11 @@ round that has no `result.json`.
 
 `tasks` are named as `trials.csv` names them, with the name `nullius flags` takes; a task is here when an accepted flag
 covers one of its trials (the flag names no version, or the one the trial recorded). `trials` holds the trials of the
-run labelled `environment` or `evaluator`. `fixed_copy` is null without `--fixed-copy`; `not_in_run` names the tasks of
-its `APPLIED.json` the run does not hold. `kept` holds the flagged tasks the fixed copy fixed, with their labels; they
-stay in. `pending` lists the tasks whose flag waits for a person; they stay in.
+run labelled `environment` or `evaluator`. `fixed_copy` is null without `--fixed-copy`; `manifest_sha256` is the
+SHA-256 of the copy's `MANIFEST.json` file and `manifest_hash` the copy's total hash inside it, the one
+`/fix-flawed-tasks` reports; `not_in_run` names the tasks of its `APPLIED.json` the run does not hold. `kept` holds
+the flagged tasks the fixed copy fixed, with their labels; they stay in. `pending` lists the tasks whose flag waits
+for a person; they stay in.
 `select`, `decide --stop 2` and `compare` read `tasks` and leave those tasks out of every job; `classify` also
 `trials`.
 
