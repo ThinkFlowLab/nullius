@@ -361,13 +361,18 @@ def offered(ws=None) -> list:
 
 
 def _unsupported_of(jobs) -> list:
-    """The members unsupported for the agents of a suite's launch as its jobs recorded them (``Job.suite``), once
-    per agent: [{member, why, name, tasks}], ``tasks`` 0 when the suite at that hash is not here."""
-    out = []
-    for name, j in {j.identity.get("agent") or j.agent_name: j for j in jobs if j.suite.get("unsupported")}.items():
-        s = suites.find(f"{j.suite.get('key')}@{j.suite.get('version')}")
+    """The members unsupported for the agents of a suite's launch as its jobs recorded them (``Job.suite``), each
+    job read, once per suite hash, agent and member: [{member, why, name, tasks}], ``tasks`` 0 when the suite at
+    that hash is not here."""
+    out, seen = [], set()
+    for j in jobs:
+        name, record = j.identity.get("agent") or j.agent_name, suites.recorded(j.suite.get("unsupported")) or ()
+        s = suites.find(f"{j.suite.get('key')}@{j.suite.get('version')}") if record else None
         units = {m["id"]: len(m["units"]) for m in s["members"]} if s and s["hash"] == j.suite.get("hash") else {}
-        out += [dict(x, name=name, tasks=units.get(x["member"], 0)) for x in suites.recorded(j.suite["unsupported"]) or ()]
+        for x in record:
+            if (j.suite.get("hash"), name, x["member"]) not in seen:
+                seen.add((j.suite.get("hash"), name, x["member"]))
+                out.append(dict(x, name=name, tasks=units.get(x["member"], 0)))
     return out
 
 
@@ -441,8 +446,11 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
     # with no plan here (a copied tree), as its jobs did
     apart = [dict(x, name=m.get("name") or who) for who, m in {m.get("who"): m for m in ((e.plan.recipe or {}).get("suite") or {} for e in queued)}.items()
              for x in m.get("unsupported") or () if isinstance(x, dict)] if suite else [] if queued else _unsupported_of(jobs)
+    # their tasks, when each says how many: else the page counts members
+    apart_tasks = [x.get("tasks") for x in apart]
+    counted = all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in apart_tasks)
     return {"gone": _deletion(_runs_of(g, owner, twice)), "suite": f"{suite['label']} {suite['version']}" if suite else "",
-            "unsupported": apart, "unsupported_tasks": sum(x.get("tasks") or 0 for x in apart),
+            "unsupported": apart, "unsupported_tasks": sum(apart_tasks) if counted else 0,
             "launch": g, "checks": checks, "verdict": verdict, "queue": queue,
             "controls": controls, "checked": checked, "agents": rows,
             "n_tasks": n_tasks, "compare": finished,

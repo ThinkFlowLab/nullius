@@ -179,6 +179,11 @@ class SuiteRoutes(unittest.TestCase):
         page = self.get("/runs?view=launch").get_data(as_text=True)
         self.assertIn("<summary>1 task unsupported</summary>", page)
         self.assertIn("<li>OpenCode: OSWorld1: needs agent.computer/v1", page)
+        run.plan.recipe["suite"]["unsupported"][0]["tasks"] = "1"                 # a plan restored with a count that is no number
+        page = self.get("/runs?view=launch")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("<summary>1 member unsupported</summary>", page.get_data(as_text=True))
+        run.plan.recipe["suite"]["unsupported"][0]["tasks"] = 1
         # the rest never retries an unsupported member: it has no run
         run.state = "failed"; run._save()
         self.assertEqual(list(web.execute.rest(run.plan.queue)["marks"]), [("gsm8k.test", "opencode")])

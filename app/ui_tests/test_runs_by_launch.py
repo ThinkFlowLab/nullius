@@ -71,6 +71,20 @@ class RunsByLaunch(unittest.TestCase):
         self.assertEqual(response.status_code, 200, path)
         return response.get_data(as_text=True)
 
+    def test_copied_runs_of_a_suite_grouped_as_one_launch_say_each_unsupported_member_they_recorded(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.jobs = []
+            for minute, member in enumerate(("osworld1.test_all", "humaneval.humaneval")):
+                j = write_job(root, f"copied-{minute}", "opencode", {"a": 1}, n_tasks=1)
+                j.started_at = T0 + timedelta(minutes=minute)          # the same dataset a minute apart: one launch
+                j.suite = {"key": "smoke", "version": "2026-12", "hash": f"h{minute}", "members": ["gsm8k.test"],
+                           "unsupported": [{"member": member, "why": "needs more"}]}
+                self.jobs.append(j)
+            block, = blocks(self.get("/runs"))
+        self.assertIn("<summary>2 members unsupported</summary>", block)
+        for member in ("osworld1.test_all", "humaneval.humaneval"):
+            self.assertIn(f"<li>opencode: {member}: needs more</li>", block)
+
     def test_a_merge_replaces_only_its_sources_in_counts_and_launches(self):
         with tempfile.TemporaryDirectory() as root:
             jobs = []
