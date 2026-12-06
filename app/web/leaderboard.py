@@ -19,7 +19,7 @@ def _document(deferred=False, context=None, check=False):
 
 @app.get("/leaderboard")
 def leaderboard():
-    return render_template("leaderboard/board.html", board=_document(), families=labels.FAMILIES, unless_asked=labels.HIDDEN, functions=weighting.FUNCTIONS)
+    return render_template("leaderboard/board.html", board=_document(), families=labels.FAMILIES, functions=weighting.FUNCTIONS)
 
 
 def _change(body) -> dict:
