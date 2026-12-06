@@ -275,6 +275,37 @@ class SuiteRoutes(unittest.TestCase):
         self.assertEqual((status, len(self.started)), (200, 3), r.get_json())
         self.assertEqual((self.started[-1].plan.recipe["suite"]["version"], self.started[-1].plan.recipe["suite"]["member"]), ("2026-12", first.plan.recipe["suite"]["member"]))
 
+    def test_a_suite_removed_during_the_submission_is_refused_as_stale_by_run_and_the_api(self):
+        import inspect
+        gone = lambda: shutil.rmtree(self.tmp / "catalogue" / "suites" / "smoke", ignore_errors=True)
+        in_start = lambda: any(f.function == "_start_suite" for f in inspect.stack())
+        real_compile, real_check = web.execute.standard_recipe.compile, web.execute.providers_problem
+
+        def compiled_after(recipe, *a, **kw):                   # removed after Run dispatched it, before its compile
+            if in_start():
+                gone()
+            return real_compile(recipe, *a, **kw)
+
+        def checked_after(*a, **kw):                             # removed after the compile, before the task sets are frozen
+            if in_start():
+                gone()
+            return real_check(*a, **kw)
+        for point in (patch.object(web.execute.standard_recipe, "compile", compiled_after), patch.object(web.execute, "providers_problem", checked_after)):
+            for send in ("run", "api"):
+                shutil.rmtree(self.tmp / "catalogue" / "suites", ignore_errors=True)
+                shutil.copytree(FIXTURE, self.tmp / "catalogue" / "suites")
+                if send == "run":
+                    digest = self.post("/new-run/runner", {"recipe": CHECKS}).get_json()["suite"]["digest"]
+                    with point:
+                        r = self.post("/run", {"recipe": CHECKS, "reviewed": digest})
+                else:
+                    digest = self.api("/runs/check", {"recipe": CHECKS}).get_json()["reviewed"]
+                    with point:
+                        r = self.api("/runs", {"recipe": CHECKS, "reviewed": digest})
+                self.assertEqual(r.status_code, 409, (send, r.get_json()))
+                self.assertIn("The suite reviewed is no longer in the catalogue", r.get_json()["error"])
+        self.assertEqual(self.started, [])
+
     def test_the_rest_keeps_the_backend_reviewed_before_any_error_it_causes(self):
         # no yes to running unsandboxed: the agent left on this machine would be an error of the compile
         both = dict(self.PARTIAL, others=["opencode", "digitalmate@0.1.13"], datasets=["gsm8k.test", "simpleqa.simpleqa"], unsandboxed=False)

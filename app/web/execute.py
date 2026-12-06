@@ -216,8 +216,9 @@ def _start_suite(recipe: dict, into: str = "", reviewed: str = ""):
                                   boat_size_problem=boat_size_problem, unpriced=unpriced)
     if out["errors"]:
         said = " ".join(e["message"] for e in out["errors"])
-        if reviewed and (out.get("suite") or {}).get("digest") not in (None, reviewed):     # what Review showed, changed since: not a new request's fault
-            return jsonify(ok=False, error=f"The suite's runs changed since Review: review them again. {said}"), 409
+        # what Review showed, changed or gone since (a compile that lost its suite): not a new request's fault
+        if reviewed and (out.get("suite") or {}).get("digest") != reviewed:
+            return jsonify(ok=False, error=f"{stale(recipe, reviewed, (out.get('suite') or {}).get('digest'))} {said}"), 409
         return jsonify(ok=False, error=said), 400
     info = out["suite"]
     if into and into != info["workspace"]:
@@ -230,7 +231,9 @@ def _start_suite(recipe: dict, into: str = "", reviewed: str = ""):
         missing = providers_problem(run["recipe"], run["out"])
         if missing:
             return jsonify(ok=False, error=missing), 400
-    s = suites.find(recipe["benchmark"])
+    s = suites.find(recipe["benchmark"])         # read again: gone or another since the compile, nothing is frozen
+    if not s or (s["key"], s["version"], s["hash"]) != (info["key"], info["version"], info["hash"]):
+        return jsonify(ok=False, error=stale(recipe, reviewed, None)), 409
     try:
         entries = suites.freeze(s, standard_recipe._all()["benchmark"], [run["member"] for run in out["runs"]])
     except suites.Refused as e:
