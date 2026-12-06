@@ -252,7 +252,10 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
     counted = {id for r in out for id in r["runs"]}
     ref = f"{suite['key']}@{suite['version']}" if suite else ""
-    return {"rows": out, "tasks": tasks, "suite": ref, "unchecked": got["unchecked"], "cohort": got["cohort"],
+    # what the rank and Overall show, named alike by the table's heads and the command's lines
+    heads = {"rank": "Suite rank" if suite else "#", "overall": "Shared Overall" if suite and tasks == "shared" else "Overall",
+             "lead": "Suite score" if suite else "Overall"}
+    return {"rows": out, "tasks": tasks, "suite": ref, "heads": heads, "unchecked": got["unchecked"], "cohort": got["cohort"],
             "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
             "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
             **shown_by,

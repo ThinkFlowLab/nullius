@@ -299,7 +299,8 @@
   function columnWidth(th) {
     /* on a phone #, Agent and Overall fill the card's width exactly: Agent takes what the two leave, tighter on a narrow
        one, so Overall is whole at any width */
-    const phone=innerWidth<=700, room=wrap?.clientWidth||296, tight=phone&&room<290, rank=phone?(tight?36:44):48, overall=phone?(tight?78:84):104;
+    /* a suite's board names its rank column (Suite rank): wide enough for its longer word */
+    const phone=innerWidth<=700, room=wrap?.clientWidth||296, tight=phone&&room<290, rank=(phone?(tight?36:44):48)+(data.suite?16:0), overall=phone?(tight?78:84):104;
     const fixed={rank,agent:phone?Math.max(112,Math.min(168,room-rank-overall)):238,overall,mean:104,pass3:132,steps:66,time:84,calls:92,cost:88};
     if(fixed[th.dataset.col])return fixed[th.dataset.col];
     /* a score column is as wide as its name, measured in the header's own font */
@@ -527,7 +528,7 @@
     if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${suiteOf.n} tasks · ${suiteOf.supported} supported · ${suiteOf.unsupported} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.name).join(', ')}`:''} · ${suiteOf.unmeasured} unmeasured`]]);
     if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
     /* there, Overall is the other figure, named for the tasks it compares */
-    if(suiteOf)lines.push([shared?'Shared Overall':'Overall',[percent(total?.resolved)]],[shared?'Shared Overall rank':'Overall rank',[overallRank]]);
+    if(suiteOf)lines.push([data.heads.overall,[percent(total?.resolved)]],[`${data.heads.overall} rank`,[overallRank]]);
     if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
     if(baseline!=null&&overall(current)!=null)lines.push([`Overall against ${against}`,[change(overall(current)-baseline)]]);
     if(shared)lines.push([`Best against ${against}`,named(differences[0])],[`Weakest against ${against}`,named(differences.at(-1))]);

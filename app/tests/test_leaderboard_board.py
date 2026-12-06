@@ -268,11 +268,16 @@ class Unsupported(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
                 patch.object(cli.service, "document", return_value=dict(got, notice="", suites=[{"id": got["suite"], "name": "Demo"}])), redirect_stdout(out):
             self.assertEqual(cli.main([root, "--suite", got["suite"]]), 0)
+        # the table's rank and Overall columns, and the command's lines, name what they show
+        self.assertEqual(got["heads"], {"rank": "Suite rank", "overall": "Shared Overall", "lead": "Suite score"})
+        self.assertIn("Suite rank · agent · company · version · Suite score", out.getvalue().splitlines())
         heads = [line.split("\t") for line in out.getvalue().splitlines() if "\t" in line]
         self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex", "80%"), ("2", "Goose", "60%")])
         # every view: the Suite line still ranks, Overall does not
         got, rows = self.build(suite=self.SUITE, tasks="every")
         self.assertEqual([(r["agent"], r["rank"]["capabilities"], r["suite"]["shared_rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, None), ("goose", 2, None)])
+        self.assertEqual((got["heads"]["overall"], build(self.jobs)[0]["heads"]), ("Overall", {"rank": "#", "overall": "Overall", "lead": "Overall"}))
+        self.assertIn("  Capabilities Overall: 80% · mean score 80% · 5 tasks, not comparable", list(cli._lines(got, rows["codex"])))
         self.assertEqual(weights.percent(1 / 16), "6.3%")                     # a tie rounds as the page's toFixed does
 
     def test_a_hidden_version_leaves_what_its_runs_recorded_unsupported_elsewhere(self):

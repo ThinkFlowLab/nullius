@@ -15,6 +15,8 @@
 
 /* the table */
 .lb-table { table-layout: fixed; width: 100%; font-size: .82rem; }
+/* a suite names its rank and Overall columns in two words: they wrap, never cut */
+table.lb-table thead th[data-col="rank"], table.lb-table thead th[data-col="overall"] { white-space: normal; }
 .lb-table th { white-space: nowrap; text-align: center; overflow: hidden; transition: width .28s cubic-bezier(.2,.7,.2,1), padding .28s cubic-bezier(.2,.7,.2,1), color .15s ease; }
 .lb-table { transition: min-width .28s cubic-bezier(.2,.7,.2,1); }
 .lb-table td { overflow: hidden; }

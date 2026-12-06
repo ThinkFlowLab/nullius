@@ -334,8 +334,11 @@ so every row shares one denominator. It leads the row and ranks the rows, in eit
 are supported (every task but the Unsupported ones), Unsupported, and unmeasured (supported, with no verdict: a
 setup error, for example). *Suite adjusted* is the rates over the supported tasks, an unmeasured one a miss.
 Outside a suite nothing is Unsupported. Every other rule is unchanged: the axes and Overall compare the measured
-tasks, there named *Shared Overall* and ranked as the *Shared Overall rank*, and coverage still counts against the
-whole benchmark version's labelled tasks.
+tasks, and coverage still counts against the whole benchmark version's labelled tasks. In the shared view Overall
+is named *Shared Overall*: it counts only the tasks every compared row measured (*Agents* in *Scoring*), so its
+*Shared Overall rank* can differ from the Suite rank, and a row outside the comparison has none. In the every-task
+view it is each row's own *Overall*, never ranked. The table's rank column is the *Suite rank*, its Overall column
+the *Shared Overall* or *Overall*.
 
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved
@@ -378,7 +381,7 @@ Columns only show and hide: they change no score, N or rank.
 | View | Reads | Ranked |
 | --- | --- | --- |
 | Shared tasks (default) | The tasks every compared row evaluated | Yes |
-| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference |
+| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference; on a suite's board the Suite line still ranks the rows |
 
 - **N** under a column head is the number of shared tasks on that axis. At
   N = 0 the cell says "0 shared" and has no rate. One row with a disjoint set of

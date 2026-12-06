@@ -14,7 +14,7 @@ def options(parser):
     """The Leaderboard's input contract as options, the page's query string by other names."""
     parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: only the runs that record it, over its tasks alone, each row's Suite line over all of them; KEY is its default version")
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
-    parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked")
+    parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked; under --suite the Suite line still ranks the rows")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
     parser.add_argument("--show-axis", dest="show_axes", action="append", default=[], metavar="AXIS", help=f"show an axis hidden by default: {', '.join(labelling.HIDDEN)}")
     parser.add_argument("--hide-version", dest="hide_versions", action="append", default=[], metavar="BENCHMARK@VERSION", help="leave a benchmark version's runs out")
@@ -73,7 +73,8 @@ def _lines(result, row):
         return
     counted = lambda cell: f"{cell['n']} shared" if shared else f"{cell['n']} tasks, not comparable"
     # under a suite the Suite line leads: Overall is then named for the tasks it compares
-    overall, ranked = ("Shared Overall", "Shared Overall rank") if own and shared else ("overall", "rank")
+    overall = result["heads"]["overall"] if own else "overall"
+    ranked = f"{overall} rank" if own else "rank"
     for family in labelling.FAMILIES:
         cell, rank = view["overall"][family], (own["shared_rank"] if own else row["rank"])[family]
         yield f"  {family.capitalize()} {overall}: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · {ranked} {rank}" if rank else "")
@@ -144,6 +145,9 @@ def main(argv=None):
         print(f"  Not scored: {', '.join(matrix['zero'])}. The weights sum to 0.")
     for axis in result["axes"]:
         print(f"{axis}: {result['about'][axis]['definition']}")
+    heads = result["heads"]
+    if result["suite"]:                          # the row's rank and figure, named as the page's table names its rank
+        print(f"{heads['rank']} · agent · company · version · {heads['lead']}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
