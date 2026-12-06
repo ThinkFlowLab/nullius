@@ -193,7 +193,7 @@ class SuiteRoutes(unittest.TestCase):
         def changed(recipe, *a, **kw):
             out = real(recipe, *a, **kw)
             if out.get("suite"):
-                out["runs"][0]["recipe"]["suite"]["unsupported"] = [{"member": "osworld1.test_all", "why": "new"}]
+                out["suite"]["unsupported"] = [{"member": "osworld1.test_all", "who": out["runs"][0]["who"], "why": "new"}]
             return out
         with patch.object(web.execute.standard_recipe, "compile", changed):
             r, status = self.rest(first.plan.queue)
@@ -218,6 +218,12 @@ class SuiteRoutes(unittest.TestCase):
             r = self.post("/run", {"recipe": two, "reviewed": digest})
         self.assertEqual((r.status_code, self.started), (409, []))
         self.assertIn("The suite's runs changed since Review: review them again.", r.get_json()["error"])
+        # the API says it as Run does, before the errors the change caused
+        checked = self.api("/runs/check", {"recipe": two}).get_json()["reviewed"]
+        with self.unfit(("opencode", "gsm8k"), ("opencode", "simpleqa")):
+            r = self.api("/runs", {"recipe": two, "reviewed": checked})
+        self.assertEqual((r.status_code, self.started), (409, []), r.get_json())
+        self.assertIn("The suite's runs changed since Review: review them again.", r.get_json()["error"])
         self.assertEqual(self.post("/run", {"recipe": two, "reviewed": digest}).status_code, 200)
         first, second = self.started
         first.state = "failed"; first._save()
@@ -226,6 +232,34 @@ class SuiteRoutes(unittest.TestCase):
             r, status = self.rest(first.plan.queue)
         self.assertEqual((status, len(self.started)), (409, 2))
         self.assertIn("no longer what was reviewed: review the suite again in the builder.", r.get_json()["error"])
+
+    def api(self, path, body):
+        from nullius import access
+        if not hasattr(self, "token"):
+            self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_HOME": str(self.tmp / "home")}))
+            self.token, _ = access.create("suite", "run")
+        r = self.client.post("/api/v1" + path, data=json.dumps(body), content_type="application/json", headers={"Authorization": "Bearer " + self.token})
+        self.addCleanup(r.close); return r
+
+    def test_a_suite_gone_since_review_is_refused_as_stale_by_run_and_the_api(self):
+        digest = self.post("/new-run/runner", {"recipe": CHECKS}).get_json()["suite"]["digest"]
+        checked = self.api("/runs/check", {"recipe": CHECKS}).get_json()["reviewed"]
+        shutil.rmtree(self.tmp / "catalogue" / "suites" / "smoke")
+        for r in (self.post("/run", {"recipe": CHECKS, "reviewed": digest}), self.api("/runs", {"recipe": CHECKS, "reviewed": checked})):
+            self.assertEqual(r.status_code, 409, r.get_json())
+            self.assertIn("The suite reviewed is no longer in the catalogue", r.get_json()["error"])
+        self.assertEqual(self.started, [])
+
+    def test_the_rest_keeps_the_backend_reviewed_before_any_error_it_causes(self):
+        # no yes to running unsandboxed: the agent left on this machine would be an error of the compile
+        both = dict(self.PARTIAL, others=["opencode", "digitalmate@0.1.13"], datasets=["gsm8k.test", "simpleqa.simpleqa"], unsandboxed=False)
+        self.assertEqual(self.run_it(both).status_code, 200)
+        for ex in self.started:
+            ex.state = "failed" if (ex.plan.recipe["suite"]["member"], ex.plan.recipe["suite"]["who"]) == ("gsm8k.test", "opencode") else "done"; ex._save()
+        with self.unfit(("digitalmate", "gsm8k")):
+            r, status = self.rest(self.started[0].plan.queue)
+        self.assertEqual((status, len(self.started)), (409, 4), r.get_json())
+        self.assertIn("is no longer what was reviewed", r.get_json()["error"])
 
     def test_the_rest_keeps_the_backend_reviewed(self):
         both = dict(self.PARTIAL, others=["opencode", "digitalmate@0.1.13"], datasets=["gsm8k.test", "simpleqa.simpleqa"])

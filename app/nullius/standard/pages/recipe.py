@@ -1408,7 +1408,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     tasks, why}]) and of the launch (``who`` and ``name`` too). One that fits none is an error. ``max_usd`` is the
     suite's one ceiling, shared by task count between the runs that pay (``suites.shares``), 0 or empty for none; a
     model without a price is said once. ``suite``: its key, version, label, tasks chosen, workspace, the digest of
-    what was compiled (``suites.digest``) and its runs as [member, participant] (``pairs``), errors or not.
+    what was compiled (``suites.digest``) and its runs as [member, participant] (``pairs``), errors or not, each with
+    its name, pin and backend under ``planned``.
     ``hosts``: what each member needs of the machine."""
     errors, notes, review = [], [], []
     out = {"errors": errors, "notes": notes, "review": review, "jobs": [], "confirm": "", "script": "", "parts": [], "model": "",
@@ -1504,7 +1505,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     info = {"key": s["key"], "version": s["version"], "label": s["label"], "hash": s["hash"], "selected": selected,
             "tasks": suites.tasks(s, [m for r in rows for m in r["members"] if any(run["member"] == m["id"] and kept(run) for run in runs)]),
             "workspace": suites.workspace(s), "digest": mark, "unsupported": apart,
-            "pairs": [[run["member"], run["who"]] for run in runs]}
+            "pairs": [[run["member"], run["who"]] for run in runs],
+            "planned": [{k: run[k] for k in ("member", "who", "pin", "backend")} | {"name": run["recipe"]["name"]} for run in runs]}
     # a model without a price is one problem of the suite's, not one of each run's
     missing = []
 

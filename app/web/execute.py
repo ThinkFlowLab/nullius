@@ -42,8 +42,11 @@ def start(body: dict):
         return jsonify(ok=False, error="A workspace's name is lowercase letters, digits and dashes."), 400
     into = into or ""
     if recipe.get("harness") == standard_recipe.HARNESS:
+        reviewed = str(body.get("reviewed") or "")
         if suites.find(str(recipe.get("benchmark") or "")):
-            return _start_suite({k: v for k, v in recipe.items() if k not in ("only", "rest_of")}, into, str(body.get("reviewed") or ""))
+            return _start_suite({k: v for k, v in recipe.items() if k not in ("only", "rest_of")}, into, reviewed)
+        if reviewed:                             # Review showed a suite, gone since
+            return jsonify(ok=False, error=stale(recipe, reviewed, None)), 409
         if "suite" in recipe:                    # the mark of a suite's run: its launch alone writes it
             return jsonify(ok=False, error="This recipe is one run of a suite: run the suite, or remove its suite field."), 400
         return _start_standard(recipe, into)
@@ -186,6 +189,16 @@ def _start_standard(recipe: dict, into: str = ""):
         return jsonify(ok=False, error=problem), status
     return jsonify(ok=True, open=url_for("index", view="launch"), runs=[ex.summary() for ex in started],
                    **started[0].summary())
+
+
+def stale(recipe: dict, reviewed, digest) -> str:
+    """Why what Review showed of a suite (its digest, ``reviewed``) no longer holds, asked before any error of the
+    compile: the suite is gone, or it compiles to ``digest`` now; "" when it holds or no suite was reviewed."""
+    if not reviewed:
+        return ""
+    if not suites.find(str(recipe.get("benchmark") or "")):
+        return "The suite reviewed is no longer in the catalogue: review the recipe again."
+    return "The suite's runs changed since Review: review them again." if digest != reviewed else ""
 
 
 def _start_suite(recipe: dict, into: str = "", reviewed: str = ""):
@@ -387,20 +400,22 @@ def _rest_of(queue: str):
                   **({"max_usd": left} if left is not None else {}))
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
                                   boat_size_problem=boat_size_problem, unpriced=unpriced)
-    # a run its agent no longer fits is never dropped unsaid, the last one neither: before any error of the compile
+    # a run no longer what was reviewed is never dropped or refused unsaid, the last one neither: before any error
+    # of the compile, which a change since (another backend, say) may have caused
     if {tuple(x) for x in (out.get("suite") or {}).get("pairs", ())} != set(marks):
         return jsonify(ok=False, error="A run of the launch is no longer what was reviewed: review the suite again in the builder."), 409
-    if out["errors"]:
-        return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     members = lambda record: [x["member"] for x in record] if record is not None else None
-    for run in out["runs"]:
+    for run in out["suite"]["planned"]:
         mark = marks[(run["member"], run["who"])]
         was = suites.marked(mark.get("mark")) or {}
+        now = [x for x in out["suite"]["unsupported"] if x["who"] == run["who"]]
         # the backend reviewed (another agent's need may have gone), and the members unsupported for its agent, by id
         if was.get("pin") != run["pin"] or was.get("hash") != out["suite"]["hash"] \
-                or (mark.get("bound") or {}).get("backend") != (run["recipe"]["suite"].get("bound") or {}).get("backend") \
-                or members(suites.recorded(mark.get("unsupported"))) != members(suites.recorded(run["recipe"]["suite"].get("unsupported"))):
+                or (mark.get("bound") or {}).get("backend") != run["backend"] \
+                or members(suites.recorded(mark.get("unsupported"))) != members(suites.recorded(now)):
             return jsonify(ok=False, error=f"{run['name']} is no longer what was reviewed: review the suite again in the builder."), 409
+    if out["errors"]:
+        return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # what the suite had spent before this rest, kept beside the runs: it outlives the launches it counted
     path = os.path.join(runs[0].root, RESTS)
     if left is None:                             # no ceiling: nothing to keep

@@ -487,6 +487,10 @@ def api_run_start():
     ``workspace``: the one its jobs go into, made when there is none, in place of the open one."""
     body = _body()
     post, doc = _checked(_recipe_of(body))
+    # a suite's check that no longer holds is said first, as Run says it: the errors may be the change's
+    changed = execute.stale(post["recipe"], body.get("reviewed"), doc.get("reviewed"))
+    if changed:
+        return _error(409, " ".join([changed, *doc["errors"]]), **doc)
     if doc["errors"]:
         return _error(400, " ".join(doc["errors"]), **doc)
     if not doc["ready"]:
