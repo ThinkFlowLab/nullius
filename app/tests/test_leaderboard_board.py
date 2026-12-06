@@ -220,8 +220,8 @@ class Unsupported(unittest.TestCase):
         return got, {r["agent"]: r for r in got["rows"] if r["has_runs"]}
 
     def goose(self, suite):
-        return {"n": 5, "resolved": .6, "mean_score": .6, "supported": 3, "unsupported": 2, "unmeasured": 0, "rank": 1,
-                "adjusted": {"n": 3, "resolved": 1, "mean_score": 1}, "benchmarks": [{"benchmark": "desk", "version": "d1", "name": "Desk d1"}]} == suite
+        return {k: v for k, v in suite.items() if k != "shared_rank"} == {"n": 5, "resolved": .6, "mean_score": .6, "supported": 3, "unsupported": 2, "unmeasured": 0, "rank": 1,
+                "adjusted": {"n": 3, "resolved": 1, "mean_score": 1}, "benchmarks": [{"benchmark": "desk", "version": "d1", "name": "Desk d1"}]}
 
     def test_the_suite_line_counts_every_task_with_the_unsupported_ones_apart_and_the_adjusted_rates(self):
         got, rows = self.build(suite=self.SUITE)
@@ -258,7 +258,11 @@ class Unsupported(unittest.TestCase):
     def test_under_a_suite_the_suite_line_leads_and_ranks_and_overall_is_the_shared_one(self):
         self.jobs[1] = self.desk({"x": "resolved", "y": "resolved"})               # Codex: 4 of 5, Goose: 3 of 5
         got, rows = self.build(suite=self.SUITE)
-        self.assertEqual([(r["agent"], r["suite"]["rank"], r["rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, 2), ("goose", 2, 1)])
+        # the row's rank, which the table's rank column and medals draw, is the Suite rank in either family; Overall's
+        # is kept apart for the Shared Overall line
+        self.assertEqual([(r["agent"], r["suite"]["rank"], r["rank"], r["suite"]["shared_rank"]) for r in got["rows"]],
+                         [("codex", 1, {"capabilities": 1, "domains": 1}, {"capabilities": 2, "domains": 2}),
+                          ("goose", 2, {"capabilities": 2, "domains": 2}, {"capabilities": 1, "domains": 1})])
         self.assertIn("  Capabilities Shared Overall: 66.7% · mean score 66.7% · 3 shared · Shared Overall rank 2", list(cli._lines(got, rows["codex"])))
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
@@ -268,7 +272,7 @@ class Unsupported(unittest.TestCase):
         self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex", "80%"), ("2", "Goose", "60%")])
         # every view: the Suite line still ranks, Overall does not
         got, rows = self.build(suite=self.SUITE, tasks="every")
-        self.assertEqual([(r["agent"], r["suite"]["rank"], r["rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, None), ("goose", 2, None)])
+        self.assertEqual([(r["agent"], r["rank"]["capabilities"], r["suite"]["shared_rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, None), ("goose", 2, None)])
         self.assertEqual(weights.percent(1 / 16), "6.3%")                     # a tie rounds as the page's toFixed does
 
     def test_every_version_the_suite_pins_is_offered_and_its_labels_said(self):

@@ -75,7 +75,7 @@ def _lines(result, row):
     # under a suite the Suite line leads: Overall is then named for the tasks it compares
     overall, ranked = ("Shared Overall", "Shared Overall rank") if own and shared else ("overall", "rank")
     for family in labelling.FAMILIES:
-        cell, rank = view["overall"][family], row["rank"][family]
+        cell, rank = view["overall"][family], (own["shared_rank"] if own else row["rank"])[family]
         yield f"  {family.capitalize()} {overall}: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · {ranked} {rank}" if rank else "")
     yield f"  pass^3: {_pass3(view['pass3'])}"
     for axis in result["axes"]:
@@ -146,9 +146,9 @@ def main(argv=None):
         print(f"{axis}: {result['about'][axis]['definition']}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
-        # a suite's board leads with the Suite line, its rank and Resolved
-        rank, lead = (row["suite"]["rank"], row["suite"]["resolved"]) if row["suite"] else (row["rank"]["capabilities"], overall)
-        print(f"{rank or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
+        # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
+        lead = row["suite"]["resolved"] if row["suite"] else overall
+        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0

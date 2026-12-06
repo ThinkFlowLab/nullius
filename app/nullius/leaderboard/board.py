@@ -13,7 +13,8 @@ records the version with another list is left out and said. There alone, an agen
 member's run got, and each row holds ``suite``: its rates over the suite's every task, those of its versions not
 hidden, the members its runs record as unsupported for it (``unsupported``) and the tasks it did not measure counted
 as misses, beside its ``adjusted`` rates over the tasks it fits (``projection``). Its Suite Resolved ranks the rows
-in either view (``suite.rank``) and orders them; the axes and Overall compare as anywhere, the Shared Overall rank.
+in either view (``rank``, and ``suite.rank``) and orders them; the axes and Overall compare as anywhere, Overall's
+rank kept as ``suite.shared_rank``.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
@@ -237,13 +238,14 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         ranks = weights.competition([r for r in out if r["shared"]], lambda r: r["shared"]["overall"][family]["resolved"]) if tasks == "shared" else {}
         for row in out:
             row["rank"][family] = ranks.get(row["key"])
-    # a suite's board leads with the Suite line: every row over one denominator, so ranked in either view
+    # a suite's board leads with the Suite line: every row over one denominator, so ranked in either view. Its rank
+    # is the row's (the table's, the command's); Overall's is kept apart as the Shared Overall rank
     ranks = weights.competition([r for r in out if r["suite"]], lambda r: r["suite"]["resolved"]) if suite else {}
     for row in out:
         if row["suite"]:
-            row["suite"]["rank"] = ranks.get(row["key"])
-    led = lambda r: (r["suite"]["rank"] is None, r["suite"]["rank"] or 0) if suite else ()
-    out.sort(key=lambda r: (*led(r), r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
+            row["suite"].update(rank=ranks.get(row["key"]), shared_rank=row["rank"])
+            row["rank"] = dict.fromkeys(labelling.FAMILIES, ranks.get(row["key"]))
+    out.sort(key=lambda r: (r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
     compared = next((r["shared"] for r in out if r["shared"]), None)
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
     counted = {id for r in out for id in r["runs"]}

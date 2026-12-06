@@ -23,7 +23,8 @@
   const cell = (r, axis) => axis === 'Overall' ? view(r)?.overall[family] : view(r)?.axes[axis];
   const value = (r, axis) => cell(r, axis)?.[measure] ?? null;
   const overall = r => value(r, 'Overall');
-  const rankOf = r => shared ? r.rank[family] : null;
+  /* a suite's board ranks by its Suite line in either view: the server's rank is then that one */
+  const rankOf = r => shared || r.suite ? r.rank[family] : null;
   const measures = r => view(r)?.metrics[family] || {};
   const counted = c => shared ? `${c.n} shared` : `${c.n} tasks`;
   /* pass^3 over the tasks, or each benchmark version that recorded three attempts, by name */
@@ -509,11 +510,11 @@
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
     name.append(element('h2',current.name),element('small',[current.company,current.version_label,setup(current)].filter(Boolean).join(' · ')));who.append(mark,name);
     /* the server's rank, of the ranked rows of the cohort it scored; a suite's board leads with the Suite line and its rank */
-    const suiteOf=current.suite, rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
+    const suiteOf=current.suite, rank=suiteOf?suiteOf.shared_rank[family]:rankOf(current), ranked=data.rows.filter(r=>r.suite?r.suite.shared_rank[family]:rankOf(r)).length;
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});
     const rankText=(at,of)=>at?`rank ${at} of ${of}`:'not ranked', overallRank=!shared?'not comparable':rankText(rank,ranked);
     const lead=suiteOf?suiteOf.resolved:total?.resolved;
-    figure.append(element('span',lead==null?'–':`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',suiteOf?rankText(suiteOf.rank,data.rows.filter(r=>r.suite?.rank).length):overallRank,{class:'muted'}));
+    figure.append(element('span',lead==null?'–':`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',suiteOf?rankText(suiteOf.rank,data.rows.filter(r=>rankOf(r)).length):overallRank,{class:'muted'}));
     const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(lead||0)*100}%`;bar.append(fill);
     const against=comparedName()||'the field';
     const differences=data[family].map(name=>({name,d:value(current,name)!=null&&compared(name)!=null?value(current,name)-compared(name):null})).filter(v=>v.d!=null).sort((a,b)=>b.d-a.d);
