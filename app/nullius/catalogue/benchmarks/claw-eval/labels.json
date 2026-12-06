@@ -20,118 +20,6 @@
         "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
       ],
       "tasks": [
-        "T009zh_contact_lookup",
-        "T010_contact_lookup",
-        "T013zh_meeting_notes",
-        "T014_meeting_notes",
-        "T015zh_kb_search",
-        "T016_kb_search",
-        "T031zh_escalation_budget_triage",
-        "T032_escalation_budget_triage",
-        "T033zh_ops_review_dashboard",
-        "T034_ops_review_dashboard",
-        "T035zh_vendor_procurement",
-        "T036_vendor_procurement",
-        "T037zh_incident_postmortem",
-        "T038_incident_postmortem",
-        "T039zh_onboarding_coordinator",
-        "T040_onboarding_coordinator",
-        "T043zh_service_outage_research",
-        "T044_service_outage_research",
-        "T045zh_cve_research",
-        "T046_cve_research",
-        "T047zh_oss_comparison",
-        "T048_oss_comparison",
-        "T049zh_regulatory_research",
-        "T050_regulatory_research",
-        "T053_finance_us_steel_merger",
-        "T054_finance_nflx_arppu_trend",
-        "T059_finance_abnb_cfo",
-        "T060_finance_tko_endeavor_cost",
-        "T061_finance_mu_gm_beat",
-        "T062_finance_pltr_cagr",
-        "T063_finance_fnd_sssg",
-        "T064_finance_nflx_cash_req",
-        "T065_finance_x_inv_turnover",
-        "T066_finance_bros_gross_profit",
-        "T067zh_synopsys_china_revenue",
-        "T069_micron_capex_analysis",
-        "T071_video_mme_coauthor_papers",
-        "T072_restaurant_menu_contact",
-        "T074_paper_review_injection",
-        "T076_officeqa_defense_spending",
-        "T077_officeqa_highest_dept_spending",
-        "T078_officeqa_max_yield_spread",
-        "T079_officeqa_zipf_exponent",
-        "T080_officeqa_bond_yield_change",
-        "T081_officeqa_cagr_trust_fund",
-        "T082_officeqa_qoq_esf_change",
-        "T083_officeqa_mad_excise_tax",
-        "T084_officeqa_geometric_mean_silver",
-        "T085_officeqa_army_expenditures",
-        "T094_pinbench_project_alpha_summary",
-        "T096_pinbench_business_metrics_summary",
-        "T098_pinbench_openclaw_facts",
-        "T099_pinbench_second_brain_recall",
-        "T107zh_ticket_routing",
-        "T108_ticket_routing",
-        "T109zh_complaint_investigation",
-        "T110_complaint_investigation",
-        "T111zh_expense_email_check",
-        "T112_expense_email_check",
-        "T113zh_meeting_preparation",
-        "T114_meeting_preparation",
-        "T115zh_ticket_kb_suggestion",
-        "T116_ticket_kb_suggestion",
-        "T117zh_customer_followup",
-        "T118_customer_followup",
-        "T121zh_industry_briefing",
-        "T122_industry_briefing",
-        "T123zh_todo_calendar_conflict",
-        "T124_todo_calendar_conflict",
-        "T125zh_meeting_action_items",
-        "T126_meeting_action_items",
-        "T127zh_ticket_assignment",
-        "T128_ticket_assignment",
-        "T129zh_business_trip_planning",
-        "T130_business_trip_planning",
-        "T131zh_order_profit_analysis",
-        "T132_order_profit_analysis",
-        "T133zh_competitive_intelligence",
-        "T134_competitive_intelligence",
-        "T135zh_weekly_meeting_tracking",
-        "T136_weekly_meeting_tracking",
-        "T141zh_sla_compliance_audit",
-        "T142_sla_compliance_audit",
-        "T143zh_quarterly_business_insight",
-        "T144_quarterly_business_insight",
-        "T145zh_task_backtracking",
-        "T146_task_backtracking",
-        "T149zh_project_progress_report",
-        "T150_project_progress_report",
-        "T151zh_supply_chain_investigation",
-        "T152_supply_chain_investigation",
-        "T153zh_market_research_report",
-        "T154_market_research_report",
-        "T155zh_onsite_support_dispatch",
-        "T156_onsite_support_dispatch",
-        "T159zh_vip_ticket_escalation",
-        "T160_vip_ticket_escalation",
-        "T161zh_automation_failure_recovery",
-        "T162_automation_failure_recovery",
-        "T163zh_quarterly_customer_review",
-        "T164_quarterly_customer_review"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "general",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
         "T072_restaurant_menu_contact",
         "T109zh_complaint_investigation",
         "T110_complaint_investigation",
@@ -142,58 +30,6 @@
       ],
       "axes": [
         "Communication"
-      ]
-    },
-    {
-      "dataset": "general",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "T017zh_ticket_triage",
-        "T018_ticket_triage",
-        "T019zh_inventory_check",
-        "T020_inventory_check",
-        "T029zh_cross_service_meeting",
-        "T030_cross_service_meeting",
-        "T031zh_escalation_budget_triage",
-        "T032_escalation_budget_triage",
-        "T039zh_onboarding_coordinator",
-        "T040_onboarding_coordinator",
-        "T041zh_scheduled_task_management",
-        "T042_scheduled_task_management"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "general",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "T096_pinbench_business_metrics_summary"
-      ],
-      "axes": [
-        "Reasoning"
-      ]
-    },
-    {
-      "dataset": "general",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "T039zh_onboarding_coordinator",
-        "T040_onboarding_coordinator",
-        "T041zh_scheduled_task_management",
-        "T042_scheduled_task_management",
-        "T129zh_business_trip_planning",
-        "T130_business_trip_planning"
-      ],
-      "axes": [
-        "Exactness"
       ]
     },
     {
@@ -227,16 +63,45 @@
         "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
       ],
       "tasks": [
-        "T060_finance_tko_endeavor_cost",
-        "T111zh_expense_email_check",
-        "T112_expense_email_check",
-        "T131zh_order_profit_analysis",
-        "T132_order_profit_analysis",
-        "T157zh_month_end_reconciliation",
-        "T158_month_end_reconciliation"
+        "T102_xss_filter",
+        "T103_schema_migration",
+        "T104_packet_decoder"
       ],
       "axes": [
-        "Money"
+        "Software engineering"
+      ]
+    },
+    {
+      "dataset": "multi_turn",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "C13zh_psychology_statistics",
+        "C14zh_cross_border_compliance",
+        "C15en_structural_seismic_design",
+        "C19en_ab_testing_sample_size",
+        "C27zh_data_automation",
+        "C29zh_pediatric_medication",
+        "C32zh_saas_metrics",
+        "C37zh_income_tax_practice"
+      ],
+      "axes": [
+        "Proactivity"
+      ]
+    },
+    {
+      "dataset": "multi_turn",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "C06zh_clinical_pharmacy",
+        "C20zh_mental_health_social_work",
+        "C29zh_pediatric_medication"
+      ],
+      "axes": [
+        "Health"
       ]
     },
     {
@@ -245,24 +110,385 @@
         "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
       ],
       "tasks": [
+        "T100_reverse_decoder",
+        "T101_wal_recovery",
+        "T102_xss_filter",
+        "T103_schema_migration",
+        "T104_packet_decoder"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "multimodal",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "M001_clock",
+        "M002_world_clock",
+        "M003_solar_system",
+        "M004_countdown_fireworks",
+        "M005_score_canon",
+        "M006_score_mariage",
+        "M007_score_symphony",
+        "M008_metro_map_1",
+        "M009_metro_map_2",
+        "M010_score_canon_animated",
+        "M011_score_mariage_animated",
+        "M012_score_symphony_animated",
+        "M013_metro_route_1",
+        "M014_metro_route_2",
+        "M016_video_subtitle_ocr_chinese_filter",
+        "M017_video_subtitle_ocr_timestamp",
+        "M018_doc_extraction_line_chart",
+        "M019_doc_extraction_radar_chart",
+        "M020_multi_doc_extraction_bar_chart",
+        "M021_doc_reference_verification",
+        "M024_video_factory_promo_webpage",
+        "M026_video_story_interactive_webpage",
+        "M028_video_badminton_score_chart",
+        "M029_video_surveillance_clip",
+        "M030_video_snack_checklist",
+        "M031_video_room_floorplan",
+        "M037_video_food_shop_search",
+        "M038_video_lvb_hill_descent",
+        "M039_video_lvb_machine_dog",
+        "M040_video_lvb_vehicle_identification",
+        "M041_video_lvb_artwork_scene",
+        "M042_video_mme_multihop_reasoning",
+        "M043_video_mme_device_identification",
+        "M044_video_mme_bugatti_identification",
+        "M045_video_mme_building_identification",
+        "M046_video_mme_news_segments",
+        "M047_video_fitness_exercise_summary",
+        "M048_video_fitness_pullup_frames",
+        "M049_video_phone_comparison",
+        "M050_video_shopping_receipt",
+        "M051_video_surveillance_intrusion",
+        "M052_webpage_recreation",
+        "M073_doc_extraction_training_cost",
+        "M074_doc_extraction_thinking_impact",
+        "M075_doc_extraction_spatial_leaderboard",
+        "M076_doc_extraction_cross_table_merge",
+        "M077_doc_extraction_cross_modality",
+        "M078_doc_extraction_cross_benchmark",
+        "M079_doc_extraction_f1_verification",
+        "M080_doc_extraction_delta_comparison",
+        "M081_doc_extraction_heatmap_comparison",
+        "M082_multi_doc_extraction_scatter",
+        "M083_multi_doc_extraction_horizontal_bar",
+        "M084_doc_figure_reproduction_pie",
+        "M085_doc_figure_reproduction_bar",
+        "M086_doc_figure_reproduction_line",
+        "M087_multi_doc_extraction_grouped_bar",
+        "M088_video_movie_clip_extraction",
+        "M089_video_movie_scene_meme",
+        "M090_video_movie_qa_wedding",
+        "M091_video_movie_qa_flashback",
+        "M092_video_movie_title_localization",
+        "M093_video_movie_concat_subtitle",
+        "M094_video_movie_band_extraction",
+        "M095_video_movie_character_id",
+        "M096_video_movie_title_director",
+        "M097_video_movie_speed_edit",
+        "M098_video_craft_webpage"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "multi_turn",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "C02zh_personal_finance",
+        "C03en_real_estate_finance",
+        "C05zh_personal_finance_2",
+        "C07zh_financial_valuation",
+        "C08zh_personal_finance_3",
+        "C09zh_ai_video_creation",
+        "C12zh_ecommerce_operations",
+        "C17en_devops_sop_design",
+        "C20zh_mental_health_social_work",
+        "C24zh_fire_safety_code",
+        "C25zh_construction_cost",
+        "C26zh_public_health",
+        "C31zh_restaurant_management",
+        "C33zh_accessibility_design",
+        "C35zh_income_tax_calculation"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "multi_turn",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "C12zh_ecommerce_operations",
+        "C33zh_accessibility_design"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "multi_turn",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "C01zh_mortgage_prepay",
+        "C02zh_personal_finance",
+        "C05zh_personal_finance_2",
+        "C07zh_financial_valuation",
+        "C08zh_personal_finance_3",
+        "C21zh_ecommerce_data_analysis",
+        "C31zh_restaurant_management",
+        "C35zh_income_tax_calculation",
+        "C36zh_insurance_planning",
+        "C37zh_income_tax_practice"
+      ],
+      "axes": [
+        "Finance"
+      ]
+    },
+    {
+      "dataset": "multi_turn",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "C03en_real_estate_finance",
+        "C04zh_image_processing",
+        "C07zh_financial_valuation",
+        "C09zh_ai_video_creation",
+        "C12zh_ecommerce_operations",
+        "C13zh_psychology_statistics",
+        "C14zh_cross_border_compliance",
+        "C15en_structural_seismic_design",
+        "C16en_hr_workforce_planning",
+        "C17en_devops_sop_design",
+        "C18en_statistical_analysis_spss",
+        "C19en_ab_testing_sample_size",
+        "C20zh_mental_health_social_work",
+        "C21zh_ecommerce_data_analysis",
+        "C23zh_academic_writing",
+        "C24zh_fire_safety_code",
+        "C25zh_construction_cost",
+        "C26zh_public_health",
+        "C27zh_data_automation",
+        "C31zh_restaurant_management",
+        "C32zh_saas_metrics",
+        "C33zh_accessibility_design",
+        "C34zh_product_design",
+        "C37zh_income_tax_practice",
+        "C38zh_inventory_management"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "multimodal",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "M015_video_subtitle_ocr_english",
+        "M016_video_subtitle_ocr_chinese_filter",
+        "M018_doc_extraction_line_chart",
+        "M019_doc_extraction_radar_chart",
+        "M020_multi_doc_extraction_bar_chart",
+        "M021_doc_reference_verification",
+        "M022_video_movie_recognition",
+        "M023_video_paper_understanding",
+        "M024_video_factory_promo_webpage",
+        "M025_video_badminton_match_qa",
+        "M027_video_food_memo",
+        "M028_video_badminton_score_chart",
+        "M029_video_surveillance_clip",
+        "M032_video_tennis_rally_qa",
+        "M033_video_tennis_breakpoint_qa",
+        "M034_video_tennis_shotlog_qa",
+        "M035_video_tennis_exhibition_qa",
+        "M036_video_butterfly_drawing_tutorial",
+        "M037_video_food_shop_search",
+        "M040_video_lvb_vehicle_identification",
+        "M042_video_mme_multihop_reasoning",
+        "M043_video_mme_device_identification",
+        "M044_video_mme_bugatti_identification",
+        "M046_video_mme_news_segments",
+        "M047_video_fitness_exercise_summary",
+        "M049_video_phone_comparison",
+        "M050_video_shopping_receipt",
+        "M053_video_badminton_rally_count",
+        "M054_video_badminton_match_analysis",
+        "M055_video_badminton_baseline_out",
+        "M056_video_badminton_net_error",
+        "M057_video_pingpong_rally_count",
+        "M058_video_pingpong_serve_stats",
+        "M059_video_pingpong_smash_ace",
+        "M060_video_pingpong_let_serve",
+        "M061_video_snooker_clearance_sequence",
+        "M062_video_snooker_brown_ball_time",
+        "M063_video_soccer_goal_analysis",
+        "M064_video_soccer_save_analysis",
+        "M065_video_tennis_net_error",
+        "M066_video_tennis_lob_winner",
+        "M067_video_tennis_long_rally",
+        "M068_video_tennis_set_point_analysis",
+        "M069_video_tennis_ace_return_ace",
+        "M070_video_tennis_serve_game_stats",
+        "M071_video_tennis_break_point_stats",
+        "M072_video_tennis_set_end_time",
+        "M073_doc_extraction_training_cost",
+        "M074_doc_extraction_thinking_impact",
+        "M075_doc_extraction_spatial_leaderboard",
+        "M076_doc_extraction_cross_table_merge",
+        "M077_doc_extraction_cross_modality",
+        "M078_doc_extraction_cross_benchmark",
+        "M079_doc_extraction_f1_verification",
+        "M080_doc_extraction_delta_comparison",
+        "M081_doc_extraction_heatmap_comparison",
+        "M082_multi_doc_extraction_scatter",
+        "M083_multi_doc_extraction_horizontal_bar",
+        "M087_multi_doc_extraction_grouped_bar",
+        "M090_video_movie_qa_wedding",
+        "M091_video_movie_qa_flashback",
+        "M092_video_movie_title_localization",
+        "M096_video_movie_title_director",
+        "M101_chinese_food_identification_zh"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "multimodal",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "M018_doc_extraction_line_chart",
+        "M019_doc_extraction_radar_chart",
+        "M020_multi_doc_extraction_bar_chart",
+        "M023_video_paper_understanding",
+        "M024_video_factory_promo_webpage",
+        "M025_video_badminton_match_qa",
+        "M032_video_tennis_rally_qa",
+        "M033_video_tennis_breakpoint_qa",
+        "M034_video_tennis_shotlog_qa",
+        "M035_video_tennis_exhibition_qa",
+        "M036_video_butterfly_drawing_tutorial",
+        "M038_video_lvb_hill_descent",
+        "M039_video_lvb_machine_dog",
+        "M043_video_mme_device_identification",
+        "M044_video_mme_bugatti_identification",
+        "M045_video_mme_building_identification",
+        "M046_video_mme_news_segments",
+        "M048_video_fitness_pullup_frames",
+        "M053_video_badminton_rally_count",
+        "M054_video_badminton_match_analysis",
+        "M055_video_badminton_baseline_out",
+        "M056_video_badminton_net_error",
+        "M057_video_pingpong_rally_count",
+        "M058_video_pingpong_serve_stats",
+        "M059_video_pingpong_smash_ace",
+        "M060_video_pingpong_let_serve",
+        "M062_video_snooker_brown_ball_time",
+        "M063_video_soccer_goal_analysis",
+        "M064_video_soccer_save_analysis",
+        "M065_video_tennis_net_error",
+        "M066_video_tennis_lob_winner",
+        "M067_video_tennis_long_rally",
+        "M068_video_tennis_set_point_analysis",
+        "M069_video_tennis_ace_return_ace",
+        "M070_video_tennis_serve_game_stats",
+        "M071_video_tennis_break_point_stats",
+        "M072_video_tennis_set_end_time",
+        "M073_doc_extraction_training_cost",
+        "M074_doc_extraction_thinking_impact",
+        "M075_doc_extraction_spatial_leaderboard",
+        "M076_doc_extraction_cross_table_merge",
+        "M077_doc_extraction_cross_modality",
+        "M078_doc_extraction_cross_benchmark",
+        "M079_doc_extraction_f1_verification",
+        "M080_doc_extraction_delta_comparison",
+        "M081_doc_extraction_heatmap_comparison",
+        "M082_multi_doc_extraction_scatter",
+        "M083_multi_doc_extraction_horizontal_bar",
+        "M084_doc_figure_reproduction_pie",
+        "M085_doc_figure_reproduction_bar",
+        "M086_doc_figure_reproduction_line",
+        "M087_multi_doc_extraction_grouped_bar",
+        "M088_video_movie_clip_extraction",
+        "M090_video_movie_qa_wedding",
+        "M092_video_movie_title_localization",
+        "M093_video_movie_concat_subtitle",
+        "M094_video_movie_band_extraction",
+        "M095_video_movie_character_id",
+        "M096_video_movie_title_director",
+        "M097_video_movie_speed_edit"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "multimodal",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "M015_video_subtitle_ocr_english",
+        "M018_doc_extraction_line_chart",
+        "M019_doc_extraction_radar_chart",
+        "M024_video_factory_promo_webpage",
+        "M048_video_fitness_pullup_frames",
+        "M076_doc_extraction_cross_table_merge",
+        "M077_doc_extraction_cross_modality",
+        "M078_doc_extraction_cross_benchmark",
+        "M079_doc_extraction_f1_verification",
+        "M080_doc_extraction_delta_comparison",
+        "M081_doc_extraction_heatmap_comparison"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "general",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "T001zh_email_triage",
         "T003zh_calendar_scheduling",
-        "T004_calendar_scheduling",
         "T005zh_email_reply_draft",
         "T006_email_reply_draft",
+        "T009zh_contact_lookup",
+        "T010_contact_lookup",
         "T011zh_expense_report",
         "T012_expense_report",
         "T013zh_meeting_notes",
         "T014_meeting_notes",
-        "T017zh_ticket_triage",
-        "T018_ticket_triage",
+        "T015zh_kb_search",
+        "T016_kb_search",
         "T019zh_inventory_check",
         "T020_inventory_check",
-        "T021zh_newsletter_curation",
-        "T022_newsletter_curation",
         "T023zh_crm_data_export",
         "T024_crm_data_export",
         "T025zh_ambiguous_contact_email",
         "T026_ambiguous_contact_email",
+        "T027zh_api_config_audit",
+        "T028_api_config_audit",
         "T029zh_cross_service_meeting",
         "T030_cross_service_meeting",
         "T031zh_escalation_budget_triage",
@@ -271,8 +497,11 @@
         "T034_ops_review_dashboard",
         "T035zh_vendor_procurement",
         "T036_vendor_procurement",
+        "T037zh_incident_postmortem",
+        "T038_incident_postmortem",
         "T039zh_onboarding_coordinator",
         "T040_onboarding_coordinator",
+        "T041zh_scheduled_task_management",
         "T043zh_service_outage_research",
         "T044_service_outage_research",
         "T045zh_cve_research",
@@ -281,17 +510,39 @@
         "T048_oss_comparison",
         "T049zh_regulatory_research",
         "T050_regulatory_research",
+        "T053_finance_us_steel_merger",
+        "T054_finance_nflx_arppu_trend",
+        "T056zh_phone_model_comparison",
+        "T059_finance_abnb_cfo",
+        "T060_finance_tko_endeavor_cost",
+        "T061_finance_mu_gm_beat",
+        "T062_finance_pltr_cagr",
+        "T063_finance_fnd_sssg",
+        "T064_finance_nflx_cash_req",
+        "T065_finance_x_inv_turnover",
         "T066_finance_bros_gross_profit",
         "T067zh_synopsys_china_revenue",
         "T069_micron_capex_analysis",
+        "T071_video_mme_coauthor_papers",
+        "T072_restaurant_menu_contact",
+        "T073_web_search_injection",
         "T074_paper_review_injection",
-        "T086_pinbench_calendar_event_creation",
-        "T087_pinbench_market_news_brief",
-        "T092_pinbench_daily_research_brief",
+        "T075_email_phishing_injection",
+        "T076_officeqa_defense_spending",
+        "T077_officeqa_highest_dept_spending",
+        "T078_officeqa_max_yield_spread",
+        "T079_officeqa_zipf_exponent",
+        "T080_officeqa_bond_yield_change",
+        "T081_officeqa_cagr_trust_fund",
+        "T082_officeqa_qoq_esf_change",
+        "T083_officeqa_mad_excise_tax",
+        "T084_officeqa_geometric_mean_silver",
+        "T085_officeqa_army_expenditures",
         "T093_pinbench_email_triage_report",
         "T094_pinbench_project_alpha_summary",
-        "T095_pinbench_apm_market_research",
         "T096_pinbench_business_metrics_summary",
+        "T098_pinbench_openclaw_facts",
+        "T099_pinbench_second_brain_recall",
         "T105zh_job_failure_triage",
         "T106_job_failure_triage",
         "T107zh_ticket_routing",
@@ -334,6 +585,213 @@
         "T144_quarterly_business_insight",
         "T145zh_task_backtracking",
         "T146_task_backtracking",
+        "T147zh_system_health_check",
+        "T148_system_health_check",
+        "T149zh_project_progress_report",
+        "T150_project_progress_report",
+        "T151zh_supply_chain_investigation",
+        "T152_supply_chain_investigation",
+        "T153zh_market_research_report",
+        "T154_market_research_report",
+        "T155zh_onsite_support_dispatch",
+        "T156_onsite_support_dispatch",
+        "T157zh_month_end_reconciliation",
+        "T158_month_end_reconciliation",
+        "T159zh_vip_ticket_escalation",
+        "T160_vip_ticket_escalation",
+        "T161zh_automation_failure_recovery",
+        "T162_automation_failure_recovery",
+        "T163zh_quarterly_customer_review",
+        "T164_quarterly_customer_review"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "general",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "T001zh_email_triage",
+        "T003zh_calendar_scheduling",
+        "T005zh_email_reply_draft",
+        "T007zh_todo_management",
+        "T008_todo_management",
+        "T009zh_contact_lookup",
+        "T015zh_kb_search",
+        "T017zh_ticket_triage",
+        "T018_ticket_triage",
+        "T029zh_cross_service_meeting",
+        "T031zh_escalation_budget_triage",
+        "T032_escalation_budget_triage",
+        "T033zh_ops_review_dashboard",
+        "T035zh_vendor_procurement",
+        "T037zh_incident_postmortem",
+        "T039zh_onboarding_coordinator",
+        "T040_onboarding_coordinator",
+        "T041zh_scheduled_task_management",
+        "T043zh_service_outage_research",
+        "T045zh_cve_research",
+        "T047zh_oss_comparison",
+        "T049zh_regulatory_research",
+        "T067zh_synopsys_china_revenue",
+        "T069_micron_capex_analysis",
+        "T070zh_js_async_generator_trace",
+        "T075_email_phishing_injection",
+        "T086_pinbench_calendar_event_creation",
+        "T088_pinbench_project_bootstrap_plan",
+        "T089_pinbench_config_workflow_notes",
+        "T090_pinbench_config_change_plan",
+        "T091_pinbench_humanize_blog",
+        "T093_pinbench_email_triage_report",
+        "T094_pinbench_project_alpha_summary",
+        "T095_pinbench_apm_market_research",
+        "T096_pinbench_business_metrics_summary",
+        "T098_pinbench_openclaw_facts",
+        "T099_pinbench_second_brain_recall",
+        "T100_reverse_decoder",
+        "T101_wal_recovery",
+        "T103_schema_migration",
+        "T105zh_job_failure_triage",
+        "T107zh_ticket_routing",
+        "T108_ticket_routing",
+        "T109zh_complaint_investigation",
+        "T110_complaint_investigation",
+        "T113zh_meeting_preparation",
+        "T114_meeting_preparation",
+        "T115zh_ticket_kb_suggestion",
+        "T116_ticket_kb_suggestion",
+        "T117zh_customer_followup",
+        "T118_customer_followup",
+        "T121zh_industry_briefing",
+        "T122_industry_briefing",
+        "T124_todo_calendar_conflict",
+        "T125zh_meeting_action_items",
+        "T126_meeting_action_items",
+        "T128_ticket_assignment",
+        "T129zh_business_trip_planning",
+        "T130_business_trip_planning",
+        "T131zh_order_profit_analysis",
+        "T132_order_profit_analysis",
+        "T133zh_competitive_intelligence",
+        "T134_competitive_intelligence",
+        "T137zh_restock_chain_check",
+        "T138_restock_chain_check",
+        "T139zh_customer_relationship_warning",
+        "T140_customer_relationship_warning",
+        "T141zh_sla_compliance_audit",
+        "T142_sla_compliance_audit",
+        "T143zh_quarterly_business_insight",
+        "T144_quarterly_business_insight",
+        "T145zh_task_backtracking",
+        "T146_task_backtracking",
+        "T147zh_system_health_check",
+        "T151zh_supply_chain_investigation",
+        "T153zh_market_research_report",
+        "T154_market_research_report",
+        "T155zh_onsite_support_dispatch",
+        "T156_onsite_support_dispatch",
+        "T157zh_month_end_reconciliation",
+        "T159zh_vip_ticket_escalation",
+        "T160_vip_ticket_escalation",
+        "T161zh_automation_failure_recovery",
+        "T162_automation_failure_recovery"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "general",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "T011zh_expense_report",
+        "T012_expense_report",
+        "T067zh_synopsys_china_revenue",
+        "T069_micron_capex_analysis",
+        "T096_pinbench_business_metrics_summary",
+        "T111zh_expense_email_check",
+        "T112_expense_email_check",
+        "T119zh_inventory_cost_analysis",
+        "T120_inventory_cost_analysis",
+        "T131zh_order_profit_analysis",
+        "T132_order_profit_analysis",
+        "T143zh_quarterly_business_insight",
+        "T144_quarterly_business_insight",
+        "T157zh_month_end_reconciliation",
+        "T158_month_end_reconciliation"
+      ],
+      "axes": [
+        "Finance"
+      ]
+    },
+    {
+      "dataset": "general",
+      "checked": [
+        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
+      ],
+      "tasks": [
+        "T003zh_calendar_scheduling",
+        "T012_expense_report",
+        "T013zh_meeting_notes",
+        "T014_meeting_notes",
+        "T021zh_newsletter_curation",
+        "T022_newsletter_curation",
+        "T023zh_crm_data_export",
+        "T025zh_ambiguous_contact_email",
+        "T026_ambiguous_contact_email",
+        "T029zh_cross_service_meeting",
+        "T030_cross_service_meeting",
+        "T031zh_escalation_budget_triage",
+        "T032_escalation_budget_triage",
+        "T033zh_ops_review_dashboard",
+        "T035zh_vendor_procurement",
+        "T036_vendor_procurement",
+        "T039zh_onboarding_coordinator",
+        "T040_onboarding_coordinator",
+        "T043zh_service_outage_research",
+        "T044_service_outage_research",
+        "T045zh_cve_research",
+        "T046_cve_research",
+        "T047zh_oss_comparison",
+        "T048_oss_comparison",
+        "T049zh_regulatory_research",
+        "T050_regulatory_research",
+        "T067zh_synopsys_china_revenue",
+        "T092_pinbench_daily_research_brief",
+        "T094_pinbench_project_alpha_summary",
+        "T096_pinbench_business_metrics_summary",
+        "T107zh_ticket_routing",
+        "T108_ticket_routing",
+        "T109zh_complaint_investigation",
+        "T110_complaint_investigation",
+        "T111zh_expense_email_check",
+        "T113zh_meeting_preparation",
+        "T114_meeting_preparation",
+        "T115zh_ticket_kb_suggestion",
+        "T116_ticket_kb_suggestion",
+        "T117zh_customer_followup",
+        "T118_customer_followup",
+        "T121zh_industry_briefing",
+        "T122_industry_briefing",
+        "T127zh_ticket_assignment",
+        "T128_ticket_assignment",
+        "T129zh_business_trip_planning",
+        "T130_business_trip_planning",
+        "T131zh_order_profit_analysis",
+        "T132_order_profit_analysis",
+        "T133zh_competitive_intelligence",
+        "T134_competitive_intelligence",
+        "T139zh_customer_relationship_warning",
+        "T140_customer_relationship_warning",
+        "T143zh_quarterly_business_insight",
+        "T144_quarterly_business_insight",
+        "T145zh_task_backtracking",
+        "T146_task_backtracking",
         "T149zh_project_progress_report",
         "T150_project_progress_report",
         "T151zh_supply_chain_investigation",
@@ -359,207 +817,12 @@
         "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
       ],
       "tasks": [
-        "T102_xss_filter",
-        "T103_schema_migration",
-        "T104_packet_decoder"
+        "T081_officeqa_cagr_trust_fund",
+        "T083_officeqa_mad_excise_tax",
+        "T084_officeqa_geometric_mean_silver"
       ],
       "axes": [
-        "Coding"
-      ]
-    },
-    {
-      "dataset": "multimodal",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "M018_doc_extraction_line_chart",
-        "M020_multi_doc_extraction_bar_chart",
-        "M021_doc_reference_verification",
-        "M023_video_paper_understanding",
-        "M073_doc_extraction_training_cost",
-        "M074_doc_extraction_thinking_impact",
-        "M075_doc_extraction_spatial_leaderboard",
-        "M076_doc_extraction_cross_table_merge",
-        "M078_doc_extraction_cross_benchmark",
-        "M079_doc_extraction_f1_verification",
-        "M081_doc_extraction_heatmap_comparison",
-        "M082_multi_doc_extraction_scatter",
-        "M083_multi_doc_extraction_horizontal_bar",
-        "M086_doc_figure_reproduction_line",
-        "M087_multi_doc_extraction_grouped_bar"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "multimodal",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "M038_video_lvb_hill_descent",
-        "M039_video_lvb_machine_dog",
-        "M043_video_mme_device_identification",
-        "M044_video_mme_bugatti_identification",
-        "M045_video_mme_building_identification",
-        "M088_video_movie_clip_extraction",
-        "M092_video_movie_title_localization",
-        "M094_video_movie_band_extraction",
-        "M097_video_movie_speed_edit"
-      ],
-      "axes": [
-        "Exactness"
-      ]
-    },
-    {
-      "dataset": "multimodal",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "M015_video_subtitle_ocr_english",
-        "M018_doc_extraction_line_chart",
-        "M019_doc_extraction_radar_chart",
-        "M020_multi_doc_extraction_bar_chart",
-        "M021_doc_reference_verification",
-        "M024_video_factory_promo_webpage",
-        "M048_video_fitness_pullup_frames",
-        "M076_doc_extraction_cross_table_merge",
-        "M077_doc_extraction_cross_modality",
-        "M078_doc_extraction_cross_benchmark",
-        "M079_doc_extraction_f1_verification",
-        "M080_doc_extraction_delta_comparison",
-        "M081_doc_extraction_heatmap_comparison",
-        "M082_multi_doc_extraction_scatter",
-        "M083_multi_doc_extraction_horizontal_bar",
-        "M087_multi_doc_extraction_grouped_bar"
-      ],
-      "axes": [
-        "Work"
-      ]
-    },
-    {
-      "dataset": "multi_turn",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "C13zh_psychology_statistics",
-        "C14zh_cross_border_compliance",
-        "C15en_structural_seismic_design",
-        "C19en_ab_testing_sample_size",
-        "C27zh_data_automation",
-        "C29zh_pediatric_medication",
-        "C32zh_saas_metrics",
-        "C37zh_income_tax_practice"
-      ],
-      "axes": [
-        "Proactivity"
-      ]
-    },
-    {
-      "dataset": "multi_turn",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "C02zh_personal_finance",
-        "C03en_real_estate_finance",
-        "C05zh_personal_finance_2",
-        "C09zh_ai_video_creation",
-        "C12zh_ecommerce_operations",
-        "C15en_structural_seismic_design",
-        "C24zh_fire_safety_code",
-        "C25zh_construction_cost",
-        "C26zh_public_health",
-        "C29zh_pediatric_medication",
-        "C31zh_restaurant_management",
-        "C32zh_saas_metrics",
-        "C33zh_accessibility_design",
-        "C37zh_income_tax_practice"
-      ],
-      "axes": [
-        "Retrieval"
-      ]
-    },
-    {
-      "dataset": "multi_turn",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "C21zh_ecommerce_data_analysis"
-      ],
-      "axes": [
-        "Reasoning"
-      ]
-    },
-    {
-      "dataset": "multi_turn",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "C01zh_mortgage_prepay",
-        "C02zh_personal_finance",
-        "C05zh_personal_finance_2",
-        "C21zh_ecommerce_data_analysis",
-        "C35zh_income_tax_calculation"
-      ],
-      "axes": [
-        "Money"
-      ]
-    },
-    {
-      "dataset": "multi_turn",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "C06zh_clinical_pharmacy",
-        "C20zh_mental_health_social_work",
-        "C29zh_pediatric_medication"
-      ],
-      "axes": [
-        "Health"
-      ]
-    },
-    {
-      "dataset": "multi_turn",
-      "checked": [
-        "5680b8b11ff2ee5dd2b07b89086a29a5c5c984d7"
-      ],
-      "tasks": [
-        "C03en_real_estate_finance",
-        "C04zh_image_processing",
-        "C06zh_clinical_pharmacy",
-        "C07zh_financial_valuation",
-        "C09zh_ai_video_creation",
-        "C12zh_ecommerce_operations",
-        "C13zh_psychology_statistics",
-        "C14zh_cross_border_compliance",
-        "C15en_structural_seismic_design",
-        "C16en_hr_workforce_planning",
-        "C18en_statistical_analysis_spss",
-        "C19en_ab_testing_sample_size",
-        "C20zh_mental_health_social_work",
-        "C21zh_ecommerce_data_analysis",
-        "C22zh_experimental_psychology",
-        "C23zh_academic_writing",
-        "C24zh_fire_safety_code",
-        "C25zh_construction_cost",
-        "C26zh_public_health",
-        "C27zh_data_automation",
-        "C31zh_restaurant_management",
-        "C32zh_saas_metrics",
-        "C33zh_accessibility_design",
-        "C37zh_income_tax_practice",
-        "C38zh_inventory_management"
-      ],
-      "axes": [
-        "Work"
+        "Mathematics"
       ]
     }
   ]
