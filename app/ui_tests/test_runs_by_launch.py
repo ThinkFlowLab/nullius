@@ -85,6 +85,27 @@ class RunsByLaunch(unittest.TestCase):
         for member in ("osworld1.test_all", "humaneval.humaneval"):
             self.assertIn(f"<li>opencode: {member}: needs more</li>", block)
 
+    def test_a_copied_suite_hash_that_is_no_string_is_unknown_and_the_reason_still_said(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.jobs = []
+            for minute, digest in enumerate((["h"], {"h": 1})):
+                j = write_job(root, f"odd-{minute}", "opencode", {"a": 1}, n_tasks=1)
+                j.started_at = T0 + timedelta(minutes=minute)
+                j.suite = {"key": "smoke", "version": "2026-12", "hash": digest, "members": ["gsm8k.test"],
+                           "unsupported": [{"member": "osworld1.test_all", "why": "needs a desktop"}]}
+                self.jobs.append(j)
+            block, = blocks(self.get("/runs"))
+        self.assertIn("<li>opencode: osworld1.test_all: needs a desktop</li>", block)
+
+    def test_copied_records_of_one_suite_read_it_once(self):
+        from nullius.standard.runner import suites
+        jobs = [SimpleNamespace(identity={"agent": "opencode"}, agent_name="opencode",
+                                suite={"key": "smoke", "version": "2026-12", "hash": "h", "unsupported": [{"member": f"m{i}", "why": "no"}]})
+                for i in range(24)]
+        with patch.object(suites, "find", return_value=None) as find:
+            self.assertEqual(len(web.runs._unsupported_of(jobs)), 24)
+        self.assertEqual(find.call_count, 1)
+
     def test_a_merge_replaces_only_its_sources_in_counts_and_launches(self):
         with tempfile.TemporaryDirectory() as root:
             jobs = []

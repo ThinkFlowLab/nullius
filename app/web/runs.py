@@ -363,15 +363,19 @@ def offered(ws=None) -> list:
 def _unsupported_of(jobs) -> list:
     """The members unsupported for the agents of a suite's launch as its jobs recorded them (``Job.suite``), each
     job read, once per suite hash, agent and member: [{member, why, name, tasks}], ``tasks`` 0 when the suite at
-    that hash is not here."""
-    out, seen = [], set()
+    that hash is not here or the hash is no string. Each suite named is read once."""
+    out, seen, found = [], set(), {}
     for j in jobs:
-        name, record = j.identity.get("agent") or j.agent_name, suites.recorded(j.suite.get("unsupported")) or ()
-        s = suites.find(f"{j.suite.get('key')}@{j.suite.get('version')}") if record else None
-        units = {m["id"]: len(m["units"]) for m in s["members"]} if s and s["hash"] == j.suite.get("hash") else {}
+        name, record = str(j.identity.get("agent") or j.agent_name), suites.recorded(j.suite.get("unsupported")) or ()
+        digest = j.suite.get("hash") if isinstance(j.suite.get("hash"), str) else None
+        ref = f"{j.suite.get('key')}@{j.suite.get('version')}"
+        if record and ref not in found:
+            found[ref] = suites.find(ref)
+        s = found.get(ref)
+        units = {m["id"]: len(m["units"]) for m in s["members"]} if s and digest and s["hash"] == digest else {}
         for x in record:
-            if (j.suite.get("hash"), name, x["member"]) not in seen:
-                seen.add((j.suite.get("hash"), name, x["member"]))
+            if (digest, name, x["member"]) not in seen:
+                seen.add((digest, name, x["member"]))
                 out.append(dict(x, name=name, tasks=units.get(x["member"], 0)))
     return out
 
