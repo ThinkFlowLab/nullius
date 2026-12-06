@@ -179,7 +179,9 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     kept = lambda j: j.job_id not in hide_runs and "@".join(at(j)) not in hide_versions
     trials = {}
     shown_runs = {key: [j for j in runs if kept(j)] for key, runs in grouped.items()}
-    apart = unsupported(suite, benchmarks, shown_runs) if suite else {}
+    # what a run records unsupported holds whatever version is hidden: a hidden run alone leaves it out; each task
+    # is then shown by its own version
+    apart = unsupported(suite, benchmarks, {key: [j for j in runs if j.job_id not in hide_runs] for key, runs in grouped.items()}) if suite else {}
     shown_version = lambda t: "@".join(t[:2]) not in hide_versions
     pinned = _pinned(suite, benchmarks) if suite else {}
     every = [(*at, u) for at, units in pinned.values() for u in units if shown_version(at)] if suite else None

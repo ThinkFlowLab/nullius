@@ -275,6 +275,23 @@ class Unsupported(unittest.TestCase):
         self.assertEqual([(r["agent"], r["rank"]["capabilities"], r["suite"]["shared_rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, None), ("goose", 2, None)])
         self.assertEqual(weights.percent(1 / 16), "6.3%")                     # a tie rounds as the page's toFixed does
 
+    def test_a_hidden_version_leaves_what_its_runs_recorded_unsupported_elsewhere(self):
+        # Goose: 3 of 3 Shop, 1 of 1 Mail; its Shop run records Desk unsupported. Shop hidden: Mail and Desk remain
+        three = dict(self.SUITE, members=self.SUITE["members"] + [{"id": "mail.all", "benchmark": "mail", "version": "m1", "dataset": "all", "units": ["p"]}])
+        benchmarks = self.BENCHMARKS + [{"key": "mail", "_version": "m1", "label": "Mail", "datasets": [{"id": "all"}]}]
+        mail = of("goose", "mail", {})
+        mail.trials = [replace(t, task_name=f"mail/{t.unit}", benchmark="mail", benchmark_version="m1") for t in of("goose", "mail", {"p": "resolved"}).trials]
+        mail = replace(mail, dataset="all", identity=dict(mail.identity, benchmark="mail", benchmark_version="m1"), suite=self.mark("mail.all"))
+        shop = replace(self.jobs[2], suite=dict(self.jobs[2].suite, members=["shop.retail"]))
+        labels_ = dict(self.LABELS, mail=labels.check({"schema": 1, "labels": [{"axes": ["Execution"]}]}, benchmarks))
+        got = board.build([shop, mail], AGENTS, benchmarks, labels_, suite=three, hide_versions=["shop@v1"])
+        goose = next(r for r in got["rows"] if r["agent"] == "goose")["suite"]
+        self.assertEqual({k: goose[k] for k in ("n", "resolved", "supported", "unsupported", "unmeasured", "adjusted")},
+                         {"n": 3, "resolved": 1 / 3, "supported": 1, "unsupported": 2, "unmeasured": 0, "adjusted": {"n": 1, "resolved": 1, "mean_score": 1}})
+        # a hidden run is left out whole, its record too
+        got = board.build([shop, mail], AGENTS, benchmarks, labels_, suite=three, hide_runs=[shop.job_id])
+        self.assertEqual(next(r for r in got["rows"] if r["agent"] == "goose")["suite"]["unsupported"], 0)
+
     def test_every_version_the_suite_pins_is_offered_and_its_labels_said(self):
         del self.jobs[1]                                                       # Desk recorded only as unsupported
         copied = labels.Labels(self.LABELS["desk"].rules, copies=(labels.Copies("all", "more", frozenset({"d2"}), (("x", "z"),)),))
