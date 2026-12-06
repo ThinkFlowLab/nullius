@@ -330,10 +330,12 @@ ran it. A run that records the version with another task list is left out and
 named in a warning. An agent is one row there, whatever backend each member's run got.
 Each row's *Suite* line counts every task of the suite, of the versions shown, whatever the view, the axes or
 the other rows: a member its runs record as Unsupported for it, and a task it did not measure, count as misses,
-so every row shares one denominator. It says how many tasks are supported (measured), Unsupported and unmeasured;
-*Suite adjusted* is the rates over the supported ones. Neither is ranked. Outside a suite nothing is Unsupported.
-Every other rule is unchanged: the axes, Overall and ranks compare the measured tasks, and coverage still counts
-against the whole benchmark version's labelled tasks.
+so every row shares one denominator. It leads the row and ranks the rows, in either view. It says how many tasks
+are supported (every task but the Unsupported ones), Unsupported, and unmeasured (supported, with no verdict: a
+setup error, for example). *Suite adjusted* is the rates over the supported tasks, an unmeasured one a miss.
+Outside a suite nothing is Unsupported. Every other rule is unchanged: the axes and Overall compare the measured
+tasks, there named *Shared Overall* and ranked as the *Shared Overall rank*, and coverage still counts against the
+whole benchmark version's labelled tasks.
 
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved

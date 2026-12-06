@@ -508,11 +508,13 @@
     if(url&&!url.includes('#'))mark.append(element('img',null,{src:url,alt:''}));
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
     name.append(element('h2',current.name),element('small',[current.company,current.version_label,setup(current)].filter(Boolean).join(' · ')));who.append(mark,name);
-    /* the server's rank, of the ranked rows of the cohort it scored */
-    const rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
+    /* the server's rank, of the ranked rows of the cohort it scored; a suite's board leads with the Suite line and its rank */
+    const suiteOf=current.suite, rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});
-    figure.append(element('span',total?.resolved==null?'–':`${(total.resolved*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
-    const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(total?.resolved||0)*100}%`;bar.append(fill);
+    const rankText=(at,of)=>at?`rank ${at} of ${of}`:'not ranked', overallRank=!shared?'not comparable':rankText(rank,ranked);
+    const lead=suiteOf?suiteOf.resolved:total?.resolved;
+    figure.append(element('span',lead==null?'–':`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',suiteOf?rankText(suiteOf.rank,data.rows.filter(r=>r.suite?.rank).length):overallRank,{class:'muted'}));
+    const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(lead||0)*100}%`;bar.append(fill);
     const against=comparedName()||'the field';
     const differences=data[family].map(name=>({name,d:value(current,name)!=null&&compared(name)!=null?value(current,name)-compared(name):null})).filter(v=>v.d!=null).sort((a,b)=>b.d-a.d);
     const baseline=row(versus)?overall(row(versus)):null;
@@ -520,11 +522,12 @@
     /* a difference reads green above the reference and red below it */
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
     const named=v=>v?[`${v.name} `,change(v.d)]:['–'];
-    if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
     /* a suite's board: every task of the suite, the unsupported and unmeasured ones as misses, whatever the view or the axes */
-    const suiteOf=current.suite;
     if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${suiteOf.n} tasks · ${suiteOf.supported} supported · ${suiteOf.unsupported} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.name).join(', ')}`:''} · ${suiteOf.unmeasured} unmeasured`]]);
     if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
+    /* there, Overall is the other figure, named for the tasks it compares */
+    if(suiteOf)lines.push([shared?'Shared Overall':'Overall',[percent(total?.resolved)]],[shared?'Shared Overall rank':'Overall rank',[overallRank]]);
+    if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
     if(baseline!=null&&overall(current)!=null)lines.push([`Overall against ${against}`,[change(overall(current)-baseline)]]);
     if(shared)lines.push([`Best against ${against}`,named(differences[0])],[`Weakest against ${against}`,named(differences.at(-1))]);
     lines.push(['Time per attempt',[amount('time',measures(current).time?.value)]],['Cost per attempt',[amount('cost',measures(current).cost?.value)]]);

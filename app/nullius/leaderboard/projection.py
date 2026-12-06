@@ -24,8 +24,9 @@ apart as a cell's rates are, a version with no task it reads there left out: bes
 ``suite``, a suite's board alone: the suite's tasks (benchmark, version, dataset, unit), and by row those of the
 members its agent does not fit (``unsupported``). Each row then holds ``suite``, over every one of those tasks
 whatever its axes or the other rows: both rates with the tasks it did not measure as misses, so every row shares one
-denominator, how many it measured (``supported``), how many are unsupported and how many are still unmeasured, and
-``adjusted``, both rates over the tasks it measured. A task of the row's own runs wins over a record. Never ranked.
+denominator, how many it fits (``supported``: every task but the unsupported ones), how many are unsupported, how
+many it fits but did not measure (``unmeasured``), and ``adjusted``, both rates over the tasks it fits, an unmeasured
+one a miss. A task of the row's own runs wins over a record. The board ranks it (``board``).
 
 Coverage is a row's evaluated tasks of an axis over the tasks the labels give it at the
 versions its own runs record, counted from the listings given; ``labelled`` is None, shown "?", when one of them is
@@ -315,9 +316,10 @@ def _base(unchecked, axes, cohort, defined, listings, labels, suite, unsupported
             return None
         got = [tasks[tid] for tid in every if tid in tasks and tasks[tid].resolved is not None]
         no = {same(*raw, recorded=False) for raw in unsupported.get(key, ())} & every - {t.id for t in got}
-        n = len(every)
-        return {"n": n, "resolved": sum(t.resolved for t in got) / n if n else None, "mean_score": sum(t.score for t in got) / n if n else None,
-                "supported": len(got), "unsupported": len(no), "unmeasured": n - len(got) - len(no), "adjusted": _rates(got),
+        over = lambda n: {"n": n, "resolved": sum(t.resolved for t in got) / n if n else None,
+                          "mean_score": sum(t.score for t in got) / n if n else None}
+        n, fit = len(every), len(every) - len(no)
+        return {**over(n), "supported": fit, "unsupported": len(no), "unmeasured": fit - len(got), "adjusted": over(fit),
                 "benchmarks": [dict(benchmark=b, version=v) for b, v in sorted({tid[:2] for tid in no})]}
     evaluated = {key: {tid for tid, t in tasks.items() if t.resolved is not None} for key, (tasks, _, _) in per_row.items()}
     # nothing asked: the rows a shown axis can score; one with other tasks only would leave no task shared
@@ -330,7 +332,8 @@ def _base(unchecked, axes, cohort, defined, listings, labels, suite, unsupported
     held = {"shared": holders(shared), "every": holders(set().union(*evaluated.values()))}
     seen = sorted({(j.identity["benchmark"], j.identity["benchmark_version"]) for _, runs, _ in per_row.values() for j in runs})
     warnings = []
-    for benchmark, version in seen:
+    # a suite's version no row ran still counts its tasks in the Suite line: its labels are said too
+    for benchmark, version in sorted(set(seen) | {raw[:2] for raw in suite or ()}):
         own = labels.get(benchmark, none)
         warnings += [f"{benchmark} {labelling.FILE}: {p}" for p in own.problems]
         n = sum(len(r.tasks) for r in own.unchecked(version))

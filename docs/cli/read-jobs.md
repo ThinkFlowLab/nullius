@@ -86,7 +86,7 @@ the document was read; an invalid root exits 3, invalid arguments or an unknown 
 
 | Option | Meaning |
 | --- | --- |
-| `--suite KEY@VERSION` | The board of one [suite](../concepts.md): only the runs that record it, over its tasks alone. Each row's `Suite` line counts every task of the suite, a member Unsupported for its agent and a task it did not measure as misses, with a `Suite adjusted` line over the supported tasks. `KEY` is its default version |
+| `--suite KEY@VERSION` | The board of one [suite](../concepts.md): only the runs that record it, over its tasks alone. Each row's `Suite` line counts every task of the suite, a member Unsupported for its agent and a task it did not measure as misses, with a `Suite adjusted` line over the tasks it fits; the Suite line leads and ranks the rows, and Overall is `Shared Overall`. `KEY` is its default version |
 | `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
 | `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
 | `--hide-axis AXIS`, `--show-axis AXIS` | Leave an axis out of the columns and Overall; show one hidden by default |

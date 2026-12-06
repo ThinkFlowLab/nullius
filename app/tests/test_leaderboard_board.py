@@ -1,11 +1,14 @@
 """The board over labelled tasks: the cohort is applied before scoring, only shared tasks rank, a hidden axis leaves
 Overall, a hidden run lets another count, and runs set aside are said once per benchmark version."""
+import io
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from unittest.mock import patch
 
 from tests.test_leaderboard_labels import BENCH, GOOD, run
-from nullius.leaderboard import board, cli, labels, projection
+from nullius.leaderboard import board, cli, labels, projection, weights
 
 AGENTS = [{"key": key, "label": key.capitalize(), "company": "Maker", "_version": "1", "_default": "1"} for key in ("codex", "goose", "idle")]
 BENCHMARKS = [dict(b, label="Shop") for b in BENCH]
@@ -217,7 +220,7 @@ class Unsupported(unittest.TestCase):
         return got, {r["agent"]: r for r in got["rows"] if r["has_runs"]}
 
     def goose(self, suite):
-        return {"n": 5, "resolved": .6, "mean_score": .6, "supported": 3, "unsupported": 2, "unmeasured": 0,
+        return {"n": 5, "resolved": .6, "mean_score": .6, "supported": 3, "unsupported": 2, "unmeasured": 0, "rank": 1,
                 "adjusted": {"n": 3, "resolved": 1, "mean_score": 1}, "benchmarks": [{"benchmark": "desk", "version": "d1", "name": "Desk d1"}]} == suite
 
     def test_the_suite_line_counts_every_task_with_the_unsupported_ones_apart_and_the_adjusted_rates(self):
@@ -229,7 +232,7 @@ class Unsupported(unittest.TestCase):
         self.assertEqual((rows["goose"]["every"]["overall"]["capabilities"]["n"], rows["goose"]["evaluated"]), (3, 3))
         self.assertIn({"id": "desk@d1", "name": "Desk d1", "hidden": False}, got["versions"])
         lines = list(cli._lines(got, rows["goose"]))
-        self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", lines)
+        self.assertIn("  Suite: 60% · mean score 60% · rank 1 · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", lines)
         self.assertIn("  Suite adjusted: 100% · mean score 100% · 3 supported", lines)
         self.assertFalse(any("Suite adjusted" in line for line in cli._lines(got, rows["codex"])))
         # a hidden version takes its tasks out of every row's line, and stays listed to show again
@@ -241,14 +244,41 @@ class Unsupported(unittest.TestCase):
         self.jobs[1] = self.desk({"x": "setup_error", "y": "setup_error"})             # Codex measured no Desk task
         got, rows = self.build(suite=self.SUITE)
         self.assertTrue(self.goose(rows["goose"]["suite"]), rows["goose"]["suite"])
-        self.assertEqual({k: rows["codex"]["suite"][k] for k in ("resolved", "supported", "unsupported", "unmeasured")},
-                         {"resolved": .4, "supported": 3, "unsupported": 0, "unmeasured": 2})
+        # Codex fits Desk: its failed setups are misses, of the Suite and of Suite adjusted alike, and still said
+        self.assertEqual({k: rows["codex"]["suite"][k] for k in ("resolved", "supported", "unsupported", "unmeasured", "adjusted")},
+                         {"resolved": .4, "supported": 5, "unsupported": 0, "unmeasured": 2, "adjusted": {"n": 5, "resolved": .4, "mean_score": .4}})
+        self.assertIn("  Suite: 40% · mean score 40% · rank 2 · 5 tasks · 5 supported · 0 unsupported · 2 unmeasured", list(cli._lines(got, rows["codex"])))
         # Desk with no axis, or Execution hidden: the line still counts it
         bare = dict(self.LABELS, desk=labels.check({"schema": 1, "labels": []}, self.BENCHMARKS))
         for asked in ({"labels_": bare, "tasks": "every"}, {"hide_axes": ["Execution"]}):
             got, rows = self.build(suite=self.SUITE, **asked)
             self.assertTrue(self.goose(rows["goose"]["suite"]), (asked, rows["goose"]["suite"]))
-            self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", list(cli._lines(got, rows["goose"])))
+            self.assertIn("  Suite: 60% · mean score 60% · rank 1 · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", list(cli._lines(got, rows["goose"])))
+
+    def test_under_a_suite_the_suite_line_leads_and_ranks_and_overall_is_the_shared_one(self):
+        self.jobs[1] = self.desk({"x": "resolved", "y": "resolved"})               # Codex: 4 of 5, Goose: 3 of 5
+        got, rows = self.build(suite=self.SUITE)
+        self.assertEqual([(r["agent"], r["suite"]["rank"], r["rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, 2), ("goose", 2, 1)])
+        self.assertIn("  Capabilities Shared Overall: 66.7% · mean score 66.7% · 3 shared · Shared Overall rank 2", list(cli._lines(got, rows["codex"])))
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
+                patch.object(cli.service, "document", return_value=dict(got, notice="", suites=[{"id": got["suite"], "name": "Demo"}])), redirect_stdout(out):
+            self.assertEqual(cli.main([root, "--suite", got["suite"]]), 0)
+        heads = [line.split("\t") for line in out.getvalue().splitlines() if "\t" in line]
+        self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex", "80%"), ("2", "Goose", "60%")])
+        # every view: the Suite line still ranks, Overall does not
+        got, rows = self.build(suite=self.SUITE, tasks="every")
+        self.assertEqual([(r["agent"], r["suite"]["rank"], r["rank"]["capabilities"]) for r in got["rows"]], [("codex", 1, None), ("goose", 2, None)])
+        self.assertEqual(weights.percent(1 / 16), "6.3%")                     # a tie rounds as the page's toFixed does
+
+    def test_every_version_the_suite_pins_is_offered_and_its_labels_said(self):
+        del self.jobs[1]                                                       # Desk recorded only as unsupported
+        copied = labels.Labels(self.LABELS["desk"].rules, copies=(labels.Copies("all", "more", frozenset({"d2"}), (("x", "z"),)),))
+        got, _ = self.build(dict(self.LABELS, desk=copied), suite=self.SUITE)
+        self.assertIn("desk d1: 1 task copies not checked at this version, counted apart", got["warnings"])
+        self.jobs[1] = replace(self.jobs[1], suite=dict(self.jobs[1].suite, unsupported=[]))   # and now not even that
+        got, _ = self.build(suite=self.SUITE)
+        self.assertIn({"id": "desk@d1", "name": "Desk d1", "hidden": False}, got["versions"])
 
     def test_a_run_of_the_member_wins_over_a_record_and_a_change_of_the_record_is_read_again(self):
         self.jobs[2] = replace(self.jobs[2], suite=dict(self.jobs[2].suite, unsupported=[]))        # the same runs, another record

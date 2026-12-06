@@ -64,7 +64,7 @@ def _lines(result, row):
         yield f"  Warning: {warning}"
     own = row["suite"]
     if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
-        yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{own['n']} tasks · {own['supported']} supported"
+        yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{'rank %s · ' % own['rank'] if own['rank'] else ''}{own['n']} tasks · {own['supported']} supported"
                f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] for b in own['benchmarks'])}" if own["benchmarks"] else "")
                + f" · {own['unmeasured']} unmeasured")
         if own["supported"] < own["n"]:
@@ -72,9 +72,11 @@ def _lines(result, row):
     if not view:
         return
     counted = lambda cell: f"{cell['n']} shared" if shared else f"{cell['n']} tasks, not comparable"
+    # under a suite the Suite line leads: Overall is then named for the tasks it compares
+    overall, ranked = ("Shared Overall", "Shared Overall rank") if own and shared else ("overall", "rank")
     for family in labelling.FAMILIES:
         cell, rank = view["overall"][family], row["rank"][family]
-        yield f"  {family.capitalize()} overall: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · rank {rank}" if rank else "")
+        yield f"  {family.capitalize()} {overall}: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · {ranked} {rank}" if rank else "")
     yield f"  pass^3: {_pass3(view['pass3'])}"
     for axis in result["axes"]:
         cell, coverage = view["axes"][axis], row["coverage"][axis]
@@ -144,7 +146,9 @@ def main(argv=None):
         print(f"{axis}: {result['about'][axis]['definition']}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
-        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(overall)}")
+        # a suite's board leads with the Suite line, its rank and Resolved
+        rank, lead = (row["suite"]["rank"], row["suite"]["resolved"]) if row["suite"] else (row["rank"]["capabilities"], overall)
+        print(f"{rank or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0

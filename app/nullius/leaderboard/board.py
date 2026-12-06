@@ -12,7 +12,8 @@ it at its hash, only its tasks, and only the rows that ran it; every other rule 
 records the version with another list is left out and said. There alone, an agent is one row whatever backend each
 member's run got, and each row holds ``suite``: its rates over the suite's every task, those of its versions not
 hidden, the members its runs record as unsupported for it (``unsupported``) and the tasks it did not measure counted
-as misses, beside its ``adjusted`` rates over the tasks it measured (``projection``). The axes compare as anywhere.
+as misses, beside its ``adjusted`` rates over the tasks it fits (``projection``). Its Suite Resolved ranks the rows
+in either view (``suite.rank``) and orders them; the axes and Overall compare as anywhere, the Shared Overall rank.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
@@ -179,7 +180,8 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     shown_runs = {key: [j for j in runs if kept(j)] for key, runs in grouped.items()}
     apart = unsupported(suite, benchmarks, shown_runs) if suite else {}
     shown_version = lambda t: "@".join(t[:2]) not in hide_versions
-    every = [(*at, u) for at, units in _pinned(suite, benchmarks).values() for u in units if shown_version(at)] if suite else None
+    pinned = _pinned(suite, benchmarks) if suite else {}
+    every = [(*at, u) for at, units in pinned.values() for u in units if shown_version(at)] if suite else None
     got = projection.project(shown_runs, benchmarks, labels, suite=every,
                              unsupported={key: [t for t in ids if shown_version(t)] for key, ids in apart.items()},
                              cohort=rows, axes=shown, unchecked=unchecked, listings=listings, trials=trials,
@@ -235,7 +237,13 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         ranks = weights.competition([r for r in out if r["shared"]], lambda r: r["shared"]["overall"][family]["resolved"]) if tasks == "shared" else {}
         for row in out:
             row["rank"][family] = ranks.get(row["key"])
-    out.sort(key=lambda r: (r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
+    # a suite's board leads with the Suite line: every row over one denominator, so ranked in either view
+    ranks = weights.competition([r for r in out if r["suite"]], lambda r: r["suite"]["resolved"]) if suite else {}
+    for row in out:
+        if row["suite"]:
+            row["suite"]["rank"] = ranks.get(row["key"])
+    led = lambda r: (r["suite"]["rank"] is None, r["suite"]["rank"] or 0) if suite else ()
+    out.sort(key=lambda r: (*led(r), r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
     compared = next((r["shared"] for r in out if r["shared"]), None)
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
     counted = {id for r in out for id in r["runs"]}
@@ -250,8 +258,8 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
                                            for version, ids in sorted(aside.items())],
             "set_aside": [{"benchmark": b, "version": v, "runs": sorted(ids)} for (b, v), ids in sorted(aside.items())],
             "versions": [{"id": "@".join(version), "name": name(*version), "hidden": "@".join(version) in hide_versions}
-                         # one unsupported for a row is a version of the board, whether or not another row ran it
-                         for version in sorted({version for version, *_ in recorded} | {t[:2] for ids in apart.values() for t in ids})],
+                         # each version the suite pins is one of its board, whether or not a row ran it
+                         for version in sorted({version for version, *_ in recorded} | {at[:2] for at, _ in pinned.values()})],
             "runs": [{"id": id, "row": key, "benchmark": name(*version), "version": "@".join(version), "dataset": dataset,
                       "hidden": id in hide_runs, "counts": id in counted} for version, id, key, dataset in recorded],
             "selected": out[0]["key"] if out else None,
