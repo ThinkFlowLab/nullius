@@ -173,20 +173,7 @@
         "HumanEval/163"
       ],
       "axes": [
-        "Coding"
-      ]
-    },
-    {
-      "dataset": "humaneval",
-      "checked": [
-        "6d43fb980f9fee3c892a914eda09951f772ad10d"
-      ],
-      "tasks": [
-        "HumanEval/41",
-        "HumanEval/71"
-      ],
-      "axes": [
-        "Reasoning"
+        "Software engineering"
       ]
     }
   ]
