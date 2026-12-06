@@ -324,11 +324,11 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.locator('[data-tools-btn="sort"]').click()
         listed = [t.strip() for t in self.page.locator('[data-tools="sort"] fieldset').first.locator('label:visible').all_inner_texts()]
         # the columns the table shows, and columns only: a domain with no shared task keeps its column
-        self.assertEqual(listed, ['Default', '#', 'Agent', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Money', 'Health', 'Home', 'Work',
+        self.assertEqual(listed, ['Default', '#', 'Agent', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Finance', 'Health', 'Home', 'Work', 'Mathematics', 'Natural sciences', 'Telecommunications', 'Software engineering',
                                   'Steps', 'Time', 'Tool calls', 'Cost'])
         # Columns lists the shown family's axes and never the other's
         columns = lambda: {t.strip() for t in self.page.locator('[data-tools="columns"] label:visible').all_inner_texts()}
-        capabilities, domains = ({a for a in labels.FAMILIES[family] if a not in labels.HIDDEN} for family in ("capabilities", "domains"))
+        capabilities, domains = (set(labels.FAMILIES[family]) for family in ("capabilities", "domains"))
         self.page.keyboard.press("Escape")
         self.page.locator('[data-tools-btn="columns"]').click()
         self.assertEqual((columns() & capabilities, columns() & domains), (set(), domains))
