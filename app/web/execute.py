@@ -396,7 +396,12 @@ def _rest_of(queue: str):
     base = str(r["recipe"].get("name") or "")
     taken = {(e.plan.queue_recipe or {}).get("name") for e in execution.EXECUTIONS.values()}
     name = next(n for n in (f"{base}-rest" + (f"-{i}" if i > 1 else "") for i in range(1, 1000)) if n not in taken)
-    recipe = dict(r["recipe"], name=name, only=[list(k) for k in marks], rest_of={"queue": r["root"], "max_usd": r["ceiling"]},
+    # the version the launch ran, never the suite's default now: gone, the rest is no longer what was reviewed
+    versions = {(m.get("key"), m.get("version")) for m in marks.values()}
+    ref = "@".join(next(iter(versions))) if len(versions) == 1 and all(isinstance(x, str) for x in next(iter(versions))) else ""
+    if not ref or not suites.find(ref):
+        return jsonify(ok=False, error="The suite version this launch ran is no longer here: review the suite again in the builder."), 409
+    recipe = dict(r["recipe"], benchmark=ref, name=name, only=[list(k) for k in marks], rest_of={"queue": r["root"], "max_usd": r["ceiling"]},
                   **({"max_usd": left} if left is not None else {}))
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
                                   boat_size_problem=boat_size_problem, unpriced=unpriced)

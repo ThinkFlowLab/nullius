@@ -255,6 +255,26 @@ class SuiteRoutes(unittest.TestCase):
             self.assertIn("The suite reviewed is no longer in the catalogue", r.get_json()["error"])
         self.assertEqual(self.started, [])
 
+    def test_the_rest_runs_the_suite_version_its_launch_ran_never_the_default_now(self):
+        self.assertEqual(self.run_it().status_code, 200)
+        first, second = self.started
+        first.state = "failed"; first._save()
+        second.state = "done"; second._save()
+        path = self.tmp / "catalogue" / "suites" / "smoke" / "suite.json"
+        doc = json.loads(path.read_text())
+        doc["versions"]["2027-01"] = doc["versions"]["2026-12"]                      # the same tasks, the default now
+        doc["default"] = "2027-01"
+        ran = doc["versions"].pop("2026-12")
+        path.write_text(json.dumps(doc))
+        r, status = self.rest(first.plan.queue)                                    # the version it ran is gone
+        self.assertEqual((status, len(self.started)), (409, 2), r.get_json())
+        self.assertIn("The suite version this launch ran is no longer here", r.get_json()["error"])
+        doc["versions"]["2026-12"] = ran
+        path.write_text(json.dumps(doc))
+        r, status = self.rest(first.plan.queue)
+        self.assertEqual((status, len(self.started)), (200, 3), r.get_json())
+        self.assertEqual((self.started[-1].plan.recipe["suite"]["version"], self.started[-1].plan.recipe["suite"]["member"]), ("2026-12", first.plan.recipe["suite"]["member"]))
+
     def test_the_rest_keeps_the_backend_reviewed_before_any_error_it_causes(self):
         # no yes to running unsandboxed: the agent left on this machine would be an error of the compile
         both = dict(self.PARTIAL, others=["opencode", "digitalmate@0.1.13"], datasets=["gsm8k.test", "simpleqa.simpleqa"], unsandboxed=False)
