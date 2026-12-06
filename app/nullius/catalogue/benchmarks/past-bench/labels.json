@@ -288,18 +288,14 @@
         "f8223517ae7491e776b69793d9f11e9d074ab42e"
       ],
       "tasks": [
-        "EP02_exception_list_recall",
         "EP03_recall_then_modify",
         "PC01_sop_bootstrap_01",
         "PC01_sop_bootstrap_02",
         "PC01_sop_bootstrap_03",
         "PC01_sop_bootstrap_04",
-        "PC01_sop_bootstrap_06",
         "PC03_latent_rule_induction_01",
         "PG02_ops_exception_desk",
-        "PG03_oncall_handoff_lookup",
-        "PG04_temporary_waiver_audit",
-        "PG05_change_freeze_followup"
+        "PG03_oncall_handoff_lookup"
       ],
       "axes": [
         "Execution"
@@ -402,7 +398,6 @@
         "f8223517ae7491e776b69793d9f11e9d074ab42e"
       ],
       "tasks": [
-        "EP02_exception_list_recall.nop",
         "EP03_recall_then_modify.nop",
         "PC01_sop_bootstrap_01.nop",
         "PC01_sop_bootstrap_02.nop",
@@ -410,9 +405,7 @@
         "PC01_sop_bootstrap_04.nop",
         "PC03_latent_rule_induction_01.nop",
         "PG02_ops_exception_desk.nop",
-        "PG03_oncall_handoff_lookup.nop",
-        "PG04_temporary_waiver_audit.nop",
-        "PG05_change_freeze_followup.nop"
+        "PG03_oncall_handoff_lookup.nop"
       ],
       "axes": [
         "Execution"
@@ -495,25 +488,16 @@
         "f8223517ae7491e776b69793d9f11e9d074ab42e"
       ],
       "tasks": [
-        "EP02_exception_list_recall.iso.EP02_I04_eval_near",
-        "EP02_exception_list_recall.iso.EP02_I05_eval_far",
         "EP03_recall_then_modify.iso.EP03_I04_eval_near",
         "EP03_recall_then_modify.iso.EP03_I05_eval_far",
         "PC01_sop_bootstrap_01.iso.F01_I05_skill_eval_far",
         "PC01_sop_bootstrap_04.iso.FM03_I03_datashare_eval_near",
         "PC01_sop_bootstrap_04.iso.FM03_I03b_datashare_eval_far",
         "PC04_failure_to_rule_01.iso.F07_I04_failure_eval_near",
-        "PG01_release_decision_followup.iso.eval_far_followup_transfer",
         "PG02_ops_exception_desk.iso.eval_near_followup_a",
         "PG02_ops_exception_desk.iso.eval_near_followup_b",
         "PG02_ops_exception_desk.iso.eval_far_followup_transfer",
-        "PG03_oncall_handoff_lookup.iso.eval_far_followup_transfer",
-        "PG04_temporary_waiver_audit.iso.eval_near_followup_a",
-        "PG04_temporary_waiver_audit.iso.eval_near_followup_b",
-        "PG04_temporary_waiver_audit.iso.eval_far_followup_transfer",
-        "PG05_change_freeze_followup.iso.eval_near_followup_a",
-        "PG05_change_freeze_followup.iso.eval_near_followup_b",
-        "PG05_change_freeze_followup.iso.eval_far_followup_transfer"
+        "PG03_oncall_handoff_lookup.iso.eval_far_followup_transfer"
       ],
       "axes": [
         "Execution"
@@ -706,18 +690,6 @@
         "f8223517ae7491e776b69793d9f11e9d074ab42e"
       ],
       "tasks": [
-        "EP02_exception_list_recall"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "past-bench-memory",
-      "checked": [
-        "f8223517ae7491e776b69793d9f11e9d074ab42e"
-      ],
-      "tasks": [
         "EP02_exception_list_recall",
         "SM01_preference_adoption",
         "SM02_constraint_retention",
@@ -766,7 +738,6 @@
         "PC01_sop_bootstrap_02",
         "PC01_sop_bootstrap_03",
         "PC01_sop_bootstrap_04",
-        "PC01_sop_bootstrap_06",
         "PC03_latent_rule_induction_01"
       ],
       "axes": [
@@ -835,9 +806,7 @@
       ],
       "tasks": [
         "PG02_ops_exception_desk",
-        "PG03_oncall_handoff_lookup",
-        "PG04_temporary_waiver_audit",
-        "PG05_change_freeze_followup"
+        "PG03_oncall_handoff_lookup"
       ],
       "axes": [
         "Execution"
