@@ -1989,7 +1989,7 @@ class Run:
         name = os.path.basename(trial)
         ws, home = os.path.join(trial, "workspace"), os.path.join(trial, ".home")
         earlier = os.path.join(trial, ".work", f"earlier.{time.time_ns()}")
-        for part in (os.path.join(".work", "relay"), "result.json", "verifier", "agent"):
+        for part in (os.path.join(".work", "relay"), "result.json", "verifier", "agent", "workspace", ".home"):
             if os.path.lexists(os.path.join(trial, part)):
                 os.makedirs(earlier, exist_ok=True)
                 os.replace(os.path.join(trial, part), os.path.join(earlier, os.path.basename(part)))
@@ -2106,6 +2106,11 @@ class Run:
                 checking = (checking[0], time.time())
             except jsonl.Failed as e:
                 raise _Ended(_kind(e, "VerifierError"), str(e), retryable=not isinstance(e, jsonl.NoReply))
+            try:
+                job.reward(score)
+            except Exception:                    # noqa: BLE001 - a reward its trial cannot record is the driver's error, never the run's
+                said, score = score.get("reward"), None
+                raise _Ended("VerifierError", f"score: the reward is not a number: {json.dumps(said)[:200]}")
             finished = True
         except _Ended as e:
             exc = (e.kind, e.said)
