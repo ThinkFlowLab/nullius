@@ -1118,6 +1118,14 @@ class ProcTest(unittest.TestCase):
             self.p.request("boom")
         self.assertEqual(self.p.request("echo"), {"got": {}})
 
+    def test_a_line_that_is_not_utf8_is_raised_and_the_reader_reads_on(self):
+        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(b'caf\\xe9\\n{}\\n'); sys.stdout.flush()\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, r"x: the reply is not UTF-8: b'caf\\xe9\\n'"):
+            q.request("x", timeout=10)                      # at once, not "no reply in 10 s"
+        self.assertEqual(q.request("y", timeout=10), {})    # the line after it: the reader read on
+
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
                        os.path.join(self.tmp, "log2")).start()
