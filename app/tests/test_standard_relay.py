@@ -196,6 +196,24 @@ class RelayTest(unittest.TestCase):
         rec = self.relay.calls("u2")[-1]
         self.assertEqual(rec["reply"]["text"], "hello")
         self.assertEqual(rec["reply"]["usage"]["input"], 7)
+        self.post("u2n", "/chat/completions", {"model": "m", "stream": True, "stream_options": None, "messages": []})
+        self.assertEqual(Upstream.seen[-1][2]["stream_options"], {"include_usage": True})   # null is no options
+
+    def test_a_request_of_the_wrong_shape_is_answered_400_unsent(self):
+        """A model that is no name, stream options that are no object, a length that is no
+        number of bytes: each a 400 saying which, at once, held open or not."""
+        sent = len(Upstream.seen)
+        for body in ({"model": ["m"], "messages": []}, {"model": {"id": "m"}, "messages": []},
+                     {"model": "m", "stream": True, "stream_options": "x", "messages": []}):
+            status, said = self.post("ushape", "/chat/completions", body)
+            self.assertEqual(status, 400, body)
+            self.assertIn(b"not ", said)
+        for length in ("abc", "-1"):
+            with socket.create_connection(self.relay.server.server_address[:2], timeout=5) as s:
+                s.sendall(f"POST /ushape/v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n{{}}".encode())
+                self.assertTrue(s.recv(4096).startswith(b"HTTP/1.0 400 "), length)
+        self.assertEqual(len(Upstream.seen), sent)
+        self.assertEqual(self.relay.calls("ushape"), [])
 
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):
