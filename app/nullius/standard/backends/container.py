@@ -896,16 +896,19 @@ class Loopback:
     default network as the relays are. The relays call it
     ``host.docker.internal`` there too, at the door's address, on port 8000.
     ``role``: a door of a role's own provider (``relay.ROLES``), which the
-    relays call ``<role>.host.docker.internal``, beside the agent's."""
+    relays call ``<role>.host.docker.internal``, beside the agent's.
+    ``container``: the door container's name, where a job has several doors;
+    its label stays ``job``'s."""
 
     NAME = "host.docker.internal"
     DOOR_PORT = 8000                      # not the endpoint's: below 1024 needs a capability on podman
 
-    def __init__(self, base: str, *, image: str = "", job: str = "", role: str = ""):
+    def __init__(self, base: str, *, image: str = "", job: str = "", role: str = "", container: str = ""):
         self.name, self.role = (f"{role}.{self.NAME}" if role else self.NAME), role
         self.target = urllib.parse.urlsplit(base)
         self.base, self.hosts = base, {}
         self.image, self.job = image, job       # the door container's (use_socket_doors)
+        self._name = container
         self._server: Optional[socket.socket] = None
         self.door: Optional[SocketDoor] = None
         self.container: Optional[str] = None
@@ -918,7 +921,7 @@ class Loopback:
     def start(self) -> "Loopback":
         if use_socket_doors():
             self.door = SocketDoor(*self._endpoint())
-            self.container = f"nullius-{slug(self.job)}-model" + (f"-{self.role}" if self.role else "")
+            self.container = self._name or f"nullius-{slug(self.job)}-model" + (f"-{self.role}" if self.role else "")
             try:
                 make_bridge()
                 _docker(door_argv(self.image, name=self.container, job=self.job, port=self.DOOR_PORT,
