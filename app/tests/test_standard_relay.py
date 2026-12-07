@@ -906,6 +906,9 @@ class KeptAlive(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         KeptAlive.seen.append((self.path, dict(self.headers.items()), body))
         KeptAlive.peers.append(self.client_address)
+        if body.get("mode") == "drop":                   # read whole, worked on, then the connection drops without a reply
+            self.close_connection = True
+            return
         if body.get("mode") == "429":
             return self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json",
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
@@ -915,6 +918,7 @@ class KeptAlive(BaseHTTPRequestHandler):
             return self.reply(200, json.dumps(MSG).encode(), "application/json")
         self.reply(200, json.dumps(CHAT).encode(), "application/json",
                    {"x-request-id": "req_1", "Set-Cookie": "track=1", "x-ratelimit-remaining-tokens": "99"})
+        self.close_connection = body.get("mode") == "bye"     # kept, as the reply says, then closed: an idle timeout
 
     def reply(self, status, body, kind, extra=None):
         self.send_response(status)
@@ -980,6 +984,18 @@ class PassThroughTest(unittest.TestCase):
         self.assertEqual((status, json.loads(body)), (200, CHAT))
         self.assertEqual(len(KeptAlive.seen), 2)  # sent once, not twice
         self.assertEqual(r.pool.opened, 2)
+        self.post(r, "u", "/chat/completions", {"model": "m", "messages": [], "mode": "bye"})
+        time.sleep(0.2)                           # the provider closed it while it sat idle
+        status, _, body = self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})
+        self.assertEqual((status, json.loads(body)), (200, CHAT))
+        self.assertEqual((len(KeptAlive.seen), r.pool.opened), (4, 3))
+
+    def test_a_call_the_provider_read_and_dropped_is_not_sent_again(self):
+        r = self.relay(model="m")
+        self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})
+        status, _, _ = self.post(r, "u", "/chat/completions", {"model": "m", "messages": [], "mode": "drop"})
+        self.assertEqual((status, len(KeptAlive.seen), r.pool.opened), (502, 2, 1))   # may have been billed: not twice
+        self.assertEqual([c["status"] for c in r.calls("u")], [200, 502])
 
     def test_headers_go_on_but_the_credentials_and_the_hops(self):
         r = self.relay(model="m")
