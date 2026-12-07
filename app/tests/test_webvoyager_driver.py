@@ -54,10 +54,10 @@ class Case(unittest.TestCase):
         with open(os.path.join(self.up, name), "w") as f:
             f.write(textwrap.dedent(text))
 
-    def answer(self):
+    def answer(self, seconds=600):
         with mock.patch.dict(os.environ, NULLIUS_DATASET=self.dataset):
             return self.driver.answer(unit="ArXiv--0", dir=self.dir, setup="model", model="any",
-                                      base_url="http://127.0.0.1:9/u1/v1", key="relay-word")
+                                      base_url="http://127.0.0.1:9/u1/v1", key="relay-word", deadline=time.time() + seconds)
 
 
 class Answer(Case):
@@ -101,6 +101,11 @@ class Answer(Case):
                     log="INFO - Error occurred, retrying. Error type: AuthenticationError\n")
         self.assertEqual(self.answer()["answer"], "")
 
+    def test_a_run_py_past_its_deadline_is_the_agents_time_out(self):
+        self.write("run.py", "import time\ntime.sleep(60)\n")
+        with self.assertRaisesRegex(self.driver.AgentTimeoutError, "time ran out"):   # a kind Nullius never retries
+            self.answer(self.driver.MARGIN_SECONDS + 2)
+
 
 class Judge(Case):
     def test_a_judge_out_of_time_is_the_judges_failure_with_its_log(self):
@@ -119,9 +124,10 @@ class Judge(Case):
             json.dump([{"role": "system", "content": "s"}, {"role": "assistant", "content": "Action: ANSWER; 42"}], f)
         judge = {"model": "j", "base_url": "http://127.0.0.1:9/u1-judge/v1", "key": "relay-word"}
         t0 = time.monotonic()
-        with mock.patch.object(self.driver, "MARGIN_SECONDS", 598), mock.patch.dict(os.environ, NULLIUS_DATASET=self.dataset):
-            with self.assertRaisesRegex(self.driver.VerifierError, "429 - rate limited"):
-                self.driver.score(unit="ArXiv--0", dir=self.dir, setup="original", judge=judge)
+        with mock.patch.dict(os.environ, NULLIUS_DATASET=self.dataset):
+            with self.assertRaisesRegex(self.driver.VerifierTimeoutError, "429 - rate limited"):
+                self.driver.score(unit="ArXiv--0", dir=self.dir, setup="original", judge=judge,
+                                  deadline=time.time() + self.driver.MARGIN_SECONDS + 2)
         self.assertLess(time.monotonic() - t0, 45)
 
 
