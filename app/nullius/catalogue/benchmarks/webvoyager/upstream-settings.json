@@ -32,7 +32,7 @@
     "setting": "--api_model",
     "values": "an OpenAI chat model",
     "default": "gpt-4-vision-preview",
-    "nullius": "setup:original - gpt-4o; gpt-4-vision-preview is retired, not offered"
+    "nullius": "setup:original"
   },
   {
     "entry": "run.py (model in another's place)",
