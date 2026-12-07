@@ -1397,7 +1397,9 @@ class BackgroundResponsesTest(unittest.TestCase):
                 owner.seen.append((self.command, self.path, self.headers.get("Authorization"), raw))
                 body = json.dumps(owner.reply).encode()
                 if owner.streamed:
-                    body = b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
+                    body = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in owner.streamed) \
+                        if isinstance(owner.streamed, list) else \
+                        b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
                 self.reply(owner.status, body, "text/event-stream" if owner.streamed else "application/json")
 
             do_POST = do_GET = do_DELETE = answer
@@ -1510,6 +1512,20 @@ class BackgroundResponsesTest(unittest.TestCase):
         self.assertEqual(self.led.state()["held_usd"], 0)
         self.assertEqual(self.led.state()["spent_usd"], 0.5)
         self.assertEqual(len([c for c in self.r.calls("u1") if "cost_usd" in c]), 1)
+
+    def test_stream_ended_before_a_terminal_response_settles_its_booking(self):
+        created = {"type": "response.created", "response": dict(self.reply, status="in_progress")}
+        error = {"type": "error", "code": "server_error", "message": "The server had an error"}
+        for i, events in enumerate(([created, error], [created])):
+            self.streamed = events
+            req = urllib.request.Request(self.r.url("u1") + "/responses", method="POST",
+                                         data=json.dumps({"model": "m", "stream": True, "input": "hi"}).encode())
+            with urllib.request.urlopen(req) as got:
+                got.read()
+            self.assertEqual(self.led.state()["held_usd"], 0)
+            self.assertAlmostEqual(self.led.state()["unsettled_usd"], 0.4 * (i + 1))
+        self.assertEqual(self.r.responses, {})
+        self.assertEqual([c["booked_usd"] for c in self.r.calls("u1")], [0.4, 0.4])
 
     def test_streamed_poll_and_uncapped_calls_also_record_usage_once(self):
         self.r.ledger = None
