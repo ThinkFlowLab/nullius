@@ -16,6 +16,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -448,6 +450,35 @@ class Chain(unittest.TestCase):
             self.assertEqual([json.loads(l) for l in f], [{"tool": "echo", "arguments": {"say": "hi"}}])   # logged here
         bridge.stdin.close()
         self.assertEqual(bridge.wait(timeout=10), 0)
+
+    def test_stop_ends_the_accept_thread_and_the_servers_children(self):
+        pidfile = os.path.join(self.tmp, "child")
+        ln = mcp_machine.Listener(["sh", "-c", f"sleep 300 & echo $! > {pidfile}; wait"], {"PATH": os.defpath},
+                                  self.tmp, os.path.join(self.tmp, "server.log"))
+        before = set(threading.enumerate())
+        ln.start()
+        (accept,) = set(threading.enumerate()) - before
+        c = socket.socket(socket.AF_UNIX)
+        self.addCleanup(c.close)
+        c.connect(ln.path)
+        for _ in range(100):
+            if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                break
+            time.sleep(0.05)
+        with open(pidfile) as f:
+            child = int(f.read())
+        ln.stop()
+        accept.join(timeout=5)
+        self.assertFalse(accept.is_alive())
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            os.kill(child, 9)
+            self.fail("the server's child outlived the stop")
 
 
 class LocalRun(unittest.TestCase):
