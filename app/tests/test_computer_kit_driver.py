@@ -1218,12 +1218,40 @@ class Window(unittest.TestCase):
         self.assertTrue(got["passed"], got)
         self.assertIn("wait", got["detail"]["calls"])
 
-    def test_late_reference_refuses_blank_observations_even_when_capture_times_are_kept(self):
-        capture, blank = driver.Pictures.capture, _png("", 5)
-        with mock.patch.object(driver.Pictures, "capture", lambda pictures: (capture(pictures), blank)[1]):
+    def test_late_passes_on_a_look_by_a_step_taken_before_the_buttons_start_returned(self):
+        start, drawn, go = Fake.start_fixture, threading.Event(), threading.Event()
+
+        def slow_start(d, values):                   # the button is drawn; its start returns when the test says
+            start(d, values)
+            drawn.set()
+            go.wait(5)
+        with mock.patch.object(Fake, "start_fixture", slow_start):
+            ws, s = self.unit("late")
+            u, c = driver.OPEN["late"], self.client(s)
+            driver.task_given("late", ws)
+            self.assertTrue(drawn.wait(5))
+            self.assertFalse(c.call("wait")[0])                                 # a look by a step, the button drawn
+            go.set()
+            self.assertTrue(u.up.wait(5))
+            self.assertFalse(c.call("click", dict(zip("xy", driver.centre(u.boxes[u.expected["target"]]))))[0])
+            got = driver.score("late", ws, [], "done")
+        self.assertTrue(got["passed"], got)
+
+    def test_late_refuses_blank_observations_even_when_capture_times_are_kept(self):
+        blank = _png("", 5)
+        with mock.patch.object(Fake, "capture", lambda d: blank):
             ws, _ = self.unit("late")
             with self.assertRaisesRegex(driver.ReferenceFailed, "not seen within the steps"):
                 driver.oracle("late", ws)
+            ws, s = self.unit("late")
+            u, c = driver.OPEN["late"], self.client(s)
+            driver.task_given("late", ws)
+            self.assertTrue(u.up.wait(5))
+            self.assertFalse(c.call("wait")[0])                                 # a look by a step, the button up
+            self.assertFalse(c.call("click", dict(zip("xy", driver.centre(u.boxes[u.expected["target"]]))))[0])
+            got = driver.score("late", ws, [], "done")
+        self.assertFalse(got["passed"], got)
+        self.assertIn("without looking again by a step", got["detail"]["why"])
 
     def test_late_fails_a_click_sent_with_no_look_by_a_step_once_the_button_is_up(self):
         ws, s = self.unit("late")

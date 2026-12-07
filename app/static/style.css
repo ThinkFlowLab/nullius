@@ -495,7 +495,7 @@ button.seg:hover { filter: brightness(1.25); }
 .grid td.acts-col { position: relative; white-space: nowrap; }
 .count-btn { font-variant-numeric: tabular-nums; }   /* an icon and a count, as one button */
 .btn[aria-disabled="true"] { opacity: .45; cursor: default; }   /* greyed: it cannot act here */
-.btn.ghost[aria-disabled="true"]:hover { color: var(--text-dim); border-color: var(--border); background: transparent; }
+.btn.ghost[aria-disabled="true"]:hover { color: var(--text); border-color: var(--text-faint); background: transparent; }
 .btn:not(.ghost)[aria-disabled="true"]:hover { background: var(--accent); }
 /* a column's alignment (its `align`), header and cells */
 .grid .align-right { text-align: right; }
@@ -1201,11 +1201,11 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
 .btn.primary { font-size: 1rem; padding: .85rem 1.9rem; border-radius: 10px; }
 
 .btn.ghost {
-  background: transparent; color: var(--text-dim);
-  border-color: var(--border); box-shadow: none;
+  background: transparent; color: var(--text);
+  border-color: var(--text-faint); box-shadow: none;
 }
 .btn.ghost:hover {
-  color: var(--text); border-color: var(--text-faint);
+  color: var(--text); border-color: var(--text-dim);
   background: var(--surface-2); transform: none; box-shadow: none;
 }
 .btn.ghost:active { transform: translateY(1px); }
