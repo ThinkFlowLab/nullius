@@ -12,7 +12,7 @@ import unittest
 from nullius.runs import parse
 from nullius.standard.contract import definitions, match
 from nullius.standard.pages import recipe
-from nullius.standard.runner import job
+from nullius.standard.runner import job, run
 
 BENCHES = os.path.join(definitions.CATALOGUE, "benchmarks")
 
@@ -82,6 +82,13 @@ class Refused(unittest.TestCase):
     def test_a_model_the_original_setup_does_not_take(self):
         self.assertIn("agents.json: agents.openai-cua.models: gpt-9 is not one of setups.original.models",
                       self.entry(lambda e, b: e["models"].append("gpt-9")))
+
+    def test_what_its_code_speaks_is_some_of_the_apis(self):
+        self.assertEqual(self.entry(lambda e, b: e.update(model={"apis": ["messages"]})), [])
+        self.assertIn(f"agents.json: agents.openai-cua: model.apis: some of {definitions.APIS}",
+                      self.entry(lambda e, b: e.update(model={"apis": ["smoke-signals"]})))
+        self.assertIn("agents.json: agents.openai-cua: model: {apis}, what its code speaks - left out, its Original setup's",
+                      self.entry(lambda e, b: e.update(model={"apis": ["chat"], "env": {"KEY": "{key}"}})))
 
     def test_only_for_names_its_own_benchmark_or_is_left_out(self):
         self.assertEqual(self.entry(lambda e, b: e.update(only_for=["osworld1"])), [])
@@ -233,6 +240,26 @@ class Records(unittest.TestCase):
         self.assertEqual([why("anthropic/claude-sonnet-4.6", "openrouter"), why("claude-sonnet-4-6", "anthropic"),
                           why("my-model", "custom"), why("meta/muse-spark-1.3-contributor", "openrouter", "qwen_cuabash")],
                          ["", "", "", ""])                  # a name of your own server, or an agent with no vendor, proves nothing
+
+    def test_each_agent_speaks_its_own_apis_else_the_original_setups_on_the_builder_and_the_run(self):
+        b = copy.deepcopy(bench())
+        drive = lambda name: {"driver": {"agent": name, "script": "run.py"}}
+        b["_agents"] = {"gpt": {"key": "gpt", "label": "GPT", "summary": "Chat.", "start": drive("gpt"), "models": ["gpt-4o"]},
+                        "claude": {"key": "claude", "label": "Claude", "summary": "Messages.", "start": drive("claude"),
+                                   "models": ["claude-opus-4-6"], "model": {"apis": ["messages"]}}}
+
+        def speaks(agent, provider):
+            other = definitions.setup(b, "model", "vendor/any", provider, agent)[0]
+            page = next(recipe._other_page(a) for a in definitions.own_agents(b) if a["key"] == agent)
+            self.assertEqual(page["apis"], other["model"]["apis"])         # the builder's page, its Review and the run alike
+            try:
+                return other["model"]["apis"], run.key_header(provider, other, {})
+            except run.Refused:
+                return other["model"]["apis"], "refused"
+        self.assertEqual([speaks("gpt", "openai"), speaks("claude", "openai"), speaks("claude", "anthropic")],
+                         [(["chat"], "authorization"), (["messages"], "refused"), (["messages"], "x-api-key")])
+        b["setups"]["original"]["apis"] = ["responses"]                      # one without model.apis speaks the Original setup's
+        self.assertEqual([speaks("gpt", "openai"), speaks("claude", "openai")], [(["responses"], "authorization"), (["messages"], "refused")])
 
     def test_an_agent_refuses_a_model_family_its_code_does_not_fit(self):
         def why(model, agent="mem0"):
