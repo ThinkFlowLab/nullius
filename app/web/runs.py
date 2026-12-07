@@ -240,9 +240,12 @@ def _state_of(job_id, j, ended, owner):
         return ex.live_state(job_id)
     if j is None:
         # named by a run record and not under this workspace's roots: still to be written while the run lives, refused
-        # before it started (its folder says so, or no part was launched), else elsewhere
+        # before it started (its folder says so, or no part was launched), stopped or failed while its folder in the
+        # run's job root held no job, else elsewhere
         if ex is not None and ex.state not in execution.ALIVE:
-            return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else "not in this workspace"
+            end, folder = (ex.job_state(job_id) or ("",))[0], os.path.join(ex.jobs, job_id)
+            unwritten = end in ("stopped", "failed") and os.path.isdir(folder) and not parse.looks_like_job_dir(folder)
+            return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else end if unwritten else "not in this workspace"
         return ex.state if ex is not None else "preparing"
     if j.is_preparing:
         return "preparing"
@@ -917,7 +920,8 @@ def launch_delete(key):
     ws = shared.STATE["workspace"]
     if ws is not None and any(w["ws"].name == ws.name for r in gone["runs"] for w in r["workspaces"]):
         shared.open_workspace(workspace.load(shared.WS_HOME, ws.name))      # read without the runs' roots from now on
-    said = Markup('{} launch <span class="mono">{}</span>').format("Deleted part of" if gone["stays"] else "Deleted", g.title)
+    said = Markup('{} launch <span class="mono">{}</span>').format(
+        "Could not delete" if len(gone["stays"]) == len(gone["runs"]) else "Deleted part of" if gone["stays"] else "Deleted", g.title)
     flash(said + "".join(f"; {k}" for k in gone["kept"]) + ".", "error" if gone["stays"] else "")
     return redirect(back)
 

@@ -382,16 +382,17 @@ def choices(*, benchmark_keys=None) -> dict:
             "providers": list(PROVIDERS)}
 
 
-def licences_of(key: str) -> List[dict]:
+def licences_of(key: str, benches: Optional[List[dict]] = None) -> List[dict]:
     """The credentials a benchmark's environments need, every version's, as its
     Settings lists them: [{environment, summary, needs: [{name, kind, to,
     summary, path?, env?, provider?, status}]}], ``status`` the store's
     (``secrets.status``: dates, never a value; a data provider's token, its
-    provider's) or {"set": False}."""
+    provider's) or {"set": False}. ``benches``: the standard's benchmarks, every
+    version, when a caller asking for several keys read them once."""
     from nullius import secrets
     have = secrets.status(key)
     out: Dict[str, dict] = {}
-    for b in _all()["benchmark"]:
+    for b in _all()["benchmark"] if benches is None else benches:
         if b["key"] != key:
             continue
         for n, e in (b.get("environments") or {}).items():
