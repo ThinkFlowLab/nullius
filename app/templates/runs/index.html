@@ -22,14 +22,14 @@
         {%- if kind == 'control' %} data-control="{{ r.control }}" data-state="{{ v.state if v else 'pending' }}"
         {%- else %} data-outcomes="{% if j %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"{% endif %}>
         {%- if part == 'shard' %}
-        <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, workspace=workspace.name) }}{% endif %}</span></div></td>
+        <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, link=r.state != 'not in this workspace', workspace=workspace.name) }}{% endif %}</span></div></td>
         {%- else %}
         <td>{% if part == 'fold' %}<div class="la-fold-who"><button class="la-fold-btn" type="button" aria-expanded="false" aria-controls="fold-{{ L.key }}-{{ r.control or '' }}-{{ r.job_id }}" aria-label="Shards of {{ r.control or (j.agent_label if j and j.agent_label else r.job_id) }}"></button>{% endif %}<div class="la-who"><span class="la-name">
           {%- if kind == 'control' %}
-          {%- if part == 'fold' or r.twice %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
+          {%- if part == 'fold' or r.twice or r.state == 'not in this workspace' %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
           {%- else %}
           {%- set name = row_name(r, L) %}
-          {%- if part == 'fold' or r.twice %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ name }}</a>{% endif %}
+          {%- if part == 'fold' or r.twice or r.state == 'not in this workspace' %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ name }}</a>{% endif %}
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
           {% if j and j.configuration_name %}<small class="mono">{{ j.model_label }}</small>{% endif %}

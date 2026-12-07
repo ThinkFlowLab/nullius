@@ -208,6 +208,26 @@ class RunsByLaunch(unittest.TestCase):
         self.assertIn('<span class="la-state refused" title="Refused before it started: could not install what the run needs: npm is not on this machine">', block)
         self.assertNotIn("not in this workspace", block)
 
+    def test_a_job_outside_the_workspace_links_nowhere(self):
+        """Neither its name nor Open links: the page they would open is its run's, not its job's."""
+        parts = ("nop", "oracle", "my-agent")
+        plan = execution.Plan(name="elsw-0919", script="", runner="standard", jobs=[{"name": f"elsw-0919-{p}", "agent": p} for p in parts],
+                              parts=[{"id": p, "label": p, "script": "true"} for p in parts])
+        with tempfile.TemporaryDirectory() as root:
+            ex = execution.Execution(plan, root=root, record={"id": "r6", "state": "done", "launched": "my-agent", "part": 2, "started": 1.0, "finished": 3.0,
+                                                               "ends": {p: {"rc": 0, "at": 2.0, "label": p} for p in parts}})
+            for p in parts:
+                write_job(ex.jobs, f"elsw-0919-{p}", p, {"a": 0 if p == "nop" else 1}, n_tasks=1)
+            self.jobs = [parse.parse_job(os.path.join(ex.jobs, "elsw-0919-nop"))]     # the workspace holds the nop's folder alone
+            with patch.dict(execution.EXECUTIONS, {"r6": ex}, clear=True):
+                html = self.get("/runs")
+        block = next(b for b in blocks(html) if 'data-launch="run:r6"' in b)
+        row = {i: next(r for r in re.findall(r"<tr\b.*?</tr>", block, re.S) if f"elsw-0919-{i}</small>" in r) for i in parts}
+        self.assertIn('<a href="/job/elsw-0919-nop?workspace=active">nop</a>', row["nop"])
+        for i in ("oracle", "my-agent"):
+            self.assertIn(">not in this workspace</span>", row[i])
+            self.assertNotIn("<a ", row[i])
+
     def test_a_run_of_several_is_running_one_part_and_the_rest_are_queued(self):
         # The parts run one after another: only the one launched is running. A
         # control the record names is a task check still to come, not an agent.
