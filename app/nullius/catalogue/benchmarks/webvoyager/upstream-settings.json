@@ -11,7 +11,7 @@
     "setting": "--test_file",
     "values": "data/GAIA_web.jsonl",
     "default": "data/test.json",
-    "nullius": "not offered - auto_eval's main judges only the 15 websites' folders, never GAIA's"
+    "nullius": "not offered - GAIA validation tasks with their answers, which GAIA's terms forbid resharing; no upstream script scores them, and the paper does not say how it did"
   },
   {
     "entry": "run.py",

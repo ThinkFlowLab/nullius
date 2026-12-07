@@ -57,12 +57,9 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 - The upstream's openai 1.1.1 cannot be pointed at another address: Nullius installs openai 1.3.0, the first that reads OPENAI_BASE_URL. It also retries a model call that timed out.
 - The upstream's requirements leave out numpy and allow any httpx, so it does not start as published: Nullius installs numpy 1.26.4 and httpx 0.27.0.
 - The upstream uses the machine's Chrome: Nullius downloads Chrome 119, the version its browser's user agent names.
-
-## Nullius limitations
-
-- The upstream's 90 GAIA web tasks are left out: its judge script never scores them.
-- No run here is marked comparable with the paper. Its Table 1 was judged by GPT-4V; the closest is its Table 3 cell judged by GPT-4o.
-- Runs only on Linux x64 machines.
+- The upstream's 90 GAIA web tasks are not offered: they are GAIA validation tasks with their answers, which GAIA's terms forbid resharing, and the paper does not say how it scored them.
+- The paper's main results are judged by people, and its GPT-4V-judged rows by a retired model: no run here is marked comparable. The closest is Table 3's GPT-4o judged by GPT-4o.
+- Chrome 119 has no Linux arm64 build, and the upstream's Selenium 4.15.2 finds browsers on x64 only: runs need a Linux x64 machine.
 
 ## Cite
 
