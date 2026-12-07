@@ -72,6 +72,7 @@ import socket
 import threading
 import time
 import urllib.parse
+import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional
 
@@ -82,6 +83,7 @@ from nullius.standard.calls import exchanges as exchange_store, ledger as ledger
 PLACEHOLDER_KEY = "nullius-relay"
 _TAG = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TIMEOUT = 900                       # one call, streamed or not: a long reasoning turn is still one call
+STOP_WAIT = 30                      # stop() waits this long for calls in flight, then cuts them off
 # The headers of one hop, which a proxy never passes on (RFC 9110, 7.6.1).
 _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer",
         "trailers", "transfer-encoding", "upgrade"}
@@ -710,6 +712,28 @@ def forwarded(headers) -> Dict[str, str]:
     return out
 
 
+CHUNKED_MAX = 64 << 20              # a chunked request body past this is refused: it names no length to check first
+
+
+def dechunked(rfile) -> bytes:
+    """A request body sent ``Transfer-Encoding: chunked``, as Node, Go and reqwest send a streamed one;
+    ValueError when it is malformed or longer than CHUNKED_MAX."""
+    out = bytearray()
+    while True:
+        size = int(rfile.readline(1024).split(b";")[0].strip() or b"x", 16)
+        if size == 0:
+            break
+        if size < 0 or len(out) + size > CHUNKED_MAX:
+            raise ValueError("chunked body too long")
+        chunk = rfile.read(size)
+        if len(chunk) < size or rfile.readline(3).strip():
+            raise ValueError("chunked body cut off")
+        out += chunk
+    while rfile.readline(1024).strip():         # trailers, unused
+        pass
+    return bytes(out)
+
+
 def returned(headers) -> List[tuple]:
     """The provider's reply headers passed back to the caller."""
     named = {n.strip().lower() for n in (headers.get("Connection") or "").split(",")}
@@ -732,6 +756,8 @@ class _Pool:
         self.host, self.port = u.hostname, u.port or (443 if self.https else 80)
         self.prefix = u.path.rstrip("/")
         self.idle: List[http.client.HTTPConnection] = []
+        self.taken = weakref.WeakSet()           # each connection handed out, for cut()
+        self.shut = False                        # cut(): a call cut off is never sent again
         self.lock = threading.Lock()
         self.opened = 0                          # connections made, for a test to count
 
@@ -745,9 +771,11 @@ class _Pool:
                 return conn, True
             conn.close()                         # readable while idle: the provider closed it
         kind = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
+        conn = kind(self.host, self.port, timeout=self.timeout)
         with self.lock:
             self.opened += 1
-        return kind(self.host, self.port, timeout=self.timeout), False
+            self.taken.add(conn)
+        return conn, False
 
     def give(self, conn, r):
         """Back to the pool when the reply was read whole and the provider
@@ -776,7 +804,7 @@ class _Pool:
                 try:
                     conn.request(method, self.prefix + path, body=body, headers=headers)
                 except _STALE:
-                    if not reused:
+                    if not reused or self.shut:
                         raise
                     conn.close()
                     conn, reused = self.take(fresh=True)
@@ -791,6 +819,17 @@ class _Pool:
             idle, self.idle = self.idle, []
         for c in idle:
             c.close()
+
+    def cut(self):
+        """Every open connection shut: a call still reading its reply ends cut off."""
+        with self.lock:
+            self.shut = True
+            socks = [c.sock for c in self.taken if c.sock is not None]
+        for s in socks:
+            try:
+                socket.socket.shutdown(s, socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 # The routes a provider of their own may answer, by the suffix of their tag (``<tag>-judge``): the run's judge and its user simulator.
@@ -882,6 +921,8 @@ class Relay:
         # False for the benchmark's own relay: its calls (an option's embeddings) are no one unit's, so only the run's cap holds them
         self.unit_caps = unit_caps
         self.stopping = threading.Event()        # said by stop(): a call waiting for room gives up
+        self.flying = 0                          # calls being answered, which stop() waits for
+        self.landed = threading.Condition()
         self.base, self.key, self.dir = base.rstrip("/"), key, record_dir
         self.prices, self.model = prices or {}, model
         self.side_models = {a: (b or a) for a, _, b in (str(m).partition("=") for m in side_models or ())}
@@ -990,7 +1031,15 @@ class Relay:
         retrieval = response_path is not None and (h.command in ("GET", "DELETE")
                                                     or (h.command == "POST" and response_path[2]
                                                         and (tag, response_path[1]) in self.responses))
-        raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
+        if "chunked" in (h.headers.get("Transfer-Encoding") or "").lower():
+            try:
+                raw = dechunked(h.rfile)
+            except ValueError as e:              # refused before anything goes upstream
+                h.close_connection = True
+                h.send_error(413 if "long" in str(e) else 400, str(e))
+                return
+        else:
+            raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
         try:
             req = json.loads(raw) if raw else {}
         except ValueError:
@@ -1217,7 +1266,10 @@ class Relay:
         if streamed:
             if not r.getheader("Cache-Control"):
                 h.send_header("Cache-Control", "no-cache")
-            h.end_headers()
+            try:
+                h.end_headers()
+            except OSError:
+                pass                             # the caller went away; the reply is still read and recorded
             parts = []
             try:
                 while True:
@@ -1337,7 +1389,14 @@ class Relay:
                 self.forward()
 
             def forward(self):
-                relay._forward(self)
+                with relay.landed:
+                    relay.flying += 1
+                try:
+                    relay._forward(self)
+                finally:
+                    with relay.landed:
+                        relay.flying -= 1
+                        relay.landed.notify_all()
 
         self.server = ThreadingHTTPServer((host, port), Handler)
         self.server.daemon_threads = True
@@ -1347,11 +1406,19 @@ class Relay:
         return self
 
     def stop(self):
+        """No new call, and each in flight recorded and its booking settled before it returns: the runner
+        reads a unit's calls next. One still answered after ``STOP_WAIT`` is cut off, its booking kept whole."""
         self.stopping.set()
         if self.server:
             self.server.shutdown()
             self.server.server_close()
-        for p in (self.pool, *(u.pool for u in self.upstreams.values())):
+        pools = (self.pool, *(u.pool for u in self.upstreams.values()))
+        with self.landed:
+            if not self.landed.wait_for(lambda: not self.flying, STOP_WAIT):
+                for p in pools:
+                    p.cut()
+                self.landed.wait_for(lambda: not self.flying, 5)
+        for p in pools:
             p.close()
 
 

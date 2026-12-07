@@ -240,22 +240,20 @@ class Failures(unittest.TestCase):
         closing.start()
         self.addCleanup(closing.cancel)
         with mock.patch.dict(self.driver.GUEST_PORTS, {"001": (9,)}), mock.patch.object(self.driver, "PORT_LOCK", lock), \
-                mock.patch.object(self.driver, "_turn_seconds", lambda: spare), \
                 self.assertRaises(self.driver.EnvironmentSetupError) as raised:
-            self.driver.answer("tasks__001", self.tmp, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k")
+            self.driver.answer("tasks__001", self.tmp, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k",
+                               deadline=time.time() + spare)
         self.assertIn("the unit's time ran out while another unit's VM held port 9", str(raised.exception))
         self.assertFalse(self.driver.CLOSED.is_set())
         with mock.patch.dict(self.driver.GUEST_PORTS, {"001": (9,)}), mock.patch.object(self.driver, "PORT_LOCK", lock), \
-                mock.patch.object(self.driver, "_score_seconds", lambda: self.driver.CLOSE_SECONDS + 1), \
                 self.assertRaises(self.driver.EnvironmentSetupError) as raised:
-            self.driver.score("tasks__001", self.tmp)
+            self.driver.score("tasks__001", self.tmp, deadline=time.time() + self.driver.CLOSE_SECONDS + 1)
         self.assertIn("the unit's time ran out while another unit's VM held port 9", str(raised.exception))
         self.assertFalse(self.driver.CLOSED.is_set())
-        given = []
+        given, deadline = [], time.time() + 3600
         with mock.patch.object(self.driver, "_run", lambda *a, **kw: given.append(kw)), self.assertRaises(RuntimeError):
-            self.driver.score("tasks__001", self.tmp)
-        self.assertAlmostEqual(given[0]["until"] - time.time(),
-                               self.driver._score_seconds() - 2 * self.driver.CLOSE_SECONDS, delta=5)
+            self.driver.score("tasks__001", self.tmp, deadline=deadline)
+        self.assertEqual(given[0]["until"], deadline - 2 * self.driver.CLOSE_SECONDS)
         self.assertEqual(given[0]["grace"], self.driver.CLOSE_SECONDS)
         p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         self.addCleanup(p.kill)
