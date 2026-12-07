@@ -362,6 +362,28 @@ class CapTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers.items()), e.read()
 
+    def test_a_body_sent_chunked_is_read_and_booked_and_one_past_the_limit_never_leaves(self):
+        """Node, Go and reqwest send a streamed body chunked, with no Content-Length."""
+        r, led = self.capped(1.0)
+        body = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}).encode()
+
+        def chunked(parts):
+            conn = http.client.HTTPConnection(*r.server.server_address[:2], timeout=5)
+            conn.request("POST", "/u1/v1/chat/completions", body=iter(parts), encode_chunked=True,
+                         headers={"Content-Type": "application/json", "Transfer-Encoding": "chunked"})
+            self.addCleanup(conn.close)
+            return conn.getresponse().status
+
+        sent = len(Upstream.seen)
+        self.assertEqual(chunked([body[:10], body[10:]]), 200)
+        self.assertEqual(Upstream.seen[-1][2]["messages"], [{"role": "user", "content": "hi"}])
+        rec = r.calls("u1")[-1]
+        self.assertEqual(rec["model"], "m")
+        self.assertGreater(rec["booked_usd"], 0)
+        with mock.patch.object(relay, "CHUNKED_MAX", 20):
+            self.assertEqual(chunked([body[:10], body[10:]]), 413)
+        self.assertEqual(len(Upstream.seen), sent + 1)
+
     def test_a_call_that_fits_is_sent_and_its_booking_becomes_what_it_cost(self):
         r, led = self.capped(1.0)
         body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}
