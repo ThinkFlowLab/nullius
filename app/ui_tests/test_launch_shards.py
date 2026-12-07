@@ -123,6 +123,10 @@ class LaunchShards(unittest.TestCase):
         block = self.block(written=())                       # one launch block, asserted by block()
         for p in CONTROLS + AGENTS:
             self.assertIn(f"{NAME}-{p}-shard-2of2", block)
+        away = [r for r in re.findall(r'<tr class="[^"]*la-shard.*?</tr>', block, re.S) if ">not in this workspace</span>" in r]
+        self.assertTrue(away)
+        for row in away:                                     # its job is not here: neither its name nor Open links
+            self.assertNotIn("<a ", row)
 
     def test_a_folded_row_shows_the_merged_job_and_says_what_did_not_run(self):
         block = self.block()
