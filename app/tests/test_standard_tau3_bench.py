@@ -86,7 +86,8 @@ class Upstream(unittest.TestCase):
                     NULLIUS_DATASET=os.path.join(self.up, ds["path"]), NULLIUS_DATASET_ID=domain)
 
     def driver(self, domain):
-        p = jsonl.Proc(self.argv, BENCH["_here"], self.env(domain), os.path.join(self.tmp, "driver.log")).start()
+        p = jsonl.Proc(self.argv, BENCH["_here"], self.env(domain), os.path.join(self.tmp, "driver.log"),
+                       deadline=definitions.asks_deadline(BENCH)).start()
         self.addCleanup(p.close)
         return p
 

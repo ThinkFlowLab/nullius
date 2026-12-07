@@ -339,7 +339,8 @@ class Driver(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def answer(self, eid, **kw):
-        return self.driver.answer(f"tasks__{eid}", self.tmp, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k", **kw)
+        return self.driver.answer(f"tasks__{eid}", self.tmp, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k",
+                                  deadline=time.time() + 3600, **kw)
 
     def test_a_task_that_needs_gitlab_is_refused_without_the_sites_before_anything_runs(self):
         with mock.patch.dict(os.environ, {SITES: "none"}):
