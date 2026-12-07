@@ -237,7 +237,8 @@ def _standard_compile(recipe: dict) -> dict:
         return forecast.past(loaded[0], bench, agent)
     out = standard_recipe.compile(recipe, docker_unusable=execute.docker_problem, boat_unusable=boat.unusable,
                                   boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced,
-                                  history=history, prices=execute.priced)
+                                  history=history, prices=execute.priced,
+                                  boat_slots=lambda: execute.boat_account().get("slots"))
     # served_models: each model field's model as the run sends it, which Served by lists the providers of;
     # own_reasoning: by field, what sets its reasoning in every job, which greys its select
     return {k: out[k] for k in ("errors", "notes", "review", "jobs", "confirm", "served_models", "own_reasoning")}

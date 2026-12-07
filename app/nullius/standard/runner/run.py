@@ -806,8 +806,9 @@ class Run:
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
-                 role_env: Optional[Dict[str, dict]] = None):
-        """``proving``: the run is a conformance kit's, the one run that may
+                 role_env: Optional[Dict[str, dict]] = None, forecast: bool = True):
+        """``forecast``: say what the jobs beside this one forecast of it (``say_forecast``); False for a run the
+        app started, whose Review said it from the workspace. ``proving``: the run is a conformance kit's, the one run that may
         start before the port it checks is proven - the family must still match.
         ``unsandboxed``: consent to execute code as the user: required for
         local agents, and for setup checks that run code without Docker.
@@ -1136,6 +1137,7 @@ class Run:
         if (task_set or {}).get("questions") and not (bench.get("driver") or {}).get("questions"):
             raise Refused(f"{bench['key']} does not offer the task set's question selection")
         self.repeat = max(1, int(repeat or 1))
+        self.forecast = forecast
         # not given: the upstream's own retries (limits.retries), else none
         self.retries = max(0, int((bench.get("limits") or {}).get("retries", RETRIES) if retries is None else retries))
         self.retry_if = retry_if or retryable
@@ -1274,19 +1276,19 @@ class Run:
 
     def say_forecast(self, units: List[str]) -> None:
         """Review's forecast of ``units`` (``nullius.forecast``), from the jobs beside this one: said when they
-        hold this agent's trials of this benchmark. A check spends nothing and is not forecast."""
-        if self.other["_kind"] == "control":
+        hold this agent's trials of this benchmark. A check spends nothing and is not forecast; a forecast
+        that cannot be made is not said, and never stops the run."""
+        if not self.forecast or self.other["_kind"] == "control":
             return
         from nullius import forecast
-        from nullius.runs import parse
         try:
-            jobs = parse.load_all([os.path.dirname(self.job_dir)], newest_first=False)
-        except (OSError, ValueError):
+            got = forecast.forecast(forecast.from_folder(os.path.dirname(self.job_dir), self.bench["key"], job.agent_name(self.other)),
+                                    model=self.model, row=self.prices.get(self.model), dataset=self.ds["id"], units=units,
+                                    attempts=self.repeat, concurrency=self.concurrency)
+            line, basis = forecast.said(got, self.bench["units"]["noun"], self.bench["units"]["nouns"],
+                                        agent_only=bool(self.judge_model or self.simulator_model))
+        except Exception:
             return
-        got = forecast.forecast(forecast.past(jobs, self.bench["key"], job.agent_name(self.other)), model=self.model,
-                                row=self.prices.get(self.model), dataset=self.ds["id"], units=units, attempts=self.repeat,
-                                concurrency=self.concurrency)
-        line, basis = forecast.said(got, self.bench["units"]["noun"], self.bench["units"]["nouns"])
         if line:
             self.say(f"forecast: {line}" + (f" ({basis})" if basis else ""))
 

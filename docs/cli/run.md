@@ -144,10 +144,12 @@ forecast: about $0.33 and 7 min for 6 problems × 2 attempts (4 from their own h
 
 | Rule | Detail |
 | --- | --- |
-| History | This agent's trials of this benchmark, never another agent's: the jobs under `--jobs`; on Review, the open workspace's |
-| A task | Same model name: its recorded cost. Another model: its tokens at this model's [price](../settings/model-prices.md). No trial: the agent's mean task |
+| History | This agent's trials of this benchmark, never another agent's: the jobs under `--jobs`; on Review, the open workspace's. A run started from the app prints none: its Review said it |
+| A task | Its trials in the same dataset. Same model name: their recorded cost. Another model: their tokens at this model's [price](../settings/model-prices.md). None: the agent's mean task in the dataset, else on the benchmark |
+| Not counted | A judge's and a simulated user's calls. Repriced tokens: cache writes, and the rates of a long prompt |
+| The first N tasks | From their own history once the dataset's task list is cached (*List tasks*), else at the mean |
 | No price | Time only |
-| Time | Each task's mean duration × attempts, over concurrency and machines; never under the longest task |
+| Time | Each task's mean duration × attempts, over what each machine runs at once (Boat: its account's VMs); never under the longest task. Setup, installs and image builds not counted |
 | No history | No line |
 
 ## Retries
