@@ -144,11 +144,11 @@ def _tries(job_dir: str, trial: str) -> List[str]:
 
 
 def _link_tree(src: str, dest: str) -> None:
-    """``src`` into ``dest``, each file hard-linked (copied across devices)."""
+    """``src`` into ``dest``, each file hard-linked (copied across devices), each link a link, never followed."""
     for d, dirs, files in os.walk(src):
         rel = os.path.relpath(d, src)
         os.makedirs(os.path.join(dest, rel), exist_ok=True)
-        for f in files:
+        for f in files + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
             a, b = os.path.join(d, f), os.path.join(dest, rel, f)
             if os.path.islink(a):
                 os.symlink(os.readlink(a), b)
