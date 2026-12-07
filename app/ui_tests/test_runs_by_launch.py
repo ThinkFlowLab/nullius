@@ -188,6 +188,10 @@ class RunsByLaunch(unittest.TestCase):
         self.assertIn("sweep-0919-claude-code", rec)                                   # named by the record, not written yet
         self.assertIn('<span class="la-state paused">', rec); self.assertIn("Open to resume", rec)
         self.assertIn(">claude-code</a>", rec)                                          # its name after the launch's prefix
+        solved = {re.findall(r'<small class="mono">([^<]*)</small>', row)[-1]: re.search(r'<td class="num">(.*?)</td>', row, re.S).group(1)
+                  for row in re.findall(r"<tr .*?</tr>", rec, re.S)}
+        self.assertEqual(solved["sweep-0919-claude-code"], '<span class="faint">—</span>')   # no job: nothing to count, not 0 of 4
+        self.assertEqual(solved["sweep-0919-strong"], '3<span class="faint">/4</span>')
         self.assertIn("Recipe", rec)
         inferred = next(b for b in blocks(html) if "sweep-0919-nop" in b)
         self.assertNotIn("sweep-0919-strong", inferred)                                 # the record's jobs are not also inferred
