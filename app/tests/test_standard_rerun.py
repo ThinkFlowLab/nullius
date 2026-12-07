@@ -156,6 +156,29 @@ class RerunRecords(unittest.TestCase):
         self.assertEqual(got["no_result"], [names[5]])
         self.assertEqual({name: digest(path / name) for name in names[:2]}, verdicts)
 
+    def test_a_fresh_run_reusing_a_name_reads_only_the_trials_it_runs(self):
+        def job(name, **kw):
+            return Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp), name=name,
+                                concurrency=1, env={}, say=lambda s: None, **dict(dict(units_file=UNITS), **kw)))
+
+        def stop(r, *a):                                                      # a Stop in the first unit: no other is reached
+            r._stopped.set()
+            raise OSError("stopped")
+        for name, kw in (("fewer", {"units_file": dict(UNITS, units=["good"])}), ("started", {"start_with": {"count": 1}}),
+                         ("stopped", {})):
+            with self.subTest(name):
+                earlier = merge._trials(str(job(name)))                       # good, wrong, model
+                with mock.patch.object(run.Run, "control_answer", stop) if name == "stopped" else contextlib.nullcontext():
+                    path = job(name, **kw)
+                self.assertEqual([t.trial_name for t in parse.parse_job(str(path)).trials], ["good__u0000"])
+                (kept,) = path.glob(".work/earlier-reruns.*")                # the earlier run's trials, and its feed
+                self.assertEqual(merge._trials(str(kept)), earlier)
+                plan = [n for n, _ in rerun.planned(str(path))]
+                self.assertEqual(sorted(rerun.unfinished(str(path))), sorted(n for n in plan if n != "good__u0000"))
+                rerun.rerun(str(path), ["good"], root=str(self.root), env={}, say=lambda s: None)
+                res = json.loads((path / "result.json").read_text())
+                self.assertEqual((res["n_total_trials"], res["stats"]["n_completed_trials"]), (len(plan), 1))
+
     def test_stop_emits_cancellation_before_restoring_the_previous_try(self):
         path = self.job()
         name = "good__u0000"

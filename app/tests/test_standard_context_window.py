@@ -253,9 +253,9 @@ class Unit(unittest.TestCase):
             run.run(self.b, o, model="paper-1", provider="custom", jobs_root=jobs, name="again", say=lambda s: None,
                     env={"MODEL_API_URL": "http://127.0.0.1:9/v1", "MODEL_API_KEY": "k"})
         self.assertEqual(seen, [([relay.STOP], "key cap\n", [".git"], [])])
-        (earlier,) = [d for d in os.listdir(os.path.dirname(record)) if d.startswith("earlier.")]
-        earlier = os.path.join(os.path.dirname(record), earlier)
-        with open(os.path.join(earlier, "relay", relay.STOP)) as f:
+        work = os.path.join(jobs, "again", ".work")
+        (earlier,) = [os.path.join(work, d, "a__u0000") for d in os.listdir(work) if d.startswith("earlier-reruns.")]
+        with open(os.path.join(earlier, ".work", "relay", relay.STOP)) as f:
             self.assertEqual(f.read(), "batch cap\n")
         for part in (("verifier", "score.json"), ("result.json",), ("agent", "old.txt"), ("workspace", "answer.txt"), (".home", "memory.md")):
             self.assertTrue(os.path.isfile(os.path.join(earlier, *part)))
