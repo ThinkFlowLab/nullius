@@ -90,6 +90,7 @@ def last_message(events: List[dict]) -> str:
     for e in events:
         u = e.get("update") or {}
         kind = u.get("sessionUpdate")
+        kind = kind if isinstance(kind, str) else None   # a list or an object would not hash below
         if kind == "agent_message_chunk":
             chunk_id = u.get("messageId")
             new_message = chunk_id != message_id if chunk_id and message_id else parted
@@ -97,7 +98,9 @@ def last_message(events: List[dict]) -> str:
                 parts, message_id = [], None
             message_id = chunk_id or message_id
             parted = False
-            parts.append(((u.get("content") or {}).get("text")) or "")
+            content = u.get("content")
+            text = content.get("text") if isinstance(content, dict) else None
+            parts.append(text if isinstance(text, str) else "")
         elif kind in _METADATA:
             parted = True
         elif kind not in _IN_MESSAGE:
