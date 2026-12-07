@@ -12,6 +12,7 @@
     "license": "CC-BY-NC-4.0"
   },
   "driver": {
+    "deadline": true,
     "command": [
       "{install}/.venv/bin/python",
       "{here}/driver.py",

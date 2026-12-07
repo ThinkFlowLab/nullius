@@ -480,3 +480,11 @@ body { -webkit-font-smoothing: antialiased; }
   .md-nav--primary > .md-nav__title { font-size: 0; }
   .md-nav--primary > .md-nav__title::after { content: ""; display: block; width: 120px; height: 40px; position: absolute; bottom: 0; left: 12px; background: currentColor; mask: url(wordmark.svg) center / contain no-repeat; }
 }
+
+/* Versions: the picker's list and the banner of a version other than the latest release.
+   Last in this file: versions.py copies from here to the end into older releases. */
+.md-header__topic:first-child .md-ellipsis { min-width: 64px; }   /* a phone fits the wordmark and "Release 0.3" */
+.md-version__current { margin-left: .2rem; }
+.md-version__list { border: 1px solid var(--line); }
+[data-md-component="outdated"] { --sage: inherit; --ink: inherit; --line: inherit; }   /* the page's scheme, not the light one Material wraps it in */
+.md-banner--warning { background: var(--sage); color: var(--ink); border-bottom: 1px solid var(--line); }

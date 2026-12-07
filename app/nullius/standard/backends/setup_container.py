@@ -133,7 +133,7 @@ class Driver:
                 credentials = container.secret_file(os.path.join(keys, "credentials"), json.dumps(held))
             argv, client, name = self.command(env, cwd, files=files, credentials=credentials)
             process = Process(argv, cwd, client, log, stopped=stopped, name=name, job=self.job, image=self.image,
-                              doors=doors, keys=keys)
+                              doors=doors, keys=keys, deadline=definitions.asks_deadline(self.bench))
             try:
                 return process.start()
             except BaseException:
