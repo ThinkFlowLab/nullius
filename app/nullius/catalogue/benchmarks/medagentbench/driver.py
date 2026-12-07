@@ -15,6 +15,7 @@ oracle - the reference answers of Harbor's adapter, said through the same loop
 Ours: the thread the loop runs in, the FHIR server's container (``fhir.py``).
 """
 import asyncio
+import concurrent.futures
 import copy
 import importlib
 import importlib.machinery
@@ -23,6 +24,7 @@ import json
 import os
 import sys
 import threading
+import time
 import types
 from pathlib import Path
 
@@ -40,7 +42,7 @@ from src.server.task import Session
 from src.typings import AgentContextLimitException, AgentOutput, AgentOutputStatus, InstanceFactory, SampleStatus, TaskOutput
 
 TASK = "medagentbench-std"
-WAIT = 600                                         # one answer of the loop: a GET at most
+REPLY_SECONDS = 10                                 # what a request keeps of its time, before its deadline, for this driver's own reply
 STATE, SERVER = {}, {}
 
 
@@ -82,12 +84,12 @@ def index(unit):
 class Sample:
     """One task in the authors' loop, in a thread of its own."""
 
-    def __init__(self, unit):
+    def __init__(self, unit, deadline):
         self.task, self.index = task(), index(unit)
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self._run, daemon=True).start()
-        asyncio.run_coroutine_threadsafe(self._start(), self.loop).result(WAIT)
-        self.output = self._pull(None)
+        self._wait(self._start(), deadline)
+        self.output = self._pull(None, deadline)
 
     def _run(self):
         asyncio.set_event_loop(self.loop)
@@ -102,45 +104,53 @@ class Sample:
         await self.session.controller.env_finish(
             TaskOutput(index=self.index, status=out.status, result=out.result, history=self.session.history))
 
-    def _pull(self, said):
+    def _pull(self, said, deadline):
         async def pull():
             return await self.session.controller.agent_pull(said)
-        return asyncio.run_coroutine_threadsafe(pull(), self.loop).result(WAIT)
+        return self._wait(pull(), deadline)
+
+    def _wait(self, step, deadline):
+        """One answer of the loop (a GET at most), before the request's deadline."""
+        wait = max(0.0, deadline - REPLY_SECONDS - time.time())
+        try:
+            return asyncio.run_coroutine_threadsafe(step, self.loop).result(wait)
+        except concurrent.futures.TimeoutError:
+            raise TimeoutError(f"the authors' loop did not answer in {int(wait)} s") from None
 
     @property
     def over(self):
         return self.output.status != SampleStatus.RUNNING
 
-    def say(self, content=None, **kw):
-        self.output = self._pull(AgentOutput(content=content, **kw))
+    def say(self, deadline, content=None, **kw):
+        self.output = self._pull(AgentOutput(content=content, **kw), deadline)
 
     def close(self):
         self.loop.call_soon_threadsafe(self.loop.stop)
 
 
-def units(dataset, setup=None):
+def units(dataset, setup=None, **_):
     return {"units": [r["id"] for r in json.loads(Path(os.environ["NULLIUS_DATASET"]).read_text())]}
 
 
-def setup(unit, dir):
+def setup(unit, dir, deadline=None):
     for s in STATE.values():
         s.close()
     STATE.clear()
-    s = STATE[unit] = Sample(unit)
+    s = STATE[unit] = Sample(unit, deadline)
     return {"prompt": s.output.history[-1].content}
 
 
-def turn(unit, dir, transcript, **_):
+def turn(unit, dir, transcript, deadline=None, **_):
     s = STATE[unit]
     if not s.over:
-        s.say(transcript[-1].get("text") or "")
+        s.say(deadline, transcript[-1].get("text") or "")
     return {"done": True} if s.over else {"message": s.output.history[-1].content}
 
 
-def answer(unit, dir, setup, model, base_url, key, **_):
+def answer(unit, dir, setup, model, base_url, key, deadline=None, **_):
     if setup != "original":
         raise ValueError(f"MedAgentBench has no {setup} setup")
-    globals()["setup"](unit, dir)                  # a setup's unit is sent no setup
+    globals()["setup"](unit, dir, deadline)        # a setup's unit is sent no setup
     s = STATE[unit]
     c = ConfigLoader().load_from(os.path.join(UP, "configs/agents/api_agents.yaml"))["gpt-4o-mini"]
     p = copy.deepcopy(c["parameters"])
@@ -156,9 +166,9 @@ def answer(unit, dir, setup, model, base_url, key, **_):
     agent = InstanceFactory(module="src.client.agents.http_agent.HTTPAgent", parameters=p).create()
     while not s.over:
         try:
-            s.say(agent.inference([h.dict() for h in s.output.history]))
+            s.say(deadline, agent.inference([h.dict() for h in s.output.history]))
         except AgentContextLimitException:
-            s.say(status=AgentOutputStatus.AGENT_CONTEXT_LIMIT)
+            s.say(deadline, status=AgentOutputStatus.AGENT_CONTEXT_LIMIT)
     said = [h.content for h in s.output.history if h.role == "agent"]
     return {"answer": said[-1] if said else ""}
 
@@ -181,7 +191,7 @@ def score(unit, dir, transcript, answer, **_):
                        "gets": sum(m.startswith("GET") for m in said), "posts": sum(m.startswith("POST") for m in said)}}
 
 
-def oracle(unit, dir):
+def oracle(unit, dir, deadline=None):
     s = STATE[unit]
     sys.modules.setdefault("refsol_pkg", types.ModuleType("refsol_pkg")).refsol = \
         sys.modules["src.server.tasks.medagentbench.refsol"]
@@ -190,7 +200,7 @@ def oracle(unit, dir):
     said = adapter.run_oracle({"task_id": unit, "eval_MRN": case.get("eval_MRN"), "sol": case.get("sol"),
                                "fhir_api_base": SERVER["base"]}, Path(dir) / ".reference.json")
     for m in [h["content"] for h in said["history"] if h["role"] == "agent"] + [f"FINISH({json.dumps(said['result'])})"]:
-        s.say(m)
+        s.say(deadline, m)
     return {"answer": m}
 
 
