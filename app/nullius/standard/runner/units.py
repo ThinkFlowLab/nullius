@@ -217,7 +217,8 @@ class _ListingProc(jsonl.Proc):
             raise
         self._stderr = threading.Thread(target=self._log, daemon=True)
         self._stderr.start()
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
         return self
 
     def _log(self):
