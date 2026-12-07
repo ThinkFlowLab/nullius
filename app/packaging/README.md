@@ -97,8 +97,9 @@ No PyPI API token is stored in the repository. A pending publisher does not rese
    checksums, validates their names, versions and hashes, runs isolated
    installation checks, and runs `twine check --strict` on the distributions.
 5. The publishing job uploads the validated files unchanged; it does not rebuild.
-6. After a successful PyPI upload, a separate job calls the documentation
-   host's deploy hook, which rebuilds the site with this release; see
+6. After a successful PyPI upload, a separate job builds the release's
+   documentation once onto `docs-releases` and calls the documentation
+   host's deploy hook, which publishes it; see
    `app/site/README.md`. If this final job fails, rerun only the failed job
    after fixing it: the package is already published.
 

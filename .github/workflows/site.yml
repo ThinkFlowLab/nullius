@@ -1,6 +1,6 @@
 name: documentation site
 
-# The host builds and publishes the site from main and the release tags,
+# The host builds and publishes the site from main and docs-releases,
 # through its GitHub integration (app/site/README.md, "Publishing"), so this workflow
 # is only the check, run by hand. It builds the site the way the host does and
 # fails on a broken link, asset, anchor or search target; the same check

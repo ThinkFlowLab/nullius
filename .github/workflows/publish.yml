@@ -146,7 +146,7 @@ jobs:
           git add --all
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit --quiet --message "docs: Release ${RELEASE_TAG#v} from $RELEASE_TAG"
+              commit --quiet --message "docs: $RELEASE_TAG"
             git push --quiet origin HEAD:refs/heads/docs-releases
           fi
           curl --fail --silent --show-error --request POST "$DOCS_DEPLOY_HOOK" > /dev/null

@@ -69,21 +69,28 @@ tag of a minor version; release candidates are left out. The newest release is
 the default: the site root and the addresses of unversioned pages redirect to
 it, and every other version carries a "Not the latest release" banner.
 
-The host builds from `main` when a merge changes what the site is built from,
-and again for each release: the `publish to PyPI` workflow calls its deploy
-hook once the PyPI upload succeeds. Each build rebuilds every version.
-Set the same site URL in host `SITE_URL` and repository `DOCS_SITE_URL`. The `documentation site` workflow is only a check of the build, run by
-hand from the Actions tab on any branch: it runs the same build and fails on
-a broken link, asset, anchor or search target. The `tests` workflow also builds
-the site for documentation changes, full checks and nightly runs. Locally:
-`bash app/site/host-build.sh`.
+A release is built once, by its own tag's `build.py`, `check.py` and
+`requirements.txt`: the `publish to PyPI` workflow builds it after the PyPI
+upload, commits it to the `docs-releases` branch, and calls the host's deploy
+hook. A release is built without `strict`, since it can no longer be fixed,
+and one from before the picker gets its configuration from main. Its absolute
+links carry `DOCS_SITE_URL`: after changing that, rebuild each release by hand.
 
-`host-build.sh` is the build, for the host and the check alike. It fetches the
-tags, then `versions.py` builds main and each release with that version's own
-`build.py`, `check.py` and `requirements.txt` (installed under `.packages/`),
-under the URL's path in `deploy/`, beside `versions.json` and the
-`_redirects`. A release is built without `strict`, since it can no longer be
-fixed, and one from before the picker gets its configuration from main. A shared domain must forward the site's path to the host unchanged.
+The host builds `main` when a merge changes what the site is built from:
+`host-build.sh` builds and checks main only, then lays it out under the URL's
+path in `deploy/`, beside the releases fetched from `docs-releases`,
+`versions.json` and the `_redirects` (`versions.py site`). Set the same site
+URL in host `SITE_URL` and repository `DOCS_SITE_URL`. The `documentation site`
+workflow is only a check of the build, run by hand from the Actions tab on any
+branch. The `tests` workflow also builds the site for documentation changes,
+full checks and nightly runs. Locally: `bash app/site/host-build.sh`. A shared
+domain must forward the site's path to the host unchanged.
+
+To build a release by hand, into a checkout of `docs-releases`, then commit and push it:
+
+```bash
+python3 app/site/versions.py --site-url "$DOCS_SITE_URL" release v0.3.0 --into ../docs-releases
+```
 
 The host's project is set up once:
 
@@ -101,11 +108,11 @@ The host's project is set up once:
    access policy with the allowed emails while the site is private.
 
 If the final documentation job fails after PyPI succeeds, the package
-is already published and the site lacks the release. Correct the hook or
-secret and rerun only the failed job; do not re-upload the package.
+is already published and the site lacks the release. Correct the hook,
+variable or secret and rerun only the failed job; do not re-upload the package.
 
 For another static host, serve that `deploy` directory the same way, with its
-`_redirects`. Pass `--site-url` to `versions.py` for that host's URL; both root
+`_redirects`. Releases built for another URL must be rebuilt for it; both root
 and subpath hosting work.
 
 ## Writing a page
