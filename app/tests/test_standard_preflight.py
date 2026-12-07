@@ -67,6 +67,12 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(result, {"agent": "checked", "judge": "checked"})
         self.assertEqual([body["model"] for _, _, body in Upstream.seen], ["a", "j"])
 
+    def test_the_agent_sends_its_key_as_the_run_does_and_a_judge_a_bearer(self):
+        judge = dict(self.request, role="judge")
+        result = preflight.check([self.request, judge], {"agent": "a", "judge": "j"}, **dict(self.kw, key_header="x-api-key"))
+        self.assertEqual(result, {"agent": "checked", "judge": "checked"})
+        self.assertEqual([(auth, body["model"]) for _, auth, body in Upstream.seen], [(None, "a"), ("Bearer secret", "j")])
+
     def test_a_role_on_its_own_provider_is_checked_there_with_its_key(self):
         judge = dict(self.request, role="judge")
         own = {"judge": (self.kw["base"].replace("/v1", "/judge/v1"), "judge-secret")}

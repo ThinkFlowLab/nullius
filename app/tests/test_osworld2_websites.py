@@ -568,7 +568,8 @@ class Driver(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def answer(self, eid):
-        return self.driver.answer(f"tasks__{eid}", self.tmp, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k")
+        return self.driver.answer(f"tasks__{eid}", self.tmp, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k",
+                                  deadline=time.time() + 3600)
 
     def test_a_task_that_needs_the_sites_is_refused_without_a_suffix_before_anything_runs(self):
         self.option("none")

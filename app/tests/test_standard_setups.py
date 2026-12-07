@@ -36,6 +36,18 @@ def score(unit, dir, transcript, answer, setup=None):
     return {"reward": 1.0 if answer and unit in answer else 0.0, "detail": {"setup": setup, "asked": [t.get("asked") for t in transcript]}}
 serve({"units": units, "setup": lambda unit, dir: {"prompt": unit}, "answer": answer, "score": score})
 '''
+# A driver sent each request's deadline (driver.deadline) that bounds its answerer as one bounds a long upstream: 3 s
+# before that deadline, else before the benchmark's limits.turn_seconds (20), ending it with a reason of its own.
+BOUNDED = '''import time
+from nullius.standard.protocols.jsonl import serve
+class AgentTimeoutError(Exception):
+    pass
+def answer(unit, dir, setup, model, base_url, key, deadline=None):
+    time.sleep(max(0.0, (deadline or time.time() + 20) - 3 - time.time()))
+    raise AgentTimeoutError("the upstream did not end 3 s before its deadline")
+serve({"units": lambda dataset, setup=None, deadline=None: {"units": ["c1", "c2"]}, "answer": answer,
+       "score": lambda unit, dir, transcript, answer, setup=None, deadline=None: {"reward": 0.0, "detail": {}}})
+'''
 SETUPS = {"original": {"summary": "The paper's own reader on a whole conversation.", "models": ["paper-1", "paper-1-16k"],
                        "default": "paper-1", "served_as": {"paper-1-16k": "paper-1"}, "providers": {"custom": "", "openrouter": "vendor/"},
                        "units": {"noun": "conversation", "nouns": "conversations"}},
@@ -318,6 +330,16 @@ class SetupRun(unittest.TestCase):
                                         for r in trials.values()))
                     with open(os.path.join(job_dir, "config.json")) as f:
                         self.assertEqual(f.read(), config)
+
+    def test_a_driver_told_the_units_deadline_ends_its_upstream_with_its_own_reason(self):
+        with open(os.path.join(self.tmp, "paperbench", "driver.py"), "w") as f:
+            f.write(BOUNDED)
+        self.b = dict(self.b, driver=dict(self.b["driver"], deadline=True))
+        job_dir = self.go("original", "paper-1", timeouts={"agent": 4}, retries=1)     # below limits.turn_seconds
+        e = self.trials(job_dir)["c1"]["exception_info"]
+        self.assertEqual(e["exception_type"], "AgentTimeoutError")
+        self.assertIn("the upstream did not end 3 s before its deadline", e["exception_message"])
+        self.assertFalse(os.path.exists(os.path.join(job_dir, "retried")))            # a time run out: never tried again
 
     def test_a_reply_with_no_text_is_said_as_the_models(self):
         Echo.silent = True

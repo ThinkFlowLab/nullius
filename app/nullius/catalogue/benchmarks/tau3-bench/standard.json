@@ -16,6 +16,7 @@
     "license": "MIT"
   },
   "driver": {
+    "deadline": true,
     "describe": true,
     "command": [
       "{install}/.venv/bin/python",
