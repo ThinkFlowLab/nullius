@@ -64,6 +64,8 @@ class Refused(Exception):
 
 
 def _read(path: str) -> dict:
+    if not os.path.isfile(path):                 # a pipe or a device in its place would hold the reader for a writer
+        return {}
     try:
         with open(path, encoding="utf-8") as f:
             got = json.load(f)
