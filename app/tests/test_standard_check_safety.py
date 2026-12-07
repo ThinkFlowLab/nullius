@@ -584,7 +584,8 @@ class TerminalBench(unittest.TestCase):
                 self.assertEqual((result["reward"], result["passed"]), (expected, bool(expected)))
 
     def test_all_tasks_have_image_pins_and_only_downloading_tasks_get_internet(self):
-        data = runpy.run_path(os.path.join(TB, "driver.py"), run_name="metadata")
+        with mock.patch("sys.stdin", []):     # the driver serves its stdin as it loads: not the test runner's
+            data = runpy.run_path(os.path.join(TB, "driver.py"), run_name="metadata")
         self.assertEqual((len(data["ALL"]), len(data["INTERNET"]), len(data["OFFLINE"])), (89, 38, 51))
         self.assertFalse(set(data["INTERNET"]) & set(data["OFFLINE"]))
         self.assertEqual(set(data["ALL"]), set(data["IMAGES"]))
