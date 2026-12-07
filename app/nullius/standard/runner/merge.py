@@ -10,9 +10,9 @@ the shards' with ``shard`` taken out and ``merged_from`` put in.
 
 What is merged must be one launch: the same launch id, benchmark and
 version, dataset, agent or Module and model, the same serving providers
-pinned for each model (``served_by``), the same reasoning (``reasoning``) and the same number of shards - else it
-is refused, naming what differs, unless ``force``. Two trials of
-one unit are always refused, with the units named: one of them would be
+pinned for each model (``served_by``), the same reasoning (``reasoning``), the same ``repeat`` and the same number of shards - else it
+is refused, naming what differs, unless ``force``. Trials of one unit in
+two shards are always refused, with the units named: one of them would be
 counted twice. So are shards whose lists of units (``run.units_file``) hold
 different units, or a shard of a list and one of none: the merged job
 records one list. The units are compared in any order; a list's name,
@@ -51,7 +51,7 @@ SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmar
         ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
         ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
         ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
-        ("task set", ("standard", "task_set")))
+        ("task set", ("standard", "task_set")), ("repeat", ("standard", "repeat")))
 
 
 LISTED = 1000
@@ -84,13 +84,13 @@ def _at(d, path):
 
 
 def _same(cfg: dict, path) -> object:
-    """What a shard's config says at ``path`` (``SAME``); ``retries`` absent reads as none.
+    """What a shard's config says at ``path`` (``SAME``); ``retries`` absent reads as none, ``repeat`` as 1.
     A task set is its name, revision, id and hash: the record's other fields follow from them."""
     got = _at(cfg, path)
     if path == ("standard", "task_set"):
         return (tuple(got.get(k) for k in ("name", "revision", "id", "hash"))
                 if isinstance(got, dict) else None)
-    return got or 0 if path == ("standard", "retries") else got
+    return got or 0 if path == ("standard", "retries") else got or 1 if path == ("standard", "repeat") else got
 
 
 def _shown(cfg: dict, path) -> object:
@@ -220,7 +220,7 @@ def check(job_dirs: List[str], force: bool = False) -> dict:
         if not force:
             raise Refused(shown + " (--force merges them anyway, and the merge says so)")
         differ.append(shown)
-    twice = {u: w for u, w in by_unit.items() if len(w) > 1}
+    twice = {u: w for u, w in by_unit.items() if len({j for j, _ in w}) > 1}     # a repeat's attempts share their shard
     if twice:
         shown = "; ".join(f"{u} in {', '.join(f'{j}/{t}' for j, t in w)}" for u, w in sorted(twice.items())[:10])
         raise Refused(f"{len(twice)} unit(s) have a trial in more than one shard: {shown}"
@@ -317,6 +317,7 @@ def result_of(shards: list, results: List[dict]) -> dict:
     repeat = max(((s.get("config") or {}).get("standard") or {}).get("repeat") or
                  (s["result"].get("score_summary") or {}).get("attempts") or 1 for s in shards)
     summary = job.score_summary(results, repeat)
+    hat = job.pass_hat(results)
     # ISO stamps in UTC sort as their instants
     return {"started_at": min(starts) if starts else None, "finished_at": max(ends) if ends else None,
             "n_total_trials": planned,
@@ -325,7 +326,7 @@ def result_of(shards: list, results: List[dict]) -> dict:
                       "n_retries": job.n_retries(results)},
             "standard": {"passed": sum(1 for w in rewards if w.get("reward") == 1.0),
                          "scored": len(scores), "mean_score": job.mean_score(results)},
-            **({"score_summary": summary} if summary else {}),
+            **({"pass_hat_k": hat} if hat else {}), **({"score_summary": summary} if summary else {}),
             **({"budget": budget} if budget else {})}
 
 
