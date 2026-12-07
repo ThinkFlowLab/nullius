@@ -166,13 +166,19 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
     served. ``cache_write`` counts writes separately; ``cache_write_1h`` is
     their one-hour subset when reported. Anthropic's ``input_tokens`` excludes
     cache reads and writes, so both are added to input, once. Chat Completions
-    already includes both in ``prompt_tokens``."""
+    already includes both in ``prompt_tokens``. ``output`` counts every token
+    the model wrote, ``reasoning`` those of them it reasoned with: a provider
+    that counts reasoning apart from the completion (xAI) says so by its total,
+    and both are then the output."""
     if not isinstance(u, dict):
         return None
     inp = u.get("prompt_tokens", u.get("input_tokens")) or 0
     out = u.get("completion_tokens", u.get("output_tokens")) or 0
     det = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
     rdet = u.get("completion_tokens_details") or u.get("output_tokens_details") or {}
+    reasoning = (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0
+    if reasoning and u.get("total_tokens") == inp + out + reasoning:
+        out += reasoning
     cached = (det or {}).get("cached_tokens") or 0
     written = u.get("cache_creation_input_tokens") or 0
     if "cache_read_input_tokens" in u or "cache_creation_input_tokens" in u:
@@ -180,7 +186,7 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
         inp += cached + written
     else:
         written = (det or {}).get("cache_write_tokens") or 0
-    got = {"input": inp, "output": out, "cached": cached, "reasoning": (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0}
+    got = {"input": inp, "output": out, "cached": cached, "reasoning": reasoning}
     if written:
         got["cache_write"] = written
         hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
