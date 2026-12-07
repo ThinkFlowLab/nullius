@@ -37,7 +37,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "37"
+SCHEMA = "38"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -305,6 +305,49 @@ def _latency(said) -> dict:
     return dict(out, unmeasured=unmeasured if type(unmeasured) is int and number(unmeasured) else 0) if out else {}
 
 
+# Who calls a model for a standard trial, as pages and commands name each, in their order, and how deep it sits:
+# the side models' calls are among their agent's.
+ROLES = (("agent", "Agent", 0), ("side", "Side models", 1), ("judge", "Judge", 0), ("simulator", "User simulator", 0))
+
+
+def _roles(said) -> dict:
+    """A trial's model usage by role (`Trial.roles`) as its result records it (`standard.roles`), read leniently:
+    a count that is no count is 0, a cost that is no amount is none: neither is below 0 nor beyond what a float
+    holds exactly, so a page prints and adds up whatever is kept."""
+    count = lambda v: v if type(v) is int and 0 <= v <= 2 ** 53 else 0
+    out = {}
+    for role, *_ in ROLES:
+        r = said.get(role) if isinstance(said, dict) else None
+        if isinstance(r, dict):
+            cost = r.get("cost_usd")
+            out[role] = {**{k: count(r.get(k)) for k in ("calls", "input", "output", "cached")},
+                         "cost_usd": float(cost) if type(cost) in (int, float) and 0 <= cost <= 2 ** 53 else None,
+                         "latency": _latency(r.get("latency"))}
+    return out
+
+
+def by_role(trials) -> list:
+    """Model usage by who called, over ``trials``: a row for each of ``ROLES`` that called in any, with its ``key``,
+    ``label`` and ``depth`` there; its ``calls`` and its ``input``, ``output`` and ``cached`` tokens, added up; its
+    ``cost_usd``, None when no trial records one for it; ``ttft`` and ``duration``, each the mean in seconds over
+    its calls that measured it, to the microsecond as a Latency row's, None where none did. [] unless a role
+    besides the agent called: an agent's alone is the trial's own usage."""
+    rows = []
+    for key, label, depth in ROLES:
+        said = [t.roles[key] for t in trials if key in t.roles]
+        if not said:
+            continue
+        costs = [r["cost_usd"] for r in said if r["cost_usd"] is not None]
+        row = {"key": key, "label": label, "depth": depth, "cost_usd": sum(costs) if costs else None,
+               **{k: sum(r[k] for r in said) for k in ("calls", "input", "output", "cached")}}
+        for name in ("ttft", "duration"):
+            timed = [r["latency"][name] for r in said if name in r["latency"]]
+            n = sum(x["n"] for x in timed)
+            row[name] = round(sum(x["n"] * x["mean"] for x in timed) / n, 6) if n else None
+        rows.append(row)
+    return rows if any(r["key"] != "agent" for r in rows) else []
+
+
 # Where a standard trial keeps what each of its proxies let through and refused, a JSON line a request, with
 # the phase each served: the task's and the agent's own preparation, the agent's public web and its task's
 # internet, the check.
@@ -498,6 +541,10 @@ class Trial:
     # as {n, mean, p50, p99} in seconds over the calls that measured it, and `unmeasured`, the answered calls
     # with no `ttft`. {} when the trial records none.
     latency: dict = field(default_factory=dict)
+    # Its model usage by who called (`standard.roles` of a standard trial), by `ROLES` key: `calls`, `input`, `output`
+    # and `cached` tokens, `cost_usd` (None when not recorded) and `latency` as above. A role that made no call
+    # has no entry; {} when the trial records none.
+    roles: dict = field(default_factory=dict)
     # The run's network tier and the grants of this unit it narrowed (`standard.network` of a standard trial:
     # `tier`, `narrowed`); {} for a run with no tier. What its proxies let through and refused is read when the
     # trial is shown (`traffic`).
@@ -530,6 +577,11 @@ class Trial:
     def narrowed(self) -> list:
         """The grants of its unit the run's network tier narrowed, as a page names each."""
         return [network_requirements.GRANTS[g] for g in self.network.get("narrowed") or [] if g in network_requirements.GRANTS]
+
+    @property
+    def by_role(self) -> list:
+        """Its model usage by who called, a row a role (`by_role`); [] when its agent alone called."""
+        return by_role([self])
 
     @property
     def ended_tag(self) -> str:
@@ -756,6 +808,11 @@ class Job:
     def narrowed(self) -> list:
         """Each grant the run's network tier narrowed, as a page and the command say it, with how many of its trials."""
         return [f"{network_requirements.GRANTS[g]} ({n} trial{'' if n == 1 else 's'})" for g, n in narrowed_in(self.trials).items()]
+
+    @property
+    def by_role(self) -> list:
+        """Its trials' model usage by who called, a row a role (`by_role`); [] when their agents alone called."""
+        return by_role(self.trials)
 
     @property
     def harbor_label(self) -> str:
@@ -1271,6 +1328,7 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         phases=phases,
         ended_by=_ended_by(res, trial_dir),
         latency=_latency(said.get("latency") if isinstance(said := res.get("agent_result"), dict) else None),
+        roles=_roles(res["standard"].get("roles")) if isinstance(res.get("standard"), dict) else {},
         network=_network(res["standard"].get("network")) if isinstance(res.get("standard"), dict) else {},
         unit=unit if isinstance(std := res.get("standard"), dict) and isinstance(unit := std.get("unit"), str) and unit else None,
         benchmark=b if isinstance(std, dict) and isinstance(b := std.get("benchmark"), str) and redact(b) == b else "",

@@ -62,6 +62,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | --- | --- |
 | The pair must fit | Else refused, naming the missing port |
 | The model | Refused when its provider's model list lacks it |
+| A key its provider refuses | Said before the first unit, the agent's or a role's own; the run goes on, since a key may call models and not list them |
 | Keys | Environment, then user `settings.json`; the agent never gets one |
 | A data provider's token | `HF_TOKEN` from the environment, then Settings → Data providers, for a benchmark that declares Hugging Face; only its driver gets it. Not with `--from-run` |
 | A control | No `--model`, no `--unsandboxed`; only a judge is called |

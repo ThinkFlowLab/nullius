@@ -1,7 +1,7 @@
 {% from 'runs/_live_board.html' import live_panel %}
 {% from 'runs/_execution.html' import execution_strip %}
 {% from 'traces/_attempts.html' import attempt_count %}
-{% from 'traces/_usage.html' import latency_table %}
+{% from 'traces/_usage.html' import latency_table, roles_table %}
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% block title %}{{ job.job_id }} · Nullius{% endblock %}
@@ -644,6 +644,12 @@
   <details id="latency" open>
     <summary><span class="tw"></span>Latency<span class="end"></span></summary>
     {{ latency_table(latency, 'job-latency') }}
+  </details>
+  {% endif %}
+  {% if job.by_role %}
+  <details id="roles" open>
+    <summary><span class="tw"></span>By role<span class="end"></span></summary>
+    {{ roles_table(job.by_role, 'job-roles') }}
   </details>
   {% endif %}
   {% if job.harbor_command %}

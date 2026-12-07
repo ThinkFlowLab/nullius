@@ -794,12 +794,14 @@ IDENTITY = {"benchmark": "fakebench", "benchmark_version": "2", "benchmark_optio
             "limits": {"timeouts": {"agent": 600.0}, "max_turns": 30, "max_calls": 100, "retries": 2, "concurrency": 3}}
 
 
-def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, cost=None, narrowed=None, **config):
+def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, cost=None, narrowed=None,
+                 role_calls=None, **config):
     """A standard job as a run writes it (``FACTS`` and ``config`` its settings): a unit per score, None for
     one that ended on an error, each unit's call answered by DeepInfra. ``retried``: units tried once before
     their last try, kept in ``retried/``. ``shard_of``: (index, of, every unit), a shard of one launch.
     ``cost``: what each call cost, 10 tokens in and 2 out, when given. ``narrowed``: what each trial records
-    of the run's network tier."""
+    of the run's network tier. ``role_calls``: by role, the calls of each unit on that role's route, sent as
+    the role's model: its first call's."""
     d = os.path.join(root, name)
     os.makedirs(d)
     facts = dict(FACTS, **config)
@@ -816,7 +818,9 @@ def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, r
         return std_job.write_trial(path, job=name, bench=bench, other=other, model=facts["model"], unit=u, t0=1_760_000_000.0 + k,
                                    t1=1_760_000_005.0 + k, produce=(1_760_000_000.0 + k, 1_760_000_004.0 + k),
                                    score=None if exc else {"reward": score}, exception=exc, calls=calls if other is AGENT else [],
-                                   trajectory=None, serving=facts.get("served_by"), retries=retries, network=narrowed)
+                                   trajectory=None, serving=facts.get("served_by"), retries=retries, network=narrowed,
+                                   role_calls=role_calls,
+                                   role_models={role: said[0]["model"] for role, said in (role_calls or {}).items()})
     results = []
     for k, (u, score) in enumerate(zip(units, scores)):
         folder = f"{u}__u{int(u.split('-')[1]):04d}"

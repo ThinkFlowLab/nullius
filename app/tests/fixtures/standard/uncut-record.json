@@ -54,6 +54,25 @@
     "served": {
       "calls": {},
       "unnamed": 1
+    },
+    "roles": {
+      "agent": {
+        "calls": 1,
+        "input": 11,
+        "output": 3,
+        "cached": 0,
+        "cost_usd": null,
+        "cost_from": null,
+        "latency": {
+          "duration": [
+            "mean",
+            "n",
+            "p50",
+            "p99"
+          ],
+          "unmeasured": 1
+        }
+      }
     }
   },
   "verifier_result": {

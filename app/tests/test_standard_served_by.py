@@ -621,9 +621,35 @@ class TheRun(WithUpstream):
         # the official judge as its own provider names it, not OpenRouter's openai/gpt-4o-mini
         self.assertEqual((r.judge_model, r.upstreams, r.role_providers), ("gpt-4o-mini", {"judge": (self.base, "sk-judge")}, {"judge": "custom"}))
         asked = []
-        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append((p, env.get("MODEL_API_KEY"))) or [{"id": "m-1"}, {"id": "gpt-4o-mini"}]):
+        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append((p, env.get("MODEL_API_KEY"), kw["check_key"])) or [{"id": "m-1"}, {"id": "gpt-4o-mini"}]):
             r.known_models()
-        self.assertEqual(asked, [("openrouter", None), ("custom", "sk-judge")])
+        self.assertEqual(asked, [("openrouter", None, True), ("custom", "sk-judge", True)])
+
+        def refuses(p, env, **kw):                # a provider refuses its key for the list
+            failed = ValueError("Model list unavailable. Enter a model ID manually.")
+            failed.key_refused = True
+            raise failed
+        warned = ["OpenRouter refused to list its models with its key: check OPENROUTER_API_KEY in Settings",
+                  "OpenAI-compatible refused to list its models with the judge's key: check MODEL_API_KEY in Settings"]
+        # said of each provider the run calls a model on, and no refusal; a control calls none on the agent's.
+        # The stage keeps one detail: each event holds every warning so far, and marks it one the page keeps
+        for model, expected in ((r.model, warned), (None, warned[1:])):
+            with self.subTest(model=model), mock.patch.object(r, "model", model), mock.patch.object(run.providers, "list_models", refuses), \
+                    mock.patch.object(r, "say") as said, mock.patch.object(r.progress, "emit") as line:
+                r.known_models()
+                self.assertEqual((said.call_args_list, line.call_args_list),
+                                 ([mock.call("warning: " + w) for w in expected],
+                                  [mock.call("models", detail="; ".join(expected[:n + 1]), warning=True) for n in range(len(expected))]))
+
+        def refuses_after_listing(p, env, **kw):  # as OpenRouter: its lists answer any key, its key endpoint refuses it
+            failed = ValueError("The provider refused the key.")
+            failed.key_refused, failed.listed = True, [{"id": "another"}]
+            raise failed
+        # a name is still checked against the list a refused key got: said, then refused
+        with mock.patch.object(run.providers, "list_models", refuses_after_listing), mock.patch.object(r, "say") as said, \
+                self.assertRaisesRegex(run.Refused, "OpenRouter lists no model m-1: check the name"):
+            r.known_models()
+        self.assertEqual(said.call_args_list, [mock.call("warning: OpenRouter refused its key: set OPENROUTER_API_KEY again in Settings")])
         rl = r.unit_relay("u0", os.path.join(self.tmp, "trial"), {})
         self.relays.append(rl)
         post(rl.url("u0-judge", model=r.judge_model) + "/chat/completions", {"model": "asked", "messages": []})
@@ -652,8 +678,10 @@ class TheRun(WithUpstream):
     def test_the_summary_counts_every_route_of_the_unit(self):
         """A judge on the pinned model, served by another provider than the agent's: the pin does not hold."""
         r = self.make(judge_model="m-1", served_by={"m-1": ["prov-a"]})
-        call = lambda who: {"model": "m-1", "status": 200, "reply": {"served_by": who}}
-        routes = {"u0000": [call("Prov A")], "u0000-judge": [call("Prov Z")], "u0000-simulator": [call("Prov A")]}
+        call = lambda who, model="m-1": {"model": model, "status": 200, "reply": {"served_by": who}}
+        r.judge_model, r.simulator_model = "m-1", "m-2"
+        # the judge's route also got a call before the run gave it its model: sent on as the agent's, it is no judge's call
+        routes = {"u0000": [call("Prov A")], "u0000-judge": [call("Prov A", "m-0"), call("Prov Z")], "u0000-simulator": [call("Prov A", "m-2")]}
         rr = mock.Mock(mcp_listeners=[], unit_image="", dir=self.tmp)
         rr.calls.side_effect = lambda tag: routes.get(tag, [])
         driver = mock.Mock()
@@ -667,8 +695,10 @@ class TheRun(WithUpstream):
             stack.enter_context(mock.patch.object(run.subprocess, "run"))
             stack.enter_context(mock.patch.object(run.progress, "ECHO", None))
             res = r.unit(0, "good")
-        self.assertEqual(res["standard"]["served"], {"calls": {"Prov A": 2, "Prov Z": 1}, "unnamed": 0, "held": {"m-1": "unknown"}})
+        self.assertEqual(res["standard"]["served"], {"calls": {"Prov A": 3, "Prov Z": 1}, "unnamed": 0, "held": {"m-1": "unknown"}})
         self.assertEqual(res["agent_result"]["n_model_calls"], 1)          # the tokens and cost: the agent's calls
+        self.assertEqual({role: said["calls"] for role, said in res["standard"]["roles"].items()},
+                         {"agent": 1, "judge": 1, "simulator": 1})         # and each role's, by its route
 
     def test_the_benchmarks_own_relay_counts_in_the_job(self):
         r = self.make(served_by={"m-1": ["prov-a"]})

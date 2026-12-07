@@ -112,6 +112,20 @@ class TrialHead(unittest.TestCase):
             empty.n_output_tokens = 0                                            # calls timed that counted no token: the table alone
             self.assertIn('id="usage-latency"', panel(empty, None))
             self.assertNotIn('Tokens', panel(empty, None))
+            # by role: a row a role that called, the side models under their agent; a measure no call took has a dash;
+            # its agent alone, no table
+            self.assertNotIn('id="usage-roles"', panel(empty, None))
+            row = lambda key, label, depth, **said: dict(key=key, label=label, depth=depth, **said)
+            empty.by_role = [row("agent", "Agent", 0, calls=12, input=3400, output=900, cost_usd=0.1234, ttft=0.34, duration=2.1),
+                             row("side", "Side models", 1, calls=2, input=600, output=0, cost_usd=None, ttft=None, duration=None),
+                             row("judge", "Judge", 0, calls=1, input=200, output=30, cost_usd=0.004, ttft=None, duration=1.2)]
+            table = panel(empty, None).partition('id="usage-roles"')[2].partition("</table>")[0]
+            self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
+                             ["Calls Input Output Cost Mean TTFT Mean duration", "Agent 12 3.4k 900 $0.12 340.00ms 2.10s",
+                              "Side models 2 600 0 — — —", "Judge 1 200 30 $0.0040 — 1.20s"])
+            self.assertEqual(re.findall(r'--depth:(\d)">([\w ]+)<', table), [("0", "Agent"), ("1", "Side models"), ("0", "Judge")])
+            del empty.latency                                                    # a control a judge scored: the roles alone
+            self.assertIn('id="usage-roles"', panel(empty, None))
 
     def test_a_trial_held_to_a_network_tier_lists_what_its_proxies_let_through_and_refused(self):
         """Its Network panel: the tier, what it narrowed, a row a destination with those let through first, and a

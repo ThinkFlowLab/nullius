@@ -160,7 +160,8 @@ class JobShow(Scratch):
         self.assertNotIn(OPTION_SECRET, out.stdout + out.stderr)              # the option filed under a credential's name
         doc = json.loads(out.stdout)
         self.assertEqual(doc["identity"], dict(IDENTITY, served={"calls": {"DeepInfra": 4}, "unnamed": 0, "held": {"m-1": True}}))
-        self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"], doc["narrowed"]), (0.5, 0.375, {}, {}))
+        self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"], doc["narrowed"], doc["by_role"]),
+                         (0.5, 0.375, {}, {}, []))
         # its latency is over every call of its trials (the middle of the four), never a mean of each trial's own
         self.assertEqual(doc["latency"], {"ttft": {"n": 4, "mean": 0.4, "p50": 0.25, "p99": 0.979},
                                           "duration": {"n": 4, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 0})
@@ -172,9 +173,9 @@ class JobShow(Scratch):
         before.update(runs_cli.job_row(job), harbor_label=job.harbor_label)
         for trial, raw in zip(job.trials, before["trials"]):
             raw.update(outcome_label=trial.outcome_label, ended_label=trial.ended_label, is_infra=trial.is_infra,
-                       is_regression=trial.is_regression, has_trace=trial.has_trace)
+                       is_regression=trial.is_regression, has_trace=trial.has_trace, by_role=[])
         before = json.loads(json.dumps(before, default=lambda value: value.isoformat()))
-        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement", "latency", "narrowed"}  # each checked above
+        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement", "latency", "narrowed", "by_role"}  # each checked above
         self.assertEqual({k: v for k, v in doc.items() if k not in apart}, {k: v for k, v in before.items() if k not in apart})
         text = self.sh("runs.cli", "show", self.tmp, "scored").stdout
         self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n", text)
@@ -182,6 +183,7 @@ class JobShow(Scratch):
                       "      TTFT: 4 calls · mean 400.00ms · p50 250.00ms · p99 979.00ms\n", text)
         self.assertNotIn("network:", text)                                    # a run with no tier says none
         self.assertNotIn("wheel:", text)                                      # nor a wheel it was not installed with
+        self.assertNotIn("by role:", text)                                    # its agent alone called
         # a run held to a network tier: what it narrowed and what a trial's proxy refused, as its pages say them
         narrow = standard_job(self.tmp, "narrow", [1.0, 0.0], backend="container", network={"tier": "model"},
                               narrowed={"tier": "model", "narrowed": ["web"]},
@@ -212,6 +214,19 @@ class JobShow(Scratch):
         with open(os.path.join(loose, "t-0__u0000", "result.json"), "w") as f:
             json.dump(result, f)
         self.assertIn("\n  network:\n    Agent pypi.org:443: allowed 1\n", self.sh("runs.cli", "show", self.tmp, "loose", "t-0__u0000").stdout)
+        # a judged run: what its judge's calls came to beside its agent's, as its pages' By role table says them
+        judge = [{"status": 200, "model": "j-1", "path": "/chat/completions", "t0": 5.0, "t1": 8.0, "ttft": None, "cost_usd": 0.25,
+                  "cost_from": "provider", "reply": {"usage": {"input": 40, "output": 5}}}]
+        standard_job(self.tmp, "judged", [1.0, 0.0], cost=0.01, role_calls={"judge": judge})
+        doc = json.loads(self.sh("runs.cli", "show", self.tmp, "judged", "--json").stdout)
+        self.assertEqual([(r["label"], r["calls"], r["input"], r["output"], r["cost_usd"], r["ttft"], r["duration"]) for r in doc["by_role"]],
+                         [("Agent", 2, 20, 4, 0.02, None, None), ("Judge", 2, 80, 10, 0.5, None, 3.0)])
+        self.assertEqual(doc["trials"][0]["roles"]["judge"]["cost_usd"], 0.25)
+        lines = ("  by role:\n    Agent: {n} call{s} · input {i} · output {o} · cost ${a} · mean TTFT — · mean duration —\n"
+                 "    Judge: {n} call{s} · input {j} · output {p} · cost ${c} · mean TTFT — · mean duration 3.00s\n")
+        self.assertIn(lines.format(n=2, s="s", i=20, o=4, a="0.0200", j=80, p=10, c="0.5000"), self.sh("runs.cli", "show", self.tmp, "judged").stdout)
+        self.assertIn(lines.format(n=1, s="", i=10, o=2, a="0.0100", j=40, p=5, c="0.2500"),
+                      self.sh("runs.cli", "show", self.tmp, "judged", "t-0__u0000").stdout)
 
     def test_a_job_folder_of_several_agents_gives_its_views_as_its_page_does(self):
         job = os.path.join(self.tmp, "pair")
