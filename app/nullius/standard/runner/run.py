@@ -801,6 +801,7 @@ class Run:
     _tries: Dict[str, int] = {}               # by trial, the try a re-run by hand begins it with (``rerun``); none in a run
     exchanges: str = "off"                    # whether a unit's relay keeps its agent's calls whole (__init__: whole by default)
     exchanges_max_mb: int = exchange_store.MAX_MB
+    inst: str = ""                            # where its agent or Module is installed (ready); none before, nor for a control
     def __init__(self, bench: dict, other: dict, *, model: str, provider: str, dataset: Optional[str] = None,
                  limit: Optional[int] = None, concurrency: int = 4, jobs_root: str = "jobs", name: Optional[str] = None,
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
@@ -1481,7 +1482,7 @@ class Run:
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
-                         role_providers=self.role_providers)
+                         role_providers=self.role_providers, wheels=install.local_wheels(self.inst))
         # the earlier result too, once write_config has read the job's identity from it (job_uuid): left, it would
         # stand for this run's until its end, and for good after a kill
         if earlier and os.path.lexists(result := os.path.join(self.job_dir, "result.json")):

@@ -839,8 +839,11 @@ class RunIdentity(unittest.TestCase):
 
     def test_every_fact_a_standard_job_records_is_read(self):
         cap = {"max_usd": 0.5, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": [], "unit_max_usd": 0.05, "over_unit": []}
-        j = parse.parse_job(standard_job(self.tmp, "run", [1.0, 0.0, None], budget=cap, repeat=3))
-        want = dict(IDENTITY, limits=dict(IDENTITY["limits"], repeat=3, max_usd=0.5, unit_max_usd=0.05),
+        wheel = [{"path": "dist/fake-1.2-py3-none-any.whl", "sha256": "ab" * 32}]
+        # a wheel is a file's name and its digest: a record of one with neither has no row
+        unnamed = [{"sha256": "cd" * 32}, {"path": "dist/", "sha256": "cd" * 32}, {"path": "dist/x-1-py3-none-any.whl"}, {"path": 7, "sha256": 7}, "x"]
+        j = parse.parse_job(standard_job(self.tmp, "run", [1.0, 0.0, None], budget=cap, repeat=3, wheels=wheel + unnamed))
+        want = dict(IDENTITY, limits=dict(IDENTITY["limits"], repeat=3, max_usd=0.5, unit_max_usd=0.05), wheels=wheel,
                     served={"calls": {"DeepInfra": 3}, "unnamed": 0, "held": {"m-1": True}})
         self.assertEqual(j.identity, want)
         self.assertNotIn(SECRET, json.dumps(j.identity))            # a credential-named option keeps its name, and no value

@@ -204,6 +204,32 @@ class RerunRecords(unittest.TestCase):
                 res = json.loads((path / "result.json").read_text())
                 self.assertEqual((res["n_total_trials"], res["stats"]["n_completed_trials"]), (len(plan), 1))
 
+    def test_a_wheel_built_again_as_the_run_starts_is_refused_before_any_trial_moves(self):
+        path = self.job()
+        before = digest(path)
+        ready = run.Run.ready
+
+        def installs_another_build(r):          # the file changed between the job being read and the install
+            ready(r)
+            r.inst = str(self.tmp / "install")
+            os.makedirs(r.inst, exist_ok=True)
+            with open(os.path.join(r.inst, install.MARK), "w") as f:
+                json.dump({"wheels": [{"path": "bot-1-py3-none-any.whl", "sha256": "b" * 64}]}, f)
+
+        with mock.patch.object(run.Run, "ready", installs_another_build), self.assertRaisesRegex(
+                run.Refused, "with the wheel bot-1-py3-none-any.whl at sha256 none, and it is bbbbbbbbbbbb now"):
+            rerun.rerun(str(path), ["good"], root=str(self.root), env={}, say=lambda s: None)
+        after = digest(path)
+        self.assertEqual([k for k in sorted({*before, *after}) if before.get(k) != after.get(k)], ["progress.jsonl"])     # its stages alone
+        # a run's own job names the build it installed, and a run again in it with that build is taken
+        with mock.patch.object(run.Run, "ready", installs_another_build):
+            built = Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp), name="built",
+                                 units_file=dict(UNITS, units=["good"]), env={}, say=lambda s: None))
+            self.assertEqual(json.loads((built / "config.json").read_text())["standard"]["wheels"],
+                             [{"path": "bot-1-py3-none-any.whl", "sha256": "b" * 64}])
+            with mock.patch.object(rerun, "resolve", return_value=(self.bench, self.other)):      # its folder's file is not read here
+                self.assertEqual(len(rerun.rerun(str(built), ["good"], root=str(self.root), env={}, say=lambda s: None)["trials"]), 1)
+
     def test_stop_emits_cancellation_before_restoring_the_previous_try(self):
         path = self.job()
         name = "good__u0000"
@@ -1259,6 +1285,30 @@ class NoVersion(unittest.TestCase):
             rerun.resolve({"standard": {"benchmark": "osworld1", "plugged": "nop", "kind": "control"}}, [])
         self.assertEqual(str(e.exception), "the job records no version of osworld1, and its definition does not say which of "
                                            "its versions (desktop-env-v1.0.3, 044bc33) the job ran: start a new run to compare")
+
+
+class RebuiltWheel(unittest.TestCase):
+    """A job names the wheel of its agent's folder it installed: built again, the agent is another job's."""
+
+    def test_a_job_is_not_run_again_once_its_agents_wheel_was_built_again(self):
+        here = tempfile.mkdtemp(prefix="nullius-wheel-")
+        self.addCleanup(shutil.rmtree, here, True)
+        agent = {"key": "bot", "_kind": "agent", "_here": here, "install": {"wheels": [{"path": "bot-1-py3-none-any.whl"}]}}
+
+        def build(body):
+            with open(os.path.join(here, "bot-1-py3-none-any.whl"), "wb") as f:
+                f.write(body)
+            return rerun.install.resolved(agent)["wheels"]
+        std = {"benchmark": "toy", "plugged": "bot", "kind": "agent", "wheels": build(b"PK one")}
+        with mock.patch.object(rerun.definitions, "get", lambda kind, ref, root=None: {"key": "toy"} if kind == "benchmark" else agent):
+            self.assertIs(rerun.resolve({"standard": std}, [])[1], agent)
+            now = build(b"PK two")[0]["sha256"]
+            with self.assertRaises(run.Refused) as e:
+                rerun.resolve({"standard": std}, [])
+            with self.assertRaisesRegex(run.Refused, "with the wheel bot-1-py3-none-any.whl at sha256"):
+                rerun.resolve({"standard": dict(std, wheels=[{"sha256": "0" * 64}, *std["wheels"]])}, [])   # an entry naming no file is none
+        self.assertEqual(str(e.exception), f"the job ran bot with the wheel bot-1-py3-none-any.whl at sha256 "
+                                           f"{std['wheels'][0]['sha256'][:12]}, and it is {now[:12]} now: start a new run to compare")
 
 
 class OwnAgent(unittest.TestCase):

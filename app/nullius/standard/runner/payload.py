@@ -57,6 +57,16 @@ def _read(root: Path, relative: str, *, task_set: bool = False) -> tuple[bytes, 
     return p.read_bytes(), 0o755 if mode & 0o111 else 0o644
 
 
+def _taken(root: Path, relative: str) -> bool:
+    """Whether ``_read`` takes this file: a regular one under a name that travels, with no link on its way."""
+    p = root
+    for segment in Path(relative).parts:
+        p = p / segment
+        if p.is_symlink():
+            return False
+    return _safe(relative) and p.is_file()
+
+
 def _python(root: Path):
     """Backend/glue code only: never follow a directory link or copy caches."""
     for directory, folders, files in os.walk(root, followlinks=False):
@@ -67,11 +77,14 @@ def _python(root: Path):
                 yield (Path(directory) / name).relative_to(root).as_posix()
 
 
-def _resources(d: dict) -> set[str]:
-    """Local files named by commands, model templates and image contexts.
+def _resources(d: dict, root: Path) -> set[str]:
+    """Local files named by commands, model templates, installs' wheels and image contexts.
 
     Walk version blocks too. Licence declarations name runtime destinations,
-    not resources; they are deliberately not interpreted as local paths.
+    not resources; they are deliberately not interpreted as local paths. A wheel
+    is one only as a file the snapshot takes (``_read``): one not built yet, a
+    link or a folder of that name refuses its own entry where it is read, and
+    stops no other's run.
     """
     out: set[str] = set()
     def visit(value):
@@ -87,6 +100,10 @@ def _resources(d: dict) -> set[str]:
             model = value.get("model")
             if isinstance(model, dict) and isinstance(model.get("files"), dict):
                 out.update(v for v in model["files"].values() if isinstance(v, str))
+            install = value.get("install")       # a wheel of the definition's folder
+            if isinstance(install, dict) and isinstance(install.get("wheels"), list):
+                out.update(w["path"] for w in install["wheels"] if isinstance(w, dict) and isinstance(w.get("path"), str)
+                           and _taken(root, w["path"]))
             environments = value.get("environments")
             if isinstance(environments, dict):
                 for environment in environments.values():
@@ -165,7 +182,7 @@ def _entry(root: Path, *, kit: bool = False) -> dict[str, tuple[bytes, int]]:
                 raise ValueError(f"{name}: expected a definition object")
             files[name] = content
             if name in {"standard.json", "agent.json", "capability.json", "feature.json"}:
-                resources.update(_resources(d))
+                resources.update(_resources(d, root))
             if name == "standard.json":
                 resources.update(_dataset_resources(d))
     while resources - files.keys():

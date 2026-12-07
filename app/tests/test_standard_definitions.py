@@ -8,6 +8,7 @@ import copy
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -91,6 +92,40 @@ class Problems(unittest.TestCase):
         for bad in ({"url": wheel["url"]}, dict(wheel, sha256="abc"), dict(wheel, url="http://example.org/r/m.whl"),
                     dict(wheel, url="https://example.org/r/model.tar.gz"), "model==1.0"):
             self.bad(ok, "module", lambda d, bad=bad: d["install"].update(wheels=[bad]), "install.wheels[0]")
+
+    def test_a_wheel_of_the_definitions_folder_is_named_by_its_path_alone(self):
+        here = tempfile.mkdtemp(prefix="nullius-wheel-")
+        self.addCleanup(shutil.rmtree, here, True)
+        os.makedirs(os.path.join(here, "dist"))
+        open(os.path.join(here, "dist", "bot-0.1.0-py3-none-any.whl"), "wb").close()
+        ok = dict(AGENT, _here=here, install={"wheels": [{"path": "dist/bot-0.1.0-py3-none-any.whl"}]})
+        self.assertEqual(definitions.problems(ok, "agent"), [])
+        for bad in ({"path": "../bot-0.1.0-py3-none-any.whl"}, {"path": "/tmp/bot-0.1.0-py3-none-any.whl"}, {"path": "dist/bot.tar.gz"},
+                    {"path": "dist/bot-0.1.0-py3-none-any.whl\n"},
+                    {"path": "dist/bot-0.1.0-py3-none-any.whl", "sha256": "a" * 64},
+                    {"path": "dist/bot-0.1.0-py3-none-any.whl", "url": "https://example.org/r/bot-0.1.0-py3-none-any.whl", "sha256": "a" * 64}):
+            self.bad(ok, "agent", lambda d, bad=bad: d["install"].update(wheels=[bad]), "install.wheels[0]: {url")
+        self.bad(ok, "agent", lambda d: d["install"].update(wheels=[{"path": "dist/gone-0.1.0-py3-none-any.whl"}]),
+                 "install.wheels[0]: dist/gone-0.1.0-py3-none-any.whl is not in the definition's folder")
+        # a build off a checkout names its commit after a + (a local version)
+        local = "dist/bot-0.1.dev3+g1a2b3c4-py3-none-any.whl"
+        open(os.path.join(here, local), "wb").close()
+        self.assertEqual(definitions.problems(dict(ok, install={"wheels": [{"path": local}]}), "agent"), [])
+        # a link is not the file: a run on a host carries the folder's own files, so a link is refused here too
+        os.symlink(os.path.join(here, "dist"), os.path.join(here, "built"))
+        os.symlink("bot-0.1.0-py3-none-any.whl", os.path.join(here, "dist", "latest-0.1.0-py3-none-any.whl"))
+        for linked in ("built/bot-0.1.0-py3-none-any.whl", "dist/latest-0.1.0-py3-none-any.whl"):
+            self.bad(ok, "agent", lambda d, linked=linked: d["install"].update(wheels=[{"path": linked}]),
+                     f"install.wheels[0]: {linked} is a link: put the file itself in the definition's folder")
+        # two of one file name would be one file in the install
+        os.makedirs(os.path.join(here, "old"))
+        open(os.path.join(here, "old", "bot-0.1.0-py3-none-any.whl"), "wb").close()
+        self.bad(ok, "agent", lambda d: d["install"]["wheels"].append({"path": "old/bot-0.1.0-py3-none-any.whl"}),
+                 "install.wheels: bot-0.1.0-py3-none-any.whl twice: the install keeps one file a name")
+        # a benchmark's driver is pinned, never a candidate: its wheels are by URL and sha256 alone
+        self.bad(dict(BENCH, _here=here), "benchmark",
+                 lambda d: d["driver"].update(install={"wheels": [{"path": "dist/bot-0.1.0-py3-none-any.whl"}]}),
+                 "driver.install.wheels[0]: {url: https, a .whl, sha256: the file's}")
 
     def test_a_python_git_dependency_requires_https_and_a_full_commit(self):
         base = "sdk @ git+https://example.org/team/sdk.git@"

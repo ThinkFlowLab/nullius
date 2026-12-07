@@ -19,6 +19,7 @@
 {%- set benchmark_rows, agent_rows, limit_rows = [], [], [] %}
 {%- for k, v in (facts.benchmark_options or {}).items() if v is not none %}{% set _ = benchmark_rows.append((names.benchmark_options[k], fact_value(v))) %}{% endfor %}
 {%- for k, v in (facts.agent_options or {}).items() if v is not none %}{% set _ = agent_rows.append((names.agent_options[k], fact_value(v))) %}{% endfor %}
+{%- for w in facts.wheels or [] %}{% set wheel %}{{ w.path.split('/')|last }} <span class="mono faint" title="sha256 {{ w.sha256 }}">{{ w.sha256[:12] }}</span>{% endset %}{% set _ = agent_rows.append(('Wheel', wheel)) %}{% endfor %}
 {%- if facts.provider %}{% set _ = agent_rows.append(('Provider', facts.provider|provider)) %}{% endif %}
 {%- for role, name in [('judge', 'Judge provider'), ('simulator', 'User simulator provider')] if (facts.role_providers or {})[role] %}{% set _ = agent_rows.append((name, facts.role_providers[role]|provider)) %}{% endfor %}
 {%- if facts.served_by %}{% set requested %}{% for m, slugs in facts.served_by.items() %}{% if not loop.first %} · {% endif %}{% if facts.served_by|length > 1 %}{{ m }}: {% endif %}{{ slugs|join(', ') }}{% endfor %}{% endset %}{% set _ = agent_rows.append(('Requested', requested)) %}{% endif %}

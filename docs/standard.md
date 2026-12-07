@@ -495,7 +495,7 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `pip` | `name==version` or `name @ git+https://repository@<full 40-character commit>` |
 | `python` | The interpreter version |
 | `indexes` | Packages from another index |
-| `wheels` | A wheel served by URL only (a model package such as spaCy's `en_core_web_sm`), `{url, sha256}`: refused unless the file matches, resolved with `pip` |
+| `wheels` | A wheel served by URL only (a model package such as spaCy's `en_core_web_sm`), `{url, sha256}`: refused unless the file matches. Or, an agent's or a Module's, one in its definition's folder, `{path}`, the file itself and no link: built again, it is installed again; the job records it with its sha256. Resolved with `pip` |
 | `project` | The upstream itself, from its clone; `locked: true` installs it at its own lock file's pins (`uv export --frozen`), `pip` resolved beside them |
 | `virtual` | With `locked`: the lock's pins without the project itself; the driver imports the upstream from its clone |
 | `extras`, `prefetch` | The project's extras; what to download ahead |

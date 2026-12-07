@@ -129,7 +129,7 @@ def column(job: parse.Job, cohort: str) -> dict:
         "job_id": job.job_id, "dir": job.dir, "dataset": job.dataset,
         "model": job.model_name, "model_label": job.model_label,
         "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort, "agent": job.agent_label, "kind": job.kind,
-        "is_control": job.is_control,
+        "is_control": job.is_control, "wheels": job.identity.get("wheels") or [],
         "counts": job.counts, "totals": totals_of(job, cohort),
     }
 
@@ -204,6 +204,8 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
     if not view.datasets_known:
         print("  note: a run records no dataset; its tasks cannot be matched by name alone")
     rows = [("Model", [c["model_label"] or "—" for c in columns])]
+    if any(c["wheels"] for c in columns):          # the build each run installed, as the page's Wheel row
+        rows.append(("Wheel", [", ".join(w["sha256"][:12] for w in c["wheels"]) or "—" for c in columns]))
     for key, label in TOTALS:
         if key not in columns[0]["totals"] or (any(key == name for name, _, _ in LATENCY)
                                                and all(c["totals"][key] is None for c in columns)):

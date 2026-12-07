@@ -629,7 +629,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
                  exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None,
-                 role_providers: Optional[Dict[str, str]] = None):
+                 role_providers: Optional[Dict[str, str]] = None, wheels: Optional[List[dict]] = None):
     """``unsandboxed`` is true for an agent on the local backend only: in a
     container (``backend``, ``image``) it is not. ``standard.options`` holds
     every option's value, the defaults included, so two runs read side by side
@@ -662,6 +662,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     every run that gives them.
     ``role_providers``: by role, the provider its calls went to when not
     ``provider`` (``judge_provider``, ``simulator_provider``), said only then.
+    ``wheels``: each wheel of its definition's folder the agent or Module was installed with, its path there and
+    its sha256 (``install.local_wheels``), said only for a run that installed one.
     ``uuid``: the job's identity, made once; a run resumed into the same
     folder keeps the one already written when it is the same job (``job_uuid``)."""
     uid = job_uuid(job_dir, benchmark=bench["key"], plugged=other.get("_ref") or other["key"], model=model,
@@ -673,6 +675,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"image": image} if image else {}), **({"boat_size": boat_size} if boat_size else {}),
                                 **({"judge": judge} if judge else {}),
                                 **{f"{r}_provider": p for r, p in sorted((role_providers or {}).items())},
+                                **({"wheels": wheels} if wheels else {}),
                                 **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
                                 **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),

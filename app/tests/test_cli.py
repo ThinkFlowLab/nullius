@@ -180,6 +180,10 @@ class JobShow(Scratch):
         self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n", text)
         self.assertIn("  latency:\n    Duration: 4 calls · mean 2.00s · p50 2.00s · p99 2.00s\n"          # the whole call, then what it holds
                       "      TTFT: 4 calls · mean 400.00ms · p50 250.00ms · p99 979.00ms\n", text)
+        self.assertNotIn("wheel:", text)                                      # a run installed with no wheel says none
+        # the wheel a run was installed with, as the page's Wheel row
+        standard_job(self.tmp, "built", [1.0], wheels=[{"path": "dist/fake-1.2-py3-none-any.whl", "sha256": "ab" * 32}])
+        self.assertIn("  wheel: fake-1.2-py3-none-any.whl abababababab\n", self.sh("runs.cli", "show", self.tmp, "built").stdout)
 
     def test_a_job_folder_of_several_agents_gives_its_views_as_its_page_does(self):
         job = os.path.join(self.tmp, "pair")
@@ -448,6 +452,14 @@ class CompareScoredRuns(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  Category 2\s+0\.25\s+0\.75$")
         self.assertRegex(text, r"(?m)^  Solved\s+—\s+—$")
         self.assertIn("scored 0.50", text)
+        self.assertNotIn("Wheel", text)                                       # no run installed one
+        view = self.runs()
+        view.jobs[0].identity["wheels"] = [{"path": "dist/bot-1-py3-none-any.whl", "sha256": "ab" * 32}]
+        self.assertEqual([c["wheels"] for c in compare_cli.document(view)["runs"]], [view.jobs[0].identity["wheels"], []])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            compare_cli._print(view)
+        self.assertRegex(out.getvalue(), r"(?m)^  Model\s.*\n  Wheel\s+abababababab\s+—$")      # each run's build, as the page's row
 
 
 class CompareCounts(unittest.TestCase):
