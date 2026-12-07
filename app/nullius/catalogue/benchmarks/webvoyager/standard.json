@@ -12,6 +12,7 @@
     "license": "Apache-2.0"
   },
   "driver": {
+    "deadline": true,
     "command": [
       "{install}/.venv/bin/python",
       "{here}/driver.py",
