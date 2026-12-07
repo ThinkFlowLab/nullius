@@ -23,6 +23,7 @@ import tempfile
 import time
 import unittest
 
+from nullius.standard.contract import definitions
 from nullius.standard.protocols import jsonl
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -168,7 +169,8 @@ class AgentSide(unittest.TestCase):
                **{"NULLIUS_OPTION_" + k.upper(): v for k, v in options.items()}}
         d = jsonl.Proc([PYTHON, os.path.join(ENTRY, "driver.py"), os.path.join(ENTRY, "agents.json"),
                         os.path.join(ENTRY, "nop.py"), os.path.join(ENTRY, "runner.py")],
-                       self.tmp, env, os.path.join(self.tmp, "driver.log")).start()
+                       self.tmp, env, os.path.join(self.tmp, "driver.log"),
+                       deadline=definitions.asks_deadline(definitions.get("benchmark", "osworld1"))).start()
         self.drivers.append(d)
         return d
 

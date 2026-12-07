@@ -62,6 +62,14 @@ class CancelledError(RuntimeError):
     pass
 
 
+class AgentTimeoutError(RuntimeError):
+    pass
+
+
+class VerifierTimeoutError(RuntimeError):
+    pass
+
+
 LINES, CLOSED = queue.Queue(), threading.Event()
 
 
@@ -77,7 +85,7 @@ def _task(unit):
     return load_task_py(Path(TASKS, *unit.split("__")))
 
 
-def units(dataset=None, setup=None):
+def units(dataset=None, setup=None, **_):
     from clawmark.task_loader import discover_task_dirs
     name = os.environ.get("NULLIUS_DATASET_ID") or dataset
     domains = sorted(d for d in os.listdir(TASKS) if os.path.isdir(os.path.join(TASKS, d)))
@@ -196,8 +204,9 @@ def _fresh(dir):
             os.replace(os.path.join(dir, name), os.path.join(dir, f"{name}.{ns}"))
 
 
-def _run(unit, dir, env, until, *flags):
-    """runner.py on the unit, in a session of its own: it cleans up once its stdin closes, however this driver ends."""
+def _run(unit, dir, env, until, ran_out, *flags):
+    """runner.py on the unit, in a session of its own: it cleans up once its stdin closes, however this driver ends.
+    ``ran_out``: the error a run still going at ``until`` raises."""
     _fresh(dir)
     environments = _task(unit).environments
     accounts = _account_env(environments)
@@ -224,33 +233,27 @@ def _run(unit, dir, env, until, *flags):
                 break
         _redact(dir, _hidden(accounts))
         if why:
-            raise (CancelledError if CLOSED.is_set() else EnvironmentSetupError)(why)
+            raise (CancelledError if CLOSED.is_set() else ran_out)(why)
     if p.returncode:
         raise EnvironmentSetupError(f"clawmark exited {p.returncode}: see the unit's {LOG}")
 
 
-def _turn_seconds():
-    with open(os.path.join(os.path.dirname(os.path.abspath(RUNNER)), "standard.json"), encoding="utf-8") as f:
-        d = json.load(f)
-    return d["setups"]["original"]["turn_seconds"], d["limits"]["score_seconds"]
-
-
-def answer(unit, dir, setup, model, base_url, key, **_):
+def answer(unit, dir, setup, model, base_url, key, deadline, **_):
     if setup != "original":
         raise RuntimeError(f"unknown setup {setup}")
-    until = time.time() + _turn_seconds()[0] - STOP_SECONDS - 30
+    until = deadline - STOP_SECONDS - 30
     api = os.environ.get("NULLIUS_OPTION_API_FORMAT", "anthropic")
     base = base_url if api == "openrouter" else base_url.removesuffix("/v1")
     inputs = os.environ.get("NULLIUS_OPTION_MODEL_INPUTS", "text_image").split("_")
     _run(unit, dir, {"ANTHROPIC_API_KEY": key, "ANTHROPIC_API_BASE": base, "MODEL": model, "API_FORMAT": api}, until,
-         "--model-inputs", *inputs)
+         AgentTimeoutError, "--model-inputs", *inputs)
     return {"answer": "", "model": model}
 
 
-def score(unit, dir, setup=None, answer=None, **_):
+def score(unit, dir, setup=None, answer=None, deadline=None, **_):
     if setup is None:
-        until = time.time() + _turn_seconds()[1] - STOP_SECONDS - 30
-        _run(unit, dir, {"ANTHROPIC_API_KEY": "none", "MODEL": "none"}, until, "--nop")
+        until = deadline - STOP_SECONDS - 30
+        _run(unit, dir, {"ANTHROPIC_API_KEY": "none", "MODEL": "none"}, until, VerifierTimeoutError, "--nop")
     found = glob.glob(os.path.join(glob.escape(dir), RESULTS, "**", "result.json"), recursive=True)
     if len(found) != 1:
         raise VerifierError(f"no result.json: see the unit's {LOG}")
