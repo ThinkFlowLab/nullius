@@ -134,6 +134,245 @@ class Restart(Base):
         back._trial_lines(); back._trial_lines()
         self.assertEqual(self.said(d), [f"task-{n}" for n in range(1, 303)])
 
+    class Gone(BaseException):
+        """Nullius killed."""
+
+    def gone_after(self, ex, n, during=None):
+        """``ex._trial_lines()`` with Nullius killed as it opens the log for its
+        trial line ``n + 1``; ``during(path)`` first at each feed it opens."""
+        real, log, opened = open, ex.log_path, [0]
+
+        def opener(path, mode="r", *a, **k):
+            if str(path) == log and "a" in mode:
+                opened[0] += 1
+                if opened[0] > n:
+                    raise self.Gone()
+            elif during and str(path).endswith("events.jsonl"):
+                during(path)
+            return real(path, mode, *a, **k)
+        with patch.object(execution, "open", opener, create=True):
+            try:
+                ex._trial_lines()
+            except self.Gone:
+                pass
+        execution.EXECUTIONS.clear()
+
+    def restarted(self, d, redact=()):
+        rec, plan = execution.recorded(str(d))
+        ex = execution.Execution(execution.Plan.from_dict(plan), root=str(self.tmp), record=rec)
+        ex._redact = list(redact)
+        return ex
+
+    def two_jobs(self, d, a="r-a", b="r-b", redact=()):
+        """A run that said task-1, with three more ends in job ``a`` and one in ``b``."""
+        (d / "jobs" / a).mkdir(parents=True); (d / "jobs" / b).mkdir()
+        ex = execution.Execution(execution.Plan(name=d.name, script="true"), root=str(self.tmp)); ex._redact = list(redact)
+        (d / "jobs" / a / "events.jsonl").write_text(self.END % (1, 1)); ex._trial_lines()
+        with open(d / "jobs" / a / "events.jsonl", "a") as fh:
+            fh.write("".join(self.END % (n, n) for n in (2, 3, 4)))
+        (d / "jobs" / b / "events.jsonl").write_text(self.END % (9, 9))
+        return ex
+
+    def test_nullius_gone_at_any_line_of_a_batch_says_each_trial_once(self):
+        """Killed before, between or after a batch's lines, a line half written
+        too, then a record saved before the restart's first look: each once."""
+        for n in range(5):
+            with self.subTest(n):
+                d = self.tmp / f"r{n}"; ex = self.two_jobs(d)
+                self.gone_after(ex, n)
+                if n < 4:
+                    with open(d / "nullius.log", "a") as fh:
+                        fh.write("  ✓ r-")                      # the next line, cut short
+                self.restarted(d)._save(); execution.EXECUTIONS.clear()
+                back = self.restarted(d); back._trial_lines(); back._trial_lines()
+                self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_two_jobs_said_alike_each_keep_their_line(self):
+        secrets = ("SECRETVALUE1", "SECRETVALUE2")
+        d = self.tmp / "r"
+        ex = execution.Execution(execution.Plan(name="r", script="true"), root=str(self.tmp)); ex._redact = list(secrets); ex._save()
+        for s in secrets:
+            (d / "jobs" / f"r-{s}").mkdir(parents=True); (d / "jobs" / f"r-{s}" / "events.jsonl").write_text(self.END % (1, 1))
+        self.gone_after(ex, 1)
+        back = self.restarted(d, secrets); back._trial_lines()
+        self.assertEqual((d / "nullius.log").read_text().splitlines(), ["  ✓ r-[REDACTED] · task-1 · resolved · reward 1.0"] * 2)
+
+    def test_a_part_line_like_a_trial_line_is_not_taken_for_it(self):
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        ex.log("  ✓ r-a · task-2 · resolved · reward 1.0")       # a part printed it
+        self.gone_after(ex, 0)
+        back = self.restarted(d); back._trial_lines()
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_record_saved_during_the_first_look_after_a_restart_keeps_what_was_said(self):
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 1)
+        back = self.restarted(d)
+
+        def stop(path):                                         # a Stop from the page as the look reads a feed
+            t = threading.Thread(target=back.stop); t.start(); t.join(5)
+            raise self.Gone()
+        self.gone_after(back, 99, during=stop)
+        again = self.restarted(d); again._trial_lines()
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_feed_away_at_the_first_look_is_said_once_when_back(self):
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 1)
+        feed = d / "jobs" / "r-a" / "events.jsonl"; feed.rename(d / "away")
+        back = self.restarted(d); back._trial_lines()
+        (d / "away").rename(feed); execution.EXECUTIONS.clear()
+        again = self.restarted(d); again._trial_lines()
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-9", "task-3", "task-4"])
+
+    def failing(self, saves, appends):
+        """The record's writes and the log's appends, numbered from 1: ``"no"``
+        refuses one, ``"gone"`` kills Nullius there."""
+        real_write, real_open, n = execution.ondisk.write_whole, open, {"save": 0, "append": 0}
+
+        def refuse(kind, which):
+            n[kind] += 1
+            if which.get(n[kind]) == "gone":
+                raise self.Gone()
+            if which.get(n[kind]) == "no":
+                raise PermissionError(13, "read-only")
+
+        def write(path, *a, **k):
+            if str(path).endswith("run.json"):
+                refuse("save", saves)
+            return real_write(path, *a, **k)
+
+        def opener(path, mode="r", *a, **k):
+            if str(path).endswith("nullius.log") and "a" in mode:
+                refuse("append", appends)
+            return real_open(path, mode, *a, **k)
+        return write, opener
+
+    def test_a_refused_trial_line_is_never_taken_for_the_next(self):
+        """Of two lines of one length, the first refused, the second not: Nullius
+        gone before its record says neither as said in place of the other."""
+        d = self.tmp / "r"; (d / "jobs" / "r-a").mkdir(parents=True)
+        ex = execution.Execution(execution.Plan(name="r", script="true"), root=str(self.tmp)); ex._save()
+        (d / "jobs" / "r-a" / "events.jsonl").write_text(self.END % (1, 1) + self.END % (2, 2))
+        write, opener = self.failing(saves={2: "gone"}, appends={1: "no"})
+        with patch.object(execution.ondisk, "write_whole", write), patch.object(execution, "open", opener, create=True):
+            try:
+                ex._trial_lines()
+            except self.Gone:
+                pass
+        execution.EXECUTIONS.clear()
+        back = self.restarted(d); back._trial_lines()
+        self.assertEqual(sorted(self.said(d)), ["task-1", "task-2"])
+
+    def test_no_trial_line_is_written_or_repaired_without_its_record(self):
+        """A run folder that takes no record: no trial line is written, before a
+        batch or after a restart, and a line logged meanwhile is never cut as one."""
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        with patch.object(execution.ondisk, "write_whole", side_effect=PermissionError(13, "read-only")):
+            ex._trial_lines()
+        self.assertEqual(self.said(d), ["task-1"])
+        self.gone_after(ex, 0)                                  # gone with its record kept, before its first line
+        with patch.object(execution.ondisk, "write_whole", side_effect=PermissionError(13, "read-only")):
+            back = self.restarted(d)
+            back.log("  a part's line, longer than the trial lines it follows, and whole")
+        execution.EXECUTIONS.clear()
+        again = self.restarted(d); again._trial_lines()
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_cut_the_log_cannot_repair_now_is_repaired_at_the_next_restart(self):
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 0)
+        with open(d / "nullius.log", "ab") as fh:
+            fh.write("  ✓".encode()[:3])                        # inside the mark's bytes
+        with patch.object(execution.os, "truncate", side_effect=PermissionError(13, "read-only")):
+            back = self.restarted(d)
+            self.assertIn("pending", json.loads((d / "run.json").read_text()))
+        execution.EXECUTIONS.clear()
+        again = self.restarted(d); again._trial_lines()
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_look_after_storage_returns_says_each_trial_once(self):
+        """Restored where the lines a dead Nullius left could not be settled - the
+        record refused, or a cut line it could not take out - the same process
+        says each trial once when storage takes them again, and shows no cut line."""
+        for refused in ("record", "cut"):
+            with self.subTest(refused):
+                d = self.tmp / refused; ex = self.two_jobs(d)
+                self.gone_after(ex, 1)
+                if refused == "cut":
+                    with open(d / "nullius.log", "ab") as fh:
+                        fh.write("  ✓".encode()[:3])
+                with patch.object(execution.ondisk, "write_whole", side_effect=PermissionError(13, "read-only")) if refused == "record" else \
+                        patch.object(execution.os, "truncate", side_effect=PermissionError(13, "read-only")):
+                    back = self.restarted(d); back._trial_lines()
+                back._trial_lines(); back._trial_lines()
+                self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+                self.assertNotIn("\ufffd", "\n".join(back.lines))
+
+    def test_a_part_line_read_while_trial_lines_are_unsettled_is_in_the_log(self):
+        """A part's line read after the record refused to settle a dead Nullius's
+        lines, and its offset saved: it is in the log, whatever comes next."""
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 1)
+        with patch.object(execution.ondisk, "write_whole", side_effect=PermissionError(13, "read-only")):
+            back = self.restarted(d)
+        back._read("a part's own line"); back.log_offset = 18; back._save()
+        execution.EXECUTIONS.clear()
+        again = self.restarted(d); again._trial_lines()
+        self.assertIn("a part's own line", (d / "nullius.log").read_text().splitlines())
+        self.assertEqual(sorted(self.said(d)), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_part_ends_only_once_its_last_output_and_trials_are_said(self):
+        """A part that has ended, followed while a dead Nullius's trial lines
+        cannot be settled: its end waits until they are, and its last line is said."""
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 1)
+        (d / "run-a.log").write_text("the part's last line\n"); (d / "run-a.exit").write_text("0")
+        real, refused = execution.ondisk.write_whole, [0]
+
+        def write(path, *a, **k):                               # the record refused at the first three tries
+            if str(path).endswith("run.json") and refused[0] < 3:
+                refused[0] += 1
+                raise PermissionError(13, "read-only")
+            return real(path, *a, **k)
+        with patch.object(execution.ondisk, "write_whole", write):
+            back = self.restarted(d)
+            rc = back._follow({"id": "a", "label": "a", "script": "true"})
+        self.assertEqual(rc, 0)
+        self.assertIn("the part's last line", (d / "nullius.log").read_text().splitlines())
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_log_that_cannot_be_read_keeps_its_trial_lines_pending(self):
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 1)
+        real = open
+
+        def opener(path, mode="r", *a, **k):
+            if str(path).endswith("nullius.log") and "b" in mode:
+                raise PermissionError(13, "write-only")
+            return real(path, mode, *a, **k)
+        with patch.object(execution, "open", opener, create=True):
+            back = self.restarted(d); back._trial_lines()
+        self.assertIn("pending", json.loads((d / "run.json").read_text()))
+        back._trial_lines(); back._trial_lines()
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
+    def test_a_stop_is_never_written_onto_a_cut_line(self):
+        """A Stop while a cut trial line could not be taken out: the Stop is
+        recorded at once, its line written whole once the cut one is out."""
+        d = self.tmp / "r"; ex = self.two_jobs(d)
+        self.gone_after(ex, 1)
+        with open(d / "nullius.log", "ab") as fh:
+            fh.write("  ✓".encode()[:3])
+        with patch.object(execution.os, "truncate", side_effect=PermissionError(13, "read-only")):
+            back = self.restarted(d)
+            back.stop()
+        self.assertEqual(json.loads((d / "run.json").read_text())["state"], "stopping")
+        back._trial_lines()
+        log = (d / "nullius.log").read_bytes().decode("utf-8").splitlines()
+        self.assertIn("— stop requested", log)
+        self.assertEqual(self.said(d), ["task-1", "task-2", "task-3", "task-4", "task-9"])
+
     def test_the_plan_and_each_script_are_written_once(self):
         """``plan.json`` holds the plan and the recipe, the scripts are their own
         files, and a trial end rewrites none of them."""
@@ -228,11 +467,12 @@ class CrashBetweenParts(Base):
         snaps = self.tmp / "snaps"
         ex = execution.Execution(execution.Plan(name="r", script="", parts=parts), root=str(self.tmp / "live"))
         records, pids, real_save, real_launch = [], {}, ex._save, ex._launch
-        def save():
-            real_save()
+        def save(*a, **k):
+            saved = real_save(*a, **k)
             dest = snaps / str(len(records)) / "r"
             shutil.copytree(ex.dir, dest)
             records.append(json.loads((dest / "run.json").read_text()))
+            return saved
         def launch(part):
             ok = real_launch(part); pids[part["id"]] = ex.pid
             return ok

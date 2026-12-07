@@ -256,20 +256,62 @@ def begin(plans: list, into: str = "") -> tuple:
         return [], str(error), 409
     except OSError as error:
         return [], saving(error), 503
-    # Save the destination before any worker can run. Its name goes into
-    # the first run record, rather than a second write after launch.
+    # Records, then the workspace, then the decision (``start_all``): a
+    # refused record leaves the workspace untouched, and no run starts, now or
+    # after a restart, before its root is saved and its record names where.
+    # Until the decision a refusal takes back the roots it added while it
+    # still holds the names, so a retry's are its own.
+    added, unfinished, kept, step = [], [], [], "record"
+
+    def adopt():
+        nonlocal step
+        step = "workspace"
+        shared.adopt_runs(prepared, into, persist=False, added=added)
+        step = "record"
+
+    def undo():
+        nonlocal step
+        step = "refused" if step == "record" else "refused-workspace"
+        unfinished.extend(_unadopt(added))
+
     try:
-        shared.adopt_runs(prepared, into, persist=False)
-    except (ValueError, OSError) as error:
-        execution.release(prepared)
+        execution.start_all(prepared, reserved=True, then=adopt, undo=undo, kept=kept)
+    except execution.Undecided as error:
+        return [], f"The launch could not be confirmed ({error.__cause__ or error}). A restart starts it if it was saved.", 503
+    except BaseException as error:
+        if not step.startswith("refused"):
+            raise                                       # decided: it runs, whatever failed after
+        unfinished += [f"{d} could not be removed: retry the launch." for d in kept]
         if isinstance(error, ValueError):
-            return [], str(error), 400
-        return [], "The launch workspace could not be saved. Check its permissions and free space, then retry.", 503
-    try:
-        execution.start_all(prepared, reserved=True)
-    except OSError as error:
-        return [], saving(error), 503
+            return [], " ".join([str(error)] + unfinished), 400
+        if not isinstance(error, OSError):
+            raise
+        why = saving(error) if step == "refused" else (f"The launch workspace could not be saved ({error.strerror or error}). "
+                                                       "Check its permissions and free space, then retry.")
+        return [], " ".join([why] + unfinished), 503
     return prepared, "", 200
+
+
+def _unadopt(added) -> list:
+    """The roots a refused launch added (``shared.adopt_roots``), out of each
+    workspace again (``workspace.take_back``); the one open shows it without
+    being opened again. One line per workspace that still lists some, or may."""
+    left = []
+    for ws, roots in added:
+        try:
+            where, done = workspace.take_back(shared.WS_HOME, ws, roots)
+        except Exception:
+            where, done = ws, "unknown"
+        if done == "kept":
+            left.append(f"Workspace {where.label} could not drop {', '.join(roots)}: retry the launch.")
+        elif done == "unknown":
+            left.append(f"Workspace {ws.label} may still list {', '.join(roots)}.")
+        shown = shared.STATE["workspace"]
+        if done == "taken" and shown is not None and (shown is ws or (shown.uid, shown.folder) == (where.uid, where.folder)):
+            shown.roots = where.roots
+            shared.set_source(shown.roots, shown.label)
+            shared.STATE["job_roots"] = workspace.walked(shown)
+    return left
 
 
 def _start(plan: execution.Plan, into: str = ""):
@@ -330,7 +372,9 @@ def job_rerun(job_id):
     reason = " ".join(str(body.get("reason") or "").split())
     if len(reason) > REASON_MAX:
         return jsonify(ok=False, error=f"The reason is one line of at most {REASON_MAX} characters."), 400
-    budget = job_cap(j, ex, settle=True)        # one cap for the job: this run has what the runs before it left
+    budget = job_cap(j, ex)                     # one cap for the job: this run has what the runs before it left
+    set_here = (ex.caps or {}).get(job_id)
+    settle = (job_id, set_here) if set_here is not None and budget is not None and not budget["changed"] else None
     if budget and budget["closed"]:
         said = rerun.spent_out(budget, "change it to run more.")
         return jsonify(ok=False, error=said[0].upper() + said[1:]), 409
@@ -345,16 +389,22 @@ def job_rerun(job_id):
         return jsonify(ok=False, error=gone), 409
     n = 1 + sum(1 for p in ex.plan.parts if p.get("again"))
     try:
-        ex.again(standard_recipe.again(job_id, picked, reason=reason, max_usd=budget["max_usd"] if budget and budget["changed"] else None, n=n))
+        ex.again(standard_recipe.again(job_id, picked, reason=reason, max_usd=budget["max_usd"] if budget and budget["changed"] else None, n=n),
+                 settle=settle)              # with the record that starts it, as the run holds the cap then
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
+    except execution.Unreadable as e:
+        return jsonify(ok=False, error=f"{e}. Nothing was started."), 503
+    except OSError as e:
+        return jsonify(ok=False, error=f"The run's record could not be saved ({e.strerror or e}): nothing was started. "
+                                       f"Check the permissions and free space of {ex.dir}, then retry."), 503
     return jsonify(ok=True, **ex.summary())
 
 
-def job_cap(job, ex, settle: bool = False) -> dict | None:
+def job_cap(job, ex) -> dict | None:
     """The job's one spending cap as its page shows it and its next run has it (``rerun.budget``): the cap
-    set on the page (``Execution.caps``) where it differs from the job's own, else the job's. ``settle``: a cap set on the
-    page that the job's record now holds is dropped from the run's record. None for a job with no cap."""
+    set on the page (``Execution.caps``) where it differs from the job's own, else the job's. None for a job
+    with no cap. Nothing is written: a rerun drops the page's cap the job now holds (``Execution.again``)."""
     if not job.standard:
         return None
     set_here = (ex.caps or {}).get(job.job_id) if ex is not None else None
@@ -362,10 +412,6 @@ def job_cap(job, ex, settle: bool = False) -> dict | None:
         got = rerun.budget(job.dir, cap=set_here)
     except (OSError, ValueError, TypeError, KeyError):
         return None
-    if settle and set_here is not None and got is not None and not got["changed"]:
-        with ex._turn:
-            ex.caps = {k: v for k, v in ex.caps.items() if k != job.job_id}
-            ex._save()
     return got
 
 
@@ -396,6 +442,8 @@ def job_cap_change(job_id):
     if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
         return jsonify(ok=False, error=f"The cap must be above what this run has spent, {ledger.usd(now['spent_usd'])} USD."), 400
     with ex._turn:
+        if ex.deleted:
+            return jsonify(ok=False, error=f"{ex.plan.name} was deleted: the cap was not changed."), 409
         caps = {k: v for k, v in (ex.caps or {}).items() if k != job_id}
         ex.caps = caps if not now["changed"] else dict(caps, **{job_id: cap})
         ex._save()

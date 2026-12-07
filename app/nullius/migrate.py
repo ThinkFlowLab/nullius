@@ -7,6 +7,7 @@ Only explicit --apply writes. No output includes credential values.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from dataclasses import dataclass, field
 import json
 import os
@@ -28,6 +29,7 @@ class CopyPlan:
     directories: set[Path] = field(default_factory=set)
     catalogue_entries: dict[Path, dict | None] = field(default_factory=dict)
     catalogue_snapshot: bool = False
+    settings: Path | None = None        # settings.json, when it is written: under its lock
 
 
 def _no_symlinks(path: Path):
@@ -122,7 +124,8 @@ def prepare(checkout: Path, licence_source: Path | None = None):
     workspaces_target = Path(paths.workspaces_dir()).expanduser().resolve()
     secrets_target = Path(paths.secrets_dir()).expanduser().resolve()
     _no_symlinks(target)
-    held = settings.in_file(str(target))
+    previous = target.read_bytes() if target.is_file() else None       # one snapshot: the merge and apply's check
+    held = settings.values_of(previous) if previous is not None else {}
     for name, value in values.items():
         if name in held and held[name] != value:
             raise ValueError(f"Existing setting differs: {name}. Choose a separate NULLIUS_HOME or resolve it first.")
@@ -144,11 +147,12 @@ def prepare(checkout: Path, licence_source: Path | None = None):
         else:
             pending.files.append((dest, data, mode, None))
 
-    if merged != held or (merged and not target.exists()):
+    if merged != held or (merged and previous is None):
         # Merging non-conflicting settings is the one allowed replacement.
         data = (json.dumps(merged, indent=2, ensure_ascii=False) + "\n").encode()
         destination(target)
-        pending.files.append((target, data, 0o600, target.read_bytes() if target.exists() else None))
+        pending.files.append((target, data, 0o600, previous))
+        pending.settings = target
 
     bundled = Path(__file__).resolve().parent / "catalogue"
     source_catalogue = checkout / "app" / "nullius" / "catalogue"
@@ -212,14 +216,17 @@ def prepare(checkout: Path, licence_source: Path | None = None):
 
 
 def apply(pending):
-    """Write the prepared copy using private files. Original data is untouched."""
-    for dest, inventory in pending.catalogue_entries.items():
-        if _inventory(dest) != inventory:
-            raise ValueError(f"Destination changed since preview: {dest}")
-    for dest, _, _, previous in pending.files:
-        _no_symlinks(dest)
-        if (dest.read_bytes() if dest.exists() else None) != previous:
-            raise ValueError(f"Destination changed since preview: {dest}")
+    """Write the prepared copy using private files. Original data is untouched. Everything is checked before
+    anything is written; settings.json is checked again and written under its lock, so a save in between waits,
+    and a benchmark's task sets under theirs (``sets/<benchmark>.lock``)."""
+    def check():
+        for dest, inventory in pending.catalogue_entries.items():
+            if _inventory(dest) != inventory:
+                raise ValueError(f"Destination changed since preview: {dest}")
+        for dest, _, _, previous in pending.files:
+            _no_symlinks(dest)
+            if (dest.read_bytes() if dest.exists() else None) != previous:
+                raise ValueError(f"Destination changed since preview: {dest}")
 
     def mkdir(parent):
         missing = []
@@ -229,11 +236,31 @@ def apply(pending):
         for directory in reversed(missing):
             directory.mkdir(mode=0o700, exist_ok=True)
 
-    for directory in sorted(pending.directories):
-        mkdir(directory)
-    for dest, data, mode, _ in pending.files:
+    def write(dest, data, mode, previous):
         mkdir(dest.parent)
-        ondisk.write_whole(dest, data, mode=mode)
+        if dest != pending.settings:
+            ondisk.write_whole(dest, data, mode=mode)
+            return
+        with settings.changing(dest):
+            if (dest.read_bytes() if dest.exists() else None) != previous:
+                raise ValueError(f"Destination changed since preview: {dest}")
+            ondisk.write_whole(dest, data, mode=mode)
+
+    check()                                           # a refusal makes nothing, lock included
+    locks = sorted({d.with_name(d.name + ".lock") for d in pending.catalogue_entries if d.parent.name == "sets"})
+    with contextlib.ExitStack() as held:
+        for lock in locks:
+            _no_symlinks(lock)
+            mkdir(lock.parent)
+            held.enter_context(ondisk.locked(lock))
+        check()
+        files = sorted(pending.files, key=lambda f: f[0] != pending.settings)      # settings first: refused, nothing written
+        if pending.settings:
+            write(*files.pop(0))
+        for directory in sorted(pending.directories):
+            mkdir(directory)
+        for dest, data, mode, previous in files:
+            write(dest, data, mode, previous)
 
 
 def provider_records(values: dict) -> dict:
@@ -245,6 +272,9 @@ def provider_records(values: dict) -> dict:
         old = {f: values.get(f"MODEL_{i}_{part}") for f, part in (("name", "NAME"), ("base", "API_URL"))}
         if not any(v is not None for v in old.values()):
             continue
+        if not settings.is_record(f"MODEL_{i}"):
+            raise ValueError(f"MODEL_{i} is a setting of its own, not a provider record: "
+                             f"remove {' and '.join(f'MODEL_{i}_{p}' for p in ('NAME', 'API_URL') if f'MODEL_{i}_{p}' in values)} first.")
         rec = settings.json_object(values.get(f"MODEL_{i}")) or {}
         rec = {**{f: v for f, v in old.items() if v}, **rec}
         changes[f"MODEL_{i}"] = json.dumps(rec, ensure_ascii=False)
@@ -262,7 +292,7 @@ def migrate_providers(apply_it: bool) -> int:
         if bad:
             raise ValueError(" ".join(bad))
         if apply_it and changes:
-            settings.save_many(target, changes)
+            changes = settings.save_many(target, provider_records)      # again, from what the file holds now
     except (OSError, ValueError) as error:
         print(f"Migration stopped: {error}", file=sys.stderr)
         return 1

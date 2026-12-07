@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+from types import SimpleNamespace
 from typing import Optional
 
 from nullius import ondisk, paths
@@ -42,6 +43,9 @@ ROOTS = {"decision": "judgements", "llm": "judgements-llm"}     # one directory 
 TASKS = "task"                       # the lane of task-instruction judgements, by dataset (`task_dataset`)
 ADOPTED = "~adopted"                 # in a file: the digests of the older records copied in, so none is copied twice
 MOVED = ".moved"                     # in ``<home>/judgements/``: a file per workspace whose older records are all in the user's store
+CURRENT = ".current"                 # in ``<home>/judgements/``: the folders this version wrote, ``<lane root>/<name>``, ``*`` after one holding files before
+STORED = "stored_by_identity"        # in a record this version saved or copied in: the job's identity of now, never moved as an earlier one's
+SETTLED = ".settled"                 # in ``<home>/judgements/``: the folders a scan found a current job's or all copied; the first-load prompt's alone
 
 
 class Unreadable(client.JudgeError, ValueError):
@@ -115,7 +119,8 @@ def _paths(base: str, job_id: str, trial_name: str, lane: str = "decision") -> l
 
 def _read(paths, strict: bool = False) -> dict:
     """The first judgement file of `paths` there is, read; {} when there is none. One that
-    cannot be read, or holds no JSON object: {}, or `Unreadable` when `strict` (a write)."""
+    cannot be read, or holds no JSON object: {}, or `Unreadable` when `strict` (a write), as for
+    one whose `ADOPTED` is no list of digests."""
     for path in paths:
         try:
             with open(path, encoding="utf-8") as fh:
@@ -130,6 +135,9 @@ def _read(paths, strict: bool = False) -> dict:
             if strict:
                 raise Unreadable(path)
             return {}
+        adopted = data.get(ADOPTED, [])
+        if strict and not (isinstance(adopted, list) and all(isinstance(d, str) for d in adopted)):
+            raise Unreadable(path)                   # its digests are what keeps a copy from being made twice
         return data
     return {}
 
@@ -238,11 +246,18 @@ def save(base: str, job_id: str, trial_name: str, record: dict, lane: str = "dec
         if data.get(version) and mine != version:    # another try's, or an older revision: kept beside, and none
             _aside(data, version)                    # of its answers are this one's
         earlier = data.pop(mine) if mine and mine != version else data.get(version) or {}
+        if (earlier and not earlier.get(STORED) and _candidate(os.path.basename(os.path.dirname(path)), _DERIVED)
+                and not (started and earlier.get("trial_started_at") == started)):
+            data[version] = earlier                  # from before, and maybe an earlier identity's: kept whole, beside
+            _aside(data, version)
+            earlier = {}
         merged = dict(record, **({"trial_started_at": started} if started else {}))
         merged["answers"] = {**(earlier.get("answers") or {}), **(record.get("answers") or {})}
         if "hygiene" in earlier or "hygiene" in record:
             merged["hygiene"] = {**(earlier.get("hygiene") or {}), **(record.get("hygiene") or {})}
+        merged[STORED] = True                        # with the verdict, in one write: `move` never copies it
         data[version] = merged
+        _written(os.path.dirname(path))
         ondisk.write_whole(path, json.dumps(data, indent=1), mode=0o600)
     return merged
 
@@ -342,6 +357,11 @@ def _digest(rec) -> str:
     return hashlib.sha256(json.dumps(rec, sort_keys=True).encode("utf-8")).hexdigest()[:10]
 
 
+def _verdict(rec) -> str:
+    """`_digest` of a record without `STORED`: one verdict, wherever it was saved."""
+    return _digest({k: v for k, v in rec.items() if k != STORED})
+
+
 def _merged(cur: dict, data: dict) -> dict:
     """`cur`, a file's records, with the records `data` of an older store
     added: each one not there yet. Where `cur` has another under its key, the
@@ -352,12 +372,13 @@ def _merged(cur: dict, data: dict) -> dict:
     copied again (`ADOPTED`), even after a save has changed it."""
     cur = dict(cur)
     adopted = set(cur.get(ADOPTED) or ())
-    have = {_digest(r) for r in cur.values() if isinstance(r, dict)}
+    have = {_verdict(r) for r in cur.values() if isinstance(r, dict)}
     for k, rec in data.items():
         if not isinstance(rec, dict) or k == ADOPTED:
             continue
         d = _digest(rec)
-        if d in adopted or d in have:
+        rec = dict(rec, **{STORED: True})
+        if d in adopted or _verdict(rec) in have:
             adopted.add(d)
             continue
         adopted.add(d)
@@ -372,7 +393,7 @@ def _merged(cur: dict, data: dict) -> dict:
             cur[k] = other
             _aside(cur, k)
             cur[k] = shown
-        have |= {_digest(r) for r in cur.values() if isinstance(r, dict)}
+        have |= {_verdict(r) for r in cur.values() if isinstance(r, dict)}
     if adopted:
         cur[ADOPTED] = sorted(adopted)
     return cur
@@ -388,6 +409,7 @@ def _merge_into(path: str, old, job_dir: Optional[str] = None) -> None:
         cur = _read([path], strict=True)
         got = _with(cur, old)
         if got != cur:
+            _written(os.path.dirname(path))
             ondisk.write_whole(path, json.dumps(got, indent=1), mode=0o600)
 
 
@@ -599,9 +621,12 @@ def records_of(base: str, uids, olds=()) -> int:
     return len(found | {p for o in olds for p in o if os.path.dirname(p) in dirs})
 
 
-def old_stores(home_dir: str, into: Optional[str] = None) -> list:
+def old_stores(home_dir: str, into: Optional[str] = None, exact: bool = False, hint: bool = False) -> list:
     """[(workspace, its count of older records)] for each workspace whose store from before holds
-    any, until it is `moved`; one whose folders cannot all be listed counts those it can."""
+    any, until it is `moved`; one whose folders cannot all be listed counts those it can. Then, when
+    `exact` (the Move dialog), the records under an identity from before #793 (`earlier_entries`);
+    else one entry counting none while the user's store may hold some (`earlier_maybe`, by its
+    `hint` for the first-load prompt)."""
     from nullius import workspace
     out = []
     for ws in workspace.list_all(home_dir):
@@ -611,7 +636,245 @@ def old_stores(home_dir: str, into: Optional[str] = None) -> list:
             n = -1
         if n and not moved(ws.dir, into):
             out.append((ws, max(n, 0)))
+    into = into or home()
+    if not earlier_maybe(into, hint and not exact):
+        return out
+    return out + (earlier_entries(home_dir, into) if exact else [_entry(EARLIER_LABEL, 0)])
+
+
+# Judgements a job's identity derived before #793 is kept under, when the job was opened from a
+# root spelt `pair/`, `pair/.` or `pair/..` (`uid.earlier`): copied to the job's identity of now by
+# `move` alone, and only where one job of the readable registered workspaces derives it.
+EARLIER_LANES = (("decision", ""), ("llm", ""), (TASKS, "job:"))     # a dataset-less job's task records: `task_dataset`
+EARLIER_LABEL = "Earlier job identities"
+UNLISTED = "a folder of judgements cannot be listed"
+_UID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_DERIVED = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}")     # `uid._derived`'s uuid5: every earlier identity is one
+
+
+def _entry(label: str, n: int) -> tuple:
+    return SimpleNamespace(label=label, dir=None), n
+
+
+def _listed(path: str) -> list:
+    """The names in the folder `path`: [] when there is none, OSError when it cannot be listed."""
+    try:
+        return sorted(os.listdir(path))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def _lane_list(into: str, which: str) -> Optional[set]:
+    """The entries of the list `which` (`CURRENT`, `SETTLED`): none when there is none, None when it cannot be read."""
+    try:
+        with open(os.path.join(_root(into, "decision"), which), encoding="utf-8") as fh:
+            return set(fh.read().split())
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError):
+        return None
+
+
+def _note(into: str, which: str, entries: set) -> None:
+    """`entries` added to the list `which`, under its lock. Best effort: a list that cannot be
+    read or written is left as it is, and the move stays offered."""
+    if not entries or entries <= (_lane_list(into, which) or set()):
+        return
+    root = _root(into, "decision")
+    try:
+        os.makedirs(root, exist_ok=True)
+        with ondisk.locked(os.path.join(root, which + ".lock")):
+            have = _lane_list(into, which)
+            if have is not None:
+                ondisk.write_whole(os.path.join(root, which), "".join(n + "\n" for n in sorted(have | entries)), mode=0o600)
+    except OSError:
+        pass
+
+
+def _written(folder: str) -> None:
+    """Before a write into the lane folder `folder`: it noted in `CURRENT` as this version's, with
+    a ``*`` when it held files already, records an earlier identity's may be among."""
+    into, name = os.path.dirname(os.path.dirname(folder)), os.path.basename(folder)
+    entry = os.path.relpath(folder, into)
+    have = _lane_list(into, CURRENT) or set()
+    if not _candidate(name) or entry in have or entry + "*" in have:
+        return
+    try:
+        held = any(n.endswith(".json") for n in _listed(folder))
+    except OSError:
+        held = True
+    _note(into, CURRENT, {entry + "*" if held else entry})
+
+
+def _lane_entry(into: str, lane: str, name: str) -> str:
+    return os.path.relpath(os.path.join(_root(into, lane), name), into)
+
+
+def _candidate(name: str, uid=_UID) -> bool:
+    """Whether a folder of a lane is named by a job identity (`key`), as an earlier one would be."""
+    return any(uid.fullmatch(name.partition("~")[0].removeprefix(_SAFE.sub("_", prefix))) for _, prefix in EARLIER_LANES)
+
+
+def earlier_maybe(into: str, hint: bool = False) -> bool:
+    """Whether the user's store may hold records under an earlier identity: a folder of it named by
+    an identity, or one that cannot be listed. With `hint` (the first-load prompt), none this version
+    wrote alone (`CURRENT`) or a scan settled (`SETTLED`). No workspace or job is read; which are
+    earlier is told when the dialog opens (`earlier_entries`)."""
+    known = (_lane_list(into, CURRENT) or set()) | (_lane_list(into, SETTLED) or set()) if hint else set()
+    for lane, _ in EARLIER_LANES:
+        try:
+            names = _listed(_root(into, lane))
+        except OSError:
+            return True
+        if any(_candidate(n) and _lane_entry(into, lane, n) not in known for n in names):
+            return True
+    return False
+
+
+def _walked(ws) -> list:
+    """`workspace.walked`, nothing of a manifest whose roots are no list of paths (`workspace.every` refuses it)."""
+    from nullius import workspace
+    try:
+        return [r for r in workspace.walked(ws) if isinstance(r, str)]
+    except TypeError:
+        return []
+
+
+def stray(home_dir: str, into: str) -> tuple:
+    """({an earlier identity some folder of the user's store is named by: {the identity of now of each
+    job of the registered workspaces that derived it: its folder}}, [why that may miss an owner or a
+    folder], {(lane, folder name) of the store}, {the folders this version wrote into that held files
+    already: never copied}, {(lane, folder name) whose owner may be unknown}). An identity a job holds
+    now is none, and so is a folder only this version wrote (`CURRENT`). Every root and job is read
+    afresh, strictly."""
+    from nullius import workspace
+    from nullius.runs import parse, uid as job_uid
+    why, names = [], set()
+    for lane, prefix in EARLIER_LANES:
+        try:
+            names |= {(lane, n) for n in _listed(_root(into, lane))}
+        except OSError:
+            why.append(UNLISTED)
+    try:
+        spaces = workspace.every(home_dir)
+    except OSError as e:
+        why.append(str(e))
+        spaces = workspace.list_all(home_dir)
+    cur = _lane_list(into, CURRENT)
+    if cur is None:
+        why.append("the list of judgements written cannot be read")
+    every, names = names, {(lane, n) for lane, n in names if _lane_entry(into, lane, n) not in (cur or ())}
+    written = {e[:-1] for e in cur or () if e.endswith("*")}
+    jobs = {}
+    for root in dict.fromkeys(r for ws in spaces for r in _walked(ws)):
+        try:
+            if not os.path.isdir(root):
+                raise OSError(f"{root} is not there")
+            for d in parse.find_job_dirs([root], strict=lambda _: True):
+                jobs[d] = (job_uid.strict(d), job_uid.earlier(d))
+        except OSError:
+            why.append("a root or a job cannot be read")
+    now = {u for u, _ in jobs.values() if u}
+    uid_of = lambda lane, n: n.partition("~")[0][len("job_"):] if lane == TASKS else n    # `key("job:" + uid)`
+    held = {uid_of(lane, n) for lane, n in names}
+    _note(into, SETTLED, {_lane_entry(into, lane, n) for lane, n in names if uid_of(lane, n) in now})
+    unknown = {(lane, n) for lane, n in every if why and _candidate(n) and uid_of(lane, n) not in now
+               and _held_before(os.path.join(_root(into, lane), n))}     # from its records: the list may miss a save
+    out: dict = {}
+    for d, (u, olds) in jobs.items():
+        for o in (olds & held) - now:
+            if any((lane, key(prefix + o)) in names for lane, prefix in EARLIER_LANES):
+                out.setdefault(o, {}).setdefault(u, d)
+    return out, list(dict.fromkeys(why)), names, written, unknown
+
+
+WRITTEN = "written"     # `_earlier_left`: a folder this version wrote into while it held files, never copied
+
+
+def _held_before(folder: str) -> bool:
+    """Whether the folder may hold a record not `STORED`: one, a file that cannot be read, or a folder that cannot be listed."""
+    try:
+        files = [f for f in _listed(folder) if f.endswith(".json")]
+    except OSError:
+        return True
+    return any(data is None or any(not r.get(STORED) for k, r in data.items() if k != ADOPTED)
+               for data in (_old(os.path.join(folder, f)) for f in files))
+
+
+def _copied(dest: str, data: dict) -> bool:
+    """Whether every record of `data` is in the file `dest` already, or was copied into it (`ADOPTED`).
+    `Unreadable` when that file cannot be read."""
+    cur = _read([dest], strict=True)
+    adopted, have = set(cur.get(ADOPTED) or ()), {_verdict(r) for r in cur.values() if isinstance(r, dict)}
+    return all(_digest(r) in adopted or _verdict(r) in have for k, r in data.items() if k != ADOPTED and isinstance(r, dict))
+
+
+def _earlier_left(into: str, found: tuple) -> list:
+    """[(an earlier identity, a file under it, the file it belongs in or None while it has no single
+    owner, its job's folder, its records, None when it or the file it belongs in cannot be read,
+    False for a folder that cannot be listed, `WRITTEN` for one this version wrote into)] for each
+    not copied yet."""
+    owned, why, names, written, _ = found
+    out, done = [], set()
+    for old, owners in owned.items():
+        [(now, job_dir)] = owners.items() if len(owners) == 1 and not why else [(None, None)]
+        for lane, prefix in EARLIER_LANES:
+            if (lane, key(prefix + old)) not in names:
+                continue
+            src = os.path.join(_root(into, lane), key(prefix + old))
+            dest = os.path.join(_root(into, lane), key(prefix + now)) if now else None
+            if _lane_entry(into, lane, key(prefix + old)) in written:
+                out.append((old, src, None, None, WRITTEN))
+                continue
+            try:
+                files = [f for f in _listed(src) if f.endswith(".json")]
+            except OSError:
+                out.append((old, src, None, None, False))
+                continue
+            n = len(out)
+            for f in files:
+                data, to = _old(os.path.join(src, f)), dest and os.path.join(dest, f)
+                if data:                                 # `STORED`: this version's, never copied; a start that is no text: damaged
+                    data = {k: r for k, r in data.items() if k != ADOPTED and not r.get(STORED)}
+                    if not data:
+                        continue
+                    if any(not isinstance(r.get("trial_started_at"), (str, type(None))) for r in data.values()):
+                        data = None
+                try:
+                    if to and data is not None and _copied(to, data):
+                        continue
+                except Unreadable:
+                    data = None
+                out.append((old, os.path.join(src, f), to, job_dir, data))
+            if dest and len(out) == n:
+                done.add(_lane_entry(into, lane, key(prefix + old)))     # every record of it copied
+    _note(into, SETTLED, done)
     return out
+
+
+def earlier_entries(home_dir: str, into: str) -> list:
+    """`old_stores`' entries for the files under an earlier identity not copied yet: one for those
+    one job owns, one per identity several jobs may own, naming them, and one while some cannot be told."""
+    owned, why, _, _, unknown = found = stray(home_dir, into)
+    left = _earlier_left(into, found)
+    mixed, left = [i[1] for i in left if i[4] == WRITTEN], [i for i in left if i[4] != WRITTEN]
+    out = [_entry(EARLIER_LABEL, n) for n in [sum(1 for i in left if i[2] and i[4])] if n]
+    for old, owners in owned.items():
+        n = sum(1 for i in left if i[0] == old and not i[2] and i[4])
+        if n and not why and len(owners) > 1:
+            out.append(_entry(_several(old, owners), n))
+    n = sum(1 for i in left if why or not i[4])
+    if n or UNLISTED in why or why and unknown:
+        out.append(_entry(f"{EARLIER_LABEL} ({', '.join(why) or 'a file cannot be read'})", n))
+    return out + [_entry(_mixed(mixed), len(mixed))] if mixed else out
+
+
+def _mixed(folders: list) -> str:
+    return f"{EARLIER_LABEL} saved to since, never copied: {', '.join(sorted(folders))}"
+
+
+def _several(old: str, owners: dict) -> str:
+    return f"Earlier job identity {old}, which several jobs may own: {', '.join(sorted(owners.values()))}"
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -624,10 +887,13 @@ def move(home_dir: str, into: Optional[str] = None) -> list:
     A workspace is left for a later move, as one line in the list returned, while one of its roots
     or folders cannot be read, or one of its files cannot be read, belongs to no job its roots
     hold, or may belong to several (`owners`: a job id two jobs share, one still starting, or one that cannot be read):
-    such a file is copied nowhere, and still read as before. Safe to run again."""
+    such a file is copied nowhere, and still read as before. Then the records under an identity
+    from before #793 (`_move_earlier`), whatever a page was shown. Safe to run again."""
     into = into or home()
     left = []
     for ws, _ in old_stores(home_dir, into):
+        if ws.dir is None:                               # an earlier identity's: `_move_earlier`, afresh
+            continue
         try:
             files = _old_files(ws.dir)                   # first: one added during the move leaves the workspace unmarked
         except OSError:
@@ -667,4 +933,35 @@ def move(home_dir: str, into: Optional[str] = None) -> list:
             left.append(f"{ws.label} ({', '.join(why)})")
         else:
             _mark(ws.dir, into, files, raw)
-    return left
+    return left + _move_earlier(home_dir, into)
+
+
+def _move_earlier(home_dir: str, into: str) -> list:
+    """`move`'s part for the files under an earlier identity, every job read afresh: each one job
+    owns copied into that job's file, the old file left as it is. Nothing is copied while a
+    workspace, a root, a job or a lane of the store cannot be read. The lines name what is left."""
+    owned, why, _, _, unknown = found = stray(home_dir, into)
+    left = _earlier_left(into, found)
+    mixed, left = [i[1] for i in left if i[4] == WRITTEN], [i for i in left if i[4] != WRITTEN]
+    if why:
+        return [f"{EARLIER_LABEL} ({', '.join(why)})"] if left or mixed or UNLISTED in why or unknown else []
+    lines, unwritten, unfinished = [], 0, set()
+    for old, src, dest, job_dir, data in left:
+        if dest and data:
+            try:
+                _merge_into(dest, [data], job_dir)
+                continue
+            except (OSError, client.JudgeError):     # `Unreadable`, `Gone`: this one left for later
+                unwritten += 1
+        if not (dest and data == {}):               # an empty file has nothing to copy
+            unfinished.add(os.path.dirname(src))
+    _note(into, SETTLED, {os.path.relpath(os.path.dirname(src), into) for _, src, dest, _, data in left
+                          if dest and data is not False and os.path.dirname(src) not in unfinished})
+    for old, owners in owned.items():
+        n = sum(1 for i in left if i[0] == old and not i[2] and i[4])
+        if n:
+            lines.append(f"{_several(old, owners)} ({_plural(n, 'record', 'records')})")
+    why = [_plural(n, *w) for n, w in ((sum(1 for i in left if i[4] is None), ("file cannot be read", "files cannot be read")),
+                                       (sum(1 for i in left if i[4] is False), ("folder cannot be listed", "folders cannot be listed")),
+                                       (unwritten, ("file cannot be written", "files cannot be written"))) if n]
+    return lines + ([f"{EARLIER_LABEL} ({', '.join(why)})"] if why else []) + ([_mixed(mixed)] if mixed else [])

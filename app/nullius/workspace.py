@@ -227,11 +227,61 @@ def _set_state(ws: Workspace, **state) -> None:
     ws.opened, ws.closed = now.opened, now.closed
 
 
-def add_roots(ws: Workspace, roots) -> None:
-    """*ws* with *roots* it does not hold yet."""
+def add_roots(ws: Workspace, roots) -> list:
+    """*ws* with *roots* it does not hold yet: those it took, as its record was saved."""
+    added = []
+
     def add(now):
-        now.roots = list(now.roots) + [r for r in roots if r not in now.roots]
+        added[:] = [r for r in dict.fromkeys(roots) if r not in now.roots]
+        now.roots = list(now.roots) + added
     _change(ws, add)
+    return added
+
+
+def take_back(home_dir: str, ws: Workspace, roots) -> tuple:
+    """*ws* without *roots* in its record, the rest of it - parsed jobs, index, state - as it
+    is: (the workspace as found, "taken"), (it, "kept") when its record could not be saved
+    and it still lists some, or (*ws*, "unknown") when it cannot be found or read, so what
+    it lists is not known.
+    Found by its uid, or for one saved without, by its folder and created time; looked up
+    again when it moves meanwhile."""
+    for _ in range(3):
+        where = _found(home_dir, ws)
+        if where is None:
+            break
+        taken = []
+
+        def drop(now):
+            now.roots = [r for r in now.roots if r not in roots]
+            taken.append(now)
+        try:
+            _change(where, drop)
+        except OSError:
+            again = _found(home_dir, ws)                # where it is now: moved meanwhile, looked up again
+            if again is not None and again.dir == where.dir:
+                return again, "kept" if any(r in again.roots for r in roots) else "taken"
+            continue
+        except (TypeError, ValueError):
+            break
+        if taken:
+            return where, "taken"
+    return ws, "unknown"
+
+
+def _found(home_dir: str, ws: Workspace) -> Workspace | None:
+    """*ws* where it is now (``_still``): under its name, else under any other."""
+    try:
+        names = sorted(os.listdir(home_dir)) if ws.uid or ws.folder else []
+    except OSError:
+        names = []
+    for name in dict.fromkeys([ws.name] + names):
+        try:
+            there = _still(ws, load(home_dir, name))
+        except (TypeError, ValueError):
+            continue
+        if there is not None:
+            return there
+    return None
 
 
 def _state(ws_dir: str) -> dict | None:
@@ -291,8 +341,7 @@ def load(home_dir: str, name: str, *, strict: bool = False) -> Workspace | None:
         if strict and (ws.name != name
                        or any(not isinstance(getattr(ws, k), str) for k in ("uid", "name", "label", "created", "opened"))
                        or not isinstance(ws.closed, bool)
-                       or any(not isinstance(roots, list) or any(not isinstance(r, str) for r in roots)
-                              for roots in (ws.roots, ws.job_roots))):
+                       or not readable(ws)):
             raise ValueError("invalid workspace fields")
         return ws
     except (TypeError, ValueError) as error:
@@ -313,9 +362,27 @@ def list_all(home_dir: str) -> list:
     return sorted(found, key=lambda w: w.opened, reverse=True)
 
 
+UNREADABLE = "Unreadable: repair its workspace.json"
+
+
+def _is_path(r) -> bool:
+    return isinstance(r, str) and r != "" and "\0" not in r
+
+
+def path_list(rs) -> bool:
+    """Whether *rs*, a workspace's roots or job roots, is a list of paths."""
+    return isinstance(rs, list) and all(map(_is_path, rs))
+
+
+def readable(ws: Workspace) -> bool:
+    """Whether *ws*'s roots and job roots are lists of paths: else what it holds is unknown."""
+    return path_list(ws.roots) and path_list(ws.job_roots)
+
+
 def every(home_dir: str) -> list:
     """Every workspace under *home_dir*, for a reader that must miss none: OSError while one
-    there cannot be read (another version, damaged), since what it holds is unknown."""
+    there cannot be read (another version, damaged, denied, roots that are no list of paths),
+    since what it holds is unknown."""
     try:
         names = sorted(os.listdir(home_dir))
     except FileNotFoundError:
@@ -324,10 +391,15 @@ def every(home_dir: str) -> list:
     for name in names:
         try:
             ws = load(home_dir, name)
-        except (TypeError, ValueError) as error:
+            if ws is None and _NAME.fullmatch(name):
+                os.lstat(_path(home_dir, name))          # there, or not to be told: unread
+                raise ValueError("unread")
+            if ws and not readable(ws):
+                raise ValueError("invalid roots")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except (OSError, TypeError, ValueError) as error:
             raise OSError(f"workspace {name} cannot be read") from error
-        if ws is None and _NAME.fullmatch(name) and os.path.lexists(_path(home_dir, name)):
-            raise OSError(f"workspace {name} cannot be read")
         found += [ws] if ws else []
     return found
 
@@ -339,9 +411,9 @@ def walked(ws: Workspace) -> list:
 
 
 def last_open(home_dir: str) -> Workspace | None:
-    """The workspace opened last, unless the user closed it."""
+    """The workspace opened last, unless the user closed it or it cannot be read."""
     last = next(iter(list_all(home_dir)), None)
-    return None if last is None or last.closed else last
+    return None if last is None or last.closed or not readable(last) else last
 
 
 def find_by_roots(home_dir: str, roots, besides: str = "") -> Workspace | None:
@@ -404,6 +476,8 @@ def rename(home_dir: str, ws: Workspace, label: str) -> Workspace:
         now = _still(ws, load(home_dir, ws.name))
         if now is None:
             return ws
+        if not readable(now):
+            raise ValueError(UNREADABLE)
         if name and name != ws.name:
             # a directory there that holds no workspace - left behind, half made - is taken too
             taken = {w.name for w in list_all(home_dir)} | set(os.listdir(home_dir))
@@ -546,7 +620,9 @@ def holding_all(home_dir: str, folders) -> dict:
     inside = {f: os.path.join(os.path.realpath(f), "") for f in folders}
     found = {f: [] for f in folders}
     for ws in list_all(home_dir):
-        real = [(r, os.path.join(os.path.realpath(r), "")) for r in ws.roots]
+        # the paths of roots it cannot all read too: a holder known, whose Delete is refused (``execution``)
+        listed = [r for r in ws.roots if _is_path(r)] if isinstance(ws.roots, list) else []
+        real = [(r, os.path.join(os.path.realpath(r), "")) for r in listed]
         for f, prefix in inside.items():
             roots = [r for r, rr in real if rr.startswith(prefix)]
             if roots:
@@ -556,11 +632,14 @@ def holding_all(home_dir: str, folders) -> dict:
 
 def forget(ws: Workspace, roots, job_dirs) -> None:
     """*ws* without *roots*, and without its parsed jobs of *job_dirs*."""
-    def drop_roots(now):
-        now.roots = [r for r in now.roots if r not in roots]
-        now.job_roots = [r for r in now.job_roots if r not in roots]
+    def drop_roots(now):                              # a field that is no list of paths stays as it is, to be repaired
+        if path_list(now.roots):
+            now.roots = [r for r in now.roots if r not in roots]
+        if path_list(now.job_roots):
+            now.job_roots = [r for r in now.job_roots if r not in roots]
     _change(ws, drop_roots)
-    ws.job_roots = [r for r in ws.job_roots if r not in roots]
+    if path_list(ws.job_roots):
+        ws.job_roots = [r for r in ws.job_roots if r not in roots]
 
     def drop(index):
         # a root already gone from disk finds no job dirs: its entries go by where they were
@@ -801,7 +880,11 @@ def _holds(ws: Workspace) -> Callable | None:
         now = None
     if now is None:
         return None
-    kept = walked(now)
+    if readable(now):
+        kept = walked(now)
+    else:                                # one that cannot all be read holds only what its paths name
+        listed = lambda rs: [r for r in rs if _is_path(r)] if isinstance(rs, list) else []
+        kept = listed(now.roots) + [r for r in listed(now.job_roots) if _inside(r, now.imports_dir)]
     return lambda job_dir: _under(job_dir, kept)
 
 
@@ -810,11 +893,7 @@ def _update_index(ws: Workspace, change: Callable) -> None:
     writers at once, each reads what the other wrote, so neither change is lost. Nothing
     once the workspace's folder is gone, renamed or deleted: no writer that began before
     makes its old folder again."""
-    try:
-        os.mkdir(ws.jobs_dir)
-    except FileExistsError:
-        pass
-    except FileNotFoundError:
+    if not _jobs_folder(ws):
         return
     try:
         with ondisk.locked(_index_path(ws) + ".lock"):
@@ -825,6 +904,18 @@ def _update_index(ws: Workspace, change: Callable) -> None:
                 _write_index(ws, index)
     except FileNotFoundError:                   # its folder moved away meanwhile
         pass
+
+
+def _jobs_folder(ws: Workspace) -> bool:
+    """*ws*'s ``jobs/`` there, made in its folder when need be. False once that folder is
+    gone, renamed or deleted: no writer that began before makes it again."""
+    try:
+        os.mkdir(ws.jobs_dir)
+    except FileExistsError:
+        pass
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _write_index(ws: Workspace, index: dict) -> None:
@@ -855,7 +946,8 @@ def stored_counts(ws: Workspace, key) -> dict | None:
 
 
 def store_counts(ws: Workspace, key, counts: dict | None) -> None:
-    """*counts* of *ws* kept beside its job caches under *key*; None removes them."""
+    """*counts* of *ws* kept beside its job caches under *key*; None removes them. Nothing
+    kept once *ws*'s folder is gone, renamed or deleted (``_write_cache``)."""
     path = os.path.join(ws.jobs_dir, "counts.json")
     if counts is None:
         try:
@@ -863,8 +955,12 @@ def store_counts(ws: Workspace, key, counts: dict | None) -> None:
         except OSError:
             pass
         return
-    os.makedirs(ws.jobs_dir, exist_ok=True)
-    ondisk.write_whole(path, json.dumps({"version": COUNTS_VERSION, "key": _key_digest(key), "counts": counts}))
+    if not _jobs_folder(ws):
+        return
+    try:
+        ondisk.write_whole(path, json.dumps({"version": COUNTS_VERSION, "key": _key_digest(key), "counts": counts}))
+    except FileNotFoundError:                   # its folder moved away meanwhile
+        pass
 
 
 # Jobs already decoded in this process, by cache file: (signature, Job, trial
@@ -899,8 +995,11 @@ def _cached_as(path: str, sig: str | None) -> bool:
         return False
 
 
-def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) -> None:
-    os.makedirs(ws.jobs_dir, exist_ok=True)
+def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) -> bool:
+    """*job*'s parse kept in *ws*'s ``jobs/``. False, nothing written, once *ws*'s folder is
+    gone, renamed or deleted: no parse that began before makes its old folder again."""
+    if not _jobs_folder(ws):
+        return False
     body = {n: getattr(job, n) for n in _JOB_FIELDS if n != "trials"}
     dumps = lambda obj: json.dumps(obj, default=_encode, ensure_ascii=False)     # the C encoder; json.dump's is Python
 
@@ -911,7 +1010,11 @@ def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) 
         for i, t in enumerate(job.trials):
             fh.write(("," if i else "") + dumps(_trial_to_dict(t)))
         fh.write("]}}")
-    ondisk.write_whole(path, write)
+    try:
+        ondisk.write_whole(path, write)
+    except FileNotFoundError:                   # its folder moved away meanwhile
+        return False
+    return True
 
 
 def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Callable | None = None) -> tuple:
@@ -971,8 +1074,7 @@ def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None) -
         # a trial whose own files are as they were parses the same: kept, not read again
         reuse = lambda sub: before.get(sub) if old_sigs.get(sub) and old_sigs.get(sub) == trial_sigs.get(sub) else None
     job = parse.parse_job(job_dir, reuse=reuse)
-    if sig:
-        _write_cache(ws, path, sig, head, job)
+    if sig and _write_cache(ws, path, sig, head, job):
         with _DECODED_LOCK:
             _DECODED[path] = (sig, job, trial_sigs, head)
         _note_in_index(job_dir, job, index, sig, head)

@@ -75,6 +75,28 @@ A count of runs leaves out the checks. The checks have a count of their own.
 
 The roots holding your runs; the same roots reopen the same workspace. Judgements belong to the job, in every workspace that holds it.
 
+## Concurrency and failures
+
+Several web UIs and commands may use one profile (`NULLIUS_HOME`) at once, within the limits below.
+
+- Each runs folder (`RUNS_DIR`) is followed by one web UI; a second on the same folder refuses to start. Stopping a run goes through the web UI that follows it.
+- A job folder has one writer at a time: `standard run`, `standard rerun` or the run itself.
+- Settings, Leaderboard weights, access tokens, proofs, task flags and task sets change under their own lock. Files are replaced whole, never half written.
+
+Supported:
+
+- Nullius killed between any two writes.
+- A write that fails: disk full, permission refused.
+- Several requests at once in one web UI.
+
+Not supported:
+
+- Two processes changing workspaces or judgements at once.
+- Permissions or ownership changed by someone else during an operation.
+- A sticky or foreign-owned runs folder.
+- Another program renaming, deleting or editing a workspace, run or judgement folder Nullius is writing to.
+- Network filesystems' locks.
+
 <div class="grid cards" markdown>
 
 - [Run builder](builder.md)

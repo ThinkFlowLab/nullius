@@ -899,6 +899,29 @@ def looks_like_job_dir(path: str) -> bool:
     )
 
 
+def through_links(root):
+    """*root* as the system reaches it when a `..` in it goes up from where a link
+    points: `local/via/..`, `via` linking to `pair/child`, is `pair`, never `local`.
+    A `..` that reaches what its lexical parent is keeps the names spelt before it.
+    Any other root, and one that is not a directory, comes back as given."""
+    parts = os.fspath(root).split(os.sep)
+    if os.pardir not in parts or not os.path.isdir(root):
+        return root
+    cur, moved = (os.sep if parts[0] == "" else ""), False
+    for part in parts:
+        if part in ("", os.curdir):
+            continue
+        if part != os.pardir:
+            cur = os.path.join(cur, part)
+            continue
+        real, named = os.path.realpath(os.path.join(cur, part)), os.path.normpath(os.path.join(cur, part))
+        if os.path.realpath(named) == real:
+            cur = named
+        else:
+            cur, moved = real, True
+    return cur if moved else root
+
+
 def find_job_dirs(roots, strict=None) -> list[str]:
     """Return every job directory found under the given root paths.
 
@@ -1551,7 +1574,7 @@ def view_of_trial(views, trial_name: str):
 def load_all(roots, newest_first: bool = True) -> list[Job]:
     """``newest_first`` False: in the order the folders are found, the order
     in which, as on the pages, the first job of an id is the one it names."""
-    jobs = split_agents([parse_job(d) for d in find_job_dirs(roots)])
+    jobs = split_agents([parse_job(d) for d in find_job_dirs([through_links(r) for r in roots])])
     return newest(jobs) if newest_first else jobs
 
 

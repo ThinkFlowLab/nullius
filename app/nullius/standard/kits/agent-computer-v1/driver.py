@@ -17,9 +17,10 @@ server as a client.
 
 **late.** One labelled button appears ``LATE_SECONDS`` after the task is given, away from the screen's centre at a
 place drawn for the unit (``late_place``), so that no click at a fixed point finds it; the agent clicks it. It passes
-when the click is the check ``click``'s and the unit's only press, and a picture was taken as a step ended, after the button was up and before
-the action holding the press began. Its times are the driver's own clock (when the button was up,
-each picture of a step's end, each action's start), the press matched to its action on the desktop's clock.
+when the click is the check ``click``'s and the unit's only press, and a picture taken as a step ended, before the
+action holding the press began, shows the button: the fixture's ink inside its box. The picture is read rather than
+timed, since the screen shows the button before its start returns. Its times are the driver's own clock (each picture
+of a step's end, each action's start), the press matched to its action on the desktop's clock.
 
 **What is left when a unit never reaches ``score``.** Nothing: a new ``setup`` ends the unit before it, and the
 end of the driver's input (the run is over, or stopped) ends the one still open. A driver that is killed cannot
@@ -161,17 +162,16 @@ class KitDesktop:
 
 
 class Pictures(KitDesktop):
-    """The unit's desktop, with each step's picture timed on the driver's clock."""
+    """The unit's desktop, with each step's picture kept, and its end on the driver's clock."""
 
     def __init__(self, d, unit):
         super().__init__(d)
         self.unit = unit
 
     def capture(self):
-        t = time.monotonic()
         png = super().capture()
         if self.unit.bridge.running is not None:
-            self.unit.pictures.append((t, time.monotonic()))
+            self.unit.pictures.append((time.monotonic(), png))
         return png
 
 
@@ -456,6 +456,16 @@ def late_place(rng=None):
     return [round(rng.uniform(*rng.choice(LATE_PLACES)), 3) for _ in range(2)]
 
 
+def shows(png, box):
+    """Whether a picture holds the fixture's ink inside ``box``, the screen's pixels ``[x0, y0, x1, y1)``."""
+    if not box:
+        return False
+    x0, y0, x1, y1 = box
+    ink = bytes.fromhex(fixture.INK[1:])
+    _, rows = fixture.png_rows(png, y1 - 1)
+    return any(row[i:i + 3] == ink for row in rows[y0:y1] for i in range(3 * x0, 3 * x1, 3))
+
+
 def late_verdict(u, events, actions, message):
     """``late``: the click's verdict, the unit's only press, and an observation of the button, taken as a step ended,
     before the press."""
@@ -470,7 +480,8 @@ def late_verdict(u, events, actions, message):
     press = next(e for e in events if e.get("kind") == "press" and e.get("hit") == u.expected["target"]
                  and e.get("button") == 1)
     sent = next((h for h, s, e in u.acted if s <= press["t"] <= e + checks.SLACK), None)
-    if sent is None or not any(start > u.shown and end < sent for start, end in u.pictures):
+    box = u.boxes.get(u.expected["target"])
+    if sent is None or not any(end < sent and shows(png, box) for end, png in reversed(u.pictures)):
         return {"passed": False, "why": "no step's observation showed the button before the press: it was pressed "
                                         "without looking again by a step"}
     return {"passed": True, "why": ""}

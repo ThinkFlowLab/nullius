@@ -47,13 +47,14 @@ With --json, stdout is exactly one JSON document; everything else goes to stderr
 def row(ws: workspace.Workspace) -> dict:
     """One workspace as the page's table shows it, plus the job ids its
     cache index names."""
-    index = workspace.job_index(ws)
+    index, readable = workspace.job_index(ws), workspace.readable(ws)
     return {
         "name": ws.name,
         "label": ws.label,
         "dir": ws.dir,
-        "roots": list(ws.roots),
-        "job_roots": list(ws.job_roots),
+        "readable": readable,                       # else its roots are as its manifest holds them
+        "roots": list(ws.roots) if readable else ws.roots,
+        "job_roots": list(ws.job_roots) if readable else ws.job_roots,
         "n_cached": ws.n_cached,
         "jobs": [{"dir": job_dir, "job_id": entry.get("job_id"), "n_trials": entry.get("n_trials"),
                   "dataset": entry.get("dataset"), "agent": entry.get("agent")}
@@ -86,7 +87,9 @@ def _list(args) -> int:
         opened = (ws.opened or "")[:16].replace("T", " ")
         print(f"{ws.name:<{width}}  {ws.label}")
         print(f"{'':<{width}}  cached runs {r['n_cached']} · opened {opened or '—'}")
-        for root in workspace.walked(ws):
+        if not r["readable"]:
+            print(f"{'':<{width}}  {workspace.UNREADABLE}")
+        for root in workspace.walked(ws) if r["readable"] else ():
             print(f"{'':<{width}}  root {root}")
         for job in r["jobs"]:
             print(f"{'':<{width}}  job {job['job_id']} ({job['n_trials']} trial(s))")

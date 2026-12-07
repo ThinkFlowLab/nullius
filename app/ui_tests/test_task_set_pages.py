@@ -877,27 +877,31 @@ class TheBenchmarksSection(Case):
         self.assertIsNotNone(got)
         return got.group(0)
 
-    def test_a_benchmark_with_no_set_shows_new_task_set_alone(self):
-        part = self.section("osworld1")
-        self.assertEqual(visible(part), "Task sets New task set")      # no count, no table, no dataset's link
-        self.assertNotIn("<table", part)
+    def head(self, key):
+        html = self.get(f"/benchmarks/{key}").get_data(as_text=True)
+        return re.search(r'<header class="page-head.*?</header>', html, re.S).group(0)
 
-    def test_new_task_set_in_the_sections_head_opens_the_tasks_of_a_dataset(self):
+    def test_a_benchmark_with_no_set_has_no_section_and_new_task_set_in_its_head(self):
+        html = self.get("/benchmarks/osworld1").get_data(as_text=True)
+        self.assertNotIn('id="task-sets"', html)
+        self.assertIn(">New task set</a>", self.head("osworld1"))
+
+    def test_new_task_set_in_the_page_head_opens_the_tasks_of_a_dataset(self):
         telco = _GET("benchmark", "open-telco")
-        part = self.section("open-telco")
+        part = self.head("open-telco")
         first = telco["datasets"][0]["id"]            # several datasets: the first's tasks, whose page chooses another
-        self.assertIn(f'<a class="btn sm" href="/benchmarks/open-telco/tasks/{first}">New task set</a>', part)
+        self.assertIn(f'<a class="btn ghost sm" href="/benchmarks/open-telco/tasks/{first}">New task set</a>', part)
         page = self.get(f"/benchmarks/open-telco/tasks/{first}").get_data(as_text=True)
         choice = re.search(r'<select id="tasks-dataset">(.*?)</select>', page, re.S).group(1)
         self.assertEqual(re.findall(r'value="([^"]+)"', choice), [d["id"] for d in telco["datasets"]])
         self.assertIn(f'value="{first}" selected', choice)
         self.assertNotIn('id="tasks-dataset"', self.get("/benchmarks/humaneval/tasks/humaneval").get_data(as_text=True))
         [only] = _GET("benchmark", "humaneval")["datasets"]
-        one = self.section("humaneval")              # one dataset: the button is its link
-        self.assertIn(f'<a class="btn sm" href="/benchmarks/humaneval/tasks/{only["id"]}">New task set</a>', one)
+        one = self.head("humaneval")                 # one dataset: the button is its link
+        self.assertIn(f'<a class="btn ghost sm" href="/benchmarks/humaneval/tasks/{only["id"]}">New task set</a>', one)
         self.assertNotIn("bench-newset", one)
         r = self.client.get("/benchmarks/humaneval", headers={"X-Forwarded-For": "192.0.2.4"}); self.addCleanup(r.close)
-        self.assertNotIn('id="task-sets"', r.get_data(as_text=True))   # saving is a browser's on the application host
+        self.assertNotIn(">New task set</a>", r.get_data(as_text=True))   # saving is a browser's on the application host
 
     def test_it_lists_the_benchmarks_sets_with_the_version_each_was_made_at(self):
         osw = _GET("benchmark", "osworld1")
@@ -905,7 +909,7 @@ class TheBenchmarksSection(Case):
         earlier = _GET("benchmark", "osworld1@044bc33")
         sets.create(earlier, "Chrome tabs", dataset="test_nogdrive", units=["a"])
         text = visible(self.section("osworld1"))
-        self.assertIn("Task sets 2 New task set", text)                    # the user's sets alone are counted
+        self.assertIn("Task sets 2 ", text)                    # the user's sets alone are counted
         self.assertNotIn("Revision", text)
         label = next(d.get("label") or d["id"] for d in osw["datasets"] if d["id"] == "test_nogdrive")
         self.assertRegex(text, re.escape(f"Chrome tabs four of them {label} 4 {osw['_version']} ") + r"\d{4}-\d\d-\d\d")
@@ -925,12 +929,13 @@ class TheBenchmarksOwnSets(Case):
     def test_its_cuts_are_datasets_and_new_task_set_opens_the_whole_list(self):
         osw = _GET("benchmark", "osworld1")
         cuts = [d for d in osw["datasets"] if d.get("subset_of")]
+        html = self.get("/benchmarks/osworld1").get_data(as_text=True)
+        self.assertIn('<a class="btn ghost sm" href="/benchmarks/osworld1/tasks/test_all">New task set</a>', html)
+        sets.create(osw, "Chrome tabs", dataset="test_nogdrive", units=["a", "b"])
         part = self.section("osworld1")
         for d in cuts:                                 # in the Dataset section above, not again as task sets
             self.assertNotIn(f'href="/benchmarks/osworld1/tasks/{d["id"]}"', part)
-        self.assertIn('<a class="btn sm" href="/benchmarks/osworld1/tasks/test_all">New task set</a>', part)
-        sets.create(osw, "Chrome tabs", dataset="test_nogdrive", units=["a", "b"])
-        self.assertIn("Task sets 1 New task set", visible(self.section("osworld1")))
+        self.assertIn("Task sets 1 ", visible(part))
 
     def node_program(self, body):
         node = shutil.which("node")
@@ -1306,12 +1311,18 @@ class TheJobPage(Case):
 
     def test_save_as_task_set_stores_the_full_unit_ids_of_the_rows_shown(self):
         self.assertIn("Save the tasks shown", self.page("of-a-set"))
-        r = self.client.post("/job/of-a-set/task-set", data={"csrf": self.csrf, "name": "Solved ones", "outcome": "resolved"},
-                             headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
+        path = self.tmp / "jobs" / "of-a-set" / "config.json"           # the job ran a question selection
+        cfg = json.loads(path.read_text())
+        cfg["standard"]["task_set"]["questions"] = {"all": {"good": ["good:1"], "wrong": ["wrong:0"]}}
+        path.write_text(json.dumps(cfg))
+        with patch.object(sets, "question_rows", return_value={"good": [{"id": "good:0"}, {"id": "good:1"}]}):
+            r = self.client.post("/job/of-a-set/task-set", data={"csrf": self.csrf, "name": "Solved ones", "outcome": "resolved"},
+                                 headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
         self.assertEqual(r.status_code, 302)
         self.assertEqual(r.headers["Location"], "/benchmarks/fakebench/tasks/all?set=solved-ones")
         entry = sets.load("fakebench", "solved-ones")
         self.assertEqual((entry["label"], sets.revision(entry)["units"]), ("Solved ones", ["good", "slow"]))
+        self.assertEqual(sets.revision(entry)["questions"], {"all": {"good": ["good:1"]}})     # of the units it keeps
         r = self.client.post("/job/whole/task-set", data={"csrf": self.csrf, "name": "every"},
                              headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
         self.assertEqual(sets.revision(sets.load("fakebench", "every"))["units"], ["good"])

@@ -61,8 +61,10 @@ after the start (a job's cap, a part run ``again``): the plan is beside it in
 and each part's ``run-<part>.sh``, nowhere else; a run of one part runs
 ``run.sh`` itself.
 ``restore`` reads those records when Nullius starts and reattaches to what
-is still running, waits again where it was paused, and settles what ended
-while nobody was looking; one process at a time, by the runs root's lock.
+is still running, waits again where it was paused, checks a run that had
+not begun as a fresh launch is (``_main``), and settles what ended
+while nobody was looking, once it holds the runs root's lock (``_follow``):
+one web UI per runs folder. What is supported: ``docs/concepts.md``.
 A record is checked against the part's files and processes on the target
 before it is trusted (``_settle``): a part whose pid
 was never saved, but which was claimed or started, is followed by the pid it
@@ -430,7 +432,8 @@ class Execution:
         # A Stop (the page's thread) and the run's own thread pausing or ending, each with the record
         # it saves, one at a time: a Stop is never written over, a record never half of each.
         self._turn = threading.RLock()
-        self._lock = threading.Lock()
+        self.deleted = False                        # its folder went with Delete launch: it never runs again (``again``) nor saves (``_save``)
+        self._lock = threading.RLock()              # the log's lines: a look's trial lines hold it from their record to the last
         self.thread: Optional[threading.Thread] = None
         self._lines: List[str] = []
         #: what a part is downloading, while it does: {label, done, total} in bytes, from its `@progress` lines
@@ -450,6 +453,8 @@ class Execution:
         # the last part whose launch began, saved before its script is sent, so a restart tells a Stop that cut its
         # launch short from one before it (_kill_part)
         self.launched: str = rec.get("launched") or ""
+        # the fresh checks passed, the run's name on a host its own (``_checked``): None for a record from before the field
+        self.checked: Optional[bool] = rec.get("checked") if record else False
         if self.state == "stopping":               # a Stop that a restart interrupted: finish it, do not run on
             self._stop.set()
         self.log_offset = int(rec.get("log_offset", 0))
@@ -469,10 +474,16 @@ class Execution:
         self._feeds: Dict[str, int] = {str(k): int(v) for k, v in (rec.get("feeds") or {}).items()}
         # a record from before the feeds' positions: the trials it said, (job, trial), until their feed has a position
         self._seen_trials: set = {(k[0], k[1]) for k in rec.get("seen_trials") or ()}
+        # the trial lines a look is writing, saved before the first of them (_trial_lines): a restart finds which got there
+        self._pending: Optional[dict] = None
+        self._waiting: List[str] = []              # lines logged while those could not be settled: written once they are
         self._planned = "version" in rec          # the plan is in its own file already
         self._held: Optional[int] = None          # the folder's lock while it has no record yet (``reserve``)
         self.caps: dict = dict(rec.get("caps") or {})   # a job's spending cap set on its page, {job: USD}: it holds from the job's next run
         self._settled: set = set()                  # the kept tries whose trial's copy was settled (settle_retried)
+        if rec.get("pending"):
+            self._pending = rec["pending"]
+            self._settle_said()
         if record:
             # a run still going reads its log now, to go on from it; one that ended when its page asks
             self._unread = True
@@ -500,14 +511,19 @@ class Execution:
         self._agent_keys = dict(agent_keys) if agent_keys is not None else (settings.agent_key_values(env) if plan.runner == "harbor" else {})
         if plan.runner == "standard" and (plan.recipe or {}).get("backend") == "boat":
             from nullius.standard.backends import boat      # the Boat key, to the standard run that starts VMs with it, and to no other command
-            if boat.key(env):
-                self._agent_keys[boat.NAME] = boat.key(env)
+            try:
+                held = boat.key(env)
+            except (OSError, ValueError) as e:
+                raise Unreadable(f"{boat.NAME} could not be read ({getattr(e, 'strerror', None) or e}): "
+                                 "set it again in Settings, then retry") from e
+            if held:
+                self._agent_keys[boat.NAME] = held
 
     def _read_log(self) -> None:
         self._unread = False
         try:
-            with open(self.log_path, encoding="utf-8") as fh:
-                self._lines = fh.read().splitlines()
+            with open(self.log_path, encoding="utf-8", errors="replace") as fh:
+                self._lines = fh.read().splitlines() + self._waiting
         except OSError:
             pass
         self._events = [e for e in map(progress.parse, self._lines) if e]
@@ -533,29 +549,41 @@ class Execution:
         self._unread, self._events = False, value
 
 
-    def _save(self, strict: bool = False) -> None:
+    def _save(self, strict: bool = False, inline: bool = False) -> bool:
         """``run.json``, the run as it is now, with what may change after the
         start (``caps``, the parts run ``again``), after its plan
-        (``_save_plan``) at the first save. A write that fails is let go, the
-        last record saved standing; ``strict`` (the first, ``start_all``): OSError."""
+        (``_save_plan``) at the first save; True once written. A write that
+        fails is let go, the last record saved standing; ``strict`` (the
+        first, ``start_all``): OSError. ``inline``: a record from before
+        ``plan.json`` saved as one, its plan in it, no other file written.
+        Nothing once ``deleted``: False."""
         with self._turn:
+            if self.deleted:
+                return False
             data = {"version": VERSION, "id": self.id, "state": self.state, "step": self.step, "part": self.part, "pid": self.pid,
                     "log_offset": self.log_offset, "exit_code": self.exit_code, "error": self.error, "question": self.question, "ends": self.ends,
                     "started": self.started, "finished": self.finished, "harbor": self.harbor, "tasks_on_target": self.tasks_on_target, "app_on_target": self.app_on_target,
                     "catalogue_on_target": self.catalogue_on_target, "workspace": self.workspace,
-                    "launched": self.launched, "feeds": self._feeds, "caps": self.caps,
+                    "launched": self.launched, "checked": self.checked, "feeds": self._feeds, "caps": self.caps,
                     "again": [{k: v for k, v in p.items() if k != "script"} for p in self.plan.parts if p.get("again")]}
+            if self._pending:
+                data["pending"] = self._pending
             if self._seen_trials:
                 data["seen_trials"] = [list(k) for k in sorted(self._seen_trials, key=str)]
+            if inline:
+                del data["version"]
+                data["plan"] = self.plan.to_dict()
             try:
                 os.makedirs(self.dir, exist_ok=True)
-                if not self._planned:
+                if not self._planned and not inline:
                     self._save_plan()
                     self._planned = True
                 ondisk.write_whole(os.path.join(self.dir, RECORD), json.dumps(data, indent=1))
             except OSError:
                 if strict:
                     raise
+                return False
+            return True
 
     def _save_plan(self) -> None:
         """``plan.json``, and each script once, in its own file: the whole run's
@@ -576,9 +604,14 @@ class Execution:
         ondisk.write_whole(os.path.join(self.dir, PLAN), json.dumps(plan, indent=1))
 
 
-    def log(self, line: str) -> None:
-        if line.startswith("** ") and ("post-quantum" in line or "store now, decrypt later" in line or "openssh.com/pq" in line):
-            return                                              # ssh's own warning about the host's key exchange, not the run's
+    def _log_size(self) -> int:
+        try:
+            return os.path.getsize(self.log_path)
+        except OSError:
+            return 0
+
+    def _clean(self, line: str) -> str:
+        """A line as the log writes it: redacted."""
         clean = redact.redact(line.rstrip("\n"))
         for key in (self._key, *(v for n, v in self._roles.items() if n.endswith("_KEY"))):
             if key and key != settings.MODEL_KEY_PLACEHOLDER:      # the placeholder is no secret, and a common word
@@ -586,17 +619,32 @@ class Execution:
         for value in list(self._agent_keys.values()) + self._redact:
             if len(value) >= 8:
                 clean = clean.replace(value, "[REDACTED]")
+        return clean
+
+    def log(self, line: str) -> None:
+        if line.startswith("** ") and ("post-quantum" in line or "store now, decrypt later" in line or "openssh.com/pq" in line):
+            return                                              # ssh's own warning about the host's key exchange, not the run's
+        clean = self._clean(line)
         ev = progress.parse(clean)
+        settled = self._settle_said()                  # never a line after trial lines a look left unsettled
         with self._lock:
             self.lines.append(clean)
             if ev is not None:
                 self.events.append(ev)
-            try:
-                os.makedirs(self.dir, exist_ok=True)
-                with open(self.log_path, "a", encoding="utf-8") as fh:
-                    fh.write(clean + "\n")
-            except OSError:
-                pass
+            if settled and self._pending is None:
+                self._write(clean)
+            else:
+                self._waiting.append(clean)
+
+    def _write(self, clean: str) -> bool:
+        """One line appended to the log; False when it was refused."""
+        try:
+            os.makedirs(self.dir, exist_ok=True)
+            with open(self.log_path, "a", encoding="utf-8") as fh:
+                fh.write(clean + "\n")
+        except OSError:
+            return False
+        return True
 
     def _log_since(self, base: str) -> str:
         """Shell that prints a part's log from ``log_offset`` to its size
@@ -881,11 +929,59 @@ class Execution:
             missing = self._missing()
             if missing:
                 return self._fail("credentials", missing)
-            if not self._prepare(fresh=True):
+            if not (self._prepare(fresh=False, again=True) if self.checked else self._prepare(fresh=True)):
                 return
             self._parts()
         except Exception as e:                           # a step that raised is a failed run, not a dead thread
             self._fail(self.step or "run", f"{type(e).__name__}: {e}")
+
+    def _unbegun(self) -> Optional[bool]:
+        """Whether a restored run is checked as a fresh launch is (``_main``):
+        no part of it ended, and none reached the target - none was sent
+        (``launched``, saved before one is), or, sent or from a record before
+        ``checked``, none left a claim, pid, log or exit code there. False
+        when one did: it resumes. On a host, a run folder that is not there
+        takes the fresh path, name check included; one there that holds no
+        part of this run cannot be told from another run's, and None: the run
+        failed, as it does when the host does not say - unless a part was
+        launched, which is followed as before."""
+        if self.state not in ("preparing", "running") or self.ends:
+            return False
+        sent = bool(self.launched) or self.checked is None          # a part of its own may be on the target
+        names = [f"{_base(p)}.{ext}" for p in self.plan.steps() for ext in ("launch", "pid", "log", "exit")]
+        if not self.on_host:
+            return not (sent and any(os.path.lexists(os.path.join(self.dir, n)) for n in names))
+        rc, out = self._sh(f"cd {self._q(self._run_dir())} 2>/dev/null || {{ echo @absent; exit 0; }}; for f in "
+                           + " ".join(shlex.quote(n) for n in names) + '; do [ -e "$f" ] && echo @part; done; echo @looked', 30)
+        words = out.split()
+        if rc != 0 or not {"@absent", "@looked"} & set(words):
+            if self.state == "running":                   # a part may be running: followed as before (``_settle``)
+                self.log(f"  {self.plan.host.label} did not say whether the run's folder is there; following the run as recorded")
+                return False
+            self._fail("connect", f"{self.plan.host.label} did not say whether the run's folder is there: " + out.strip()[-400:])
+            return None
+        if sent and "@part" in words:
+            return False
+        self.checked = False                             # not its own as far as anyone can tell: never removed with it (``deletion``)
+        if "@absent" in words:
+            return True
+        self._fail("name", "cannot confirm the host folder belongs to this run; delete it and launch again")
+        return None
+
+    def _checked(self) -> bool:
+        """The fresh checks passed, saved before the target is changed: a
+        restart then knows the run's folder there is its own. False, the run
+        failed, when it cannot be saved."""
+        self.checked = True
+        try:
+            if self._save(strict=True):
+                return True
+            why = "the run was deleted"
+        except OSError as e:
+            why = f"the run's record could not be saved ({e.strerror or e})"
+        self.checked = False
+        self._fail(self.step or "run", why + "; nothing was changed on the target")
+        return False
 
     def _missing(self) -> Optional[str]:
         """Why the run's key or endpoint cannot be sent, or None: not set, or holding a line break."""
@@ -904,7 +1000,7 @@ class Execution:
                 return f"{c['url_var']} is not set in Settings; the {role}'s endpoint has no default"
         return self._line_break()
 
-    def again(self, part: dict, env=os.environ) -> "Execution":
+    def again(self, part: dict, env=os.environ, settle: Optional[tuple] = None) -> "Execution":
         """One more part, in this ended run's folder where it ran - here, or on
         its host: a standard ``rerun`` of chosen tasks of one of its jobs
         (``part["again"]``, the job; ``standard/pages/recipe.py`` ``again``). The run
@@ -915,22 +1011,74 @@ class Execution:
         mirrored back as it goes. The part's files are its own
         (``run-<part>``): nothing of a part before is read as its. Its end is
         the run's; each job's own end stays its first part's (``job_state``).
-        ValueError while the run lives."""
+        ValueError while the run lives or is being deleted, or a part before
+        has its id or script; OSError when its record cannot be saved,
+        ``Unreadable`` when a key Settings holds or a file there cannot be
+        read: the run then as it was and nothing started. ``settle``: (job,
+        cap), the cap set on the page that the job's record now holds, dropped
+        with the record that starts the part while ``caps`` still has it."""
+        if self._deleting():                             # at once: a delete under way may hold the run's lock until it is done
+            raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
         with self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
-            _write_script(self.dir, _base(part) + ".sh", part["script"])   # first: a record never names a script that is not there
-            self.plan.parts.append(dict(part))
-            self._credentials(None, None, env)
-            self.part = [p["id"] for p in self.plan.steps()].index(part["id"])
-            self.state, self.step, self.exit_code, self.error, self.question, self.finished = "preparing", "", None, None, None, None
-            self.pid, self._live, self.log_offset, self.progress = None, None, 0, None
-            self._stop, self._decision = threading.Event(), threading.Event()
+            if self._deleting():
+                raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
+            name = _base(part) + ".sh"
+            if any(p.get("id") == part["id"] or _base(p) + ".sh" == name for p in self.plan.parts):
+                raise ValueError(f"{self.plan.name} ran {name} already: nothing was started")
+            path = os.path.join(self.dir, name)
+            text = part["script"] if part["script"].endswith("\n") else part["script"] + "\n"
+            if os.path.lexists(path):                    # left by a run killed before its record: kept as it is
+                try:
+                    orphan = False
+                    if stat.S_ISREG(os.lstat(path).st_mode):     # never a fifo's open, which waits with the lock held
+                        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                        with os.fdopen(fd, "rb") as fh:
+                            orphan = stat.S_ISREG(os.fstat(fd).st_mode) and fh.read() == text.encode("utf-8")
+                except OSError as e:
+                    raise Unreadable(f"{path} could not be read ({e.strerror or e})") from e
+                if not orphan:
+                    raise ValueError(f"{path} is there already and no part of {self.plan.name} runs it: "
+                                     "remove it, then retry. Nothing was started")
+            fields = ("part", "state", "step", "exit_code", "error", "question", "finished", "pid", "_live", "log_offset",
+                      "progress", "_stop", "_decision", "_key", "_url", "_roles", "_agent_keys", "caps")
+            was, made = {k: getattr(self, k) for k in fields}, False
+            try:
+                self._credentials(None, None, env)
+                if not os.path.lexists(path):
+                    _write_script(self.dir, name, text)  # first: a record never names a script that is not there
+                    made = True
+                self.plan.parts.append(dict(part))
+                self.part = [p["id"] for p in self.plan.steps()].index(part["id"])
+                self.state, self.step, self.exit_code, self.error, self.question, self.finished = "preparing", "", None, None, None, None
+                self.pid, self._live, self.log_offset, self.progress = None, None, 0, None
+                self._stop, self._decision = threading.Event(), threading.Event()
+                if settle and settle[0] in self.caps and self.caps[settle[0]] == settle[1]:
+                    self.caps = {k: v for k, v in self.caps.items() if k != settle[0]}
+                # a record from before plan.json stays one until the part has started: no file of the run's is rewritten here
+                if not self._save(strict=True, inline=not self._planned):
+                    raise ValueError(f"{self.plan.name} was deleted: nothing was started")
+            except BaseException as err:
+                for k, v in was.items():
+                    setattr(self, k, v)
+                if self.plan.parts and self.plan.parts[-1].get("id") == part["id"]:
+                    self.plan.parts.pop()
+                if made:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        if isinstance(err, OSError) and not isinstance(err, Unreadable):
+                            raise OSError(err.errno, f"{err.strerror or err}; {path} stays: remove it before a retry") from err
+                raise
             self.log(f"— {part['label']}, on {self.plan.host.label if self.on_host else 'this machine'}")
-            self._save()
         self.thread = threading.Thread(target=self._main_again, name=f"run-{self.plan.name}", daemon=True)
         self.thread.start()
         return self
+
+    def _deleting(self) -> bool:
+        """Its folder went with Delete launch, or a delete holds it: nothing of it is written again."""
+        return self.deleted or os.path.realpath(self.dir) in _DELETING
 
     def _main_again(self) -> None:
         try:
@@ -963,6 +1111,12 @@ class Execution:
     def _main_resumed(self) -> None:
         try:
             self.log(f"— Nullius is back; picking the run up at {self.plan.steps()[min(self.part, len(self.plan.steps()) - 1)]['label']}")
+            unbegun = self._unbegun()
+            if unbegun is None:
+                return
+            if unbegun:                                  # checked as a fresh launch is, its key read at restore
+                self.state, self.pid, self.log_offset = "preparing", None, 0
+                return self._main()
             if self.state == "preparing":
                 if not self._prepare(fresh=False):
                     return
@@ -971,12 +1125,15 @@ class Execution:
             self._fail(self.step or "run", f"{type(e).__name__}: {e}")
 
     def _fail(self, step: str, why: str) -> None:
-        if self._stop.is_set():                          # a step cut short by a Stop is the stop, not a failure
-            return self._done(130)
-        self._stage_end("failed", detail=why[:300])
-        self.step, self.state, self.error, self.finished = step, "failed", why, time.time()
-        self.log(f"✕ {step}: {why}")
-        self._save()
+        with self._turn:                                 # its end and its record together, as ``_done``'s: a Delete finds both or neither
+            stopped = self._stop.is_set()                # read under the lock Stop sets it under: a Stop said meanwhile is seen
+            if not stopped:
+                self._stage_end("failed", detail=why[:300])
+                self.step, self.state, self.error, self.finished = step, "failed", why, time.time()
+                self.log(f"✕ {step}: {why}")
+                self._save()
+        if stopped:                                      # a step cut short by a Stop is the stop, not a failure
+            self._done(130)
 
     def _done(self, rc: int) -> None:
         """The run's end, recorded once: ``done`` or ``failed`` by ``rc``,
@@ -1089,23 +1246,83 @@ class Execution:
         self._save()
         return True
 
+    def _settle_said(self, at: Optional[int] = None) -> bool:
+        """The pending trial lines (``_trial_lines``) checked against the log's
+        bytes from where they began, in this process or after a restart: those
+        there whole, in order, move their job's feed past their trial ends (to
+        ``at`` when all are); the start of the next one, cut short and nothing
+        after it, is taken out; the record is saved without them, and the rest
+        are said at the next look. True once saved, or with nothing pending;
+        until then the record keeps them and every look stops here."""
+        if self._pending is None:
+            return True
+        with self._turn, self._lock:
+            pending = self._pending
+            if pending is None:
+                return True
+            job, start = str(pending.get("job")), int(pending.get("from", 0))
+            try:
+                with open(self.log_path, "rb") as fh:
+                    fh.seek(start)
+                    there = fh.read()
+            except FileNotFoundError:
+                there = b""                                  # no log yet: none of them got there
+            except OSError:
+                return False
+            n, end = 0, 0
+            said = pending.get("said") or []
+            for line, _ in said:
+                b = (line + "\n").encode("utf-8")
+                if there[end:end + len(b)] != b:
+                    break
+                n, end = n + 1, end + len(b)
+            rest = there[end:]
+            if rest and n < len(said) and (said[n][0] + "\n").encode("utf-8").startswith(rest):
+                try:
+                    os.truncate(self.log_path, start + end)
+                except OSError as e:
+                    said_so = f"  the log's last line, cut short, could not be taken out: {e}"
+                    if said_so not in self.lines:           # said on the page once, not at every look that tries again
+                        self.lines.append(said_so)
+                    return False
+                self._unread = True                          # the page reads the log as it is now
+            feeds, seen = dict(self._feeds), self._seen_trials
+            if n:
+                self._feeds[job] = at if at is not None and n == len(said) else int(said[n - 1][1])
+                self._seen_trials = {k for k in self._seen_trials if k[0] != job}
+            self._pending = None
+            if not self._save():
+                self._pending, self._feeds, self._seen_trials = pending, feeds, seen
+                return False
+            for line in self._waiting:
+                self._write(line)
+            self._waiting = []
+            return True
+
     def _trial_lines(self) -> None:
         """One line per trial that ended since the last look, read from the
         jobs' own feeds, so the log says what finished as it finishes. Each
         feed is read from where the last look left it, and that position is
         saved with the record as soon as its trials are said, so a restart
-        says none of them twice. A record from before the positions holds the
+        says none of them twice. Before a job's lines, the record holds them,
+        where in the log they begin, and the feed position each says up to; no
+        other line is logged until the last, and the log's bytes then tell
+        which got there (``_settle_said``). No line is written without that
+        record, none after one refused, and no look reads on until it is settled.
+        A record from before the positions holds the
         trials it said instead: a feed of its is read once from its start,
         those left out."""
+        if not self._settle_said():
+            return
         try:
             names = sorted(os.listdir(self.jobs))
         except OSError:
             return
-        said = False
         for name in names:
             feed = os.path.join(self.jobs, name, "events.jsonl")
             old = () if name in self._feeds else self._seen_trials
             ends: Dict[str, int] = {}
+            lines: List[tuple] = []                          # (line, the feed's position after its trial end)
             try:
                 with open(feed, "rb") as fh:
                     at = self._feeds.get(name, 0)
@@ -1130,22 +1347,34 @@ class Execution:
                             k = ends[str(ev.get("trial"))] = ends.get(str(ev.get("trial")), 0) + 1
                             if (name, ev.get("trial") if k == 1 else f"{ev.get('trial')}#{k}") in old:
                                 continue
-                        said = True
                         d = ev.get("durations") or {}
                         secs = sum(v for v in d.values() if isinstance(v, (int, float)))
                         reward, score = ev.get("reward"), ev.get("score")
                         # a trial its benchmark scored without a pass or fail is neither mark: its score is said
                         mark = "✓" if ev.get("outcome") == "resolved" else "·" if ev.get("outcome") == "scored" else "✕"
-                        self.log(f"  {mark} {name} · {ev.get('task') or ev.get('trial')} · {ev.get('outcome')}"
-                                 + (f" · reward {reward}" if reward is not None else f" · score {score:.3g}" if isinstance(score, (int, float)) else "")
-                                 + (f" · {int(secs // 60)}:{int(secs % 60):02d}" if secs else ""))
+                        lines.append((f"  {mark} {name} · {ev.get('task') or ev.get('trial')} · {ev.get('outcome')}"
+                                      + (f" · reward {reward}" if reward is not None else f" · score {score:.3g}" if isinstance(score, (int, float)) else "")
+                                      + (f" · {int(secs // 60)}:{int(secs % 60):02d}" if secs else ""), at))
             except OSError:
                 continue
-            with self._turn:                                 # _save reads both from the page's thread too
-                self._feeds[name] = at
-                self._seen_trials = {k for k in self._seen_trials if k[0] != name}
-        if said:
-            self._save()
+            # the lines and the position together, so a record saved meanwhile (_save) has neither or both
+            with self._turn, self._lock:
+                if not lines:
+                    self._feeds[name] = at
+                    self._seen_trials = {k for k in self._seen_trials if k[0] != name}
+                    continue
+                clean = [self._clean(line) for line, _ in lines]
+                self._pending = {"job": name, "from": self._log_size(), "said": [[c, pos] for c, (_, pos) in zip(clean, lines)]}
+                if not self._save():
+                    self._pending = None
+                    return
+                kept = self.lines                            # read before the lines are written: a restored run reads its log first
+                for c in clean:
+                    if not self._write(c):
+                        break
+                    kept.append(c)
+                if not self._settle_said(at):
+                    return
 
 
     @property
@@ -1215,6 +1444,8 @@ class Execution:
             if why:
                 self._fail("docker", why)
                 return False
+        if fresh and not self.on_host and not self._checked():
+            return False
         pin = self.plan.harbor_pin if self.plan.runner == "harbor" else {}
         if (fresh or again) and (self.on_host or pin):
             self.log(progress.line("plan", stages=",".join(
@@ -1260,6 +1491,8 @@ class Execution:
                 return False
             if "@taken" in out.split():
                 self._fail("name", name_taken(self.plan.name, host.label))
+                return False
+            if not self._checked():
                 return False
         # what this run needs of the host, and nothing it does not
         if self.plan.runner == "harbor":
@@ -1679,7 +1912,16 @@ class Execution:
         with self._turn:                                 # the Stop takes this lock too: said before this, nothing is launched
             if self._stop.is_set():
                 return None
+            was = self.state, self.launched
             self.state, self._live, self.launched = "running", part, part["id"]
+            try:                                         # saved before anything is sent: a restart follows the part, never checks it as unbegun
+                why = None if self._save(strict=True) else "the run was deleted"
+            except OSError as e:
+                why = f"the run's record could not be saved ({e.strerror or e})"
+            if why:
+                (self.state, self.launched), self._live = was, None
+                self._fail("run", f"{why}; {part['label']} was not started")
+                return False
         where = self.plan.host.label if self.on_host else "this machine"
         self._begin("run", f"running {part['label']} on {where}")
         run_dir = self._run_dir()
@@ -1775,6 +2017,10 @@ class Execution:
         # Alive while a process runs its script in its run directory (_part_pids).
         alive = f"[ -n \"$({_part_pids(part, [self.pid])})\" ] && echo alive || echo gone"
         while True:
+            if not self._settle_said():                # trial lines a look left unsettled: nothing read on, no end taken, until they are
+                if self._stop.wait(SYNC_EVERY):
+                    return 130
+                continue
             # Read in the reverse of the order the target writes them (the log, the exit code, the process
             # ends): an exit code seen means the whole log is there, a process gone means none is coming.
             rc, out = self._sh(f"cd {self._q(self._run_dir())} 2>/dev/null; s=$({alive}); [ -f {base}.exit ] && s=$(cat {base}.exit); "
@@ -1792,9 +2038,10 @@ class Execution:
                     self._mirror()
                 else:
                     self._trial_lines()
-                if status.isdigit():
+                settled = self._pending is None              # else the part ends at a look that settles its trials' lines
+                if settled and status.isdigit():
                     return int(status)
-                if status == "gone":
+                if settled and status == "gone":
                     self.log(f"  {part['label']} is gone without an exit code")
                     return 1
             if self._stop.wait(SYNC_EVERY):
@@ -1857,14 +2104,58 @@ def start(plan: Plan, **kw) -> Execution:
     return start_all([Execution(plan, **kw)])[0]
 
 
+class Unreadable(OSError):
+    """A key Settings holds for a run, or a file in its folder, could not be read: its message names it."""
+
+
 class NameTaken(ValueError):
     """A run's name another launch took after it was checked (``reserve``)."""
 
 
-RESERVED = ".reserved"                         # in a run's folder from its reservation until its first record (``reserve``)
+class Undecided(OSError):
+    """A launch whose decision could not be read back after it was written
+    (``start_all``): a restart starts it or not, as the file says then."""
+
+
+RESERVED = ".launching"                        # in a run's folder from its reservation until it starts; names its launch's decision (``start_all``)
+LEGACY = ".reserved"                           # an older Nullius's mark, until its first record; one left beside a record is ignored, as it did
 # What a launch writes in its folder before its first record (``_save``): the
 # plan, its scripts (``_base``), an atomic write's own file (``ondisk.write_whole``).
-_BEFORE_RECORD = re.compile(r"plan\.json|run\.sh|run-[A-Za-z0-9_.-]*\.sh|\.[0-9a-f]{32}\.part|" + re.escape(RESERVED))
+_BEFORE_RECORD = re.compile(r"plan\.json|run\.sh|run-[A-Za-z0-9_.-]*\.sh|\.[0-9a-f]{32}\.part|" + re.escape(RESERVED) + "|" + re.escape(LEGACY))
+
+
+_DECISION = re.compile(r"\.launch-[0-9a-f]{32}")
+
+
+def _regular(path: str) -> str:
+    """The text of the regular file *path*, never through a link nor waiting
+    on a pipe; OSError for anything else."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, f"{path} is not a file")
+        return fh.read()
+
+
+def _decided(folder: str) -> Optional[bool]:
+    """Whether the launch of the run folder *folder*, marked ``RESERVED``,
+    decided to start, as its decision file says under the mark's token: True
+    ``committed``, False ``preparing`` or an empty mark before any record;
+    None when unknown: the file or the mark missing, unreadable, of another
+    shape or another token. Unknown never starts a run nor frees its name."""
+    try:
+        text = _regular(os.path.join(folder, RESERVED))
+        if not text:
+            return None if os.path.lexists(os.path.join(folder, RECORD)) else False
+        mark = json.loads(text)
+        decision, token = mark["decision"], mark["token"]
+        if not (set(mark) == {"decision", "token"} and isinstance(decision, str) and isinstance(token, str)
+                and os.path.isabs(decision) and os.path.basename(decision) == f".launch-{token}" and _DECISION.fullmatch(os.path.basename(decision))):
+            return None
+        said = json.loads(_regular(decision))
+        return {"preparing": False, "committed": True}.get(said["state"]) if said == {"token": token, "state": said["state"]} else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def _lock(path: str) -> Optional[int]:
@@ -1913,11 +2204,13 @@ def _make(ex: Execution) -> Optional[int]:
 
 
 def _orphan(ex: Execution) -> Optional[int]:
-    """The run's folder taken over, locked and emptied but for its mark, from
-    a launch that reserved it and ended before its first record; None when
-    it is not one: a folder no live launch holds, with ``RESERVED``, no
+    """The run's folder taken over, locked and emptied but for its mark, made fresh,
+    from a launch that reserved it and ended before it started; None when it
+    is not one: a folder no live launch holds, with ``RESERVED`` whose launch
+    did not decide to start (``_decided``), and nothing but what a launch
+    writes before it starts, its record included; or with ``LEGACY``, no
     ``run.json`` and nothing but what a launch writes before its record. Any
-    other entry, an older Nullius's folder included, is left as it is.
+    other entry is left as it is.
     OSError when the folder cannot be locked."""
     try:
         if not stat.S_ISDIR(os.lstat(ex.dir).st_mode):        # a file or a link holds the name
@@ -1929,13 +2222,18 @@ def _orphan(ex: Execution) -> Optional[int]:
         return None
     try:
         names = os.listdir(fd)
-        if RESERVED not in names or not all(
-                _BEFORE_RECORD.fullmatch(n) and stat.S_ISREG(os.stat(n, dir_fd=fd, follow_symlinks=False).st_mode) for n in names):
+        undecided = RESERVED in names and _decided(ex.dir) is False
+        if not (undecided or LEGACY in names and RESERVED not in names) or not all(
+                (_BEFORE_RECORD.fullmatch(n) or undecided and n == RECORD)
+                and stat.S_ISREG(os.stat(n, dir_fd=fd, follow_symlinks=False).st_mode) for n in names):
             os.close(fd)
             return None
-        for n in names:
+        if RESERVED not in names:                                 # a mark at every instant: the new one first
+            os.close(os.open(RESERVED, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=fd))
+        for n in sorted(names, key=lambda n: n != RECORD):           # the record first
             if n != RESERVED:
                 os.unlink(n, dir_fd=fd)
+        ondisk.write_whole(os.path.join(ex.dir, RESERVED), "")
         return fd
     except OSError:
         os.close(fd)
@@ -1970,24 +2268,69 @@ def reserve(runs: List[Execution]) -> None:
         raise
 
 
-def release(runs: List[Execution]) -> None:
+def release(runs: List[Execution], kept: Optional[list] = None) -> bool:
     """The folders of *runs*, reserved and not started, removed with what was
     written there: their names are free again, and a later save writes the
-    plan anew."""
+    plan anew. Each record goes first, then its folder is moved aside whole,
+    so no instant leaves a record without its mark; a record that cannot go
+    keeps its folder as it is (``_orphan`` takes it over). True when every
+    folder went; *kept* given the folders that stay."""
+    every = True
     for ex in runs:
-        shutil.rmtree(ex.dir, ignore_errors=True)
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(os.path.join(ex.dir, RECORD))
+            aside = os.path.join(ex.root, f".released-{os.urandom(16).hex()}")
+            os.rename(ex.dir, aside)
+            shutil.rmtree(aside, ignore_errors=True)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            every = False
+            if kept is not None:
+                kept.append(ex.dir)
         _unhold(ex)
         ex._planned = False
+    return every
 
 
-def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
+def _refuse(runs: List[Execution], decision: str, undo: Optional[Callable], kept: Optional[list]) -> None:
+    """A launch refused before its decision: ``undo``, then its folders
+    released and its decision removed once no mark is left to name it."""
+    try:
+        if undo is not None:
+            undo()
+    finally:
+        if release(runs, kept) and decision:         # else kept: a mark left may name it
+            with contextlib.suppress(OSError):
+                os.unlink(decision)
+
+
+def start_all(runs: List[Execution], reserved: bool = False, then: Optional[Callable] = None,
+              undo: Optional[Callable] = None, kept: Optional[list] = None) -> List[Execution]:
     """Start *runs*, those of one launch, once each has its first record: a
     run without one could not be picked up after a restart (``restore``).
     Their folders are reserved first unless ``reserved`` says they are. OSError
     when one cannot be saved: none is registered or started, and their
     folders are released, since a restart would start them and their names
     would stay taken. ValueError, before anything is written, for a plan whose
-    parts would run one script file (``Plan.colliding``)."""
+    parts would run one script file (``Plan.colliding``).
+
+    ``then``: called once every record is saved, the records saved again
+    after it; ``undo``: called on a refusal before the folders go, while the
+    names and the decision are held, to take back what ``then`` did; *kept*:
+    as ``release``'s. What ``then`` raises refuses the launch as a failed
+    save does. A failed decision write is read back: written, the launch
+    starts (an interrupt leaves it to the restart); still ``preparing``, it
+    is refused; unknown, everything stays and ``Undecided`` says so.
+
+    The launch starts by one decision: a file of this call's own token in the
+    first run's root, ``preparing`` before any mark names it, ``committed``
+    once every record is saved. A restart starts every run or none
+    (``restore``); a launch still preparing is taken over (``_orphan``). The
+    file goes once this call removes every mark; otherwise it stays."""
+    if not runs:
+        return runs
     for ex in runs:
         if ex.plan.colliding():
             if reserved:
@@ -1995,17 +2338,47 @@ def start_all(runs: List[Execution], reserved: bool = False) -> List[Execution]:
             raise ValueError(ex.plan.colliding())
     if not reserved:
         reserve(runs)
+    decision = ""
     try:
+        token = os.urandom(16).hex()
+        decision = os.path.join(os.path.realpath(runs[0].root), f".launch-{token}")
+        ondisk.write_whole(decision, json.dumps({"token": token, "state": "preparing"}))
+        for ex in runs:
+            ondisk.write_whole(os.path.join(ex.dir, RESERVED), json.dumps({"decision": decision, "token": token}))
         for ex in runs:
             ex._save(strict=True)
-    except OSError:
-        release(runs)
+        if then is not None:
+            then()
+            for ex in runs:
+                ex._save(strict=True)
+    except BaseException:
+        _refuse(runs, decision, undo, kept)
         raise
+    try:
+        ondisk.write_whole(decision, json.dumps({"token": token, "state": "committed"}))
+    except BaseException as error:
+        said = _decided(runs[0].dir)                 # read back while the names are held
+        if said is False:
+            _refuse(runs, decision, undo, kept)
+            raise
+        if said is None and isinstance(error, Exception):
+            raise Undecided(f"the launch's decision, {decision}, could not be read back") from error
+        if said is None or not isinstance(error, Exception):
+            raise                                       # left as it is: a restart reads the decision
+    unmarked = 0
     for ex in runs:
+        try:
+            os.unlink(os.path.join(ex.dir, RESERVED))
+            unmarked += 1
+        except OSError:
+            pass
+    if unmarked == len(runs):
         with contextlib.suppress(OSError):
-            os.unlink(os.path.join(ex.dir, RESERVED))   # its record is there: nothing to take over
+            os.unlink(decision)
+    for ex in runs:
         _unhold(ex)
-        EXECUTIONS[ex.id] = ex
+        with _CLAIMS:                                   # never between a delete's look at an id and its removal
+            EXECUTIONS[ex.id] = ex
         ex.start()
     return runs
 
@@ -2124,8 +2497,9 @@ def restore(root: Optional[str] = None, **kw) -> List[Execution]:
     """At start-up: every recorded run under the root. The ones still alive
     are reattached (their thread follows the part that was running, or
     waits at the pause it was at); the finished ones are listed as they
-    ended. Returns the ones reattached. ``Followed`` when another process
-    holds the root (``_follow``)."""
+    ended. A run still marked ``RESERVED`` is left out unless its launch
+    decided to start (``_decided``). Returns the ones
+    reattached. ``Followed`` when another process holds the root (``_follow``)."""
     root = root or runs_root(kw.get("env", os.environ))
     _follow(root)
     back = []
@@ -2134,6 +2508,8 @@ def restore(root: Optional[str] = None, **kw) -> List[Execution]:
     except OSError:
         return back
     for name in names:
+        if os.path.lexists(os.path.join(root, name, RESERVED)) and not _decided(os.path.join(root, name)):
+            continue
         try:
             rec, plan = recorded(os.path.join(root, name))
             plan = Plan.from_dict(plan)
@@ -2247,20 +2623,24 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
         plan = recorded(path, scripts=False)[1] or {}
     except (OSError, ValueError):            # a run whose plan cannot be read goes from this machine alone
         plan = {}
-    # a run refused at the name check never made the host folder: one of that name there is not its own
-    host = hosts.parse(plan["host"]) if plan.get("host") and (rec.get("launched") or rec.get("step") not in ("connect", "name")) else None
+    # the host folder is its own once its name was checked there (``checked``); a record from before that field,
+    # once it launched or got past the name check. Any other folder of that name there is not its own
+    owned = rec["checked"] if rec.get("checked") is not None else rec.get("launched") or rec.get("step") in ("uv", "tasks", "app", "run")
+    host = hosts.parse(plan["host"]) if plan.get("host") and owned else None
     held, olds = [], []
     for ws, roots in holding(path):
         dirs = parse.find_job_dirs(roots)
         jobs = workspace.load_jobs(ws, roots, ends)
         judged = []
-        if final:                            # the workspace's records from before: those of its jobs alone copied in
+        # the workspace's records from before: those of its jobs alone copied in; one that cannot be read keeps its own
+        if final and workspace.readable(ws):
             done = judgements.adopt_owned(ws, dirs=set(dirs)) or set()
             judged = [d for d in judgements.job_dirs(ws.dir, [j.job_id for j in jobs])
                       if all(os.path.join(d, n) in done for n in os.listdir(d) if n.endswith(".json"))]
-        else:                                # else counted as they are
+        elif not final:                      # else counted as they are
             olds += [judgements.overlay(ws.dir, j) for j in jobs]
-        held.append({"ws": ws, "roots": roots, "jobs": dirs, "judged": judged})
+        unread = final and not workspace.readable(ws) and bool(judgements.job_dirs(ws.dir, [j.job_id for j in jobs]))
+        held.append({"ws": ws, "roots": roots, "jobs": dirs, "judged": judged, "unread": unread})
     uids = {j.uid: j.uid_source for j in (parse.parse_job(d, trials=False) for d in parse.find_job_dirs([os.path.join(path, "jobs")]))
             if j.uid}
     return {"name": name, "dir": path, "bytes": size_of(path), "host": host, "workspaces": held, "uids": uids,
@@ -2268,24 +2648,26 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
             "judgements": judgements.records_of(judgements.home(), uids, olds)}
 
 
-def _judged_elsewhere(home: str, paths: list, uids: set) -> set:
+def _judged_elsewhere(home: str, paths: list, uids: set) -> tuple:
     """Which of the jobs *uids* of the run folders *paths*, deleted together,
-    keep their judgements: those with another folder of the same identity
-    outside them - a copy - under a root of any workspace or another run, read
-    afresh, never from a cache; all of them when one of those roots, or a
-    workspace, cannot be read, since who owns them is then unknown."""
+    keep their judgements, and why when it is not a copy: those with another
+    folder of the same identity outside them - a copy - under a root of any
+    workspace or another run, read afresh, never from a cache; all of them when
+    one of those roots, or a workspace, cannot be read, since who owns them is
+    then unknown, with what could not be read."""
     try:
-        return _copies(home, paths, uids)
-    except OSError:
-        return set(uids)
+        return _copies(home, paths, uids), ""
+    except OSError as e:
+        return set(uids), f"{e.filename} cannot be read: {e.strerror}" if e.filename else str(e)
 
 
 def _copies(home: str, paths: list, uids: set) -> set:
     outside = lambda d: all(os.path.commonpath([os.path.realpath(d), p]) != p for p in paths)
     roots = []
     for ws in workspace.every(home):
-        if not all(os.path.isdir(r) for r in workspace.walked(ws)):
-            return set(uids)
+        for r in workspace.walked(ws):
+            if not os.path.isdir(r):
+                raise OSError(f"{r}, a root of workspace {ws.name}, cannot be found")
         roots += workspace.walked(ws)
     roots += [j for parent in {os.path.dirname(p) for p in paths} for e in os.scandir(parent)
               if e.is_dir(follow_symlinks=False) and e.path not in paths and os.path.isdir(j := os.path.join(e.path, "jobs"))]
@@ -2297,14 +2679,23 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
     """What deleting the runs *names* of one launch removes: per run (``runs``)
     its folder and size, the host copy that is its own, and per workspace that
     holds it its roots, parsed jobs and judgement folders; the totals, and the
-    number of copies per host. ValueError when any of them is alive or is not
-    a run: nothing goes then. ``holding``: a run folder's ``workspace.holding``,
+    number of copies per host. ValueError when any of them is alive, is not
+    a run or is among a workspace's roots that are not all paths: nothing goes then. ``holding``: a run folder's ``workspace.holding``,
     when the caller has it already. Its judgement folders in the user's store
     (``judged``) are those of every job of the runs; ``delete`` decides which
     go once the runs went."""
-    holding = holding or (lambda path: workspace.holding(home, path))
+    holding, memo = holding or (lambda path: workspace.holding(home, path)), {}
+
+    def held(path):
+        if path not in memo:
+            memo[path] = holding(path)
+        return memo[path]
+    for n in dict.fromkeys(names):           # every run first: a refusal writes nothing
+        for ws, _ in held(run_folder(n, root)):
+            if not workspace.path_list(ws.roots):    # its roots could not be written without the run's: nothing goes
+                raise ValueError(f"{n} is in workspace {ws.name}, whose roots are not all paths: repair its workspace.json")
     ends = run_ends()
-    runs = [_run_deletion(n, home, root, holding, ends, final) for n in dict.fromkeys(names)]
+    runs = [_run_deletion(n, home, root, held, ends, final) for n in dict.fromkeys(names)]
     copies: Dict[str, int] = {}
     for r in runs:
         if r["host"]:
@@ -2347,6 +2738,12 @@ def _remove_run(path: str) -> None:
     os.rmdir(path)
 
 
+# The run folders a delete holds, each by one delete (``_CLAIMS``): none of their runs takes one more part
+# (``Execution.again``) until it is done.
+_DELETING: set = set()
+_CLAIMS = threading.Lock()
+
+
 def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), run: Optional[Callable] = None) -> dict:
     """Delete the runs *names* of one launch (``deletion`` says what goes):
     per run its folder, its entry here, its roots, parsed jobs and judgements
@@ -2354,20 +2751,50 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
     *copies*. Returns ``deletion``'s answer, with ``stays``: the runs whose
     folder could not go (they keep everything else), and ``kept``: one line
     per thing that stays. The judgements of the user's store go last, once
-    every folder went or stayed: those of a job no folder of which is left."""
+    every folder went or stayed: those of a job no folder of which is left.
+    Each run is held by this delete alone, then found ended under its own
+    lock, so a Rerun meanwhile is refused; ValueError for one alive or held
+    by another delete."""
+    held = []
+    try:
+        for n in dict.fromkeys(names):
+            path = run_folder(n, root)
+            with _CLAIMS:
+                if path in _DELETING:
+                    raise ValueError(f"{n} is being deleted")
+                _DELETING.add(path); held.append(path)
+            for ex in [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == path]:
+                with ex._turn:
+                    if ex.state in ALIVE:
+                        raise ValueError(f"{n} is {ex.state}: stop it before you delete it")
+        return _delete(names, home, root, copies, run)
+    finally:
+        with _CLAIMS:
+            _DELETING.difference_update(held)
+
+
+def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optional[Callable]) -> dict:
     gone = deletion(names, home, root, final=True)
     gone["stays"], gone["kept"] = [], []
     went = []
     for r in gone["runs"]:
+        held = [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == r["dir"]]
         try:
-            _remove_run(r["dir"])
+            with contextlib.ExitStack() as turns:
+                for ex in held:
+                    turns.enter_context(ex._turn)     # a save waits for the removal: then made, or refused once it went
+                _remove_run(r["dir"])
+                for ex in held:
+                    ex.deleted = True                 # before its claim goes: a Rerun that found it is refused
         except OSError as e:
             gone["stays"].append(r["name"])
             gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}")
             continue
         went.append(r)
-        for key in [k for k, e in EXECUTIONS.items() if os.path.realpath(e.dir) == r["dir"]]:
-            del EXECUTIONS[key]
+        with _CLAIMS:
+            for ex in held:                           # these alone: a launch of the name since is its own
+                if EXECUTIONS.get(ex.id) is ex:
+                    del EXECUTIONS[ex.id]
         for w in r["workspaces"]:
             judgements.forget(w["ws"].dir, w["judged"])
             # read again: another run of the launch may have left this workspace already
@@ -2381,8 +2808,13 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
                 gone["kept"].append(f"the copy of {r['name']} on {host.label} stays: " + redact.redact(out.strip()[-200:]))
     # a run that stayed, even in part, keeps its jobs' identities as they were read before the delete
     uids = {u for r in went for u in r["uids"]} - {u for r in gone["runs"] if r not in went for u in r["uids"]}
+    # a workspace that cannot be read keeps its records from before, as the user's store does its own then
+    whys = [f"workspace {w['ws'].name} cannot be read" for r in went for w in r["workspaces"] if w["unread"]]
     if uids and judgements.job_dirs(judgements.home(), sorted(uids)):
-        uids -= _judged_elsewhere(home, [r["dir"] for r in went], uids)
+        kept, why = _judged_elsewhere(home, [r["dir"] for r in went], uids)
+        uids -= kept
+        whys.append(why)
         for d in judgements.job_dirs(judgements.home(), sorted(uids)):
             judgements.remove(d)
+    gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
     return gone

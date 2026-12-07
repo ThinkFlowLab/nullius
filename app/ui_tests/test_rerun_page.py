@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import ExitStack
 from html import unescape
@@ -26,6 +27,7 @@ from .test_routes import web
 from web import execute
 
 UNITS = ["t-0", "t-1", "t-2"]
+AGAIN = execution.Execution.again
 
 
 def trial_name(k):
@@ -67,8 +69,8 @@ class RerunPage(unittest.TestCase):
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "ws")))
         self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
-        self.asked = []
-        self.stack.enter_context(patch.object(execution.Execution, "again", lambda ex, part, env=os.environ: self.asked.append((ex, part)) or ex))
+        self.asked, self.settles = [], []
+        self.stack.enter_context(patch.object(execution.Execution, "again", lambda ex, part, env=os.environ, settle=None: self.asked.append((ex, part)) or self.settles.append(settle) or ex))
         self.held = None
         self.stack.enter_context(patch.object(execution.Execution, "holds", lambda ex, job_id: self.held))
 
@@ -170,6 +172,40 @@ class RerunPage(unittest.TestCase):
         self.held = None
         self.assertEqual(self.post("r1", {"trials": [trial_name(1)]}).status_code, 200)
         self.assertEqual(self.asked[0][0].plan.host.label, "bench")
+
+    def test_a_rerun_whose_record_cannot_be_saved_is_refused_with_why_and_starts_nothing(self):
+        d = self.run_of()
+        self.open(d.parent)
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        worker = self.stack.enter_context(patch.object(execution.Execution, "_main_again"))
+        real = execution.ondisk.write_whole
+        def full(path, *a, **kw):
+            if os.path.basename(path) == execution.RECORD:
+                raise OSError(28, "No space left on device")
+            return real(path, *a, **kw)
+        with patch.object(execution.ondisk, "write_whole", full):
+            r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual(r.status_code, 503, r.get_data(as_text=True))
+        self.assertIn("No space left on device", r.json["error"])
+        worker.assert_not_called()
+
+    def test_a_rerun_whose_boat_key_cannot_be_read_says_so_and_writes_nothing(self):
+        d = self.run_of(recipe={"provider": "openai", "backend": "boat"})               # an inline record
+        self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
+        self.open(d.parent)
+        ex = execution.EXECUTIONS["r1-1"]
+        ex.caps = {"r1": 4.0}                                                           # the page's cap, now the job's own
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        worker = self.stack.enter_context(patch.object(execution.Execution, "_main_again"))
+        record = (self.tmp / "runs" / "r1" / "run.json").read_bytes()
+        with patch.object(execute.boat.secrets, "value", side_effect=PermissionError(13, "Permission denied")):
+            r = self.post("r1", {"trials": [trial_name(0)]})
+        self.assertEqual((r.status_code, r.json["error"]),
+                         (503, "BOAT_API_KEY could not be read (Permission denied): set it again in Settings, then retry. Nothing was started."))
+        self.assertEqual((self.tmp / "runs" / "r1" / "run.json").read_bytes(), record)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "runs" / "r1").iterdir()), ["jobs", "run.json"])
+        self.assertEqual(ex.caps, {"r1": 4.0})
+        worker.assert_not_called()
 
     def test_each_job_the_server_cannot_run_again_shows_no_button_and_says_why(self):
         here = self.run_of("r1")
@@ -380,9 +416,82 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
                         "changes": [{"at": "2026-11-20T20:00:00+00:00", "max_usd": 6.0, "was": 4.0}]})
         self.assertEqual(self.post("r1", {"trials": [trial_name(1)]}).status_code, 200)
         self.assertIn(f"--unit {trial_name(1)} --from-run", self.asked[-1][1]["script"])
-        self.assertEqual(execution.recorded(str(self.tmp / "runs" / "r1"))[0]["caps"], {})
+        self.assertEqual(self.settles, [None, ("r1", 6.0)])                                # dropped with the rerun's record
         self.assertEqual((plan.read_bytes(), plan.stat().st_mtime_ns, plan.stat().st_ino), written)               # a cap is the record's, never the plan's
         self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "$0.40 spent · Change")
+
+    def test_a_rerun_that_found_its_run_before_the_delete_writes_nothing_where_it_was(self):
+        """The POST reads the job's cap, Delete launch goes meanwhile: the cap the job now holds is not settled
+        into the deleted run's folder, nor into a new run of its name."""
+        made = {name: self.run_of(name) for name in ("r1", "r2")}
+        for d in made.values():
+            self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
+        self.open(*[d.parent for d in made.values()])
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        real, replaced = execute.rerun.budget, {}
+        for name in made:
+            execution.EXECUTIONS[f"{name}-1"].caps = {name: 4.0}                  # the page's cap, now the job's own
+
+            def deleted_meanwhile(*a, name=name, **kw):
+                got = real(*a, **kw)
+                execution.delete([name], str(self.tmp / "ws"))
+                if name == "r2":                                                  # a new launch takes its name
+                    self.run_of(name)
+                    replaced[name] = (self.tmp / "runs" / name / "run.json").read_bytes()
+                return got
+            with patch.object(execute.rerun, "budget", deleted_meanwhile):
+                r = self.post(name, {"trials": [trial_name(0)]})
+            self.assertEqual(r.status_code, 409, r.get_data(as_text=True))
+        self.assertFalse((self.tmp / "runs" / "r1").exists())
+        self.assertEqual((self.tmp / "runs" / "r2" / "run.json").read_bytes(), replaced["r2"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode")
+    def test_a_rerun_asked_while_a_delete_that_is_refused_holds_the_run_is_refused_at_once(self):
+        d = self.run_of()
+        self.open(d.parent)
+        self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
+        runs, real, reached, go, got = self.tmp / "runs", execution._remove_run, threading.Event(), threading.Event(), {}
+        def paused(path):
+            reached.set(); go.wait(10)
+            return real(path)
+        runs.chmod(0o555); self.addCleanup(runs.chmod, 0o755)
+        with patch.object(execution, "_remove_run", paused):
+            deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
+            deleter.start(); self.addCleanup(go.set); self.assertTrue(reached.wait(10))
+            poster = threading.Thread(target=lambda: got.update(posted=self.post("r1", {"trials": [trial_name(0)]})))
+            poster.start(); poster.join(5)
+            self.assertFalse(poster.is_alive(), "the rerun waited for the delete")
+            self.assertEqual((got["posted"].status_code, got["posted"].json["error"]), (409, "r1 is being deleted: nothing was started"))
+            go.set(); deleter.join(10)
+        self.assertEqual(got["stays"], ["r1"])
+        self.assertFalse((runs / "r1" / "run-again-1.sh").exists())
+        self.assertEqual(execution.recorded(str(runs / "r1"))[0]["state"], "done")
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode")
+    def test_a_cap_changed_while_delete_removes_the_run_is_kept_when_the_folder_stays_and_refused_when_it_went(self):
+        d = self.run_of()
+        self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
+        self.open(d.parent)
+        runs, real = self.tmp / "runs", execution._remove_run
+        for mode, cap in ((0o555, "6"), (0o755, "7")):                          # the runs root refuses the removal, then lets it go
+            reached, go, got = threading.Event(), threading.Event(), {}
+            def paused(path):
+                reached.set(); go.wait(10)
+                return real(path)
+            runs.chmod(mode); self.addCleanup(runs.chmod, 0o755)
+            with patch.object(execution, "_remove_run", paused):
+                deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
+                deleter.start(); self.assertTrue(reached.wait(10))
+                poster = threading.Thread(target=lambda: got.update(posted=self.cap("r1", {"max_usd": cap})))
+                poster.start(); poster.join(0.5)                                   # the change, while Delete holds the run
+                go.set(); deleter.join(10); poster.join(10)
+            if mode == 0o555:
+                self.assertEqual((got["stays"], got["posted"].status_code), (["r1"], 200), got["posted"].get_data(as_text=True))
+                execution.EXECUTIONS.clear(); execution.restore()
+                self.assertEqual(execution.EXECUTIONS["r1-1"].caps, {"r1": 6.0})       # read back after a restart
+        self.assertEqual((got["stays"], got["posted"].status_code, got["posted"].json["error"]),
+                         ([], 409, "r1 was deleted: the cap was not changed."))
+        self.assertFalse((runs / "r1").exists())
 
     def test_a_change_is_refused_at_or_under_what_was_spent_and_while_a_later_run_goes_on(self):
         d = self.run_of()

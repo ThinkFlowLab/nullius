@@ -1,4 +1,5 @@
 """Explicit migration copies user data without exposing values or changing sources."""
+import contextlib
 from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
@@ -6,10 +7,11 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
-from nullius import migrate, paths, settings
+from nullius import migrate, ondisk, paths, settings
 from nullius.standard.contract import definitions
 from nullius.standard.runner import sets
 
@@ -56,6 +58,45 @@ class Migration(unittest.TestCase):
         self.assertEqual(self.old.read_bytes(), before)
         self.assertIn("files_to_write: 0", self.run_cli("--apply")[1])
 
+    def test_a_save_during_apply_is_kept(self):
+        # a save made between apply's last check and its write waits for it, and is kept
+        import threading
+        from nullius import ondisk
+        dest = Path(paths.settings_file()); dest.parent.mkdir(parents=True)
+        dest.write_text(json.dumps({"MODEL_API_URL": "https://old.example/v1"}))
+        pending, _ = migrate.prepare(self.checkout)
+        real, saves = ondisk.write_whole, []
+
+        def write(path, data, mode=0o600):
+            if Path(path) == dest and not saves:
+                saves.append(threading.Thread(target=settings.save, args=(str(dest), "MODEL_API_URL", "https://new.example/v1")))
+                saves[0].start(); saves[0].join(0.5)
+            real(path, data, mode=mode)
+        with patch.object(ondisk, "write_whole", write):
+            migrate.apply(pending)
+        saves[0].join(5)
+        held = settings.in_file(str(dest))
+        self.assertEqual((held["HOSTS"], held["MODEL_API_URL"]), ("host-alias", "https://new.example/v1"))
+
+    def test_copying_files_holds_no_settings_lock(self):
+        # the lock covers settings.json alone: a save made while workspace files are copied does not wait
+        import threading
+        from nullius import ondisk
+        workspace = self.checkout / "workspaces/one"; workspace.mkdir(parents=True)
+        (workspace / "notes.txt").write_text("fixture")
+        pending, _ = migrate.prepare(self.checkout)
+        real, saves, dest = ondisk.write_whole, [], Path(paths.settings_file())
+
+        def write(path, data, mode=0o600):
+            if Path(path).name == "notes.txt" and not saves:
+                saves.append(threading.Thread(target=settings.save, args=(str(dest), "MODEL_API_URL", "https://new.example/v1")))
+                saves[0].start(); saves[0].join(5)
+                self.assertFalse(saves[0].is_alive())
+            real(path, data, mode=mode)
+        with patch.object(ondisk, "write_whole", write):
+            migrate.apply(pending)
+        self.assertEqual(settings.in_file(str(dest))["MODEL_API_URL"], "https://new.example/v1")
+
     def test_conflict_prevents_all_writes_and_never_prints_values(self):
         dest = Path(paths.settings_file()); dest.parent.mkdir(parents=True)
         dest.write_text(json.dumps({"OPENAI_API_KEY": "fixture-existing-secret"}))
@@ -82,6 +123,85 @@ class Migration(unittest.TestCase):
         self.assertTrue(Path(paths.workspaces_dir(), "one/judgements/one.json").is_file())
         self.assertEqual(settings.in_file(paths.settings_file())["RUNS_DIR"], str(self.checkout / "runs"))
         self.assertTrue((workspace / "workspace.json").exists())
+
+    def test_a_set_made_while_a_migration_publishes_takes_the_next_name(self):
+        source = self.checkout / "app/nullius/catalogue"
+        bench = {"key": "fakebench", "datasets": [{"id": "all"}]}
+        moved = sets.create(bench, "dev", dataset="all", units=["good"], root=str(source))
+        pending, _ = migrate.prepare(self.checkout)
+        checked, go, made = threading.Event(), threading.Event(), {}
+
+        class Held:                                  # past every check, at its first write
+            def __getattr__(self, name):
+                return getattr(ondisk, name)
+
+            def write_whole(self, path, *args, **kwargs):
+                if not checked.is_set():
+                    checked.set()
+                    go.wait(10)
+                return ondisk.write_whole(path, *args, **kwargs)
+
+        def create():
+            made["set"] = sets.create(bench, "dev", dataset="all", units=["model"])
+
+        with patch.object(migrate, "ondisk", Held()):
+            a = threading.Thread(target=migrate.apply, args=(pending,))
+            a.start()
+            self.assertTrue(checked.wait(10))
+            b = threading.Thread(target=create)
+            b.start()
+            b.join(0.5)
+            go.set()
+            a.join(10)
+            b.join(10)
+        self.assertEqual(sets.load("fakebench", "dev")["id"], moved["id"])
+        self.assertEqual((made["set"]["name"], sets.revision(sets.load("fakebench", "dev-2"))["units"]), ("dev-2", ["model"]))
+
+    def test_a_set_made_while_a_migration_is_refused_is_kept(self):
+        source = self.checkout / "app/nullius/catalogue"
+        bench = {"key": "fakebench", "datasets": [{"id": "all"}]}
+        sets.create(bench, "dev", dataset="all", units=["good"], root=str(source))
+        pending, _ = migrate.prepare(self.checkout)
+        locked, go, made = threading.Event(), threading.Event(), {}
+
+        class Held:                                  # holding the sets' lock, before its checks under it
+            def __getattr__(self, name):
+                return getattr(ondisk, name)
+
+            @contextlib.contextmanager
+            def locked(self, path):
+                with ondisk.locked(path):
+                    locked.set()
+                    go.wait(10)
+                    yield
+
+        def apply():
+            try:
+                migrate.apply(pending)
+            except ValueError as e:
+                made["refused"] = str(e)
+
+        def create():
+            made["set"] = sets.create(bench, "dev", dataset="all", units=["model"])
+
+        with patch.object(migrate, "ondisk", Held()):
+            a = threading.Thread(target=apply)
+            a.start()
+            self.assertTrue(locked.wait(10))
+            b = threading.Thread(target=create)
+            b.start()
+            b.join(0.5)
+            self.assertTrue(b.is_alive())
+            changed = Path(paths.settings_file())               # what the preview saw changed: refused
+            changed.parent.mkdir(parents=True, exist_ok=True)
+            changed.write_text("{}")
+            go.set()
+            a.join(10)
+            b.join(10)
+        self.assertIn("changed since preview", made["refused"])
+        self.assertEqual(made["set"]["name"], "dev")
+        self.assertEqual(sets.create(bench, "dev", dataset="all", units=["good"])["name"], "dev-2")
+        self.assertEqual(sets.revision(sets.load("fakebench", "dev"))["units"], ["model"])
 
     def test_task_sets_and_the_lists_of_one_made_before_survive_migration(self):
         source = self.checkout / "app/nullius/catalogue"

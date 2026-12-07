@@ -106,8 +106,8 @@ def workspaces_page():
     wss, launched = workspace.list_all(shared.WS_HOME), runs_web._held_launches()
     held = [w.name for _, _, holders in launched[0] for w in holders]
     recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
-    return render_template("workspaces/workspaces.html", workspaces=wss, csrf=shared._csrf_token(),
-                           counts={ws.name: _counts(ws, recs, cat) for ws in wss}, n_launches={ws.name: held.count(ws.name) for ws in wss})
+    return render_template("workspaces/workspaces.html", workspaces=wss, csrf=shared._csrf_token(), unreadable=workspace.UNREADABLE,
+                           counts={ws.name: _counts(ws, recs, cat) for ws in wss if workspace.readable(ws)}, n_launches={ws.name: held.count(ws.name) for ws in wss})
 
 
 @app.route("/workspaces/open/<name>", methods=["POST"])
@@ -116,6 +116,9 @@ def workspace_open(name):
     ws = workspace.load(shared.WS_HOME, name)
     if ws is None:
         flash(Markup(f'No workspace called <span class="mono">{escape(name)}</span>.'), "error")
+        return redirect(url_for("workspaces_page"))
+    if not workspace.readable(ws):
+        flash(Markup('<span class="mono">{}</span> is not opened. {}.').format(ws.label, workspace.UNREADABLE), "error")
         return redirect(url_for("workspaces_page"))
     shared.open_workspace(ws)
     launch = request.form.get("launch")                 # the Launches page: open at that launch
@@ -155,8 +158,8 @@ def workspace_rename():
         old = ws.name
         try:
             workspace.rename(shared.WS_HOME, ws, label)
-        except OSError as exc:
-            flash(Markup(f'<span class="mono">{escape(ws.label)}</span> could not be renamed: {escape(exc.strerror or str(exc))}.'), "error")
+        except (OSError, ValueError) as exc:
+            flash(Markup(f'<span class="mono">{escape(ws.label)}</span> could not be renamed: {escape(getattr(exc, "strerror", None) or str(exc))}.'), "error")
             return redirect(back)
         for ex in execution.EXECUTIONS.values():
             if old != ws.name and ex.workspace == old:
@@ -226,6 +229,8 @@ def workspace_roots(name):
     ws = workspace.load(shared.WS_HOME, name)
     if ws is None:
         abort(404)
+    if not workspace.readable(ws):
+        return render_template("workspaces/_roots.html", ws=ws, rs=[], clash=False, unreadable=workspace.UNREADABLE)
     launched, memo = runs_web._held_launches(), {}
     clash = [w.label for w in workspace.list_all(shared.WS_HOME)].count(ws.label) > 1
     return render_template("workspaces/_roots.html", ws=ws, rs=[_of(ws, r, launched, memo) for r in workspace.walked(ws)], clash=clash)

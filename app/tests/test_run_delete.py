@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -105,6 +106,117 @@ class RunDelete(unittest.TestCase):
         _write_json(path, dict(json.load(open(path)), version=workspace.RECORD_VERSION + 1))     # its roots unknown here
         execution.delete(["r1"], self.home, self.root)
         self.assertTrue(store.job_dirs(self.data, [uid]))
+
+    def unknown(self, **patches):
+        """Delete r1 with job-a judged: its judgements stay, and the result says why."""
+        uid = self.judged(self.jobs, "job-a")
+        with contextlib.ExitStack() as stack:
+            for name, fake in patches.items():
+                stack.enter_context(patch(name, fake))
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertTrue(store.job_dirs(self.data, [uid]))
+        return got["kept"]
+
+    def roots_of(self, roots, **fields):
+        d = workspace.create(self.home, [self.tmp], label="d")
+        path = os.path.join(d.dir, "workspace.json")
+        _write_json(path, dict(json.load(open(path)), roots=roots, **fields))
+        return d
+
+    def test_a_workspace_whose_manifest_cannot_be_read_keeps_the_judgements_and_says_so(self):
+        d = workspace.create(self.home, [self.tmp], label="d")
+        manifest, real_open, real_lstat = os.path.join(d.dir, "workspace.json"), open, os.lstat
+
+        def denied(real):                               # injected: a privileged user reads a 0600 file all the same
+            def call(path, *a, **k):
+                if isinstance(path, (str, os.PathLike)) and os.fspath(path) == manifest:
+                    raise PermissionError(13, "Permission denied", path)
+                return real(path, *a, **k)
+            return call
+        self.assertEqual(self.unknown(**{"builtins.open": denied(real_open), "os.lstat": denied(real_lstat)}),
+                         ["Judgements kept because workspace d cannot be read"])
+
+    def test_a_workspace_whose_roots_are_null_keeps_the_judgements_and_says_so(self):
+        self.roots_of(None)
+        self.assertEqual(self.unknown(), ["Judgements kept because workspace d cannot be read"])
+
+    def test_a_workspace_whose_roots_hold_no_path_keeps_the_judgements_and_says_so(self):
+        self.roots_of([self.tmp, 1])
+        self.assertEqual(self.unknown(), ["Judgements kept because workspace d cannot be read"])
+
+    def test_a_workspace_whose_roots_hold_a_nul_keeps_the_judgements_and_says_so(self):
+        self.roots_of([self.tmp + "\0x"])
+        self.assertEqual(self.unknown(), ["Judgements kept because workspace d cannot be read"])
+
+    def job_roots_unread(self, job_roots):
+        """r1 in d by its roots, d's job roots *job_roots*, its job judged in d alone: r1 leaves d, d's job roots
+        and its records from before stay, and the result says why."""
+        d = self.roots_of([self.jobs], job_roots=job_roots)
+        for ws in (self.a, self.b):                     # d alone holds r1: none of its records reach the user's store
+            workspace.forget(ws, [self.jobs], [])
+        for lane in ("", "llm"):
+            store.save(d.dir, "job-a", "t0", {"questions": "v", "answers": {"q": 1}}, **({"lane": lane} if lane else {}))
+        got = execution.delete(["r1"], self.home, self.root)
+        self.assertEqual(got["kept"], ["Judgements kept because workspace d cannot be read"])
+        record = json.load(open(os.path.join(d.dir, "workspace.json")))
+        self.assertEqual((record["roots"], record["job_roots"]), ([], job_roots))
+        self.assertEqual(len(store.job_dirs(d.dir, ["job-a"])), 2)
+
+    def test_a_run_in_a_workspace_whose_job_roots_are_an_object_leaves_it_and_its_records_stay(self):
+        self.job_roots_unread({})
+
+    def test_a_run_in_a_workspace_whose_job_roots_are_a_string_leaves_it_and_its_records_stay(self):
+        self.job_roots_unread(os.path.join(self.tmp, "imported"))
+
+    def test_a_run_in_a_workspace_whose_job_roots_are_null_leaves_it_and_its_records_stay(self):
+        self.job_roots_unread(None)
+
+    def test_a_run_in_a_workspace_whose_job_roots_are_a_number_leaves_it_and_its_records_stay(self):
+        self.job_roots_unread(7)
+
+    def test_a_run_in_a_workspace_whose_job_roots_hold_no_path_leaves_it_and_its_records_stay(self):
+        self.job_roots_unread([1])
+
+    def test_a_preview_that_ends_after_the_delete_leaves_no_row_for_the_deleted_job(self):
+        d = self.roots_of([self.jobs], job_roots=os.path.join(self.tmp, "imported"))
+        real, paused, resume = workspace._write_cache, threading.Event(), threading.Event()
+
+        def late(*a, **k):                              # the preview's parse is written once the delete is done
+            if threading.current_thread() is preview:
+                paused.set(); resume.wait(10)
+            return real(*a, **k)
+        preview = threading.Thread(target=lambda: execution.deletion(["r1"], self.home, self.root))
+        with patch.object(workspace, "_write_cache", late):
+            preview.start()
+            self.assertTrue(paused.wait(10))
+            execution.delete(["r1"], self.home, self.root)
+            resume.set(); preview.join(10)
+        self.assertEqual(workspace.job_index(workspace.load(self.home, d.name)), {})
+
+    def test_a_refused_delete_of_several_runs_writes_nothing(self):
+        r2 = self.run_("r2")
+        self.roots_of([r2, 1])
+        with self.assertRaisesRegex(ValueError, "r2 is in workspace d"):
+            execution.delete(["r1", "r2"], self.home, self.root)
+        self.assertFalse(os.path.exists(self.data))                                  # a's records of r1 not copied in
+        self.assertTrue(os.path.isdir(self.jobs))
+
+    def test_a_run_among_roots_that_are_not_all_paths_is_not_deleted(self):
+        self.roots_of([self.jobs, 1])
+        with self.assertRaisesRegex(ValueError, "workspace d.*repair its workspace.json"):
+            execution.delete(["r1"], self.home, self.root)
+        self.assertTrue(os.path.isdir(self.jobs))
+
+    def test_a_registered_root_gone_keeps_the_judgements_and_says_so(self):
+        gone = os.path.join(self.tmp, "gone"); _job_dir(gone, "job-z")
+        workspace.create(self.home, [gone], label="d")
+        shutil.rmtree(gone)
+        self.assertEqual(self.unknown(), [f"Judgements kept because {gone}, a root of workspace d, cannot be found"])
+
+    def test_a_copy_keeps_the_judgements_and_says_nothing(self):
+        twin = os.path.join(self.tmp, "twin"); shutil.copytree(os.path.join(self.jobs, "job-a"), os.path.join(twin, "job-a"))
+        workspace.create(self.home, [twin], label="d")
+        self.assertEqual(self.unknown(), [])
 
     def test_a_copy_whose_config_cannot_be_read_keeps_the_judgements(self):
         cfg = os.path.join(self.jobs, "job-a", "config.json")
@@ -293,6 +405,15 @@ class RunDelete(unittest.TestCase):
     def test_a_run_refused_at_the_name_check_leaves_the_host_s_folder(self):
         self.run_("far", state="failed", host="ubuntu@10.0.0.4", step="name")          # that folder on the host is another run's
         self.assertEqual(execution.deletion(["far"], self.home, self.root)["hosts"], {})
+
+    def test_a_run_that_never_had_the_host_s_folder_leaves_it(self):
+        for name, fields in (("new", {"checked": False}), ("old", {})):              # failed before its name was checked there
+            self.run_(name, state="failed", host="ubuntu@10.0.0.4", step="credentials")
+            path = os.path.join(self.root, name, execution.RECORD)
+            with open(path) as fh:
+                rec = json.load(fh)
+            _write_json(path, {**rec, **fields})
+        self.assertEqual(execution.deletion(["new", "old"], self.home, self.root)["hosts"], {})
 
     def test_a_sharded_launch_goes_whole_each_copy_from_its_own_host(self):
         roots = [self.run_(f"s{i}", host=f"ubuntu@10.0.0.{3 + i}", job=f"L-shard-{i}of2") for i in (1, 2)]

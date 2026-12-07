@@ -38,13 +38,15 @@ def home():
 @app.route("/runs")
 def index():
     if shared.STATE["workspace"] is None:
-        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME))
+        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME), readable=workspace.readable,
+                               unreadable=workspace.UNREADABLE)
     jobs, have, mine, grouped, runs, twice = _grouped()
     # Runs started from the builder whose job Harbor has not written yet.
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME))
+        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME), readable=workspace.readable,
+                               unreadable=workspace.UNREADABLE)
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
     # Each folder by itself: of two folders of one id, the first is its launch's (``_first``), the other its own run's.
@@ -238,9 +240,12 @@ def _state_of(job_id, j, ended, owner):
         return ex.live_state(job_id)
     if j is None:
         # named by a run record and not under this workspace's roots: still to be written while the run lives, refused
-        # before it started (its folder says so, or no part was launched), else elsewhere
+        # before it started (its folder says so, or no part was launched), stopped or failed while its folder in the
+        # run's job root held no job, else elsewhere
         if ex is not None and ex.state not in execution.ALIVE:
-            return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else "not in this workspace"
+            end, folder = (ex.job_state(job_id) or ("",))[0], os.path.join(ex.jobs, job_id)
+            unwritten = end in ("stopped", "failed") and os.path.isdir(folder) and not parse.looks_like_job_dir(folder)
+            return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else end if unwritten else "not in this workspace"
         return ex.state if ex is not None else "preparing"
     if j.is_preparing:
         return "preparing"
@@ -680,7 +685,7 @@ def job_task_set(job_id):
         return redirect(back)
     try:
         got = task_sets.from_job(bench, j.dir, outcomes=[outcome] if outcome else None)
-        entry = task_sets.create(bench, name, dataset=got["dataset"], units=got["units"],
+        entry = task_sets.create(bench, name, dataset=got["dataset"], units=got["units"], questions=got.get("questions"),
                                  description=(request.form.get("description") or "").strip(), note=got["note"])
     except task_sets.Refused as e:
         flash(str(e), "error")
