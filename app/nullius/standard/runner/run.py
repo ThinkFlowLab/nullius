@@ -1984,7 +1984,7 @@ class Run:
         name = os.path.basename(trial)
         ws, home = os.path.join(trial, "workspace"), os.path.join(trial, ".home")
         earlier = os.path.join(trial, ".work", f"earlier.{time.time_ns()}")
-        for part in (os.path.join(".work", "relay"), "result.json", "verifier", "agent"):
+        for part in (os.path.join(".work", "relay"), "result.json", "verifier", "agent", "workspace", ".home"):
             if os.path.lexists(os.path.join(trial, part)):
                 os.makedirs(earlier, exist_ok=True)
                 os.replace(os.path.join(trial, part), os.path.join(earlier, os.path.basename(part)))
