@@ -32,13 +32,13 @@ SECTIONS = [
     ]},
     {"id": "build", "name": "Build a run", "page": "new_run", "where": "Run builder", "subs": [
         {"id": "builder", "text": "Open the run builder", "visit": r"^/new-run/?(?:\?|$)",
-         "target": [[".nb-steps", "Benchmark first, then each step in turn"]]},
+         "target": [[".nb-steps", "Start with a benchmark, then go step by step"]]},
         {"id": "provider", "text": "Add a model key", "fact": "provider", "optional": True, "page": "settings_page", "anchor": "providers",
          "target": [["[data-provider-add]", "Add a provider and its key"]]},
         # the builder opened on the two controls and one task: only the benchmark is left to choose
         {"id": "check", "text": "Run the free check: nop and oracle on 1 task", "fact": "control_run", "optional": True,
          "args": {"others": ",".join(CONTROLS), "limit": 1},
-         "target": [[".nb-steps", "Choose a benchmark, then Run at Review"]]},
+         "target": [[".nb-steps", "Choose a benchmark, then press Run on the last step"]]},
     ]},
     {"id": "read", "name": "Read a result", "page": "index", "where": "Runs", "subs": [
         {"id": "job", "text": "Open a run", "visit": r"^/job/[^/]+$",
