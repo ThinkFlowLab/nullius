@@ -28,6 +28,7 @@ import urllib.request
 from typing import List, Optional
 
 from nullius import ondisk, paths, settings
+from nullius.redact import redact
 
 # --- the registry: protocols, presets and each provider's record ------------------------------------
 #
@@ -371,13 +372,19 @@ _MOST = 8 * 1024 * 1024
 
 
 def _get(url: str, headers: dict, opener=None, timeout: float = 12) -> bytes:
-    """One GET, never another method: no redirect followed, so a key stays at its endpoint; at most 8 MiB read."""
+    """One GET, never another method: no redirect followed, so a key stays at its endpoint; at most 8 MiB read.
+    An error reply's first 64 KiB are kept on the error, as ``said``, for a provider that says why (:func:`test`)."""
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "nullius", **headers})
     try:
         with (opener or urllib.request.build_opener(_NoRedirect()).open)(req, timeout=timeout) as response:
             content = response.read(_MOST + 1)
     except urllib.error.HTTPError as e:
-        e.close()                                # its reply read by no one: closed, not left to the collector
+        try:
+            e.said = e.read(64 * 1024)
+        except (OSError, http.client.HTTPException):
+            e.said = b""
+        finally:
+            e.close()                            # its reply closed, not left to the collector
         raise
     if len(content) > _MOST:
         raise ValueError("response too large")
@@ -587,6 +594,14 @@ def _unreached(reason) -> str:
     return "not reached"
 
 
+def _told(e: urllib.error.HTTPError, key: str) -> str:
+    """An error reply in its provider's words (``relay._said``), ``HTTP <status>`` when it gives none; with
+    no key in them, its own or one shaped like a key."""
+    from nullius.standard.calls.relay import _said
+    told = _said(e.code, e.said).rstrip(":")
+    return redact(told.replace(key, "[REDACTED]") if key else told)
+
+
 def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
     """A provider asked with GETs that cost nothing, never a completion: its model list (and, for OpenRouter,
     its key's information). An OpenAI-compatible endpoint that answers with a key is asked once more with a
@@ -629,14 +644,18 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
             except (OSError, http.client.HTTPException):
                 pass
     except urllib.error.HTTPError as e:
+        from nullius.standard.calls.relay import _NO_KEY
         e.close()
         out["reached"] = True
-        if e.code in (401, 403) or (e.code == 400 and "x-goog-api-key" in headers):     # Google answers a key it refuses with a 400
+        # Google answers 400 to a key it refuses, in words the relay knows, and to more (a region it does not serve):
+        # its own words then
+        told = _told(e, key) if e.code == 400 and "x-goog-api-key" in headers else ""
+        if e.code in (401, 403) or _NO_KEY.search(told):
             out["key"] = "refused"
         elif provider == "custom" and e.code in (404, 405):
             out["note"] = "Model listing unavailable; key not verified"
         else:
-            out["error"] = f"HTTP {e.code}"
+            out["error"] = told or f"HTTP {e.code}"
     except urllib.error.URLError as e:
         out["error"] = _unreached(e.reason)
     except (OSError, http.client.HTTPException) as e:

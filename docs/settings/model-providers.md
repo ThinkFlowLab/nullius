@@ -75,7 +75,7 @@ never a chat or completion request:
 | --- | --- |
 | OpenAI | `GET /v1/models` with the key |
 | Anthropic | `GET /v1/models?limit=1000` with `x-api-key` and `anthropic-version` |
-| Google | `GET /v1beta/models?pageSize=1000` with `x-goog-api-key`; a 400 is a refused key |
+| Google | `GET /v1beta/models?pageSize=1000` with `x-goog-api-key`; a 400 saying "API key not valid" is a refused key, another shows Google's message |
 | OpenRouter | `GET /api/v1/models` without the key (the list is public), then `GET /api/v1/key` with the key |
 | Custom | `GET <base>/models` with the key, then the same request with a wrong key |
 | TypeSafe | `GET /v1/models` with the key |
