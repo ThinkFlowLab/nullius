@@ -67,6 +67,8 @@ class Upstream(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Upstream.seen.append((self.path, self.headers.get("Authorization"), body))
         mode = body.get("mode")
+        if mode in ("slow", "hang"):
+            time.sleep(0.5 if mode == "slow" else 10)
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
         elif mode == "unsupported-native-tools":
@@ -429,6 +431,32 @@ class CapTest(unittest.TestCase):
         self.assertGreater(cut["cost_usd"], cut["booked_usd"])
         self.assertAlmostEqual(got["spent_usd"], cut["cost_usd"])
         self.assertNotIn("m", led._read()["seen"])
+
+    def test_a_call_in_flight_at_stop_is_recorded_and_settled_before_stop_returns(self):
+        # the runner reads a unit's calls right after stop(): an agent killed at its time limit mid-call
+        self.enterContext(mock.patch.object(Upstream, "protocol_version", "HTTP/1.1"))   # a kept connection, as a provider's
+        for mode, wait in (("slow", relay.STOP_WAIT), ("hang", 0.2)):    # answered in time; cut off at the bound
+            r, led = self.capped(1.0)
+            self.post(r, "u0", {"model": "m", "messages": []})
+            sent = len(Upstream.seen)
+            threading.Thread(target=lambda: self.post(r, "u1", {"model": "m", "mode": mode, "messages": []}), daemon=True).start()
+            deadline = time.time() + 10
+            while len(Upstream.seen) == sent and time.time() < deadline:     # at the provider
+                time.sleep(0.02)
+            with mock.patch.object(relay, "STOP_WAIT", wait):
+                t = time.time()
+                r.stop()
+            (call,) = r.calls("u1")
+            got = led.state()
+            self.assertLess(time.time() - t, 5)
+            self.assertEqual(len(Upstream.seen), sent + 1)                  # never sent again
+            self.assertEqual(got["held_usd"], 0)
+            if mode == "slow":
+                self.assertEqual(call["status"], 200)
+                self.assertAlmostEqual(got["spent_usd"], r.calls("u0")[0]["cost_usd"] + call["cost_usd"])
+            else:                                # it may have been billed: its whole booking kept
+                self.assertEqual(call["status"], 502)
+                self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])
 
     def test_a_unit_asked_to_stop_books_nothing_and_a_200_with_no_reply_keeps_its_whole_booking(self):
         r, led = self.capped(1.0)
