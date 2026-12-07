@@ -207,18 +207,26 @@ class SentIsWhatIsNew(Base):
         self.assertEqual([(i["kind"], i["text"], i["tool_call_id"]) for i in v["calls"][1]["sent"]["items"]], [("tool result", "clicked", "c1")])
 
     def test_geminis_contents_are_read_as_the_other_shapes_messages(self):
-        path, tools = "/models/m:generateContent", [{"functionDeclarations": [{"name": "click"}]}]
-        go = {"role": "user", "parts": [{"text": "go"}, {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(P1).decode()}}]}
-        call = {"role": "model", "parts": [{"functionCall": {"name": "click", "args": {}}, "thoughtSignature": "c2lnbmVk"}]}
-        result = {"role": "user", "parts": [{"functionResponse": {"name": "click", "response": {"said": "clicked"}}}]}
+        path = "/models/m:generateContent"
         reply = lambda parts: json.dumps({"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": "STOP"}]}).encode()
-        v = load(self.trial([{"path": path, "req": {"contents": [go], "tools": tools}, "body": reply([call["parts"][0]])},
-                             {"path": path, "req": {"contents": [go, call, result], "tools": tools}, "body": reply([{"text": "done"}])}]))
-        first, second = v["calls"]
-        self.assertEqual([(i["kind"], [p["sha256"] for p in i["pictures"]]) for i in first["sent"]["items"]], [("tools", []), ("user", [sha(P1)])])
-        self.assertEqual([(i["kind"], i["text"]) for i in second["sent"]["items"]], [("tool result", "clicked")])   # its own answer left out
-        self.assertEqual((first["answer"]["tool_calls"], second["answer"]["text"], second["answer"]["end"]),
-                         ([{"name": "click", "arguments": "{}"}], "done", "STOP"))
+        # Google's API takes its fields as the JSON names them or as its own examples write them
+        for system, declared, inline, mime, response in (("systemInstruction", "functionDeclarations", "inlineData", "mimeType", "functionResponse"),
+                                                         ("system_instruction", "function_declarations", "inline_data", "mime_type", "function_response")):
+            tools = [{declared: [{"name": "click"}, {"name": "type"}]}, {"googleSearch": {}}]
+            go = {"role": "user", "parts": [{"text": "go"}, {inline: {mime: "image/png", "data": base64.b64encode(P1).decode()}}]}
+            call = {"role": "model", "parts": [{"functionCall": {"name": "click", "args": {}}, "thoughtSignature": "c2lnbmVk"}]}
+            result = {"role": "user", "parts": [{response: {"name": "click", "response": {"said": "clicked"}}}]}
+            brief = {system: {"parts": [{"text": "be brief"}]}}
+            v = load(self.trial([{"path": path, "req": {"contents": [go], **brief, "tools": tools}, "body": reply([call["parts"][0]])},
+                                 {"path": path, "req": {"contents": [go, call, result], **brief, "tools": tools}, "body": reply([{"text": "done"}])}],
+                                name=f"task__{system}"))
+            first, second = v["calls"]
+            self.assertEqual([(i["kind"], i.get("names"), [p["sha256"] for p in i["pictures"]]) for i in first["sent"]["items"]],
+                             [("system", None, []), ("tools", ["click", "type", "googleSearch"], []), ("user", None, [sha(P1)])], system)
+            self.assertEqual([i["text"] for i in first["sent"]["items"] if i["kind"] != "tools"], ["be brief", f"go\n[picture {sha(P1)[:12]}]"])
+            self.assertEqual([(i["kind"], i["text"]) for i in second["sent"]["items"]], [("tool result", "clicked")], system)   # its own answer left out
+            self.assertEqual((first["answer"]["tool_calls"], second["answer"]["text"], second["answer"]["end"]),
+                             ([{"name": "click", "arguments": "{}"}], "done", "STOP"))
 
     def test_a_side_call_is_compared_with_the_side_call_before_it(self):
         kept = history()[:2]

@@ -182,6 +182,15 @@ def _retry_after(headers) -> Optional[float]:
     return None
 
 
+def _retry_delay(body: bytes) -> Optional[float]:
+    """Seconds Google says to wait, in its error's details (``RetryInfo``'s ``retryDelay``, ``"45s"``), None when unsaid."""
+    try:
+        said = next(d["retryDelay"] for d in json.loads(body)["error"]["details"] if isinstance(d, dict) and "retryDelay" in d)
+        return max(0.0, float(said.removesuffix("s")))
+    except Exception:
+        return None
+
+
 # Google's words for a key it refuses, under a 400
 _NO_KEY = re.compile(r"\bAPI key not valid\b", re.I)
 # a provider's words for a model it does not have: no second call finds it
@@ -1262,6 +1271,7 @@ class Relay:
             if status != 200:
                 rec["error"] = cut_off or _said(status, body)
                 code, wait = _code(body), _retry_after(back)
+                wait = _retry_delay(body) if wait is None and status == 429 else wait
                 if code:
                     rec["error_code"] = code
                 if wait is not None:

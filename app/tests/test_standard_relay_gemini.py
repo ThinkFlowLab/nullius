@@ -27,7 +27,9 @@ CHUNKS = [{"candidates": [{"content": {"role": "model", "parts": [{"text": "hel"
            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 2, "totalTokenCount": 12}}]
 SSE = b"".join(b"data: " + json.dumps(c).encode() + b"\r\n\r\n" for c in CHUNKS)
 WRONG_KEY = {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}
-EXHAUSTED = {"error": {"code": 429, "message": "Resource has been exhausted (e.g. check quota).", "status": "RESOURCE_EXHAUSTED"}}
+EXHAUSTED = {"error": {"code": 429, "message": "Resource has been exhausted (e.g. check quota).", "status": "RESOURCE_EXHAUSTED",
+                       "details": [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": "PerMinute"}]},
+                                   {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "45s"}]}}
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMAAQAAAAUAAQ0KLbQAAAAASUVORK5CYII="
 
 
@@ -149,6 +151,7 @@ class GeminiTest(unittest.TestCase):
         self.assertEqual((status, json.loads(got)), (429, EXHAUSTED))
         rec = r.calls("u1")[-1]
         self.assertEqual((rec["status"], rec["error_code"], relay.failure(r.calls("u1"))[0]), (429, "RESOURCE_EXHAUSTED", "RateLimitError"))
+        self.assertEqual(rec["retry_after"], 45.0)                                             # its RetryInfo, Google's Retry-After
         status, _ = self.post(r, "u1", "/models/gemini-run:generateContent", ask("hollow"))     # a 200 that holds no reply
         self.assertEqual((status, r.calls("u1")[-1]["answered"]), (502, 200))
         status, _ = self.post(r, "u1", "/tunedModels/mine:generateContent", ask("hollow"))      # a tuned model's too
@@ -201,7 +204,9 @@ class GeminiTest(unittest.TestCase):
         body = ask(tools=[{"functionDeclarations": [{"name": "click"}]}])
         body["contents"][0]["parts"].append({"inlineData": {"mimeType": "image/png", "data": PNG}})
         raw = json.dumps(body).encode()
-        self.assertEqual(ledger.bound(body, raw, self.PRICES["gemini-run"], output=False) * 1e6, -(-(len(raw) - len(PNG)) // 3))
+        for b in (body, json.loads(raw.decode().replace("inlineData", "inline_data").replace("mimeType", "mime_type"))):   # either spelling Google takes
+            self.assertEqual(ledger.bound(b, json.dumps(b).encode(), self.PRICES["gemini-run"], output=False) * 1e6,
+                             -(-(len(json.dumps(b)) - len(PNG)) // 3))
         for mode, kept in (("whole", True), ("text", False)):
             r = self.relay(model="gemini-run", exchanges=mode)
             self.post(r, "u1", "/models/gemini-asked:generateContent", body)

@@ -8,8 +8,8 @@ A unit's relay (``relay.Relay``) writes, beside its call record, under ``<record
   parts by hash), ``headers`` (the values of the headers sent, credentials left out) and ``reply`` (its
   status, whether it was streamed, its body as it arrived, as text);
 - ``parts.jsonl``: each distinct part once, ``{"sha256": ..., "part": ...}``. A part is one item of
-  ``messages``, ``input`` or Gemini's ``contents``, one tool, or the system text (``system``, ``instructions``); its hash is the
-  sha256 of its JSON. Inside a part, an inline base64 picture is ``{"blob": sha256, "type": ..., "bytes":
+  ``messages``, ``input`` or Gemini's ``contents``, one tool, or the system text (``system``, ``instructions``,
+  Gemini's ``systemInstruction``); its hash is the sha256 of its JSON. Inside a part, an inline base64 picture is ``{"blob": sha256, "type": ..., "bytes":
   ..., "as": "data_url"|"base64"}`` and its bytes are in
 - ``blobs/<sha256>.<ext>``: each distinct picture once, as its bytes (png, jpeg, webp, gif).
 
@@ -49,8 +49,9 @@ MAX_MB = 256                                     # a unit's store, in millions o
 FOLDER = "exchanges"
 PARTS = "parts.jsonl"
 BLOBS = "blobs"
-# the fields of a request kept by part: a list's items each a part, a text one part
-PART_FIELDS = ("system", "instructions", "tools", "messages", "input", "contents")
+# the fields of a request kept by part: a list's items each a part, a text or an object one part. Google's API
+# takes its fields in either spelling: the system text's, the one top-level field the two spell apart, in both
+PART_FIELDS = ("system", "instructions", "systemInstruction", "system_instruction", "tools", "messages", "input", "contents")
 EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 _DATA_URL = re.compile(r"data:(image/(?:png|jpeg|jpg|webp|gif));base64,")
 _TEXT_DATA_URL = re.compile(r"data:(image/[^;,\s]+);base64,", re.IGNORECASE)
@@ -97,8 +98,9 @@ def _picture(text: str, media: Optional[str] = None, text_only: bool = False) ->
 
 
 def _media(v: dict) -> Optional[str]:
-    """The type a block gives its base64 ``data``: a Messages source's ``media_type``, Gemini's inline ``mimeType``."""
-    said = v.get("media_type") if v.get("type") == "base64" else v.get("mimeType")
+    """The type a block gives its base64 ``data``: a Messages source's ``media_type``, Gemini's inline ``mimeType``
+    (``mime_type``, as Google's own examples spell it)."""
+    said = v.get("media_type") if v.get("type") == "base64" else v.get("mimeType") or v.get("mime_type")
     return said if isinstance(said, str) else None
 
 
@@ -168,7 +170,7 @@ def split(req: dict, found: dict, parts: dict, text_only: bool = False) -> dict:
             sent[k] = _lift(v, found, text_only)
         elif isinstance(v, list):
             sent[k] = {"parts": [_part(x, found, parts, text_only) for x in v]}
-        elif isinstance(v, str):
+        elif isinstance(v, (str, dict)):
             sent[k] = {"part": _part(v, found, parts, text_only)}
         else:
             sent[k] = {"as_sent": _lift(v, found, text_only)}

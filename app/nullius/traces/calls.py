@@ -59,8 +59,9 @@ _TRY = re.compile(r"\.try-[0-9]+$")
 _IDS = ("tool_call_id", "tool_use_id", "call_id")
 # what a part says besides its text: not shown as text
 _NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS,
-             "mimeType", "thoughtSignature"}
+             "mimeType", "thoughtSignature", "mime_type"}
 _SAID = ("messages", "input", "contents")       # the fields that hold the conversation, by API
+_SYSTEM = ("system", "instructions", "systemInstruction", "system_instruction")    # the system text, by API
 _LABEL = {"system": "System text", "tools": "Tools", "user": "User message", "tool result": "Tool result",
           "answer": "Assistant message", "other": "Part"}
 # Responses items that are the model's own output sent back
@@ -239,7 +240,7 @@ def _walk(v, texts: List[str], pictures: List[dict], check, media=None) -> None:
 def _kind(field: str, part) -> str:
     if field == "tools":
         return "tools"
-    if field in ("system", "instructions"):
+    if field in _SYSTEM:
         return "system"
     if isinstance(part, str):
         return "user"
@@ -254,17 +255,23 @@ def _kind(field: str, part) -> str:
         return "answer"
     if role == "user":
         c = part.get("content") or part.get("parts")
-        if isinstance(c, list) and any(isinstance(b, dict) and (b.get("type") == "tool_result" or "functionResponse" in b) for b in c):
+        if isinstance(c, list) and any(isinstance(b, dict) and (b.get("type") == "tool_result" or "functionResponse" in b
+                                                                or "function_response" in b) for b in c):
             return "tool result"
         return "user"
     return "other"
 
 
-def _tool_name(part) -> str:
+def _tool_names(part) -> List[str]:
+    """A tool's name; Gemini's tool, its functions' names, else what it is (``googleSearch``)."""
     if not isinstance(part, dict):
-        return ""
+        return []
+    declared = part.get("functionDeclarations") or part.get("function_declarations")
+    if isinstance(declared, list):
+        return [str(d["name"]) for d in declared if isinstance(d, dict) and d.get("name")]
     f = part.get("function") if isinstance(part.get("function"), dict) else {}
-    return str(part.get("name") or f.get("name") or part.get("type") or "")
+    name = str(part.get("name") or f.get("name") or part.get("type") or (next(iter(part)) if len(part) == 1 else ""))
+    return [name] if name else []
 
 
 def _held(line: dict) -> List[tuple]:
@@ -303,10 +310,9 @@ class _Reader:
         kind = _kind(field, part)
         texts, pictures = [], []
         if kind == "tools":
-            name = _tool_name(part)
             _walk(part, [], pictures, self.picture)
             text = exchanges._text_body(json.dumps(part, indent=1, ensure_ascii=False))
-            return {"kind": kind, "sha256": h, "names": [name] if name else [], "text": text, "pictures": pictures}
+            return {"kind": kind, "sha256": h, "names": _tool_names(part), "text": text, "pictures": pictures}
         _walk(part, texts, pictures, self.picture)
         out = {"kind": kind, "sha256": h, "text": "\n".join(t for t in texts if t), "pictures": pictures}
         ids = [part.get(k) for k in _IDS if isinstance(part, dict) and isinstance(part.get(k), str)]
@@ -332,7 +338,7 @@ class _Reader:
         if before is None:                       # the first: the system text and the tools, folded, then all of it
             tools = [self.checked[k, h] for k, h in held if k == "tools"]
             said = [self.checked[k, h] for k, h in held if k in _SAID]
-            items += [self.checked[k, h] for k, h in held if k in ("system", "instructions")] + [x for x in said if x["kind"] == "system"]
+            items += [self.checked[k, h] for k, h in held if k in _SYSTEM] + [x for x in said if x["kind"] == "system"]
             if tools:
                 items.append({"kind": "tools", "names": [n for t in tools for n in t["names"]],
                               "text": "\n\n".join(t["text"] for t in tools), "pictures": [p for t in tools for p in t["pictures"]]})
