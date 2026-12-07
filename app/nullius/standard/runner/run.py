@@ -1257,7 +1257,7 @@ class Run:
                            {**extra, "NULLIUS_UPSTREAM": self.up or "", "NULLIUS_DATASET": self.data or "",
                             "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                             "NULLIUS_VERSION": str(self.bench.get("_version") or ""), "NULLIUS_PROVIDER": getattr(self, "provider", "") or "",
-                            **({container.CHECK_IMAGE: self.image, **container.check_env()} if self.image else {}),
+                            **({container.CHECK_IMAGE: self.image, **container.check_env(self.name)} if self.image else {}),
                             **option_env(getattr(self, "bench_options", {})), **self.question_env(), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets(),
                             **limits.environment(getattr(self, "constraints", {}))})
             os.makedirs(env["HOME"], exist_ok=True)
@@ -1321,7 +1321,7 @@ class Run:
                 driver.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
         try:
@@ -1332,7 +1332,7 @@ class Run:
                 driver.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
         everything = [str(u) for u in units]
@@ -1376,7 +1376,7 @@ class Run:
                 d.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             # the record a refusal in ready() leaves, which the runs list reads (execution's refused):
             # the job's folder with its progress.jsonl, the driver's working folders and logs taken out
@@ -1589,7 +1589,7 @@ class Run:
         except BaseException:
             self._stopped.set()
             self._halt.set()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
         finally:
@@ -1603,7 +1603,7 @@ class Run:
                 d.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)          # whatever an interrupted unit left
             if getattr(self, "boat", None) is not None:
                 self.boat.close()
@@ -1844,7 +1844,7 @@ class Run:
                 with p.stage("driver", cached=install.ready(drv), start=f"installing {self.bench['key']}'s driver environment"):
                     install.driver_packages(self.bench)
         except (install.InstallFailed, container.Unavailable) as e:
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise BenchmarkRefused(f"could not install what the run needs: {e}")
         try:
@@ -1853,7 +1853,7 @@ class Run:
                 with p.stage("install", cached=install.ready(install.packages_dir(self.other, image=image)), agent=self.other.get("_ref") or self.other["key"]):
                     self.inst = install.packages(self.other, run_in=run_in, image=image)
         except (install.InstallFailed, container.Unavailable) as e:
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise Refused(f"could not install what the run needs: {e}")
         # An own image has none of what the agent runs on: it is mounted in, fetched once on this machine.
