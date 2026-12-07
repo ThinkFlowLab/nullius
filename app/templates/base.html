@@ -102,17 +102,17 @@
         <button class="nav-item" id="onb-open" type="button" data-label="First steps" aria-controls="onb-panel" aria-expanded="false"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">First steps</span><span class="onb-count"></span></button>
         <button class="onb-x" type="button" data-onb="dismiss" aria-label="Remove First steps"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
-      <div class="nav-group">
+      <div class="nav-group" id="nav-analyse">
         <div class="nav-label">Analyse</div>
         <a class="nav-item {{ 'on' if ep in ('index', 'job', 'trial', 'save_trace') }}" href="{{ url_for('index') }}" data-label="Runs" aria-label="Runs"><svg class="ic"><use href="#i-runs"/></svg><span class="lbl">Runs</span></a>
         <a class="nav-item {{ 'on' if ep in ('compare', 'compare_task') }}" href="{{ url_for('compare') }}" data-label="Compare" aria-label="Compare"><svg class="ic"><use href="#i-compare"/></svg><span class="lbl">Compare</span></a>
         <a class="nav-item {{ 'on' if ep == 'leaderboard' }}" href="{{ url_for('leaderboard') }}" data-label="Leaderboard" aria-label="Leaderboard"><svg class="ic"><use href="#i-leaderboard"/></svg><span class="lbl">Leaderboard</span></a>
       </div>
-      <div class="nav-group">
+      <div class="nav-group" id="nav-run">
         <div class="nav-label">Run</div>
         <a class="nav-item {{ 'on' if ep.startswith('new_run') }}" href="{{ url_for('new_run') }}" data-label="Run builder" aria-label="Run builder"><svg class="ic"><use href="#i-newrun"/></svg><span class="lbl">Run builder</span></a>
       </div>
-      <div class="nav-group">
+      <div class="nav-group" id="nav-catalogue">
         <div class="nav-label">Catalogue</div>
         {# The benchmarks as leaves, alphabetical, each opening its own page. #}
         {% set tree_open = ep in ('benchmarks_page', 'benchmark_page') %}
@@ -156,12 +156,12 @@
           </div>
         </div>
       </div>
-      <div class="nav-group">
+      <div class="nav-group" id="nav-manage">
         <div class="nav-label">Manage</div>
         <a class="nav-item {{ 'on' if ep.startswith('workspace') }}" href="{{ url_for('workspaces_page') }}" data-label="Workspaces" aria-label="Workspaces"><svg class="ic"><use href="#i-ws"/></svg><span class="lbl">Workspaces</span></a>
         <a class="nav-item {{ 'on' if ep == 'launches_page' }}" href="{{ url_for('launches_page') }}" data-label="Launches" aria-label="Launches"><svg class="ic"><use href="#i-launches"/></svg><span class="lbl">Launches</span></a>
         <a class="nav-item {{ 'on' if ep == 'recipes_page' }}" href="{{ url_for('recipes_page') }}" data-label="Recipes" aria-label="Recipes"><svg class="ic"><use href="#i-recipe"/></svg><span class="lbl">Recipes</span></a>
-        <a class="nav-item {{ 'on' if ep.startswith('settings') }}" href="{{ url_for('settings_page') }}" data-label="Settings" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg><span class="lbl">Settings</span></a>
+        <a class="nav-item {{ 'on' if ep.startswith('settings') }}" id="nav-settings" href="{{ url_for('settings_page') }}" data-label="Settings" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg><span class="lbl">Settings</span></a>
       </div>
     </nav>
 
@@ -387,19 +387,20 @@
   })();
   </script>
   {% block scripts %}{% endblock %}
-{#- The tour's stops: each page's own address and the rail item that names it; the last is the checklist. #}
+{#- The tour's stops: a group of the rail each, on its first page; then where a model key goes, which Settings, a dialog
+    over the page, holds; the last is the checklist. #}
 {% set onb_tour = [
-  {'url': url_for('index'), 'sel': '.nav-item[href="' ~ url_for('index') ~ '"]', 'k': 'Runs', 'h': 'Every run you made or brought in',
-   'p': "Each job, its solve rate and what failed. Open one to watch its trials live, then any trial's trace."},
-  {'url': url_for('benchmarks_page'), 'sel': '.nav-item[href="' ~ url_for('benchmarks_page') ~ '"]', 'k': 'Benchmarks', 'h': 'The catalogue',
-   'p': 'What can be run, each benchmark with what runs it and how it is scored. One of your own is added here too.'},
-  {'url': url_for('new_run'), 'sel': '.nav-item[href="' ~ url_for('new_run') ~ '"]', 'k': 'Run builder', 'h': 'Build a run, step by step',
-   'p': 'Benchmark, agents, model, where it runs. Review shows the exact script, and Run starts it.'},
-  {'url': url_for('compare'), 'sel': '.nav-item[href="' ~ url_for('compare') ~ '"]', 'k': 'Compare', 'h': 'Runs side by side, on the same tasks',
-   'p': "Matched task by task, so a difference is the agent's and not a different set of tasks."},
-  {'url': url_for('settings_page'), 'sel': '.nav-item[href="' ~ url_for('settings_page') ~ '"]', 'k': 'Settings', 'h': 'Keys, hosts and judges',
-   'p': 'Model providers, the machines that run benchmarks, and the two judges. Keys stay in a file on this machine.'},
-  {'url': url_for('settings_page'), 'sel': '#onb-panel', 'k': 'First steps', 'h': 'What is left to do',
+  {'url': url_for('index'), 'sel': '#nav-analyse', 'k': 'Analyse', 'h': 'Read, compare and rank runs',
+   'p': "Runs holds every run you made or imported, down to each trial's trace. Compare sets runs side by side on the same tasks. Leaderboard ranks agents across benchmarks."},
+  {'url': url_for('new_run'), 'sel': '#nav-run', 'k': 'Run', 'h': 'Build a run, step by step',
+   'p': 'Benchmark, agents, model, limits and where it runs. Nothing starts until you press Run at Review.'},
+  {'url': url_for('benchmarks_page'), 'sel': '#nav-catalogue', 'k': 'Catalogue', 'h': 'What can run',
+   'p': 'Benchmarks, the agents and Modules that fit them, and the kits that prove they do. Add your own from each page.'},
+  {'url': url_for('workspaces_page'), 'sel': '#nav-manage', 'k': 'Manage', 'h': 'Workspaces, launches and recipes',
+   'p': 'A workspace is the run folders you opened. A launch is what one Run started. A recipe is a run saved to build again.'},
+  {'url': url_for('workspaces_page'), 'sel': '#nav-settings', 'k': 'Settings', 'h': 'Add a model key',
+   'p': 'Optional, under Model providers: agents need one, nop and oracle do not. Keys stay in a file on this machine.'},
+  {'url': url_for('workspaces_page'), 'sel': '#onb-panel', 'k': 'First steps', 'h': 'What is left to do',
    'p': ''},
 ] %}
 {% if not embedded %}

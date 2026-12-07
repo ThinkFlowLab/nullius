@@ -981,6 +981,14 @@
     return {recipe: r, notes: ['Opened from job “' + like.job + '”, as it recorded itself. Run gives it a new name.',
       ...(lost.length ? ['Not carried: ' + lost.join('; ') + '.'] : []), ...notes]};
   }
+  // ?others=nop,oracle&limit=1 (First steps' free check): those of them the benchmark takes, kept while another one
+  // chosen takes them too, and the task limit.
+  function withOthers(r, query) {
+    const others = String(query.others || '').split(',').filter(Boolean);
+    if (others.length) { r.others = [...new Set(others)]; setStandardBenchmark(r, r.benchmark); }
+    if (/^[1-9][0-9]*$/.test(query.limit || '')) r.limit = Number(query.limit);
+    return r;
+  }
   function prefill(query) {
     // ?standard=<benchmark>[&other=<agent or Module>]: the standard's recipe for that pair (the Agents and Modules pages link here).
     if(query.standard) {
@@ -989,10 +997,10 @@
         r.datasets = [query.dataset];
         if (query.set) setTaskSet(r, query.dataset, query.set);
       }
-      return r;
+      return withOthers(r, query);
     }
     // nothing asked for: the Nullius runner, chosen first; a Harbor recipe comes from its own card
-    if(!query.agent&&!query.dataset&&!query.model&&!query.n_tasks&&standard().benchmarks.length)return createStandard();
+    if(!query.agent&&!query.dataset&&!query.model&&!query.n_tasks&&standard().benchmarks.length)return withOthers(createStandard(), query);
     const r=create(), known=schema.agents.find(a=>[a.id,a.arg,a.label].includes(query.agent))||(query.agent&&schema.agents.find(a=>String(a.arg||'').includes(':')&&String(a.arg).split(':').pop()===query.agent));
     if(query.model)adoptModel(r,PROVIDER_PREFIX.test(query.model)?'':r.provider,query.model);
     if(known)r.agents=[known.id];
@@ -1023,7 +1031,7 @@
   // The page keeps what is on screen as a draft in the browser. Pure halves:
   // the page owns the storage. A draft does not come back when the page was
   // opened for something else - a prefill from a run, or a run's own recipe.
-  const OPENED_FOR = ['run','like','saved','dataset','model','agent','n_tasks','standard','other'];
+  const OPENED_FOR = ['run','like','saved','dataset','model','agent','n_tasks','standard','other','others','limit'];
   function packDraft(state) {
     return JSON.stringify({version: 1, at: new Date().toISOString(), recipe: state.recipe, step: state.step, steps: STEPS.length, first: 'benchmark', tab: state.tab, saved: state.saved || ''});
   }

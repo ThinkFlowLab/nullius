@@ -25,6 +25,7 @@
   background: var(--surface); border-left: 1px solid var(--border-soft); padding: 1.1rem 1rem 1.4rem; display: flex; flex-direction: column; gap: .75rem; }
 body.onb-open .shell { margin-right: 310px; }
 @media (max-width: 1100px) { body.onb-open .shell { margin-right: 0; } .onb-panel { box-shadow: -10px 0 40px rgba(0, 0, 0, .3); } }
+@media (max-width: 520px) { .onb-panel { width: 100vw; } }   /* a phone: a strip of page beside it is no use */
 .onb-panel header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .onb-panel h2 { margin: 0; font-size: 1rem; }
 .onb-hide { border: 0; background: none; color: var(--text-faint); font-size: .8rem; cursor: pointer; }
@@ -46,7 +47,8 @@ body.onb-open .shell { margin-right: 310px; }
 .onb-subs { list-style: none; margin: 0; padding: 0 .75rem .6rem 2.75rem; display: grid; gap: 1px; }
 .onb-subs button { border: 0; background: none; color: inherit; cursor: pointer; padding: .2rem 0; text-align: left; font: inherit; font-size: .82rem;
   display: flex; gap: .5rem; align-items: baseline; width: 100%; }
-.onb-tick { width: 13px; height: 13px; border-radius: 3px; border: 1.5px solid var(--text-faint); flex: none; transform: translateY(2px); display: grid; place-items: center; font-size: .55rem; }
+.onb-tick { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--text-faint); flex: none; transform: translateY(3px); display: grid; place-items: center; }
+.onb-tick .ic { margin: -1.5px; }   /* the check, drawn at 16 px, over the border as well */
 .onb-subs li.done button { color: var(--text-faint); }
 .onb-subs li.done .onb-tick { background: var(--ok); border-color: var(--ok); color: var(--surface); }
 .onb-subs li.next button { font-weight: 500; }
