@@ -54,9 +54,9 @@
         {%- endif %}
         <td class="lh-mix">{% if j and j.trials %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{{ LABELS[k] }} {{ oc[k] }}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">{% for k in ORDER %}{% if oc[k] %}<span class="oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor %}</span>{% else %}<span class="la-mix"></span>{% endif %}</td>
         {%- if kind == 'control' %}
-        <td class="num"><span class="faint" title="A check on the tasks, not a score">—</span></td>
+        <td class="num lh-solved"><span class="faint" title="A check on the tasks, not a score">—</span></td>
         {%- else %}
-        <td class="num">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">—</span>{% endif %}
+        <td class="num lh-solved">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">—</span>{% endif %}
           {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run</span>{% endif %}</td>
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
@@ -127,7 +127,7 @@
     {% if g.agents or g.controls %}
     <div class="launch-table">
     <table class="launch-agents">
-      <thead><tr><th>Agent</th><th class="lh-state">State</th><th title="Solved ÷ trials that actually ran; the tick is the raw rate, solved ÷ all trials">Adjusted solve rate</th><th class="lh-mix">Outcomes</th><th class="num">Solved</th><th class="num lh-more">Tokens</th><th class="num lh-more">Cost</th><th class="num lh-more">Time</th><th></th></tr></thead>
+      <thead><tr><th>Agent</th><th class="lh-state">State</th><th title="Solved ÷ trials that actually ran; the tick is the raw rate, solved ÷ all trials">Adjusted solve rate</th><th class="lh-mix">Outcomes</th><th class="num lh-solved">Solved</th><th class="num lh-more">Tokens</th><th class="num lh-more">Cost</th><th class="num lh-more">Time</th><th></th></tr></thead>
       <tbody>
       {#- the task checks first: their verdict where an agent has its rate, never ranked, kept once they end #}
       {% for r in g.controls %}{{ launch_rows(r, g, 'control') }}{% endfor %}
