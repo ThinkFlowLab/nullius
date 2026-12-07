@@ -287,20 +287,27 @@ class RunTest(unittest.TestCase):
         self.assertIsNone(r.halted)
 
     def test_an_unexpected_error_in_a_unit_is_that_units_alone(self):
-        """A missing agent binary (OSError) or a driver reply without its
-        prompt (KeyError) is written as that unit's error; the others run."""
-        real = run.Run.drive_agent
+        """A missing agent binary (OSError), a driver reply without its
+        prompt (KeyError) or a score whose reward is not a number is written
+        as that unit's error; the others run."""
+        real, asked = run.Run.drive_agent, jsonl.Proc.request
 
         def drive(self_, unit, *a, **kw):
             if unit == "good":
                 raise FileNotFoundError(2, "No such file or directory", "agent-acp")
             return real(self_, unit, *a, **kw)
-        with mock.patch.object(run.Run, "drive_agent", drive):
+
+        def request(self_, op, *a, **kw):
+            said = asked(self_, op, *a, **kw)
+            return dict(said, reward="n/a") if op == "score" and kw.get("unit") == "model" else said
+        with mock.patch.object(run.Run, "drive_agent", drive), mock.patch.object(jsonl.Proc, "request", request):
             job_dir = self.go("fakebench", "fake", dataset="responding")
         by_unit, j = self.outcomes(job_dir)
         self.assertEqual(sorted(by_unit), ["good", "model", "wrong"])           # every unit written
         self.assertEqual(by_unit["good"].exception_type, "FileNotFoundError")
         self.assertIn("agent-acp", by_unit["good"].exception_message)
+        self.assertEqual(by_unit["model"].exception_type, "VerifierError")
+        self.assertIn('score: the reward is not a number: "n/a"', by_unit["model"].exception_message)
         self.assertEqual(by_unit["wrong"].exception_type, "")
 
     def test_internet_is_a_boolean_task_policy_only_in_an_own_image(self):

@@ -449,9 +449,9 @@ class ARun(unittest.TestCase):
         seen = {}
         real = run.jsonl.Proc
 
-        def proc(cmd, cwd, env, log, stopped=None):
+        def proc(cmd, cwd, env, log, **kw):
             seen.update(env)
-            return real(cmd, cwd, env, log, stopped=stopped)
+            return real(cmd, cwd, env, log, **kw)
         with mock.patch.object(run.jsonl, "Proc", proc):
             job = run.run(self.b, self.a, model="m", provider="custom", jobs_root=self.tmp, env=self.env, limit=1,
                           say=lambda s: None, unsandboxed=True, constraints={"gpu_ids": [1], "concurrency": 1})

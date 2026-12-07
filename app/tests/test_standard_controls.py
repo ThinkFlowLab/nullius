@@ -323,6 +323,20 @@ class ScoreLimit(unittest.TestCase):
         self.assertEqual(checked, [{"run": "true"}])
         self.assertEqual(self.verify_phase()["timeout_sec"], 10 + run.TURN_SECONDS)
 
+    def test_an_own_image_whose_box_did_not_start_is_released_at_its_units_end(self):
+        def not_started(r, *a):
+            e = run._Ended("EnvironmentSetupError", "the unit's own image: no start")
+            e.image = "img:1"
+            raise e
+        released = []
+        with patch.object(run.Run, "unit_environment", lambda r, setup: ("task", {"image": "own"})), \
+                patch.object(run.Run, "not_run", lambda r, e, d: None), \
+                patch.object(run.Run, "unit_relay", lambda r, *a, **k: None), \
+                patch.object(run.Run, "own_box", not_started), \
+                patch.object(run.Run, "release_image", lambda r, image: released.append(image)):
+            got = self.trial({"score_seconds": 10})
+        self.assertEqual((got["exception_info"]["exception_type"], released), ("EnvironmentSetupError", ["img:1"]))
+
     def test_a_timed_out_container_check_cannot_prove_a_null_control(self):
         open(os.path.join(self.b["_here"], "checked"), "w").close()
         with patch.object(run.Run, "unit_environment", lambda r, setup: ("task", {"image": "own"})), \
