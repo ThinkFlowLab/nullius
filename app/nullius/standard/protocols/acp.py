@@ -197,9 +197,14 @@ class Client:
                 threading.Thread(target=self._answer, args=(m,), daemon=True).start()
             elif "method" in m:
                 if m["method"] == "session/update":
-                    self.events.append({"t": time.time(), "update": (m.get("params") or {}).get("update") or {}})
-            elif m.get("id") in self.waiting:
-                self.waiting[m["id"]].put(m)
+                    params = m.get("params")
+                    update = params.get("update") if isinstance(params, dict) else None
+                    self.events.append({"t": time.time(), "update": update if isinstance(update, dict) else {}})
+            else:
+                i = m.get("id")                   # a list or an object does not hash; a request may drop its own meanwhile
+                q = None if isinstance(i, (list, dict)) else self.waiting.get(i)
+                if q is not None:
+                    q.put(m)
         self.ended.set()
         for q in list(self.waiting.values()):
             q.put(None)

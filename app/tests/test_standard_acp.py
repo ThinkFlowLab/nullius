@@ -109,7 +109,7 @@ class ClientTest(unittest.TestCase):
         steps = job.trajectory_from_events(t.events, [], {"key": "fake"}, "m", "s")["steps"]
         self.assertIn("warning: Model metadata not found", [s.get("message") for s in steps if s["source"] == "system"])
 
-    def test_a_stray_line_that_is_json_but_not_an_object_is_skipped(self):
+    def test_a_line_not_in_the_protocols_shape_is_skipped(self):
         sid = self.c.new_session(self.ws)
         self.assertEqual(self.c.prompt(sid, "stray", timeout=20).text, "ok")
 

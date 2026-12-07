@@ -12,7 +12,8 @@
 - ``loop``: calls the model again and again, a refused call no error to it, and never ends the turn
 - ``die``: exits mid-turn
 - ``warn``: warns, then says ok - the warning a notice when the client takes them, else text, as an adapter does
-- ``stray``: prints lines that are JSON but not an object, then says ok
+- ``stray``: prints lines that are not the protocol's shape (JSON but not an object, an id that
+  is a list, an update that is not an object), then says ok
 - anything else: says it back, upper-cased
 """
 import json
@@ -78,8 +79,10 @@ def turn(mid, sid, text):
         say(sid, "ok")
     elif words and words[0] == "stray":
         with lock:
-            sys.stdout.write('42\n"done"\n[1]\nnull\n')
+            sys.stdout.write('42\n"done"\n[1]\nnull\n{"id": [1]}\n')
             sys.stdout.flush()
+        send({"jsonrpc": "2.0", "method": "session/update", "params": [1]})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": [1]}})
         say(sid, "ok")
     elif words and words[0] == "write":
         path = os.path.join(s["cwd"], words[1])
