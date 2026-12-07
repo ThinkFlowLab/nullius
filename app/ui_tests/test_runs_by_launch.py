@@ -189,7 +189,7 @@ class RunsByLaunch(unittest.TestCase):
         self.assertIn("sweep-0919-claude-code", rec)                                   # named by the record, not written yet
         self.assertIn('<span class="la-state paused">', rec); self.assertIn("Open to resume", rec)
         self.assertIn(">claude-code</a>", rec)                                          # its name after the launch's prefix
-        solved = {re.findall(r'<small class="mono">([^<]*)</small>', row)[-1]: re.search(r'<td class="num">(.*?)</td>', row, re.S).group(1)
+        solved = {re.findall(r'<small class="mono">([^<]*)</small>', row)[-1]: re.search(r'<td class="num lh-solved">(.*?)</td>', row, re.S).group(1)
                   for row in re.findall(r"<tr .*?</tr>", rec, re.S)}
         self.assertEqual(solved["sweep-0919-claude-code"], '<span class="faint">—</span>')   # no job: nothing to count, not 0 of 4
         self.assertEqual(solved["sweep-0919-strong"], '3<span class="faint">/4</span>')
@@ -242,6 +242,26 @@ class RunsByLaunch(unittest.TestCase):
                 if folder == "progress":
                     self.assertIn('<a href="/job/nop-0919-nop?workspace=active">Open', block)
                     self.assertIn(f'id="execution-state">{says}</span>', page)
+
+    def test_a_job_outside_the_workspace_links_nowhere(self):
+        """Neither its name nor Open links: the page they would open is its run's, not its job's."""
+        parts = ("nop", "oracle", "my-agent")
+        plan = execution.Plan(name="elsw-0919", script="", runner="standard", jobs=[{"name": f"elsw-0919-{p}", "agent": p} for p in parts],
+                              parts=[{"id": p, "label": p, "script": "true"} for p in parts])
+        with tempfile.TemporaryDirectory() as root:
+            ex = execution.Execution(plan, root=root, record={"id": "r6", "state": "done", "launched": "my-agent", "part": 2, "started": 1.0, "finished": 3.0,
+                                                               "ends": {p: {"rc": 0, "at": 2.0, "label": p} for p in parts}})
+            for p in parts:
+                write_job(ex.jobs, f"elsw-0919-{p}", p, {"a": 0 if p == "nop" else 1}, n_tasks=1)
+            self.jobs = [parse.parse_job(os.path.join(ex.jobs, "elsw-0919-nop"))]     # the workspace holds the nop's folder alone
+            with patch.dict(execution.EXECUTIONS, {"r6": ex}, clear=True):
+                html = self.get("/runs")
+        block = next(b for b in blocks(html) if 'data-launch="run:r6"' in b)
+        row = {i: next(r for r in re.findall(r"<tr\b.*?</tr>", block, re.S) if f"elsw-0919-{i}</small>" in r) for i in parts}
+        self.assertIn('<a href="/job/elsw-0919-nop?workspace=active">nop</a>', row["nop"])
+        for i in ("oracle", "my-agent"):
+            self.assertIn(">not in this workspace</span>", row[i])
+            self.assertNotIn("<a ", row[i])
 
     def test_a_run_of_several_is_running_one_part_and_the_rest_are_queued(self):
         # The parts run one after another: only the one launched is running. A

@@ -1,0 +1,63 @@
+{
+  "key": "webvoyager",
+  "title": "WebVoyager",
+  "category": "Web browsing",
+  "domain": "Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Google Flights and others), by clicking, typing and scrolling in a browser.",
+  "scoring": "Model judge",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Pass or fail: a judge model reads the task, the agent's answer and its last 15 screenshots. A task with no answer fails without the judge.",
+    "Results change as the live websites change: compare runs made close in time.",
+    "Like the paper does not start from the builder: the paper's judge, GPT-4V, is retired. Run Original from the command line with --judge-model and a judge that reads images, or choose Any of your choice in the builder with a judge of your choice.",
+    "Choose a judge that reads images, or the task gets no verdict. With Screenshots, the agent's model must take images too."
+  ],
+  "upstream_limitations": [
+    "The upstream's default model, gpt-4-vision-preview (GPT-4V), and its text-only model, gpt-4-1106-preview, are retired: OpenAI shut them down on 2024-12-06 and 2026-10-23. They cannot be reproduced; Nullius sends no other model in their place.",
+    "OpenAI no longer serves gpt-4o-2024-05-13, the paper's GPT-4o: Original runs on OpenRouter or a custom endpoint. Any of your choice runs on OpenAI.",
+    "The paper's Claude 3 Opus runs are not in the upstream's code: its agent calls OpenAI's API only.",
+    "Live websites show CAPTCHAs to the agent's browser. A task stopped by one counts as failed.",
+    "The agent cannot read a PDF it downloads: the upstream sends PDFs to OpenAI's Assistants API, shut down on 2026-08-26, and tells the agent its action failed.",
+    "Booking and Google Flights tasks carry dates now past: the upstream asks to edit them by hand before a run, and Nullius runs them as published. Such a task can fail whatever the agent does.",
+    "The upstream's openai 1.1.1 cannot be pointed at another address: Nullius installs openai 1.3.0, the first that reads OPENAI_BASE_URL. It also retries a model call that timed out.",
+    "The upstream's requirements leave out numpy and allow any httpx, so it does not start as published: Nullius installs numpy 1.26.4 and httpx 0.27.0.",
+    "The upstream uses the machine's Chrome: Nullius downloads Chrome 119, the version its browser's user agent names.",
+    "The upstream's 90 GAIA web tasks are not offered: they are GAIA validation tasks with their answers, which GAIA's terms forbid resharing, and the paper does not say how it scored them.",
+    "The paper's main results are judged by people, and its GPT-4V-judged rows by a retired model: no run here is marked comparable. The closest is Table 3's GPT-4o judged by GPT-4o.",
+    "Chrome 119 has no Linux arm64 build, and the upstream's Selenium 4.15.2 finds browsers on x64 only: runs need a Linux x64 machine."
+  ],
+  "limitations": [],
+  "datasets": [
+    {
+      "key": "webvoyager",
+      "title": "WebVoyager",
+      "tasks": 643,
+      "official": "https://github.com/MinorJerry/WebVoyager",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's judge: a model reads the task, the answer and the last 15 screenshots.",
+      "notes": "643 tasks on 15 websites, 40 or more each. Apache License 2.0."
+    }
+  ],
+  "citation": "@article{he2024webvoyager,\n  title={WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models},\n  author={He, Hongliang and Yao, Wenlin and Ma, Kaixin and Yu, Wenhao and Dai, Yong and Zhang, Hongming and Lan, Zhenzhong and Yu, Dong},\n  journal={arXiv preprint arXiv:2401.13919},\n  year={2024}\n}",
+  "citation_source": "https://github.com/MinorJerry/WebVoyager#citation",
+  "task_count": 643,
+  "evidence": [
+    {
+      "label": "Answer",
+      "path": "answer",
+      "reply": true
+    },
+    {
+      "label": "Judge said",
+      "path": "judge_said"
+    },
+    {
+      "label": "Steps",
+      "path": "steps"
+    }
+  ]
+}
