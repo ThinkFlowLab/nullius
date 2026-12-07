@@ -328,6 +328,11 @@ class DurationTwins(unittest.TestCase):
             self.assertEqual(nsdur(int(v * 10**9)), secs(v), v)
         self.assertEqual(secs(754.3), "12.57m")
 
+    def test_a_span_changes_unit_where_its_figure_would_round_to_a_thousand(self):
+        nsdur = web.app.jinja_env.filters["nsdur"]
+        self.assertEqual([nsdur(v) for v in (999, 999_499, 999_500, 999_600, 999_994_999, 999_995_000, 999_999_600)],
+                         ["999ns", "999µs", "1.00ms", "1.00ms", "999.99ms", "1.00s", "1.00s"])
+
     def test_the_run_pages_script_draws_a_stages_time_as_the_template_does(self):
         node = shutil.which("node")
         if not node:
