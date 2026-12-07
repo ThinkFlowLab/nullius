@@ -116,23 +116,37 @@ jobs:
   docs:
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
     concurrency:
-      group: docs-release
+      group: docs-releases
       cancel-in-progress: false
     steps:
-      - name: Advance the released documentation branch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build this release's documentation once and rebuild the site
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        # Cloudflare builds only this branch. Never advance it before PyPI
-        # succeeds, and never rewind a newer release during an older rerun.
+          SITE_URL: ${{ vars.DOCS_SITE_URL }}
+          DOCS_DEPLOY_HOOK: ${{ secrets.DOCS_DEPLOY_HOOK }}
+        # Only once PyPI has the release. A candidate has no documentation of its
+        # own; an older patch never replaces a newer one (versions.py).
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?$ ]]
-          release_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')
-          [[ "$release_sha" =~ ^[0-9a-f]{40}$ ]]
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/docs-release" \
-            -f sha="$release_sha" -F force=false
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No documentation for a candidate."; exit 0; }
+          [[ -n "$SITE_URL" && -n "$DOCS_DEPLOY_HOOK" ]] || { echo "Set DOCS_SITE_URL and DOCS_DEPLOY_HOOK (app/site/README.md)." >&2; exit 1; }
+          git fetch --quiet --depth 1 origin tag "$RELEASE_TAG"
+          git fetch --quiet --depth 1 origin docs-releases
+          git worktree add --quiet --detach "$RUNNER_TEMP/releases" FETCH_HEAD
+          python3 app/site/versions.py release "$RELEASE_TAG" --into "$RUNNER_TEMP/releases"
+          cd "$RUNNER_TEMP/releases"
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet --message "docs: $RELEASE_TAG"
+            git push --quiet origin HEAD:refs/heads/docs-releases
+          fi
+          curl --fail --silent --show-error --request POST "$DOCS_DEPLOY_HOOK" > /dev/null

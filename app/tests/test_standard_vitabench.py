@@ -82,7 +82,8 @@ class Upstream(unittest.TestCase):
     def opened(self, dataset, unit, lines):
         """A unit set up and its MCP server started: the setup, and how to list tools, call one, take a turn and score."""
         env = self.env(dataset)
-        d = jsonl.Proc(self.argv, BENCH["_here"], env, os.path.join(self.tmp, "driver.log")).start()
+        d = jsonl.Proc(self.argv, BENCH["_here"], env, os.path.join(self.tmp, "driver.log"),
+                       deadline=definitions.asks_deadline(BENCH)).start()
         self.addCleanup(d.close)
         ws = os.path.join(self.tmp, "unit", "workspace")
         os.makedirs(ws)
@@ -136,7 +137,8 @@ class Upstream(unittest.TestCase):
     def test_each_task_is_described_by_its_instructions_first_sentence_first(self):
         for dataset, unit, title in (("cross", "A0812003", "这周六你和五位好友准备去北京体验一下真人 CS ，"),
                                      ("delivery-en", "10711001", "It's pouring rain outside, and your stomach isn't feeling well today.")):
-            d = jsonl.Proc(self.argv, BENCH["_here"], self.env(dataset), os.path.join(self.tmp, "driver.log")).start()
+            d = jsonl.Proc(self.argv, BENCH["_here"], self.env(dataset), os.path.join(self.tmp, "driver.log"),
+                           deadline=definitions.asks_deadline(BENCH)).start()
             self.addCleanup(d.close)
             got = d.request("describe", dataset=dataset)["units"]
             self.assertEqual(len(got), 100)
