@@ -109,7 +109,7 @@ The shared code is `app/nullius/standard/protocols/computer_port.py`, and `compu
 | `scroll` | skill | Scroll to the end of a list and report the large words there in order | The final message contains an uninterrupted sequence of the drawn words among at most twelve vocabulary occurrences, and the list moved |
 | `recover` | skill | Click a named button; the first acting call, whatever it is, is answered with an error and not run | An acting call sent after the error's answer succeeds, and the button is clicked as in `click` |
 | `batch` | skill | Fill three text fields with a budget of two steps | Each field holds its word |
-| `late` | skill | A button appears a few seconds after the task is given, away from the screen's centre at a place drawn for the unit; click it once | The desktop logged one press, a left press on the button, with every input inside an acting call. A picture was taken at a step's end after the button appeared and before the action containing the press began. |
+| `late` | skill | A button appears a few seconds after the task is given, away from the screen's centre at a place drawn for the unit; click it once | The desktop logged one press, a left press on the button, with every input inside an acting call. A picture taken at a step's end, before the action containing the press began, showed the button. |
 
 `see` shows three distinct common nouns drawn at 63 pixels tall, with gaps between words. `scroll` shows two at the list's end, below its initial view, at 56 pixels tall. Both sample from a vocabulary of 96 everyday nouns. The verdict reads whole vocabulary words in the final message, ignoring case. `type` tests typing in a field that already has the focus; no pointing is needed.
 
