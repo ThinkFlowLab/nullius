@@ -61,6 +61,9 @@ class SetupFields(unittest.TestCase):
         self.assertEqual(definitions.problems(dict(BENCH, driver=dict(BENCH["driver"], task_given=True)), "benchmark"), [])
         self.assertIn("driver.task_given: true or false - whether the driver is told when the agent is given its task",
                       definitions.problems(dict(BENCH, driver=dict(BENCH["driver"], task_given="yes")), "benchmark"))
+        self.assertEqual(definitions.problems(dict(BENCH, driver=dict(BENCH["driver"], deadline=True)), "benchmark"), [])
+        self.assertIn("driver.deadline: true or false - whether each request is told when its reply stops being waited for",
+                      definitions.problems(dict(BENCH, driver=dict(BENCH["driver"], deadline="yes")), "benchmark"))
         for value in (0, True, -1, 1.5, "600", 100001):
             with self.subTest(value=value):
                 self.assertIn("limits.setup_seconds: a whole number from 1",
@@ -76,6 +79,30 @@ class SetupFields(unittest.TestCase):
                                  ({"participant": "capability" if kind == "module" else kind, "attempt": 2}, 1800.0))
                 bench["driver"]["participant"] = False
                 self.assertEqual(run.setup_request(bench, kind, 2)[0], {"attempt": 2})
+
+    def test_every_start_of_a_driver_that_asks_sends_deadlines(self):
+        from nullius.standard.backends import setup_container
+        from nullius.standard.runner import units
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".work"))
+            bench = dict(BENCH, _here=tmp, driver=dict(BENCH["driver"], deadline=True))
+            ds = bench["datasets"][0]
+            with mock.patch.object(install, "HOME", os.path.join(tmp, "installs")), \
+                    mock.patch.dict(os.environ, {"NULLIUS_HOME": os.path.join(tmp, "profile")}), \
+                    mock.patch.object(jsonl.Proc, "start", lambda self: self), \
+                    mock.patch.object(setup_container.container, "_docker"):
+                started = [units._start(bench, ds, {}, os.path.join(tmp, "listing")),
+                           prove._Driver(bench, ds, os.path.join(tmp, "prove")).start(0),
+                           setup_container.Driver(bench, image="nullius/setup:test", app="/source/app", job="fixture", work=tmp,
+                                                  upstream=None, data=None, needs=[]).start({}, tmp, os.path.join(tmp, "log"))]
+        self.assertEqual([p.deadline for p in started], [True, True, True])     # a run's own start: SetupRun's
+
+    def test_every_version_of_a_bundled_benchmark_asks_for_deadlines_or_none_does(self):
+        # a version's own driver block replaces the shared one, and one driver.py serves every version
+        asks = {}
+        for bench in definitions.load("benchmark", definitions.CATALOGUE, every=True)[0]:
+            asks.setdefault(bench["key"], set()).add(definitions.asks_deadline(bench))
+        self.assertEqual(sorted(k for k, a in asks.items() if len(a) > 1), [])
 
     def test_the_leak_check_sets_up_a_control_with_the_benchmarks_bound(self):
         bench = dict(BENCH, driver=dict(BENCH["driver"], participant=True), limits={"setup_seconds": 1800})
