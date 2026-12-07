@@ -36,6 +36,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -79,7 +80,7 @@ Your final message in each turn is sent to the user.
 
 The user says:"""
 ENDED = "Error: the conversation has ended; this call was not made."
-WAIT = 590                     # a turn waits less than the run waits for it
+REPLY_SECONDS = 10             # what a turn keeps of its time, before its deadline, for this driver's own reply
 STATE = {}
 
 
@@ -95,7 +96,7 @@ def task_dir(unit):
     return d
 
 
-def units(dataset, setup=None):
+def units(dataset, setup=None, **_):
     out = []
     for f in sorted((UP / "tasks").glob("*/task.yaml")):
         t = TaskDefinition.from_yaml(f)
@@ -376,11 +377,12 @@ class Unit:
                 json.dump({"steps": self.steps, "steps_limit": self.t.environment.max_turns, "ended": self.over}, f)
             os.replace(path + ".new", path)
 
-    def next(self):
+    def next(self, deadline):
+        wait = max(0.0, deadline - REPLY_SECONDS - time.time())
         try:
-            said = self.out.get(timeout=WAIT)
+            said = self.out.get(timeout=wait)
         except queue.Empty:
-            raise TimeoutError(f"the upstream's loop did not answer in {WAIT} s")
+            raise TimeoutError(f"the upstream's loop did not answer in {int(wait)} s")
         if said is None:
             self.check()
             return {"done": True}
@@ -432,7 +434,7 @@ def leave():
     STATE.clear()
 
 
-def setup(unit, dir, participant=None):
+def setup(unit, dir, participant=None, **_):
     leave()                                                # one unit at a time: an earlier one left unfinished is ended
     u = STATE[unit] = Unit(unit, dir)
     cfg = load_config(UP / CONFIGS[dataset()])
@@ -448,21 +450,21 @@ def setup(unit, dir, participant=None):
     return dict(out, environment="web") if asks_web(u.t) else out
 
 
-def turn(unit, dir, transcript, simulator=None, judge=None):
+def turn(unit, dir, transcript, simulator=None, judge=None, deadline=None):
     u = state(unit)
     if not transcript:
         if u.t.user_agent.enabled and not simulator:
             raise ValueError("the user is played by a model, and none was given")
         u.start("agent", simulator)
-        return u.next()
+        return u.next(deadline)
     if u.over:
         u.check()
         return {"done": True}
     u.inbox.put(("said", transcript[-1].get("text") or ""))
-    return u.next()
+    return u.next(deadline)
 
 
-def score(unit, dir, transcript, answer, judge=None, setup=None):
+def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
     u = state(unit)
     if u.result is not None:                               # Original: graded by the upstream's own _run_single_task
         scores, turns = u.result
@@ -485,7 +487,7 @@ def score(unit, dir, transcript, answer, judge=None, setup=None):
     return {"reward": float(is_pass(scores["task_score"])), "passed": is_pass(scores["task_score"]), "detail": detail}
 
 
-def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None):
+def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, **_):
     """Original: one trial of the upstream's own ``_run_single_task``, in its sandbox, as ``batch --sandbox`` runs it."""
     leave()
     u = STATE[unit] = Unit(unit, dir)
@@ -510,7 +512,7 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None):
     return {"answer": said[-1] if said else ""}
 
 
-def end(unit, dir):
+def end(unit, dir, **_):
     if unit in STATE:
         STATE.pop(unit).close()
     return {}
