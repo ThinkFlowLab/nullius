@@ -90,7 +90,9 @@ Of a group with fewer than 3 trials, read one trial or name the group as not rea
 `issues` slot of the round's page (stage 5).
 
 When you see a pattern the seven classes do not separate, write it as a found class in `found-classes.json` and run
-`classify` again, so that the script counts it on every trial, the passing ones included. Write each cause to
+`classify` again, so that the script counts it on every trial, the passing ones included. A group that holds most of
+the failing trials can mix several causes. Read more of its trials, write found classes, run `classify` again, and read
+the counts of each class inside the group. Write each cause to
 `round-NN/causes/<id>.md`: the claim, a line `Rule: <group or found class>` that counts its trials, the trials and
 their count, the code lines at fault at `base_ref`, the layer (model, agent, environment or evaluator), and what you did
 not check. A suspect is a task unsolved on the run and on the baseline and not left out; `groups.json` lists the

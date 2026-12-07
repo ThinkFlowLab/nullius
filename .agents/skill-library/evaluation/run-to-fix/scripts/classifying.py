@@ -12,10 +12,12 @@ from adapter import Adapter, Limits
 from found import UNREADABLE, Rule, apply, load_rules, refuse_check_readers
 from reading import adapter_of
 from rounds import LoopError, open_round, read_input, read_json, run_command, write_json, write_paid
-from trials import CLASSES, Signature, TrialRow, classify, read_trial, rules_off, signature, solved_tasks, trial_dirs
+from trials import (CLASSES, Signature, TrialRow, classify, cut_at_word, read_trial, rules_off, signature, solved_tasks,
+                    trial_dirs)
 
 FREQUENT_MIN_TRIALS = 3
 FREQUENT_MIN_SHARE = 0.05
+PRINTED_SIGNATURE_CHARS = 110
 BASE_COLUMNS = ["trial", "task", "class", "signature", "reward", "pair", "left_out", "cost_usd", "model_calls",
                 "agent_s", "max_completion_tokens", "exception_type"]
 
@@ -191,6 +193,13 @@ def cmd_classify(args: argparse.Namespace) -> None:
     failing = [r for r in searched if classes[r.trial] != "pass"]
     suspects = sorted(t for t in run_solved if pair_of(t, run_solved, base_solved) == "neither" and t not in left.tasks)
     groups = failure_groups(searched, classes, signatures, set(suspects))
+    for g in groups:
+        members = set(g["trial_names"])
+        g["found_classes"] = {r.id: sum(found[r.id][t] == "1" for t in members) for r in rules}
+        g["agent_classes"] = {
+            "classes": {c: sum(c in (agent["trials"].get(t) or {}).get("classes", []) for t in members)
+                        for c in own_classes},
+            "flags": {f: sum(f in (agent["trials"].get(t) or {}).get("flags", []) for t in members) for f in own_flags}}
 
     in_search = {r.trial for r in searched}
     with open(os.path.join(round_dir, "trials.csv"), "w", encoding="utf-8", newline="") as fh:
@@ -201,8 +210,9 @@ def cmd_classify(args: argparse.Namespace) -> None:
     write_json(os.path.join(round_dir, "groups.json"), {
         "schema": "run-to-fix.groups/v1", "eval_info": record["eval_info"],
         "counts": "trials and classes: every trial of the run, each with one class; failures, groups and found "
-                  "classes: the trials in the search, a group being the failing ones of one signature; left_out: "
-                  "the trials and tasks out of the search, by reason",
+                  "classes: the trials in the search, a group being the failing ones of one signature; found_classes "
+                  "and agent_classes of a group: its trials each class or flag matches; left_out: the trials and "
+                  "tasks out of the search, by reason",
         "trials": len(rows), "failures": len(failing),
         "classes": {c: count[c] for c in CLASSES}, "rules_off": rules_off(adapter.limits, rows),
         "left_out": left_out_counts(rows, left),
@@ -222,7 +232,16 @@ def cmd_classify(args: argparse.Namespace) -> None:
         print(f"  {c:16s} {count[c]:5d} trials")
     for g in groups[:15]:
         marks = ", ".join(w["kind"] for w in g["warnings"])
-        print(f"  {g['id']} {g['trials']:4d} trials  {g['signature'][:110]}" + (f"  [{marks}]" if marks else ""))
+        shown = cut_at_word(g["signature"], PRINTED_SIGNATURE_CHARS)
+        shown += "" if shown == g["signature"] else " ..."
+        print(f"  {g['id']} {g['trials']:4d} trials  {shown}" + (f"  [{marks}]" if marks else ""))
+        inside = "; ".join(f"{label}: " + ", ".join(f"{k} {n}" for k, n in counts.items() if n)
+                           for label, counts in (("found", g["found_classes"]),
+                                                 ("agent classes", g["agent_classes"]["classes"]),
+                                                 ("agent flags", g["agent_classes"]["flags"]))
+                           if any(counts.values()))
+        if inside:
+            print(f"        {inside}")
     if not agent["ran"]:
         print(f"  check not run: {agent['reason']}")
 

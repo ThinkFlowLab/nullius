@@ -40,14 +40,17 @@ A signature is the class plus a detail with numbers and long hexadecimal ids mas
 |---|---|
 | `exception` | the exception type and the last line of its message, with each quoted string masked as well |
 | `time_limit` | the exception type and the last line of its message, when there is an exception |
-| `verifier_failed` | with eval info allowed: the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert, else `reason` or `error` of `verifier/score.json`; empty when none of these exists. With eval info hidden: empty |
+| `verifier_failed` | with eval info allowed: the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert and no log level `TRACE`, `DEBUG` or `INFO` before that word, else `reason` or `error` of `verifier/score.json`; empty when none of these exists. With eval info hidden: empty |
 | the others | none |
 
 With eval info hidden, an `exception` or `time_limit` detail of a type that starts with `Verifier` is the type alone,
 and so is its `example`. `groups.json` and `result.json` record `eval_info`, so that a reader knows why a group has no
 detail.
 
-In an `exception` detail, a quoted string becomes `'#'` or `"#"` before the detail is cut to 200 characters. Two
+A detail longer than 200 characters is cut at the last space before that limit. The printout of `classify` cuts a
+signature the same way at 110 characters and ends a cut one with ` ...`.
+
+In an `exception` detail, a quoted string becomes `'#'` or `"#"` before the detail is cut. Two
 messages that differ only in the model text they quote then share a signature. A quote with no closing quote masks to the
 end of the detail. An apostrophe inside a word, as in `agent's`, opens no quote. Verifier details, read with eval
 info allowed only, keep their quoted values, because those separate one assertion from another.
@@ -56,6 +59,9 @@ A group is the set of failing trials in the search with one signature: a trial o
 `environment` or `evaluator`, is in no group (`references/files.md`, `left-out.json`). Groups are numbered `g01`,
 `g02`, ... from the largest, and groups of one size in the order of their signatures.
 `example` holds the detail of the group's first trial as written, with only key-shaped strings masked.
+Each group also holds `found_classes`, the count of its trials each found class matches, and `agent_classes`, the
+count of its trials each of the agent's own classes and flags names. `classify` prints the counts that are not zero
+under each printed group. The groups of `result.json` hold neither.
 
 ## Warnings
 

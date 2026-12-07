@@ -124,6 +124,41 @@ class Signatures(LoopCase):
         self.classify_ok()
         self.assertEqual(self.by_trial()["w__s"]["signature"], "verifier_failed: expected #, got #")
 
+    def test_a_log_line_below_error_level_is_not_a_failing_line(self) -> None:
+        lines = ["2026-01-02 03:04:05.678 | DEBUG    | tau2.module:function:12 - Error in tool call, retrying",
+                 "DEBUG:tau2.env:Error state reset", "2026-01-02 03:04:05 INFO Error budget left",
+                 "TRACE ERROR counters", "FAILED test_total - assert 3 == 4"]
+        logged = []
+        for i, line in enumerate(lines[:-1]):
+            t = trial(f"l{i}__a", f"bench/l{i}", 0.0)
+            t.verifier_text = line + "\n" + lines[-1]
+            logged.append(t)
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", logged + [trial("p__a", "bench/p", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        self.classify_ok()
+        rows = self.by_trial()
+        for i, line in enumerate(lines[:-1]):
+            self.assertEqual(rows[f"l{i}__a"]["signature"], "verifier_failed: FAILED test_total - assert # == #", line)
+
+    def test_a_long_detail_ends_on_a_whole_word(self) -> None:
+        words = " ".join(f"word{chr(97 + i % 26)}x" for i in range(50))
+        self.assertGreater(len(words), 300)
+        long = trial("long__a", "bench/long", 0.0)
+        long.verifier_text = "FAILED " + words[:293]
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", [long, trial("p__a", "bench/p", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        r = run(["classify", "--loop", self.loop])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        detail = self.by_trial()["long__a"]["signature"][len("verifier_failed: "):]
+        self.assertLessEqual(len(detail), 200)
+        self.assertTrue(("FAILED " + words).startswith(detail + " "), detail)
+        printed = next(line for line in r.out.splitlines() if "verifier_failed: FAILED" in line)
+        shown = printed.split("verifier_failed: ", 1)[1]
+        self.assertTrue(shown.endswith(" ..."), printed)
+        self.assertTrue(("FAILED " + words).startswith(shown[:-len(" ...")] + " "), printed)
+
 
 def shared_failure(name: str, task: str) -> Trial:
     t = trial(name, task, 0.0)
@@ -505,3 +540,28 @@ class OutputLimitUnreadable(LoopCase):
         self.classify_ok()
         self.assertIn("output_limit: 1 of 2 trials record no tokens of one reply, and output_limit is not checked on them",
                       load(self.round_file("groups.json"))["rules_off"])
+
+
+class CountsInsideAGroup(LoopCase):
+    def test_two_found_classes_split_a_group_three_to_one(self) -> None:
+        trials = []
+        for i, mark in enumerate("aaab"):
+            t = trial(f"g{i}__r", f"bench/g{i}", 0.0)
+            t.files = {"agent/notes.txt": f"cause {mark}\n"}
+            trials.append(t)
+        trials += [trial(f"p{i}__r", f"bench/p{i}", 1.0) for i in range(4)]
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", trials)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_in(run_dir, None, "hidden")
+        self.assertEqual(r.code, 0, r.out + r.err)
+        write_json(os.path.join(self.loop, "found-classes.json"), {"schema": "run-to-fix.found-classes/v1", "rules": [
+            {"id": "a", "meaning": "Cause a.", "file": "agent/notes.txt", "regex": "cause a"},
+            {"id": "b", "meaning": "Cause b.", "file": "agent/notes.txt", "regex": "cause b"},
+            {"id": "z", "meaning": "No trial.", "file": "agent/notes.txt", "regex": "cause z"}]})
+        r = run(["classify", "--loop", self.loop])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        (group,) = load(self.round_file("groups.json"))["groups"]
+        self.assertEqual(group["trials"], 4)
+        self.assertEqual({k: v for k, v in group["found_classes"].items() if v}, {"a": 3, "b": 1})
+        self.assertEqual(group["agent_classes"], {"classes": {}, "flags": {}})
+        self.assertIn("found: a 3, b 1\n", r.out)

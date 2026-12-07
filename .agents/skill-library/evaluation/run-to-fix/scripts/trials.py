@@ -15,6 +15,8 @@ CLASSES = ("pass", "time_limit", "exception", "no_score", "step_limit", "output_
 TIMEOUT_TYPE = "AgentTimeoutError"
 NUMBER = re.compile(r"\b[0-9a-f]{8,}\b|\d+(?:\.\d+)?")
 FAILING_LINE = re.compile(r"\b(FAIL(?:ED|URE)?|ERROR|Error|AssertionError|assert)\b")
+#: a log level below error; a line with one before its first failing word is a log line, not a failure
+LOW_LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO)\b")
 SCORE_TEXT_KEYS = ("reason", "error")
 #: the exception types of the benchmark's check, whose messages a round with eval info hidden does not read
 VERIFIER_TYPE_PREFIX = "Verifier"
@@ -237,9 +239,17 @@ def _collapse(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def cut_at_word(text: str, limit: int) -> str:
+    """`text` cut to at most `limit` characters at the last space, or at the limit when it holds no space."""
+    if len(text) <= limit:
+        return text
+    space = text.rfind(" ", 0, limit + 1)
+    return text[:space].rstrip() if space > 0 else text[:limit]
+
+
 def mask(text: str, quotes: bool) -> str:
     """The detail of a signature: quoted strings when `quotes`, then numbers and long ids, masked; then cut."""
-    return _collapse(NUMBER.sub("#", mask_quotes(text) if quotes else text))[:DETAIL_CHARS]
+    return cut_at_word(_collapse(NUMBER.sub("#", mask_quotes(text) if quotes else text)), DETAIL_CHARS)
 
 
 def _last_line(message: str) -> str:
@@ -276,7 +286,8 @@ def _verifier_detail(trial_dir: str) -> str:
     if os.path.isfile(stdout):
         with open(stdout, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if FAILING_LINE.search(line):
+                failing = FAILING_LINE.search(line)
+                if failing and not LOW_LEVEL.search(line, 0, failing.start()):
                     return line
     score = os.path.join(verifier, "score.json")
     if os.path.isfile(score):
