@@ -174,7 +174,7 @@ class RunsByLaunch(unittest.TestCase):
         first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
                                 job_state=lambda _: ("done", None), jobs=self.temp.name)
         second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
-        with patch("web.runs._control_planned", return_value=""):
+        with patch("nullius.workspace_runs.control_planned", return_value=""):
             self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
     def test_a_run_record_groups_its_jobs_and_names_the_ones_not_written_yet(self):

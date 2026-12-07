@@ -345,19 +345,21 @@ class Workspaces(Scratch):
         # and the listing prints ids and counts, never a record
         errored_job(self.tmp)
         home, ws = workspace_home(self.tmp, [self.tmp], "Errored")
+        errored_job(self.tmp, "errored-since")                         # one its cache does not hold: read, not kept
         before = snapshot(home)
         no_socket = patch.object(socket, "socket", side_effect=AssertionError("socket opened"))
         here = os.getcwd()
         os.chdir(self.cwd)
         try:
-            with no_socket, patch.object(workspace, "load_jobs", side_effect=AssertionError("parsed")), \
-                    patch.object(workspace, "touch", side_effect=AssertionError("opened")), \
+            with no_socket, patch.object(workspace, "touch", side_effect=AssertionError("opened")), \
                     patch.object(workspace, "save", side_effect=AssertionError("saved")):
                 for argv in (["list", "--home", home], ["list", "--home", home, "--json"]):
                     with redirect_stdout(io.StringIO()) as so, redirect_stderr(io.StringIO()) as se:
                         self.assertEqual(workspace_cli.main(argv), 0)
                     self.assertNotIn(SECRET, so.getvalue() + se.getvalue())
                     self.assertIn("errored-job", so.getvalue())
+                listed = json.loads(so.getvalue())[0]
+                self.assertEqual((listed["runs"], listed["checks"]), (2, 0))             # the one not cached counted too
         finally:
             os.chdir(here)
         self.assertEqual(snapshot(home), before)

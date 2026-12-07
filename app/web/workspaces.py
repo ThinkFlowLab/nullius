@@ -8,7 +8,7 @@ from dataclasses import replace
 from flask import abort, flash, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
 from nullius.runs import parse
-from nullius import execution, workspace
+from nullius import execution, workspace, workspace_runs
 from nullius.catalogue import catalog
 
 from .core import app
@@ -68,10 +68,8 @@ def _of(ws, path, launched, memo) -> dict:
 
 
 def _counts(ws, recs, cat) -> dict:
-    """The runs and the checks (nop, oracle) of *ws*, summed over the launches
-    its Runs page shows, each counted as there and on the Launches page
-    (``runs._tally``), and the folders no launch reads (``runs._apart``), as
-    its header counts them. Its roots are walked, each unchanged job read from its
+    """The runs and the checks (nop, oracle) of *ws*, as its Runs page counts
+    them (``workspace_runs.counts``). Its roots are walked, each unchanged job read from its
     cache. A closed workspace whose jobs had all ended keeps its counts, in
     memory and on disk beside its job caches (``workspace.store_counts``), while
     its roots, their heads (``workspace.heads``), ``recs``, the run records' ids
@@ -85,10 +83,8 @@ def _counts(ws, recs, cat) -> dict:
     if stored is not None:
         _COUNTS[ws.name] = (key, stored)
         return stored
-    jobs, have, _, groups, runs, _ = runs_web._grouped(None if is_open else ws)
-    by_id = runs_web._first(jobs, have)
-    tallies = [runs_web._tally(g, by_id, runs.get) for g in groups] + [runs_web._apart(jobs, by_id)]
-    counts = {"runs": sum(t["n_runs"] for t in tallies), "checks": sum(t["n_checks"] for t in tallies)}
+    jobs, *_ = here = runs_web._grouped(None if is_open else ws)
+    counts = workspace_runs.counts(here)
     if key is not None and all(j.state == "finished" for j in jobs):
         _COUNTS[ws.name] = (key, counts)
         workspace.store_counts(ws, key, counts)
@@ -102,13 +98,18 @@ def _counts(ws, recs, cat) -> dict:
 _COUNTS: dict = {}      # workspace name -> (key, _counts) of a workspace whose jobs had all ended
 
 
+def counts_of(wss) -> dict:
+    """``_counts`` of each of *wss* whose roots can be read, by name: on Workspaces, the start page and the API."""
+    recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
+    return {ws.name: _counts(ws, recs, cat) for ws in wss if workspace.readable(ws)}
+
+
 @app.route("/workspaces")
 def workspaces_page():
     wss, launched = workspace.list_all(shared.WS_HOME), runs_web._held_launches()
     held = [w.name for _, _, holders in launched[0] for w in holders]
-    recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
     return render_template("workspaces/workspaces.html", workspaces=wss, csrf=shared._csrf_token(), unreadable=workspace.UNREADABLE,
-                           counts={ws.name: _counts(ws, recs, cat) for ws in wss if workspace.readable(ws)}, n_launches={ws.name: held.count(ws.name) for ws in wss})
+                           counts=counts_of(wss), n_launches={ws.name: held.count(ws.name) for ws in wss})
 
 
 @app.route("/workspaces/open/<name>", methods=["POST"])
@@ -240,7 +241,7 @@ def workspace_roots(name):
 @app.route("/workspaces/<name>/roots/ask")
 def workspace_root_ask(name):
     """What the Roots dialog's Delete asks of the root ``?root=``, worked out
-    only when it opens: the folder, its runs and checks (``runs._tally``, as
+    only when it opens: the folder, its runs and checks (``workspace_runs.tally``, as
     the Launches page counts that run), its size and judgements, the other
     workspaces that lose it. 409 with the reason when it cannot be deleted."""
     ws, root = workspace.load(shared.WS_HOME, name), request.args.get("root", "")
@@ -259,7 +260,7 @@ def workspace_root_ask(name):
         g, runs, _ = row
         mine = {str(x.get("name")) for e in runs if e.plan.name == info["run"] for x in e.plan.jobs}
         own = replace(g, job_ids=[i for i in g.job_ids if i in mine], pending=[i for i in g.pending if i in mine])
-        tally = runs_web._tally(own, *runs_web._by_folder(own, launched[2]))
+        tally = workspace_runs.tally(own, *runs_web._by_folder(own, launched[2]))
     else:
         tally = {"n_runs": 0, "n_checks": 0}
     clash = [w.label for w in workspace.list_all(shared.WS_HOME)].count(ws.label) > 1

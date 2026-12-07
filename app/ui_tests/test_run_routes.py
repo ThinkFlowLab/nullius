@@ -5,6 +5,7 @@ takes. The execution's runners are fakes."""
 from __future__ import annotations
 
 import errno
+import io
 import json
 import os
 import re
@@ -15,12 +16,12 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from nullius import execution, hosts, workspace
+from nullius import execution, hosts, workspace, workspace_cli
 from nullius.runs import parse
 from .test_routes import web
 
@@ -2014,6 +2015,11 @@ class WorkspacesPage(unittest.TestCase):
                 if self.ws.name in re.search(r'data-f-ws="([^"]*)"', r).group(1).split("\n")]
         launched = str(sum(int(r["runs"]) for r in rows)), str(sum(int(r["checks"]) for r in rows))
         self.assertEqual((listed, header, launched), (("4", "2"),) * 3)
+        with redirect_stdout(io.StringIO()) as out:                                                # the shell, the records read from disk
+            self.assertEqual(workspace_cli.main(["list", "--home", self.home, "--json"]), 0)
+        self.assertEqual([(r["runs"], r["checks"]) for r in json.loads(out.getvalue()) if r["name"] == self.ws.name], [(4, 2)])
+        with patch.dict(web.shared.STATE, {"workspace": None}):                                    # and the start page
+            self.assertIn("4 runs · 2 checks · ", self.get("/runs").get_data(as_text=True))
         table = page.split('<table class="grid sortable" id="runs">', 1)[1]                        # All runs: compare boxes of the toolkit's check column
         self.assertIn('<th data-col="pick" scope="col" class="pick-col sticky-col"><input type="checkbox" data-check-all aria-label="Select all runs for comparison"', table)
         self.assertIn('<td class="pick-col"><input type="checkbox" data-check value="r5-a" aria-label="Compare r5-a"></td>', table)

@@ -1017,26 +1017,28 @@ def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) 
     return True
 
 
-def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Callable | None = None) -> tuple:
+def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Callable | None = None,
+             keep: bool = True) -> tuple:
     """(Job, from_cache). Parses only when the signature changed; an ended job
     whose head is unchanged is not stated trial by trial. ``index``: the
     rail's index as load_jobs holds it, noted in place; without it, the file's,
     read before the parse, so that a load that ended meanwhile keeps its entry
     (``_merge_index``). ``runs``: job folder
     -> the end of the run of this application that writes that very folder
-    (``execution.run_ends``), None while that run goes on, "" when none does."""
+    (``execution.run_ends``), None while that run goes on, "" when none does.
+    ``keep``: False writes nothing, a parse or the index."""
     if index is not None:
-        return _load_job(ws, job_dir, index, runs)
+        return _load_job(ws, job_dir, index, runs, keep)
     index = job_index(ws)
     entry = lambda: {job_dir: index[job_dir]} if job_dir in index else {}
     before = entry()
-    found = _load_job(ws, job_dir, index, runs)
-    if entry() != before:
+    found = _load_job(ws, job_dir, index, runs, keep)
+    if keep and entry() != before:
         _update_index(ws, lambda now: _merge_index(ws, now, before, entry()))
     return found
 
 
-def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None) -> tuple:
+def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None, keep: bool = True) -> tuple:
     run = runs(job_dir) if runs else ""
     short = run is not None     # the head alone may answer
     head = _head(job_dir) + (f"\nrun={run}" if run else "")       # before anything is read: a change after it is caught next time
@@ -1074,24 +1076,27 @@ def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None) -
         # a trial whose own files are as they were parses the same: kept, not read again
         reuse = lambda sub: before.get(sub) if old_sigs.get(sub) and old_sigs.get(sub) == trial_sigs.get(sub) else None
     job = parse.parse_job(job_dir, reuse=reuse)
-    if sig and _write_cache(ws, path, sig, head, job):
+    if sig and keep and _write_cache(ws, path, sig, head, job):
         with _DECODED_LOCK:
             _DECODED[path] = (sig, job, trial_sigs, head)
         _note_in_index(job_dir, job, index, sig, head)
     return job, False
 
 
-def load_jobs(ws: Workspace, roots, runs: Callable | None = None) -> list:
+def load_jobs(ws: Workspace, roots, runs: Callable | None = None, keep: bool = True) -> list:
     """Every job under *roots*, each from the cache when its files are
     unchanged. Same order and de-duplication as ``parse.load_all``.
-    ``runs``: as ``load_job``'s."""
+    ``runs``: as ``load_job``'s. ``keep``: False writes nothing: a parse the
+    cache does not hold is not kept, nor what changed in the index."""
     # the rail's index read once and written once, not once per job: what changed in it here,
     # applied to the file as it is then
     index = job_index(ws)
     before = dict(index)
     dirs = parse.find_job_dirs(roots)
     with verifier.held():
-        jobs = [load_job(ws, d, index, runs)[0] for d in dirs]
+        jobs = [load_job(ws, d, index, runs, keep)[0] for d in dirs]
+    if not keep:
+        return parse.split_agents(jobs)
     # a job folder gone from disk, or no longer found under these roots, leaves the index
     found = set(dirs)
     # one under a root that cannot be read (unmounted) stays: whether it is gone is unknown
