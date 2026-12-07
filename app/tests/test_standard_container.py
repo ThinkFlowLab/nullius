@@ -480,6 +480,13 @@ class ArgvTest(unittest.TestCase):
         self.assertNotIn("sk-real", json.dumps(calls))                           # no argument, no variable
         u.stop()
 
+    def test_the_relay_is_stopped_before_it_is_removed(self):
+        u, calls, _ = self.start()               # rm -f alone would kill it mid-call: that call unrecorded, its booking held
+        u.stop()
+        steps = [a for a, _ in calls if u.names["relay"] in a]
+        self.assertEqual([a[0] for a in steps[-3:]], ["stop", "logs", "rm"])
+        self.assertGreater(int(steps[-3][2]), container.relay.STOP_WAIT)
+
     def test_a_failed_start_removes_the_keys_file(self):
         u, calls, seen = self.start(fail_on=["network", "connect"])             # after the relay's run
         self.assertEqual(calls[-1][0][:2], ["network", "rm"])
