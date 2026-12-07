@@ -58,8 +58,7 @@ INSTRUCTION = (
     "The AppWorld tools given to this session are your tools; your workspace is shared across the session. "
     "Work the request to completion, and end each turn with what the user should know."
 )
-ORIGINAL_SECONDS = 86400  # the setup's turn_seconds: the whole persona, run and evaluation
-TURN_WAIT = 580          # a turn request's own limit is 600 s; leave the driver a margin
+REPLY_SECONDS = 20       # what a request keeps of its time, before its deadline, for this driver's own reply
 STOP = object()
 
 
@@ -83,7 +82,7 @@ def persona_tasks(persona):
     return order
 
 
-def units(dataset, setup=None):
+def units(dataset, setup=None, **_):
     global DATASET_ID
     if dataset not in DATASETS:
         raise ValueError(f"unknown Pi-Bench dataset {dataset!r}")
@@ -94,7 +93,7 @@ def units(dataset, setup=None):
     return {"units": list(chosen)}
 
 
-def setup(unit, dir):
+def setup(unit, dir, **_):
     persona = unit
     if persona not in PERSONAS:
         raise ValueError(f"unknown Pi-Bench persona {persona!r}")
@@ -274,11 +273,12 @@ def ensure_task_records(state):
             (folder / f"{stamp}-log.jsonl").write_text("", encoding="utf-8")
 
 
-def wait_out(state, timeout=TURN_WAIT):
+def wait_out(state, deadline):
+    timeout = max(0.0, deadline - REPLY_SECONDS - time.time())
     try:
         kind, value = state["out_q"].get(timeout=timeout)
     except queue.Empty:
-        raise TimeoutError(f"the upstream user simulator did not answer in {timeout} s") from None
+        raise TimeoutError(f"the upstream user simulator did not answer in {int(timeout)} s") from None
     if kind == "error":
         raise RuntimeError(value)
     if kind == "done":
@@ -286,7 +286,7 @@ def wait_out(state, timeout=TURN_WAIT):
     return {"message": value}
 
 
-def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
+def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None, deadline=None):
     state = STATE.get(unit)
     if state is None:
         raise ValueError(f"turn before setup for {unit!r}")
@@ -294,7 +294,7 @@ def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
         if not isinstance(simulator, dict):
             raise ValueError("Pi-Bench needs a simulated user: the run must give the simulator route")
         start_runner(state, simulator)
-        return wait_out(state)
+        return wait_out(state, deadline)
     reply = last_agent(transcript)
     task = state["current"]
     if task is None:
@@ -302,7 +302,7 @@ def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
     state["messages"].setdefault(task, []).append({"role": "assistant", "content": reply})
     write_turn(state, task, steps=new_tool_steps(state))
     state["in_q"].put(reply)
-    return wait_out(state)
+    return wait_out(state, deadline)
 
 
 def task_parts(state):
@@ -351,7 +351,7 @@ def cleanup(state):
         pass
 
 
-def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None):
+def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None, deadline=None):
     """The Original setup: the upstream's own image runs nanobot as ``model`` over the
     whole persona, then its own evaluation (``original.py``)."""
     if setup != "original":
@@ -368,7 +368,7 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
     import original
     got = original.run(upstream=UPSTREAM, image=appworld_mcp.IMAGE, persona=unit,
                        workspace=dir, model=model, base_url=base_url, key=key, simulator=simulator, judge=judge,
-                       brave=brave, timeout=ORIGINAL_SECONDS)
+                       brave=brave, timeout=max(0.0, deadline - REPLY_SECONDS - time.time()))
     STATE[unit] = {"original": got, "persona": unit, "out": str(Path(got["outputs"]).parents[1]),
                    "dataset": DATASET_ID, "judge": judge.get("model")}
     return {"answer": f"COMP {got['comp']}, PROC {got['proc']}"}

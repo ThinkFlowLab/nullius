@@ -5,6 +5,7 @@ a write takes — form token, same origin, a loopback client — and validation
 that refuses before anything is written."""
 from __future__ import annotations
 
+import dataclasses
 import html as html_text
 import json
 import os
@@ -19,6 +20,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from nullius import constraints, hosts, prices, providers, sandbox, settings
+from nullius.standard.contract import definitions
 from .test_routes import web
 
 
@@ -89,6 +91,17 @@ class SettingsPage(unittest.TestCase):
         for value in ("sk-other-tool", "sk-fake-", "ts-fake-"):
             self.assertNotIn(value, html)                                               # never a value
         self.assertEqual(self.client.post("/settings/load", data={"csrf": self.token()}, headers={"Origin": "http://localhost"}).status_code, 404)
+
+    def test_the_licences_read_the_catalogue_once_not_once_per_benchmark(self):
+        cat = web.shared._catalog_cached()
+        standard = [b for b in cat.benchmarks if "standard" in b.harness]
+        reads = []
+        for listed in (standard[:1], standard):
+            with patch.object(web.shared, "_catalog_cached", return_value=dataclasses.replace(cat, benchmarks=listed)), \
+                    patch.object(definitions, "load", wraps=definitions.load) as load:
+                self.page()
+            reads.append(load.call_count)
+        self.assertEqual(reads[0], reads[1], f"definition reads for 1 and {len(standard)} benchmarks")
 
     def test_the_unread_notice_says_which_keys_a_run_still_inherits(self):
         Path(self.env_file).write_text("API_KEY_TYPESAFE=ts-old-name-0123\nSOMETHING_ELSE=1\n")

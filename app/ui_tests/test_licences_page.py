@@ -72,7 +72,7 @@ class LicencesPanel(unittest.TestCase):
 
     def listed(self, bench):
         """gsm8k's credentials, as ``bench`` declares them."""
-        def licences_of(key):
+        def licences_of(key, benches=None):
             if key != "gsm8k":
                 return []
             with patch.object(standard_recipe, "_all", lambda: {"benchmark": [bench], "agent": [], "module": []}):

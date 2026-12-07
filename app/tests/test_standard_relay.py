@@ -9,6 +9,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import socket
 import ssl
 import sys
@@ -360,6 +361,28 @@ class CapTest(unittest.TestCase):
                 return got.status, dict(got.headers.items()), got.read()
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers.items()), e.read()
+
+    def test_a_body_sent_chunked_is_read_and_booked_and_one_past_the_limit_never_leaves(self):
+        """Node, Go and reqwest send a streamed body chunked, with no Content-Length."""
+        r, led = self.capped(1.0)
+        body = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}).encode()
+
+        def chunked(parts):
+            conn = http.client.HTTPConnection(*r.server.server_address[:2], timeout=5)
+            conn.request("POST", "/u1/v1/chat/completions", body=iter(parts), encode_chunked=True,
+                         headers={"Content-Type": "application/json", "Transfer-Encoding": "chunked"})
+            self.addCleanup(conn.close)
+            return conn.getresponse().status
+
+        sent = len(Upstream.seen)
+        self.assertEqual(chunked([body[:10], body[10:]]), 200)
+        self.assertEqual(Upstream.seen[-1][2]["messages"], [{"role": "user", "content": "hi"}])
+        rec = r.calls("u1")[-1]
+        self.assertEqual(rec["model"], "m")
+        self.assertGreater(rec["booked_usd"], 0)
+        with mock.patch.object(relay, "CHUNKED_MAX", 20):
+            self.assertEqual(chunked([body[:10], body[10:]]), 413)
+        self.assertEqual(len(Upstream.seen), sent + 1)
 
     def test_a_call_that_fits_is_sent_and_its_booking_becomes_what_it_cost(self):
         r, led = self.capped(1.0)
@@ -1117,12 +1140,54 @@ class ProcTest(unittest.TestCase):
             self.p.request("boom")
         self.assertEqual(self.p.request("echo"), {"got": {}})
 
+    def test_a_program_that_asks_is_sent_each_requests_deadline(self):
+        q = jsonl.Proc(self.p.cmd, self.tmp, dict(os.environ), os.path.join(self.tmp, "log3"), deadline=True).start()
+        for timeout in (5, 300):
+            before = time.time()
+            got = q.request("echo", timeout=timeout, unit="a")["got"]
+            self.assertEqual(got["unit"], "a")
+            self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
+        q.close()
+
+    def test_a_line_that_is_not_utf8_is_raised_and_the_reader_reads_on(self):
+        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(b'caf\\xe9\\n{}\\n'); sys.stdout.flush()\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, r"x: the reply is not UTF-8: b'caf\\xe9\\n'"):
+            q.request("x", timeout=10)                      # at once, not "no reply in 10 s"
+        self.assertEqual(q.request("y", timeout=10), {})    # the line after it: the reader read on
+
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
                        os.path.join(self.tmp, "log2")).start()
         with self.assertRaisesRegex(jsonl.Failed, "no reply in 1 s"):
             q.request("x", timeout=1)
         q.close()
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "finding what holds the pipe reads /proc")
+    def test_closing_stops_a_child_in_a_session_of_its_own_that_holds_its_stdout(self):
+        pid = os.path.join(self.tmp, "child.pid")
+        code = ("import subprocess, sys\n"
+                f"p = subprocess.Popen(['sleep', '60'], start_new_session=True); open({pid!r}, 'w').write(str(p.pid))\n"
+                "for line in sys.stdin:\n    print('{}', flush=True)\n")
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log3")).start()
+        self.assertEqual(q.request("x", timeout=10), {})
+        with open(pid) as f:
+            child = int(f.read())
+        self.addCleanup(lambda: _running(child) and os.kill(child, signal.SIGKILL))
+        t0 = time.time()
+        q.close()
+        self.assertLess(time.time() - t0, 20)           # not for as long as the child runs
+        self.assertFalse(_running(child))
+
+
+def _running(pid):
+    """Running, not a zombie waiting for init to reap it."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
 
 
 class Failure(unittest.TestCase):
@@ -1156,6 +1221,27 @@ class Failure(unittest.TestCase):
                          "insufficient_quota")
         self.assertIsNone(relay._code(b'{"error": {"message": "x", "code": 429}}'))
         self.assertIsNone(relay._code(b"not json"))
+
+    def test_a_providers_reason_beneath_the_routers_message_is_kept(self):
+        """OpenRouter's "Provider returned error" keeps the provider's reason in ``error.metadata.raw``, JSON or
+        text: a call's error says it after the message, on one line, in UTF-8, within the cap, and a unit's
+        failure is named by it as by a direct reply's."""
+        def said(raw):
+            return relay._said(400, json.dumps({"error": {"message": "Provider returned error", "code": 400,
+                                                          "metadata": {"raw": raw, "provider_name": "OpenAI"}}}).encode())
+        why = "Invalid schema for function 'shell': array schema missing items."
+        for raw in (json.dumps({"error": {"message": why, "type": "invalid_request_error"}}, indent=2),
+                    json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": why}}),
+                    [{"path": ["tools", 0, "type"], "message": why}], why.replace(" array", "\n  array") + "\n"):
+            with self.subTest(raw=raw):
+                self.assertEqual(said(raw), "HTTP 400: Provider returned error: " + why)
+        self.assertEqual(said('{"detail": "x"}'), 'HTTP 400: Provider returned error: {"detail": "x"}')   # no message: as it came
+        self.assertEqual(said(json.dumps({"error": {"message": "ok \ud83d"}})), "HTTP 400: Provider returned error: ok ?")
+        self.assertEqual(len(said("x" * 1000)), 300)
+        over = said(json.dumps({"type": "error", "error": {"message": "prompt is too long: 1200 tokens > 1000 maximum"}}))
+        self.assertEqual(relay.failure([{"status": 400, "error": over}], agent=True)[0], relay.CONTEXT_ERROR)
+        gone = said(json.dumps({"error": {"message": "The model `x-1` does not exist or you do not have access to it."}}))
+        self.assertEqual(relay.failure([{"status": 400, "error": gone}])[0], "ModelNotFoundError")
 
 
 

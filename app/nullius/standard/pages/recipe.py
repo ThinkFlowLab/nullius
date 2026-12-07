@@ -201,7 +201,7 @@ def _bench_page(b: dict) -> dict:
             "controls": controls,
             # One Original procedure, with separate reference-participant and paper-model metadata.
             "setups": [{"key": k, "label": definitions.setup_label(b, k), "summary": x["summary"],
-                        "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": list(x.get("apis") or ["chat"]), "gone": x.get("comparable") == [],
+                        "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": definitions.apis_of(b), "gone": x.get("comparable") == [],
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) not in (False, []), "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
                             "sent": {p: {m: definitions.setup_model(x, m, p) for m in definitions.paper_models(x)}
@@ -382,16 +382,17 @@ def choices(*, benchmark_keys=None) -> dict:
             "providers": list(PROVIDERS)}
 
 
-def licences_of(key: str) -> List[dict]:
+def licences_of(key: str, benches: Optional[List[dict]] = None) -> List[dict]:
     """The credentials a benchmark's environments need, every version's, as its
     Settings lists them: [{environment, summary, needs: [{name, kind, to,
     summary, path?, env?, provider?, status}]}], ``status`` the store's
     (``secrets.status``: dates, never a value; a data provider's token, its
-    provider's) or {"set": False}."""
+    provider's) or {"set": False}. ``benches``: the standard's benchmarks, every
+    version, when a caller asking for several keys read them once."""
     from nullius import secrets
     have = secrets.status(key)
     out: Dict[str, dict] = {}
-    for b in _all()["benchmark"]:
+    for b in _all()["benchmark"] if benches is None else benches:
         if b["key"] != key:
             continue
         for n, e in (b.get("environments") or {}).items():
@@ -799,7 +800,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     for pk in picks if provider in PROVIDERS else ():
         apis = None if pk["control"] else (pk["o"].get("model") or {}).get("apis") or ["chat"]
         if apis and provider not in providers.offered(apis):
-            add("model", f"{providers.label(provider)} does not serve what {pk['o']['label']} speaks: choose another provider.")
+            add("model", f"{providers.label(provider)} does not serve what {(pk.get('agent') or pk['o'])['label']} speaks: choose another provider.")
     for role_, used_ in (("judge", judges), ("simulator", bool(b.get("simulator")) and any(not p["control"] for p in picks))):
         on_ = prov(role_)
         if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]):

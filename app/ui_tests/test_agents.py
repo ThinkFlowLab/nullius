@@ -95,11 +95,12 @@ class Tabs(unittest.TestCase):
             self.assertIn(body["label"], self.get("/agents").get_data(as_text=True))
 
     def test_catalogue_pages_match_uncached_reads(self):
-        for route in ("/agents", "/agents/fake", "/new-run", "/recipes", "/settings"):
+        for route in ("/agents", "/agents/fake", "/new-run", "/recipes", "/settings?embedded=1"):
             with self.subTest(route=route):
-                cached = self.get(route).data
+                cached = self.get(route)
+                self.assertEqual(cached.status_code, 200)                       # a redirect would pass unrendered
                 with patch.object(definitions, "_read_once", side_effect=lambda key, read: read()):
-                    self.assertEqual(self.get(route).data, cached)
+                    self.assertEqual(self.get(route).data, cached.data)
 
     def test_active_catalogue_tree_is_open_before_javascript(self):
         for url, tree in (("/kits/agent-task-v1", "kits"), ("/agents/fake", "agent"), ("/modules/fakemem", "module")):

@@ -239,7 +239,7 @@ def key_header(provider: str, other: dict, env=os.environ) -> str:
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
     if providers.split(provider)[0] not in providers.offered(apis, env):
-        raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('key') or 'the agent'} speaks "
+        raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('agent') or other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
     return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
 
@@ -1266,7 +1266,8 @@ class Run:
             cwd = os.path.join(self.job_dir, ".work", "driver")
             os.makedirs(cwd, exist_ok=True)
             cmd, env = limits.wrap(cmd, env, getattr(self, "scope_limits", {}))
-            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self.cancellation).start()
+            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self.cancellation,
+                           deadline=definitions.asks_deadline(self.bench)).start()
             self.local.driver = d
             self.drivers.append(d)
         return d
@@ -3308,8 +3309,9 @@ class Run:
 
 
 def _kind(e, otherwise):
-    """A driver's own EnvironmentSetupError, VerifierError, CancelledError or CauseUnknownError keeps its kind."""
-    m = re.match(r"\w+: (EnvironmentSetupError|VerifierError|CancelledError|CauseUnknownError): ", str(e))
+    """A driver's own EnvironmentSetupError, VerifierError, CancelledError or CauseUnknownError keeps its kind, and so
+    does its AgentTimeoutError or VerifierTimeoutError: work it ended at its deadline, never tried again (``retries``)."""
+    m = re.match(r"\w+: (EnvironmentSetupError|VerifierError|CancelledError|CauseUnknownError|AgentTimeoutError|VerifierTimeoutError): ", str(e))
     return m.group(1) if m else otherwise
 
 
