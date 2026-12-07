@@ -12,6 +12,9 @@
   {% set tags %}{% if b.category %}<span class="cat-tag">{{ b.category }}</span>{% endif %}{% for y in views %}<span class="origin-tag {{ y.origin }}{{ ' std-version' if y.version }}"{% if y.version %} data-version="{{ y.version }}"{% endif %}{% if not y.current %} hidden{% endif %}>{{ y.origin|capitalize }}</span>{% endfor %}{% endset %}
   {% set actions %}
       {% if b.usable_routes %}<a class="btn sm" data-build-run href="{{ url_for('new_run', standard=std.ref if std else b.key) if 'standard' in b.harness else url_for('new_run', dataset=(b.datasets[0] if b.datasets else none)) }}">Build a run <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}
+      {#- New task set opens the first whole dataset's tasks, whose page chooses another; saving is the application host's. -#}
+      {% set wholes = std.datasets|rejectattr('subset_of')|list if std else [] %}
+      {% if local and wholes %}<a class="btn ghost sm" href="{{ url_for('benchmark_tasks', key=b.key, dataset=wholes[0].id) }}">New task set</a>{% endif %}
       {% if b.citation %}<a class="btn ghost sm" href="#citation">Cite</a>{% endif %}
       {% if editable %}<a class="btn ghost sm" href="{{ url_for('benchmark_edit', key=b.key) }}">Edit</a>{% endif %}
       {#- deleting asks first, in place: the button opens the question, never a dialog #}
@@ -212,15 +215,10 @@
       </section>
       {% endif %}
 
-      {% if std and (task_sets or local) %}
-      {#- The user's task sets (standard/runner/sets.py), each with the version it was made at; New task set opens the
-          first dataset's tasks, whose page chooses another. -#}
-      {% set wholes = std.datasets|rejectattr('subset_of')|list %}
+      {% if std and task_sets %}
+      {#- The user's task sets (standard/runner/sets.py), each with the version it was made at. -#}
       <section class="bench-section" id="task-sets" aria-labelledby="task-sets-title">
-        <div class="bench-section-head"><h2 id="task-sets-title">Task sets{% if task_sets %} <span class="bench-n">{{ task_sets|length }}</span>{% endif %}</h2>
-          {% if local and wholes %}<a class="btn sm" href="{{ url_for('benchmark_tasks', key=b.key, dataset=wholes[0].id) }}">New task set</a>{% endif %}
-        </div>
-        {% if task_sets %}
+        <h2 id="task-sets-title">Task sets <span class="bench-n">{{ task_sets|length }}</span></h2>
         <div class="tasks-scroll"><table class="grid bench-sets">
           {% set made = task_sets|selectattr('version_label')|list %}
           <thead><tr><th scope="col">Name</th><th scope="col">Dataset</th><th scope="col" class="num">{{ std.units.nouns|capitalize }}</th>{% if made %}<th scope="col" class="bench-made">Made at</th>{% endif %}<th scope="col">Date</th></tr></thead>
@@ -230,7 +228,6 @@
               <td class="num">{{ s.units }}</td>{% if made %}<td class="bench-made nowrap">{{ s.version_label }}</td>{% endif %}<td class="nowrap">{{ s.date[:10] }}</td></tr>
           {% endfor %}</tbody>
         </table></div>
-        {% endif %}
       </section>
       {% endif %}
 
