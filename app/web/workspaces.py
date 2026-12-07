@@ -99,9 +99,16 @@ _COUNTS: dict = {}      # workspace name -> (key, _counts) of a workspace whose 
 
 
 def counts_of(wss) -> dict:
-    """``_counts`` of each of *wss* whose roots can be read, by name: on Workspaces, the start page and the API."""
+    """``_counts`` of each of *wss* whose roots can be read, by name: on Workspaces, the start page and the API.
+    One with a root that cannot be searched has none."""
     recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
-    return {ws.name: _counts(ws, recs, cat) for ws in wss if workspace.readable(ws)}
+    out = {}
+    for ws in filter(workspace.readable, wss):
+        try:
+            out[ws.name] = _counts(ws, recs, cat)
+        except OSError:
+            pass
+    return out
 
 
 @app.route("/workspaces")
@@ -109,7 +116,7 @@ def workspaces_page():
     wss, launched = workspace.list_all(shared.WS_HOME), runs_web._held_launches()
     held = [w.name for _, _, holders in launched[0] for w in holders]
     return render_template("workspaces/workspaces.html", workspaces=wss, csrf=shared._csrf_token(), unreadable=workspace.UNREADABLE,
-                           counts=counts_of(wss), n_launches={ws.name: held.count(ws.name) for ws in wss})
+                           readable=workspace.readable, counts=counts_of(wss), n_launches={ws.name: held.count(ws.name) for ws in wss})
 
 
 @app.route("/workspaces/open/<name>", methods=["POST"])

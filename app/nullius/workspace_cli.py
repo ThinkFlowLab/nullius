@@ -47,7 +47,7 @@ With --json, stdout is exactly one JSON document; everything else goes to stderr
 
 def row(ws: workspace.Workspace, counts: dict | None) -> dict:
     """One workspace as the page's table shows it, *counts* its runs and checks
-    (None when its roots cannot be read), plus the job ids its cache index names."""
+    (None when its roots cannot be read, or one searched), plus the job ids its cache index names."""
     index, readable = workspace.job_index(ws), workspace.readable(ws)
     return {
         "name": ws.name,
@@ -68,11 +68,14 @@ def row(ws: workspace.Workspace, counts: dict | None) -> dict:
 
 def _counts(ws: workspace.Workspace, recs: list) -> dict | None:
     """*ws*'s runs and checks as /workspaces counts them, from *recs*, the run
-    records; None when its roots cannot be read. Nothing written."""
+    records; None when its roots cannot be read, or one searched. Nothing written."""
     if not workspace.readable(ws):
         return None
     walked = workspace.walked(ws)
-    jobs = workspace.load_jobs(ws, walked, execution.run_ends(execution.writers(recs)), keep=False)
+    try:
+        jobs = workspace.load_jobs(ws, walked, execution.run_ends(execution.writers(recs)), keep=False)
+    except OSError:
+        return None
     return workspace_runs.counts(workspace_runs.grouped(jobs, recs, {os.path.realpath(r) for r in walked}))
 
 
@@ -99,7 +102,7 @@ def _list(args) -> int:
     for ws, r in zip(found, rows):
         opened = (ws.opened or "")[:16].replace("T", " ")
         print(f"{ws.name:<{width}}  {ws.label}")
-        said = f"runs {r['runs']} · checks {r['checks']} · " if r["readable"] else ""
+        said = f"runs {r['runs']} · checks {r['checks']} · " if r["runs"] is not None else ""
         print(f"{'':<{width}}  {said}opened {opened or '—'}")
         if not r["readable"]:
             print(f"{'':<{width}}  {workspace.UNREADABLE}")
