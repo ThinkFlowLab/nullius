@@ -218,7 +218,7 @@ class SentIsWhatIsNew(Base):
             go = {"role": "user", "parts": [{"text": "go"}, {inline: {mime: "image/png", "data": base64.b64encode(P1).decode()}},
                                             {inline: {mime: "image/png", "data": broken[:40] + "\n" + broken[40:]}}]}  # kept as sent, read here
             call = {"role": "model", "parts": [{"functionCall": {"name": "click", "args": {}}, signature: "c2lnbmVk"}]}
-            result = {"role": "user", "parts": [{response: {"name": "click", "response": {"said": "clicked"}}}]}
+            result = {"role": "user", "parts": [{response: {"name": "click", "response": {"said": "clicked", "x": 1}}}]}
             brief = {system: {"parts": [{"text": "be brief"}]}}
             v = load(self.trial([{"path": path, "req": {"contents": [go], **brief, "tools": tools}, "body": reply([call["parts"][0]])},
                                  {"path": path, "req": {"contents": [go, call, result], **brief, "tools": tools}, "body": reply([{"text": "done"}])}],
@@ -228,12 +228,21 @@ class SentIsWhatIsNew(Base):
                              [("system", None, []), ("tools", ["click", "type", "googleSearch"], []), ("user", None, [sha(P1), sha(P2)])], system)
             self.assertEqual([i["text"] for i in first["sent"]["items"] if i["kind"] != "tools"],
                              ["be brief", f"go\n[picture {sha(P1)[:12]}]\n[picture {sha(P2)[:12]}]"])
-            self.assertEqual([(i["kind"], i["text"]) for i in second["sent"]["items"]], [("tool result", "clicked")], system)   # its own answer left out
+            self.assertEqual([(i["kind"], i["text"]) for i in second["sent"]["items"]],         # its own answer left out
+                             [("tool result", '{"said": "clicked", "x": 1}')], system)
             self.assertEqual((first["answer"]["tool_calls"], second["answer"]["text"], second["answer"]["end"]),
                              ([{"name": "click", "arguments": "{}"}], "done", "STOP"))
             resumed = load(self.trial([{"path": path, "req": {"contents": [go, call, result]}, "body": reply([{"text": "done"}])}],
                                       name=f"resumed__{system}"))
             self.assertNotIn("c2lnbmVk", json.dumps(resumed["calls"][0]["sent"]), system)     # a model's turn shown: not its signature
+        # a store written before the system instruction was a part keeps it as sent, its own parts no hashes: still read
+        earlier = tuple(f for f in exchanges.PART_FIELDS if f not in ("systemInstruction", "system_instruction"))
+        with mock.patch.object(exchanges, "PART_FIELDS", earlier):
+            folder = self.trial([{"path": path, "req": {"contents": [{"role": "user", "parts": [{"text": "go"}]}],
+                                                        "systemInstruction": {"parts": [{"text": "be brief"}]}}, "body": reply([{"text": "done"}])}],
+                                name="earlier__u0001")
+        self.assertEqual([(i["kind"], i["text"]) for i in load(folder)["calls"][0]["sent"]["items"]], [("user", "go")])
+        self.assertTrue(exchanges.check(calls.store_folder(folder), "u0001", 1)["same"])
 
     def test_a_side_call_is_compared_with_the_side_call_before_it(self):
         kept = history()[:2]

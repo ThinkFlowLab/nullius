@@ -177,6 +177,15 @@ def split(req: dict, found: dict, parts: dict, text_only: bool = False) -> dict:
     return sent
 
 
+def part_hashes(v) -> Optional[List[str]]:
+    """The hashes a stored field names when it holds the store's own form (``{"parts": [...]}``, ``{"part": ...}``);
+    None for a value kept as it was. A store written before a field was a part field holds it so: Gemini's
+    ``systemInstruction``, whose own ``parts`` are no hashes."""
+    if isinstance(v, dict) and set(v) == {"parts"} and isinstance(v["parts"], list) and all(isinstance(h, str) for h in v["parts"]):
+        return v["parts"]
+    return [v["part"]] if isinstance(v, dict) and set(v) == {"part"} and isinstance(v["part"], str) else None
+
+
 def _part(x, found: dict, parts: dict, text_only: bool = False) -> str:
     mine = {}
     text = json.dumps(_lift(x, mine, text_only), separators=(",", ":"))
@@ -413,10 +422,9 @@ def rebuild(folder: str, line: dict, parts: Optional[Dict[str, dict]] = None) ->
 
     req = {}
     for k, v in line["sent"].items():
-        if k in PART_FIELDS and isinstance(v, dict) and set(v) == {"parts"}:
-            req[k] = [part(h) for h in v["parts"]]
-        elif k in PART_FIELDS and isinstance(v, dict) and set(v) == {"part"}:
-            req[k] = part(v["part"])
+        named = part_hashes(v) if k in PART_FIELDS else None
+        if named is not None:
+            req[k] = [part(h) for h in named] if "parts" in v else part(named[0])
         elif k in PART_FIELDS and isinstance(v, dict) and set(v) == {"as_sent"}:
             req[k] = _drop(v["as_sent"], picture)
         else:
@@ -448,10 +456,6 @@ def new_parts(line: dict, before: Optional[dict] = None) -> List[str]:
     """The parts call ``line`` holds that ``before``, the call before it, did not: their hashes, in the
     request's order."""
     def held(x):
-        out = []
-        for k, v in ((x or {}).get("sent") or {}).items():
-            if k in PART_FIELDS and isinstance(v, dict):
-                out += list(v.get("parts") or []) + ([v["part"]] if isinstance(v.get("part"), str) else [])
-        return out
+        return [h for k, v in ((x or {}).get("sent") or {}).items() if k in PART_FIELDS for h in part_hashes(v) or []]
     seen = set(held(before))
     return [h for h in held(line) if h not in seen]

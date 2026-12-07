@@ -60,6 +60,7 @@ _IDS = ("tool_call_id", "tool_use_id", "call_id")
 # what a part says besides its text: not shown as text
 _NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS,
              "mimeType", "thoughtSignature", "mime_type", "thought_signature"}
+_OBJECTS = ("args", "response")                 # Gemini's function call and its result: objects, shown whole
 _SAID = ("messages", "input", "contents")       # the fields that hold the conversation, by API
 _SYSTEM = ("system", "instructions", "systemInstruction", "system_instruction")    # the system text, by API
 _LABEL = {"system": "System text", "tools": "Tools", "user": "User message", "tool result": "Tool result",
@@ -233,7 +234,9 @@ def _walk(v, texts: List[str], pictures: List[dict], check, media=None) -> None:
             return
         media = exchanges._media(v)
         for k, x in v.items():
-            if k not in _NOT_TEXT:
+            if k in _OBJECTS and isinstance(x, dict):
+                texts.append(json.dumps(x, ensure_ascii=False))
+            elif k not in _NOT_TEXT:
                 _walk(x, texts, pictures, check, media if k == "data" else None)
 
 
@@ -276,14 +279,7 @@ def _tool_names(part) -> List[str]:
 
 def _held(line: dict) -> List[tuple]:
     """(field, hash) of each part a call's line names, in the request's order."""
-    out = []
-    for k, v in (line.get("sent") or {}).items():
-        if k in exchanges.PART_FIELDS and isinstance(v, dict):
-            if isinstance(v.get("parts"), list):
-                out += [(k, h) for h in v["parts"]]
-            elif isinstance(v.get("part"), str):
-                out.append((k, v["part"]))
-    return out
+    return [(k, h) for k, v in (line.get("sent") or {}).items() if k in exchanges.PART_FIELDS for h in exchanges.part_hashes(v) or []]
 
 
 class _Reader:
