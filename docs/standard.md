@@ -56,10 +56,9 @@ results separately. No agent-plus-Module recipe or swap control.
 
 | Rule | Detail |
 | --- | --- |
-| Declared | A kit's `kit_version` |
-| Bumped | When a check gets stronger or tests something new; rewording a check that still tests the same thing keeps the version and the proofs made on it |
+| Declared | A kit's `kit_version`: 1, never raised |
+| Changed | A stronger or new check: the same change scores the bundled entries again. Rewording keeps their scores |
 | Recorded | `kit_version` in the `proven` entry; none means version 1 |
-| Older scores | Still shown, read as *scored on kit v1; kit v2 is current* |
 | Replaced | `cli conform` on the current kit replaces it |
 
 Run **Prove its ports** locally or in Docker. Local agents require consent; Docker requires
@@ -80,7 +79,7 @@ A kit names its skills in its `standard.json`; any other check is basic.
 ```
 
 ```json title="A proof with skills"
-"agent.tools/v1": {"passed": "2/2", "kit_version": 2, "skills": {"decoys": {"passed": "0/1", "ok": false}, "chain": {"passed": "1/1", "ok": true}, "retry": {"passed": "0/1", "ok": false}}, ...}
+"agent.tools/v1": {"passed": "2/2", "kit_version": 1, "skills": {"decoys": {"passed": "0/1", "ok": false}, "chain": {"passed": "1/1", "ok": true}, "retry": {"passed": "0/1", "ok": false}}, ...}
 ```
 
 A proof from before skills were recorded reads as every skill shown on the current kit. A benchmark that relies on a skill says `"needs_skills": {"agent.tools/v1": ["decoys"]}`, each one its port's kit names (`cli check` refuses another); `cli fit` shows whether each agent has shown it.
@@ -89,7 +88,7 @@ A proof from before skills were recorded reads as every skill shown on the curre
 
 ### The tools kit
 
-`agent.tools/v1`'s kit (version 2) gives the session one stdio MCP server: twenty tools of a small shipping office, most of them decoys for any one check.
+`agent.tools/v1`'s kit gives the session one stdio MCP server: twenty tools of a small shipping office, most of them decoys for any one check.
 
 | Check | Sort | What it takes |
 | --- | --- | --- |

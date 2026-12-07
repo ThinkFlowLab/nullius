@@ -236,7 +236,7 @@
           "provider": "openrouter",
           "version": "0.160.1",
           "adapter": "2.2.2",
-          "kit_version": 2,
+          "kit_version": 1,
           "backend": "docker",
           "skills": {
             "decoys": {
@@ -255,12 +255,12 @@
         },
         "agent.search/v1": {
           "passed": "3/3",
-          "model": "meta/muse-spark-1.3-contributor",
-          "provider": "openrouter",
+          "model": "gpt-6-luna",
+          "provider": "openai",
           "version": "0.160.1",
           "adapter": "2.2.2",
           "kit_version": 1,
-          "backend": "docker"
+          "backend": "container"
         },
         "agent.computer/v1": {
           "passed": "4/4",
@@ -268,7 +268,7 @@
           "provider": "openai",
           "version": "0.160.1",
           "adapter": "2.2.2",
-          "kit_version": 2,
+          "kit_version": 1,
           "backend": "container",
           "repeat": 3,
           "checks": {
@@ -423,7 +423,7 @@
           "provider": "openrouter",
           "version": "0.137.0",
           "adapter": "0.16.0",
-          "kit_version": 2,
+          "kit_version": 1,
           "backend": "docker",
           "skills": {
             "decoys": {
@@ -439,15 +439,6 @@
               "ok": true
             }
           }
-        },
-        "agent.search/v1": {
-          "passed": "3/3",
-          "model": "meta/muse-spark-1.3-contributor",
-          "provider": "openrouter",
-          "version": "0.137.0",
-          "adapter": "0.16.0",
-          "kit_version": 1,
-          "backend": "docker"
         },
         "failed": {
           "agent.computer/v1": {

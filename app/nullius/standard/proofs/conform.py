@@ -13,10 +13,9 @@ basic: it passes when every check has reward 1.
 a skill, passes when it passes in a majority of its runs, and the record
 counts them (``2/3``). One run each by default.
 
-The record keeps the date, the score, the model it passed on, the version of
-the agent, the version of the kit (``kit_version``: a kit grows stronger under
-the same port, and a proof says which one it passed), the skills it showed or
-missed, and the job that shows it.
+The record keeps the score, the model it passed on, the version of the agent,
+the version of the kit (``kit_version``) and the skills it showed or missed;
+never the date or the job, which only the machine that ran it could read.
 
 A kit that passes leaves its record as the port's ``proven`` entry; one that
 fails, under ``proven.failed``, until it passes. The authored definition is

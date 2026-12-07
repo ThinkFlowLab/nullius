@@ -2422,9 +2422,9 @@ def kit(port: str) -> Optional[dict]:
                       lambda: next((k for k in kits() if k["key"] == name), None))
 
 
-# A kit is made stronger under the same port - more checks of the same
-# contract - and says so by its ``kit_version``; each proof records the one it
-# passed. A proof on an older kit stays a proof, but it is said to be one, so a re-run can be asked for.
+# Every kit is at version 1 and stays there: a stronger check scores the bundled
+# entries again instead. Each proof records the version it passed. A proof on an
+# older kit stays a proof, but it is said to be one, so a re-run can be asked for.
 def kit_version(k: Optional[dict]) -> int:
     """A kit's version; 1 for a kit that does not say."""
     return int((k or {}).get("kit_version") or 1)

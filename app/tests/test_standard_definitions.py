@@ -257,6 +257,20 @@ class Problems(unittest.TestCase):
         for k in definitions.kits():
             self.assertEqual(len(k["needs"]), 1, k["key"])        # a kit proves one port
 
+    def test_every_kit_stays_at_version_1_and_bundled_proofs_claim_no_more_than_their_kit(self):
+        for k in definitions.kits():
+            self.assertEqual(definitions.kit_version(k), 1, k["key"])
+        for kind in ("agent", "module"):
+            for d in definitions.load(kind, every=True)[0]:
+                for way in definitions.WAYS:                                        # each way's scores, failed ones too
+                    for k in definitions.kits():
+                        p = k["needs"][0]
+                        r = definitions.kit_result(definitions.by_way(d, way), p)
+                        if r:
+                            with self.subTest(entry=d["_ref"], way=way, port=p):
+                                self.assertLessEqual(definitions.proof_kit(r), definitions.kit_version(k))
+                                self.assertLessEqual(set(r.get("skills") or {}), set(definitions.port_skills(p)))
+
     def test_a_save_applies_its_change_to_the_file_as_it_is_now(self):
         """Two proofs of one benchmark overlap, or the user edits it while a
         conformance check runs: both writes must survive."""

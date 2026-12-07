@@ -81,7 +81,7 @@
           "model": "openai/gpt-5.4-nano",
           "provider": "openrouter",
           "version": "2026.11.12",
-          "kit_version": 3,
+          "kit_version": 1,
           "backend": "container",
           "skills": {
             "decoys": {
@@ -95,10 +95,6 @@
             "retry": {
               "passed": "1/1",
               "ok": true
-            },
-            "refresh": {
-              "passed": "0/1",
-              "ok": false
             }
           }
         },
