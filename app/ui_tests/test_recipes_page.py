@@ -129,7 +129,14 @@ class MissingParts(unittest.TestCase):
                 store.save({"version": 1, "harness": "standard", "name": "s", "title": ref,
                             "benchmark": ref, "others": ["original"], "provider": "openai"})
         store.save({"version": 1, "harness": "standard", "name": "empty", "title": "incomplete"})
-        self.assertEqual(self.described(), self.described(full=True))
+        # a provider that cannot serve the agent: the compile says so under Model, the page's own check not again
+        from nullius.standard.pages import recipe as standard_recipe
+        claude = next(a["key"] for a in standard_recipe.choices()["agents"] if a["key"].split("@")[0] == "claude-code")
+        store.save({"version": 1, "harness": "standard", "name": "u", "title": "unserved", "benchmark": "terminal-bench",
+                    "others": [claude], "provider": "openai", "model": "x"})
+        out = self.described()
+        self.assertEqual(out["unserved"]["said"].count("does not serve"), 1, out["unserved"]["said"])
+        self.assertEqual(out, self.described(full=True))
 
 
 if __name__ == "__main__":
