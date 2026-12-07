@@ -137,7 +137,8 @@ class Driver(unittest.TestCase):
         env = dict(self.extra, PATH=os.environ.get("PATH", os.defpath), HOME=self.tmp, PYTHONPATH=APP, PYTHONDONTWRITEBYTECODE="1",
                    NULLIUS_UPSTREAM=self.up, NULLIUS_DATASET=os.path.join(self.up, ds["path"]) if ds.get("path") else "",
                    NULLIUS_DATASET_ID=domain, **{"NULLIUS_OPTION_" + k.upper(): v for k, v in options.items()})
-        p = jsonl.Proc(self.argv, BENCH["_here"], env, os.path.join(self.tmp, "driver.log")).start()
+        p = jsonl.Proc(self.argv, BENCH["_here"], env, os.path.join(self.tmp, "driver.log"),
+                       deadline=definitions.asks_deadline(BENCH)).start()
         self.addCleanup(p.close)
         return p
 
