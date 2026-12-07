@@ -1211,7 +1211,8 @@
     if(step===REVIEW){
       // the standard's review names Where itself (recipe.py): its machines and its backend
       const rows=own?[...((runnerOut&&runnerOut.review)||[]),...(C.isStandard(rec)?[]:[[S.where,'Where',C.whereLabel(rec)]])]:C.review(rec);
-      html='<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(([i,t,v])=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong></div>${button('Edit',`data-step="${i}"`)}</div>`).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div><div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
+      // a step's errors under its last row (refreshPlan); those of a step with no row, after them all
+      html='<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(([i,t,v],k)=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong></div>${button('Edit',`data-step="${i}"`)}</div>`+(rows.slice(k+1).some(([j])=>j===i)?'':`<div class="nb-errorlist" data-errors-of="${i}" hidden></div>`)).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div><div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
     }
     // a choice draws its step again: the keyboard stays on that choice
     keepFocus($('#nb-form'),()=>{$('#nb-form').innerHTML=html+'<p id="nb-localerrors" class="nb-error" role="status"></p>';placeGrids();});
@@ -1256,8 +1257,12 @@
     localErrors();
     const errors=$('#nb-errors');
     if(errors){
-      errors.hidden=!compiled.errors.length;
-      errors.innerHTML=compiled.errors.map(e=>button(esc(e.message),`data-step="${e.step}" ${e.field?`data-error-field="${esc(e.field)}" `:''}${e.step===S.agent&&!C.isStandard(rec)?`data-config-group="${esc(e.group||'')}"`:""}`,'')).join('');
+      const lists=[...root.querySelectorAll('[data-errors-of]'),errors],at=e=>lists.find(l=>l.dataset.errorsOf===String(e.step))||errors;
+      for(const list of lists){
+        const mine=compiled.errors.filter(e=>at(e)===list);
+        list.hidden=!mine.length;
+        list.innerHTML=mine.map(e=>button(esc(e.message),`data-step="${e.step}" ${e.field?`data-error-field="${esc(e.field)}" `:''}${e.step===S.agent&&!C.isStandard(rec)?`data-config-group="${esc(e.group||'')}"`:""}`,'')).join('');
+      }
     }
     $('#nb-next').disabled=step===REVIEW&&compiled.errors.length>0;
     if($('#nb-reviewnotes'))$('#nb-reviewnotes').innerHTML=compiled.notes.map(t=>`<p class="nb-note">${esc(t)}</p>`).join('');
@@ -1320,8 +1325,9 @@
   const runPanel=()=>{
     const rec=r(), where=C.isStandard(rec)&&rec.backend==='boat'?'Boat sandboxes':C.whereList(rec).map(w=>w==='local'?'this machine':C.machineLabel(w)).join(' + ');
     if(!schema.local)return note('Run from the application host','Runs start from a browser on the machine Nullius runs on.');
-    // A provider not set in Settings: Run waits and says why.
-    const blocked=C.providerBlocker(rec);
+    // A provider not set in Settings: Run waits and says why. One that cannot serve a standard recipe its compile has
+    // said under Model (recipe.py): not said twice.
+    const blocked=C.unsaidBlocker(rec,runnerOut&&runnerOut.errors);
     if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div><p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.blockedProvider(rec))+'"','nb-inlinebutton')}</p></div>`;
     if(C.isStandard(rec)){
       const out=runnerOut||{errors:[{message:'Compiling the recipe…'}]}, noun=C.isStandard(rec)?unitsOf(rec).noun:'item';
@@ -1353,6 +1359,8 @@
     el.innerHTML=`<div class="nb-prereq-head"><h3>Prerequisites</h3>${head}${button('Check again','id="nb-prereq-again"'+(prereq.busy?' disabled':''),'nb-inlinebutton')}</div>`
       +(out?(out.errors||[]).map(e=>`<p class="nb-note nb-error">${esc(e)}</p>`).join('')+(out.notes||[]).map(n=>`<p class="nb-notice">${esc(n)}</p>`).join('')
         +out.machines.map(m=>`<div class="nb-prereq-machine">${out.machines.length>1?`<small>${esc(m.label)}</small>`:''}<ul>${rows(m)}</ul></div>`).join(''):'');
+    // a recipe with errors asks no machine (builder.py): nothing to list, so no heading either
+    el.hidden=!prereq.busy&&!(out&&(out.machines.length||(out.errors||[]).length||(out.notes||[]).length));
     const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy);
   }
   const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};

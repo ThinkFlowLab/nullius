@@ -185,10 +185,17 @@ class ProviderFromSettings(CompilerCase):
         # provider that serves chat, then for its key
         judged = ("const b=C.standard().benchmarks.find(x=>x.key==='healthagentbench');const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard(b.key,k);r.model='x';"
                   "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
-                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
+                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r),C.unsaidBlocker(r,[{step:C.STEP.model}])]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
-                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
-        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
+                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', '', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic', ''])
+        # a provider that cannot serve the agent, which the compile says under Model (recipe.py), is not said again; a key is
+        unserved = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('terminal-bench',k);r.model='x';"
+                    "C.setChoice(r,'openai');process.stdout.write(JSON.stringify([C.providerBlocker(r),C.unsaidBlocker(r,[{step:C.STEP.model}]),C.unsaidBlocker(r,[])]))")
+        why, unsaid, alone = self.on(['openai'], unserved)
+        self.assertEqual([why, unsaid, alone], ["OpenAI does not serve what this recipe's agent speaks. Choose Anthropic or OpenAI-compatible on the Model step.", '', why])
+        why, unsaid, _ = self.on(['openai'], unserved.replace("'openai'", "'anthropic'"))
+        self.assertEqual((why.startswith('Run needs a model key'), unsaid), (True, why))
         # a user simulator left on the agent's provider speaks chat there too; a control never asks it
         sim = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('tau3-bench',k);r.model='x';C.setChoice(r,'anthropic');%s"
                "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
@@ -208,9 +215,9 @@ class ProviderFromSettings(CompilerCase):
         kept = ("const r=C.createStandard('tau3-bench','codex');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
                 "C.setChoice(r,'openai');C.setChoice(r,'openrouter');process.stdout.write(JSON.stringify(r.judge_provider||''))")
         self.assertEqual(self.on(['openrouter', 'openai'], kept), 'openai')
-        self.assertEqual(self.on(['anthropic'], judged % "'openrouter'")[1:],
-                         ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
-                          'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter'])
+        why, provider, unsaid = self.on(['anthropic'], judged % "'openrouter'")[1:]
+        self.assertEqual([why, provider, unsaid], ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
+                                                   'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter', why])
         # a recipe of controls alone calls no model: nothing to wait for
         self.assertEqual(self.on([], "const r=C.create();r.agents=['nop','oracle'];C.setBenchmark(r,'terminal-bench');r.source='local';r.path='/t';"
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
