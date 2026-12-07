@@ -5,6 +5,8 @@ its definition's command, a request written as one JSON line on its stdin
 (``{"op": ..., ...}``), one JSON line back on its stdout. A reply carrying
 ``error`` is raised as :class:`Failed`; anything that is not one JSON object
 line, or no reply within the timeout, is raised too, naming what it got.
+A program that asks is sent with each request when that timeout ends
+(``deadline``, in seconds since the epoch).
 Its stderr goes to a log file, never into the reply.
 """
 from __future__ import annotations
@@ -17,6 +19,7 @@ from nullius.standard.protocols.cancellation import reply as wait_reply
 import signal
 import subprocess
 import threading
+import time
 from typing import List, Optional
 
 
@@ -29,9 +32,9 @@ class NoReply(Failed):
 
 
 class Proc:
-    def __init__(self, cmd: List[str], cwd: str, env: dict, log: str, stopped=None):
+    def __init__(self, cmd: List[str], cwd: str, env: dict, log: str, stopped=None, deadline: bool = False):
         self.cmd, self.cwd, self.env, self.log = cmd, cwd, env, log
-        self.stopped = stopped
+        self.stopped, self.deadline = stopped, deadline
         self.p: Optional[subprocess.Popen] = None
         self.lines: "queue.Queue[Optional[str]]" = queue.Queue()
         self.unanswered = False          # a request the stop cut short: its late reply may still come
@@ -59,6 +62,8 @@ class Proc:
             raise CancelledError("the run was stopped")
         if self.p is None:
             self.start()
+        if self.deadline:                # when its reply stops being waited for: it can end its work first, saying why
+            kw["deadline"] = time.time() + timeout
         try:
             self.p.stdin.write(json.dumps(dict(kw, op=op)) + "\n")
             self.p.stdin.flush()
