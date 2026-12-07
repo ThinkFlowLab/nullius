@@ -171,7 +171,8 @@ class RunsByLaunch(unittest.TestCase):
     def test_a_later_paused_shard_has_a_resume_link(self):
         from web.runs import _launch_view
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
-        first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False)
+        first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
+                                job_state=lambda _: ("done", None), jobs=self.temp.name)
         second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
         with patch("web.runs._control_planned", return_value=""):
             self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
@@ -207,6 +208,35 @@ class RunsByLaunch(unittest.TestCase):
         block = next(b for b in blocks(html) if 'data-launch="run:r3"' in b)
         self.assertIn('<span class="la-state refused" title="Refused before it started: could not install what the run needs: npm is not on this machine">', block)
         self.assertNotIn("not in this workspace", block)
+
+    def test_a_run_ended_before_its_job_was_written_reads_its_own_state(self):
+        """Stopped while its base image was made, or its part died there and the run was stopped at its question:
+        the job's folder holds no job. "not in this workspace" stays for a folder elsewhere, or one holding a job."""
+        from nullius import progress
+        plan = execution.Plan(name="nop-0919", script="", runner="standard", jobs=[{"name": f"nop-0919-{c}", "agent": c} for c in ("nop", "oracle")],
+                              parts=[{"id": c, "label": c, "script": "true"} for c in ("nop", "oracle")])
+        died = {"part": 1, "ends": {"nop": {"rc": 137, "at": 2.0, "label": "nop"}}}
+        for record, folder, says in (({}, "progress", "stopped"), (died, "progress", "failed"),
+                                     ({}, None, "not in this workspace"), ({}, "job", "not in this workspace")):
+            with self.subTest(says, folder=folder), tempfile.TemporaryDirectory() as root:
+                ex = execution.Execution(plan, root=root, record={"id": "r4", "state": "stopped", "launched": "nop", "started": 1.0,
+                                                                   "finished": 2.0, **record})
+                ex.jobs = self.ws.roots[0]                                      # a launch here; the workspace holds self.jobs alone
+                try:
+                    if folder == "job":
+                        write_job(ex.jobs, "nop-0919-nop", "nop", {"a": 0}, n_tasks=1)
+                    elif folder:
+                        progress.Reporter(f"{ex.jobs}/nop-0919-nop").emit("image", "start")
+                    with patch.dict(execution.EXECUTIONS, {"r4": ex}, clear=True):
+                        html, page = self.get("/runs"), self.get("/job/nop-0919-nop?workspace=active")
+                finally:
+                    shutil.rmtree(f"{ex.jobs}/nop-0919-nop", True)
+                block = next(b for b in blocks(html) if 'data-launch="run:r4"' in b)
+                self.assertIn(f'<span class="la-state {says.replace(" ", "-")}">', block)
+                self.assertIn(f"Task checks incomplete: nop {says}, oracle not run.", text_of(block))
+                if folder == "progress":
+                    self.assertIn('<a href="/job/nop-0919-nop?workspace=active">Open', block)
+                    self.assertIn(f'id="execution-state">{says}</span>', page)
 
     def test_a_job_outside_the_workspace_links_nowhere(self):
         """Neither its name nor Open links: the page they would open is its run's, not its job's."""
