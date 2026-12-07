@@ -2705,15 +2705,21 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
 
 
 def _remove_run(path: str) -> None:
-    """Remove the run folder *path*: refused before anything goes when it, or
-    the runs root, does not let its entries go; else its subfolders, its other
+    """Remove the run folder *path*: refused before anything goes when it does
+    not let its entries go, or cannot go itself, as an rmdir of it still full
+    answers (a sticky runs root, a mount point); else its subfolders, its other
     files, ``plan.json`` and ``run.json`` last, and its scripts written again,
     byte for byte, when one of its files cannot go, so a removal stopped part way leaves a run
     still listed and deletable again. An entry gone since the listing (a save
     completed) counts as removed."""
-    for folder in (path, os.path.dirname(path)):
-        if not os.access(folder, os.W_OK | os.X_OK):
-            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), folder)
+    if not os.access(path, os.W_OK | os.X_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+    try:
+        os.rmdir(path)                       # still full: refused only when the folder itself cannot go
+        return
+    except OSError as e:
+        if e.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+            raise
     last = {PLAN: 1, RECORD: 2}
     with os.scandir(path) as listed:
         entries = sorted(((e.path, e.is_dir(follow_symlinks=False), last.get(e.name, 0)) for e in listed),
@@ -2788,7 +2794,8 @@ def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optio
                     ex.deleted = True                 # before its claim goes: a Rerun that found it is refused
         except OSError as e:
             gone["stays"].append(r["name"])
-            gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}")
+            how = ", its owner or root can remove it" if e.errno == errno.EPERM and e.filename == r["dir"] else ""   # the folder itself
+            gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}{how}")
             continue
         went.append(r)
         with _CLAIMS:

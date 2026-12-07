@@ -1551,6 +1551,20 @@ class RunDelete(unittest.TestCase):
         self.assertIn('Deleted launch <span class="mono">L1</span>; the copy of s2 on ubuntu@10.0.0.5 stays: ssh: connect to host: No route.',
                       self.get(r.headers["Location"]).get_data(as_text=True))
 
+    def test_a_folder_that_cannot_go_is_said_in_the_notice(self):
+        real = execution._remove_run
+        def remove(path):
+            if os.path.basename(path) in ("r1", "s2"):
+                raise PermissionError(1, "Operation not permitted", path)               # as under a sticky runs root
+            return real(path)
+        stays = lambda name: f"; {name} stays in {os.path.realpath(self.tmp / 'runs' / name)}: Operation not permitted, its owner or root can remove it."
+        with patch.object(execution, "_remove_run", remove):
+            r = self.delete()                                                              # its one run kept whole: nothing went
+            self.assertIn('Could not delete launch <span class="mono">r1-*</span>' + stays("r1"), self.get(r.headers["Location"]).get_data(as_text=True))
+            r = self.delete(self.sharded())                                                # one of its two runs went
+            self.assertIn('Deleted part of launch <span class="mono">L1</span>' + stays("s2"), self.get(r.headers["Location"]).get_data(as_text=True))
+        self.assertTrue(self.run_dir.is_dir())
+
     def test_a_launch_with_a_job_from_elsewhere_has_no_delete(self):
         key = self.sharded(foreign=True)
         html = self.get("/runs?view=launch").get_data(as_text=True)
