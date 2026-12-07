@@ -92,12 +92,10 @@
       "default": "gpt-4o",
       "served_as": {
         "gpt-4o": {
-          "openai": "gpt-4o-2024-05-13",
           "openrouter": "openai/gpt-4o-2024-05-13"
         }
       },
       "providers": {
-        "openai": "",
         "openrouter": "openai/",
         "custom": ""
       },

@@ -49,6 +49,7 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 ## Upstream limitations
 
 - The upstream's default model, gpt-4-vision-preview (GPT-4V), and its text-only model, gpt-4-1106-preview, are retired: OpenAI shut them down on 2024-12-06 and 2026-10-23. They cannot be reproduced; Nullius sends no other model in their place.
+- OpenAI no longer serves gpt-4o-2024-05-13, the paper's GPT-4o: Original runs on OpenRouter or a custom endpoint. Any of your choice runs on OpenAI.
 - The paper's Claude 3 Opus runs are not in the upstream's code: its agent calls OpenAI's API only.
 - Live websites show CAPTCHAs to the agent's browser. A task stopped by one counts as failed.
 - The agent cannot read a PDF it downloads: the upstream sends PDFs to OpenAI's Assistants API, shut down on 2026-08-26, and tells the agent its action failed.
