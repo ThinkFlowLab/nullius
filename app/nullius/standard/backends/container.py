@@ -165,6 +165,7 @@ EGRESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "egress.py")
 EGRESS_IN = "/opt/nullius/egress.py"       # the check's proxy's one file, in its container
 EGRESS_PORT = 3128
 EGRESS_ALIAS = "egress"
+AGENT_EGRESS_ALIAS = "agent-egress"       # the agent's own (Unit._online), beside a step's on an own image's network
 BRIDGE = "nullius-bridge"                  # podman: the network a container with a way out starts on (way_out)
 RELAY_KEY_IN = "/opt/nullius/relay-key"    # the key's one file, in the relay's container
 KEY_STALE = 600                            # older than any start can take: a killed run left it
@@ -1030,11 +1031,11 @@ JVM_PROXY = ('if [ -n "${HTTPS_PROXY:-}" ]; then p="${HTTPS_PROXY#*://}"; p="${p
              '-Daether.connector.http.useSystemProperties=true"; fi; exec "$@"')
 
 
-def proxy_env(direct: Iterable[str] = ()) -> Dict[str, str]:
-    """The variables that send HTTP(S) through the ``egress`` proxy; this
+def proxy_env(direct: Iterable[str] = (), alias: str = EGRESS_ALIAS) -> Dict[str, str]:
+    """The variables that send HTTP(S) through the proxy at ``alias``; this
     machine's loopback and ``direct`` (the unit's relay, doors and servers) are
     reached as they are."""
-    proxy = f"http://{EGRESS_ALIAS}:{EGRESS_PORT}"
+    proxy = f"http://{alias}:{EGRESS_PORT}"
     local = ",".join(dict.fromkeys(["localhost", "127.0.0.1", "::1", "0.0.0.0", *direct]))
     return {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
             "NO_PROXY": local, "no_proxy": local}
@@ -1156,12 +1157,12 @@ class Unit:
 
     def _online(self):
         """Opt-in public HTTP(S), with private destinations blocked by the proxy."""
-        name = self.names["agent"] + "-egress"
+        name = self.names["agent"] + "-agent-egress"
         self.started.append(name)
         _docker(egress_argv(self.image, name=name, job=self.job)[1:])
-        _docker(["network", "connect", "--alias", EGRESS_ALIAS, self.names["network"], name])
+        _docker(["network", "connect", "--alias", AGENT_EGRESS_ALIAS, self.names["network"], name])
         self._wait(name, "the agent's public web proxy")
-        self.network_env = proxy_env(self.direct())
+        self.network_env = proxy_env(self.direct(), AGENT_EGRESS_ALIAS)
         if not self.probe_now:
             return
         # Check the actual network path, without mounts or credentials.
@@ -1307,9 +1308,9 @@ class Unit:
                     f.write(r.stdout + r.stderr)
             except (Unavailable, OSError):
                 pass
-        if self.network_probe and self.names["agent"] + "-egress" in self.started:
+        if self.network_probe and self.names["agent"] + "-agent-egress" in self.started:
             try:
-                r = _docker(["logs", self.names["agent"] + "-egress"], check=False, timeout=30)
+                r = _docker(["logs", self.names["agent"] + "-agent-egress"], check=False, timeout=30)
                 with open(os.path.join(self.dir, "egress.log"), "w") as f:
                     f.write(r.stdout + r.stderr)
             except (Unavailable, OSError):
