@@ -1985,8 +1985,9 @@ class WorkspacesPage(unittest.TestCase):
 
     def test_runs_and_checks_count_as_the_runs_and_launches_pages_count_them(self):
         from tests.test_feasibility import write_job
-        d = self.tmp / "runs" / "r5"                                                                # a launch of an agent and its two checks
-        plan = execution.Plan(name="r5", script="true", jobs=[{"name": "r5-a", "agent": "my-agent"}, {"name": "r5-nop", "agent": "nop"}, {"name": "r5-oracle", "agent": "oracle"}])
+        d = self.tmp / "runs" / "r5"                                                # a launch of two agents, r5-b with no job, and two checks
+        plan = execution.Plan(name="r5", script="true", jobs=[{"name": "r5-a", "agent": "my-agent"}, {"name": "r5-b", "agent": "my-agent"},
+                                                              {"name": "r5-nop", "agent": "nop"}, {"name": "r5-oracle", "agent": "oracle"}])
         self._write_json(str(d / "run.json"), {"plan": plan.to_dict(), "state": "done", "step": "run"})
         for job, agent, reward in (("r5-a", "my-agent", 1), ("r5-nop", "nop", 0), ("r5-oracle", "oracle", 1)):
             write_job(str(d / "jobs"), job, agent, {"a": reward})
@@ -1998,12 +1999,12 @@ class WorkspacesPage(unittest.TestCase):
         rows = [LaunchesPage.cells(self, r) for r in re.findall(r'<tr data-launch="[^"]+"(.*?)</tr>', self.get("/launches").get_data(as_text=True), re.S)
                 if self.ws.name in re.search(r'data-f-ws="([^"]*)"', r).group(1).split("\n")]
         launched = str(sum(int(r["runs"]) for r in rows)), str(sum(int(r["checks"]) for r in rows))
-        self.assertEqual((listed, header, launched), (("3", "2"),) * 3)
+        self.assertEqual((listed, header, launched), (("4", "2"),) * 3)
         table = page.split('<table class="grid sortable" id="runs">', 1)[1]                        # All runs: compare boxes of the toolkit's check column
         self.assertIn('<th data-col="pick" scope="col" class="pick-col sticky-col"><input type="checkbox" data-check-all aria-label="Select all runs for comparison"', table)
         self.assertIn('<td class="pick-col"><input type="checkbox" data-check value="r5-a" aria-label="Compare r5-a"></td>', table)
         ask = self.get(f"/workspaces/{self.ws.name}/roots/ask?root={d / 'jobs'}").get_data(as_text=True)
-        self.assertIn("<p>1 run · 2 checks · ", ask)                                                # the folder's Delete counts its run alike
+        self.assertIn("<p>2 runs · 2 checks · ", ask)                                               # the folder's Delete counts its run alike
 
     def test_counts_kept_between_loads_follow_the_disk(self):
         from tests.test_feasibility import write_job

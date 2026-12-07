@@ -81,7 +81,9 @@ def index():
     view = request.args.get("view") if request.args.get("view") in ("launch", "all") else "launch"
     return render_template(
         "runs/index.html", jobs=jobs, totals=totals, n_trials=n_trials,
-        n_agent_runs=len(agents), controls=controls, verdicts=verdicts, ended=ended,
+        # the launch heads' runs, those that wrote no job too, and an agent's second folder of one id, which only All runs lists
+        n_agent_runs=sum(g["n_runs"] for g in groups) + sum(by_id[j.job_id] is not j for j in agents),
+        controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
         n_checks=sum(g["n_checks"] for g in groups),
