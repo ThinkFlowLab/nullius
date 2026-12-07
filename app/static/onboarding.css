@@ -1,8 +1,9 @@
 /* First steps: the first-open question, the tour's spotlight, the checklist panel docked on the right,
    and the pointer at what to do. Colours from the page's own tokens, so both themes follow. */
 .onb-dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border-soft); border-radius: 14px; padding: 1.6rem; width: min(440px, calc(100vw - 32px)); max-width: none;
-  gap: .9rem; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
-.onb-dialog[open] { display: grid; }
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+/* a block, not a grid: Safari stretches a modal grid dialog to the window's height */
+.onb-dialog > :not(:first-child) { margin-top: .9rem; }
 .onb-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .onb-dialog .onb-mark { font-size: 1.9rem; line-height: 1; }
 .onb-dialog h2 { margin: 0; font-size: 1.35rem; text-wrap: balance; }
