@@ -204,3 +204,16 @@ class Website(unittest.TestCase):
             self.assertTrue(config.startswith('strict: false\nextra:\n  version:\n    provider: mike\n    default: latest\n'))
             self.assertEqual((tree / 'app/site/overrides/main.html').read_text().count('{% block outdated %}'), 1)
             self.assertEqual((tree / 'app/site/assets/site.css').read_text().count('/* Versions'), 1)
+
+    def test_a_built_release_moves_to_another_address_once(self):
+        versions = module('versions')
+        with tempfile.TemporaryDirectory() as directory:
+            site = Path(directory)
+            (site / '404.html').write_text('<a href="https://a.org/docs/0.3/x/">x</a><link href="/docs/0.3/s.css">')
+            (site / 'sitemap.xml').write_text('<loc>https://a.org/docs/0.3/</loc>')
+            versions.relocate(site, 'https://a.org/docs/0.3/', 'https://b.org/nullius/docs/0.3/')
+            self.assertEqual((site / '404.html').read_text(),
+                             '<a href="https://b.org/nullius/docs/0.3/x/">x</a><link href="/nullius/docs/0.3/s.css">')
+            import gzip
+            self.assertEqual(gzip.decompress((site / 'sitemap.xml.gz').read_bytes()),
+                             b'<loc>https://b.org/nullius/docs/0.3/</loc>')

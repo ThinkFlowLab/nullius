@@ -4,7 +4,8 @@ A release is a minor version, built from its newest patch tag ("Release 0.3"
 from v0.3.1); release candidates are left out. `release TAG` builds one with
 its own tree's build.py, check.py and requirements.txt into the folder of the
 built releases (the docs-releases branch), never replacing a newer patch.
-`site` builds main only and lays it out beside those releases. The newest
+`site` builds main only and lays it out beside those releases, moved to the
+site's address when they were built for another. The newest
 release is the default: the docs root and the unversioned page addresses of
 earlier sites redirect to it. A tree from before the version picker gets its
 configuration from this one.
@@ -12,6 +13,7 @@ configuration from this one.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -119,12 +121,12 @@ def minor(tag: str) -> str:
 
 
 def release(tag: str, site_url: str, into: Path, cache: Path) -> None:
-    """Build one release into its minor version's folder, recording its tag."""
+    """Build one release into its minor version's folder, recording its tag and address."""
     version = minor(tag)
     record = into / 'releases.json'
     built = json.loads(record.read_text()) if record.is_file() else {}
-    if version in built and releases([built[version], tag])[0][1] != tag:
-        raise SystemExit(f'Release {version} already holds {built[version]}, newer than {tag}.')
+    if version in built and releases([built[version]['tag'], tag])[0][1] != tag:
+        raise SystemExit(f'Release {version} already holds {built[version]["tag"]}, newer than {tag}.')
     with tempfile.TemporaryDirectory(prefix='nullius-release-') as temp:
         tree = Path(temp)
         archive = subprocess.run(['git', 'archive', tag], cwd=ROOT, check=True, capture_output=True).stdout
@@ -132,15 +134,34 @@ def release(tag: str, site_url: str, into: Path, cache: Path) -> None:
         prepare(tree)
         shutil.rmtree(into / version, ignore_errors=True)
         build(tree, f'{site_url}{version}/', into / version, cache)
-    built[version] = tag
+    built[version] = {'tag': tag, 'url': f'{site_url}{version}/'}
     record.write_text(json.dumps(dict(sorted(built.items())), indent=1) + '\n')
     print(f'Built Release {version} from {tag} in {into / version}')
+
+
+def relocate(site: Path, old: str, new: str) -> None:
+    """Move a built site from one address to another: its absolute URLs and paths."""
+    if old == new:
+        return
+    path = lambda url: '/' + re.sub(r'^[a-z]+://[^/]+', '', url).lstrip('/')
+    swaps = {old: new, path(old): path(new)}
+    pattern = re.compile('|'.join(re.escape(k) for k in sorted(swaps, key=len, reverse=True)))
+    for file in site.rglob('*'):
+        if file.suffix in ('.html', '.xml', '.json', '.js', '.css', '.txt'):
+            text = file.read_text()
+            moved = pattern.sub(lambda m: swaps[m.group(0)], text)
+            if moved != text:
+                file.write_text(moved)
+    sitemap = site / 'sitemap.xml'
+    if sitemap.is_file():
+        (site / 'sitemap.xml.gz').write_bytes(gzip.compress(sitemap.read_bytes(), mtime=0))
 
 
 def site(site_url: str, output: Path, built: Path, cache: Path) -> None:
     """Build main and lay it out beside the built releases, under the URL's path."""
     record = built / 'releases.json'
-    found = releases(list(json.loads(record.read_text()).values())) if record.is_file() else []
+    built_for = json.loads(record.read_text()) if record.is_file() else {}
+    found = releases([entry['tag'] for entry in built_for.values()])
     if not found:
         raise SystemExit(f'No built release in {built}: fetch the docs-releases branch (app/site/README.md).')
     path = re.sub(r'^[a-z]+://[^/]+', '', site_url).strip('/')
@@ -149,6 +170,9 @@ def site(site_url: str, output: Path, built: Path, cache: Path) -> None:
     build(ROOT, site_url + 'main/', docs / 'main', cache)
     for version, _ in found:
         shutil.copytree(built / version, docs / version)
+        relocate(docs / version, built_for[version]['url'], f'{site_url}{version}/')
+        subprocess.run([sys.executable, str(HERE / 'check.py'), str(docs / version),
+                        '--site-url', f'{site_url}{version}/'], check=True)
     latest = found[0][0]
     (docs / 'versions.json').write_text(json.dumps(versions_json([v for v, _ in found]), indent=1) + '\n')
     shutil.copy2(docs / latest / '404.html', docs / '404.html')

@@ -73,8 +73,10 @@ A release is built once, by its own tag's `build.py`, `check.py` and
 `requirements.txt`: the `publish to PyPI` workflow builds it after the PyPI
 upload, commits it to the `docs-releases` branch, and calls the host's deploy
 hook. A release is built without `strict`, since it can no longer be fixed,
-and one from before the picker gets its configuration from main. Its absolute
-links carry `DOCS_SITE_URL`: after changing that, rebuild each release by hand.
+and one from before the picker gets its configuration from main.
+`releases.json` records each release's tag and the address it was built for;
+the site build moves a release to its own address, so a changed site URL
+needs no rebuild.
 
 The host builds `main` when a merge changes what the site is built from:
 `host-build.sh` builds and checks main only, then lays it out under the URL's
@@ -112,8 +114,7 @@ is already published and the site lacks the release. Correct the hook,
 variable or secret and rerun only the failed job; do not re-upload the package.
 
 For another static host, serve that `deploy` directory the same way, with its
-`_redirects`. Releases built for another URL must be rebuilt for it; both root
-and subpath hosting work.
+`_redirects`; both root and subpath hosting work.
 
 ## Writing a page
 
