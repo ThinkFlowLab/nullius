@@ -4,13 +4,15 @@
    template context. #}
 {# `own`: this job's own (state, finished) when the run is of several agents - an arm that
    answered everything is done though a later arm failed; the run's state is said beside it. #}
+{# `refused`: why its run refused this job before writing it, when it did. The chip then says refused, as Runs does;
+   `own` still decides whether the launch's state is said beside it. #}
 {# `deletable`: the key of this job's launch when the Runs page offers its Delete (web/runs._deletable). #}
-{% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none) %}
+{% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none, refused=none) %}
 {% set shown = own[0] if own else ex.state %}
 <section class="execution" id="execution" data-run="{{ url_for('run_status', run_id=ex.id) }}" data-job="{{ job_id or '' }}" data-stop="{{ url_for('run_stop', run_id=ex.id) }}" data-continue="{{ url_for('run_continue', run_id=ex.id) }}"
          data-live="{{ 'yes' if ex.state in ('preparing', 'running', 'paused', 'stopping') else 'no' }}" data-waiting="{{ 'yes' if waiting else 'no' }}" data-csrf="{{ csrf }}" data-own="{{ own[0] if own else '' }}">
   <div class="execution-line">
-    <span class="chip {{ 'st-runs' if shown == 'done' else 'st-blocked' if shown == 'failed' else 'st-lane' }}" id="execution-state">{{ shown }}{% if not own and ex.step and ex.state in ('preparing', 'running') %} · {{ ex.step }}{% endif %}</span>
+    <span class="chip {{ 'st-runs' if shown == 'done' else 'st-blocked' if shown == 'failed' or refused else 'st-lane' }}" id="execution-state">{{ 'refused' if refused else shown }}{% if not own and ex.step and ex.state in ('preparing', 'running') %} · {{ ex.step }}{% endif %}</span>
     <span class="small">on <strong>{{ ex.plan.host.label if ex.plan.host else 'this machine' }}</strong></span>
     {% if ex.error and (not own or ex.state == shown) %}<span class="small bad" id="execution-error">{{ ex.error }}</span>{% endif %}
     <span class="small muted" id="execution-run"{% if not own or ex.state == shown %} hidden{% endif %}>· the launch: {{ ex.state }}{% if ex.error %} · {{ ex.error }}{% endif %}</span>
@@ -111,8 +113,9 @@
         const run = document.getElementById('execution-run');
         run.hidden = j.state === own; run.textContent = '· the launch: ' + j.state + (alive && j.step && j.state !== 'paused' ? ' · ' + j.step : '') + (j.error ? ' · ' + j.error : '');
       } else {
-        state.textContent = j.state + (alive && j.step && j.state !== 'paused' ? ' · ' + j.step : '');
-        state.className = 'chip ' + (j.state === 'done' ? 'st-runs' : j.state === 'failed' ? 'st-blocked' : (j.state === 'paused' || j.state === 'stopping') ? 'st-branch' : 'st-lane');
+        const said = !alive && j.stages?.ended === 'refused' ? 'refused' : j.state;   // refused before its first unit, as on Runs
+        state.textContent = said + (alive && j.step && j.state !== 'paused' ? ' · ' + j.step : '');
+        state.className = 'chip ' + (said === 'done' ? 'st-runs' : said === 'failed' || said === 'refused' ? 'st-blocked' : (j.state === 'paused' || j.state === 'stopping') ? 'st-branch' : 'st-lane');
       }
       if (j.state === 'stopping') document.getElementById('execution-stop')?.remove();
       const ask = document.getElementById('execution-ask'); ask.hidden = j.state !== 'paused'; document.getElementById('execution-question').textContent = j.question || '';
