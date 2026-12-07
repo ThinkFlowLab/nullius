@@ -96,6 +96,7 @@ from __future__ import annotations
 import functools
 import glob
 import hashlib
+import ipaddress
 import json
 import os
 import platform
@@ -115,7 +116,7 @@ from secrets import compare_digest, token_hex
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from nullius import constraints, ondisk, paths
-from nullius.standard.calls import exchanges as exchange_store
+from nullius.standard.calls import exchanges as exchange_store, relay
 from nullius.standard.contract import definitions
 from nullius.standard.contract.definitions import mount_problems, step_problems
 from nullius.standard.requirements import install
@@ -165,6 +166,7 @@ EGRESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "egress.py")
 EGRESS_IN = "/opt/nullius/egress.py"       # the check's proxy's one file, in its container
 EGRESS_PORT = 3128
 EGRESS_ALIAS = "egress"
+AGENT_EGRESS_ALIAS = "agent-egress"       # the agent's own (Unit._online), beside a step's on an own image's network
 BRIDGE = "nullius-bridge"                  # podman: the network a container with a way out starts on (way_out)
 RELAY_KEY_IN = "/opt/nullius/relay-key"    # the key's one file, in the relay's container
 KEY_STALE = 600                            # older than any start can take: a killed run left it
@@ -896,16 +898,19 @@ class Loopback:
     default network as the relays are. The relays call it
     ``host.docker.internal`` there too, at the door's address, on port 8000.
     ``role``: a door of a role's own provider (``relay.ROLES``), which the
-    relays call ``<role>.host.docker.internal``, beside the agent's."""
+    relays call ``<role>.host.docker.internal``, beside the agent's.
+    ``container``: the door container's name, where a job has several doors;
+    its label stays ``job``'s."""
 
     NAME = "host.docker.internal"
     DOOR_PORT = 8000                      # not the endpoint's: below 1024 needs a capability on podman
 
-    def __init__(self, base: str, *, image: str = "", job: str = "", role: str = ""):
+    def __init__(self, base: str, *, image: str = "", job: str = "", role: str = "", container: str = ""):
         self.name, self.role = (f"{role}.{self.NAME}" if role else self.NAME), role
         self.target = urllib.parse.urlsplit(base)
         self.base, self.hosts = base, {}
         self.image, self.job = image, job       # the door container's (use_socket_doors)
+        self._name = container
         self._server: Optional[socket.socket] = None
         self.door: Optional[SocketDoor] = None
         self.container: Optional[str] = None
@@ -918,7 +923,7 @@ class Loopback:
     def start(self) -> "Loopback":
         if use_socket_doors():
             self.door = SocketDoor(*self._endpoint())
-            self.container = f"nullius-{slug(self.job)}-model" + (f"-{self.role}" if self.role else "")
+            self.container = self._name or f"nullius-{slug(self.job)}-model" + (f"-{self.role}" if self.role else "")
             try:
                 make_bridge()
                 _docker(door_argv(self.image, name=self.container, job=self.job, port=self.DOOR_PORT,
@@ -1027,23 +1032,55 @@ JVM_PROXY = ('if [ -n "${HTTPS_PROXY:-}" ]; then p="${HTTPS_PROXY#*://}"; p="${p
              '-Daether.connector.http.useSystemProperties=true"; fi; exec "$@"')
 
 
-def proxy_env(direct: Iterable[str] = ()) -> Dict[str, str]:
-    """The variables that send HTTP(S) through the ``egress`` proxy; this
+def proxy_env(direct: Iterable[str] = (), alias: str = EGRESS_ALIAS) -> Dict[str, str]:
+    """The variables that send HTTP(S) through the proxy at ``alias``; this
     machine's loopback and ``direct`` (the unit's relay, doors and servers) are
     reached as they are."""
-    proxy = f"http://{EGRESS_ALIAS}:{EGRESS_PORT}"
+    proxy = f"http://{alias}:{EGRESS_PORT}"
     local = ",".join(dict.fromkeys(["localhost", "127.0.0.1", "::1", "0.0.0.0", *direct]))
     return {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
             "NO_PROXY": local, "no_proxy": local}
 
 
+def machine_addresses() -> List[str]:
+    """This machine's own addresses, a network each (a prefix routed to ``lo``
+    is all its own): the kernel's local routes on Linux; elsewhere the
+    addresses it goes out from."""
+    held = []
+    try:
+        with open("/proc/net/fib_trie") as f:
+            at = ""
+            for words in map(str.split, f):
+                if words[:1] == ["|--"]:
+                    at = words[1]
+                elif words[1:] == ["host", "LOCAL"]:
+                    held.append(at + words[0])
+    except OSError:
+        for family, probe in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+            try:
+                with socket.socket(family, socket.SOCK_DGRAM) as s:
+                    s.connect((probe, 9))
+                    held.append(s.getsockname()[0])
+            except OSError:
+                pass
+    try:
+        with open("/proc/net/if_inet6") as f:
+            held += [str(ipaddress.IPv6Address(bytes.fromhex(line.split()[0]))) for line in f if line.strip()]
+    except OSError:
+        pass
+    return list(dict.fromkeys(str(ipaddress.ip_network(a, strict=False)) for a in held))
+
+
 def egress_argv(image: str, *, name: str, job: str) -> List[str]:
     """``docker run`` for an own image's check's proxy (``egress.py``): on the
-    default bridge (``BRIDGE`` on podman), its one file mounted, nothing else given."""
+    default bridge (``BRIDGE`` on podman), its one file mounted, nothing else
+    given but this machine's public addresses, to refuse (:func:`machine_addresses`):
+    global, yet reached through the bridge they are this machine."""
+    own = [a for a in machine_addresses() if ipaddress.ip_network(a).is_global]
     return [DOCKER, "run", "-d", "--name", name, "--label", f"{LABEL}={job}", *way_out(), *_keep_id(), "--user", _user(),
             "--cap-drop", "ALL", *_security_opt(), "--init", *capped(),
             "-v", f"{EGRESS}:{EGRESS_IN}:ro", "-e", "PYTHONDONTWRITEBYTECODE=1",
-            image, "python3", EGRESS_IN, "--listen", f"0.0.0.0:{EGRESS_PORT}"]
+            image, "python3", EGRESS_IN, "--listen", f"0.0.0.0:{EGRESS_PORT}", *(["--refuse", ",".join(own)] if own else [])]
 
 
 def wait_listening(name: str, what: str, timeout: float = 30):
@@ -1153,12 +1190,12 @@ class Unit:
 
     def _online(self):
         """Opt-in public HTTP(S), with private destinations blocked by the proxy."""
-        name = self.names["agent"] + "-egress"
+        name = self.names["agent"] + "-agent-egress"
         self.started.append(name)
         _docker(egress_argv(self.image, name=name, job=self.job)[1:])
-        _docker(["network", "connect", "--alias", EGRESS_ALIAS, self.names["network"], name])
+        _docker(["network", "connect", "--alias", AGENT_EGRESS_ALIAS, self.names["network"], name])
         self._wait(name, "the agent's public web proxy")
-        self.network_env = proxy_env(self.direct())
+        self.network_env = proxy_env(self.direct(), AGENT_EGRESS_ALIAS)
         if not self.probe_now:
             return
         # Check the actual network path, without mounts or credentials.
@@ -1294,15 +1331,19 @@ class Unit:
         relay has not read it; the relay's log is kept beside its record first."""
         self._forget_key()
         if self.names["relay"] in self.started:
+            try:                                 # asked first, not killed: its calls in flight are recorded and settled
+                _docker(["stop", "-t", str(relay.STOP_WAIT + 10), self.names["relay"]], check=False, timeout=relay.STOP_WAIT + 70)
+            except Unavailable:
+                pass
             try:
                 r = _docker(["logs", self.names["relay"]], check=False, timeout=30)
                 with open(os.path.join(self.dir, "relay.log"), "w") as f:
                     f.write(r.stdout + r.stderr)
             except (Unavailable, OSError):
                 pass
-        if self.network_probe and self.names["agent"] + "-egress" in self.started:
+        if self.network_probe and self.names["agent"] + "-agent-egress" in self.started:
             try:
-                r = _docker(["logs", self.names["agent"] + "-egress"], check=False, timeout=30)
+                r = _docker(["logs", self.names["agent"] + "-agent-egress"], check=False, timeout=30)
                 with open(os.path.join(self.dir, "egress.log"), "w") as f:
                     f.write(r.stdout + r.stderr)
             except (Unavailable, OSError):

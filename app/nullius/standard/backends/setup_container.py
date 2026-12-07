@@ -35,6 +35,11 @@ def door_base(door):
     return door.base.replace("host.docker.internal", door.hosts["host.docker.internal"], 1) if door.container else door.base
 
 
+def door_name(unique):
+    # Each door needs its own container name; its label stays the job's, which sweep(job) removes.
+    return f"nullius-{container.slug(unique)}-model"
+
+
 def credential_names(bench: dict) -> set:
     """The variables the benchmark's credentials for its driver set
     (``needs_secrets``, ``to: driver``): a value's or a server's name, a
@@ -118,7 +123,8 @@ class Driver:
             for key, value in env.items():
                 target = "tcp://" + value if key in servers else value
                 if (key.endswith("BASE_URL") or key in servers) and container.on_loopback(target):
-                    door = container.Loopback(target, image=self.image, job=f"{self.job}-{uuid.uuid4().hex[:12]}").start()
+                    door = container.Loopback(target, image=self.image, job=self.job,
+                                              container=door_name(f"{self.job}-{uuid.uuid4().hex[:12]}")).start()
                     doors.append(door)
                     env[key] = urlsplit(door_base(door)).netloc if key in servers else door_base(door)
             held = {k: env.pop(k) for k in sorted(credential_names(self.bench)) if k in env}
@@ -126,8 +132,8 @@ class Driver:
                 keys = container.key_folder(self.job)
                 credentials = container.secret_file(os.path.join(keys, "credentials"), json.dumps(held))
             argv, client, name = self.command(env, cwd, files=files, credentials=credentials)
-            process = Process(argv, cwd, client, log, stopped=stopped, name=name, image=self.image, doors=doors, keys=keys,
-                              deadline=definitions.asks_deadline(self.bench))
+            process = Process(argv, cwd, client, log, stopped=stopped, name=name, job=self.job, image=self.image,
+                              doors=doors, keys=keys, deadline=definitions.asks_deadline(self.bench))
             try:
                 return process.start()
             except BaseException:
@@ -142,9 +148,9 @@ class Driver:
 
 
 class Process(jsonl.Proc):
-    def __init__(self, *args, name, doors, image="", keys=None, **kwargs):
+    def __init__(self, *args, name, doors, job="", image="", keys=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.name, self.doors, self.image = name, doors, image
+        self.name, self.doors, self.image, self.job = name, doors, image, job
         self.keys = keys                         # the credentials' folder, until the driver answers or ends
 
     def forget(self):
@@ -163,7 +169,8 @@ class Process(jsonl.Proc):
         def url(value):
             if not container.on_loopback(value):
                 return value
-            door = container.Loopback(value, image=self.image, job=f"{self.name}-{len(doors)}").start()
+            door = container.Loopback(value, image=self.image, job=self.job,
+                                      container=door_name(f"{self.name}-{len(doors)}")).start()
             doors.append(door)
             return door_base(door)
         try:
