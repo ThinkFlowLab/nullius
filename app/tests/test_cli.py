@@ -346,6 +346,8 @@ class Workspaces(Scratch):
         errored_job(self.tmp)
         home, ws = workspace_home(self.tmp, [self.tmp], "Errored")
         errored_job(self.tmp, "errored-since")                         # one its cache does not hold: read, not kept
+        with open(os.path.join(errored_job(self.tmp, "two-agents"), "config.json"), "w", encoding="utf-8") as fh:
+            json.dump({"agents": [{"name": a, "model_name": "local/m"} for a in ("agent-x", "agent-y")]}, fh)   # and a trial of neither: 3 runs
         runs = tempfile.mkdtemp(prefix="nullius-runs-"); self.addCleanup(shutil.rmtree, runs, True)
         left = execution.Execution(execution.Plan(name="left", script="true", jobs=[{"name": "left-a"}]), root=runs)
         left._pending = {"job": "left-a", "from": 0, "said": [["  ✓ left-a · task-1 · resolved", 40]]}
@@ -365,7 +367,7 @@ class Workspaces(Scratch):
                     self.assertNotIn(SECRET, so.getvalue() + se.getvalue())
                     self.assertIn("errored-job", so.getvalue())
                 listed = json.loads(so.getvalue())[0]
-                self.assertEqual((listed["runs"], listed["checks"]), (2, 0))             # the one not cached counted too
+                self.assertEqual((listed["runs"], listed["checks"]), (5, 0))             # the ones not cached counted too
         finally:
             os.chdir(here)
         self.assertEqual((snapshot(home), snapshot(runs)), before)
