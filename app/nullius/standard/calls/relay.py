@@ -117,12 +117,28 @@ def _cut(text, n=4000):
 
 
 def _said(status: int, body: bytes) -> str:
+    """An error reply's message, then the provider's own reason beneath it when the message does not
+    say it (OpenRouter's ``error.metadata.raw``): the message of its JSON, else its text."""
     try:
         e = json.loads(body).get("error") or {}
         m = e.get("message") if isinstance(e, dict) else str(e)
     except Exception:
-        m = body[:200].decode("utf-8", "replace")
-    return f"HTTP {status}: {m or ''}".strip()[:300]
+        e, m = None, body[:200].decode("utf-8", "replace")
+    raw = e["metadata"].get("raw") if isinstance(e, dict) and isinstance(e.get("metadata"), dict) else None
+    if raw:
+        try:
+            why = json.loads(raw) if isinstance(raw, str) else raw
+        except Exception:                                # text, or JSON too deep to read: as it came
+            why = raw
+        while isinstance(why, (dict, list)) and why:     # OpenAI's, Anthropic's or Google's error; a list's first
+            why = why[0] if isinstance(why, list) else why.get("message") or why.get("error")
+        if not isinstance(why, str):                     # JSON with no message: as it came
+            why = raw if isinstance(raw, str) else json.dumps(raw)
+        why = " ".join(why.split())
+        if why not in str(m or ""):
+            m = f"{m}: {why}" if m else why
+    # a lone surrogate (JSON's "\ud83d", a string cut inside an emoji) would fail the trial's UTF-8 files
+    return f"HTTP {status}: {m or ''}".strip()[:300].encode("utf-8", "replace").decode("utf-8")
 
 
 def _code(body: bytes) -> Optional[str]:
