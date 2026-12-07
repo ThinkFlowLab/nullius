@@ -3209,7 +3209,7 @@ class Run:
         try:
             with open(log, "a") as err:
                 r = run_group(cmd, self.agent_limit(setup), stopped=self.cancellation, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=err, text=True)
+                              stderr=err, text=True, errors="replace")     # its answer: text, whatever bytes it printed
         except subprocess.TimeoutExpired:
             raise _Ended("AgentTimeoutError", f"the agent did not end in {int(self.agent_limit(setup))} s")
         if r.returncode != 0:

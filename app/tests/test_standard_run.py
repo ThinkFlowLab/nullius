@@ -1009,6 +1009,19 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "events.jsonl")) as f:
             self.assertTrue(any(e.get("failed_requests", 0) > 0 for e in map(json.loads, f)))
 
+    def test_a_command_agent_printing_bytes_that_are_not_utf8_is_still_scored(self):
+        here = os.path.join(self.tmp, "bytes")
+        os.makedirs(here)
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import sys\nopen('answer.txt', 'w').write('42')\nsys.stdout.buffer.write(b'wrote 42 \\xe2\\x80\\n')\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), datasets=[{"id": "responding", "units": 3}])
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here, start={"command": ["python3", "{here}/agent.py", "{prompt}"]})
+        job_dir = run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
+                          say=lambda s: None, unsandboxed=True, dataset="responding", limit=1)
+        t = parse.parse_job(job_dir).trials[0]
+        self.assertEqual((t.exception_type, t.reward), ("", 1.0))
+        self.assertEqual(parse.read_detail(os.path.join(job_dir, t.trial_name))["answer"], "wrote 42 �")
+
     def test_permanent_refusal_interrupts_an_upstream_driver_retry_loop(self):
         here = os.path.join(self.tmp, "upstream-loop")
         os.makedirs(here)
