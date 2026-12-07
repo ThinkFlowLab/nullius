@@ -2105,6 +2105,7 @@ class Run:
         except _Ended as e:
             exc = (e.kind, e.said)
             traj = traj or e.trajectory
+            image = image or e.image
             retry_ok, finished = e.retryable, True
         except Exception as e:                   # anything else is this unit's error, never the whole job's
             exc = (type(e).__name__, f"{type(e).__name__}: {e}\n" + "".join(traceback.format_exc().splitlines(True)[-6:]))
@@ -2778,9 +2779,9 @@ class Run:
         why = container.unusable()
         if why:
             raise _Ended("EnvironmentSetupError", f"not run: its own image needs docker, and {why}", retryable=False)
-        box = None
+        box = counted = None
         try:
-            image = self.own_image(spec)
+            image = counted = self.own_image(spec)
             if self.other["_kind"] == "agent" and self.other.get("prepare_image"):
                 image = self.prepare_agent_image(image, setup, os.path.dirname(home))
             cfg = container.image_config(image)
@@ -2805,9 +2806,12 @@ class Run:
         except (container.Unavailable, ValueError, OSError) as e:
             if box is not None:
                 box.stop()
-            raise _Ended("EnvironmentSetupError", f"the unit's own image: {e}")
-        except _Ended:
+            ended = _Ended("EnvironmentSetupError", f"the unit's own image: {e}")
+            ended.image = counted                # no box: its unit holds or releases the image by this
+            raise ended
+        except _Ended as e:
             box.stop()
+            e.image = counted
             raise
 
     def prepare_agent_image(self, image: str, setup: dict, trial: str) -> str:
@@ -2873,11 +2877,15 @@ class Run:
             self._envs.add(tag)
             self._image_users[tag] = self._image_users.get(tag, 0) + 1
         seconds = self.phase_limit("image", IMAGE_SECONDS)
-        if not first:
-            return container.own_image(self.bench, spec, root, work, timeout=seconds)
-        with self.progress.stage("environment", cached=container.present(tag),
-                                 start=("pulling " if spec.get("pull") else "building ") + tag, name=tag):
-            return container.own_image(self.bench, spec, root, work, timeout=seconds)
+        try:
+            if not first:
+                return container.own_image(self.bench, spec, root, work, timeout=seconds)
+            with self.progress.stage("environment", cached=container.present(tag),
+                                     start=("pulling " if spec.get("pull") else "building ") + tag, name=tag):
+                return container.own_image(self.bench, spec, root, work, timeout=seconds)
+        except BaseException:                    # not got: this unit is not one of its users
+            self.release_image(tag)
+            raise
 
     def in_box(self, box, step: dict, *, collect: bool, what: str, out: Optional[str] = None) -> dict:
         """A step (``verify``, ``solve``) run in the unit's container. For the
@@ -3319,6 +3327,7 @@ class _Ended(Exception):
     def __init__(self, kind, said, trajectory=None, retryable=True):
         super().__init__(said)
         self.kind, self.said, self.trajectory, self.retryable = kind, said, trajectory, retryable
+        self.image = None                        # an own image counted for a unit whose box did not start
 
 
 def run(bench: dict, other: dict, **kw) -> str:

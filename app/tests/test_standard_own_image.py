@@ -387,6 +387,44 @@ class ImagesKept(unittest.TestCase):
             container.drop_image("pulled@sha256:2")
         self.assertEqual([c for c in calls if c[0] == "rmi"], [["rmi", "pulled@sha256:2"]])
 
+    def test_a_unit_whose_box_never_started_is_not_left_counted(self):
+        """A unit counts itself a user of its image before the pull. One whose
+        pull failed is no user; one whose box did not start has no box to
+        release the image by, so its end carries it (held for a retry, then
+        released). Before, both stayed counted and the image was never removed."""
+        import contextlib
+        import types
+        dropped, image = [], "img@sha256:" + "a" * 64
+        r = self.run_of()
+        r.other, r.up, r.bench, r.job_dir, r.name = {"_kind": "control"}, None, {"_here": "/b", "key": "b"}, "/j", "job"
+        r._envs = set()
+        r.progress = types.SimpleNamespace(stage=lambda *a, **k: contextlib.nullcontext())
+        box = mock.Mock(image=image)
+        box.start.return_value = box
+        tries, pulled = [container.Unavailable("pull timed out"), image, image], set()
+
+        def pull(*a, **k):
+            got = tries.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            pulled.add(got)
+            return got
+        with mock.patch.object(container, "own_image", pull), mock.patch.object(container, "unusable", return_value=None), \
+                mock.patch.object(container, "image_config", return_value={"workdir": "/", "path": "/bin"}), \
+                mock.patch.object(container, "Box", side_effect=[container.Unavailable("no start"), box]), \
+                mock.patch.object(container, "fetched", pulled.__contains__), \
+                mock.patch.object(container, "drop_image", dropped.append):
+            with self.assertRaises(run._Ended) as pull_failed:
+                r.own_box("u", {"image": {"pull": image}}, None, "/h")
+            self.assertEqual((pull_failed.exception.image, r._image_users), (None, {}))
+            with self.assertRaises(run._Ended) as not_started:
+                r.own_box("u", {"image": {"pull": image}}, None, "/h")
+            self.assertEqual((not_started.exception.image, r._image_users, dropped), (image, {image: 1}, []))
+            r.release_image(not_started.exception.image)       # no try follows (``let_go``)
+            self.assertEqual(dropped, [image])
+            r.release_image(r.own_box("u", {"image": {"pull": image}}, None, "/h").image)
+        self.assertEqual(dropped, [image, image])
+
     def test_a_run_keeps_its_images_unless_asked_and_always_with_a_repeat(self):
         for r in (self.run_of(remove=False), self.run_of(repeat=3)):
             r._image_users = {"img:1": 1}
