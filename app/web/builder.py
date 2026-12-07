@@ -10,7 +10,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from flask import abort, jsonify, render_template, request
 from nullius.standard.contract import ports
-from nullius import constraints, settings, execution, gitrefs, hosts, prerequisites, providers
+from nullius import constraints, settings, execution, forecast, gitrefs, hosts, prerequisites, providers
 from nullius.harbor import source as harbor_source
 from nullius.catalogue import catalog
 from nullius.recipes import launch as command_builder
@@ -229,8 +229,15 @@ def new_run_runner():
 
 
 def _standard_compile(recipe: dict) -> dict:
+    loaded = []
+
+    def history(bench, agent):              # the open workspace's runs, read once and only for a forecast
+        if not loaded:
+            loaded.append(shared._load_jobs())
+        return forecast.past(loaded[0], bench, agent)
     out = standard_recipe.compile(recipe, docker_unusable=execute.docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced)
+                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced,
+                                  history=history, prices=execute.priced)
     # served_models: each model field's model as the run sends it, which Served by lists the providers of;
     # own_reasoning: by field, what sets its reasoning in every job, which greys its select
     return {k: out[k] for k in ("errors", "notes", "review", "jobs", "confirm", "served_models", "own_reasoning")}

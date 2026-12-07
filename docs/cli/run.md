@@ -134,6 +134,22 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | Later runs | The job's one cap: each later run of the job has what the runs before it left ([Run tasks again](rerun.md)) |
 | Shards | A shard's cap is its own: [Shard and merge](shard-and-merge.md) |
 
+## A forecast
+
+Once the units are listed, the run prints what Review shows before Run:
+
+```text
+forecast: about $0.33 and 7 min for 6 problems × 2 attempts (4 from their own history, 2 at this agent's average)
+```
+
+| Rule | Detail |
+| --- | --- |
+| History | This agent's trials of this benchmark, never another agent's: the jobs under `--jobs`; on Review, the open workspace's |
+| A task | Same model name: its recorded cost. Another model: its tokens at this model's [price](../settings/model-prices.md). No trial: the agent's mean task |
+| No price | Time only |
+| Time | Each task's mean duration × attempts, over concurrency and machines; never under the longest task |
+| No history | No line |
+
 ## Retries
 
 `--retries N` (default: 0, or the benchmark's own; at most 9) runs a failed attempt again after the other units; the last try counts.

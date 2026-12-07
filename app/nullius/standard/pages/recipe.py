@@ -40,7 +40,7 @@ import re
 import shlex
 from typing import Callable, Dict, List, Optional
 
-from nullius import constraints as limits, hosts, providers
+from nullius import constraints as limits, forecast, hosts, providers
 from nullius.providers import PROVIDERS, STEP
 from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, ledger, relay
@@ -454,7 +454,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             docker_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_size_problem: Optional[Callable[[str], Optional[str]]] = None,
-            unpriced: Optional[Callable[[List[str]], List[str]]] = None) -> dict:
+            unpriced: Optional[Callable[[List[str]], List[str]]] = None,
+            history: Optional[Callable[[str, str], list]] = None,
+            prices: Optional[Callable[[], Dict[str, dict]]] = None) -> dict:
     """{errors, notes, review, jobs, confirm, script, parts, model}
     for one recipe; errors name the step
     that edits what is wrong. And ``shards``: one per machine of *Where*, each
@@ -486,6 +488,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     ``unpriced``: asked, for a recipe with a cap, which of the models it
     names have no price in the user's list (``nullius.prices``): a run
     with a cap is refused without one.
+    ``history``: asked, by benchmark and agent, for the trials of runs before
+    (``forecast.past``), and ``prices`` for the user's price list: each
+    participant's forecast (``nullius.forecast``) is then a row of Review.
+    Not given, there is none.
 
     ``judge_provider``, ``simulator_provider``: a provider of that role's own,
     as the Model step names one (``providers.choice``), compiled into
@@ -630,7 +636,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             add("dataset", f"Start with: the task set {sets.label_of(entry)} names {len(outside)} of {ds_id}'s tasks outside "
                            f"the task set {set_of[ds_id]['label']}.")
             continue
-        start_of[ds_id] = {"value": f"set:{set_name}", "units": len(part),
+        start_of[ds_id] = {"value": f"set:{set_name}", "units": len(part), "ids": list(part),
                            "label": f"task set {sets.label_of(entry)}"}
     side = "agent" if b["family"] == "agent" else "module"
     # A control the benchmark declares (nop, oracle) is a choice beside the agents or Modules: it runs
@@ -1181,6 +1187,32 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     whose = lambda p: "its own procedure" if p.get("setup") else "checks" if p["control"] else p["o"]["label"]
     # Nothing in the run asks a model: no key is handed to it, and none need be set.
     keyless = only_controls and not judges and not needs["embeddings"] and not needs["reranker"]
+    # each participant's cost and time, from the runs before (forecast.py): the tasks that begin, each dataset a
+    # job after the other, its shards side by side; a check spends nothing and has none
+    sizes = {x["id"]: e for x, e in zip(dss, each)}
+
+    def tasks_of(x: dict) -> dict:
+        s, e = start_of.get(x["id"]), sizes[x["id"]]
+        if s:
+            return {"units": s["value"][4:].split(",")} if s["value"].startswith("ids:") else {"units": s["ids"]} if "ids" in s else {"count": s["units"]}
+        if isinstance(limit, int):                    # the first of each shard
+            return {"count": min(limit * of, e) if e else limit * of}
+        if x["id"] in set_of:
+            return {"units": set_of[x["id"]]["ids"]}
+        return {"count": e, "whole": True}
+    forecasts = []
+    if history is not None and dss and not errors:
+        priced = prices() if prices is not None else {}
+        for p in picks:
+            if p["control"]:
+                continue
+            sent = (p["o"].get("sent") or p.get("model")) if p.get("setup") else model
+            trials = history(b["key"], p["o"].get("agent") or p["o"]["key"])
+            got = forecast.add(forecast.forecast(trials, model=sent, row=priced.get(sent), dataset=x["id"], attempts=repeat,
+                                                 concurrency=conc, machines=of, **tasks_of(x)) for x in dss)
+            line, basis = forecast.said(got, noun_one, nouns)
+            if line:
+                forecasts.append([STEP["limits"], "Forecast" + (f" of {p['o']['label']}" if len(picks) > 1 else ""), line, basis])
     # a row for each step chosen, an error or not: Review lists them above the errors
     out["review"] = [[STEP["benchmark"], "Benchmark", b["label"] + (f" · needs {', '.join(b['needs'])}" if b["needs"] else "")],
                      [STEP["runner"], "Runner", "Nullius"],
@@ -1231,6 +1263,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      *([[STEP["limits"], "Spending cap", f"${ledger.usd(cap)}"
                          + (f" in all · ${ledger.usd(share)} for each of {paying} jobs" if paying > 1 else "")]] if share else []),
                      *([[STEP["limits"], f"Spending cap per {noun}", f"${ledger.usd(per_unit)}"]] if per_unit else []),
+                     *forecasts,
                      *([[STEP["limits"], "Time limits", " · ".join(f"{k} {v / 60:g} min" for k, v in forced.items())]] if forced else []),
                      *([[STEP["limits"], "Turns per conversation", str(turns)]] if turns else []),
                      *([[STEP["limits"], f"Model calls per {noun}", str(calls)]] if calls else []),

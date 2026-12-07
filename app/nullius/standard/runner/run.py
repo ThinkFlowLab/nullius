@@ -1272,6 +1272,24 @@ class Run:
             self.drivers.append(d)
         return d
 
+    def say_forecast(self, units: List[str]) -> None:
+        """Review's forecast of ``units`` (``nullius.forecast``), from the jobs beside this one: said when they
+        hold this agent's trials of this benchmark. A check spends nothing and is not forecast."""
+        if self.other["_kind"] == "control":
+            return
+        from nullius import forecast
+        from nullius.runs import parse
+        try:
+            jobs = parse.load_all([os.path.dirname(self.job_dir)], newest_first=False)
+        except (OSError, ValueError):
+            return
+        got = forecast.forecast(forecast.past(jobs, self.bench["key"], job.agent_name(self.other)), model=self.model,
+                                row=self.prices.get(self.model), dataset=self.ds["id"], units=units, attempts=self.repeat,
+                                concurrency=self.concurrency)
+        line, basis = forecast.said(got, self.bench["units"]["noun"], self.bench["units"]["nouns"])
+        if line:
+            self.say(f"forecast: {line}" + (f" ({basis})" if basis else ""))
+
     def start(self) -> str:
         with hold_job(self.job_dir):
             lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
@@ -1399,6 +1417,7 @@ class Run:
         p.emit("units", "start", job=self.name, n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
                **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
+        self.say_forecast(begin)
         # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
         # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run, and the
         # earlier run's feed and trials whole, which the job would read as this run's until it runs each again.
