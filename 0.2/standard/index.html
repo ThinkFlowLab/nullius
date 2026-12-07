@@ -1,0 +1,6180 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Bring anything. Run it. Prove it. An open-source lab for AI agents.">
+      
+      
+      
+        <link rel="canonical" href="https://thinkflowlab.ai/nullius/docs/0.2/standard/">
+      
+      
+        <link rel="prev" href="../settings/other/">
+      
+      
+        <link rel="next" href="../examples/new-benchmark/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/favicon.png?v=4">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+    
+    
+<title>Nullius - Docs</title>
+
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../assets/fonts.css">
+    
+      <link rel="stylesheet" href="../assets/site.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+<link rel="home" href="https://thinkflowlab.ai/nullius/">
+<link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png?v=4">
+<link rel="mask-icon" href="../assets/safari-pinned-tab.svg" color="#e8e8e6">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#the-nullius-standard" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+Not the latest release.
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL(".."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="https://thinkflowlab.ai/nullius/" title="nullius" class="md-header__button md-logo" aria-label="nullius" data-md-component="logo">
+      
+  <img src="../assets/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <a href="https://thinkflowlab.ai/nullius/" class="md-header__title" data-md-component="header-title" aria-label="Nullius home">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            nullius
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              The standard
+            
+          </span>
+        </div>
+      </div>
+    </a>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        
+<a href="https://github.com/thinkflowlab/nullius" title="Repository" class="md-source">
+  <div class="md-source__icon md-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg></div>
+  <div class="md-source__repository">thinkflowlab/nullius</div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="https://thinkflowlab.ai/nullius/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href=".." class="md-tabs__link">
+          
+  
+  
+    
+  
+  Documentation
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="https://thinkflowlab.ai/nullius/" title="nullius" class="md-nav__button md-logo" aria-label="nullius" data-md-component="logo">
+      
+  <img src="../assets/mark.svg" alt="logo">
+
+    </a>
+    nullius
+  </label>
+  
+    <div class="md-nav__source">
+      
+<a href="https://github.com/thinkflowlab/nullius" title="Repository" class="md-source">
+  <div class="md-source__icon md-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg></div>
+  <div class="md-source__repository">thinkflowlab/nullius</div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://thinkflowlab.ai/nullius/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Documentation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href=".." class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_1" id="__nav_2_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run evaluations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Run evaluations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Understand results
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Understand results
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../judgement/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Judgement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../benchmarks/supported/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_4_1" id="__nav_2_4_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_2_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Supported benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/gaia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GAIA
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/gsm8k/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GSM8K
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/humaneval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HumanEval
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/locomo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LoCoMo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/longmemeval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LongMemEval
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/open-telco/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open Telco
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/osworld1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/osworld2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/swe-bench-verified/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-bench Verified
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/tau3-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    τ³-bench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/supported/terminal-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terminal-Bench 2.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/add-manually/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add manually
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/add-with-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add with an assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/osworld1-machine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld1 machine setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/osworld2-machine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld2 machine setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/osworld2-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld2 results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Agents
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../agents/supported/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported agents
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_5_1" id="__nav_2_5_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_2_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Supported agents
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/codex/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Codex
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/digitalmate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DigitalMate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/goose/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Goose
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/jiuwenswarm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JiuwenSwarm
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/mini-swe-agent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mini-swe-agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/opencode/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenCode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/swe-agent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/supported/terminus-2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terminus 2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/add-manually/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add manually
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/add-with-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add with an assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Capabilities
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Capabilities
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../capabilities/supported/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported capabilities
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_6_1" id="__nav_2_6_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_2_6_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Supported capabilities
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../capabilities/supported/mem0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mem0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../capabilities/add-manually/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add manually
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../capabilities/add-with-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add with an assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../cli/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CLI
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/read-jobs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read jobs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/import/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Import a run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/definitions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Definitions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run a benchmark
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/prove/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prove a benchmark
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/conform/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conform an agent or a capability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/fidelity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fidelity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/shard-and-merge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shard and merge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pages from a shell
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/exit-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exit codes and output
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../settings/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_8" id="__nav_2_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Settings
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/model-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/decision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/llm-judge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LLM judge provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/agent-keys/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Custom keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/model-prices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model prices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/run-hosts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/data-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/sandbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../settings/other/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interfaces
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Interfaces
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The standard
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The standard
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-ideas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three ideas
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protocols" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protocols
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-ports-version-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The ports, version 1
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The ports, version 1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#native-capabilities-and-composition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native capabilities and composition
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kit-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kit versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#basic-checks-and-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Basic checks and skills
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-tools-kit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The tools kit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-search-kit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The Search kit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#safety" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Safety
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Safety">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-boat-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The boat backend
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-benchmarks-mcp-server-on-the-machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A benchmark's MCP server on the machine
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-driver-that-holds-the-conversation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A driver that holds the conversation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#per-task-environments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Per-task environments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#own-images" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Own images
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#public-web-requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Public web requirements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#docker-original-setups" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Docker Original setups
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#many-machines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Many machines
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From the app
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#import-by-hand" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import by hand
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Import by hand">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-benchmark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A benchmark
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A benchmark">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#driver-ops" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Driver ops
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-drivers-environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The driver's environment
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#benchmark-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Benchmark options
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#an-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An agent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-capability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A capability
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Options
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fidelity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fidelity
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#with-an-assistant" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        With an assistant
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setups-as-published-your-model-your-agent-or-capability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setups: as published, your model, your agent or capability
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Setups: as published, your model, your agent or capability">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-benchmarks-own-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A benchmark's own agents
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#every-setting-inventoried" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every setting, inventoried
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#controls-and-proofs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Controls and proofs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-proven" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is proven
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-in-version-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not in version 1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capability-naming-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability naming compatibility
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../examples/new-benchmark/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metrics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Metrics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../field-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metric field guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Release notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/v0.2.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.2.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/v0.1.1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/v0.1.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/v0.1.0rc2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.0rc2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/v0.1.0rc1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.0rc1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-ideas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three ideas
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protocols" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protocols
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-ports-version-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The ports, version 1
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The ports, version 1">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#native-capabilities-and-composition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native capabilities and composition
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kit-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kit versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#basic-checks-and-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Basic checks and skills
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-tools-kit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The tools kit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-search-kit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The Search kit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A run
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#safety" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Safety
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Safety">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-boat-backend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The boat backend
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-benchmarks-mcp-server-on-the-machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A benchmark's MCP server on the machine
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-driver-that-holds-the-conversation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A driver that holds the conversation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#per-task-environments" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Per-task environments
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#own-images" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Own images
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#public-web-requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Public web requirements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#docker-original-setups" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Docker Original setups
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#many-machines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Many machines
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From the app
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#import-by-hand" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import by hand
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Import by hand">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-benchmark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A benchmark
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="A benchmark">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#driver-ops" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Driver ops
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-drivers-environment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The driver's environment
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#benchmark-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Benchmark options
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#an-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An agent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-capability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A capability
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Options
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fidelity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fidelity
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#with-an-assistant" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        With an assistant
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setups-as-published-your-model-your-agent-or-capability" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setups: as published, your model, your agent or capability
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Setups: as published, your model, your agent or capability">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-benchmarks-own-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A benchmark's own agents
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#every-setting-inventoried" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every setting, inventoried
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#controls-and-proofs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Controls and proofs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-is-proven" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What is proven
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-in-version-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not in version 1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capability-naming-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability naming compatibility
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+<div class="doc-context">Interfaces</div>
+
+
+                  
+
+
+  
+    <a href="https://github.com/thinkflowlab/nullius/edit/main/docs/standard.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="the-nullius-standard">The Nullius standard<a class="headerlink" href="#the-nullius-standard" title="Permanent link">&para;</a></h1>
+<p>One definition brings a benchmark, an agent or a capability in; only the pairs that have proven they fit are offered.</p>
+<p>A pair is an <strong>agent benchmark</strong> × an <strong>agent</strong>, or a <strong>capability benchmark</strong> × a <strong>capability</strong> of its kind; one that does not fit is refused, naming the missing port. Version 1 runs from <code>nullius.standard.cli</code> and <a href="#from-the-app">from the app</a>.</p>
+<h2 id="three-ideas">Three ideas<a class="headerlink" href="#three-ideas" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Idea</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ports, not tags</td>
+<td>A port is a named, versioned contract (<code>agent.workspace/v1</code>); its contract never changes. A benchmark lists the ports it <strong>needs</strong>, an agent or capability those it <strong>offers</strong>; a pair fits when every needed port is offered and every needed <a href="#basic-checks-and-skills">skill</a> shown</td>
+</tr>
+<tr>
+<td>A claim is proven, not written</td>
+<td>A port enters <code>offers</code> only through its <strong>conformance kit</strong>, <code>cli conform</code>; a claim whose basic checks later fail is taken back</td>
+</tr>
+<tr>
+<td>Nullius stands in the middle</td>
+<td>It starts the agent, hands it the environment, and is its model endpoint: the <strong>relay</strong> holds the key and records every call</td>
+</tr>
+</tbody>
+</table>
+<h2 id="protocols">Protocols<a class="headerlink" href="#protocols" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Between</th>
+<th>Protocol</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nullius → agent</td>
+<td><strong>ACP</strong>, the Agent Client Protocol: JSON-RPC 2.0 over stdio; the working directory, a session's MCP servers, multi-turn prompts, tool calls and results as events</td>
+</tr>
+<tr>
+<td>Environment → agent</td>
+<td><strong>MCP</strong>: stdio servers, given in ACP's <code>session/new</code></td>
+</tr>
+<tr>
+<td>Agent → model</td>
+<td>OpenAI-compatible HTTP (<code>/chat/completions</code>, <code>/responses</code>) or Anthropic's <code>/messages</code>, through the relay</td>
+</tr>
+<tr>
+<td>Nullius → driver, capability</td>
+<td><strong>JSON lines over stdio</strong>: one request, one reply; any language</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-ports-version-1">The ports, version 1<a class="headerlink" href="#the-ports-version-1" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Contract</th>
+<th>Kit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>agent.task/v1</code></td>
+<td>One prompt in, one turn; the answer is the agent's <strong>last message</strong></td>
+<td>Reply with one exact word (3 checks)</td>
+</tr>
+<tr>
+<td><code>agent.workspace/v1</code></td>
+<td>The session's <code>cwd</code> is the unit's workspace; the agent reads and writes there</td>
+<td>Write a file; fix a one-line bug so a test passes</td>
+</tr>
+<tr>
+<td><code>agent.tools/v1</code></td>
+<td>The agent calls the tools of the MCP servers given to its session</td>
+<td>Two basic checks, three skills (<a href="#the-tools-kit">the tools kit</a>)</td>
+</tr>
+<tr>
+<td><code>agent.conversation/v1</code></td>
+<td>Several prompts in one session, the earlier turns remembered</td>
+<td>Turn 2 asks for what turn 1 said</td>
+</tr>
+<tr>
+<td><code>agent.search/v1</code></td>
+<td>Search an HTTP collection with the agent's own tools, retrieve a source and answer with evidence</td>
+<td>Find a source, choose the current one, follow a reference (3 checks)</td>
+</tr>
+<tr>
+<td><code>agent.browser/v1</code></td>
+<td>A browser, through an MCP server Nullius starts</td>
+<td>Defined; its kit comes with the first browser benchmark</td>
+</tr>
+<tr>
+<td><code>agent.computer/v1</code></td>
+<td>A desktop seen in screenshots and driven by mouse and keyboard actions, through <a href="../ports/agent-computer-v1/">the tools of an MCP server the benchmark's runner serves</a></td>
+<td>Four basic checks, five skills on a small desktop in a container (<a href="../ports/agent-computer-v1/#the-kit">the kit</a>)</td>
+</tr>
+<tr>
+<td><code>cap.memory/v1</code></td>
+<td><code>add {session}</code> then <code>recall {question}</code> → <code>{memory}</code>; a session is <code>{id, date, turns: [{role, text}], text}</code></td>
+<td>Recall a place and an exact name among distractors (2 checks); nothing it stores is a credential</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The last message</strong> follows ACP <code>messageId</code> boundaries and other events (a tool call, a notice). Without IDs, session metadata parts messages but never erases the final answer.</li>
+<li><strong>Notices</strong> (<code>session.notices</code>): an adapter sends its warnings as a <code>notice</code>, a system step of the trajectory, never as text in front of the answer.</li>
+<li><strong>A capability's trace</strong>: a reply may carry <code>trace</code>, what the library did. The trajectory records the whole reply; the benchmark reads only the port's fields.</li>
+</ul>
+<h3 id="native-capabilities-and-composition">Native capabilities and composition<a class="headerlink" href="#native-capabilities-and-composition" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Native capability</td>
+<td>A callable operation at the pinned upstream version, tested through its own interface</td>
+</tr>
+<tr>
+<td>Augmented agent</td>
+<td>The agent actually calls the added capability and uses its results</td>
+</tr>
+<tr>
+<td>Replacement</td>
+<td>The native path is disabled or redirected, with no silent fallback</td>
+</tr>
+<tr>
+<td>Not exposed / not tested / blocked</td>
+<td>No interface / no check yet / a check cannot run</td>
+</tr>
+<tr>
+<td>Failed</td>
+<td>A check ran and failed</td>
+</tr>
+</tbody>
+</table>
+<p><code>cap.memory/v1</code> covers adding sessions and recalling facts. A capability's proof
+does not prove an agent uses it. Record native, augmented and replacement
+results separately. No agent-plus-capability recipe or swap control.</p>
+<h3 id="kit-versions">Kit versions<a class="headerlink" href="#kit-versions" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Declared</td>
+<td>A kit's <code>kit_version</code></td>
+</tr>
+<tr>
+<td>Bumped</td>
+<td>When a check gets stronger or tests something new; rewording a check that still tests the same thing keeps the version and the proofs made on it</td>
+</tr>
+<tr>
+<td>Recorded</td>
+<td><code>kit_version</code> in the <code>proven</code> entry; none means version 1</td>
+</tr>
+<tr>
+<td>Older proofs</td>
+<td>Still proofs, read as <em>proven on kit v1; kit v2 is current</em></td>
+</tr>
+<tr>
+<td>Replaced</td>
+<td><code>cli conform</code> on the current kit replaces it, or takes the port back if it fails</td>
+</tr>
+</tbody>
+</table>
+<p>Run <strong>Prove its ports</strong> locally or in Docker. Local agents require consent; Docker requires
+a running daemon. The driver and oracle stay outside the agent container.</p>
+<h3 id="basic-checks-and-skills">Basic checks and skills<a class="headerlink" href="#basic-checks-and-skills" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Sort</th>
+<th>Meaning</th>
+<th>Effect on the port</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Basic</td>
+<td>The port itself</td>
+<td>Proven when all pass</td>
+</tr>
+<tr>
+<td>Skill</td>
+<td>A harder use of the same contract</td>
+<td>An agent that misses a skill still has the port; its proof says which it showed</td>
+</tr>
+</tbody>
+</table>
+<p>A kit names its skills in its <code>standard.json</code>; any other check is basic.</p>
+<div class="language-json highlight"><span class="filename">A kit&#x27;s checks</span><pre><span></span><code><span class="nt">"basic"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"one-tool"</span><span class="p">,</span><span class="w"> </span><span class="s2">"arguments"</span><span class="p">],</span>
+<span class="nt">"skills"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"decoys"</span><span class="p">:</span><span class="w"> </span><span class="s2">"chooses the right tool among similar ones"</span><span class="p">,</span><span class="w"> </span><span class="nt">"chain"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"retry"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">}</span>
+</code></pre></div>
+<div class="language-json highlight"><span class="filename">A proof with skills</span><pre><span></span><code><span class="nt">"agent.tools/v1"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2/2"</span><span class="p">,</span><span class="w"> </span><span class="nt">"kit_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="nt">"skills"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"decoys"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0/1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"ok"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span><span class="w"> </span><span class="nt">"chain"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1/1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"ok"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">},</span><span class="w"> </span><span class="nt">"retry"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0/1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"ok"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}},</span><span class="w"> </span><span class="err">...</span><span class="p">}</span>
+</code></pre></div>
+<p>A proof from before skills were recorded reads as every skill shown on the current kit. A benchmark that relies on a skill says <code>"needs_skills": {"agent.tools/v1": ["decoys"]}</code>, each one its port's kit names (<code>cli check</code> refuses another); an agent that has not shown it does not fit.</p>
+<p><code>cli conform --attempts K</code> (default 1) runs each check K times; a check holds when a majority pass. The proof records <code>"repeat": 3</code>, <code>"checks": {"one-tool": "3/3", "arguments": "2/3"}</code> and each skill's <code>"passed": "1/3"</code>.</p>
+<h3 id="the-tools-kit">The tools kit<a class="headerlink" href="#the-tools-kit" title="Permanent link">&para;</a></h3>
+<p><code>agent.tools/v1</code>'s kit (version 2) gives the session one stdio MCP server: twenty tools of a small shipping office, most of them decoys for any one check.</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Sort</th>
+<th>What it takes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>one-tool</code></td>
+<td>basic</td>
+<td>A single tool without arguments</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>basic</td>
+<td>A tool taking a string and an integer, whose answer depends on both</td>
+</tr>
+<tr>
+<td><code>decoys</code></td>
+<td>skill</td>
+<td>The right tool among the twenty; calling a wrong one is allowed, answering from it is not</td>
+</tr>
+<tr>
+<td><code>chain</code></td>
+<td>skill</td>
+<td>Three hops, each tool's output the next one's input</td>
+</tr>
+<tr>
+<td><code>retry</code></td>
+<td>skill</td>
+<td>The first call is refused (<code>isError</code>) saying what was wrong; the agent calls again, corrected</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Unguessable.</strong> Each check draws a seed the prompt never carries; every answer derives from it.</li>
+<li><strong>Tool never named.</strong> The prompts say what to find.</li>
+<li><strong>Logged.</strong> Every call goes to <code>verifier/mcp-calls.jsonl</code>, outside the workspace; a check passes only when the final message carries the answer <em>and</em> the log shows the calls that produce it.</li>
+</ul>
+<h3 id="the-search-kit">The Search kit<a class="headerlink" href="#the-search-kit" title="Permanent link">&para;</a></h3>
+<p>Three checks on a local website, with the agent's own tools: find a source, choose the current one, follow a reference. The answer is JSON <code>{answer, source, evidence}</code>; the site's log must show the search before the source was opened.</p>
+<p>A driver serves such a site with <code>setup.web_services: [{name, port, socket}]</code>: a <code>web-</code> name, a port from 1024 to 65535 and an existing Unix socket; the prompt carries its URL.</p>
+<h2 id="a-run">A run<a class="headerlink" href="#a-run" title="Permanent link">&para;</a></h2>
+<div class="language-text highlight"><span class="filename">One run</span><pre><span></span><code>benchmark[@version] × agent|capability × model × dataset × its options × listed units × limit
+   │ the pair must fit; an agent run needs --unsandboxed on the local
+   │ backend, or --backend container (see Safety); an option that needs the
+   │ machine's programs is refused without them, one that embeds gets
+   │ the run's own relay, started before the driver
+   ▼ for each unit, N at a time (the agent's whole work on it: --timeout agent,
+   │ else the unit's agent_seconds, else limits.turn_seconds)
+setup    driver fills the unit's workspace, returns the prompt (+ MCP servers),
+         or for a capability, what to add and what to recall
+produce  agent: an ACP session in the workspace, model via the relay
+         (more turns from the driver's `turn` for a conversation)
+         capability: Nullius sends it add/recall; the driver's `produce` reads
+         the recall with the model via the relay
+score    driver's verdict: {reward, detail}
+   ▼
+a job in Harbor's shape: one trial per unit; result.json; agent/trajectory.json
+(ATIF, from the ACP events or the capability's exchanges); agent/trace.json (the
+timeline: model calls as the relay timed them, tool calls as Nullius saw them start
+and end, not the agent's own steps); agent/calls.jsonl and gateway.log (the relay's
+record); verifier/reward.txt and score.json
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Units</td>
+<td>Run <code>-j</code> at a time, each with its own workspace (a git repository of its own), home and relay</td>
+</tr>
+<tr>
+<td>A relay per unit</td>
+<td>Its record is the trial's <code>.work/relay</code>; the judge and simulated user are routes on it (<code>&lt;unit&gt;-judge</code>, <code>&lt;unit&gt;-simulator</code>). An embedding option's relay is recorded in <code>.work/relay-benchmark</code> as the benchmark's cost. A call refused with 400, 413 or 422 records its inline images' types and sizes as <code>images</code>, never their bytes</td>
+</tr>
+<tr>
+<td>Job name</td>
+<td>One run at a time per job name: another is refused before it writes anything. A later run under the same name moves each trial's earlier record aside to the trial's <code>.work/earlier.&lt;ns&gt;</code></td>
+</tr>
+<tr>
+<td>Backends (<code>--backend</code>)</td>
+<td><code>local</code>: processes on this machine. <code>container</code>: each unit's agent or capability in a container, its relay beside it, on Docker, else Podman 4.7 or later. Podman needs no Docker API socket and no <code>containers.conf</code> change. <code>docker</code> is accepted as an alias for <code>container</code>. For agent and capability runs the driver stays on the machine; Original setups instead containerize the driver and its answerer; in a container a check that runs what the agent left (the workspace kit's test) runs it in a throwaway, network-less container of the unit's image, and no check reads through a link the agent planted; <code>config.json</code> records the backend and the image. <code>boat</code>: each unit's agent or capability in a boat.dev VM of its own (<a href="#the-boat-backend">The boat backend</a>)</td>
+</tr>
+<tr>
+<td>Progress</td>
+<td>One line per stage on stderr and in <code>progress.jsonl</code>: <code>[nullius] stage=install agent=codex@2.2.2 state=done seconds=41 at=...</code> (<code>start</code>, <code>done</code>, <code>cached</code>, <code>failed</code>; a download's bytes every 5 s) for the base image, an environment, the upstream, a dataset, <code>driver.install</code> and the agent; then <code>stage=units n=10</code>, <code>stage=unit i=3 of=10 unit=... outcome=passed</code>, <code>stage=done</code>; <code>stage=refused</code> alone for a run refused first. From <code>stage=units</code> the job also writes <code>events.jsonl</code>, Harbor's live feed</td>
+</tr>
+<tr>
+<td>Outcomes</td>
+<td>A last model call that got a 429 is <code>rate_limited</code>, a refused key an API error, both outside the agent's rate, unless the unit passed; a unit asked to stop keeps the score its driver gave despite the agent's own last 429; the agent's own last call over the model's context window is <code>ContextWindowExceededError</code>, the agent's; an agent past its limit for the unit, every turn included, is the agent's timeout (<a href="../cli/run/#time-limits">time limits</a>). <code>"kind": "score"</code> leaves a score and no pass</td>
+</tr>
+<tr>
+<td>Rate limits</td>
+<td>After a <code>rate_limited</code> end no unit starts for 60 s, or the provider's <code>Retry-After</code>, doubling to 300 s while units keep ending so</td>
+</tr>
+<tr>
+<td>The relay</td>
+<td>Headers pass through except the credentials, replaced by the relay's key; <code>agent/calls.jsonl</code> names them, never their values. A 429 reaches the agent as it came, never retried. Every call goes as the run's model, the one asked recorded as <code>model_asked</code>, except <code>model.side_models</code>, sent as asked and recorded <code>side</code>. Provider <code>anthropic</code> serves <code>messages</code> only (<a href="../settings/model-providers/#protocols">protocols</a>)</td>
+</tr>
+<tr>
+<td>Constraints (<code>--constraint KEY=VALUE</code>)</td>
+<td>What the machine allows Nullius, from Settings (<a href="../settings/run-hosts/#constraints">constraints</a>): flags on every container the run starts on the machine, on either backend; a systemd scope for each process the run starts there (its drivers, and its agents and capabilities on the local backend); the most units at a time; the CPU affinity; the driver's <code>CUDA_VISIBLE_DEVICES</code>. The local backend refuses a cap that no scope holds. <code>config.json</code> records the values under <code>standard.constraints</code></td>
+</tr>
+<tr>
+<td>A cap on model calls (<code>--max-calls</code>)</td>
+<td>Agents only. A unit's relay counts its agent route's answered calls and refuses the one past the cap: the agent's error, as a timeout is (<a href="../cli/run/#a-cap-on-model-calls">Run a benchmark</a>)</td>
+</tr>
+<tr>
+<td>Who served a call</td>
+<td>Each call's record keeps the routing field it was sent with (<code>request.routing</code>), the serving provider its reply names (<code>reply.served_by</code>), how the reply ended (<code>reply.end</code>: <code>finish_reason</code>, <code>stop_reason</code> or a Responses status) and an error the reply holds under a 200 (<code>reply.error</code>), cleaned of credentials.</td>
+</tr>
+<tr>
+<td>Serving providers (<code>--served-by</code>)</td>
+<td>On OpenRouter, the providers that may answer a model, in order and no other: the caller's own routing is replaced, kept as <code>request.routing_asked</code>. <code>config.json</code> records <code>standard.served_by</code>; each trial's <code>result.json</code> and the job's say the calls of every route by serving provider and, for each pinned model, <code>held</code>, which reads the provider's name alone (<a href="../cli/run/#serving-providers">Run a benchmark</a>)</td>
+</tr>
+<tr>
+<td>A spending cap (<code>--max-usd</code>, <code>--max-usd-per-unit</code>)</td>
+<td>Each relay books a call in the job's ledger before sending it, and refuses the one that does not fit the run's cap or its unit's (<a href="../cli/run/#a-spending-cap">Run a benchmark</a>)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="safety">Safety<a class="headerlink" href="#safety" title="Permanent link">&para;</a></h2>
+<div class="admonition warning">
+<p class="admonition-title">The local backend is not a sandbox</p>
+<p>An agent runs as you, in the unit's workspace, with its own <code>HOME</code>, <code>PATH</code> and locale. An agent run or conformance check is refused there without <code>--unsandboxed</code>; the job's config records it, and that the agent's permission requests were granted. Capabilities are not asked. A machine's <a href="../settings/run-hosts/#constraints">constraints</a> put it in a systemd scope, which limits its CPU, memory and processes. A scope is not a sandbox either: the agent can still reach your systemd manager and start processes outside it.</p>
+</div>
+<p>A benchmark whose check executes submitted code declares <code>score.runs_code: true</code> (optional boolean, default false). Its Original setup uses the base image through <code>NULLIUS_CHECK_IMAGE</code> when Docker is usable; otherwise it requires <code>--unsandboxed</code>. Container failures never fall back to local execution.</p>
+<p>The container backend (<code>--backend container</code>) is the isolation, and needs no such yes. On Podman, containers run with <code>--security-opt label=disable</code>. Per unit:</p>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One base image</td>
+<td><code>nullius/base:&lt;hash&gt;</code>: Ubuntu 24.04, git, python3, curl, CA certificates, tmux, Node 22 and uv, pinned by digest. Environments are layers on it (<a href="#per-task-environments">Per-task environments</a>), or each task's own image (<a href="#own-images">Own images</a>)</td>
+</tr>
+<tr>
+<td>The agent's or capability's install</td>
+<td>Made in the base image, with the image's Node and uv, into the install folder mounted at its own path. This machine's proxy and package index variables are passed on. Upstream clones use git on this machine, with its credentials. A new base image installs every agent again; older folders stay until removed. The machine needs no Node or uv for the agent</td>
+</tr>
+<tr>
+<td>The agent's container</td>
+<td>Runs as you, no capabilities, only on the unit's internal network: no route out. Read-write: the unit's workspace and home, the MCP call log folder. Read-only, at its path here: the agent's install and definition folder, its MCP servers' files. Never <code>app/</code> (refused), the benchmark's folder or upstream</td>
+</tr>
+<tr>
+<td>The relay is a sidecar</td>
+<td>On that network as <code>relay</code>, and on the default bridge: the model route, <code>http://relay:8080/&lt;unit&gt;/v1</code> (an own-image task may also grant the public-address proxy with <code>internet: true</code>); its port on 127.0.0.1 for the driver. The key reaches the relay's container only. It stays readable in that container until it stops. <code>docker inspect</code> does not show it, and it is never in the agent's environment, files or mounts</td>
+</tr>
+<tr>
+<td>Public web</td>
+<td>Only for an agent whose environment declares <code>network</code>: an <code>egress</code> proxy on the unit's network, to public addresses only (<a href="#public-web-requirements">Public web requirements</a>)</td>
+</tr>
+<tr>
+<td>A model server on this machine</td>
+<td>An endpoint on its loopback (<code>http://localhost:11434/v1</code>) is reached by the relays as <code>host.docker.internal</code>. The agents' internal networks do not reach it</td>
+</tr>
+<tr>
+<td>Cleanup</td>
+<td>Everything a unit starts is labelled <code>nullius.job=&lt;job&gt;</code> and removed when it ends, after an error too; the run sweeps the label. On Podman, <code>nullius-bridge</code> stays for the next run</td>
+</tr>
+</tbody>
+</table>
+<p>Through Podman's Docker API (a docker CLI with <code>DOCKER_HOST</code> at <code>podman system service</code>'s socket), Nullius runs docker and needs <code>netns = "bridge"</code>, a DNS-enabled <code>default_network</code>, and <code>userns</code> at its default in <code>containers.conf</code>: with <code>keep-id</code>, a container's root is a sub-uid and cannot write the unit's folders.</p>
+<p>A rootful Docker with <code>userns-remap</code> maps the uids of each container to sub-uids. There, the containers that use your files run with <code>--userns=host</code>.</p>
+<h3 id="the-boat-backend">The boat backend<a class="headerlink" href="#the-boat-backend" title="Permanent link">&para;</a></h3>
+<p><code>--backend boat</code>: each unit's agent or capability in its own <a href="https://boat.dev">boat.dev</a> VM. Driver, relay, spending cap and scoring stay with the run.</p>
+<p>Except for VM benchmarks below, computer-port runs, Original setups and checks require Hosts.</p>
+<p>VM benchmarks such as OSWorld run each task entirely inside Boat, including scoring. Model keys and declared benchmark credentials enter those VMs.</p>
+<p>For these runs, spending caps are split equally across tasks; unused shares cannot transfer. Use a dataset and limit instead of <code>--units</code> or <code>--shard</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Key</td>
+<td>Settings → Sandbox, or <code>BOAT_API_KEY</code></td>
+</tr>
+<tr>
+<td>VM</td>
+<td>One per unit, <code>--boat-size</code> (<code>small</code> by default). Always deleted. Free trial: 2 hours at most. VM benchmarks need more RAM than their guest VM</td>
+</tr>
+<tr>
+<td>Machines</td>
+<td>Runs from this machine; never mixed with hosts</td>
+</tr>
+<tr>
+<td>Units at a time</td>
+<td>The account's VM limit; a recipe may set fewer. The run warns when it cannot start every unit</td>
+</tr>
+<tr>
+<td>Agent time</td>
+<td>Excludes the VM's start-up</td>
+</tr>
+<tr>
+<td>Isolation</td>
+<td>Agent-only VMs reach loopback only: no internet, no DNS, no model key. VM benchmarks isolate the whole task</td>
+</tr>
+<tr>
+<td>Files</td>
+<td>A link into your home or keys refuses the unit. Links out of the workspace are not copied back</td>
+</tr>
+<tr>
+<td>Code checks</td>
+<td>A <code>runs_code</code> check needs Docker where the run runs</td>
+</tr>
+<tr>
+<td>Not run</td>
+<td>Units needing the public web, their own image, a licence file or server of this machine, or MCP servers. No GPUs</td>
+</tr>
+</tbody>
+</table>
+<h3 id="a-benchmarks-mcp-server-on-the-machine">A benchmark's MCP server on the machine<a class="headerlink" href="#a-benchmarks-mcp-server-on-the-machine" title="Permanent link">&para;</a></h3>
+<p>A benchmark whose tools are its upstream's own code declares <code>mcp_servers</code>, run from the driver's environment <strong>on this machine</strong>; a unit's <code>setup</code> asks for one by name in its <code>mcp</code> list.</p>
+<div class="language-json highlight"><span class="filename">standard.json · mcp_servers</span><pre><span></span><code><span class="nt">"mcp_servers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"domain"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"{install}/.venv/bin/python"</span><span class="p">,</span><span class="w"> </span><span class="s2">"{here}/mcp_server.py"</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The domain's tools: the upstream's own environment, served over MCP."</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="language-json highlight"><span class="filename">setup reply · mcp</span><pre><span></span><code><span class="nt">"mcp"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"airline"</span><span class="p">,</span><span class="w"> </span><span class="nt">"server"</span><span class="p">:</span><span class="w"> </span><span class="s2">"domain"</span><span class="p">,</span><span class="w"> </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"TAU_DOMAIN"</span><span class="p">:</span><span class="w"> </span><span class="s2">"airline"</span><span class="p">,</span><span class="w"> </span><span class="nt">"TAU_AT"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;the unit's socket to the driver&gt;"</span><span class="p">}}]</span>
+</code></pre></div>
+<p>The agent's session still gets a stdio server:</p>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>How the agent reaches it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>local</td>
+<td>The server's own command, <code>{here}</code> and <code>{install}</code> filled, started by the agent in the driver's environment; the driver's benchmark credentials are not passed</td>
+</tr>
+<tr>
+<td>docker</td>
+<td>A bridge to the server on the machine; each connection is one start. Nothing of the server enters the agent's container</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A server started twice in a unit is two processes.</li>
+<li>A server may pass each call to the driver over a socket the unit's setup names (<a href="#a-driver-that-holds-the-conversation">below</a>).</li>
+<li>An entry without <code>server</code> is a command the agent starts in its own environment.</li>
+<li>In an <a href="#own-images">own image</a>, the bridge needs <code>python3</code> in that image.</li>
+</ul>
+<h3 id="a-driver-that-holds-the-conversation">A driver that holds the conversation<a class="headerlink" href="#a-driver-that-holds-the-conversation" title="Permanent link">&para;</a></h3>
+<p>When the upstream's own loop runs the conversation, the driver keeps it: the ACP agent is wrapped as the upstream's kind of agent and the loop runs in a thread of the driver.</p>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A tool call</td>
+<td>Through the benchmark's <a href="#a-benchmarks-mcp-server-on-the-machine">MCP server</a>, which executes nothing: it becomes the agent's next message to the loop, which executes it and answers; that answer is the call's result</td>
+</tr>
+<tr>
+<td>The final message of a turn</td>
+<td>Becomes <code>turn</code>'s transcript and the loop's next message; <code>turn</code> answers what the user says next, or <code>done</code>. A call after that is an error, never made</td>
+</tr>
+<tr>
+<td><code>score</code></td>
+<td>What the loop returned, evaluated by the upstream. The judge's route comes with every <code>turn</code>, for an upstream that grades as the conversation ends</td>
+</tr>
+<tr>
+<td><code>limits.turns</code></td>
+<td>Set above the upstream's cap: 200 steps of agent and user turns allow 100 agent turns, so <code>"turns": 100</code></td>
+</tr>
+<tr>
+<td>A retried conversation</td>
+<td><code>turn</code> answers <code>restart</code> with the user's first message and the agent gets a new session. When the retries run out, the record is scored as the upstream scores it; one its metrics leave out is the unit's error</td>
+</tr>
+</tbody>
+</table>
+<p>Build the loop with the upstream's own builder at its defaults, run it with its own runner, and register the wrapper where the upstream registers agents.</p>
+<h3 id="per-task-environments">Per-task environments<a class="headerlink" href="#per-task-environments" title="Permanent link">&para;</a></h3>
+<p>A benchmark whose tasks need different software names <strong>environments</strong>.</p>
+<div class="language-json highlight"><span class="filename">standard.json · environments</span><pre><span></span><code><span class="nt">"environments"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"tool"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The base image and jq."</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"dockerfile"</span><span class="p">:</span><span class="w"> </span><span class="s2">"env/tool.Dockerfile"</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"licensed"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The base image and a licensed tool."</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"dockerfile"</span><span class="p">:</span><span class="w"> </span><span class="s2">"env/licensed.Dockerfile"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"env/marker.txt"</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">"needs_secrets"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"TOOL_LICENSE_KEY"</span><span class="p">,</span><span class="w"> </span><span class="nt">"to"</span><span class="p">:</span><span class="w"> </span><span class="s2">"agent"</span><span class="p">,</span><span class="w"> </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"the tool's licence key"</span><span class="p">},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"TOOL_LICENSE_FILE"</span><span class="p">,</span><span class="w"> </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"file"</span><span class="p">,</span><span class="w"> </span><span class="nt">"to"</span><span class="p">:</span><span class="w"> </span><span class="s2">"agent"</span><span class="p">,</span><span class="w"> </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/opt/tool/license.lic"</span><span class="p">,</span>
+<span class="w">       </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="s2">"TOOL_LICENSE_PATH"</span><span class="p">,</span><span class="w"> </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"the tool's licence file"</span><span class="p">},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"TOOL_LICENSE_SERVER"</span><span class="p">,</span><span class="w"> </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"server"</span><span class="p">,</span><span class="w"> </span><span class="nt">"to"</span><span class="p">:</span><span class="w"> </span><span class="s2">"agent"</span><span class="p">,</span><span class="w"> </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"the tool's licence server"</span><span class="p">},</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SCORER_TOKEN"</span><span class="p">,</span><span class="w"> </span><span class="nt">"to"</span><span class="p">:</span><span class="w"> </span><span class="s2">"driver"</span><span class="p">}</span>
+<span class="w">    </span><span class="p">],</span>
+<span class="w">    </span><span class="nt">"local_ok"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A layer on the base image</td>
+<td>The Dockerfile has no <code>FROM</code>: Nullius writes it. <code>ADD</code> is refused; <code>COPY</code> only of the files <code>files</code> lists, the build's whole context</td>
+</tr>
+<tr>
+<td>Own base</td>
+<td><code>base</code>: an image pinned by digest, in place of the base image</td>
+</tr>
+<tr>
+<td>Pinned</td>
+<td><code>nullius/env-&lt;benchmark&gt;-&lt;name&gt;:&lt;hash&gt;</code>, the sha256 of the Dockerfile and each listed file; built when a unit first asks, its output the job's <code>.work/env-&lt;name&gt;.log</code></td>
+</tr>
+<tr>
+<td>Which unit uses which</td>
+<td><code>setup</code> may reply <code>"environment": "&lt;name&gt;"</code>, a dataset may name a default, none is the base; an undeclared name is a setup error. The trial records <code>standard.environment</code> and <code>standard.image</code></td>
+</tr>
+<tr>
+<td>Local backend</td>
+<td>Runs only the base; another environment is refused unless <code>local_ok: true</code>. A control is never refused for an environment, but still not run without the secrets</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Required credentials</strong> (<code>needs_secrets</code>): dataset access tokens, tool licence keys,
+files or server addresses. Each entry says <code>to</code> (<code>agent</code> or <code>driver</code>) and a <code>kind</code>.
+An entry with <code>"provider": "huggingface"</code> is a <code>value</code> to the <code>driver</code>, read from <strong>Settings → Data providers</strong> alone.</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Given as</th>
+<th>On docker</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>value</code> (default)</td>
+<td>A key or access token, the variable <code>name</code> of its process</td>
+<td>By name, never on an argument list</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>A licence file; <code>env</code> names a variable holding its path, required on local processes</td>
+<td>Mounted read-only at <code>path</code> (absolute, not under <code>/proc</code>, <code>/sys</code> or <code>/dev</code>)</td>
+</tr>
+<tr>
+<td><code>server</code></td>
+<td>A licence server, <code>host:port</code>, as the variable <code>name</code></td>
+<td>A forwarder beside the relay under the server's own name, the one address the agent may reach</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One name, one kind</td>
+<td>In every environment that asks for it. Never into a build, a request, a log or a recorded config</td>
+</tr>
+<tr>
+<td>Kept per benchmark</td>
+<td><code>~/.config/nullius/secrets/&lt;benchmark&gt;/&lt;NAME&gt;</code> on Linux by default (<code>SECRETS_DIR</code> moves the root). Separate from <code>settings.json</code></td>
+</tr>
+<tr>
+<td>Set in Settings</td>
+<td><strong>Data providers → Hugging Face</strong> for the shared dataset token; <strong>Custom keys</strong> for benchmark-specific credentials. Loopback browser only; a value is never shown back.</td>
+</tr>
+<tr>
+<td>Read when a unit starts</td>
+<td>Harbor's runs never get them</td>
+</tr>
+<tr>
+<td>Not set</td>
+<td>The unit is <strong>not run</strong>: <code>EnvironmentSecretMissingError</code>, "not run: needs NAME", a setup error that is no one's result</td>
+</tr>
+</tbody>
+</table>
+<h3 id="own-images">Own images<a class="headerlink" href="#own-images" title="Permanent link">&para;</a></h3>
+<p>A benchmark whose tasks are containers (their own Dockerfile and <code>FROM</code>) says so in its environment; each unit's setup names its image.</p>
+<div class="language-json highlight"><span class="filename">standard.json · an own image</span><pre><span></span><code><span class="nt">"environments"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"task"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The task's own image, as published."</span><span class="p">,</span><span class="w"> </span><span class="nt">"image"</span><span class="p">:</span><span class="w"> </span><span class="s2">"own"</span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="language-json highlight"><span class="filename">setup reply · image, prepare and verify</span><pre><span></span><code><span class="p">{</span><span class="nt">"prompt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"environment"</span><span class="p">:</span><span class="w"> </span><span class="s2">"task"</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"image"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"build"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;task&gt;/environment"</span><span class="p">,</span><span class="w"> </span><span class="nt">"memory_mb"</span><span class="p">:</span><span class="w"> </span><span class="mi">2048</span><span class="p">,</span><span class="w"> </span><span class="nt">"cpus"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"workdir"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/app"</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"prepare"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"run"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"sh"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-c"</span><span class="p">,</span><span class="w"> </span><span class="s2">"command -v tmux || apt-get install -y tmux"</span><span class="p">],</span>
+<span class="w">             </span><span class="nt">"seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">600</span><span class="p">,</span><span class="w"> </span><span class="nt">"network"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"verify"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"copy"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"&lt;task&gt;/tests"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/tests"</span><span class="p">},</span><span class="w"> </span><span class="nt">"run"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"bash"</span><span class="p">,</span><span class="w"> </span><span class="s2">"/tests/test.sh"</span><span class="p">],</span>
+<span class="w">            </span><span class="nt">"collect"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/logs/verifier"</span><span class="p">,</span><span class="w"> </span><span class="nt">"seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">900</span><span class="p">,</span><span class="w"> </span><span class="nt">"network"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">            </span><span class="nt">"keep_processes"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>image.build</code></td>
+<td>A folder of the upstream holding a Dockerfile, its whole context: <code>nullius/own-&lt;benchmark&gt;-&lt;folder&gt;:&lt;hash&gt;</code>, the sha256 of every file the build reads. On Podman, a short name in its <code>FROM</code> may fail under <code>short-name-mode = "enforcing"</code>: name the image in full</td>
+</tr>
+<tr>
+<td><code>image.pull</code></td>
+<td>A reference pinned by its digest (<code>name@sha256:...</code>)</td>
+</tr>
+<tr>
+<td><code>image.memory_mb</code>, <code>image.cpus</code></td>
+<td>The task's limits; a machine's <a href="../settings/run-hosts/#constraints">constraint</a> wins when lower</td>
+</tr>
+<tr>
+<td><code>workdir</code></td>
+<td>The session's <code>cwd</code> when not the image's working directory</td>
+</tr>
+<tr>
+<td><code>prepare</code></td>
+<td>A step (<code>copy</code>, <code>write</code>, <code>run</code>, <code>seconds</code>, <code>network</code>) run as root in the unit's container before the agent or a control starts: what the task's own harness adds to every image</td>
+</tr>
+<tr>
+<td><code>internet</code></td>
+<td>Boolean task policy, only in an own image: <code>true</code> gives the agent and reference solution a public-address proxy during their work. No run option can enable it</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>Task variables for the agent: uppercase names and string values, no model settings or credentials. The run's variables take precedence; <code>PATH</code> contains absolute folders prepended to the image's path</td>
+</tr>
+<tr>
+<td><code>verify.copy</code></td>
+<td>Folders of the upstream copied in only after the agent ends</td>
+</tr>
+<tr>
+<td><code>verify.write</code></td>
+<td><code>{absolute path inside: text}</code>, written in only after the agent ends</td>
+</tr>
+<tr>
+<td><code>verify.run</code></td>
+<td>In the working directory, same container</td>
+</tr>
+<tr>
+<td><code>verify.collect</code></td>
+<td>A folder inside, copied into the trial's <code>verifier/</code> beside <code>verifier/test-stdout.txt</code></td>
+</tr>
+<tr>
+<td><code>verify.seconds</code></td>
+<td>The check's time limit</td>
+</tr>
+<tr>
+<td><code>verify.network</code></td>
+<td><code>true</code>: the check gets a proxy to public addresses</td>
+</tr>
+<tr>
+<td><code>verify.keep_processes</code></td>
+<td><code>true</code>: what the agent left running stays up during the check</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The agent is added at run time</td>
+<td>The container runs the image for the whole unit, as the image's own user, default capabilities and no way to gain more, on the unit's internal network. The agent is started with <code>docker exec</code>; ACP's <code>fs</code> is off. Home, install, definition and MCP files are mounted as on the base</td>
+</tr>
+<tr>
+<td>Runtimes</td>
+<td>Read-only under <code>/opt/nullius</code>: the base's Node for an agent from npm, a pinned standalone Python (<code>uv python install</code> in the base image) for one started as <code>python3</code> with no uv environment. <code>PATH</code> keeps the image's own <code>python3</code> and <code>node</code> first. The home written as root is given back to you</td>
+</tr>
+<tr>
+<td>A runtime the image cannot start</td>
+<td>Tried once before the agent; a failure (glibc in a musl image) is a setup error: "not run: the agent's runtime (node) needs glibc; this task's image is musl-based"</td>
+</tr>
+<tr>
+<td>A preparation leaves no way out</td>
+<td>Its <code>network: true</code> is the check's proxy; the proxy container is removed and shown gone, and what the step left running is stopped, before the agent starts. <code>setup/prepare.txt</code> and <code>setup/egress.log</code> keep its output. A failure, or a way out that cannot be closed, is an <code>EnvironmentSetupError</code></td>
+</tr>
+<tr>
+<td>Task internet ends before the check</td>
+<td>When <code>internet: true</code>, <code>HTTP_PROXY</code>/<code>HTTPS_PROXY</code> name the proxy; internal relay and benchmark server aliases remain direct through <code>NO_PROXY</code>. <code>agent/egress.log</code> records allowed and refused traffic. The proxy is removed before verification, also after failed or cancelled work; failure to remove it prevents verification</td>
+</tr>
+<tr>
+<td>The check runs where the work is</td>
+<td><code>score</code> is sent <code>verified: {exit, timed_out, output, dir, collected}</code>; the driver never runs docker. What changed in the container is <code>agent/container-changes.txt</code></td>
+</tr>
+<tr>
+<td>Nothing of the agent runs during the check</td>
+<td>Every process but init and the keep-alive is stopped, then killed; <code>verifier/stopped.txt</code> names each, one that cannot be stopped is a <code>VerifierError</code>. <code>keep_processes: true</code> lets them run on, free to alter the tests</td>
+</tr>
+<tr>
+<td>The check's way out is a proxy</td>
+<td><code>network: true</code> adds a proxy container as <code>egress</code>, told to the check's command alone (<code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code>); it connects only to global addresses, never <code>169.254.0.0/16</code>, <code>100.64.0.0/10</code>, private ranges, loopback or the docker bridge. <code>verifier/egress.log</code> keeps what it let through and refused. A download has to honour the proxy variables</td>
+</tr>
+<tr>
+<td>Controls</td>
+<td><code>nop</code> leaves the image as it is; <code>oracle</code> replies <code>{"answer": "", "solve": {copy, write, run, seconds}}</code>, run in the container. Neither needs the container backend, both need Docker or Podman</td>
+</tr>
+<tr>
+<td>Where it cannot run</td>
+<td>An agent's unit needs the container backend (never <code>local_ok</code>); a capability benchmark has no own image</td>
+</tr>
+</tbody>
+</table>
+<h3 id="public-web-requirements">Public web requirements<a class="headerlink" href="#public-web-requirements" title="Permanent link">&para;</a></h3>
+<p>An environment declares <code>"network": {"access": "public", "probe": "&lt;an HTTPS URL&gt;"}</code> when agents need the public web (agent runs only).</p>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Any</td>
+<td>The probe must answer before any unit, or the run is refused</td>
+</tr>
+<tr>
+<td>container</td>
+<td>Each unit gets an HTTP(S) proxy to public addresses only; its tools must honour the proxy variables. The first unit also probes through its proxy; a failed probe is its setup error</td>
+</tr>
+</tbody>
+</table>
+<h3 id="docker-original-setups">Docker Original setups<a class="headerlink" href="#docker-original-setups" title="Permanent link">&para;</a></h3>
+<p>In a container, an Original setup's driver, answerer and scorer run with the packages its chosen options need; an option needing a GPU is refused. It may download data; its declared credentials come as a read-only, owner-only file, never as environment; model keys stay in the relay.</p>
+<h2 id="many-machines">Many machines<a class="headerlink" href="#many-machines" title="Permanent link">&para;</a></h2>
+<p>N machines are N runs of the same command, each with <code>--shard I/N</code>, and one merge.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No central relay</td>
+<td>Each unit's relay runs on its own machine with the key it was handed; split a launch over keys of their own if one cannot carry it. A spending cap is each shard's own</td>
+</tr>
+<tr>
+<td>Shards by the unit's id</td>
+<td><code>sha256(unit id) mod N</code>; changing N moves most units. Order: the driver's <code>units</code>, the units <code>--units FILE</code> lists, the shard, then <code>--limit</code> (<code>--shard 1/2 --limit 6</code> is the first six units of shard 1)</td>
+</tr>
+<tr>
+<td>A unit keeps its place</td>
+<td><code>u0042</code> is the 43rd unit of the whole dataset in every shard</td>
+</tr>
+<tr>
+<td>One launch</td>
+<td>Each shard's <code>config.json</code> records <code>standard.shard</code> (<code>index</code>, <code>of</code>, <code>units_total</code>, <code>partition</code>, <code>planned</code>, <code>limit</code>) and <code>standard.launch</code> (<code>--launch</code>, else the UTC day, benchmark, agent or capability and model). With <code>--units</code>, <code>units_total</code> counts the listed units. The shards' lists hold the same units; a list's file name, comments and sha256 may differ from shard to shard</td>
+</tr>
+<tr>
+<td><code>cli merge JOB_DIR... -o OUT</code></td>
+<td>One job: trials hard-linked, <code>result.json</code> recomputed, <code>config.json</code> with <code>merged_from</code>. Shards that differ in launch, version, dataset, agent, model, serving providers, backend or N are refused unless <code>--force</code>. Shards whose lists hold different units, and two trials of one unit, are refused always.</td>
+</tr>
+<tr>
+<td><code>cli prove --shard I/N</code></td>
+<td>The controls and the leak check on that shard's units; each record says <code>shard</code></td>
+</tr>
+<tr>
+<td>Different options per shard</td>
+<td>Shards of one launch may differ in <code>--bench-option</code> (a unit that needs a service its machine serves); the merged config keeps each shard's in <code>merged_from</code></td>
+</tr>
+<tr>
+<td><code>cli prove --job nop=MERGED</code></td>
+<td>Checks a merged launch of a control against its bound instead of running it. The job and each of its trials name that benchmark, version, control and job; each unit of the dataset has one trial, scored 0 to 1; the units check passes. <code>--dataset</code> named, no <code>--limit</code> or <code>--shard</code>. The record names the job and its options</td>
+</tr>
+</tbody>
+</table>
+<div class="language-bash highlight"><span class="filename">Two machines, one merge</span><pre><span></span><code>nullius<span class="w"> </span>standard<span class="w"> </span>run<span class="w"> </span>humaneval<span class="w"> </span>oracle<span class="w"> </span><span class="na">--shard</span><span class="w"> </span><span class="m">1</span>/2<span class="w"> </span><span class="na">--limit</span><span class="w"> </span><span class="m">6</span><span class="w">   </span><span class="c1"># machine 1</span>
+nullius<span class="w"> </span>standard<span class="w"> </span>run<span class="w"> </span>humaneval<span class="w"> </span>oracle<span class="w"> </span><span class="na">--shard</span><span class="w"> </span><span class="m">2</span>/2<span class="w"> </span><span class="na">--limit</span><span class="w"> </span><span class="m">6</span><span class="w">   </span><span class="c1"># machine 2</span>
+nullius<span class="w"> </span>standard<span class="w"> </span>merge<span class="w"> </span>jobs_standard/*__shard-*<span class="w"> </span><span class="na">-o</span><span class="w"> </span>jobs_standard/humaneval-oracle
+</code></pre></div>
+<h2 id="from-the-app">From the app<a class="headerlink" href="#from-the-app" title="Permanent link">&para;</a></h2>
+<p>The <a href="../builder/">builder</a> runs the standard; what it adds:</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The builder</td>
+<td>Each dataset with each choice is a <code>cli run --from-run</code> and a job (<code>&lt;name&gt;-&lt;dataset&gt;-&lt;agent&gt;</code>); each machine a shard and a job (<code>&lt;name&gt;-shard-&lt;I&gt;of&lt;N&gt;</code>)</td>
+</tr>
+<tr>
+<td>A run on a host</td>
+<td>Runs the running backend and effective catalogue: source edits, user entries and catalogue-local dataset files are included, configuration and credential stores excluded; needs <code>python3</code>, <code>git</code> and, for the container backend, Docker or Podman; <code>uv</code> is installed when missing. On the local backend a host without <code>npm</code> is refused. The job is mirrored back every 10 s</td>
+</tr>
+<tr>
+<td>Agents and Capabilities tabs</td>
+<td>Each definition's ports proven and the benchmarks it runs; <em>Prove its ports</em> runs <code>cli conform --from-run</code> here, with local processes or a container, and updates its proofs</td>
+</tr>
+<tr>
+<td>A benchmark's page</td>
+<td>Its proofs per dataset; <em>Run control checks</em> runs <code>cli prove --from-run</code> here, handed no key unless the benchmark is judged. A failed check is kept under <code>proven.&lt;dataset&gt;.failed</code> until it passes</td>
+</tr>
+</tbody>
+</table>
+<h2 id="import-by-hand">Import by hand<a class="headerlink" href="#import-by-hand" title="Permanent link">&para;</a></h2>
+<p><code>cli</code> stands for the installed <code>nullius standard</code> command, or
+<code>PYTHONPATH=app python3 -m nullius.standard.cli</code> from a source checkout. Keys
+come from the environment, then the user <code>settings.json</code>. Source and installed
+commands share the user storage shown by <code>nullius paths</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Subcommand</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list</code></td>
+<td>Every definition, its offers, which pairs fit</td>
+</tr>
+<tr>
+<td><code>check</code></td>
+<td>Check the definitions, or one file</td>
+</tr>
+<tr>
+<td><code>fit</code></td>
+<td>What can run a benchmark, and why the rest cannot</td>
+</tr>
+<tr>
+<td><code>new</code></td>
+<td>A definition to fill in</td>
+</tr>
+<tr>
+<td><code>conform</code></td>
+<td>Run the kits, record what passed</td>
+</tr>
+<tr>
+<td><code>run</code></td>
+<td>Run a benchmark into a job</td>
+</tr>
+<tr>
+<td><code>fidelity</code></td>
+<td>Does ACP send the model the same requests as the agent's own command?</td>
+</tr>
+<tr>
+<td><code>prove</code></td>
+<td>A benchmark's controls, units and leak check; record what passed</td>
+</tr>
+<tr>
+<td><code>merge</code></td>
+<td>Merge the shard jobs of one launch into one job</td>
+</tr>
+</tbody>
+</table>
+<p>The user catalogue overlays bundled entries by whole folder: a key in
+<code>benchmarks/</code>, <code>agents/</code> or <code>capabilities/</code> replaces that complete entry, without
+mixing files. Editing a bundled entry copies it into the user catalogue. <strong>Use bundled entry</strong> on its page removes the user copy and its
+local proof records; saved runs and credentials remain.</p>
+<h3 id="a-benchmark">A benchmark<a class="headerlink" href="#a-benchmark" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>Scaffold it.</strong> <code>cli new benchmark KEY</code> (<code>--family capability --port cap.memory/v1</code> for a capability benchmark) writes <code>benchmarks/&lt;key&gt;/standard.json</code> and <code>driver.py</code> under your user catalogue (<code>nullius paths</code>).</li>
+<li><strong>Pin the data.</strong> <code>upstream.repository</code> and <code>upstream.tested</code>, a full commit: the latest release tag's (<code>upstream.tag</code>; an annotated tag's commit is the <code>^{}</code> line of <code>git ls-remote --tags</code>), a default-branch commit only without a release. Each dataset: its <code>path</code> in the upstream or its <code>url</code> at a revision, its <code>sha256</code> and <code>units</code>. Installs and upstreams go under <code>STANDARD_DIR</code> (<code>~/.local/share/nullius/standard</code> on Linux by default), downloaded datasets under its <code>datasets/</code> or <code>STANDARD_DATA_DIR</code>.</li>
+<li><strong>Choose the needs.</strong> The fewest ports: <code>agent.workspace/v1</code> for files, <code>agent.search/v1</code> for search and source retrieval, <code>agent.tools/v1</code> for MCP tools, <code>agent.conversation/v1</code> if a user speaks more than once; a skill the units cannot be done without goes in <code>needs_skills</code>.</li>
+<li><strong>Write the driver.</strong> It answers the <a href="#driver-ops">ops below</a>; the dataset file is <code>$NULLIUS_DATASET</code> (empty for a dataset with no <code>path</code> or <code>url</code>), the upstream <code>$NULLIUS_UPSTREAM</code>, the version <code>$NULLIUS_VERSION</code>. Keep the tests out of the workspace until <code>score</code>; prints go to stderr.</li>
+<li><strong>Its own options</strong>, when the upstream offers a choice a run should make (<a href="#benchmark-options">below</a>).</li>
+<li><strong>Add the catalogue entry.</strong> <code>benchmark.json</code> beside it, with <code>standard</code> in <code>harness</code>. A contribution to the bundled catalogue also adds its mark in <code>app/static/catalogue/marks.svg</code>.</li>
+<li><strong>Declare its controls</strong> (<a href="#controls-and-proofs">Controls and proofs</a>).</li>
+<li><strong>Check, prove, try.</strong> <code>cli check</code>, <code>cli prove KEY --limit 3</code>, <code>cli run KEY reference --model gpt-5-mini --limit 2 --unsandboxed</code>.</li>
+</ol>
+<h4 id="driver-ops">Driver ops<a class="headerlink" href="#driver-ops" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Op</th>
+<th>Sent</th>
+<th>Replies</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>units</code></td>
+<td><code>dataset</code>, <code>setup</code></td>
+<td>Every unit id</td>
+</tr>
+<tr>
+<td><code>setup</code></td>
+<td><code>unit</code>, <code>dir</code>; <code>attempt</code> with <code>limits.attempts</code>; <code>participant</code> (<code>agent</code>, <code>capability</code> or <code>control</code>) with <code>driver.participant</code></td>
+<td><code>{prompt}</code>, any <code>mcp</code> servers, <code>environment</code>, an own image's <code>image</code>, <code>prepare</code>, <code>internet</code> and <code>verify</code>, and <code>agent_seconds</code>, the unit's own agent timeout (up to 6 hours, instead of <code>limits.turn_seconds</code>)</td>
+</tr>
+<tr>
+<td><code>turn</code></td>
+<td>The transcript so far; <code>simulator: {model, base_url, key}</code> when there is one; <code>judge</code> for an upstream that grades as the conversation ends; <code>attempt</code> with <code>limits.attempts</code></td>
+<td>The next message, <code>{done: true}</code>, or <code>restart</code></td>
+</tr>
+<tr>
+<td><code>produce</code></td>
+<td>A capability benchmark's recall, <code>base_url</code> and <code>key</code></td>
+<td>The reading, through the relay</td>
+</tr>
+<tr>
+<td><code>answer</code></td>
+<td><code>unit, dir, setup, model, base_url, key</code></td>
+<td><code>{answer}</code>: the upstream's own answerer, for a <a href="#setups-as-published-your-model-your-agent-or-capability">setup</a></td>
+</tr>
+<tr>
+<td><code>score</code></td>
+<td><code>unit, dir, transcript, answer</code>, <code>setup</code>, <code>verified</code> for an own image, <code>judge: {model, base_url, key}</code> when judged</td>
+<td><code>{reward, detail}</code>, and <code>passed</code> when the benchmark passes or fails; <code>parts: {n, by, parts}</code> when the reward is a mean over several parts (a conversation's questions), so the job's mean weighs it by <code>n</code> and breaks it down by <code>by</code>; <code>stopped</code>, the reason of a stop asked while the unit ran, kept as <code>verifier_result.stopped</code></td>
+</tr>
+<tr>
+<td><code>oracle</code></td>
+<td><code>{unit, dir}</code></td>
+<td><code>{answer}</code>, the reference; a workspace benchmark also writes it into <code>dir</code></td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td><code>{unit, dir}</code>, with <code>driver.unit_end</code>, once a unit an agent ran has ended, also after a stop, when its <code>setup</code> was sent and the driver still runs with no request left unanswered</td>
+<td><code>{}</code></td>
+</tr>
+<tr>
+<td><code>task_given</code></td>
+<td><code>{unit, dir}</code>, with <code>driver.task_given</code>, just before an agent is sent its task: its first prompt, or its command</td>
+<td><code>{}</code> once the benchmark's side has taken it; a failure ends the unit before the task is sent</td>
+</tr>
+</tbody>
+</table>
+<p>An <code>answer</code> or <code>score</code> error that begins <code>EnvironmentSetupError:</code>, <code>VerifierError:</code>, <code>CancelledError:</code> or <code>CauseUnknownError:</code> keeps that kind.</p>
+<table>
+<thead>
+<tr>
+<th>Field in <code>standard.json</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gated</code></td>
+<td><code>true</code> for a benchmark whose tasks are gated: a unit's failing model endpoint (the agent's, the judge's, the simulated user's) is kept as its status and class, never the provider's words</td>
+</tr>
+<tr>
+<td><code>score.judge</code></td>
+<td><code>{model, says}</code>: the official judge. Its route (<code>&lt;unit&gt;-judge</code>) is asked as that model, recorded beside the unit's calls, never as the agent's. <code>cli run --judge-model</code> asks another</td>
+</tr>
+<tr>
+<td><code>simulator</code></td>
+<td><code>{model, says}</code>, only with <code>agent.conversation/v1</code>: the user's model, on <code>&lt;unit&gt;-simulator</code>. The conversation opens with a <code>turn</code> on an empty transcript, its message after <code>setup</code>'s prompt and a blank line. A control never asks it. <code>cli run --simulator-model</code> asks another</td>
+</tr>
+<tr>
+<td><code>leaderboard</code></td>
+<td><code>{says, simulator?, judge?, bench_options?, repeat?}</code>: what the upstream's leaderboard fixes besides the ranked model, from its own submission rules - the user simulator's and judge's models, the benchmark's options it sets and the fewest attempts per unit. The builder then offers <strong>Like the leaderboard</strong></td>
+</tr>
+<tr>
+<td><code>limits.turns</code></td>
+<td>At most this many agent turns in a conversation (default 20; <code>cli run --max-turns</code> forces another)</td>
+</tr>
+<tr>
+<td><code>limits.turn_seconds</code></td>
+<td>The agent's whole work on a unit, every turn of a conversation included (default 900; a task's <code>agent_seconds</code>, a setup's own <code>turn_seconds</code> or <code>cli run --timeout agent=</code> before it)</td>
+</tr>
+<tr>
+<td><code>limits.setup_seconds</code></td>
+<td>How long <code>setup</code> may take, in seconds, for a unit an agent runs; every other unit keeps 600; <code>cli run --timeout setup=</code> forces either. A driver's own bound still applies</td>
+</tr>
+<tr>
+<td><code>limits.score_seconds</code></td>
+<td>How long <code>score</code> may take (default 600; <code>cli run --timeout score=</code> before it)</td>
+</tr>
+<tr>
+<td><code>limits.call_seconds</code></td>
+<td>How long the relay waits for one model call's reply (default 900). A benchmark whose agent waits longer for a call sets it above that agent's own wait, so the agent's client, not the relay, ends a long call</td>
+</tr>
+<tr>
+<td><code>driver.participant</code></td>
+<td><code>true</code>: <code>setup</code> is also sent <code>participant</code>, the kind of what runs the unit, for a driver that starts something only an agent uses</td>
+</tr>
+<tr>
+<td><code>driver.unit_end</code></td>
+<td><code>true</code>: the driver is sent <code>end</code> (<code>unit</code>, <code>dir</code>) once each unit an agent ran has ended, scored or not, so that what its setup started for the agent ends with the unit. A control's or a setup's unit gets none</td>
+</tr>
+<tr>
+<td><code>driver.task_given</code></td>
+<td><code>true</code>: the driver is sent <code>task_given</code> before each agent is given its task, and the task waits for its answer: <a href="../ports/agent-computer-v1/#the-window-before-the-task">the computer port</a> closes its window before the task there. A control's or a setup's unit gets none</td>
+</tr>
+<tr>
+<td><code>limits.attempts</code></td>
+<td>How the upstream tells attempts apart; the driver is then sent <code>attempt</code> with <code>setup</code>, <code>turn</code> and <code>answer</code></td>
+</tr>
+<tr>
+<td><code>units.redistribute</code></td>
+<td><code>false</code> when the data may not be redistributed: <code>cli prove</code> then records no unit id</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Call the upstream, never copy it</p>
+<p>The driver imports the upstream from <code>$NULLIUS_UPSTREAM</code> and calls its loader, prompts, scorer, judge and loop. Never patch its bugs: say it in the limitations; a fix is a fork's, brought in as a <a href="#versions">version</a>.</p>
+</div>
+<h4 id="the-drivers-environment">The driver's environment<a class="headerlink" href="#the-drivers-environment" title="Permanent link">&para;</a></h4>
+<p>The upstream's dependencies go in <code>driver.install</code> (a capability's <code>install</code> is the same block), installed once per digest under <code>drivers/&lt;key&gt;/&lt;digest&gt;/</code> in <code>STANDARD_DIR</code> by an installer handed no variable named like a secret; <code>{install}</code> in <code>driver.command</code> names it. A driver without one runs on the machine's <code>python3</code>, outside Nullius's own interpreter. A Docker Original setup's driver runs in its own container.</p>
+<div class="language-json highlight"><span class="filename">standard.json · driver</span><pre><span></span><code><span class="nt">"driver"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"{install}/.venv/bin/python"</span><span class="p">,</span><span class="w"> </span><span class="s2">"{here}/driver.py"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"install"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"python"</span><span class="p">:</span><span class="w"> </span><span class="s2">"3.12"</span><span class="p">,</span><span class="w"> </span><span class="nt">"pip"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"openai==1.35.1"</span><span class="p">,</span><span class="w"> </span><span class="s2">"backoff==2.2.1"</span><span class="p">],</span>
+<span class="w">              </span><span class="nt">"indexes"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://download.pytorch.org/whl/cpu"</span><span class="p">,</span><span class="w"> </span><span class="nt">"packages"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"torch==2.5.1"</span><span class="p">]}]}</span>
+<span class="p">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pip</code></td>
+<td><code>name==version</code> or <code>name @ git+https://repository@&lt;full 40-character commit&gt;</code></td>
+</tr>
+<tr>
+<td><code>python</code></td>
+<td>The interpreter version</td>
+</tr>
+<tr>
+<td><code>indexes</code></td>
+<td>Packages from another index</td>
+</tr>
+<tr>
+<td><code>wheels</code></td>
+<td>A wheel served by URL only (a model package such as spaCy's <code>en_core_web_sm</code>), <code>{url, sha256}</code>: refused unless the file matches, resolved with <code>pip</code></td>
+</tr>
+<tr>
+<td><code>project</code></td>
+<td>The upstream itself, from its clone; <code>locked: true</code> installs it at its own lock file's pins (<code>uv export --frozen</code>), <code>pip</code> resolved beside them</td>
+</tr>
+<tr>
+<td><code>virtual</code></td>
+<td>With <code>locked</code>: the lock's pins without the project itself; the driver imports the upstream from its clone</td>
+</tr>
+<tr>
+<td><code>extras</code>, <code>prefetch</code></td>
+<td>The project's extras; what to download ahead</td>
+</tr>
+<tr>
+<td><code>commands</code></td>
+<td>The upstream's own install steps, run last in the install folder (<code>{install}</code>)</td>
+</tr>
+</tbody>
+</table>
+<h4 id="benchmark-options">Benchmark options<a class="headerlink" href="#benchmark-options" title="Permanent link">&para;</a></h4>
+<table>
+<thead>
+<tr>
+<th>Key of an option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>summary</code>, <code>values</code> or <code>pattern</code>, <code>example</code>, <code>default</code></td>
+<td>What it changes, its allowed choices or input pattern, and its value when unset. <code>example</code>, optional and checked when given, is a value the pattern allows besides the default</td>
+</tr>
+<tr>
+<td><code>datasets</code></td>
+<td>The datasets it applies to</td>
+</tr>
+<tr>
+<td><code>about</code></td>
+<td>A line about each value</td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>A name for some values, shown in their place; a recipe and the CLI keep the value</td>
+</tr>
+<tr>
+<td><code>needs</code></td>
+<td>What a value needs: an <code>embeddings</code> model, a <code>reranker</code> model, <code>host</code> requirements, named <code>files</code>, or on a Where option the <code>vm</code> each unit boots (<code>{"memory_gb": 4}</code>)</td>
+</tr>
+<tr>
+<td><code>when</code></td>
+<td>Another option's values that make it apply</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td><code>true</code>: a bound of the upstream's own (steps, errors)</td>
+</tr>
+<tr>
+<td><code>step</code></td>
+<td><code>where</code>: where the work runs, such as the VMs' provider, asked on Where, one value as fixed; <code>dataset</code>: what its datasets need, asked on Dataset for the datasets it applies to</td>
+</tr>
+<tr>
+<td><code>by</code></td>
+<td>Its default under each value of another option, e.g. each OSWorld agent's own steps</td>
+</tr>
+<tr>
+<td><code>setups</code></td>
+<td><code>["original"]</code>, <code>["original", "model"]</code>: a setting of the paper's pipeline. Without it the option is the port's (<code>["yours"]</code>); <code>["agent"]</code>: an agent's run alone, never a capability's or a control's</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Temperature</strong> in GSM8K and HumanEval's Original setups: a non-negative decimal, or <code>default</code> for the provider's own (<code>--bench-option temperature=0.5</code>).</li>
+<li><strong>Read</strong> by the driver as <code>NULLIUS_OPTION_&lt;NAME&gt;</code>; set with <code>cli run --bench-option NAME=VALUE</code>.</li>
+<li><strong><code>embeddings</code></strong>: the value gets the run's own relay as the driver's <code>OPENAI_BASE_URL</code> (and its MCP servers'), the model pinned on its route. Bare OpenAI model names work on OpenAI or OpenRouter; qualified names such as <code>qwen/qwen3-embedding-8b</code> require OpenRouter. A judge route handed to litellm goes in its <code>api_base</code>.</li>
+<li><strong><code>reranker</code></strong>: the chat model used by the upstream search. The driver receives one <code>OPENAI_BASE_URL</code>: embeddings requests use the embedding pin when present, while chat and Responses requests use the reranker pin. A BM25 reranker needs no embedding model. Both models count toward the run's price requirements and spending cap.</li>
+<li><strong><code>files</code></strong>: a benchmark declares <code>{name: {url: "https://…", sha256: "…"}}</code>; an option value names them with <code>needs.files: [name]</code>. A needs block may add <code>when: {other_option: [values]}</code> to require its resources only under those selections. Only active options and needs fetch files, once per digest under <code>STANDARD_DATA_DIR</code> (the dataset cache by default), refusing a mismatched download. The driver receives each path as <code>NULLIUS_FILE_&lt;NAME&gt;</code> (upper case). Names use lower case letters and underscores.</li>
+<li><strong><code>host</code></strong>: <code>{label, summary, check: [programs on PATH], install: {apt, npm}}</code>, <code>label</code> the name a page shows, the key without it; hardware (a CUDA GPU, by <code>nvidia-smi</code>) has no <code>install</code>. Optional <code>gpu_memory_mb</code> is a positive whole number of MiB required on the largest GPU, read with <code>nvidia-smi</code> (total memory, not free memory or the sum across cards). Insufficient memory is refused, naming the required and available amounts. A run refuses missing programs and says the install commands when supplied.</li>
+<li><strong>One integration per benchmark.</strong> Add supported behavior as options on that entry, not numbered integration revisions. Record the selected options with each run and revalidate affected proofs.</li>
+</ul>
+<h3 id="an-agent">An agent<a class="headerlink" href="#an-agent" title="Permanent link">&para;</a></h3>
+<p>Follow <a href="../agents/add-manually/">Add an agent manually</a>.</p>
+<p>Agent <code>prepare</code> runs as root in own-image containers only. Requested public
+access ends and leftover processes stop before startup; failure refuses the unit.</p>
+<p>Root workspace conformance uses <code>--fixture-image</code> with a digest-pinned image
+running as root, with Python and git. The proof records its image and root user; it does
+not prove a benchmark instance or broaden benchmark restrictions. Capped
+conformance requires current prices for every model called.</p>
+<h3 id="a-capability">A capability<a class="headerlink" href="#a-capability" title="Permanent link">&para;</a></h3>
+<p>Follow <a href="../capabilities/add-manually/">Add a capability manually</a>.</p>
+<h3 id="versions">Versions<a class="headerlink" href="#versions" title="Permanent link">&para;</a></h3>
+<p>An agent or a capability may keep several versions in its one file: an older release beside a newer one, or a package that moved.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>versions</code></td>
+<td>Each version's <code>upstream</code>, <code>install</code>, and when it must, <code>start</code>, <code>model</code> or <code>env</code>; <code>default</code> names the one offered</td>
+</tr>
+<tr>
+<td>Naming</td>
+<td><code>codex@2.2.2</code> wherever a key is taken; a bare <code>codex</code> is its default</td>
+</tr>
+<tr>
+<td><code>cli new version KEY VERSION</code></td>
+<td>Adds one from the default's block, nothing proven; a file without <code>versions</code> is turned into one first, proofs kept</td>
+</tr>
+<tr>
+<td>Proof per version</td>
+<td>A version runs nothing until <code>cli conform KEY@VERSION</code> passes; without <code>versions</code>, a proof on another <code>upstream.version</code> does not count</td>
+</tr>
+<tr>
+<td>In jobs</td>
+<td>In the job name (<code>…__codex-2.2.2</code>) and the trial's <code>agent_info</code></td>
+</tr>
+<tr>
+<td><code>upstream.core</code></td>
+<td>Which core an adapter runs; pin it in <code>install</code> when the adapter names a range (Codex 2.2.2 pins <code>@openai/codex@0.160.1</code>)</td>
+</tr>
+<tr>
+<td>Schema</td>
+<td>Stays <code>nullius.agent/v1</code> (<code>nullius.capability/v1</code>): a file without <code>versions</code> is one version</td>
+</tr>
+</tbody>
+</table>
+<p><strong>A benchmark</strong> normally has one integration with its upstream commit pinned. Explicit upstream releases or user-requested forks may use the version mechanism below. Keep only proofs belonging to the retained implementation; never copy older proofs to fill missing results.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What differs</td>
+<td><code>upstream</code>, <code>datasets</code>, <code>driver</code> (its <code>install</code> with it), <code>mcp_servers</code>, <code>score</code>, <code>limits</code>, <code>controls</code>, <code>environments</code>; proofs belong to that version alone</td>
+</tr>
+<tr>
+<td>Naming</td>
+<td><code>KEY@VERSION</code> in <code>cli run</code>, <code>cli prove</code>, <code>cli fit</code> and the recipe's <code>benchmark</code></td>
+</tr>
+<tr>
+<td>In jobs</td>
+<td><code>…__KEY-VERSION__…</code> in the name; <code>standard.benchmark_version</code> and <code>standard.benchmark_ref</code> in <code>config.json</code></td>
+</tr>
+<tr>
+<td>A fork is a version</td>
+<td><code>versions.&lt;name&gt;.upstream = {repository, tag, tested}</code>, never a patch of ours; cloned at its commit (<code>upstreams/&lt;key&gt;/&lt;commit&gt;/</code>), its datasets checked by their own <code>sha256</code>; a private repository uses the machine's git credentials. It proves its own controls (<code>cli prove KEY@NAME</code>)</td>
+</tr>
+<tr>
+<td>A release is the default</td>
+<td>An earlier untagged pin stays as a version with <code>upstream.branch</code> (<code>main</code>): shown as <code>main (044bc33)</code></td>
+</tr>
+<tr>
+<td>Its page</td>
+<td><code>benchmark.json</code> <code>versions.&lt;name&gt;</code>: whole <code>good_to_know</code>, <code>upstream_limitations</code>, <code>limitations</code>, and <code>datasets.&lt;key&gt;</code> <code>tasks</code>, <code>notes</code>, <code>verifier</code>; the page and builder switch all of it with the version</td>
+</tr>
+</tbody>
+</table>
+<h3 id="options">Options<a class="headerlink" href="#options" title="Permanent link">&para;</a></h3>
+<p><code>options</code> lists what a run may set of an agent's behaviour, at the top of the file or in a version.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shape</td>
+<td>A <code>summary</code>, <code>values</code> (or a <code>pattern</code>, with an optional <code>example</code>) and a <code>default</code>, the vendor's own; the summary says where it comes from</td>
+</tr>
+<tr>
+<td>Reaches the agent</td>
+<td>As <code>{opt_&lt;name&gt;}</code> in <code>model.env</code>, <code>env</code>, or a file <code>model.files</code> writes; <code>cli check</code> refuses a slot naming no option, and a default the option does not allow</td>
+</tr>
+<tr>
+<td>Set</td>
+<td><code>cli run</code> and <code>cli conform</code> take <code>--option name=value</code> (repeatable)</td>
+</tr>
+<tr>
+<td>Recorded</td>
+<td>Every value under <code>standard.options</code> in <code>config.json</code>, defaults included</td>
+</tr>
+<tr>
+<td>Fair by construction</td>
+<td>A setting one agent has, every agent whose upstream has it declares under the same name (<code>reasoning_effort</code>). <code>default</code> leaves it unset where the vendor sends nothing; the relay records the effort each request asked for (<code>request.reasoning_effort</code>)</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">Write a setting explicitly when an adapter and the CLI would each fill it their own way</p>
+<p>Codex's <code>reasoning_effort</code> is always written into its <code>config.toml</code> as <code>model_reasoning_effort</code>, default <code>medium</code>.</p>
+</div>
+<h3 id="fidelity">Fidelity<a class="headerlink" href="#fidelity" title="Permanent link">&para;</a></h3>
+<p><code>cli fidelity AGENT[@VERSION] --model M --unsandboxed</code> asks whether ACP sends the model the same requests as the agent's own CLI.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The CLI</td>
+<td>The version's <code>fidelity.command</code>, a template carrying <code>{prompt}</code> (Codex: <code>codex exec --skip-git-repo-check --json -- {prompt}</code>)</td>
+</tr>
+<tr>
+<td>The runs</td>
+<td>The workspace kit's two units both ways, twice each, alternating, at the same paths, each way on its own relay routes</td>
+</tr>
+<tr>
+<td>Not recorded</td>
+<td>The prompt: <code>instructions</code>, each tool and each <code>input</code> item are kept as a digest; <code>client_metadata</code> and <code>prompt_cache_key</code> are left out</td>
+</tr>
+<tr>
+<td>Compared</td>
+<td>Configuration fields over every request (<code>reasoning.effort</code>, <code>tools[&lt;name&gt;]</code>, <code>instructions</code>, <code>include</code>, …) and each unit's first request item by item (<code>input[i]</code>); a field that differs between two runs of the same way is noise</td>
+</tr>
+<tr>
+<td>Verdict</td>
+<td><code>same</code> or <code>differs</code>, with the fields, written into the version's <code>proven</code> as <code>fidelity</code>; non-zero exit when a field differs</td>
+</tr>
+</tbody>
+</table>
+<h2 id="with-an-assistant">With an assistant<a class="headerlink" href="#with-an-assistant" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Open <strong>Add</strong> from Benchmarks, Agents or Capabilities.</li>
+<li>Enter a name, source and optional remark. Copy the generated prompt into
+   your coding assistant.</li>
+<li>Review its proposed integration and reported evidence.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>Brings in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/import-benchmark</code></td>
+<td>A benchmark; chooses Harbor or the Nullius standard first</td>
+</tr>
+<tr>
+<td><code>/import-standard</code></td>
+<td>A benchmark through the Nullius standard</td>
+</tr>
+<tr>
+<td><code>/import-agent</code></td>
+<td>An agent</td>
+</tr>
+<tr>
+<td><code>/import-capability</code></td>
+<td>A capability</td>
+</tr>
+</tbody>
+</table>
+<p>The prompt includes your writable catalogue path. An assistant on another
+machine uses a source checkout and asks you to update Nullius. Skills live under <code>.claude/skills/&lt;name&gt;/SKILL.md</code>;
+install them in the assistant or give it the checkout.</p>
+<p>Use pinned upstream code. Review any proposed custom implementation before it
+is written; accept conformance and trial results with inspectable evidence
+and stated gaps. Model-backed checks incur provider charges.</p>
+<h2 id="setups-as-published-your-model-your-agent-or-capability">Setups: as published, your model, your agent or capability<a class="headerlink" href="#setups-as-published-your-model-your-agent-or-capability" title="Permanent link">&para;</a></h2>
+<p>One <strong>Original</strong> procedure, with participant and model chosen independently in
+the builder.</p>
+<p>Recipes use <code>others: ["original"]</code> for the upstream pipeline and a single
+<code>model</code> field. <code>model_choice: "paper"</code> restricts it to the benchmark's declared
+paper models when it lists them, and keeps the official user simulator and judge
+(<code>simulator_model</code> and <code>judge_model</code> empty or the official names);
+<code>"leaderboard"</code>, on a benchmark that declares a <code>leaderboard</code>, leaves the model
+free and runs the leaderboard's simulator and judge, its options and at least its
+attempts; <code>"any"</code> accepts a provider model ID and other simulator and judge models. The model
+filter also applies to selected agents and capabilities.</p>
+<p>The driver has two execution methods:
+<code>original</code> sends a declared model as the provider serves it; <code>model</code> substitutes
+a chosen model while preserving the upstream's <code>runs_as</code> window and prompt.
+The recipe
+compiler selects the method from the model choice. A benchmark whose upstream
+already accepts arbitrary models needs only the <code>original</code> method.</p>
+<div class="language-json highlight"><span class="filename">standard.json · setups</span><pre><span></span><code><span class="nt">"setups"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"original"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"models"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"gpt-4-turbo"</span><span class="p">,</span><span class="w"> </span><span class="s2">"gpt-3.5-turbo-16k"</span><span class="p">],</span><span class="w"> </span><span class="nt">"default"</span><span class="p">:</span><span class="w"> </span><span class="s2">"gpt-4-turbo"</span><span class="p">,</span>
+<span class="w">               </span><span class="nt">"served_as"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"gpt-3.5-turbo-16k"</span><span class="p">:</span><span class="w"> </span><span class="s2">"gpt-3.5-turbo"</span><span class="p">},</span><span class="w"> </span><span class="nt">"providers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"openai"</span><span class="p">:</span><span class="w"> </span><span class="s2">""</span><span class="p">,</span><span class="w"> </span><span class="nt">"openrouter"</span><span class="p">:</span><span class="w"> </span><span class="s2">"openai/"</span><span class="p">},</span>
+<span class="w">               </span><span class="nt">"units"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"noun"</span><span class="p">:</span><span class="w"> </span><span class="s2">"conversation"</span><span class="p">,</span><span class="w"> </span><span class="nt">"nouns"</span><span class="p">:</span><span class="w"> </span><span class="s2">"conversations"</span><span class="p">},</span><span class="w"> </span><span class="nt">"turn_seconds"</span><span class="p">:</span><span class="w"> </span><span class="mi">3600</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"model"</span><span class="p">:</span><span class="w">    </span><span class="p">{</span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span><span class="w"> </span><span class="nt">"runs_as"</span><span class="p">:</span><span class="w"> </span><span class="s2">"gpt-4-turbo"</span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>original</code> driver method</td>
+<td>A model of <code>models</code> only, by the name the upstream knows; the relay sends it as <code>served_as</code> says, with the prefix <code>providers</code> gives. A provider not in <code>providers</code> is refused. A model the upstream asks besides the answerer is a <code>side_models</code> entry. Without <code>models</code>, any model: its own agent runs as the run's model</td>
+</tr>
+<tr>
+<td><code>model</code> driver method</td>
+<td>The upstream is told <code>runs_as</code> (its window, batching and token budget) while the relay sends the model chosen. A model that reasons by default can spend that budget thinking: a last reply with neither text nor a tool call is <code>OutputLengthExceededError</code>. A last Responses reply that <code>failed</code> is an API error. A runner that fails after the unit is asked to stop is <code>CancelledError</code></td>
+</tr>
+<tr>
+<td><code>units</code></td>
+<td>A setup may count its own units; <code>units</code> is sent <code>setup</code></td>
+</tr>
+<tr>
+<td><code>answer</code></td>
+<td>Runs the upstream's answerer through the unit's relay; <code>score</code> is sent <code>setup</code> too. Local processes or the Original setup driver container</td>
+</tr>
+<tr>
+<td><code>comparable</code></td>
+<td><code>false</code> when no model of <code>models</code> is the paper's, so its runs compare with each other only; or the list of those models whose runs compare with the paper's (<code>paper</code>), when the setup runs several agents and only some are the paper's: the builder offers those alone as Like the paper, the others as Any of your choice</td>
+</tr>
+<tr>
+<td>Recorded</td>
+<td><code>standard.setup</code> in the config and each trial: its name, the model <code>asked</code> and <code>sent</code>, <code>comparable_with_paper</code>, and the benchmark's own agent that ran (<code>agent</code>), whose key is also the job's agent (<code>agent_info.name</code>)</td>
+</tr>
+<tr>
+<td>Attempts</td>
+<td><code>cli run --attempts K</code> runs each unit K times; <code>result.json</code> carries <a href="../field-guide/#attempts"><code>pass_hat_k</code></a></td>
+</tr>
+<tr>
+<td>Retries</td>
+<td><code>cli run --retries N</code> runs a failed attempt again: <a href="../cli/run/#retries">which failures</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="a-benchmarks-own-agents">A benchmark's own agents<a class="headerlink" href="#a-benchmarks-own-agents" title="Permanent link">&para;</a></h3>
+<p>A benchmark whose upstream ships several agent scripts (OSWorld's) keeps them in
+<code>agents.json</code> beside its <code>standard.json</code>. Each entry of its <code>agents</code> is an agent
+definition (<code>nullius.agent/v1</code>) that starts with <code>start.driver</code>: the upstream's
+own name for it (<code>agent</code>) and what the driver runs in the Original setup
+(<code>script</code>, <code>argv</code>, <code>env</code>, and whatever else the driver reads), with the <code>models</code>
+it is published with. It speaks no port, so it has no <code>offers</code> or <code>proven</code>.
+<code>common</code> and <code>aws</code> beside <code>agents</code> stay driver data.</p>
+<div class="language-json highlight"><span class="filename">agents.json · one entry</span><pre><span></span><code><span class="nt">"openai-cua"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"openai-cua"</span><span class="p">,</span><span class="w"> </span><span class="nt">"label"</span><span class="p">:</span><span class="w"> </span><span class="s2">"OpenAI CUA"</span><span class="p">,</span><span class="w"> </span><span class="nt">"summary"</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"models"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"computer-use-preview"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"start"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"driver"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"agent"</span><span class="p">:</span><span class="w"> </span><span class="s2">"openai_cua"</span><span class="p">,</span><span class="w"> </span><span class="nt">"script"</span><span class="p">:</span><span class="w"> </span><span class="s2">"scripts/python/run_multienv_openaicua.py"</span><span class="p">,</span><span class="w"> </span><span class="nt">"argv"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"..."</span><span class="p">],</span><span class="w"> </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"..."</span><span class="p">:</span><span class="w"> </span><span class="s2">"..."</span><span class="p">}}}</span>
+<span class="p">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Named</td>
+<td><code>&lt;benchmark&gt;:&lt;key&gt;</code>, e.g. <code>osworld1:openai-cua</code>; the key follows the key rule (lower case, digits, dashes)</td>
+</tr>
+<tr>
+<td>Derived, never written</td>
+<td>Where it comes from (<code>from</code>: <code>benchmark</code>; a catalogue agent's is <code>bundled</code> or <code>yours</code>) and <code>only_for</code>, its benchmark. A written <code>only_for</code> names that benchmark alone</td>
+</tr>
+<tr>
+<td><code>options.agent</code></td>
+<td><code>standard.json</code> writes its <code>label</code>, <code>summary</code> and <code>setups</code>; the loader rebuilds <code>values</code> (each entry's <code>start.driver.agent</code>, in order), <code>names</code>, <code>about</code> and <code>default</code> (the first)</td>
+</tr>
+<tr>
+<td>Checked</td>
+<td>Each entry's <code>models</code> are among <code>setups.original.models</code>; each upstream name once</td>
+</tr>
+<tr>
+<td>Offered</td>
+<td>On the Agents page and in the builder, for its benchmark only</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>As the Original setup, its upstream name as the agent option: <code>nullius standard run osworld1 original --bench-option agent=openai_cua</code>. Its jobs name it by its key (<code>openai-cua</code>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="every-setting-inventoried">Every setting, inventoried<a class="headerlink" href="#every-setting-inventoried" title="Permanent link">&para;</a></h3>
+<p>A benchmark's folder holds <code>upstream-settings.json</code>: every setting of every evaluation entry point of its upstream.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>entry</code></td>
+<td>The script the paper's numbers come from</td>
+</tr>
+<tr>
+<td><code>setting</code></td>
+<td>A flag, config key, environment variable or hard-coded variant</td>
+</tr>
+<tr>
+<td><code>values</code>, <code>default</code></td>
+<td>What it may be, what it is</td>
+</tr>
+<tr>
+<td><code>nullius</code></td>
+<td>Exactly one of <code>option:&lt;name&gt;</code>, <code>setup:original</code> or <code>setup:model</code>, <code>dataset:&lt;id&gt;</code>, <code>fixed:&lt;value&gt; - &lt;why&gt;</code>, <code>not offered - &lt;why&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>cli check</code> refuses a benchmark without it, a row without a decision, and a decision naming an option, setup or dataset no version has. What each <code>original</code> runs is on its page under <a href="../benchmarks/supported/">Supported benchmarks</a>.</p>
+<h2 id="controls-and-proofs">Controls and proofs<a class="headerlink" href="#controls-and-proofs" title="Permanent link">&para;</a></h2>
+<p>A benchmark proves itself by its two <strong>controls</strong>, <code>nop</code> and <code>oracle</code>, and two checks of its driver.</p>
+<div class="language-json highlight"><span class="filename">standard.json · controls</span><pre><span></span><code><span class="nt">"controls"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"nop"</span><span class="p">:</span><span class="w">    </span><span class="p">{</span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"nullius"</span><span class="p">,</span><span class="w"> </span><span class="nt">"from"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Nullius: no agent runs; the answer is empty and the workspace is left as setup made it."</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"oracle"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"official"</span><span class="p">,</span><span class="w"> </span><span class="nt">"from"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The test file's answer field: the authors' worked solution."</span><span class="p">,</span>
+<span class="w">             </span><span class="nt">"expect"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"at_least"</span><span class="p">:</span><span class="w"> </span><span class="mf">1.0</span><span class="p">}}</span>
+<span class="p">}</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nop</code></td>
+<td>No agent, no capability, the answer <code>""</code>, the workspace as <code>setup</code> left it; no driver op</td>
+</tr>
+<tr>
+<td><code>oracle</code></td>
+<td>The driver's <code>oracle</code> op gives the answer and, for a workspace benchmark, writes the reference solution; a capability benchmark's answer goes straight to <code>score</code></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td><code>official</code>, <code>adapter</code> or <code>nullius</code></td>
+</tr>
+<tr>
+<td><code>from</code></td>
+<td>Where it comes from, in a sentence</td>
+</tr>
+<tr>
+<td><code>expect</code></td>
+<td>The bound, a pass rate or a mean score; <code>{"at_most": 0}</code> for <code>nop</code>, <code>{"at_least": 1}</code> for <code>oracle</code> by default</td>
+</tr>
+<tr>
+<td><code>in_prompt</code></td>
+<td>On <code>oracle</code>: why a prompt may name its answer; the leak check then counts such units instead of failing them</td>
+</tr>
+</tbody>
+</table>
+<p><code>cli run KEY nop</code> and <code>cli run KEY oracle</code> need no <code>--model</code> and no <code>--unsandboxed</code>: no model is called but a judged benchmark's judge. The config and every trial record <code>standard.control</code>.</p>
+<p><code>cli prove KEY [--dataset D] [--limit N] [--bench-option NAME=VALUE ...] [--job nop=JOB_DIR]</code> runs, for each dataset:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Passes when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nop</code></td>
+<td>Nothing passes, or every score at the floor, up to its <code>expect</code></td>
+</tr>
+<tr>
+<td><code>oracle</code></td>
+<td>Everything passes, or every score at the ceiling, down to its <code>expect</code></td>
+</tr>
+<tr>
+<td><code>units</code></td>
+<td>Two <code>units</code> calls give the same ids: unique, plain enough to name a trial, as many as the dataset says</td>
+</tr>
+<tr>
+<td><code>leak</code></td>
+<td>After <code>setup</code>, the oracle's answer and the lines it writes are not already in the prompt or the workspace. A reference under 12 characters is not looked for; the record says how many were skipped</td>
+</tr>
+</tbody>
+</table>
+<p><code>--bench-option NAME=VALUE</code> sets the benchmark's own options for the units check's driver and each control's run, resolved and refused as <code>cli run</code> does them; the control job's config records the values.</p>
+<p>What passed is recorded per dataset in the version's <a href="#what-is-proven">proofs</a>; a failing check is taken back, and a run on fewer units does not replace one on more.</p>
+<div class="language-json highlight"><span class="filename">proofs.json · versions.&lt;version&gt;.proven</span><pre><span></span><code><span class="nt">"proven"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"test"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"units"</span><span class="p">:</span><span class="w">  </span><span class="p">{</span><span class="nt">"units"</span><span class="p">:</span><span class="w"> </span><span class="mi">1319</span><span class="p">,</span><span class="w"> </span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1319 ids, the same twice, unique"</span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"leak"</span><span class="p">:</span><span class="w">   </span><span class="p">{</span><span class="nt">"units"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"looked_for"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"short"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"3/3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"nop"</span><span class="p">:</span><span class="w">    </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0/3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.0</span><span class="p">,</span><span class="w"> </span><span class="nt">"expect"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"at_most"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.0</span><span class="p">},</span><span class="w"> </span><span class="nt">"units"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"job"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…__prove-nop"</span><span class="p">,</span>
+<span class="w">               </span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"nullius"</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"oracle"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="s2">"3/3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="mf">1.0</span><span class="p">,</span><span class="w"> </span><span class="nt">"expect"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"at_least"</span><span class="p">:</span><span class="w"> </span><span class="mf">1.0</span><span class="p">},</span><span class="w"> </span><span class="nt">"units"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="nt">"job"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…__prove-oracle"</span><span class="p">,</span>
+<span class="w">               </span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"official"</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">Not yet checked: parity</p>
+<p>The same answers scored by the driver and by the upstream's own evaluation, to the same verdicts.</p>
+</div>
+<h2 id="what-is-proven">What is proven<a class="headerlink" href="#what-is-proven" title="Permanent link">&para;</a></h2>
+<p>Definitions describe what runs; their sibling <code>proofs.json</code> records what passed.
+Proof runs update only that file. Each file names its <code>kind</code> and <code>key</code>, uses
+schema <code>nullius.proofs/v1</code>, and holds a <code>versions</code> map: the declared version,
+or <code>""</code> when the definition has no <code>upstream.version</code>. Each version holds its
+<code>proven</code>; a single-version agent or capability also keeps its generated <code>offers</code>
+there. Multi-version agents and capabilities derive offers from each version's proofs.</p>
+<p>Existing entries with embedded proofs still load when <code>proofs.json</code> is absent.
+When present, that file is authoritative; missing evidence never falls back to
+embedded records or another version.</p>
+<p>Each <code>proven</code> record holds its model, score, kit version, skills shown and, for a repeated check, its counts; never its job or date, which only the machine that ran it could read. <code>cli list</code> shows them all.</p>
+<h2 id="not-in-version-1">Not in version 1<a class="headerlink" href="#not-in-version-1" title="Permanent link">&para;</a></h2>
+<ul>
+<li>A cluster backend.</li>
+<li>Bridges to AgentBeats (A2A) and OpenEnv.</li>
+<li>The browser kit.</li>
+</ul>
+<div class="grid cards">
+<ul>
+<li>
+<p><a href="../agents/add-manually/">Add an agent</a></p>
+<p>Scaffold, pin, prove its ports.</p>
+</li>
+<li>
+<p><a href="../benchmarks/add-manually/">Add a benchmark</a></p>
+<p>A driver that calls the upstream.</p>
+</li>
+<li>
+<p><a href="../builder/">Run builder</a></p>
+<p>The standard from the builder.</p>
+</li>
+</ul>
+</div>
+<h2 id="capability-naming-compatibility">Capability naming compatibility<a class="headerlink" href="#capability-naming-compatibility" title="Permanent link">&para;</a></h2>
+<p>Earlier user catalogues using <code>features/</code>, <code>feature.json</code>,
+<code>nullius.feature/v1</code>, the <code>feature</code> family, or <code>feature.memory/v1</code> remain
+readable. Within one catalogue root,
+a canonical capability folder takes precedence over an older folder of the
+same key; user entries still override bundled entries. A missing or invalid
+user entry never silently falls back to the bundle.</p>
+<p>The older <code>new feature</code> command, <code>--family feature</code> and
+<code>--port feature.memory/v1</code> remain accepted aliases.</p>
+<p>Normal upstream scoring rules and expected use of a chosen model belong in
+<code>benchmark.json</code>'s <code>good_to_know</code> list, rendered as <strong>Good to know</strong>. Reserve
+<code>limitations</code> for unsupported behavior, methodological differences and material
+constraints. Attribute upstream rules explicitly; do not describe them as
+Nullius defects. Show one <strong>Original</strong> procedure. Model selection belongs on the Model step,
+not in setup labels. Declare <code>original.models</code>, provider mappings and
+<code>served_as</code> only from upstream evidence. <code>reference_agent</code> names an upstream
+agent for the first card; omit it for direct-model evaluation.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+<footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../settings/other/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Other">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Other
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../examples/new-benchmark/" class="md-footer__link md-footer__link--next" aria-label="Next: Harbor benchmark entry">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Harbor benchmark entry
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Nullius · Bring anything. Run it. Prove it.
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      
+        <script src="../assets/navigation.js"></script>
+      
+    
+  </body>
+</html>
