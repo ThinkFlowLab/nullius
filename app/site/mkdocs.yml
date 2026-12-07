@@ -60,6 +60,9 @@ extra_css:
   - assets/site.css
 extra:
   generator: false
+  version:
+    provider: mike
+    default: latest
   homepage: https://thinkflowlab.ai/nullius/
 copyright: Nullius · Bring anything. Run it. Prove it.
 validation:

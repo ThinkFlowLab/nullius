@@ -176,7 +176,7 @@ def _unit(unit):
     return domain, eid
 
 
-def units(dataset=None, setup=None):
+def units(dataset=None, setup=None, **_):
     if not os.environ.get("NULLIUS_DATASET"):
         name = os.environ.get("NULLIUS_DATASET_ID") or dataset or ""
         if name not in LISTS:
@@ -1041,10 +1041,10 @@ def _services(held, dir, domain, eid, until=None):
 
 
 @_letting_go
-def answer(unit, dir, setup, model, base_url, key, judge=None, **_):
+def answer(unit, dir, setup, model, base_url, key, judge=None, deadline=None, **_):
     if setup != "original":
         raise RuntimeError(f"unknown setup {setup}: OSWorld2 runs original and its null control")
-    until = time.time() + _turn_seconds() - EVALUATE_SECONDS - CLOSE_SECONDS
+    until = deadline and deadline - EVALUATE_SECONDS - CLOSE_SECONDS      # none given: no turn limit
     domain, eid = _unit(unit)
     with contextlib.ExitStack() as held:
         with _set_up():
@@ -1087,16 +1087,6 @@ def _fresh(dir):
     for name in [RESULTS] + [os.path.basename(p) for p in glob.glob(os.path.join(glob.escape(dir), "*.log"))]:
         if os.path.lexists(os.path.join(dir, name)):
             os.replace(os.path.join(dir, name), os.path.join(dir, f"{name}.{ns}"))
-
-
-def _turn_seconds():
-    with open(os.path.join(HERE, "standard.json"), encoding="utf-8") as f:
-        return json.load(f)["setups"]["original"]["turn_seconds"]
-
-
-def _score_seconds():
-    with open(os.path.join(HERE, "standard.json"), encoding="utf-8") as f:
-        return (json.load(f).get("limits") or {}).get("score_seconds") or 600
 
 
 def _acted(dir):
@@ -1322,7 +1312,7 @@ def score(*a, **kw):
             os.close(_OWN.pop())
 
 
-def _score(unit, dir, transcript=None, answer=None, setup=None, judge=None, **_):
+def _score(unit, dir, transcript=None, answer=None, setup=None, judge=None, deadline=None, **_):
     domain, eid = _unit(unit)
     if setup == "original":
         where = _result(dir, domain, eid)
@@ -1344,7 +1334,7 @@ def _score(unit, dir, transcript=None, answer=None, setup=None, judge=None, **_)
         raise RuntimeError(f"unknown setup {setup}: OSWorld2 runs original and its null control")
     if answer:
         raise RuntimeError("OSWorld2 has no agent side yet: agent.computer/v1 has no kit")
-    until = time.time() + _score_seconds() - 2 * CLOSE_SECONDS
+    until = deadline and deadline - 2 * CLOSE_SECONDS
     where = os.path.join(dir, RESULTS, "nop", domain, eid)
     failed = os.path.join(where, SETUP_FAILED)
     with contextlib.ExitStack() as held:
