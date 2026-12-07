@@ -1,9 +1,11 @@
 """The model endpoint every agent, driver and Module of a run is given.
 
 It listens on 127.0.0.1, holds the real key and adds it on the way out, so
-what it relays for never holds one: their requests carry a placeholder. Each
-unit has a route of its own, ``http://127.0.0.1:<port>/<tag>/v1``, so a call is
-known by the unit that made it without reading its content.
+what it relays for never holds one: their requests carry a placeholder, and an
+error, which can quote the key it was sent, is read whole, streamed or not, and
+passed back with the key cut out. Each unit has a route of its own,
+``http://127.0.0.1:<port>/<tag>/v1``, so a call is known by the unit that made
+it without reading its content.
 
 A reply is passed through as it arrives - a streamed one (server-sent events)
 byte for byte - and recorded once it is complete, one line per call in
@@ -1120,7 +1122,7 @@ class Relay:
             body = json.dumps({"error": {"message": "the relay could not reach the endpoint: " + self._said(e)}}).encode()
         streamed = r is not None and "text/event-stream" in kind
         whole = False                            # the reply read to its end: its connection can be kept
-        if r is not None and not streamed:
+        if r is not None and not (streamed and status == 200):      # an error is read whole, even streamed, to cut the key out
             try:
                 body, whole = r.read(), True
             except Exception as e:               # cut off mid-reply
@@ -1195,7 +1197,7 @@ class Relay:
                 if cost is not None:
                     rec["cost_usd"], rec["cost_from"] = cost, how
             if status != 200:
-                rec["error"] = cut_off or _said(status, body)
+                rec["error"] = cut_off or _clean(_said(status, body), self.secrets)
                 code, wait = _code(body), _retry_after(back)
                 if code:
                     rec["error_code"] = code
@@ -1263,7 +1265,7 @@ class Relay:
             back = back + [("Content-Type", kind)]
         for n, v in back:
             h.send_header(n, v)
-        if streamed:
+        if streamed and status == 200:
             if not r.getheader("Cache-Control"):
                 h.send_header("Cache-Control", "no-cache")
             try:
@@ -1296,6 +1298,9 @@ class Relay:
                 else:
                     conn.close()
                 conn = None
+            if status != 200:                    # an error can quote the key it was sent: never to the caller
+                for k in exchange_store.secret_keys(self.secrets):
+                    body = body.replace(k.encode(), b"[REDACTED]")
             h.send_header("Content-Length", str(len(body)))
             h.end_headers()
             try:
