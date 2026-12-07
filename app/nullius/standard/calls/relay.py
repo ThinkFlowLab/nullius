@@ -710,6 +710,28 @@ def forwarded(headers) -> Dict[str, str]:
     return out
 
 
+CHUNKED_MAX = 64 << 20              # a chunked request body past this is refused: it names no length to check first
+
+
+def dechunked(rfile) -> bytes:
+    """A request body sent ``Transfer-Encoding: chunked``, as Node, Go and reqwest send a streamed one;
+    ValueError when it is malformed or longer than CHUNKED_MAX."""
+    out = bytearray()
+    while True:
+        size = int(rfile.readline(1024).split(b";")[0].strip() or b"x", 16)
+        if size == 0:
+            break
+        if size < 0 or len(out) + size > CHUNKED_MAX:
+            raise ValueError("chunked body too long")
+        chunk = rfile.read(size)
+        if len(chunk) < size or rfile.readline(3).strip():
+            raise ValueError("chunked body cut off")
+        out += chunk
+    while rfile.readline(1024).strip():         # trailers, unused
+        pass
+    return bytes(out)
+
+
 def returned(headers) -> List[tuple]:
     """The provider's reply headers passed back to the caller."""
     named = {n.strip().lower() for n in (headers.get("Connection") or "").split(",")}
@@ -983,7 +1005,15 @@ class Relay:
         retrieval = response_path is not None and (h.command in ("GET", "DELETE")
                                                     or (h.command == "POST" and response_path[2]
                                                         and (tag, response_path[1]) in self.responses))
-        raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
+        if "chunked" in (h.headers.get("Transfer-Encoding") or "").lower():
+            try:
+                raw = dechunked(h.rfile)
+            except ValueError as e:              # refused before anything goes upstream
+                h.close_connection = True
+                h.send_error(413 if "long" in str(e) else 400, str(e))
+                return
+        else:
+            raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
         try:
             req = json.loads(raw) if raw else {}
         except ValueError:

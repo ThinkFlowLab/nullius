@@ -372,7 +372,7 @@ N machines are N runs of the same command, each with `--shard I/N`, and one merg
 | Shards by the unit's id | `sha256(unit id) mod N`; changing N moves most units. Order: the driver's `units`, the units `--units FILE` lists, the shard, then `--limit` (`--shard 1/2 --limit 6` is the first six units of shard 1) |
 | A unit keeps its place | `u0042` is the 43rd unit of the whole dataset in every shard |
 | One launch | Each shard's `config.json` records `standard.shard` (`index`, `of`, `units_total`, `partition`, `planned`, `limit`) and `standard.launch` (`--launch`, else the UTC day, benchmark, agent or Module and model). With `--units`, `units_total` counts the listed units. The shards' lists hold the same units; a list's file name, comments and sha256 may differ from shard to shard |
-| `cli merge JOB_DIR... -o OUT` | One job: trials hard-linked, `result.json` recomputed, `config.json` with `merged_from` and a `standard.uuid` of its own. Shards that differ in launch, version, dataset, agent, model, serving providers, backend, N, task set or `--repeat` are refused unless `--force`. Shards whose lists hold different units, and one unit in two shards, are refused always. |
+| `cli merge JOB_DIR... -o OUT` | One job: trials hard-linked, `result.json` recomputed, `config.json` with `merged_from` and a `standard.uuid` of its own. Shards that differ in launch, version, dataset, agent, model, providers, judge, simulator, agent options, forced limits, serving providers, backend, N, task set or `--repeat` are refused unless `--force`. Shards whose lists hold different units, and one unit in two shards, are refused always. |
 | `cli prove --shard I/N` | The controls and the leak check on that shard's units; each record says `shard` |
 | Different options per shard | Shards of one launch may differ in `--bench-option` (a unit that needs a service its machine serves); the merged config keeps each shard's in `merged_from` |
 | `cli prove --job nop=MERGED` | Checks a merged launch of a control against its bound instead of running it. The job and each of its trials name that benchmark, version, control and job; each unit of the dataset has one trial, scored 0 to 1; the units check passes. `--dataset` named, no `--limit` or `--shard`. The record names the job and its options |
@@ -445,7 +445,7 @@ its local proof records, saved runs and credentials remain. Proofs the bundled e
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
 | `task_given` | `{unit, dir}`, plus `simulator: {model, base_url, key}` when declared, with `driver.task_given`, just before an agent is sent its task: its first prompt, or its command | `{}` once the benchmark's side has taken it; a failure ends the unit before the task is sent |
 
-An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierError: `, `CancelledError: ` or `CauseUnknownError: ` keeps that kind.
+An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierError: `, `CancelledError: `, `CauseUnknownError: `, `AgentTimeoutError: ` or `VerifierTimeoutError: ` keeps that kind.
 
 | Field in `standard.json` | Meaning |
 | --- | --- |
@@ -467,6 +467,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `driver.describe` | `true`: the driver answers `describe`; without it a listing gives ids alone |
 | `driver.list_command` | A start of the driver for listings alone, needing only the standard library and the dataset's files; `{here}` its one slot |
 | `driver.task_given` | `true`: the driver is sent `task_given` before each agent is given its task, and the task waits for its answer: [the computer port](ports/agent-computer-v1.md#the-window-before-the-task) closes its window before the task there. A control's or a setup's unit gets none |
+| `driver.deadline` | `true`: every request is also sent `deadline`, when Nullius stops waiting for its reply, in seconds since the epoch; a driver that bounds its own work ends it before then, with its own reason |
 | `limits.attempts` | How the upstream tells attempts apart; the driver is then sent `attempt` with `setup`, `turn` and `answer` |
 | `limits.retries` | The upstream's own retries of a failed unit (0 to 9): a run's `--retries` when none is given |
 | `limits.scored_cuts` | The cuts after which an agent's unit is still scored: `time`, `calls`, `end` ([a unit cut at a limit](cli/run.md#a-unit-cut-at-a-limit)) |

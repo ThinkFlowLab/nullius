@@ -9,7 +9,8 @@ verdicts, the earliest start and the latest end - and its ``config.json``
 the shards' with ``shard`` taken out and ``merged_from`` put in.
 
 What is merged must be one launch: the same launch id, benchmark and
-version, dataset, agent or Module and model, the same serving providers
+version, dataset, agent or Module and model, the same provider, judge and simulator and their providers,
+agent options (``options``), forced limits (``timeouts``, ``max_turns``, ``max_calls``), the same serving providers
 pinned for each model (``served_by``), the same reasoning (``reasoning``), the same ``repeat`` and the same number of shards - else it
 is refused, naming what differs, unless ``force``. Trials of one unit in
 two shards are always refused, with the units named: one of them would be
@@ -51,7 +52,12 @@ SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmar
         ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
         ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
         ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
-        ("task set", ("standard", "task_set")), ("repeat", ("standard", "repeat")))
+        ("task set", ("standard", "task_set")), ("provider", ("standard", "provider")),
+        ("judge", ("standard", "judge")), ("judge's provider", ("standard", "judge_provider")),
+        ("simulator", ("standard", "simulator")), ("simulator's provider", ("standard", "simulator_provider")),
+        ("agent options", ("standard", "options")), ("time limits", ("standard", "timeouts")),
+        ("most turns", ("standard", "max_turns")), ("most model calls", ("standard", "max_calls")),
+        ("repeat", ("standard", "repeat")))
 
 
 LISTED = 1000
