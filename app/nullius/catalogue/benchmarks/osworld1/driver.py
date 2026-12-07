@@ -74,16 +74,15 @@ unit's end (end, which the definition's driver.unit_end asks Nullius to send),
 at the next unit's setup, and when this driver ends, by itself or killed.
 
 An agent's unit has one budget, the unit's own limits as the core keeps them:
-setup's (the definition's limits.setup_seconds), the agent's (AGENT_SECONDS,
-which setup answers), score's and end's (the core's CORE_DRIVER_SECONDS and
-CORE_END_SECONDS). Each bound here follows from it. A runner let go has
-REAP_SECONDS to end by itself, more than its own clean-up takes (runner.py's
-STOP_SECONDS); then its group is killed and the unit's VMs removed, the docker
-commands within REMOVE_SECONDS. Every wait in setup ends at the setup's
-deadline, early enough for that reap to end before the core's: the start gate
-a unit waits for, its runner's VM start, its task's setup. A unit holds the
+each request's deadline (the definition's driver.deadline asks for it), and
+the agent's time (AGENT_SECONDS, which setup answers). Each bound here follows
+from it. A runner let go has REAP_SECONDS to end by itself, more than its own
+clean-up takes (runner.py's STOP_SECONDS); then its group is killed and the
+unit's VMs removed, the docker commands within REMOVE_SECONDS. Every wait in
+setup ends early enough for that reap to end before setup's deadline: the start
+gate a unit waits for, its runner's VM start, its task's setup. A unit holds the
 start gate until its VM start has ended, with no bound of its own. Score waits
-SCORE_SECONDS for the runner, the reap fitting after it within the core's.
+for the runner until only that reap is left before its deadline.
 """
 import fcntl
 import glob
@@ -123,13 +122,15 @@ START_SECONDS = 120
 # agent's time, the setups'; the unit's budget (the module's text) and the bounds that follow from it
 PASSWORD_LINE = "If you need a password for sudo, the password of the computer is '{password}'."
 AGENT_SECONDS = 7200
-CORE_DRIVER_SECONDS = 600                            # the core's wait on score, and on setup when no limit is given
-CORE_END_SECONDS = 120                               # the core's wait on end
 ANSWER_SECONDS = 10                                  # this driver's own answer once a bound is reached
 REMOVE_SECONDS = 30                                  # the docker commands that remove a unit's VMs, together
 FALLBACK_SECONDS = 2                                 # this driver's removal when no reaper could start: inside the core's 3 s
 RUNNERS = {}                                         # the runner folder of each unit this driver set up -> its process
 GIVEN_SECONDS = 30                                   # the runner's word that the window before the task is closed
+
+
+class VerifierTimeoutError(RuntimeError):
+    """The runner's evaluation outlived score's deadline: Nullius keeps the kind and tries it no more."""
 
 
 def _load(path):
@@ -139,19 +140,8 @@ def _load(path):
     return module
 
 
-def _setup_seconds():
-    """The definition's limits.setup_seconds (standard.json beside this file), the core's wait on an agent's setup."""
-    try:
-        with open(os.path.join(HERE, "standard.json"), encoding="utf-8") as f:
-            return float(json.load(f)["limits"]["setup_seconds"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return float(CORE_DRIVER_SECONDS)
-
-
 RUNNER = _load(RUNNER_FILE)
 REAP_SECONDS = RUNNER.STOP_SECONDS + 5               # a runner let go ends by itself first, its clean-up done
-SETUP_SECONDS = _setup_seconds()
-SCORE_SECONDS = CORE_DRIVER_SECONDS - REAP_SECONDS - REMOVE_SECONDS - ANSWER_SECONDS
 
 
 def _task(unit):
@@ -160,7 +150,7 @@ def _task(unit):
         return domain, eid, json.load(f)
 
 
-def units(dataset=None, setup=None):
+def units(dataset=None, setup=None, **_):
     with open(os.environ["NULLIUS_DATASET"], encoding="utf-8") as f:
         meta = json.load(f)
     return {"units": [f"{d}__{e}" for d, ids in meta.items() for e in ids]}
@@ -179,13 +169,12 @@ def describe(dataset=None, **_):
     return {"units": out}
 
 
-def setup(unit, dir, participant=None, **_):
-    until = time.time() + SETUP_SECONDS - REAP_SECONDS - REMOVE_SECONDS - ANSWER_SECONDS   # an agent's setup's own
+def setup(unit, dir, participant=None, deadline=None, **_):
     instruction = _task(unit)[2]["instruction"]
     if participant != "agent":
         return {"prompt": instruction}
     _reap_all()                                      # a unit before this one that never reached score
-    return _start_runner(unit, dir, instruction, until)
+    return _start_runner(unit, dir, instruction, deadline - REAP_SECONDS - REMOVE_SECONDS - ANSWER_SECONDS)
 
 
 # -- the upstream's processes: started apart, stopped by the upstream's own cleanup --------------------
@@ -580,7 +569,7 @@ def _wait(done, p, where, until, what):
             raise RuntimeError("the runner was stopped: the unit's time ran out")
         if time.time() > until:
             _reap_runner(where)
-            raise RuntimeError(f"the runner was not ready by the end of the unit's setup, {SETUP_SECONDS:g} s ({what})")
+            raise RuntimeError(f"the runner was not ready by the end of the unit's setup ({what})")
 
 
 def _let_go(entry):
@@ -789,7 +778,7 @@ def _plain(base, *parts):
         return f.read()
 
 
-def _agent_score(where, dir, domain, eid):
+def _agent_score(where, dir, domain, eid, deadline):
     """The agent's turn ended: the runner this driver started for the unit is told so, ends by itself with status 0,
     and the result.txt it wrote is read through folders opened without following a link."""
     entry = RUNNERS.get(where)
@@ -797,7 +786,8 @@ def _agent_score(where, dir, domain, eid):
         raise RuntimeError("no runner of this driver's for this unit: its result is not read")
     _turn_end(entry)
     p, t0 = entry["p"], time.time()
-    while _exited(p) is None and time.time() - t0 < SCORE_SECONDS and not CLOSED.wait(0.5):
+    until = deadline - REAP_SECONDS - REMOVE_SECONDS - ANSWER_SECONDS     # the reap still ends before score's deadline
+    while _exited(p) is None and time.time() < until and not CLOSED.wait(0.5):
         pass
     if CLOSED.is_set() and _exited(p) is None:       # Nullius ended the unit: the reaper ends what is left
         _hand_over(where)
@@ -808,7 +798,7 @@ def _agent_score(where, dir, domain, eid):
     else:
         _reap_runner(where, seconds=0)
     if ended is None:
-        raise RuntimeError(f"the runner did not end within {SCORE_SECONDS} s of the agent's end")
+        raise VerifierTimeoutError(f"the runner did not end within {max(0, round(until - t0))} s of the agent's end")
     if ended == LOST or not (ended[0] and ended[1] == 0):
         how = "was reaped elsewhere" if ended == LOST else ("exited " + str(ended[1]) if ended[0] else "was killed")
         raise RuntimeError(f"the runner {how}: its result is not read: " + _tail(os.path.join(where, "runner.log")))
@@ -848,7 +838,7 @@ def _scored(where, how):
                                         "last_action": steps[-1].get("action") if steps else None}}
 
 
-def score(unit, dir, transcript=None, answer=None, setup=None, **_):
+def score(unit, dir, transcript=None, answer=None, setup=None, deadline=None, **_):
     domain, eid, _example = _task(unit)
     if setup in ("original", "model"):
         where = _result(dir, domain, eid)
@@ -857,7 +847,7 @@ def score(unit, dir, transcript=None, answer=None, setup=None, **_):
         return _scored(where, os.path.basename(_agent()[1]["script"]) + ", DesktopEnv.evaluate")
     runner = _runner_dir(dir)
     if runner in RUNNERS or os.path.lexists(os.path.join(runner, "runner.json")):
-        return _agent_score(runner, dir, domain, eid)
+        return _agent_score(runner, dir, domain, eid, deadline)
     if answer:
         raise RuntimeError("no runner was set up for this unit: an agent's setup starts one")
     vm = _workspace(dir)                                           # the null control: nothing acts, the upstream evaluates

@@ -364,6 +364,28 @@ class CapTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers.items()), e.read()
 
+    def test_a_body_sent_chunked_is_read_and_booked_and_one_past_the_limit_never_leaves(self):
+        """Node, Go and reqwest send a streamed body chunked, with no Content-Length."""
+        r, led = self.capped(1.0)
+        body = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}).encode()
+
+        def chunked(parts):
+            conn = http.client.HTTPConnection(*r.server.server_address[:2], timeout=5)
+            conn.request("POST", "/u1/v1/chat/completions", body=iter(parts), encode_chunked=True,
+                         headers={"Content-Type": "application/json", "Transfer-Encoding": "chunked"})
+            self.addCleanup(conn.close)
+            return conn.getresponse().status
+
+        sent = len(Upstream.seen)
+        self.assertEqual(chunked([body[:10], body[10:]]), 200)
+        self.assertEqual(Upstream.seen[-1][2]["messages"], [{"role": "user", "content": "hi"}])
+        rec = r.calls("u1")[-1]
+        self.assertEqual(rec["model"], "m")
+        self.assertGreater(rec["booked_usd"], 0)
+        with mock.patch.object(relay, "CHUNKED_MAX", 20):
+            self.assertEqual(chunked([body[:10], body[10:]]), 413)
+        self.assertEqual(len(Upstream.seen), sent + 1)
+
     def test_a_call_that_fits_is_sent_and_its_booking_becomes_what_it_cost(self):
         r, led = self.capped(1.0)
         body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}
@@ -1145,6 +1167,15 @@ class ProcTest(unittest.TestCase):
         with self.assertRaisesRegex(jsonl.Failed, "ZeroDivisionError"):
             self.p.request("boom")
         self.assertEqual(self.p.request("echo"), {"got": {}})
+
+    def test_a_program_that_asks_is_sent_each_requests_deadline(self):
+        q = jsonl.Proc(self.p.cmd, self.tmp, dict(os.environ), os.path.join(self.tmp, "log3"), deadline=True).start()
+        for timeout in (5, 300):
+            before = time.time()
+            got = q.request("echo", timeout=timeout, unit="a")["got"]
+            self.assertEqual(got["unit"], "a")
+            self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
+        q.close()
 
     def test_a_line_that_is_not_utf8_is_raised_and_the_reader_reads_on(self):
         code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(b'caf\\xe9\\n{}\\n'); sys.stdout.flush()\n"
