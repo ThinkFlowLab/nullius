@@ -986,8 +986,8 @@ class ARunAndItsJob(unittest.TestCase):
                     ex.state = "stopped"
 
     def test_two_folders_of_one_job_count_and_check_as_the_first_and_list_each_as_it_is(self):
-        """An agent's and a nop's folder of one id: the launch, Compare and the workspace's counts read the first;
-        All runs reads each folder, and the pulse follows the first one's run."""
+        """An agent's and a nop's folder of one id: the launch and Compare read the first; All runs reads each folder,
+        the header and the workspace's counts count each, and the pulse follows the first one's run."""
         from nullius import execution
         nop = self.run_in("nop", 2.0)
         cfg = Path(nop.jobs) / "job-x" / "config.json"
@@ -1003,14 +1003,34 @@ class ARunAndItsJob(unittest.TestCase):
                 self.assertEqual(('data-control="nop"' in block, "task check" in block), (check, check), first.id)
                 self.assertEqual(sorted(re.findall(r'title="This run was (\w+) at', html)), ["failed", "stopped"])     # All runs: each its own
                 self.assertIn('data-runs="1"', html)                                    # the header: the agent's folder, wherever it is
+                self.assertIn('<span class="dot">·</span>1 check</span>', html)        # and the nop's
                 with web.app.test_request_context("/"):
                     self.assertEqual([bool(web.runs.feasibility.control_of(j)) for _, j, _, _ in web.runs.offered()], [check])
                     web.workspaces._COUNTS.clear()
-                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": int(not check), "checks": int(check)})
+                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": 1, "checks": 1})
                 pulse = self.client.get("/runs/pulse").get_json()["signature"]
                 first.state = "running"
                 self.assertNotEqual(self.client.get("/runs/pulse").get_json()["signature"], pulse)
                 first.state = "failed" if check else "stopped"
+
+    def test_a_second_folder_of_one_job_is_a_run_unless_it_started_with_the_first(self):
+        """Two folders of one id that started apart are two runs, in the header and the workspace's counts; one that
+        started when the other did is a copy of that run: All runs lists it once, and nothing counts it twice."""
+        from nullius import execution
+        other = self.run_in("other", 2.0)
+        with patch.dict(execution.EXECUTIONS, {other.id: other}):
+            for n, at in ((1, "2026-12-07T10:00:00Z"), (2, "2026-12-07T11:00:00Z")):
+                for ex, started in ((self.ex, "2026-12-07T10:00:00Z"), (other, at)):
+                    res = Path(ex.jobs) / "job-x" / "result.json"
+                    write_json(res, dict(json.loads(res.read_text()), started_at=started))
+                ws = workspace.create(web.shared.WS_HOME, [self.ex.jobs, other.jobs], f"{n} started")
+                web.shared.open_workspace(ws)
+                html = self.client.get("/runs").get_data(as_text=True)
+                self.assertIn(f'data-runs="{n}"', html)
+                self.assertEqual(len(re.findall(r'title="This run was (\w+) at', html)), n)          # All runs: a copy once
+                with web.app.test_request_context("/"):
+                    web.workspaces._COUNTS.clear()
+                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": n, "checks": 0})
 
     def test_a_row_reads_the_end_of_the_record_that_placed_it(self):
         """Two records write one folder: the block, its row's state and its withheld Delete are the first's, whichever is newer;

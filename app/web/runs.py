@@ -79,14 +79,14 @@ def index():
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
     view = request.args.get("view") if request.args.get("view") in ("launch", "all") else "launch"
+    # the launch heads' runs, those that wrote no job too, and a second folder of one id, which only All runs lists
+    counted = groups + [_apart(jobs, by_id)]
     return render_template(
         "runs/index.html", jobs=jobs, totals=totals, n_trials=n_trials,
-        # the launch heads' runs, those that wrote no job too, and an agent's second folder of one id, which only All runs lists
-        n_agent_runs=sum(g["n_runs"] for g in groups) + sum(by_id[j.job_id] is not j for j in agents),
-        controls=controls, verdicts=verdicts, ended=ended,
+        n_agent_runs=sum(g["n_runs"] for g in counted), controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
-        n_checks=sum(g["n_checks"] for g in groups),
+        n_checks=sum(g["n_checks"] for g in counted),
     )
 
 
@@ -98,8 +98,12 @@ def _grouped(ws=None):
     within half an hour - each of their jobs' run, the record that placed it
     in its launch, and the jobs whose run is not known: two of those records
     name it, or two folders here have its id (the first is the one read).
+    A folder that started when an earlier one of its id did is that run again,
+    a copy: it is left out.
     ``ws``: another workspace's, read from its cache without opening it."""
     jobs = shared._load_jobs() if ws is None else workspace.load_jobs(ws, workspace.walked(ws), shared.run_ends())
+    first = {}
+    jobs = [j for j in jobs if j.started_at is None or first.setdefault((j.job_id, j.started_at), j) is j]
     have, twice = {}, set()
     for j in jobs:
         if have.setdefault(j.job_id, j.dir) != j.dir and os.path.realpath(have[j.job_id]) != os.path.realpath(j.dir):
@@ -195,6 +199,14 @@ def _tally(g, by_id, owner=None) -> dict:
     written, pending = [i for i in g.job_ids if i not in merged], [i for i in g.pending if i not in merged]
     checks = sum(1 for i in written if feasibility.control_of(by_id[i])) + sum(1 for i in pending if _control_planned(i, owner))
     return {"n_runs": len(written) + len(pending) - checks, "n_checks": checks}
+
+
+def _apart(jobs, by_id) -> dict:
+    """``_tally`` of the folders no launch reads: of two folders of one id
+    (``_grouped``'s, less copies), the other is a run of its own."""
+    others = [j for j in jobs if by_id[j.job_id] is not j]
+    checks = sum(1 for j in others if feasibility.control_of(j))
+    return {"n_runs": len(others) - checks, "n_checks": checks}
 
 
 def _real_roots(roots=None) -> set:

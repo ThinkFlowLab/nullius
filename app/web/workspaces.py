@@ -70,7 +70,8 @@ def _of(ws, path, launched, memo) -> dict:
 def _counts(ws, recs, cat) -> dict:
     """The runs and the checks (nop, oracle) of *ws*, summed over the launches
     its Runs page shows, each counted as there and on the Launches page
-    (``runs._tally``). Its roots are walked, each unchanged job read from its
+    (``runs._tally``), and the folders no launch reads (``runs._apart``), as
+    its header counts them. Its roots are walked, each unchanged job read from its
     cache. A closed workspace whose jobs had all ended keeps its counts, in
     memory and on disk beside its job caches (``workspace.store_counts``), while
     its roots, their heads (``workspace.heads``), ``recs``, the run records' ids
@@ -86,7 +87,7 @@ def _counts(ws, recs, cat) -> dict:
         return stored
     jobs, have, _, groups, runs, _ = runs_web._grouped(None if is_open else ws)
     by_id = runs_web._first(jobs, have)
-    tallies = [runs_web._tally(g, by_id, runs.get) for g in groups]
+    tallies = [runs_web._tally(g, by_id, runs.get) for g in groups] + [runs_web._apart(jobs, by_id)]
     counts = {"runs": sum(t["n_runs"] for t in tallies), "checks": sum(t["n_checks"] for t in tallies)}
     if key is not None and all(j.state == "finished" for j in jobs):
         _COUNTS[ws.name] = (key, counts)
