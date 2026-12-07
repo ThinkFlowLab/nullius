@@ -35,7 +35,8 @@ class Onboarding(unittest.TestCase):
                 for stop in tour[:-1]:
                     r = self.client.get(stop["url"]); self.addCleanup(r.close)
                     self.assertEqual(r.status_code, 200, stop["url"])                     # never a redirect: the tour would open it again
-                    self.assertIn(stop["sel"].strip("#[]"), r.get_data(as_text=True), stop["url"])   # what it shows is there
+                    name = re.match(r"[#.]([\w-]+)", stop["sel"]).group(1)                      # an id, or a class the page's script draws in
+                    self.assertIn(name, r.get_data(as_text=True), stop["url"])                     # what it shows is there
         runs = self.get("/runs").get_data(as_text=True)
         self.assertIn('id="onb-open"', runs)                                             # the rail entry, shown once asked
         self.assertIn('data-onb="dismiss"', runs)                                        # and its ×, which removes it unfinished

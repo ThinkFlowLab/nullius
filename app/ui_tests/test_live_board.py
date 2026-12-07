@@ -379,7 +379,7 @@ class LiveBoard(unittest.TestCase):
             trial = self.client.get("/trial/lme-arm/q0"); self.addCleanup(trial.close)
             html = trial.get_data(as_text=True)
             self.assertEqual(trial.status_code, 200)
-            self.assertIn("What the phases leave of the trial", html); self.assertNotIn("Harbor", html.split("<main", 1)[1])   # a reader's run, in its own words
+            self.assertIn("What the phases leave of the trial", html); self.assertNotIn("Harbor", html.split("<main", 1)[1].split("</main>", 1)[0])   # a reader's run, in its own words (the tour after it names both runners)
             self.assertNotIn("How it worked", html); self.assertNotIn(">Tool calls</h3>", html)                    # edits and tests are an agent's, not one call's
             self.assertNotIn('id="runner-verdict"', html)                                                   # no record of the judge's call is kept: no card
             self.assertIn('id="usage-mix"', html); self.assertIn("cache <b>60</b>", html)  # the one call drawn: from cache, new, written

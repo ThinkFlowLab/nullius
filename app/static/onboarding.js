@@ -97,7 +97,7 @@
     d.setAttribute('aria-labelledby', 'onb-w-h');
     d.innerHTML = `<div class="onb-mark" aria-hidden="true"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-empty"/></svg></div>
       <h2 id="onb-w-h">Welcome to Nullius. Want a guided start?</h2>
-      <p>A one-minute tour of the app, then a short checklist.</p>
+      <p>A quick tour of the app, then a short checklist.</p>
       <div class="onb-actions"><button class="btn ghost" type="button" data-a="no">No, I'll explore</button><button class="btn" type="button" data-a="yes">Yes, guide me</button></div>`;
     const back = document.activeElement;
     document.body.append(d);
@@ -115,15 +115,31 @@
 
   // ---- the tour: one stop per rail group, then where a key goes, each page opened by the tour itself. At its end the
   // checklist points only on this page: opening another for it would count as the person's visit.
-  function startTour() { write(sessionStorage, 'onb-tour', 0); stop(0); }
+  const wait = {};
+  // A builder step the tour opens is saved in the builder's draft: past the steps, the builder goes back to the one it was on.
+  function stepBack() {
+    const was = read(sessionStorage, 'onb-step', null);
+    write(sessionStorage, 'onb-step', null);
+    if (was != null) document.querySelector(`.nb-step[data-step="${was}"]`)?.click();
+  }
+  function startTour() { for (const k in wait) delete wait[k]; write(sessionStorage, 'onb-tour', 0); stop(0); }
   function stop(i) {
     const s = TOUR[i];
     document.querySelectorAll('.onb-spot, .onb-pop').forEach(e => e.remove());
+    if (!s?.open) stepBack();
     if (!s) { write(sessionStorage, 'onb-tour', null); S.open = true; save(); renderPanel(); const c = current(); if (c) point(firstToDo(c), false); return; }
     write(sessionStorage, 'onb-tour', i);
     if (s.url && new URL(s.url, location).pathname !== location.pathname) { location.href = s.url; return; }
     if (s.sel === '#onb-panel') { S.open = true; save(); renderPanel(); }
     let el = document.querySelector(s.sel);
+    // what the page's script draws (the builder's steps) may not be there yet: a moment's wait, then the page stands in
+    if (!el && (wait[i] = (wait[i] || 0) + 1) <= 10) return setTimeout(() => stop(i), 150);
+    // a builder step is shown open: its own choices are what the stop is about
+    if (s.open && el && el.getAttribute('aria-pressed') !== 'true' && (wait['open' + i] = (wait['open' + i] || 0) + 1) <= 3) {
+      if (read(sessionStorage, 'onb-step', null) == null) write(sessionStorage, 'onb-step', document.querySelector('.nb-step[aria-pressed="true"]')?.dataset.step ?? null);
+      el.click();
+      return setTimeout(() => stop(i), 150);
+    }
     // a narrow window keeps the rail in a drawer: a stop on one of its groups opens it, as the menu button does
     const side = el?.closest('#side'), menu = document.getElementById('rail-open');
     if (side && menu?.getClientRects().length && !side.classList.contains('drawer-open')) { menu.click(); return setTimeout(() => stop(i), 200); }
