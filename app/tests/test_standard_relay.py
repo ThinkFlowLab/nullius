@@ -12,6 +12,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import sys
 import tempfile
 import threading
@@ -66,6 +67,8 @@ class Upstream(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Upstream.seen.append((self.path, self.headers.get("Authorization"), body))
         mode = body.get("mode")
+        if mode in ("slow", "hang"):
+            time.sleep(0.5 if mode == "slow" else 10)
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
         elif mode == "unsupported-native-tools":
@@ -429,6 +432,32 @@ class CapTest(unittest.TestCase):
         self.assertAlmostEqual(got["spent_usd"], cut["cost_usd"])
         self.assertNotIn("m", led._read()["seen"])
 
+    def test_a_call_in_flight_at_stop_is_recorded_and_settled_before_stop_returns(self):
+        # the runner reads a unit's calls right after stop(): an agent killed at its time limit mid-call
+        self.enterContext(mock.patch.object(Upstream, "protocol_version", "HTTP/1.1"))   # a kept connection, as a provider's
+        for mode, wait in (("slow", relay.STOP_WAIT), ("hang", 0.2)):    # answered in time; cut off at the bound
+            r, led = self.capped(1.0)
+            self.post(r, "u0", {"model": "m", "messages": []})
+            sent = len(Upstream.seen)
+            threading.Thread(target=lambda: self.post(r, "u1", {"model": "m", "mode": mode, "messages": []}), daemon=True).start()
+            deadline = time.time() + 10
+            while len(Upstream.seen) == sent and time.time() < deadline:     # at the provider
+                time.sleep(0.02)
+            with mock.patch.object(relay, "STOP_WAIT", wait):
+                t = time.time()
+                r.stop()
+            (call,) = r.calls("u1")
+            got = led.state()
+            self.assertLess(time.time() - t, 5)
+            self.assertEqual(len(Upstream.seen), sent + 1)                  # never sent again
+            self.assertEqual(got["held_usd"], 0)
+            if mode == "slow":
+                self.assertEqual(call["status"], 200)
+                self.assertAlmostEqual(got["spent_usd"], r.calls("u0")[0]["cost_usd"] + call["cost_usd"])
+            else:                                # it may have been billed: its whole booking kept
+                self.assertEqual(call["status"], 502)
+                self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])
+
     def test_a_unit_asked_to_stop_books_nothing_and_a_200_with_no_reply_keeps_its_whole_booking(self):
         r, led = self.capped(1.0)
         with open(os.path.join(r.dir, relay.STOP), "w") as f:
@@ -657,6 +686,65 @@ class CapTest(unittest.TestCase):
         waiting.join(5)
         self.assertEqual((answered, len(Upstream.seen), led.closed()), ({"dropped": "RemoteDisconnected"}, sent, False))
 
+    def test_a_stream_whose_caller_reset_is_still_read_to_its_end_recorded_and_settled(self):
+        """A caller that resets its connection while the model thinks, or after the first event: the provider
+        answers and bills all the same, so the reply is read to its end, recorded, its booking settled, and
+        the connection kept for the next call."""
+        asked, go = threading.Event(), threading.Event()
+        first = CHAT_SSE[:CHAT_SSE.index(b"\n\n") + 2]
+
+        class Provider(KeptAlive):
+            def do_POST(self):
+                after = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["mode"] == "after"
+                asked.set()
+                if not after:
+                    go.wait(10)                  # the model thinks; its caller resets meanwhile
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(CHAT_SSE)))
+                self.end_headers()
+                self.wfile.write(first if after else b"")
+                go.wait(10)                      # its caller resets after the first event
+                self.wfile.write(CHAT_SSE[len(first):] if after else CHAT_SSE)
+
+        up = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        up.daemon_threads = True
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        led = ledger.Ledger.create(os.path.join(tmp, "ledger", "ledger.json"), 1.0)
+        r = relay.Relay(f"http://127.0.0.1:{up.server_address[1]}/v1", "sk-real", os.path.join(tmp, "relay"),
+                        prices=self.PRICES, ledger=led.path).start()
+        self.addCleanup(r.stop)
+        for n, mode in enumerate(("before", "after"), 1):
+            asked.clear()
+            go.clear()
+            body = json.dumps({"model": "m", "stream": True, "mode": mode, "messages": [], "max_tokens": 100}).encode()
+            caller = socket.create_connection(r.server.server_address[:2], timeout=10)
+            caller.sendall(b"POST /u1/v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                           b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+            self.assertTrue(asked.wait(10))
+            read = b""
+            while mode == "after" and first not in read:
+                read += caller.recv(65536)
+            caller.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))   # a reset, as an aborting client closes
+            caller.close()
+            time.sleep(0.2)                                                            # the reset has reached the relay
+            go.set()
+            for _ in range(1000):
+                if len(r.calls("u1")) == n and r.pool.idle:
+                    break
+                time.sleep(0.01)
+            calls = r.calls("u1")
+            self.assertEqual(len(calls), n, mode)
+            self.assertEqual((calls[-1]["status"], calls[-1]["reply"]["text"], calls[-1]["reply"]["usage"]["input"]), (200, "hello", 7))
+        got = led.state()
+        self.assertEqual((got["held_usd"], got["unsettled_usd"]), (0, 0.0))
+        self.assertAlmostEqual(got["spent_usd"], sum(c["cost_usd"] for c in calls))
+        self.assertEqual((r.pool.opened, len(r.pool.idle)), (1, 1))                    # one connection carried both, kept
+
     def test_a_refused_call_is_the_units_whatever_its_agent_did_next(self):
         calls = [{"status": 200}, {"status": 402, "refused": "cap", "error": "the run's spending cap"}, {"status": 200}]
         self.assertEqual(relay.failure(calls), (ledger.ERROR, "the run's spending cap"))
@@ -818,6 +906,9 @@ class KeptAlive(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         KeptAlive.seen.append((self.path, dict(self.headers.items()), body))
         KeptAlive.peers.append(self.client_address)
+        if body.get("mode") == "drop":                   # read whole, worked on, then the connection drops without a reply
+            self.close_connection = True
+            return
         if body.get("mode") == "429":
             return self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json",
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
@@ -827,6 +918,7 @@ class KeptAlive(BaseHTTPRequestHandler):
             return self.reply(200, json.dumps(MSG).encode(), "application/json")
         self.reply(200, json.dumps(CHAT).encode(), "application/json",
                    {"x-request-id": "req_1", "Set-Cookie": "track=1", "x-ratelimit-remaining-tokens": "99"})
+        self.close_connection = body.get("mode") == "bye"     # kept, as the reply says, then closed: an idle timeout
 
     def reply(self, status, body, kind, extra=None):
         self.send_response(status)
@@ -892,6 +984,18 @@ class PassThroughTest(unittest.TestCase):
         self.assertEqual((status, json.loads(body)), (200, CHAT))
         self.assertEqual(len(KeptAlive.seen), 2)  # sent once, not twice
         self.assertEqual(r.pool.opened, 2)
+        self.post(r, "u", "/chat/completions", {"model": "m", "messages": [], "mode": "bye"})
+        time.sleep(0.2)                           # the provider closed it while it sat idle
+        status, _, body = self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})
+        self.assertEqual((status, json.loads(body)), (200, CHAT))
+        self.assertEqual((len(KeptAlive.seen), r.pool.opened), (4, 3))
+
+    def test_a_call_the_provider_read_and_dropped_is_not_sent_again(self):
+        r = self.relay(model="m")
+        self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})
+        status, _, _ = self.post(r, "u", "/chat/completions", {"model": "m", "messages": [], "mode": "drop"})
+        self.assertEqual((status, len(KeptAlive.seen), r.pool.opened), (502, 2, 1))   # may have been billed: not twice
+        self.assertEqual([c["status"] for c in r.calls("u")], [200, 502])
 
     def test_headers_go_on_but_the_credentials_and_the_hops(self):
         r = self.relay(model="m")

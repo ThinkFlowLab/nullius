@@ -80,6 +80,7 @@ import socket
 import threading
 import time
 import urllib.parse
+import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Optional
 
@@ -90,6 +91,7 @@ from nullius.standard.calls import exchanges as exchange_store, ledger as ledger
 PLACEHOLDER_KEY = "nullius-relay"
 _TAG = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TIMEOUT = 900                       # one call, streamed or not: a long reasoning turn is still one call
+STOP_WAIT = 30                      # stop() waits this long for calls in flight, then cuts them off
 # The headers of one hop, which a proxy never passes on (RFC 9110, 7.6.1).
 _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer",
         "trailers", "transfer-encoding", "upgrade"}
@@ -103,8 +105,8 @@ _CREDENTIAL = re.compile(r"authorization|api[-_]?key|auth|token|secret|password|
                          r"^openai-organization$|^openai-project$", re.I)
 # Not passed back: the hop's, cookies, and what this server writes itself.
 _NOT_RETURNED = _HOP | {"set-cookie", "set-cookie2", "content-length", "date", "server"}
-# A kept connection the provider closed while it sat idle fails like this on
-# its next use, before any of the reply is read: worth one new connection.
+# A kept connection the provider closed while it sat idle fails like this as
+# the request is written: worth one new connection.
 _STALE = (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, ConnectionAbortedError)
 ANTHROPIC_VERSION = "2023-06-01"
 CONTEXT_ERROR = "ContextWindowExceededError"
@@ -843,18 +845,26 @@ class _Pool:
         self.host, self.port = u.hostname, u.port or (443 if self.https else 80)
         self.prefix = u.path.rstrip("/")
         self.idle: List[http.client.HTTPConnection] = []
+        self.taken = weakref.WeakSet()           # each connection handed out, for cut()
+        self.shut = False                        # cut(): a call cut off is never sent again
         self.lock = threading.Lock()
         self.opened = 0                          # connections made, for a test to count
 
     def take(self, fresh: bool = False):
-        if not fresh:
+        while not fresh:
             with self.lock:
-                if self.idle:
-                    return self.idle.pop(), True
+                conn = self.idle.pop() if self.idle else None
+            if conn is None:
+                break
+            if not select.select([conn.sock], [], [], 0)[0]:
+                return conn, True
+            conn.close()                         # readable while idle: the provider closed it
         kind = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
+        conn = kind(self.host, self.port, timeout=self.timeout)
         with self.lock:
             self.opened += 1
-        return kind(self.host, self.port, timeout=self.timeout), False
+            self.taken.add(conn)
+        return conn, False
 
     def give(self, conn, r):
         """Back to the pool when the reply was read whole and the provider
@@ -868,8 +878,9 @@ class _Pool:
 
     def send(self, method: str, path: str, body: Optional[bytes], headers: Dict[str, str]):
         """The connection and the provider's response, its headers read. A
-        kept connection found closed is replaced once - only before any of
-        the reply was read, so a call is never sent twice for an answer."""
+        kept connection found closed as the request is written is replaced
+        once; one that drops after the request went out whole is not, since
+        the provider may have read and billed it."""
         conn, reused = self.take()
         while True:
             try:
@@ -879,13 +890,15 @@ class _Pool:
                     except Exception as e:
                         e.unsent = True
                         raise
-                conn.request(method, self.prefix + path, body=body, headers=headers)
+                try:
+                    conn.request(method, self.prefix + path, body=body, headers=headers)
+                except _STALE:
+                    if not reused or self.shut:
+                        raise
+                    conn.close()
+                    conn, reused = self.take(fresh=True)
+                    continue
                 return conn, conn.getresponse()
-            except _STALE:
-                conn.close()
-                if not reused:
-                    raise
-                conn, reused = self.take(fresh=True)
             except BaseException:
                 conn.close()
                 raise
@@ -895,6 +908,17 @@ class _Pool:
             idle, self.idle = self.idle, []
         for c in idle:
             c.close()
+
+    def cut(self):
+        """Every open connection shut: a call still reading its reply ends cut off."""
+        with self.lock:
+            self.shut = True
+            socks = [c.sock for c in self.taken if c.sock is not None]
+        for s in socks:
+            try:
+                socket.socket.shutdown(s, socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 # The routes a provider of their own may answer, by the suffix of their tag (``<tag>-judge``): the run's judge and its user simulator.
@@ -986,6 +1010,8 @@ class Relay:
         # False for the benchmark's own relay: its calls (an option's embeddings) are no one unit's, so only the run's cap holds them
         self.unit_caps = unit_caps
         self.stopping = threading.Event()        # said by stop(): a call waiting for room gives up
+        self.flying = 0                          # calls being answered, which stop() waits for
+        self.landed = threading.Condition()
         self.base, self.key, self.dir = base.rstrip("/"), key, record_dir
         self.prices, self.model = prices or {}, model
         self.side_models = {a: (b or a) for a, _, b in (str(m).partition("=") for m in side_models or ())}
@@ -1342,7 +1368,10 @@ class Relay:
         if streamed:
             if not r.getheader("Cache-Control"):
                 h.send_header("Cache-Control", "no-cache")
-            h.end_headers()
+            try:
+                h.end_headers()
+            except OSError:
+                pass                             # the caller went away; the reply is still read and recorded
             parts = []
             try:
                 while True:
@@ -1462,7 +1491,14 @@ class Relay:
                 self.forward()
 
             def forward(self):
-                relay._forward(self)
+                with relay.landed:
+                    relay.flying += 1
+                try:
+                    relay._forward(self)
+                finally:
+                    with relay.landed:
+                        relay.flying -= 1
+                        relay.landed.notify_all()
 
         self.server = ThreadingHTTPServer((host, port), Handler)
         self.server.daemon_threads = True
@@ -1472,11 +1508,19 @@ class Relay:
         return self
 
     def stop(self):
+        """No new call, and each in flight recorded and its booking settled before it returns: the runner
+        reads a unit's calls next. One still answered after ``STOP_WAIT`` is cut off, its booking kept whole."""
         self.stopping.set()
         if self.server:
             self.server.shutdown()
             self.server.server_close()
-        for p in (self.pool, *(u.pool for u in self.upstreams.values())):
+        pools = (self.pool, *(u.pool for u in self.upstreams.values()))
+        with self.landed:
+            if not self.landed.wait_for(lambda: not self.flying, STOP_WAIT):
+                for p in pools:
+                    p.cut()
+                self.landed.wait_for(lambda: not self.flying, 5)
+        for p in pools:
             p.close()
 
 

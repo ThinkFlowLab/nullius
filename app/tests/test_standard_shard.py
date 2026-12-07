@@ -67,15 +67,15 @@ class Partition(unittest.TestCase):
 
 def write_shard(root, name, units, index, of, *, total=10, launch="L1", model="gpt-5-mini", bench=BENCH, other=AGENT,
                 planned=None, t0=1_760_000_000.0, failed=(), budget=None, backend="local", bench_options=None,
-                reward=lambda place: float(place % 2), task_set=None):
+                reward=lambda place: float(place % 2), task_set=None, provider="openai", **settings):
     """A shard job as a run writes it: its config, a trial per unit (tagged by
     the unit's place in the whole dataset), its result."""
     d = os.path.join(root, name)
     os.makedirs(d)
     planned = list(units) if planned is None else planned
-    job.write_config(d, job=name, bench=bench, other=other, model=model, provider="openai", dataset="all", units=planned,
+    job.write_config(d, job=name, bench=bench, other=other, model=model, provider=provider, dataset="all", units=planned,
                      concurrency=2, granted=True, launch=launch, shard=shard.record(index, of, total, planned), backend=backend,
-                     bench_options=bench_options, task_set=task_set)
+                     bench_options=bench_options, task_set=task_set, **settings)
     results = []
     for k, u in enumerate(units):
         place = int(u.split("-")[1])
@@ -165,6 +165,18 @@ class Merge(unittest.TestCase):
         self.assertEqual(read((os.path.join(src, "result.json")))["standard"]["job"], f"run-shard-{shard.of('t-1', 3)}of3")
         self.assertTrue(os.path.samefile(os.path.join(src, "workspace", "solution.py"),
                                          os.path.join(got["out"], "t-1__u0001", "workspace", "solution.py")))
+
+    def test_the_merged_job_keeps_a_trials_links_as_links_never_followed(self):
+        dirs = self.shards()
+        ws = os.path.join(self.tmp, f"run-shard-{shard.of('t-1', 3)}of3", "t-1__u0001", "workspace")
+        outside = os.path.join(self.tmp, "outside"); os.makedirs(outside)
+        os.makedirs(os.path.join(ws, "lib"))
+        links = {"lib64": "lib", "solution-link": "solution.py", "away": outside}
+        for name, target in links.items():
+            os.symlink(target, os.path.join(ws, name))
+        got = os.path.join(merge.merge(dirs, os.path.join(self.tmp, "out", "run"))["out"], "t-1__u0001", "workspace")
+        self.assertEqual({n: os.readlink(os.path.join(got, n)) for n in links}, links)
+        self.assertEqual(sorted(os.listdir(got)), ["away", "lib", "lib64", "solution-link", "solution.py"])
 
     def test_the_merged_jobs_config_is_whole_before_its_result_is_written(self):
         seen = []
@@ -364,6 +376,23 @@ class Merge(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(self.tmp, "never")))
         got = merge.merge([a, b], os.path.join(self.tmp, "forced"), force=True)
         self.assertIn("merged_despite", read((os.path.join(got["out"], "config.json")))["standard"])
+
+    def test_shards_run_with_a_different_judge_options_or_limits_are_refused_and_the_machines_own_are_not(self):
+        a = write_shard(self.tmp, "a", self.split[1], 1, 3, judge="gpt-5", simulator="gpt-5", options={"web_tools": "on"},
+                        timeouts={"agent": 600}, max_turns=50, max_calls=100, image="img-a", exchanges="all", exchanges_max_mb=5)
+        same = dict(judge="gpt-5", simulator="gpt-5", options={"web_tools": "on"}, timeouts={"agent": 600}, max_turns=50, max_calls=100)
+        for kw, word in (({"judge": "gpt-4o-mini"}, "judge"), ({"simulator": "gpt-4o-mini"}, "simulator"),
+                         ({"options": {"web_tools": "off"}}, "agent options"), ({"timeouts": {"agent": 30}}, "time limits"),
+                         ({"max_turns": 5}, "most turns"), ({"max_calls": None}, "most model calls"),
+                         ({"provider": "openrouter"}, "provider"), ({"role_providers": {"judge": "anthropic"}}, "judge's provider")):
+            b = write_shard(self.tmp, "b-" + word.replace(" ", "-").replace("'", ""), self.split[2], 2, 3, **dict(same, **kw))
+            with self.assertRaises(merge.Refused) as e:
+                merge.merge([a, b], os.path.join(self.tmp, "never"))
+            self.assertIn(word, str(e.exception))
+        # the machine's own: its image, what its relay kept, how many ran at once
+        b = write_shard(self.tmp, "b", self.split[2], 2, 3, image="img-b", exchanges="none", exchanges_max_mb=1, **same)
+        got = merge.merge([a, b], os.path.join(self.tmp, "out"))
+        self.assertNotIn("merged_despite", read(os.path.join(got["out"], "config.json"))["standard"])
 
     def test_shards_of_two_task_sets_or_revisions_are_refused_unless_forced_and_the_merge_keeps_the_set(self):
         units = sorted(self.split[1] + self.split[2] + self.split[3])
