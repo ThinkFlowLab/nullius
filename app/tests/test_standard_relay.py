@@ -1127,13 +1127,19 @@ class ProcTest(unittest.TestCase):
             self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
         q.close()
 
-    def test_a_line_that_is_not_utf8_is_raised_and_the_reader_reads_on(self):
-        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(b'caf\\xe9\\n{}\\n'); sys.stdout.flush()\n"
-        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
-        self.addCleanup(q.close)
-        with self.assertRaisesRegex(jsonl.Failed, r"x: the reply is not UTF-8: b'caf\\xe9\\n'"):
-            q.request("x", timeout=10)                      # at once, not "no reply in 10 s"
-        self.assertEqual(q.request("y", timeout=10), {})    # the line after it: the reader read on
+    def test_a_line_that_is_no_reply_is_raised_and_ends_the_program(self):
+        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]) + b'\\n{}\\n'); sys.stdout.flush()\n"
+        for line, said in ((b"caf\xe9", r"x: the reply is not UTF-8: b'caf\\xe9\\n'"),
+                           (b"loading upstream data...", r"x: the reply is not JSON: 'loading upstream data...\\n'"),
+                           (b"[1]", "x: the reply is not an object")):
+            with self.subTest(line):
+                q = jsonl.Proc([sys.executable, "-c", code, line.hex()], self.tmp, dict(os.environ),
+                               os.path.join(self.tmp, "log2")).start()
+                self.addCleanup(q.close)
+                with self.assertRaisesRegex(jsonl.Failed, said):
+                    q.request("x", timeout=10)              # at once, not "no reply in 10 s"
+                with self.assertRaisesRegex(jsonl.Failed, "y: the program had already ended"):
+                    q.request("y", timeout=10)              # never x's reply, the line after it
 
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
