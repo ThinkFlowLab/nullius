@@ -923,7 +923,7 @@ def _write_index(ws: Workspace, index: dict) -> None:
     ondisk.write_whole(_index_path(ws), lambda fh: json.dump(data, fh, ensure_ascii=False, indent=1))
 
 
-COUNTS_VERSION = 2   # bump when what counts.json holds changes
+COUNTS_VERSION = 3   # bump when what counts.json holds, or how its runs are counted, changes
 
 
 def _key_digest(key) -> str:
