@@ -983,11 +983,21 @@ class Relay:
         retrieval = response_path is not None and (h.command in ("GET", "DELETE")
                                                     or (h.command == "POST" and response_path[2]
                                                         and (tag, response_path[1]) in self.responses))
-        raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
+        length = h.headers.get("Content-Length") or "0"
+        if not (length.isascii() and length.isdigit()):
+            h.send_error(400, "Content-Length is not a number of bytes")
+            return
+        raw = h.rfile.read(int(length))
         try:
             req = json.loads(raw) if raw else {}
         except ValueError:
             req = {}
+        if isinstance(req, dict) and not isinstance(req.get("model"), (str, type(None))):
+            h.send_error(400, "the request's model is not a name")
+            return
+        if isinstance(req, dict) and not isinstance(req.get("stream_options"), (dict, type(None))):
+            h.send_error(400, "the request's stream_options is not an object")
+            return
         number = None                            # a call of an agent's route kept whole: its number there, in its record and its line
         if self.exchanges is not None and agent_route(tag) and h.command == "POST":
             with self.lock:
@@ -1009,7 +1019,7 @@ class Relay:
             elif self.model:
                 req["model"] = self.model
             if req.get("stream") and rest.split("?")[0].endswith("/chat/completions"):
-                req.setdefault("stream_options", {})["include_usage"] = True
+                req["stream_options"] = dict(req.get("stream_options") or {}, include_usage=True)
             pinned = self.serving.get(req["model"]) if isinstance(req.get("model"), str) else None
             if pinned:
                 routing_asked = req.get("provider")
