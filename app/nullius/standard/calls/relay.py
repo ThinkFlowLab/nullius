@@ -1332,7 +1332,10 @@ class Relay:
             def forward(self):
                 relay._forward(self)
 
-        self.server = ThreadingHTTPServer((host, port), Handler)
+        class Server(ThreadingHTTPServer):
+            request_queue_size = 128             # calls arriving at once wait to be accepted: past the default 5 they are reset
+
+        self.server = Server((host, port), Handler)
         self.server.daemon_threads = True
         # stop() waits for the serving loop's next look: at the default half-second that idled a worker
         # slot up to 0.5 s at the end of every unit
