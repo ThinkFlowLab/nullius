@@ -239,7 +239,7 @@ def key_header(provider: str, other: dict, env=os.environ) -> str:
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
     if providers.split(provider)[0] not in providers.offered(apis, env):
-        raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('key') or 'the agent'} speaks "
+        raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('agent') or other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
     return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
 

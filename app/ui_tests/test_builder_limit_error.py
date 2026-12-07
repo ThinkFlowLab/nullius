@@ -48,7 +48,7 @@ class LimitError(CompilerCase):
     def test_reviews_link_puts_the_focus_on_the_field(self):
         """Review's error names its field, and selecting it focuses that field rather than the step's heading."""
         page = PAGE.read_text(encoding="utf-8")
-        self.assertTrue(re.search(r"errors\.innerHTML=compiled\.errors\.map\(e=>button\(esc\(e\.message\),`data-step=\"\$\{e\.step\}\" \$\{e\.field\?`data-error-field=", page), "Review's error carries no field")
+        self.assertTrue(re.search(r"list\.innerHTML=mine\.map\(e=>button\(esc\(e\.message\),`data-step=\"\$\{e\.step\}\" \$\{e\.field\?`data-error-field=", page), "Review's error carries no field")
         after = page[page.index("render(d.step!==undefined||['nb-next','nb-back'].includes(b.id));"):]
         self.assertTrue(re.search(r"d\.errorField&&\$\(`#nb-form \[data-field=\"\$\{d\.errorField\}\"\]`\);if\(f\)\{f\.focus\(", after[:400]), "Review's link does not focus the field")
 
