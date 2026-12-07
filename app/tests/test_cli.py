@@ -26,7 +26,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from nullius import workspace, workspace_cli, paths
+from nullius import execution, workspace, workspace_cli, paths
 from nullius.compare import cli as compare_cli
 from nullius.runs import cli as runs_cli
 from nullius.runs import parse
@@ -346,12 +346,18 @@ class Workspaces(Scratch):
         errored_job(self.tmp)
         home, ws = workspace_home(self.tmp, [self.tmp], "Errored")
         errored_job(self.tmp, "errored-since")                         # one its cache does not hold: read, not kept
-        before = snapshot(home)
+        runs = tempfile.mkdtemp(prefix="nullius-runs-"); self.addCleanup(shutil.rmtree, runs, True)
+        left = execution.Execution(execution.Plan(name="left", script="true", jobs=[{"name": "left-a"}]), root=runs)
+        left._pending = {"job": "left-a", "from": 0, "said": [["  ✓ left-a · task-1 · resolved", 40]]}
+        left._save()                                    # lines a Nullius gone meanwhile left: the next one settles them
+        before = snapshot(home), snapshot(runs)
         no_socket = patch.object(socket, "socket", side_effect=AssertionError("socket opened"))
         here = os.getcwd()
         os.chdir(self.cwd)
         try:
-            with no_socket, patch.object(workspace, "touch", side_effect=AssertionError("opened")), \
+            with no_socket, patch.dict(os.environ, {"RUNS_DIR": runs}), \
+                    patch.object(execution.Execution, "_credentials", side_effect=AssertionError("a key read")), \
+                    patch.object(workspace, "touch", side_effect=AssertionError("opened")), \
                     patch.object(workspace, "save", side_effect=AssertionError("saved")):
                 for argv in (["list", "--home", home], ["list", "--home", home, "--json"]):
                     with redirect_stdout(io.StringIO()) as so, redirect_stderr(io.StringIO()) as se:
@@ -362,7 +368,7 @@ class Workspaces(Scratch):
                 self.assertEqual((listed["runs"], listed["checks"]), (2, 0))             # the one not cached counted too
         finally:
             os.chdir(here)
-        self.assertEqual(snapshot(home), before)
+        self.assertEqual((snapshot(home), snapshot(runs)), before)
         self.assertEqual(ws.opened, workspace.load(home, ws.name).opened)
         self.assertCwdUntouched()
 

@@ -90,7 +90,7 @@ def _list(args) -> int:
     if not found:
         print(f"no workspace found under {home}", file=sys.stderr)
         return EXIT_NOT_FOUND
-    recs = list(execution.recorded_runs())
+    recs = list(execution.recorded_runs(look=True))
     rows = [row(ws, _counts(ws, recs)) for ws in found]
     if args.json:
         _emit(rows)
