@@ -1150,16 +1150,16 @@ class Relay:
                         candidate = candidate.get("response")
                     if isinstance(candidate, dict) and (candidate.get("object") == "response" or "output" in candidate):
                         response = candidate
+            terminal = response is not None and response.get("status") in ("completed", "failed", "incomplete", "cancelled")
             state = None
             if response_path and retrieval:
                 state = self.responses.get((tag, response_path[1]))
                 booking = booked = None
             elif (rest.split("?")[0] == "/responses" and h.command == "POST" and response
-                  and response.get("id") and (req.get("background") or response.get("status"))):
+                  and response.get("id") and (req.get("background") or terminal or response.get("status") and not streamed)):
                 state = self.responses.setdefault((tag, response["id"]),
                     {"model": req.get("model"), "model_asked": asked, "side": side,
                      "booking": booking, "booked": booked, "done": False})
-            terminal = response is not None and response.get("status") in ("completed", "failed", "incomplete", "cancelled")
             charge = state is not None and terminal and not state["done"]
             if state is not None:
                 booking, booked = (state["booking"], state["booked"]) if charge else (None, None)
