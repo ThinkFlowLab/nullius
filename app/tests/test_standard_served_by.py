@@ -303,6 +303,21 @@ class TheRelay(WithUpstream):
         self.assertEqual(relay.reply_facts("/responses", body, True),
                          {"end": "failed", "error": {"code": "server_error", "message": "failed"}})
 
+    def test_a_stream_is_cut_into_events_at_its_line_ends_alone(self):
+        """A JSON string may hold U+2028, U+2029 or U+0085 unescaped: an event holding one is still one event."""
+        raw = lambda *events: b"".join(b"data: " + json.dumps(e, ensure_ascii=False).encode() + b"\r\n\r\n" for e in events)
+        text, usage = "a\u2028b\u2029c\u0085d", relay._usage({"input_tokens": 5, "output_tokens": 2})
+        chat = raw({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+        whole = {"object": "response", "status": "completed", "usage": {"input_tokens": 5, "output_tokens": 2},
+                 "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
+        messages = raw({"type": "message_start", "message": {"usage": {"input_tokens": 5, "output_tokens": 0}}},
+                       {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}},
+                       {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}})
+        for path, body, end in (("/chat/completions", chat, "stop"), ("/responses", raw({"type": "response.completed", "response": whole}), "completed"),
+                                ("/messages", messages, "end_turn")):
+            self.assertEqual(relay.read_reply(path, body, True), {"text": text, "tool_calls": [], "usage": usage}, path)
+            self.assertEqual(relay.reply_facts(path, body, True), {"end": end}, path)
+
     def test_an_error_inside_a_200_is_recorded_and_changes_nothing_else(self):
         """Recorded beside the reply as it was read; the call keeps its status, no ``error`` of the record's own
         is added, and a unit's failure reads it as before (a 200 is no failure)."""
