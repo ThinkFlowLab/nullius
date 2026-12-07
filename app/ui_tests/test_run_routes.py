@@ -2019,7 +2019,7 @@ class WorkspacesPage(unittest.TestCase):
             self.assertEqual(workspace_cli.main(["list", "--home", self.home, "--json"]), 0)
         self.assertEqual([(r["runs"], r["checks"]) for r in json.loads(out.getvalue()) if r["name"] == self.ws.name], [(4, 2)])
         with patch.dict(web.shared.STATE, {"workspace": None}):                                    # and the start page
-            self.assertIn("4 runs · 2 checks · ", self.get("/runs").get_data(as_text=True))
+            self.assertIn("4 runs · 2 checks · ", re.sub(r"<[^>]+>", "", self.get("/runs").get_data(as_text=True)))
         table = page.split('<table class="grid sortable" id="runs">', 1)[1]                        # All runs: compare boxes of the toolkit's check column
         self.assertIn('<th data-col="pick" scope="col" class="pick-col sticky-col"><input type="checkbox" data-check-all aria-label="Select all runs for comparison"', table)
         self.assertIn('<td class="pick-col"><input type="checkbox" data-check value="r5-a" aria-label="Compare r5-a"></td>', table)
