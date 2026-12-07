@@ -1259,7 +1259,10 @@ class Relay:
         if streamed:
             if not r.getheader("Cache-Control"):
                 h.send_header("Cache-Control", "no-cache")
-            h.end_headers()
+            try:
+                h.end_headers()
+            except OSError:
+                pass                             # the caller went away; the reply is still read and recorded
             parts = []
             try:
                 while True:
