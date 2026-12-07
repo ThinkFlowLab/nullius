@@ -115,7 +115,7 @@ from secrets import compare_digest, token_hex
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from nullius import constraints, ondisk, paths
-from nullius.standard.calls import exchanges as exchange_store
+from nullius.standard.calls import exchanges as exchange_store, relay
 from nullius.standard.contract import definitions
 from nullius.standard.contract.definitions import mount_problems, step_problems
 from nullius.standard.requirements import install
@@ -1294,6 +1294,10 @@ class Unit:
         relay has not read it; the relay's log is kept beside its record first."""
         self._forget_key()
         if self.names["relay"] in self.started:
+            try:                                 # asked first, not killed: its calls in flight are recorded and settled
+                _docker(["stop", "-t", str(relay.STOP_WAIT + 10), self.names["relay"]], check=False, timeout=relay.STOP_WAIT + 70)
+            except Unavailable:
+                pass
             try:
                 r = _docker(["logs", self.names["relay"]], check=False, timeout=30)
                 with open(os.path.join(self.dir, "relay.log"), "w") as f:
