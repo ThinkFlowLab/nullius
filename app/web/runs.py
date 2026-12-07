@@ -485,9 +485,11 @@ def job(job_id):
                 if ex is not None and ex.live_state(job_id) in ("queued", execution.NOT_RUN) else None))
     if not j:
         # Started from the builder and not written by Harbor yet: the run's
-        # own page, which becomes this one when the job appears.
+        # own page, which becomes this one when the job appears. One its run
+        # refused never does, and reads refused as on Runs (_state_of).
         if ex is not None and request.method == "GET":
-            return render_template("runs/preparing.html", job_id=job_id, ex=ex, csrf=shared._csrf_token(), own=own, deletable=_deletable(job_id, ex))
+            return render_template("runs/preparing.html", job_id=job_id, ex=ex, csrf=shared._csrf_token(), own=own,
+                                   refused=ex.refused(job_id), deletable=_deletable(job_id, ex))
         abort(404)
     from . import judge
     from . import execute

@@ -203,9 +203,10 @@ class RunsByLaunch(unittest.TestCase):
             progress.Reporter(f"{ex.jobs}/std-0919").emit("refused", detail="could not install what the run needs: npm is not on this machine")
             self.addCleanup(shutil.rmtree, f"{ex.jobs}/std-0919", True)
             with patch.dict(execution.EXECUTIONS, {"r3": ex}, clear=True):
-                html = self.get("/runs")
+                html, page = self.get("/runs"), self.get("/job/std-0919")
         block = next(b for b in blocks(html) if 'data-launch="run:r3"' in b)
         self.assertIn('<span class="la-state refused" title="Refused before it started: could not install what the run needs: npm is not on this machine">', block)
+        self.assertIn('id="execution-state">refused</span>', page)                      # its page's chip, as Runs
         self.assertNotIn("not in this workspace", block)
 
     def test_a_run_of_several_is_running_one_part_and_the_rest_are_queued(self):
