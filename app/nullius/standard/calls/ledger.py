@@ -107,13 +107,13 @@ def bound(req: dict, raw: bytes, row: dict, path: str = "", seen: Optional[int] 
 
 def _blobs(v) -> int:
     """Characters of a request that are an encoded file, not a prompt: a
-    ``data:`` address, a block's base64 ``data``."""
+    ``data:`` address, a block's base64 ``data``, Gemini's inline ``data``."""
     if isinstance(v, str):
         return len(v) if v.startswith("data:") else 0
     if isinstance(v, list):
         return sum(_blobs(x) for x in v)
     if isinstance(v, dict):
-        if v.get("type") == "base64" and isinstance(v.get("data"), str):
+        if (v.get("type") == "base64" or isinstance(v.get("mimeType"), str)) and isinstance(v.get("data"), str):
             return len(v["data"])
         return sum(_blobs(x) for x in v.values())
     return 0

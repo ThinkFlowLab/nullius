@@ -23,7 +23,7 @@ class Fake:
 
     def __call__(self, req, timeout):
         auth = req.get_header("Authorization") or ""
-        self.seen.append((req.get_method(), req.full_url, auth or req.get_header("X-api-key"), req.data))
+        self.seen.append((req.get_method(), req.full_url, auth or req.get_header("X-api-key") or req.get_header("X-goog-api-key"), req.data))
         got = self.answers[req.full_url]
         if "nullius-wrong-" in auth:
             got = self.wrong
@@ -36,7 +36,7 @@ class Fake:
 
 class Requests(unittest.TestCase):
     def test_each_provider_sends_only_its_free_gets(self):
-        env = {"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": KEY, "ANTHROPIC_API_KEY": KEY, "TYPESAFE_API_KEY": KEY,
+        env = {"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": KEY, "ANTHROPIC_API_KEY": KEY, "TYPESAFE_API_KEY": KEY, "GOOGLE_API_KEY": KEY,
                "MODEL_GPU_API_URL": "http://gpu:8000/v1", "MODEL_GPU_API_KEY": KEY}
         expected = {
             "openrouter": [("GET", "https://openrouter.ai/api/v1/models", None, None),
@@ -44,6 +44,7 @@ class Requests(unittest.TestCase):
             "typesafe": [("GET", "https://api.typesafe.ai/v1/models", "Bearer " + KEY, None)],
             "openai": [("GET", "https://api.openai.com/v1/models", "Bearer " + KEY, None)],
             "anthropic": [("GET", "https://api.anthropic.com/v1/models?limit=1000", KEY, None)],
+            "google": [("GET", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", KEY, None)],
             "custom:GPU": [("GET", "http://gpu:8000/v1/models", "Bearer " + KEY, None), ("GET", "http://gpu:8000/v1/models", "wrong", None)],
         }
         for choice, sent in expected.items():
@@ -61,6 +62,9 @@ class Requests(unittest.TestCase):
         providers.test("anthropic", {"ANTHROPIC_API_KEY": KEY}, opener=fetch)
         self.assertEqual((seen[0]["X-api-key"], seen[0]["Anthropic-version"]), (KEY, "2023-06-01"))
         self.assertNotIn("Authorization", seen[0])
+        google = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
+        got = providers.test("google", env, opener=Fake({google: 400}))          # Google's answer to a key it refuses
+        self.assertEqual((got["ok"], got["key"], got["error"]), (False, "refused", ""))
 
     def test_custom_openrouter_checks_the_key_not_its_public_list(self):
         fake = Fake({"https://openrouter.ai/api/v1/models": MODELS,

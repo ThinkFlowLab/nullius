@@ -165,7 +165,7 @@ _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
 FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
-APIS = ("chat", "responses", "messages")
+APIS = ("chat", "responses", "messages", "gemini")
 SCORES = ("pass", "score")
 # What may cut an agent's work on a unit short and still leave it scored, for a benchmark that says so
 # (``limits.scored_cuts``): the agent's time, the run's cap on its model calls, and the benchmark's own loop
@@ -1401,8 +1401,8 @@ def _setups(s) -> List[str]:
                         for p, n in v.items())) for m, v in sa.items()):
                 bad.append(f"{w}.served_as: {{one of its models: a name, or {{provider: exact served name}}}}")
             pv = x.get("providers")
-            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "custom") and isinstance(v, str) for p, v in pv.items()):
-                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|custom: the prefix its models' names carry there}}")
+            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "google", "custom") and isinstance(v, str) for p, v in pv.items()):
+                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|google|custom: the prefix its models' names carry there}}")
             ap = x.get("apis", ["chat"])
             if not isinstance(ap, list) or not ap or any(a not in APIS for a in ap):
                 bad.append(f"{w}.apis: some of {APIS}, what its code speaks (default chat)")

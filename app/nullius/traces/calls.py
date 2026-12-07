@@ -58,7 +58,9 @@ _SHA = re.compile(r"[0-9a-f]{64}")
 _TRY = re.compile(r"\.try-[0-9]+$")
 _IDS = ("tool_call_id", "tool_use_id", "call_id")
 # what a part says besides its text: not shown as text
-_NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS}
+_NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS,
+             "mimeType", "thoughtSignature"}
+_SAID = ("messages", "input", "contents")       # the fields that hold the conversation, by API
 _LABEL = {"system": "System text", "tools": "Tools", "user": "User message", "tool result": "Tool result",
           "answer": "Assistant message", "other": "Part"}
 # Responses items that are the model's own output sent back
@@ -228,7 +230,7 @@ def _walk(v, texts: List[str], pictures: List[dict], check, media=None) -> None:
             pictures.append(check(v))
             texts.append(f"[picture {str(v.get('blob'))[:12]}]")
             return
-        media = v.get("media_type") if v.get("type") == "base64" and isinstance(v.get("media_type"), str) else None
+        media = exchanges._media(v)
         for k, x in v.items():
             if k not in _NOT_TEXT:
                 _walk(x, texts, pictures, check, media if k == "data" else None)
@@ -248,11 +250,11 @@ def _kind(field: str, part) -> str:
         return "system"
     if role == "tool" or (isinstance(typ, str) and typ.endswith("_output")):
         return "tool result"
-    if role == "assistant" or typ in _ANSWER_ITEMS:
+    if role in ("assistant", "model") or typ in _ANSWER_ITEMS:      # model: Gemini's
         return "answer"
     if role == "user":
-        c = part.get("content")
-        if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+        c = part.get("content") or part.get("parts")
+        if isinstance(c, list) and any(isinstance(b, dict) and (b.get("type") == "tool_result" or "functionResponse" in b) for b in c):
             return "tool result"
         return "user"
     return "other"
@@ -329,7 +331,7 @@ class _Reader:
         items: List[dict] = []
         if before is None:                       # the first: the system text and the tools, folded, then all of it
             tools = [self.checked[k, h] for k, h in held if k == "tools"]
-            said = [self.checked[k, h] for k, h in held if k in ("messages", "input")]
+            said = [self.checked[k, h] for k, h in held if k in _SAID]
             items += [self.checked[k, h] for k, h in held if k in ("system", "instructions")] + [x for x in said if x["kind"] == "system"]
             if tools:
                 items.append({"kind": "tools", "names": [n for t in tools for n in t["names"]],
@@ -337,7 +339,7 @@ class _Reader:
             items += [x for x in said if x["kind"] != "system"]
             return {"recorded": True, "items": items, "rewritten": [], "dropped": 0}
         had = {h for _, h in _held(before)}
-        msgs = [(i, h) for i, (k, h) in enumerate(held) if k in ("messages", "input")]
+        msgs = [(i, h) for i, (k, h) in enumerate(held) if k in _SAID]
         last_kept = max((i for i, h in msgs if h in had), default=-1)
         rewritten, tools = [], []
         for i, (k, h) in enumerate(held):
@@ -346,7 +348,7 @@ class _Reader:
             got = self.checked[k, h]
             if k == "tools":
                 tools.append(got)
-            elif k in ("messages", "input") and i < last_kept:
+            elif k in _SAID and i < last_kept:
                 rewritten.append(got)            # a part among those the call before held, changed
             elif got["kind"] != "answer":        # the call before's answer, sent back: its own Answer
                 items.append(got)

@@ -7,10 +7,11 @@ Where model calls go, and with which key.
 | OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` | `chat`, `responses`, `systemone`, `decisions` |
 | OpenAI | `OPENAI_API_KEY` | `https://api.openai.com/v1` | `chat`, `responses`, `openai-decisions` |
 | Anthropic | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1` | `messages` |
+| Google | `GOOGLE_API_KEY` | `https://generativelanguage.googleapis.com/v1beta` | `gemini` |
 | TypeSafe | `TYPESAFE_API_KEY` | `https://api.typesafe.ai/v1` | `systemone` |
 | Custom | A name, a base URL, an optional key | Ollama, vLLM, LM Studio, a gateway or a hosted service | Any; the endpoints you list come first |
 
-The first four are presets: their name, base, key setting and listed
+The first five are presets: their name, base, key setting and listed
 endpoints are fixed. To configure other endpoints, add a Custom provider.
 Existing preset overrides are ignored; move them to a Custom provider.
 
@@ -24,6 +25,7 @@ and how the key is sent.
 | `chat` | OpenAI Chat Completions | `/chat/completions` | Bearer |
 | `responses` | OpenAI Responses | `/responses` | Bearer |
 | `messages` | Anthropic Messages | `/messages` | `x-api-key` and `anthropic-version` |
+| `gemini` | Google Gemini (`generateContent`) | `/models` | `x-goog-api-key` |
 | `systemone` | TypeSafe Decision | `/systemone` | Bearer |
 | `decisions` | OpenRouter Decisions (alpha) | `/decisions` | Bearer |
 | `openai-decisions` | OpenAI Decisions (beta) | `/decisions` | Bearer |
@@ -36,7 +38,21 @@ and how the key is sent.
 
 Anthropic is offered to agents that speak `messages`. It is not offered to an
 agent that speaks only `chat`, to a Harbor recipe, or to a judged benchmark.
+Google is offered to agents that speak `gemini`, the same way.
 Run refuses a recipe whose provider does not serve what it asks for.
+
+### Gemini
+
+Google's own API, as its clients call it: AI Studio keys, not Vertex.
+
+| | |
+| --- | --- |
+| Point a client at the relay | `GOOGLE_GEMINI_BASE_URL={base}` and `GOOGLE_API_KEY={key}`; the client adds `/v1beta` |
+| The model | Named in the path: the run's model is put there, the one asked recorded as `model_asked` |
+| Recorded, counted, capped | `generateContent` and `streamGenerateContent`, as any call; `countTokens` is free |
+| A stream without `alt=sse` | Reaches its caller whole, at its end |
+| `--reasoning`, `--served-by` | Not applied: the call goes as its caller sent it |
+| Replay, `preflight` requests | Not for this API |
 
 On OpenRouter, whose base is fixed, a run may choose the serving providers of a
 model: **Served by** on the builder's Model step, or
@@ -57,6 +73,7 @@ never a chat or completion request:
 | --- | --- |
 | OpenAI | `GET /v1/models` with the key |
 | Anthropic | `GET /v1/models?limit=1000` with `x-api-key` and `anthropic-version` |
+| Google | `GET /v1beta/models?pageSize=1000` with `x-goog-api-key`; a 400 is a refused key |
 | OpenRouter | `GET /api/v1/models` without the key (the list is public), then `GET /api/v1/key` with the key |
 | Custom | `GET <base>/models` with the key, then the same request with a wrong key |
 | TypeSafe | `GET /v1/models` with the key |
@@ -107,7 +124,7 @@ a setting of its own.
 | --- | --- |
 | `MODEL_<ID>` | A custom provider: `name`, `base`, `endpoints` |
 | `MODEL_<ID>_API_KEY` | Its key (secret) |
-| `OPENROUTER`, `OPENAI`, `ANTHROPIC`, `TYPESAFE` | Unsupported overrides; use Custom instead |
+| `OPENROUTER`, `OPENAI`, `ANTHROPIC`, `GOOGLE`, `TYPESAFE` | Unsupported overrides; use Custom instead |
 | `<PRESET>_API_KEY` | The preset's key (secret) |
 | `MODEL_API_URL`, `MODEL_API_KEY` | The custom provider named OpenAI-compatible; recipes with no endpoint id use it |
 
@@ -149,7 +166,7 @@ Keys keep their names. `LLM_JUDGE_PROVIDER` still reads `local` and
 | A run | Its provider's key and base; on a custom provider, that provider's alone |
 | A judge | Its provider's key, to that provider's endpoint only; a redirect is refused |
 | A recipe, a log, a provider record | Nothing; logs are redacted |
-| A standard run on Anthropic | The relay alone |
+| A standard run on Anthropic or Google | The relay alone |
 
 <div class="grid cards" markdown>
 

@@ -51,7 +51,7 @@ from nullius.standard.runner import run, sets
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
 
-CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic or a custom provider."
+CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic, Google or a custom provider."
 HARNESS = "standard"
 # The builder's runner card (command-builder-core.js, runners()): not a definition file, so builtin like Harbor's.
 RUNNER = {"key": HARNESS, "label": "Nullius", "builtin": True, "standard": True,

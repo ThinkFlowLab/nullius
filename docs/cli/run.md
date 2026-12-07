@@ -27,7 +27,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `<benchmark>` | `KEY` or `KEY@VERSION`; a fork is a version |
 | `<other>` | `KEY` or `KEY@VERSION`; `nop` or `oracle`; `original` or `model` |
 | `--model` | None for a control; `original` defaults to the paper's first |
-| `--provider` | `anthropic`, `custom`, `openai` or `openrouter` |
+| `--provider` | `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`; `custom:ID` for a named endpoint. It must serve chat. A pin (`--served-by`) on a model both providers are asked is refused |
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
 | `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
@@ -221,7 +221,7 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 | Rule | Detail |
 | --- | --- |
 | A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
-| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
+| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two. A [Gemini call](../settings/model-providers.md#gemini) goes as its caller sent it |
 | An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
 | Refused before any unit | A model the run does not call; a model named twice; an unknown level |
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |

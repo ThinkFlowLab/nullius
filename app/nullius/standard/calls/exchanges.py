@@ -8,7 +8,7 @@ A unit's relay (``relay.Relay``) writes, beside its call record, under ``<record
   parts by hash), ``headers`` (the values of the headers sent, credentials left out) and ``reply`` (its
   status, whether it was streamed, its body as it arrived, as text);
 - ``parts.jsonl``: each distinct part once, ``{"sha256": ..., "part": ...}``. A part is one item of
-  ``messages`` or ``input``, one tool, or the system text (``system``, ``instructions``); its hash is the
+  ``messages``, ``input`` or Gemini's ``contents``, one tool, or the system text (``system``, ``instructions``); its hash is the
   sha256 of its JSON. Inside a part, an inline base64 picture is ``{"blob": sha256, "type": ..., "bytes":
   ..., "as": "data_url"|"base64"}`` and its bytes are in
 - ``blobs/<sha256>.<ext>``: each distinct picture once, as its bytes (png, jpeg, webp, gif).
@@ -50,7 +50,7 @@ FOLDER = "exchanges"
 PARTS = "parts.jsonl"
 BLOBS = "blobs"
 # the fields of a request kept by part: a list's items each a part, a text one part
-PART_FIELDS = ("system", "instructions", "tools", "messages", "input")
+PART_FIELDS = ("system", "instructions", "tools", "messages", "input", "contents")
 EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 _DATA_URL = re.compile(r"data:(image/(?:png|jpeg|jpg|webp|gif));base64,")
 _TEXT_DATA_URL = re.compile(r"data:(image/[^;,\s]+);base64,", re.IGNORECASE)
@@ -70,8 +70,8 @@ class Later(Missing):
 
 
 def _picture(text: str, media: Optional[str] = None, text_only: bool = False) -> Optional[tuple]:
-    """(type, bytes, form) of an inline picture: a data URL, or a Messages source's base64 ``data`` of
-    type ``media``. Whole mode requires the bytes to encode back to the original text."""
+    """(type, bytes, form) of an inline picture: a data URL, or a Messages source's or Gemini's inline base64
+    ``data`` of type ``media``. Whole mode requires the bytes to encode back to the original text."""
     if media is None:
         m = (_TEXT_DATA_URL if text_only else _DATA_URL).match(text)
         if not m:
@@ -96,6 +96,12 @@ def _picture(text: str, media: Optional[str] = None, text_only: bool = False) ->
     return kind, raw, form
 
 
+def _media(v: dict) -> Optional[str]:
+    """The type a block gives its base64 ``data``: a Messages source's ``media_type``, Gemini's inline ``mimeType``."""
+    said = v.get("media_type") if v.get("type") == "base64" else v.get("mimeType")
+    return said if isinstance(said, str) else None
+
+
 def _mark(found: dict, kind: str, raw: bytes, form: str) -> dict:
     h = hashlib.sha256(raw).hexdigest()
     found[h] = (kind, raw)
@@ -110,7 +116,7 @@ def _lift(v, found: dict, text_only: bool = False):
     if isinstance(v, list):
         return [_lift(x, found, text_only) for x in v]
     if isinstance(v, dict):
-        media = v.get("media_type") if v.get("type") == "base64" and isinstance(v.get("media_type"), str) else None
+        media = _media(v)
         out = {}
         for k, x in v.items():
             p = _picture(x, media, text_only) if media and k == "data" and isinstance(x, str) else None
