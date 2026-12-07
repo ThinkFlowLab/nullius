@@ -1157,6 +1157,27 @@ class Failure(unittest.TestCase):
         self.assertIsNone(relay._code(b'{"error": {"message": "x", "code": 429}}'))
         self.assertIsNone(relay._code(b"not json"))
 
+    def test_a_providers_reason_beneath_the_routers_message_is_kept(self):
+        """OpenRouter's "Provider returned error" keeps the provider's reason in ``error.metadata.raw``, JSON or
+        text: a call's error says it after the message, on one line, in UTF-8, within the cap, and a unit's
+        failure is named by it as by a direct reply's."""
+        def said(raw):
+            return relay._said(400, json.dumps({"error": {"message": "Provider returned error", "code": 400,
+                                                          "metadata": {"raw": raw, "provider_name": "OpenAI"}}}).encode())
+        why = "Invalid schema for function 'shell': array schema missing items."
+        for raw in (json.dumps({"error": {"message": why, "type": "invalid_request_error"}}, indent=2),
+                    json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": why}}),
+                    [{"path": ["tools", 0, "type"], "message": why}], why.replace(" array", "\n  array") + "\n"):
+            with self.subTest(raw=raw):
+                self.assertEqual(said(raw), "HTTP 400: Provider returned error: " + why)
+        self.assertEqual(said('{"detail": "x"}'), 'HTTP 400: Provider returned error: {"detail": "x"}')   # no message: as it came
+        self.assertEqual(said(json.dumps({"error": {"message": "ok \ud83d"}})), "HTTP 400: Provider returned error: ok ?")
+        self.assertEqual(len(said("x" * 1000)), 300)
+        over = said(json.dumps({"type": "error", "error": {"message": "prompt is too long: 1200 tokens > 1000 maximum"}}))
+        self.assertEqual(relay.failure([{"status": 400, "error": over}], agent=True)[0], relay.CONTEXT_ERROR)
+        gone = said(json.dumps({"error": {"message": "The model `x-1` does not exist or you do not have access to it."}}))
+        self.assertEqual(relay.failure([{"status": 400, "error": gone}])[0], "ModelNotFoundError")
+
 
 
 
