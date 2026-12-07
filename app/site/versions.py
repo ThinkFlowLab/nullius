@@ -1,11 +1,13 @@
-"""Build the documentation of main and of each release, side by side.
+"""Lay out the documentation of main beside each release's, built once.
 
-Each version is built by its own tree's build.py and checked by its own
-check.py, with the packages of its own requirements.txt. A
-release is the newest patch tag of a minor version (v0.3.1 is "Release 0.3");
-release candidates are left out. The newest release is the default: the
-docs root and the unversioned page addresses of earlier sites redirect to it.
-Trees from before the version picker get its configuration from this one.
+A release is a minor version, built from its newest patch tag ("Release 0.3"
+from v0.3.1); release candidates are left out. `release TAG` builds one with
+its own tree's build.py, check.py and requirements.txt into the folder of the
+built releases (the docs-releases branch), never replacing a newer patch.
+`site` builds main only and lays it out beside those releases. The newest
+release is the default: the docs root and the unversioned page addresses of
+earlier sites redirect to it. A tree from before the version picker gets its
+configuration from this one.
 """
 from __future__ import annotations
 
@@ -109,35 +111,68 @@ def build(tree: Path, url: str, out: Path, cache: Path) -> None:
                    cwd=tree, env=env, check=True)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--site-url', default=os.environ.get('SITE_URL', 'http://localhost/'))
-    parser.add_argument('--output', type=Path, default=HERE / 'deploy')
-    parser.add_argument('--cache', type=Path, default=HERE / '.packages')
-    args = parser.parse_args()
-    site_url = args.site_url.rstrip('/') + '/'
-    path = re.sub(r'^[a-z]+://[^/]+', '', site_url).strip('/')
-    tags = subprocess.run(['git', 'tag', '--list', 'v*'], cwd=ROOT, check=True,
-                          capture_output=True, text=True).stdout.split()
-    found = releases(tags)
-    if not found:
-        raise SystemExit('No release tag: fetch the tags (git fetch --tags origin), then build again.')
-    shutil.rmtree(args.output, ignore_errors=True)
-    docs = args.output / path
-    build(ROOT, site_url + 'main/', docs / 'main', args.cache)
+def minor(tag: str) -> str:
+    match = TAG.match(tag)
+    if not match:
+        raise SystemExit(f'{tag} is not a release tag (vMAJOR.MINOR.PATCH).')
+    return '.'.join(match.groups()[:2])
+
+
+def release(tag: str, site_url: str, into: Path, cache: Path) -> None:
+    """Build one release into its minor version's folder, recording its tag."""
+    version = minor(tag)
+    record = into / 'releases.json'
+    built = json.loads(record.read_text()) if record.is_file() else {}
+    if version in built and releases([built[version], tag])[0][1] != tag:
+        raise SystemExit(f'Release {version} already holds {built[version]}, newer than {tag}.')
     with tempfile.TemporaryDirectory(prefix='nullius-release-') as temp:
-        for version, tag in found:
-            tree = Path(temp) / tag
-            tree.mkdir()
-            archive = subprocess.run(['git', 'archive', tag], cwd=ROOT, check=True, capture_output=True).stdout
-            subprocess.run(['tar', '-x', '-C', str(tree)], input=archive, check=True)
-            prepare(tree)
-            build(tree, f'{site_url}{version}/', docs / version, args.cache)
+        tree = Path(temp)
+        archive = subprocess.run(['git', 'archive', tag], cwd=ROOT, check=True, capture_output=True).stdout
+        subprocess.run(['tar', '-x', '-C', str(tree)], input=archive, check=True)
+        prepare(tree)
+        shutil.rmtree(into / version, ignore_errors=True)
+        build(tree, f'{site_url}{version}/', into / version, cache)
+    built[version] = tag
+    record.write_text(json.dumps(dict(sorted(built.items())), indent=1) + '\n')
+    print(f'Built Release {version} from {tag} in {into / version}')
+
+
+def site(site_url: str, output: Path, built: Path, cache: Path) -> None:
+    """Build main and lay it out beside the built releases, under the URL's path."""
+    record = built / 'releases.json'
+    found = releases(list(json.loads(record.read_text()).values())) if record.is_file() else []
+    if not found:
+        raise SystemExit(f'No built release in {built}: fetch the docs-releases branch (app/site/README.md).')
+    path = re.sub(r'^[a-z]+://[^/]+', '', site_url).strip('/')
+    shutil.rmtree(output, ignore_errors=True)
+    docs = output / path
+    build(ROOT, site_url + 'main/', docs / 'main', cache)
+    for version, _ in found:
+        shutil.copytree(built / version, docs / version)
     latest = found[0][0]
     (docs / 'versions.json').write_text(json.dumps(versions_json([v for v, _ in found]), indent=1) + '\n')
     shutil.copy2(docs / latest / '404.html', docs / '404.html')
-    (args.output / '_redirects').write_text(redirects(path, latest, pages(docs / latest)))
+    (output / '_redirects').write_text(redirects(path, latest, pages(docs / latest)))
     print(f'Laid out main and {", ".join(f"Release {v}" for v, _ in found)} in {docs}')
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--site-url', default=os.environ.get('SITE_URL', 'http://localhost/'))
+    parser.add_argument('--cache', type=Path, default=HERE / '.packages', help='installed site requirements')
+    commands = parser.add_subparsers(dest='command', required=True)
+    one = commands.add_parser('release', help='build one release into the folder of built releases')
+    one.add_argument('tag')
+    one.add_argument('--into', type=Path, required=True, help='the built releases (a docs-releases checkout)')
+    whole = commands.add_parser('site', help='build main and lay it out beside the built releases')
+    whole.add_argument('--releases', type=Path, required=True, help='the built releases')
+    whole.add_argument('--output', type=Path, default=HERE / 'deploy')
+    args = parser.parse_args()
+    site_url = args.site_url.rstrip('/') + '/'
+    if args.command == 'release':
+        release(args.tag, site_url, args.into.resolve(), args.cache.resolve())
+    else:
+        site(site_url, args.output.resolve(), args.releases.resolve(), args.cache.resolve())
 
 
 if __name__ == '__main__':

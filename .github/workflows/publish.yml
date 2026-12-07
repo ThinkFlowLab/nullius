@@ -116,15 +116,37 @@ jobs:
   docs:
     needs: publish
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: docs-releases
+      cancel-in-progress: false
     steps:
-      - name: Rebuild the documentation site with this release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build this release's documentation once and rebuild the site
         env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          SITE_URL: ${{ vars.DOCS_SITE_URL }}
           DOCS_DEPLOY_HOOK: ${{ secrets.DOCS_DEPLOY_HOOK }}
-        # The host builds main and every release tag (app/site/versions.py);
-        # this asks it to, only once PyPI has the release.
+        # Only once PyPI has the release. A candidate has no documentation of its
+        # own; an older patch never replaces a newer one (versions.py).
         run: |
           set -euo pipefail
-          [[ -n "$DOCS_DEPLOY_HOOK" ]] || { echo "Set the DOCS_DEPLOY_HOOK secret (app/site/README.md)." >&2; exit 1; }
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No documentation for a candidate."; exit 0; }
+          [[ -n "$SITE_URL" && -n "$DOCS_DEPLOY_HOOK" ]] || { echo "Set DOCS_SITE_URL and DOCS_DEPLOY_HOOK (app/site/README.md)." >&2; exit 1; }
+          git fetch --quiet --depth 1 origin tag "$RELEASE_TAG"
+          git fetch --quiet --depth 1 origin docs-releases
+          git worktree add --quiet --detach "$RUNNER_TEMP/releases" FETCH_HEAD
+          python3 app/site/versions.py release "$RELEASE_TAG" --into "$RUNNER_TEMP/releases"
+          cd "$RUNNER_TEMP/releases"
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet --message "docs: Release ${RELEASE_TAG#v} from $RELEASE_TAG"
+            git push --quiet origin HEAD:refs/heads/docs-releases
+          fi
           curl --fail --silent --show-error --request POST "$DOCS_DEPLOY_HOOK" > /dev/null
