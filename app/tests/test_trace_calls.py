@@ -283,6 +283,18 @@ class Numbering(Base):
         self.assertEqual([i["kind"] for i in v["calls"][3]["sent"]["items"]], [])
 
 
+class NoNumber(Base):
+    def test_a_record_holding_what_is_no_number_reads_it_as_absent_and_a_line_too_deep_as_none(self):
+        folder = self.trial([history()[0]], mode=None)
+        record = os.path.join(folder, "agent", "calls.jsonl")
+        with open(record) as f:
+            row = json.loads(f.readline())
+        with open(record, "w") as f:                # NaN and Infinity, as Python's json writes them, then a line nested too deep
+            f.write(json.dumps(dict(row, cost_usd=float("nan"), t1=float("inf"))) + "\n" + "[" * 100_000 + "\n")
+        (call,) = load(folder)["calls"]
+        self.assertEqual((call["number"], call["cost_usd"], call["seconds"]), (1, None, None))
+
+
 class StepsUnderCalls(Base):
     def test_a_prompt_with_several_calls_has_each_step_under_the_call_before_it(self):
         steps = [("user", T0 + 1, "open the file"), ("agent", T0 + 11, "looking"), ("agent", T0 + 15, "(tool use)"),

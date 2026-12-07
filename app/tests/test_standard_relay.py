@@ -666,6 +666,17 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage({"output_tokens_details": {"reasoning_tokens": 5}})["reasoning"], 5)
         self.assertEqual(relay._usage({"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 7}})["reasoning"], 7)
 
+    def test_a_usage_gives_only_the_counts_and_the_cost_that_are_numbers(self):
+        """A provider's word is read, never trusted: Python's json reads NaN and Infinity, and a count may be anything."""
+        none = {"input": 0, "output": 0, "cached": 0, "reasoning": 0}
+        odd = json.loads('{"prompt_tokens": "7", "completion_tokens": -3, "cost": NaN, "prompt_tokens_details": [1],'
+                         ' "completion_tokens_details": {"reasoning_tokens": true}, "cache_creation": 5}')
+        self.assertEqual(relay._usage(odd), none)
+        self.assertEqual(relay._usage({"prompt_tokens": 10 ** 400, "completion_tokens": 5.5, "cost": float("inf")}), none)
+        self.assertEqual(relay._usage({"input_tokens": 7, "cache_creation_input_tokens": "x", "cache_read_input_tokens": 2, "cost": -1}),
+                         dict(none, input=9, cached=2))
+        self.assertEqual(relay._usage({"prompt_tokens": 7, "completion_tokens": 5, "cost": 0.25}), dict(none, input=7, output=5, cost=0.25))
+
 
 class ServeTest(unittest.TestCase):
     """The relay as a process of its own: the key from its environment only,

@@ -160,34 +160,44 @@ _NO_MODEL = re.compile(r"\b(not a valid model|invalid model|unknown model|no suc
                        r"|\bmodels?\b[^.]{0,80}?\b(does not exist|not exist|not found)\b", re.I)
 
 
+def _count(v) -> int:
+    """A token count as a usage says it: a whole number from 0 up that a page can print, else 0 (a string, a NaN,
+    a negative one, a 400-digit one)."""
+    return v if type(v) is int and 0 <= v <= 2 ** 53 else 0
+
+
 def _usage(u: Optional[dict]) -> Optional[dict]:
     """Chat Completions', Responses' and Messages' usage, in one shape:
     ``input`` counts every prompt token, ``cached`` those of them a cache
     served. ``cache_write`` counts writes separately; ``cache_write_1h`` is
     their one-hour subset when reported. Anthropic's ``input_tokens`` excludes
     cache reads and writes, so both are added to input, once. Chat Completions
-    already includes both in ``prompt_tokens``."""
+    already includes both in ``prompt_tokens``. A count or a cost that is no
+    number (``_count``) is not taken: a provider's word is read, never trusted."""
     if not isinstance(u, dict):
         return None
-    inp = u.get("prompt_tokens", u.get("input_tokens")) or 0
-    out = u.get("completion_tokens", u.get("output_tokens")) or 0
-    det = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
-    rdet = u.get("completion_tokens_details") or u.get("output_tokens_details") or {}
-    cached = (det or {}).get("cached_tokens") or 0
-    written = u.get("cache_creation_input_tokens") or 0
+    of = lambda d: d if isinstance(d, dict) else {}
+    inp = _count(u.get("prompt_tokens", u.get("input_tokens")))
+    out = _count(u.get("completion_tokens", u.get("output_tokens")))
+    det = of(u.get("prompt_tokens_details") or u.get("input_tokens_details"))
+    rdet = of(u.get("completion_tokens_details") or u.get("output_tokens_details"))
+    cached = _count(det.get("cached_tokens"))
+    written = _count(u.get("cache_creation_input_tokens"))
     if "cache_read_input_tokens" in u or "cache_creation_input_tokens" in u:
-        cached = u.get("cache_read_input_tokens") or 0
+        cached = _count(u.get("cache_read_input_tokens"))
         inp += cached + written
     else:
-        written = (det or {}).get("cache_write_tokens") or 0
-    got = {"input": inp, "output": out, "cached": cached, "reasoning": (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0}
+        written = _count(det.get("cache_write_tokens"))
+    got = {"input": inp, "output": out, "cached": cached,
+           "reasoning": _count(rdet.get("reasoning_tokens")) or _count(rdet.get("thinking_tokens"))}
     if written:
         got["cache_write"] = written
-        hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
+        hour = _count(of(u.get("cache_creation")).get("ephemeral_1h_input_tokens"))
         if hour:
             got["cache_write_1h"] = min(hour, written)
-    if isinstance(u.get("cost"), (int, float)):
-        got["cost"] = u["cost"]
+    cost = u.get("cost")
+    if type(cost) in (int, float) and 0 <= cost <= 2 ** 53:
+        got["cost"] = cost
     return got
 
 
