@@ -66,8 +66,8 @@ class History(unittest.TestCase):
         self.assertEqual((f["own"], f["guessed"], f["usd"]), (0, 1, 9.0))   # at m's mean, not oracle's 1.0
 
     def test_a_recorded_value_that_is_no_amount_is_left_out(self):
-        f = forecast.forecast([trial("a", cost=float("nan"), seconds=-5), trial("a", cost=-3.0), trial("b", cost=2.0)],
-                              model="m-1", row=ROW, dataset="all", units=["a"])
+        f = forecast.forecast([trial("a", cost=float("nan"), seconds=-5), trial("a", cost=-3.0, tokens=(10 ** 400, 0, 1)),
+                               trial("b", cost=2.0)], model="m-1", row=ROW, dataset="all", units=["a"])
         self.assertEqual((f["usd"], f["seconds"]), (2.0, 60.0))
 
 

@@ -53,7 +53,13 @@ def from_folder(root: str, benchmark: str, agent: str) -> List[Tuple[str, object
 
 def _number(v) -> Optional[float]:
     """``v`` as an amount: a number, finite and not below zero; else None."""
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    try:
+        v = float(v)
+    except OverflowError:            # an integer past any float
+        return None
+    return v if math.isfinite(v) and v >= 0 else None
 
 
 def _usd(t, model: str, row: Optional[dict]) -> Optional[float]:
