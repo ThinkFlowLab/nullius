@@ -16,6 +16,8 @@ TIMEOUT_TYPE = "AgentTimeoutError"
 NUMBER = re.compile(r"\b[0-9a-f]{8,}\b|\d+(?:\.\d+)?")
 FAILING_LINE = re.compile(r"\b(FAIL(?:ED|URE)?|ERROR|Error|AssertionError|assert)\b")
 SCORE_TEXT_KEYS = ("reason", "error")
+#: the exception types of the benchmark's check, whose messages a round with eval info hidden does not read
+VERIFIER_TYPE_PREFIX = "Verifier"
 DETAIL_CHARS = 200
 EXAMPLE_CHARS = 500
 #: an opening quote: a quote mark that does not follow a letter or digit, so the apostrophe of "agent's" opens nothing
@@ -292,12 +294,14 @@ class Signature:
     example: str
 
 
-def signature(row: TrialRow, cls: str) -> Signature:
-    """The class and its masked detail; `example` is the detail as written, with secrets masked."""
+def signature(row: TrialRow, cls: str, hidden: bool) -> Signature:
+    """The class and its masked detail; `example` is the detail as written, with secrets masked. With eval info
+    `hidden` no verifier output and no message of a Verifier exception is read."""
     raw = ""
     if row.exception_type is not None and cls in ("time_limit", "exception"):
-        raw = _exception_detail(row)
-    elif cls == "verifier_failed":
+        raw = (row.exception_type if hidden and row.exception_type.startswith(VERIFIER_TYPE_PREFIX)
+               else _exception_detail(row))
+    elif cls == "verifier_failed" and not hidden:
         raw = _verifier_detail(row.dir)
     detail = mask(raw, cls == "exception")
     return Signature(text=f"{cls}: {detail}" if detail else cls,

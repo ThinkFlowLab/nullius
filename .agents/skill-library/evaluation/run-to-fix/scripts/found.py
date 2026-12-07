@@ -72,6 +72,31 @@ def load_rules(loop_dir: str) -> List[Rule]:
     return rules
 
 
+def _reads_check(rule: Rule, trial_dirs: List[str]) -> str:
+    """What of the benchmark's check the rule reads, in words; empty when it reads none of it."""
+    if rule.json_path is not None and rule.json_path[0] == "verifier_result":
+        return "reads verifier_result, the check's rewards"
+    if rule.regex is not None and os.path.normpath(rule.file) == "result.json":
+        return "searches result.json, which holds the check's rewards, with a regex"
+    if re.split(r"[\\/]", os.path.normpath(rule.file))[0] == "verifier":
+        return f"reads {rule.file} in the verifier folder"
+    for trial_dir in trial_dirs:
+        verifier = os.path.realpath(os.path.join(trial_dir, "verifier"))
+        if os.path.realpath(os.path.join(trial_dir, rule.file)).startswith(verifier + os.sep):
+            return f"reads {rule.file}, which leads into the verifier folder of {trial_dir}"
+    return ""
+
+
+def refuse_check_readers(rules: List[Rule], trial_dirs: List[str]) -> None:
+    """Refuse a rule that reads the benchmark's check, for a round with eval info hidden."""
+    for rule in rules:
+        reason = _reads_check(rule, trial_dirs)
+        if reason:
+            raise RuleError(f"found-classes.json: rule {rule.id} {reason}, and this round's eval info is hidden. "
+                            "Write the rule on the agent's files, or, on the person's word, start a round with "
+                            "loop.py read --eval-info allowed")
+
+
 def _walk(node: object, path: List[str]) -> List[object]:
     """Values at `path`: a segment is a key, a list index, or * for every element."""
     if not path:

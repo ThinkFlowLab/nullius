@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import leftout
 from adapter import Adapter, Limits
-from found import UNREADABLE, Rule, apply, load_rules
+from found import UNREADABLE, Rule, apply, load_rules, refuse_check_readers
 from reading import adapter_of
 from rounds import LoopError, open_round, read_input, read_json, run_command, write_json, write_paid
 from trials import CLASSES, Signature, TrialRow, classify, read_trial, rules_off, signature, solved_tasks, trial_dirs
@@ -24,12 +24,12 @@ def read_rows(job_dir: str, threshold: float) -> List[TrialRow]:
     return [read_trial(d, threshold) for d in trial_dirs(job_dir)]
 
 
-def classes_of(rows: List[TrialRow], limits: Limits) -> Tuple[Dict[str, str], Dict[str, Signature]]:
-    """The class and the signature of each trial, by trial name."""
+def classes_of(rows: List[TrialRow], limits: Limits, hidden: bool) -> Tuple[Dict[str, str], Dict[str, Signature]]:
+    """The class and the signature of each trial, by trial name; `hidden` is the round's eval info."""
     classes, signatures = {}, {}
     for row in rows:
         cls = classify(row, limits)
-        classes[row.trial], signatures[row.trial] = cls, signature(row, cls)
+        classes[row.trial], signatures[row.trial] = cls, signature(row, cls, hidden)
     return classes, signatures
 
 
@@ -145,9 +145,12 @@ def cmd_classify(args: argparse.Namespace) -> None:
     round_dir = open_round(args.loop)
     record = read_input(round_dir)
     rules: List[Rule] = load_rules(args.loop)
+    hidden = record["eval_info"] == "hidden"
     threshold = float(record["pass_threshold"])
     left = leftout.load(round_dir)
     rows = read_rows(record["run"]["job_dir"], threshold)
+    if hidden:
+        refuse_check_readers(rules, [r.dir for r in rows])
     base_rows = read_rows(record["baseline"]["job_dir"], threshold) if record["baseline"] else None
     cross_check(os.path.join(round_dir, "metrics.json"),
                 ([("baseline", base_rows)] if base_rows is not None else []) + [("run", rows)])
@@ -157,22 +160,24 @@ def cmd_classify(args: argparse.Namespace) -> None:
     base_solved = solved_tasks(base_rows)[0] if base_rows is not None else None
     own_classes = sorted({c for v in agent["trials"].values() for c in v.get("classes", [])})
     own_flags = sorted({f for v in agent["trials"].values() for f in v.get("flags", [])})
-    columns = (BASE_COLUMNS + [f"found:{r.id}" for r in rules] + [f"agent_class:{c}" for c in own_classes]
-               + [f"agent_flag:{f}" for f in own_flags])
+    columns = ([c for c in BASE_COLUMNS if not (hidden and c == "reward")] + [f"found:{r.id}" for r in rules]
+               + [f"agent_class:{c}" for c in own_classes] + [f"agent_flag:{f}" for f in own_flags])
 
-    classes, signatures = classes_of(rows, adapter.limits)
+    classes, signatures = classes_of(rows, adapter.limits, hidden)
     found = {r.id: found_values(r, rows) for r in rules}
     table = []
     for row in rows:
         cls, sig = classes[row.trial], signatures[row.trial].text
         cells = {"trial": row.trial, "task": row.task, "class": cls, "signature": sig,
-                 "reward": "" if row.reward is None else row.reward, "pair": pair_of(row.task, run_solved, base_solved),
+                 "pair": pair_of(row.task, run_solved, base_solved),
                  "left_out": left.reason(row),
                  "cost_usd": "" if row.cost_usd is None else row.cost_usd,
                  "model_calls": "" if row.model_calls is None else row.model_calls,
                  "agent_s": "" if row.agent_s is None else round(row.agent_s, 1),
                  "max_completion_tokens": "" if row.max_completion_tokens is None else row.max_completion_tokens,
                  "exception_type": row.exception_type or ""}
+        if not hidden:
+            cells["reward"] = "" if row.reward is None else row.reward
         for rule in rules:
             cells[f"found:{rule.id}"] = found[rule.id][row.trial]
         own = agent["trials"].get(row.trial) or {}
@@ -194,7 +199,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
         writer.writerows(table)
     count = collections.Counter(classes.values())
     write_json(os.path.join(round_dir, "groups.json"), {
-        "schema": "run-to-fix.groups/v1",
+        "schema": "run-to-fix.groups/v1", "eval_info": record["eval_info"],
         "counts": "trials and classes: every trial of the run, each with one class; failures, groups and found "
                   "classes: the trials in the search, a group being the failing ones of one signature; left_out: "
                   "the trials and tasks out of the search, by reason",

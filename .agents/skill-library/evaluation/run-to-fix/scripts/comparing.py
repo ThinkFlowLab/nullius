@@ -9,13 +9,13 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import leftout
 from classifying import classes_of, cross_check, failure_groups, found_counts, found_values, pairs_of, read_rows
-from found import Rule, load_rules
+from found import Rule, load_rules, refuse_check_readers
 from reading import adapter_of, analyze, health
 from rounds import (STOP_RULE, LoopError, call_runs, ledger_round, load_ledger, now, open_round, read_input, read_json,
                     recorded_amount, save_ledger, write_json)
 from pricing import describe, price_of, task_costs, usd
 from stats import binomial_two_sided, fisher_two_sided, verdict
-from trials import TrialRow, solved_tasks
+from trials import TrialRow, solved_tasks, trial_dirs
 
 TARGET_TRIALS = 3
 REPORT_NOT_READ = "this version does not read the agent's report in the new run"
@@ -168,16 +168,20 @@ def cmd_compare(args: argparse.Namespace) -> None:
         raise LoopError(f"{os.path.basename(round_dir)} has no baseline; compare --against run, or read the run "
                         "again with --baseline")
     rules = load_rules(args.loop)
-    checked = health("new", args.new, threshold)
+    hidden = record["eval_info"] == "hidden"
+    checked = health("new", args.new, threshold, hidden)
     if checked.refused:
         raise LoopError("the new run is not analysable, so it is not compared:\n  " + "\n  ".join(checked.refused))
     if checked.agents != [adapter.agent]:
         raise LoopError(f"adapter.json is for the agent {adapter.agent!r}, and the trials of the new run name "
                         + ", ".join(repr(a) for a in checked.agents))
+    if hidden:
+        refuse_check_readers(rules, trial_dirs(against["job_dir"]) + trial_dirs(checked.dir))
 
     metrics_path = os.path.join(round_dir, "compare-metrics.json")
     labels = page_labels(os.path.basename(against["job_dir"]), checked.job)
-    print(analyze([(labels[0], against["job_dir"]), (labels[1], args.new)], threshold, metrics_path))
+    printed = analyze([(labels[0], against["job_dir"]), (labels[1], args.new)], threshold, metrics_path)
+    print(f"run-analysis wrote {metrics_path}" if hidden else printed)
     metrics = read_json(metrics_path)
     runs: Dict[str, dict] = dict(zip(("before", "new"), metrics["runs"]))
     new_dir = runs["new"]["dir"]
@@ -192,11 +196,11 @@ def cmd_compare(args: argparse.Namespace) -> None:
     result_verdict = verdict(p, won > lost, lost > won)
     ledger = load_ledger(args.loop)
     entry = ledger_round(ledger, os.path.basename(round_dir))
-    classes, signatures = classes_of(new_rows, adapter.limits)
+    classes, signatures = classes_of(new_rows, adapter.limits, hidden)
     groups = failure_groups(new_rows, classes, signatures, set())
     # the tasks the verdict pairs, as cross_check counts them
     shared = set(solved_tasks(before_rows)[0]) & set(solved_tasks(new_rows)[0])
-    found = found_on_both(rules, shared, [("before", before_rows, classes_of(before_rows, adapter.limits)[0]),
+    found = found_on_both(rules, shared, [("before", before_rows, classes_of(before_rows, adapter.limits, hidden)[0]),
                                           ("new", new_rows, classes)])
     missing = sum(r.cost_usd is None for r in all_new)
     recorded = sum(r.cost_usd for r in all_new if r.cost_usd is not None)
@@ -209,6 +213,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
     rule = stop_rule(result_verdict, groups, float(record["budget_usd"]), spent, task_costs(new_rows))
     result = {
         "schema": "run-to-fix.result/v1", "created": now(), "round": os.path.basename(round_dir),
+        "eval_info": record["eval_info"],
         "counts": "tasks for pairs; a task is solved when at least half of its trials pass. Trials for targets. "
                   "pass_rate counts every task; pairs and what follows leave out the tasks of left_out",
         "against": {"label": args.against, "job_dir": against["job_dir"]}, "new": {"spec": args.new, "job_dir": new_dir},

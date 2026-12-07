@@ -37,8 +37,13 @@ lists every file the loop writes and reads.
 ## Stage 1. Read the run
 
 ```bash
-python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-threshold 1] [--fixed-copy COPY]
+python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-threshold 1] [--fixed-copy COPY] \
+  --eval-info hidden|allowed
 ```
+
+Ask the person whether the benchmark's check may be read for this run: its verifier output, its rewards and the
+messages of its `Verifier` exceptions. Pass `--eval-info allowed` only on the person's word, else `hidden`. `read`
+records the mode. Every later command of the round follows it.
 
 The person names `B`, the budget of the round. Before the person names it, say that `B` also pays for the new run
 that `compare` reads, unless that run is the round's own run or one of its trial runs (`references/files.md`, the
@@ -78,10 +83,11 @@ signature, and attaches warnings (`references/classes.md`). It writes `trials.cs
 with the reason of each left-out one in `left_out`.
 
 Then read two or three trials of each group, largest first, as `run-analysis/references/investigation.md` describes.
-A trial's verifier output serves to group failures and to understand them; what it shows of the expected outcome goes
-into no test and no fix. Read groups of one size in the order of their numbers. Of a group with fewer than 3 trials,
-read one trial or name the group as not read; name each group not read in the `issues` slot of the round's page
-(stage 5).
+With eval info hidden, open no `verifier/` folder of any trial, and skip what that file says about it. With eval info
+allowed, you may read a trial's verifier output to group failures and to understand them. In both modes, no test and no fix
+holds a value, a name or a text that one task's check expects. Read groups of one size in the order of their numbers.
+Of a group with fewer than 3 trials, read one trial or name the group as not read; name each group not read in the
+`issues` slot of the round's page (stage 5).
 
 When you see a pattern the seven classes do not separate, write it as a found class in `found-classes.json` and run
 `classify` again, so that the script counts it on every trial, the passing ones included. Write each cause to
@@ -242,13 +248,14 @@ These follow `run-analysis`, with what the loop adds.
   analyze` prints may stand beside it. When the two disagree, the page gives both.
 - **Separate the layers.** Model, agent, environment or evaluator: the four labels Nullius gives a failed trial. A
   task the benchmark may have wrong goes to `/find-flawed-tasks`.
-- **The answers stay here.** A fix changes how the agent works on any task. It never holds a value, a name or a text
-  that one task's check expects. Neither the test of stage 3 nor anything it records holds such a value. The loop
-  reads the verifier's output inside a trial folder only to group failures.
+- **The answers stay here.** A fix changes how the agent works on any task. In both modes of eval info, no fix, no
+  test of stage 3 and nothing the test records holds a value, a name or a text that one task's check expects. With
+  eval info hidden, the loop reads no verifier output, and you open no `verifier/` folder. With eval info allowed,
+  you may read the verifier output to group failures and to understand them.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,
-  `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores four
-  answers in `input.json` as values without words: the budget, the pass threshold, the baseline, and the SHA-256 of
-  the adapter the person confirmed.
+  `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores five
+  answers in `input.json` as values without words: the budget, the pass threshold, the baseline, the eval info, and
+  the SHA-256 of the adapter the person confirmed.
 - **Nothing sensitive.** No keys, tokens, host addresses or personal identifiers from logs.
 
 ## Limits
@@ -275,3 +282,10 @@ These follow `run-analysis`, with what the loop adds.
   SIGKILL cannot: its worktree stays under `<loop folder>/worktrees/`, and `git worktree remove --force <path>` in the
   agent's checkout removes it.
 - Every amount in US dollars on the command line is a finite number of 0 or more.
+- Eval info hidden covers only what `loop.py` writes and prints:
+  - `health.txt`, `metrics.json` and `compare-metrics.json` come from `run-analysis` in either mode. They hold the
+    mean of each reward of every run and its most frequent exception messages, a `Verifier` one included.
+    `report.html` shows those messages too.
+  - You can still open a trial folder by hand. Nothing stops it but the rule of stage 2.
+  - An exception whose type does not start with `Verifier` keeps its message in the signature and the example.
+  - The loop cannot check what `commands.classes` and `commands.replay` read.

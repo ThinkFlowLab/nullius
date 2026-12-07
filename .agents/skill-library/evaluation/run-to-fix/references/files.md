@@ -27,11 +27,11 @@ round that has no `result.json`.
 | file | stage | written by | holds |
 |---|---|---|---|
 | `left-out.json` | 1 | `read` | what the round leaves out, from the run's `failure-analysis.json`, below |
-| `input.json` | 1 | `read` | the run and baseline job folders, the adapter's SHA-256, the budget, the pass threshold, the `runs.py` used, the text of the stop rule; `refused` with its reason when the run is not analysable |
-| `health.txt` | 1 | `read` | `runs.py health` of the run and the baseline |
-| `metrics.json` | 1 | `read` | `runs.py analyze` of the baseline and the run, labels `baseline` and `run` |
-| `trials.csv` | 2 | `classify` | one row per trial: `trial`, `task`, `class`, `signature`, `reward`, `pair`, `left_out` (empty, `flag:flawed`, `flag:ambiguous`, `label:environment` or `label:evaluator`), `cost_usd`, `model_calls`, `agent_s`, `max_completion_tokens`, `exception_type`, then `found:<id>`, `agent_class:<name>`, `agent_flag:<name>`. `model_calls` is the standard's own count where `result.json` holds one; the page of `run-analysis` counts from the trajectory |
-| `groups.json` | 2 | `classify` | class counts of every trial, `left_out`: the trials and tasks out of the search by reason, `suspects`: the tasks unsolved on the run and the baseline and not left out, each with `pending_flag`, the rules switched off, the groups of the trials in the search with their warnings, the counts of found classes in the search and of agent classes |
+| `input.json` | 1 | `read` | the run and baseline job folders, the adapter's SHA-256, the budget, the pass threshold, the `runs.py` used, the text of the stop rule, `eval_info` (`hidden` or `allowed`); `refused` with its reason when the run is not analysable. Every later command refuses a round whose `input.json` holds no `eval_info` |
+| `health.txt` | 1 | `read` | `runs.py health` of the run and the baseline, exception messages included in either mode |
+| `metrics.json` | 1 | `read` | `runs.py analyze` of the baseline and the run, labels `baseline` and `run`; mean rewards and exception messages in either mode. With eval info hidden, `read` prints its path instead of the analysis |
+| `trials.csv` | 2 | `classify` | one row per trial: `trial`, `task`, `class`, `signature`, `reward` (with eval info allowed only), `pair`, `left_out` (empty, `flag:flawed`, `flag:ambiguous`, `label:environment` or `label:evaluator`), `cost_usd`, `model_calls`, `agent_s`, `max_completion_tokens`, `exception_type`, then `found:<id>`, `agent_class:<name>`, `agent_flag:<name>`. `model_calls` is the standard's own count where `result.json` holds one; the page of `run-analysis` counts from the trajectory |
+| `groups.json` | 2 | `classify` | `eval_info`, class counts of every trial, `left_out`: the trials and tasks out of the search by reason, `suspects`: the tasks unsolved on the run and the baseline and not left out, each with `pending_flag`, the rules switched off, the groups of the trials in the search with their warnings, the counts of found classes in the search and of agent classes |
 | `agent-classes.json` | 2 | `commands.classes` | the agent's own classes and flags per trial |
 | `logs/classes.log` | 2 | `classify` | the output of `commands.classes` |
 | `causes/<id>.md` | 2 | the assistant | one cause, below |
@@ -49,9 +49,9 @@ round that has no `result.json`.
 | `trial.json` | stop 2 | `decide --stop 2` | the round's trial runs, the trials per task the round's trial jobs on the selected commit hold together and whether the selection is complete, the results of targets, guards and canaries, the money spent and left, the options |
 | `rerun-tasks.txt`, `full-tasks.txt` | stop 2 | `decide --stop 2` | the tasks of the two options that run something |
 | `decision-2.md` | stop 2 | `decide --stop 2` | the build, the results, the budget left and three options with their price |
-| `compare-metrics.json` | 5 | `compare` | `runs.py analyze` of the run compared against and the new run, labelled by their job folders, or `before` and `new` when the two names are equal |
-| `result.json` | 5 | `compare` | pass rates with their standard error over every task, `left_out`: the flagged tasks and the trials of each run left out, pairs without them, the exact test and the verdict, the targets (tested only when the new job alone holds 3 trials of each selected task), the predictions beside their results, the groups of the new run, `found_classes`: each rule of `found-classes.json` with its trials, failing trials and unreadable files among the trials of the shared tasks, and those trials as `counted_trials`, on the run compared against (`before`) and on the new run (`new`), the stop rule |
-| `report.html` | 5 | `compare`, then the assistant | the page of `runs.py render` from `compare-metrics.json`, with its prose slots filled by the assistant |
+| `compare-metrics.json` | 5 | `compare` | `runs.py analyze` of the run compared against and the new run, labelled by their job folders, or `before` and `new` when the two names are equal; mean rewards and exception messages in either mode. With eval info hidden, `compare` prints its path instead of the analysis |
+| `result.json` | 5 | `compare` | `eval_info`, pass rates with their standard error over every task, `left_out`: the flagged tasks and the trials of each run left out, pairs without them, the exact test and the verdict, the targets (tested only when the new job alone holds 3 trials of each selected task), the predictions beside their results, the groups of the new run, `found_classes`: each rule of `found-classes.json` with its trials, failing trials and unreadable files among the trials of the shared tasks, and those trials as `counted_trials`, on the run compared against (`before`) and on the new run (`new`), the stop rule |
+| `report.html` | 5 | `compare`, then the assistant | the page of `runs.py render` from `compare-metrics.json`, with its prose slots filled by the assistant; exception messages in either mode |
 | `prose.json` | 5 | the assistant | the HTML of each prose slot of `report.html`, the `--slots` file of `runs.py render` |
 
 ## What a round leaves out
@@ -123,9 +123,9 @@ Not checked: what the files cannot tell.
 
 Three commands store an answer of the person in `answers`, with its date and in the person's words: `answer` (the
 candidates kept at stop 1, the choice at stop 2), `select --size` (the size and budget of the trial run) and `read
---continue-after-stop` (the words that start a round after a stop rule said stop). `read` stores four answers in
-`input.json` as values without words: the budget, the pass threshold, the baseline, and the SHA-256 of the adapter the
-person confirmed. The money a round has spent is the sum of its `trial_runs` plus the new run that `compare` reads. A
+--continue-after-stop` (the words that start a round after a stop rule said stop). `read` stores five answers in
+`input.json` as values without words: the budget, the pass threshold, the baseline, the eval info, and the SHA-256 of
+the adapter the person confirmed. The money a round has spent is the sum of its `trial_runs` plus the new run that `compare` reads. A
 new run that is the round's own run adds nothing, because the round did not pay for it; one that is a trial run of the
 round is in the sum already. A trial run whose trials do not all report a cost counts with the person's figure
 (`cost_from`: `the person`) and keeps what its trials record in `cost_recorded_usd`; `code_ref` is the commit the
@@ -146,8 +146,8 @@ of `trial.json` and `cheapest_option` of `result.json` hold such prices.
 |---|---|
 | `config.json` | the runner of the job: on a job of the standard, the task lists hold unit ids |
 | `failure-analysis.json` | the task flags and trial labels of the round's run, read with `nullius.runs.failure_analysis` |
-| `<trial>/result.json` | task, trial name, reward, exception, agent phase, cost, agent name, unit id, and the standard's own count of model calls (`agent_result.n_model_calls`) where it holds one |
+| `<trial>/result.json` | task, trial name, reward (in either mode, for pass or fail), exception, agent phase, cost, agent name, unit id, and the standard's own count of model calls (`agent_result.n_model_calls`) where it holds one |
 | `<trial>/agent/trajectory.json` | model calls where `result.json` holds no count of them, and the largest reply; the page of `run-analysis` counts model calls from it always |
-| `<trial>/verifier/ctrf.json`, `test-stdout.txt`, `score.json` | the detail of a `verifier_failed` signature |
+| `<trial>/verifier/ctrf.json`, `test-stdout.txt`, `score.json` | the detail of a `verifier_failed` signature, with eval info allowed only |
 | any file a found class names | the found class's column |
 | everything `runs.py` reads | `health`, `analyze` and `render` (`run-analysis/references/files.md`) |

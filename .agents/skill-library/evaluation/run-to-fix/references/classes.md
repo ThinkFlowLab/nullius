@@ -1,9 +1,9 @@
 # Classes, signatures, groups and warnings
 
 `loop.py classify` gives every trial of the run one class. The rules read only what both run paths of Nullius write
-for any agent: the trial's `result.json`, its ATIF trajectory `agent/trajectory.json`, its `verifier/` folder, and
-the three numbers of `limits` in the adapter. They read no agent log, no file that only one agent writes, and no
-setting of one agent.
+for any agent: the trial's `result.json`, its ATIF trajectory `agent/trajectory.json`, its `verifier/` folder with
+eval info allowed, and the three numbers of `limits` in the adapter. They read no agent log, no file that only one
+agent writes, and no setting of one agent.
 
 ## The seven classes
 
@@ -40,13 +40,17 @@ A signature is the class plus a detail with numbers and long hexadecimal ids mas
 |---|---|
 | `exception` | the exception type and the last line of its message, with each quoted string masked as well |
 | `time_limit` | the exception type and the last line of its message, when there is an exception |
-| `verifier_failed` | the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert, else `reason` or `error` of `verifier/score.json`; empty when none of these exists |
+| `verifier_failed` | with eval info allowed: the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert, else `reason` or `error` of `verifier/score.json`; empty when none of these exists. With eval info hidden: empty |
 | the others | none |
+
+With eval info hidden, an `exception` or `time_limit` detail of a type that starts with `Verifier` is the type alone,
+and so is its `example`. `groups.json` and `result.json` record `eval_info`, so that a reader knows why a group has no
+detail.
 
 In an `exception` detail, a quoted string becomes `'#'` or `"#"` before the detail is cut to 200 characters. Two
 messages that differ only in the model text they quote then share a signature. A quote with no closing quote masks to the
-end of the detail. An apostrophe inside a word, as in `agent's`, opens no quote. Verifier details keep their quoted
-values, because those separate one assertion from another.
+end of the detail. An apostrophe inside a word, as in `agent's`, opens no quote. Verifier details, read with eval
+info allowed only, keep their quoted values, because those separate one assertion from another.
 
 A group is the set of failing trials in the search with one signature: a trial of a flagged task, or one labelled
 `environment` or `evaluator`, is in no group (`references/files.md`, `left-out.json`). Groups are numbered `g01`,
@@ -89,7 +93,10 @@ trials of the shared tasks. The rules live in `<loop folder>/found-classes.json`
 ```
 
 1. `id` is lower-case letters, digits and `_`. `meaning` is one sentence. `file` is a path inside the trial folder;
-   a file whose resolved path, through any link, lies outside the trial folder stops `classify`.
+   a file whose resolved path, through any link, lies outside the trial folder stops `classify`. With eval info
+   hidden, `classify` and `compare` refuse, before they write anything, a rule that reads the benchmark's check: a
+   `file` in the trial's `verifier/` folder, as written or through a link, a `json_path` that starts with
+   `verifier_result`, or a `regex` on `result.json`. The message names the rule and `read --eval-info allowed`.
 2. A rule has either `regex` (searched in the file's text) or `json_path` with `value`. A `json_path` segment is a
    key, a list index, or `*` for every element; the rule matches when any value reached equals `value`.
 3. A found class may read a file that only one agent writes.

@@ -27,7 +27,7 @@ from comparing import cmd_compare
 from deciding import cmd_answer, cmd_decide
 from found import RuleError
 from reading import cmd_read
-from rounds import LoopError, stop_on_signal
+from rounds import EVAL_INFO, EVAL_INFO_DEFAULT, LoopError, stop_on_signal
 from selecting import cmd_select
 from trials import TrialError
 
@@ -54,6 +54,9 @@ def main(argv: List[str]) -> int:
     rd.add_argument("--pass-threshold", type=float, default=1.0, help="reward at or above this is a pass (default 1)")
     rd.add_argument("--fixed-copy", help="the fixed copy of /fix-flawed-tasks the person states the run used")
     rd.add_argument("--continue-after-stop", help="the person's words to start a round after a stop rule said stop")
+    rd.add_argument("--eval-info", choices=EVAL_INFO, default=EVAL_INFO_DEFAULT,
+                    help="allowed: the round may read the benchmark's check, on the person's word "
+                         f"(default {EVAL_INFO_DEFAULT})")
     rd.set_defaults(func=cmd_read)
     timeout = argparse.ArgumentParser(add_help=False)
     timeout.add_argument("--command-timeout-s", type=float, default=3600.0,

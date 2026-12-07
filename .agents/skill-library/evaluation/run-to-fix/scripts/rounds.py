@@ -24,6 +24,9 @@ STOP_RULE = ("No new round when the verdict is noise and no group of failing tri
 TAIL_LINES = 12
 #: what read leaves out of the round's search (leftout.py); every later command of the round reads it
 LEFT_OUT = "left-out.json"
+#: whether a round reads the benchmark's check: its verifier output, its rewards and the messages of Verifier errors
+EVAL_INFO = ("hidden", "allowed")
+EVAL_INFO_DEFAULT = "hidden"
 
 
 class LoopError(Exception):
@@ -129,6 +132,10 @@ def read_input(round_dir: str) -> dict:
         raise LoopError(f"{round_dir} was read by a version of the skill that records no {LEFT_OUT}, the flagged "
                         f"tasks and labelled trials a round leaves out. Keep the loop folder "
                         f"{os.path.dirname(round_dir)} as it is and start a new loop folder.")
+    if data.get("eval_info") not in EVAL_INFO:
+        raise LoopError(f"{round_dir} was read by a version of the skill that records no eval_info, whether the round "
+                        f"may read the benchmark's check. Keep the loop folder {os.path.dirname(round_dir)} as it is "
+                        "and start a new loop folder.")
     data["budget_usd"] = recorded_amount(data.get("budget_usd"), f"{path}, budget_usd,")
     return data
 

@@ -123,7 +123,7 @@ def decide_two(args: argparse.Namespace, round_dir: str, record: dict) -> None:
     if not selection:
         raise LoopError("no trial run was selected: run loop.py select with --size first")
     threshold = float(record["pass_threshold"])
-    checked = health("trial", args.trial_job, threshold)
+    checked = health("trial", args.trial_job, threshold, record["eval_info"] == "hidden")
     if checked.refused:
         raise LoopError("the trial run is not analysable:\n  " + "\n  ".join(checked.refused))
     if checked.agents != [adapter.agent]:

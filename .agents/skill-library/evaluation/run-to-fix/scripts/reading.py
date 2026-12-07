@@ -81,8 +81,9 @@ class Health:
     refused: List[str]
 
 
-def health(label: str, spec: str, threshold: float) -> Health:
-    """The health of the one job `spec` names: the printed report, its agents, and the verdicts that refuse it."""
+def health(label: str, spec: str, threshold: float, hidden: bool) -> Health:
+    """The health of the one job `spec` names: the printed report, its agents, and the verdicts that refuse it.
+    With eval info `hidden` a refusal leaves out run-analysis's examples of exception messages."""
     path, job_name = split_spec(spec)
     text = f"# {label}: {spec}\n" + call_runs(["health", "--pass-threshold", str(threshold), path])
     report = json.loads(call_runs(["health", "--json", "--pass-threshold", str(threshold), path]))[0]
@@ -97,8 +98,9 @@ def health(label: str, spec: str, threshold: float) -> Health:
     for v in verdicts:
         if v.startswith(REFUSING):
             refused.append(f"{label}: {v}")
-            refused += [f"{label}: e.g. {example}" for message, example in (job.get("error_examples") or {}).items()
-                        if example and message in v]
+            refused += [] if hidden else [f"{label}: e.g. {example}"
+                                          for message, example in (job.get("error_examples") or {}).items()
+                                          if example and message in v]
     return Health(text=text, job=str(job.get("job") or ""), dir=str(job.get("dir") or ""), agents=list(job.get("agents") or []), refused=refused)
 
 
@@ -144,7 +146,8 @@ def cmd_read(args: argparse.Namespace) -> None:
         entry["answers"].append(answer)
     save_ledger(args.loop, ledger)
 
-    checks = {label: health(label, spec, args.pass_threshold) for label, spec in specs}
+    hidden = args.eval_info == "hidden"
+    checks = {label: health(label, spec, args.pass_threshold, hidden) for label, spec in specs}
     with open(os.path.join(round_dir, "health.txt"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(h.text for h in checks.values()))
     refused = [line for h in checks.values() for line in h.refused]
@@ -154,6 +157,7 @@ def cmd_read(args: argparse.Namespace) -> None:
         "baseline": {"spec": args.baseline, "job_dir": None} if args.baseline else None,
         "adapter_sha256": adapter.sha256, "budget_usd": args.budget_usd, "pass_threshold": args.pass_threshold,
         "run_analysis": {"runs_py": runs, "sha256": sha256_of(runs)}, "stop_rule": STOP_RULE,
+        "eval_info": args.eval_info,
         "refused": bool(refused),
         "reason": "; ".join(refused) or None,
     }
@@ -167,7 +171,8 @@ def cmd_read(args: argparse.Namespace) -> None:
 
     metrics = os.path.join(round_dir, "metrics.json")
     order = ([("baseline", args.baseline)] if args.baseline else []) + [("run", args.run)]
-    print(analyze(order, args.pass_threshold, metrics))
+    printed = analyze(order, args.pass_threshold, metrics)
+    print(f"run-analysis wrote {metrics}" if hidden else printed)
     with open(metrics, encoding="utf-8") as fh:
         by_label = {r["label"]: r for r in json.load(fh)["runs"]}
     record["run"]["job_dir"] = by_label["run"]["dir"]
@@ -181,4 +186,5 @@ def cmd_read(args: argparse.Namespace) -> None:
     write_json(os.path.join(round_dir, "input.json"), record)
     for line in leftout.summary(left, rows):
         print(line)
+    print(f"eval info: {args.eval_info}" + (": no script reads the benchmark's check" if hidden else ""))
     print(f"wrote {round_dir}: input.json, health.txt, metrics.json, {LEFT_OUT}")
