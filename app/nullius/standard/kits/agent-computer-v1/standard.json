@@ -121,7 +121,7 @@
     "late": {
       "label": "Look again by a step",
       "task": "A button appears a few seconds after the task is given, away from the screen's centre at a place drawn for each unit; click it once.",
-      "passes": "The desktop logged a left press on the button with every input inside an acting call. A picture was taken at a step's end after the button appeared and before the action containing the press began."
+      "passes": "The desktop logged a left press on the button with every input inside an acting call. A picture taken at a step's end, before the action containing the press began, showed the button."
     }
   }
 }

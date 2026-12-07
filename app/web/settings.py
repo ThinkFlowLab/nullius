@@ -32,11 +32,12 @@ def _settings_content():
     groups = [(g, [r for r in rows if r["group"] == g]) for g in settings.GROUPS]
     access = []
     filed = settings.in_file(shared.ENV_FILE)
+    benches = definitions.load("benchmark", every=True)[0]      # once for the page, not once per benchmark
     for benchmark in shared._catalog_cached().benchmarks:
         if "standard" not in benchmark.harness:
             continue
         needs = {}
-        for environment in standard_recipe.licences_of(benchmark.key):
+        for environment in standard_recipe.licences_of(benchmark.key, benches):
             for secret in environment["needs"]:
                 if secret.get("provider"):                   # a data provider's token: Data providers alone
                     continue
