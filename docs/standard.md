@@ -445,7 +445,7 @@ its local proof records, saved runs and credentials remain. Proofs the bundled e
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
 | `task_given` | `{unit, dir}`, plus `simulator: {model, base_url, key}` when declared, with `driver.task_given`, just before an agent is sent its task: its first prompt, or its command | `{}` once the benchmark's side has taken it; a failure ends the unit before the task is sent |
 
-An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierError: `, `CancelledError: ` or `CauseUnknownError: ` keeps that kind.
+An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierError: `, `CancelledError: `, `CauseUnknownError: `, `AgentTimeoutError: ` or `VerifierTimeoutError: ` keeps that kind.
 
 | Field in `standard.json` | Meaning |
 | --- | --- |
@@ -467,6 +467,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `driver.describe` | `true`: the driver answers `describe`; without it a listing gives ids alone |
 | `driver.list_command` | A start of the driver for listings alone, needing only the standard library and the dataset's files; `{here}` its one slot |
 | `driver.task_given` | `true`: the driver is sent `task_given` before each agent is given its task, and the task waits for its answer: [the computer port](ports/agent-computer-v1.md#the-window-before-the-task) closes its window before the task there. A control's or a setup's unit gets none |
+| `driver.deadline` | `true`: every request is also sent `deadline`, when Nullius stops waiting for its reply, in seconds since the epoch; a driver that bounds its own work ends it before then, with its own reason |
 | `limits.attempts` | How the upstream tells attempts apart; the driver is then sent `attempt` with `setup`, `turn` and `answer` |
 | `limits.retries` | The upstream's own retries of a failed unit (0 to 9): a run's `--retries` when none is given |
 | `limits.scored_cuts` | The cuts after which an agent's unit is still scored: `time`, `calls`, `end` ([a unit cut at a limit](cli/run.md#a-unit-cut-at-a-limit)) |

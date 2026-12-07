@@ -79,6 +79,20 @@ class Score(unittest.TestCase):
         with open(os.path.join(kept, "messages.jsonl")) as f:
             self.assertEqual(f.read(), "[redacted] [redacted] words")
 
+    def test_a_run_past_its_deadline_is_the_agents_time_out_or_its_checks(self):
+        d, runner, unit = self.driver, os.path.join(self.dir, "runner.py"), os.path.join(self.dir, "unit")
+        with open(runner, "w") as f:
+            f.write("import sys\nsys.stdin.read()\n")                     # ends once its stdin closes, as runner.py does
+        with mock.patch.object(d, "RUNNER", runner), mock.patch.object(d, "_image"), \
+                mock.patch.object(d, "_compose", return_value="compose.yaml"), \
+                mock.patch.object(d, "_task", return_value=mock.Mock(environments=[])):
+            for kind, ask in (("AgentTimeoutError", lambda: d.answer("eda__task1", unit, "original", "m", "u", "k", deadline=0)),
+                              ("VerifierTimeoutError", lambda: d.score("eda__task1", unit, deadline=0))):   # the null control
+                with self.subTest(kind=kind):
+                    with self.assertRaisesRegex(RuntimeError, "the unit's time ran out") as e:
+                        ask()
+                    self.assertEqual(type(e.exception).__name__, kind)       # a kind Nullius never retries
+
 
 class Stop(unittest.TestCase):
     def test_the_runner_ends_once_its_driver_is_gone_and_removes_the_units_containers(self):

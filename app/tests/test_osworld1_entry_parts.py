@@ -98,6 +98,12 @@ class Score(unittest.TestCase):
         self.d.RUNNERS[self.where] = {"p": p, "sock_dir": tempfile.mkdtemp(dir=self.tmp), "life": life}
         self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
 
+    def score(self, wait=600, **kw):
+        """The driver's score, its deadline leaving the runner ``wait`` s before the reap."""
+        d = self.d
+        return d.score("os__t1", self.ws, deadline=time.time() + wait + d.REAP_SECONDS + d.REMOVE_SECONDS + d.ANSWER_SECONDS,
+                       **kw)
+
     def test_a_runner_that_ended_with_0_gives_its_result_and_its_call_log(self):
         self.result()
         with open(os.path.join(self.where, "computer-calls.jsonl"), "w") as f:
@@ -105,7 +111,7 @@ class Score(unittest.TestCase):
         with open(os.path.join(self.where, "progress.json"), "w") as f:
             json.dump({"steps": 2, "steps_limit": 100, "ended": "done", "open": 0}, f)
         self.owned(child("pass"))
-        got = self.d.score("os__t1", self.ws, answer="done")
+        got = self.score(answer="done")
         self.assertEqual(got, {"reward": 1.0, "detail": {"result": 1.0, "tool_calls": 2,
                                                          "by": "runner.py, run_single_example, DesktopEnv.evaluate",
                                                          "steps": 2, "steps_limit": 100, "ended": "done"}})
@@ -129,7 +135,7 @@ class Score(unittest.TestCase):
                     with open(progress, "w") as f:
                         f.write("{\"steps\": " if case == "not json" else "[1, 2]")
                 self.owned(child("pass"))
-                got = self.d.score("os__t1", self.ws, answer="done")
+                got = self.score(answer="done")
                 self.assertEqual(got["reward"], 1.0)
                 self.assertEqual({k: got["detail"][k] for k in ("steps", "steps_limit", "ended")},
                                  {"steps": None, "steps_limit": None, "ended": None})
@@ -144,15 +150,15 @@ class Score(unittest.TestCase):
                              stdin=subprocess.DEVNULL)
         os.close(read)
         self.owned(p, life=write)
-        self.d.SCORE_SECONDS, self.d.REAP_SECONDS = 10, 0.5     # a runner never told would be let go at 10 s
-        self.assertEqual(self.d.score("os__t1", self.ws, answer="")["reward"], 1.0)
+        self.d.REAP_SECONDS = 0.5
+        self.assertEqual(self.score(answer="", wait=10)["reward"], 1.0)     # a runner never told would be let go at 10 s
 
     def test_a_planted_runner_record_is_no_runner_of_this_drivers(self):
         self.result()
         with open(os.path.join(self.where, "runner.json"), "w") as f:
             json.dump({"pid": os.getpid()}, f)
         with self.assertRaisesRegex(RuntimeError, "no runner of this driver's for this unit"):
-            self.d.score("os__t1", self.ws, answer="done")
+            self.score(answer="done")
 
     def test_a_linked_result_is_not_read(self):
         forged = os.path.join(self.ws, "forged.txt")
@@ -161,7 +167,7 @@ class Score(unittest.TestCase):
         os.symlink(forged, os.path.join(self.task, "result.txt"))
         self.owned(child("pass"))
         with self.assertRaisesRegex(RuntimeError, "the runner's result could not be read"):
-            self.d.score("os__t1", self.ws, answer="done")
+            self.score(answer="done")
 
     def test_a_linked_folder_anywhere_on_the_way_is_not_followed(self):
         for linked in (("results",), ("results", "os"), ()):           # () : the trial's own .work folder
@@ -180,7 +186,7 @@ class Score(unittest.TestCase):
                     os.symlink(os.path.join(elsewhere, ".work"), os.path.join(self.tmp, "trial", ".work"))
                 self.owned(child("pass"))
                 with self.assertRaisesRegex(RuntimeError, "the runner's result could not be read"):
-                    self.d.score("os__t1", self.ws, answer="done")
+                    self.score(answer="done")
 
     def test_a_folder_swapped_for_a_link_after_it_was_opened_is_not_followed(self):
         self.result()
@@ -208,7 +214,7 @@ class Score(unittest.TestCase):
         self.owned(child("pass"))
         t0 = time.monotonic()
         with self.assertRaisesRegex(RuntimeError, "is not a plain file"):
-            self.d.score("os__t1", self.ws, answer="done")
+            self.score(answer="done")
         self.assertLess(time.monotonic() - t0, 5)
 
     def test_a_killed_runner_or_one_that_exited_1_gives_no_score_whatever_it_left(self):
@@ -220,17 +226,25 @@ class Score(unittest.TestCase):
                 self.result()
                 self.owned(p)
                 with self.assertRaisesRegex(RuntimeError, said):
-                    self.d.score("os__t1", self.ws, answer="done")
+                    self.score(answer="done")
 
     def test_a_runner_that_ends_well_while_score_lets_it_go_is_scored_from_its_files(self):
         self.result()
         self.owned(child("import time; time.sleep(1.5)"))
-        self.d.SCORE_SECONDS, self.d.REAP_SECONDS = 0.3, 15
-        self.assertEqual(self.d.score("os__t1", self.ws, answer="done")["reward"], 1.0)
+        self.d.REAP_SECONDS = 15
+        self.assertEqual(self.score(answer="done", wait=0.3)["reward"], 1.0)
+
+    def test_a_runner_still_going_after_its_reap_is_a_verifier_time_out(self):
+        self.result()
+        self.owned(child())
+        self.d.REAP_SECONDS = 0.3
+        with self.assertRaisesRegex(RuntimeError, "the runner did not end within") as e:
+            self.score(answer="done", wait=0.3)
+        self.assertEqual(type(e.exception).__name__, "VerifierTimeoutError")      # a kind Nullius never retries
 
     def test_an_answer_with_no_runner_is_an_error(self):
         with self.assertRaisesRegex(RuntimeError, "no runner was set up for this unit"):
-            self.d.score("os__t1", self.ws, answer="done")
+            self.score(answer="done")
 
 
 class StartAndReap(unittest.TestCase):
@@ -334,19 +348,15 @@ class Bounds(unittest.TestCase):
         self.assertEqual(d.RUNNER.STOP_SECONDS, r.STOP_SECONDS)
         self.assertLess(r.STOP_SECONDS, d.REAP_SECONDS, "the driver kills a runner still in its own clean-up")
         reap = d.REAP_SECONDS + d.REMOVE_SECONDS + d.ANSWER_SECONDS
-        self.assertLessEqual(d.SCORE_SECONDS + reap, d.CORE_DRIVER_SECONDS, "score's wait and its reap overrun the core's")
-        self.assertLessEqual(reap, d.CORE_END_SECONDS, "end's reap overruns the core's")
+        from nullius.standard.runner.run import END_SECONDS
+        self.assertLessEqual(reap, END_SECONDS, "end's reap overruns the core's")
 
-    def test_setups_deadline_is_the_definitions_limit_less_the_reap(self):
-        with open(os.path.join(ENTRY, "standard.json")) as f:
-            limit = json.load(f)["limits"]["setup_seconds"]
-        self.assertEqual(self.d.SETUP_SECONDS, limit)
-        seen = []
+    def test_setups_deadline_leaves_the_reap(self):
+        seen, deadline = [], time.time() + 3600
         self.d._task = lambda unit: ("os", "a", {"instruction": "x"})
-        self.d._start_runner = lambda unit, dir, instruction, until: seen.append(until - time.time())
-        self.d.setup("os__a", os.path.join(self.tmp, "trial", "workspace"), participant="agent")
-        reap = self.d.REAP_SECONDS + self.d.REMOVE_SECONDS + self.d.ANSWER_SECONDS
-        self.assertAlmostEqual(seen[0], limit - reap, delta=5)
+        self.d._start_runner = lambda unit, dir, instruction, until: seen.append(until)
+        self.d.setup("os__a", os.path.join(self.tmp, "trial", "workspace"), participant="agent", deadline=deadline)
+        self.assertEqual(seen, [deadline - self.d.REAP_SECONDS - self.d.REMOVE_SECONDS - self.d.ANSWER_SECONDS])
 
     # -- the gate ---------------------------------------------------------------------------------------------------
     def stand_in_runner(self):
