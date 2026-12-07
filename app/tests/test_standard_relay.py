@@ -9,6 +9,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import socket
 import ssl
 import sys
@@ -1117,12 +1118,54 @@ class ProcTest(unittest.TestCase):
             self.p.request("boom")
         self.assertEqual(self.p.request("echo"), {"got": {}})
 
+    def test_a_program_that_asks_is_sent_each_requests_deadline(self):
+        q = jsonl.Proc(self.p.cmd, self.tmp, dict(os.environ), os.path.join(self.tmp, "log3"), deadline=True).start()
+        for timeout in (5, 300):
+            before = time.time()
+            got = q.request("echo", timeout=timeout, unit="a")["got"]
+            self.assertEqual(got["unit"], "a")
+            self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
+        q.close()
+
+    def test_a_line_that_is_not_utf8_is_raised_and_the_reader_reads_on(self):
+        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(b'caf\\xe9\\n{}\\n'); sys.stdout.flush()\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, r"x: the reply is not UTF-8: b'caf\\xe9\\n'"):
+            q.request("x", timeout=10)                      # at once, not "no reply in 10 s"
+        self.assertEqual(q.request("y", timeout=10), {})    # the line after it: the reader read on
+
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
                        os.path.join(self.tmp, "log2")).start()
         with self.assertRaisesRegex(jsonl.Failed, "no reply in 1 s"):
             q.request("x", timeout=1)
         q.close()
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "finding what holds the pipe reads /proc")
+    def test_closing_stops_a_child_in_a_session_of_its_own_that_holds_its_stdout(self):
+        pid = os.path.join(self.tmp, "child.pid")
+        code = ("import subprocess, sys\n"
+                f"p = subprocess.Popen(['sleep', '60'], start_new_session=True); open({pid!r}, 'w').write(str(p.pid))\n"
+                "for line in sys.stdin:\n    print('{}', flush=True)\n")
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log3")).start()
+        self.assertEqual(q.request("x", timeout=10), {})
+        with open(pid) as f:
+            child = int(f.read())
+        self.addCleanup(lambda: _running(child) and os.kill(child, signal.SIGKILL))
+        t0 = time.time()
+        q.close()
+        self.assertLess(time.time() - t0, 20)           # not for as long as the child runs
+        self.assertFalse(_running(child))
+
+
+def _running(pid):
+    """Running, not a zombie waiting for init to reap it."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
 
 
 class Failure(unittest.TestCase):
