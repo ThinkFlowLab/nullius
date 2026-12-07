@@ -1400,10 +1400,13 @@ class Run:
                **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
         # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
-        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run.
+        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run, and the
+        # earlier run's feed and trials whole, which the job would read as this run's until it runs each again.
         work_dir = os.path.join(self.job_dir, ".work")
         earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir)
                    if n == "progress.json" or re.fullmatch(r"rerun-[1-9][0-9]*", n)]
+        earlier += [os.path.join(self.job_dir, n) for n in os.listdir(self.job_dir)
+                    if n == live_feed.FEED or re.search(r"__u\d{4,}(r\d+)?$", n)]
         retried = os.path.join(self.job_dir, "retried")
         if os.path.lexists(retried):
             earlier.append(retried)
@@ -1983,11 +1986,6 @@ class Run:
         trial = os.path.join(self.job_dir, self.trial_name(i, unit, r))
         name = os.path.basename(trial)
         ws, home = os.path.join(trial, "workspace"), os.path.join(trial, ".home")
-        earlier = os.path.join(trial, ".work", f"earlier.{time.time_ns()}")
-        for part in (os.path.join(".work", "relay"), "result.json", "verifier", "agent", "workspace", ".home"):
-            if os.path.lexists(os.path.join(trial, part)):
-                os.makedirs(earlier, exist_ok=True)
-                os.replace(os.path.join(trial, part), os.path.join(earlier, os.path.basename(part)))
         os.makedirs(ws, exist_ok=True)
         # The workspace is a repository of its own: agents look up to the git root
         # for instructions (AGENTS.md, CLAUDE.md, their config) and, with jobs kept
