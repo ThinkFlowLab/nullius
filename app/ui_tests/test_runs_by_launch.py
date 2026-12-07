@@ -266,6 +266,15 @@ class RunsByLaunch(unittest.TestCase):
             page = self.get("/job/exp-1008-codex")                                     # its own page, before Harbor writes it
         self.assertIn('id="execution-state">queued</span>', page)
         self.assertIn("· the launch: running", page)
+        # it fails in codex's part, before either job is written: the run's error once, by the chip or the launch's line
+        ex.state, ex.launched, ex.part, ex.finished, ex.error = "failed", "codex", 3, 2.0, "codex run exited 1"
+        ex.ends = {a: {"rc": int(a == "codex"), "at": 2.0, "label": f"{a} run"} for a in agents[:3]}
+        with patch.dict(execution.EXECUTIONS, {"r2": ex}, clear=True):
+            failed, later = self.get("/job/exp-1008-codex"), self.get("/job/exp-1008-copilot-cli")
+        self.assertIn('id="execution-state">failed</span>', failed)
+        self.assertIn('id="execution-error">codex run exited 1</span>', failed); self.assertIn('id="execution-run" hidden>', failed)
+        self.assertIn('id="execution-state">not run</span>', later)
+        self.assertNotIn('id="execution-error"', later); self.assertIn("· the launch: failed · codex run exited 1", later)
 
     def test_a_standard_launch_draws_its_controls_whatever_their_state(self):
         # A standard job carries a runner; its declared controls are still task checks, before and after they are written.
