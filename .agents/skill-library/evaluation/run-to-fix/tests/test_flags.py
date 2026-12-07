@@ -197,6 +197,23 @@ class SelectAndDecide(Flow):
         targets = load(self.round_file("trial.json"))["targets"]
         self.assertEqual((targets["before"], targets["after"]), ({"trials": 1, "passed": 0}, {"trials": 3, "passed": 3}))
 
+    def test_a_pending_flag_keeps_its_task_a_target_guard_canary_and_in_the_full_pass(self) -> None:
+        for task in ("f2", "p1", "p2"):
+            set_flag(self.run_dir, task, "flawed", False, None)
+        self.kept()
+        r = self.select([])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertIn("targets (2 tasks of the kept causes): bench/f1, bench/f2\n", r.out)
+        self.assertIn("guards: bench/p1\n", r.out)
+        self.assertIn("canaries (1 passing tasks, seed 20261117): bench/p2\n", r.out)
+        r = self.select(["--size", "canaries", "--budget-usd", "1", "--text", "all three"])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        trials = [trial(f"{task}-{k}__t", f"bench/{task}", 1.0) for task in ("f1", "f2", "p1", "p2") for k in range(3)]
+        trial_dir = write_job(self.jobs, "trial", "alpha", "harbor", trials)
+        r = run(["decide", "--loop", self.loop, "--stop", "2", "--trial-job", trial_dir, "--code-ref", self.code_ref()])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        with open(self.round_file("full-tasks.txt"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read().split(), ["bench/f1", "bench/f2", "bench/f3", "bench/p1", "bench/p2", "bench/p3"])
 
 
 class Compare(LoopCase):
@@ -234,6 +251,21 @@ class Compare(LoopCase):
         self.assertNotIn("outside_left_out", load(self.round_file("result.json"))["pass_rate"])
         self.assertNotIn("pass rates count every task", r.out)
 
+    def test_a_task_with_a_pending_flag_stays_in_the_pairs(self) -> None:
+        kinds = ["both"] * 5 + ["won"] * 2 + ["neither"]
+        before = [trial(f"t{i}__b", f"bench/t{i}", 1.0 if k == "both" else 0.0) for i, k in enumerate(kinds)]
+        new = [trial(f"t{i}__n", f"bench/t{i}", 1.0 if k in ("both", "won") else 0.0) for i, k in enumerate(kinds)]
+        before_dir = write_job(self.jobs, "before", "alpha", "harbor", before)
+        new_dir = write_job(self.jobs, "new", "alpha", "harbor", new)
+        set_flag(before_dir, "t5", "ambiguous", False, None)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(before_dir, None)
+        r = run(["compare", "--loop", self.loop, "--new", new_dir, "--against", "run"])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        result = load(self.round_file("result.json"))
+        self.assertEqual(result["pairs"], {"common_tasks": 8, "both": 5, "won": 2, "lost": 0, "neither": 1})
+        self.assertEqual(result["left_out"], {"tasks": [], "trials": {"before": 0, "new": 0}})
+
 
 
 class Check(RepoCase):
@@ -255,6 +287,15 @@ class Check(RepoCase):
         self.assertEqual((bad["false_success_after"], bad["false_success_new"]), (0, []))
         self.assertEqual(good["kept_recorded"], {"before": 1, "after": 1})
 
+    def test_the_replay_counts_the_trials_of_a_task_with_a_pending_flag(self) -> None:
+        for task in ("f3", "p1"):
+            set_flag(self.run_dir, task, "flawed", False, None)
+        self.start(self.commands(), ["run_tasks"])
+        self.candidate("good", self.repo.good, self.repo.test_ref, "outcome")
+        replay = self.check("good")["replay"]
+        self.assertEqual(replay["before"], {"done_pass": 2, "done_fail": 2, "not_done_pass": 1, "not_done_fail": 1})
+        self.assertEqual(replay["after"], {"done_pass": 2, "done_fail": 0, "not_done_pass": 1, "not_done_fail": 3})
+        self.assertEqual(replay["touched"], ["f1__r", "f2__r", "p1__r"])
 
 
 class OneNameSeveralUnits(LoopCase):
