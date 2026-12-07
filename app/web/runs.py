@@ -922,7 +922,8 @@ def launch_delete(key):
     ws = shared.STATE["workspace"]
     if ws is not None and any(w["ws"].name == ws.name for r in gone["runs"] for w in r["workspaces"]):
         shared.open_workspace(workspace.load(shared.WS_HOME, ws.name))      # read without the runs' roots from now on
-    said = Markup('{} launch <span class="mono">{}</span>').format("Deleted part of" if gone["stays"] else "Deleted", g.title)
+    said = Markup('{} launch <span class="mono">{}</span>').format(
+        "Could not delete" if len(gone["stays"]) == len(gone["runs"]) else "Deleted part of" if gone["stays"] else "Deleted", g.title)
     flash(said + "".join(f"; {k}" for k in gone["kept"]) + ".", "error" if gone["stays"] else "")
     return redirect(back)
 
