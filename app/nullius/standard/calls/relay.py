@@ -95,8 +95,8 @@ _CREDENTIAL = re.compile(r"authorization|api[-_]?key|auth|token|secret|password|
                          r"^openai-organization$|^openai-project$", re.I)
 # Not passed back: the hop's, cookies, and what this server writes itself.
 _NOT_RETURNED = _HOP | {"set-cookie", "set-cookie2", "content-length", "date", "server"}
-# A kept connection the provider closed while it sat idle fails like this on
-# its next use, before any of the reply is read: worth one new connection.
+# A kept connection the provider closed while it sat idle fails like this as
+# the request is written: worth one new connection.
 _STALE = (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, ConnectionAbortedError)
 ANTHROPIC_VERSION = "2023-06-01"
 CONTEXT_ERROR = "ContextWindowExceededError"
@@ -736,10 +736,14 @@ class _Pool:
         self.opened = 0                          # connections made, for a test to count
 
     def take(self, fresh: bool = False):
-        if not fresh:
+        while not fresh:
             with self.lock:
-                if self.idle:
-                    return self.idle.pop(), True
+                conn = self.idle.pop() if self.idle else None
+            if conn is None:
+                break
+            if not select.select([conn.sock], [], [], 0)[0]:
+                return conn, True
+            conn.close()                         # readable while idle: the provider closed it
         kind = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
         with self.lock:
             self.opened += 1
@@ -757,8 +761,9 @@ class _Pool:
 
     def send(self, method: str, path: str, body: Optional[bytes], headers: Dict[str, str]):
         """The connection and the provider's response, its headers read. A
-        kept connection found closed is replaced once - only before any of
-        the reply was read, so a call is never sent twice for an answer."""
+        kept connection found closed as the request is written is replaced
+        once; one that drops after the request went out whole is not, since
+        the provider may have read and billed it."""
         conn, reused = self.take()
         while True:
             try:
@@ -768,13 +773,15 @@ class _Pool:
                     except Exception as e:
                         e.unsent = True
                         raise
-                conn.request(method, self.prefix + path, body=body, headers=headers)
+                try:
+                    conn.request(method, self.prefix + path, body=body, headers=headers)
+                except _STALE:
+                    if not reused:
+                        raise
+                    conn.close()
+                    conn, reused = self.take(fresh=True)
+                    continue
                 return conn, conn.getresponse()
-            except _STALE:
-                conn.close()
-                if not reused:
-                    raise
-                conn, reused = self.take(fresh=True)
             except BaseException:
                 conn.close()
                 raise
