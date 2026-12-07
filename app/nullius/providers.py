@@ -390,6 +390,8 @@ def _models(content: bytes, keep=lambda row: True) -> list[dict]:
     data = json.loads(content)
     rows = data.get("data") if isinstance(data, dict) else None
     if rows is None and isinstance(data, dict) and isinstance(data.get("models"), list):
+        if data.get("nextPageToken"):
+            raise ValueError("partial model list")
         rows = [{"id": str(row.get("name") or "").removeprefix("models/"), "name": row.get("displayName")}
                 for row in data["models"] if isinstance(row, dict)]
     if not isinstance(rows, list):
@@ -420,7 +422,7 @@ def list_models(provider: str, env=None, *, opener=None, include_embeddings: boo
         raise ValueError("Choose a model provider.")
     base, _, headers = _where(provider, endpoint, env)
     try:
-        models = _models(_get(base + "/models" + _WHOLE_LIST.get(provider, ""), headers, opener))
+        models = _models(_get(base + "/models" + _whole(provider, headers), headers, opener))
         if provider == "openrouter":
             models += _models(_get(base + "/models?output_modalities=decisions", headers, opener), keep=_decides)
             if include_embeddings:
@@ -434,7 +436,11 @@ def list_models(provider: str, env=None, *, opener=None, include_embeddings: boo
 
 
 # what asks a provider's model list for all of it in one page
-_WHOLE_LIST = {"anthropic": "?limit=1000", "google": "?pageSize=1000"}
+_WHOLE_LIST = {"anthropic": "?limit=1000"}
+
+
+def _whole(provider: str, headers: dict) -> str:
+    return "?pageSize=1000" if "x-goog-api-key" in headers else _WHOLE_LIST.get(provider, "")
 DECISION_TTL = 6 * 3600     # seconds OpenRouter's list of decision models is kept before it is asked again
 
 
@@ -596,7 +602,7 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
         raise ValueError("Add the provider key in Settings.")
     base, key, headers = _where(provider, endpoint, env)
     openrouter = base == PRESETS["openrouter"]["base"]
-    models = base + "/models" + _WHOLE_LIST.get(provider, "")
+    models = base + "/models" + _whole(provider, headers)
     out = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reached": False, "key": "not tested",
            "models": None, "ms": 0, "error": ""}
     start = clock()
@@ -614,11 +620,12 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
             out["key"] = "not checked"
         else:
             try:
-                _get(models, {**headers, **auth("messages" if "x-api-key" in headers else "chat", "nullius-wrong-" + secrets.token_hex(8))}, opener)
+                native = next((p for p in ("messages", "gemini") if PROTOCOLS[p]["auth"] in headers), "chat")
+                _get(models, {**headers, **auth(native, "nullius-wrong-" + secrets.token_hex(8))}, opener)
                 out["key"] = "not checked"
             except urllib.error.HTTPError as e:
                 e.close()
-                out["key"] = "accepted" if e.code in (401, 403) else "not tested"
+                out["key"] = "accepted" if e.code in (401, 403) or (native == "gemini" and e.code == 400) else "not tested"
             except (OSError, http.client.HTTPException):
                 pass
     except urllib.error.HTTPError as e:

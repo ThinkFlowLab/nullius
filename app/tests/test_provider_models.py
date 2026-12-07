@@ -107,6 +107,10 @@ class Models(unittest.TestCase):
         self.assertEqual(providers.list_models('google', {'GOOGLE_API_KEY': 'synthetic-key'}, opener=fetch),
                          [{'id': 'embedding-1', 'name': 'embedding-1'}, {'id': 'gemini-2.5-flash', 'name': 'Gemini 2.5 Flash'}])
         self.assertEqual(seen, [('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', 'synthetic-key', None)])
+        # a page with more to follow is no list: a run is never refused for a model on a later page
+        paged = lambda req, timeout: io.BytesIO(json.dumps({'models': [{'name': 'models/gemini-a'}], 'nextPageToken': 'more'}).encode())
+        with self.assertRaisesRegex(ValueError, 'Model list unavailable'):
+            providers.list_models('google', {'GOOGLE_API_KEY': 'synthetic-key'}, opener=paged)
 
     def test_a_named_endpoint_is_asked_at_its_url_with_its_key(self):
         seen = []

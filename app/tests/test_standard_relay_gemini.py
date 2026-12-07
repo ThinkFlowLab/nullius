@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import shutil
 import tempfile
 import threading
@@ -150,6 +151,8 @@ class GeminiTest(unittest.TestCase):
         self.assertEqual((rec["status"], rec["error_code"], relay.failure(r.calls("u1"))[0]), (429, "RESOURCE_EXHAUSTED", "RateLimitError"))
         status, _ = self.post(r, "u1", "/models/gemini-run:generateContent", ask("hollow"))     # a 200 that holds no reply
         self.assertEqual((status, r.calls("u1")[-1]["answered"]), (502, 200))
+        status, _ = self.post(r, "u1", "/tunedModels/mine:generateContent", ask("hollow"))      # a tuned model's too
+        self.assertEqual((status, r.calls("u1")[-1]["answered"]), (502, 200))
         wrong = self.relay(key="google-wrong-key")
         status, got = self.post(wrong, "u1", "/models/gemini-run:generateContent", ask())
         self.assertEqual((status, json.loads(got)), (400, WRONG_KEY))                         # Google's 400 for a key it refuses
@@ -182,6 +185,18 @@ class GeminiTest(unittest.TestCase):
         self.assertEqual((status, json.loads(got)["error"]["type"], r.calls("u1")[-1]["refused"]), (402, "spending_cap", "cap"))
         self.assertEqual(len(Google.seen), sent)
 
+    def test_a_body_that_is_no_json_object_is_refused_unsent(self):
+        """Google takes other encodings; the caps read none, so such a call would pass them unbooked and uncounted."""
+        r = self.relay(model="gemini-run", max_calls=1)
+        for body in (b"\x0a\x02hi", b"[]", b"{}", b""):
+            req = urllib.request.Request(r.url("u1").removesuffix("/v1") + "/v1beta/models/gemini-asked:generateContent", data=body,
+                                         method="POST", headers={"Content-Type": "application/x-protobuf"})
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            e.exception.close()
+            self.assertEqual(e.exception.code, 400, body)
+        self.assertEqual(Google.seen, [])
+
     def test_an_inline_picture_is_no_prompt_to_book_and_is_kept_once_or_left_out(self):
         body = ask(tools=[{"functionDeclarations": [{"name": "click"}]}])
         body["contents"][0]["parts"].append({"inlineData": {"mimeType": "image/png", "data": PNG}})
@@ -194,7 +209,7 @@ class GeminiTest(unittest.TestCase):
             (line,) = exchanges.lines(folder, "u1")
             self.assertEqual((line["path"], sorted(line["sent"])), ("/models/gemini-run:generateContent", ["contents", "tools"]))
             self.assertEqual(sorted(line["sent"]["contents"]), ["parts"])                      # the conversation by part, as messages are
-            stored = "".join(open(os.path.join(folder, f)).read() for f in os.listdir(folder) if f.endswith(".jsonl"))
+            stored = "".join(pathlib.Path(folder, f).read_text() for f in os.listdir(folder) if f.endswith(".jsonl"))
             self.assertNotIn(PNG, stored)
             self.assertEqual(os.path.isdir(os.path.join(folder, exchanges.BLOBS)), kept)
             self.assertEqual(exchanges.check(folder, "u1", 1)["same"], kept)                   # whole: the bytes Google was sent

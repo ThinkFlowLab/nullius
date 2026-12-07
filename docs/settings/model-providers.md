@@ -53,6 +53,8 @@ Google's own API, as its clients call it: AI Studio keys, not Vertex.
 | A stream without `alt=sse` | Reaches its caller whole, at its end |
 | `--reasoning`, `--served-by` | Not applied: the call goes as its caller sent it |
 | Replay, `preflight` requests | Not for this API |
+| A body that is not a JSON object | Refused with a 400, unsent |
+| Fidelity | Reads no Gemini request: `no requests` |
 
 On OpenRouter, whose base is fixed, a run may choose the serving providers of a
 model: **Served by** on the builder's Model step, or

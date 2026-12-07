@@ -2480,7 +2480,9 @@ class Run:
                     provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)))}
             except ValueError:
                 continue
-            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed]
+            # Google lists gemini-x for models/gemini-x, and no tuned model
+            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed
+                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")]
             if listed and unknown:
                 raise Refused(f"{providers.label(provider, env)} lists no model {', '.join(unknown)}: check the name")
 

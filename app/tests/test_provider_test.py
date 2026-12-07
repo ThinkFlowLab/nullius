@@ -125,6 +125,18 @@ class Results(unittest.TestCase):
         got = providers.test("custom:LAB", env, opener=fetch)
         self.assertEqual(got["key"], "accepted")
         self.assertTrue(all("X-api-key" in h and "Authorization" not in h for h in headers))
+        # one that speaks Gemini alone: the wrong key goes in Google's header, and Google's 400 for it is a refusal
+        gem = {"MODEL_GEM": json.dumps({"base": "http://gem:8000/v1beta", "endpoints": {"chat": None, "gemini": "/models"}}),
+               "MODEL_GEM_API_KEY": KEY}
+        headers = []
+        def fetch(req, timeout):
+            headers.append(dict(req.header_items()))
+            if "nullius-wrong-" in req.get_header("X-goog-api-key", ""):
+                raise urllib.error.HTTPError(req.full_url, 400, "no", {}, io.BytesIO())
+            return io.BytesIO(MODELS)
+        got = providers.test("custom:GEM", gem, opener=fetch)
+        self.assertEqual((got["key"], len(headers)), ("accepted", 2))
+        self.assertTrue(all("X-goog-api-key" in h and "Authorization" not in h for h in headers))
 
     def test_a_wrong_key_also_accepted_means_the_server_checks_none(self):
         got = self.run_one(200, wrong=200)

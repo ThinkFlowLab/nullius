@@ -445,6 +445,17 @@ class Changes(ReplayCase):
         with self.assertRaisesRegex(replay.Refused, r"\(conversation\)"):
             self.prepared(replay.set_field("conversation", "conv_1"))
 
+    def test_a_call_of_geminis_own_api_is_refused(self):
+        """Its model is in its path, and its key in Google's header: a model set in its body would go nowhere."""
+        Upstream.body = {"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
+        self.record_trial("task-r__u0005", calls=1, path="/models/m:generateContent",
+                          req={"contents": [{"role": "user", "parts": [{"text": "hi"}]}]})
+        self.assertEqual(replay.calls(self.job, "task-r__u0005")[0]["model"], "m")
+        src = replay.source(self.job, "task-r__u0005", 1)
+        for changes in ([], [replay.model("other")]):
+            with self.assertRaisesRegex(replay.Refused, "Gemini's own API"):
+                replay.prepare(src, changes, endpoint=self.base, env=self.env)
+
 
 class Sends(ReplayCase):
     def test_a_dearer_cached_rate_refuses_a_send_above_the_cap(self):

@@ -111,7 +111,7 @@ CONTEXT_ERROR = "ContextWindowExceededError"
 STOP = "stop"
 FATAL = "fatal.json"
 OVERFLOW = "context window"
-COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses|models/[^/:]+:generateContent)$")
+COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses|(?:models|tunedModels)/[^/:]+:generateContent)$")
 # Gemini's own API: the model in the path, the method after it (generateContent, streamGenerateContent, countTokens)
 _NAMED = re.compile(r"^/(models|tunedModels)/([^/:]+):([A-Za-z]+)$")
 VERSIONS = ("/v1/", "/v1beta/")      # the version a client puts before its path: the provider's base holds its own
@@ -1052,6 +1052,10 @@ class Relay:
             req = json.loads(raw) if raw else {}
         except ValueError:
             req = {}
+        gemini, came = named(rest) if h.command == "POST" else None, req
+        if gemini and not (isinstance(req, dict) and req):       # nothing to read a call from: Google takes other encodings, the caps none
+            h.send_error(400, "a call of Gemini's API needs a JSON object as its body")
+            return
         number = None                            # a call of an agent's route kept whole: its number there, in its record and its line
         if self.exchanges is not None and agent_route(tag) and h.command == "POST":
             with self.lock:
@@ -1061,7 +1065,6 @@ class Relay:
         pool = self.pool if up is self.upstream else up.pool
         if up is self.upstream and self.key_header == "x-goog-api-key":
             rest = _keyless(rest)
-        gemini, came = named(rest) if isinstance(req, dict) else None, req
         if gemini:                               # the path's model and method, read below as a body's; the body goes on as it came
             asked = gemini[0]
             req = dict(req, model=asked, **({"stream": True} if gemini[1] == "streamGenerateContent" else {}))
