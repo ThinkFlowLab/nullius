@@ -2101,6 +2101,11 @@ class Run:
                 checking = (checking[0], time.time())
             except jsonl.Failed as e:
                 raise _Ended(_kind(e, "VerifierError"), str(e), retryable=not isinstance(e, jsonl.NoReply))
+            try:
+                job.reward(score)
+            except Exception:                    # noqa: BLE001 - a reward its trial cannot record is the driver's error, never the run's
+                said, score = score.get("reward"), None
+                raise _Ended("VerifierError", f"score: the reward is not a number: {json.dumps(said)[:200]}")
             finished = True
         except _Ended as e:
             exc = (e.kind, e.said)
