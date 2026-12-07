@@ -21,6 +21,7 @@ from markupsafe import Markup, escape
 from nullius import execution, workspace_runs
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
+from nullius.traces import calls as by_call
 from nullius import workspace
 from nullius.standard.contract import definitions as standard_definitions
 from nullius.standard.runner import sets as task_sets
@@ -446,7 +447,7 @@ def job(job_id):
                            filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
                            again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
                            waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
-                           names=_identity_names(j.identity))
+                           names=_identity_names(j.identity), latency=by_call.latency(t.dir for t in j.trials))
 
 
 def _analysis_of(j):

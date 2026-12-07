@@ -38,7 +38,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sta
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PIN = {"order": ["prov-a", "prov-b/fp8"], "allow_fallbacks": False}
 KEY = "or-test-relay-key-0123456789"
-NEW = ("served_by", "end", "error")
+NEW = ("served_by", "end", "error", "id", "timing")
 
 
 def sse(*events) -> bytes:

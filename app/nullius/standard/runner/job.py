@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from nullius import ondisk
-from nullius.standard.calls import ledger
+from nullius.standard.calls import ledger, relay
 from nullius.standard.contract import definitions
 from nullius.traces import otel
 from nullius.traces.breakdown import breakdown
@@ -69,6 +69,15 @@ def _usage_total(calls: List[dict]) -> dict:
             "cost": sum(costs) if costs else None,
             "cost_from": "estimate" if any(c.get("cost_from") == "estimate" for c in ok) else ("provider" if costs else None),
             "n_calls": sum(1 for c in calls if not c.get("refused"))}       # a call its cap refused was never sent
+
+
+def _final_metrics(calls: List[dict], steps: List[dict]) -> dict:
+    """A trajectory's totals, from the relay's calls. The reasoning tokens among the output, when the calls counted
+    any, go in ``extra``: ATIF names no such total."""
+    tot = _usage_total(calls)
+    return {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"], "total_cached_tokens": tot["cached"],
+            "total_cost_usd": tot["cost"], "total_steps": len(steps),
+            **({"extra": {"total_reasoning_tokens": tot["reasoning"]}} if tot["reasoning"] else {})}
 
 
 def _tool_clock(extra: dict, status: Optional[str], t: Optional[float]):
@@ -147,12 +156,9 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
             entries = u.get("entries") if isinstance(u.get("entries"), list) else []
             add("agent", t, message="plan:\n" + "\n".join(f"- [{x.get('status')}] {x.get('content')}" for x in entries if isinstance(x, dict)),
                 model_name=model)
-    tot = _usage_total(calls)
     return {"schema_version": "ATIF-v1.6", "session_id": session,
             "agent": {"name": agent.get("key"), "version": str((agent.get("upstream") or {}).get("version") or ""), "model_name": model},
-            "steps": steps,
-            "final_metrics": {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"],
-                              "total_cached_tokens": tot["cached"], "total_cost_usd": tot["cost"], "total_steps": len(steps)}}
+            "steps": steps, "final_metrics": _final_metrics(calls, steps)}
 
 
 REPLY_CHARS = 100_000      # a Module's reply in its trajectory: its memory and its trace, one request's
@@ -186,12 +192,9 @@ def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: 
             if isinstance(c.get("cost_usd"), (int, float)):
                 st["metrics"]["cost_usd"] = c["cost_usd"]
         steps.append(st)
-    tot = _usage_total(calls)
     return {"schema_version": "ATIF-v1.6", "session_id": session,
             "agent": {"name": module.get("key"), "version": "", "model_name": model},
-            "steps": steps,
-            "final_metrics": {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"],
-                              "total_cached_tokens": tot["cached"], "total_cost_usd": tot["cost"], "total_steps": len(steps)}}
+            "steps": steps, "final_metrics": _final_metrics(calls, steps)}
 
 
 def _arguments(said) -> dict:
@@ -291,7 +294,10 @@ def _call_span(n: int, c: dict) -> Optional[dict]:
     usage = reply.get("usage") or {}
     tokens = {name: usage[k] for k, name in (("input", "input_tokens"), ("output", "output_tokens"), ("cached", "cache_read_tokens"),
                                              ("cache_write", "cache_write_tokens"), ("reasoning", "reasoning_tokens")) if usage.get(k)}
-    attributes = {k: c[k] for k in ("model", "model_asked", "path", "status", "error", "cost_usd", "cost_from") if c.get(k) not in (None, "")}
+    attributes = {k: c[k] for k in ("model", "model_asked", "path", "status", "error", "cost_usd", "cost_from", "request_id", *relay.TIMED)
+                  if c.get(k) not in (None, "")}
+    attributes.update({"reply_id": reply["id"]} if reply.get("id") else {},
+                      **{f"server_{k}": v for k, v in (reply.get("timing") or {}).items()})
     named = [str(x.get("name")) for x in reply.get("tool_calls") or [] if isinstance(x, dict) and x.get("name")]
     if named:
         attributes["tool_calls"] = ", ".join(named)
@@ -529,7 +535,8 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
            "agent_execution": {"started_at": iso(produce[0]), "finished_at": iso(produce[1])} if produce and produce[0] else None,
            "verifier": {"started_at": iso(checking[0]), "finished_at": iso(checking[1])} if checking and checking[0] and checking[1] else None,
            "agent_result": {"n_input_tokens": tot["input"], "n_output_tokens": tot["output"], "n_cache_tokens": tot["cached"],
-                            "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"]},
+                            "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"],
+                            **({"latency": timed} if (timed := relay.latencies(calls)) else {})},
            "standard": {"benchmark": bench["key"], "family": definitions.names.wire(bench["family"]), "needs": bench["needs"], "unit": unit,
                         "plugged": other.get("_ref") or other["key"], "job": job, **_version(bench), **_control(other), **_setup(other),
                         **({"environment": environment} if environment else {}), **({"image": image} if image else {}),

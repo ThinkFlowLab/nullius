@@ -39,8 +39,8 @@ nullius standard traces <dir> [--dry-run]
 | Command | Gives |
 | --- | --- |
 | `nullius runs list <root>...` | The runs, as `/runs` lists them |
-| `nullius runs show <root> <id>` | A job: trials, outcomes, counts, solve rates, mean scores and [best of K scores](../field-guide.md#best-of-k-scores); a Harbor job folder of several agents: one run id per agent |
-| `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, exception, steps. Tool arguments and observations stay on the page |
+| `nullius runs show <root> <id>` | A job: trials, outcomes, counts, solve rates, mean scores, [best of K scores](../field-guide.md#best-of-k-scores) and latency; a Harbor job folder of several agents: one run id per agent |
+| `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, latency, exception, steps. Tool arguments and observations stay on the page |
 | `nullius runs show <root> <job> <trial> --call N --request` | Call N's request as sent, rebuilt from the [exchange record](run.md#the-exchange-record); exit 4 when its hash differs |
 | `nullius runs show <root> <job> <trial> --calls` | The trial's Conversation by model call, as JSON, redacted |
 | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]...` | `/compare`'s cohort: whole, or matched on the tasks every job ran, without the trials a KIND flag (`flawed`, `ambiguous`) covers |

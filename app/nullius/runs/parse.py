@@ -35,7 +35,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "35"
+SCHEMA = "36"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -276,6 +276,33 @@ def _complement(ver_res) -> dict:
     return {}
 
 
+# A trial's or a job's latency as pages and commands name it: the whole call, then what happens inside it, and how
+# deep each sits there. A measure is inside the nearest one before it that is less deep: TTFB is part of TTFT.
+LATENCY = (("duration", "Duration", 0), ("ttft", "TTFT", 1), ("ttfb", "TTFB", 2), ("reasoning", "Reasoning", 1),
+           ("tpot", "TPOT", 1), ("stall", "Longest stall", 1))
+
+
+def lasted(seconds: float) -> str:
+    """A latency as pages and commands print it: by its own magnitude, as a span's duration reads (the `nsdur` filter)."""
+    ns = round(seconds * 1e9)
+    return (f"{ns}ns" if ns < 1e3 else f"{ns / 1e3:.0f}µs" if ns < 999_500 else f"{ns / 1e6:.2f}ms" if ns < 999_995_000
+            else f"{ns / 1e9:.2f}s" if ns < 59.995e9 else f"{ns / 60e9:.2f}m")
+
+
+def _latency(said) -> dict:
+    """A trial's recorded latency (`Trial.latency`), kept only as far as it reads: a statistic that is no time (not
+    a number, not finite, below 0, beyond what a float holds exactly), or one over no whole number of calls, drops its
+    metric, so a page never prints one."""
+    number = lambda x: type(x) in (int, float) and 0 <= x <= 2 ** 53
+    if not isinstance(said, dict):
+        return {}
+    out = {k: {name: said[k][name] for name in ("n", "mean", "p50", "p99")} for k, *_ in LATENCY
+           if isinstance(said.get(k), dict) and all(number(said[k].get(name)) for name in ("n", "mean", "p50", "p99"))
+           and type(said[k]["n"]) is int and said[k]["n"] >= 1}
+    unmeasured = said.get("unmeasured")
+    return dict(out, unmeasured=unmeasured if type(unmeasured) is int and number(unmeasured) else 0) if out else {}
+
+
 def _iso(ts: str | None):
     """A stamp as an aware datetime. Harbor writes its stamps without a zone,
     in UTC; the standard, OpenTelemetry and zoned ATIF imports write one. A
@@ -387,6 +414,10 @@ class Trial:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     phases: dict = field(default_factory=dict)
+    # How fast its model answered, over its calls (`agent_result.latency`, a standard trial's): each of `LATENCY`
+    # as {n, mean, p50, p99} in seconds over the calls that measured it, and `unmeasured`, the answered calls
+    # with no `ttft`. {} when the trial records none.
+    latency: dict = field(default_factory=dict)
     # What ended the agent's work on a standard trial (`_ended_by`): `agent`,
     # `done`, `fail`, `steps`, `time`, `calls` or `end`, or the benchmark's own
     # word for it; "" when it says none.
@@ -1135,6 +1166,7 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         finished_at=_iso(res.get("finished_at")),
         phases=phases,
         ended_by=_ended_by(res, trial_dir),
+        latency=_latency(said.get("latency") if isinstance(said := res.get("agent_result"), dict) else None),
         unit=unit if isinstance(std := res.get("standard"), dict) and isinstance(unit := std.get("unit"), str) and unit else None,
         benchmark=b if isinstance(std, dict) and isinstance(b := std.get("benchmark"), str) and redact(b) == b else "",
         benchmark_version=v if isinstance(std, dict) and isinstance(v := std.get("benchmark_version"), str) and redact(v) == v else "",

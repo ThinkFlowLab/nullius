@@ -481,6 +481,7 @@
    "is_regression",
    "job_id",
    "key",
+   "latency",
    "model_name",
    "n_cache_tokens",
    "n_input_tokens",

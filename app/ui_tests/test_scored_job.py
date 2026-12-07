@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from nullius import workspace
 from nullius.runs import parse
+from tests.test_comparison import timed
 from .test_routes import web
 
 
@@ -51,6 +52,8 @@ class ScoredJobFromDisk(unittest.TestCase):
             "conv-1": [(1, 1.0)], "conv-2": [(1, 0.5), (1, 1.0)], "conv-3": [(1, 0.0)],
             "conv-4": [(1, 1.0)], "conv-5": [(1, 0.5)], "conv-6": [(1, 1.0)]})
         cls.jobs = tmp / "jobs"
+        for name, firsts in (("conv-1", (0.1, 0.2, 0.3)), ("conv-2", (1.0,))):      # 4-turbo's trials kept their calls
+            timed(str(tmp / "jobs" / "loco-gpt-4-turbo" / name), firsts)
         cls.stack = ExitStack()
         cls.stack.enter_context(patch.object(web.shared, "WS_HOME", str(tmp / "ws")))
         cls.stack.enter_context(patch.dict(web.app.config, TESTING=True))
@@ -75,6 +78,13 @@ class ScoredJobFromDisk(unittest.TestCase):
         self.assertEqual(rows, [("Category 1", "0.75", "4"), ("Category 4", "0.50", "2")])
         mean = re.search(r'<span class="k">Mean score</span><span class="v">([^<]*)</span>', html)
         self.assertEqual(mean.group(1), "0.67")                                      # over the six questions, not the two conversations
+
+    def test_the_job_page_shows_its_latency_over_every_call_of_its_trials(self):
+        table = self.page("/job/loco-gpt-4-turbo").partition('id="job-latency"')[2].partition("</table>")[0]
+        rows = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", row)).strip() for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)]
+        # the middle of the four calls, never a mean of each trial's own: the command's numbers (test_cli's JobShow)
+        self.assertEqual(rows, ["Calls Mean p50 p99", "Duration 4 2.00s 2.00s 2.00s", "TTFT 4 400.00ms 250.00ms 979.00ms"])
+        self.assertNotIn('id="latency"', self.page("/job/loco-gpt-3.5"))                # no call kept: no section
 
     def test_the_comparison_has_a_row_a_category(self):
         name = self.ws.name

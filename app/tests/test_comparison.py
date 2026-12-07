@@ -2,6 +2,8 @@
 
 from dataclasses import asdict
 from datetime import datetime, timedelta
+import json
+import os
 import unittest
 
 from nullius.runs import parse
@@ -33,6 +35,14 @@ def job(trials, dataset="swebench-verified@1.0", job_id="run", agent="agent:A"):
 def selected(*jobs):
     return tuple(comparison.SelectedRun(comparison.RunRef(f"ws-{i}", run.job_id), run, f"Workspace {i}")
                  for i, run in enumerate(jobs))
+
+
+def timed(folder, firsts):
+    """A trial's folder that kept its calls, two seconds each, with each one's time to first token."""
+    os.makedirs(os.path.join(folder, "agent"))
+    with open(os.path.join(folder, "agent", "calls.jsonl"), "w", encoding="utf-8") as f:
+        f.writelines(json.dumps({"status": 200, "t0": 5.0, "t1": 7.0, "ttft": first}) + "\n" for first in firsts)
+    return folder
 
 
 class QualifiedSelections(unittest.TestCase):

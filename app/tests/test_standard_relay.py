@@ -26,7 +26,7 @@ import urllib.request
 from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from nullius.runs import classify
+from nullius.runs import classify, parse
 from nullius.standard.calls import ledger, relay
 from nullius.standard.protocols import jsonl
 from nullius.standard.runner import job
@@ -50,6 +50,8 @@ RESP_FAILED_SSE = (b'event: response.failed\ndata: {"type":"response.failed","re
 RESP_INCOMPLETE = json.dumps({"object": "response", "status": "incomplete", "output": [],
                               "incomplete_details": {"reason": "max_output_tokens"},
                               "usage": {"input_tokens": 30, "output_tokens": 8}}).encode()
+
+PACE = 0.3                                   # the pause before each token of a paced stream
 
 HOLLOW = {"hollow": json.dumps({"id": "gen-1", "provider": "Minimax", "model": "m"}).encode(),
           "hollow-error": json.dumps({"id": "gen-1", "error": {"code": 502, "message": "the request said x"}}).encode(),
@@ -99,6 +101,16 @@ class Upstream(BaseHTTPRequestHandler):
             self.wfile.write(b"%x\r\n%s\r\n" % (len(first), first))
             self.wfile.flush()
             time.sleep(10)
+        elif mode == "paced":                    # a role, then a pause before each of the two tokens
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("X-Request-Id", "req-7")
+            self.end_headers()
+            self.wfile.write(b'data: {"id":"chatcmpl-7","choices":[{"delta":{"role":"assistant","content":""}}]}\n\n')
+            for event in CHAT_SSE.split(b"\n\n")[:2]:
+                time.sleep(PACE)
+                self.wfile.write(event + b"\n\n")
+            self.wfile.write(b"\n\n".join(CHAT_SSE.split(b"\n\n")[2:]))
         elif mode in HOLLOW:
             self.reply(200, HOLLOW[mode], "application/json", *[("X-Generation-Id", "gen-1")] * (mode == "not-json"),
                        ("Retry-After", "30"))
@@ -259,6 +271,22 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(len(Upstream.seen), sent)
         self.assertEqual(self.relay.calls("ushape"), [])
 
+    def test_a_streamed_reply_is_timed_as_it_arrives_and_one_not_streamed_says_none(self):
+        self.post("ut", "/chat/completions", {"model": "m", "stream": True, "mode": "paced", "messages": []})
+        rec = self.relay.calls("ut")[-1]
+        self.assertGreaterEqual(rec["ttft"], PACE)                 # the role is no output: the first token came after the pause
+        self.assertLess(rec["ttft"], rec["t1"] - rec["t0"])
+        self.assertGreater(rec["tpot"], PACE / 3)                  # the second of its two tokens: a pause after the first
+        self.assertLess(rec["ttfb"], PACE)                         # its headers came before any token
+        self.assertEqual((rec["pieces"], rec["reasoning_time"]), (2, None))
+        self.assertGreater(rec["stall"], PACE / 3)                 # the pause between its two tokens
+        self.assertEqual((rec["request_id"], rec["reply"]["id"]), ("req-7", "chatcmpl-7"))     # the provider's names for it
+        self.post("ut", "/chat/completions", {"model": "m", "messages": []})
+        rec = self.relay.calls("ut")[-1]
+        self.assertEqual({k: rec[k] for k in relay.TIMED}, dict.fromkeys(relay.TIMED))   # arrived whole: said, and never 0
+        self.post("ut", "/chat/completions", {"model": "m", "mode": "429", "messages": []})
+        self.assertNotIn("ttft", self.relay.calls("ut")[-1])        # no reply at all
+
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):
             self.post("u" + mode, "/chat/completions", {"model": "m", "stream": True, "mode": mode, "messages": []})
@@ -267,6 +295,7 @@ class RelayTest(unittest.TestCase):
             self.assertIn("cut off", rec["error"])
             self.assertEqual(rec["reply"]["usage"]["input"], 7)
             self.assertEqual(job._usage_total([rec])["cost"], rec["cost_usd"])
+            self.assertNotIn("ttft", rec)        # no answer: nothing to time
 
     def test_a_refused_call_keeps_each_inline_image_by_its_type_wholeness_and_size_alone(self):
         png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 20 + b"IEND\xaeB`\x82\n").decode()
@@ -409,6 +438,146 @@ def _past_descriptor_1023(test):
     test.addCleanup(lambda: [os.close(fd) for fd in held])
     while not held or held[-1] < 1024:
         held.append(os.open(os.devnull, os.O_RDONLY))
+
+
+class LatencyTest(unittest.TestCase):
+    """``relay.latency``: the request goes out at 0 and each event arrives alone, a second after the one before."""
+
+    def timed(self, events, usage, reads=None, at=None, headers=None):
+        """``reads``: the stream's reads; ``at``: when each event arrives alone, else a second after the one before."""
+        body = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+        ends, end = [], 0
+        for e in events:
+            end += len(b"data: " + json.dumps(e).encode() + b"\n\n")
+            ends.append(end)
+        marks = list(zip(ends, at or [float(i) for i in range(1, len(ends) + 1)])) if reads is None else reads
+        return relay.latency(0.0, body, marks, usage, headers)
+
+    def test_the_first_token_is_the_first_output_and_the_rest_share_the_time_after_it(self):
+        chat = lambda **delta: {"choices": [{"delta": delta}]}
+        thought = [chat(role="assistant"), chat(reasoning_content="hm"), chat(reasoning="hm"), chat(content="a"),
+                   chat(tool_calls=[{"index": 0, "function": {"name": "ls"}}])]
+        cases = {
+            # a role and a usage are no output: tokens at 2, 3 and 4
+            "chat": ([chat(role="assistant", content=""), chat(content="a"), chat(content="b"), chat(content="c"),
+                      {"choices": [], "usage": {}}], {"output": 3}, (2.0, 1.0)),
+            # reasoning that is streamed and not counted apart is output: all ten tokens came from 2 to 5
+            "chat, reasoning streamed": (thought, {"output": 10}, (2.0, round(3 / 9, 6))),
+            # counted apart or not, reasoning that is streamed is timed with the rest
+            "chat, reasoning streamed and counted": (thought, {"output": 10, "reasoning": 7}, (2.0, round(3 / 9, 6))),
+            # reasoning counted that the stream gives no sign of came before the first token: the three others came from 2 to 4
+            "chat, reasoning counted and never shown": ([chat(role="assistant"), chat(content="a"), chat(content="b"), chat(content="c")],
+                                                        {"output": 10, "reasoning": 7}, (2.0, 1.0)),
+            # reasoning that is hidden began when the reply announced it: all ten tokens came from 2 to 6
+            "responses, reasoning hidden": ([{"type": "response.created"}, {"type": "response.output_item.added", "item": {"type": "reasoning"}},
+                                             {"type": "response.output_item.done", "item": {"type": "reasoning"}},
+                                             {"type": "response.output_text.delta", "delta": "a"}, {"type": "response.output_text.delta", "delta": "b"},
+                                             {"type": "response.output_item.done", "item": {"type": "message"}}, {"type": "response.completed"}],
+                                            {"output": 10, "reasoning": 7}, (4.0, round(4 / 9, 6))),
+            "messages": ([{"type": "message_start"}, {"type": "content_block_start", "content_block": {"type": "text", "text": ""}},
+                          {"type": "ping"}, {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "hm"}},
+                          {"type": "content_block_delta", "delta": {"type": "signature_delta", "signature": "x"}},
+                          {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "a"}},
+                          {"type": "content_block_stop"}, {"type": "message_delta", "usage": {}}], {"output": 5}, (4.0, 0.5)),
+            # hidden and not counted apart, the same: all forty tokens came from its announcement at 1 to 4
+            "messages, reasoning hidden": ([{"type": "content_block_start", "content_block": {"type": "thinking", "thinking": ""}},
+                                            {"type": "content_block_delta", "delta": {"type": "signature_delta", "signature": "x"}},
+                                            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "a"}},
+                                            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "b"}}],
+                                           {"output": 40}, (3.0, round(3 / 39, 6))),
+            # one piece, or no token count: a first token, and no time per token
+            "one piece": ([chat(content="all of it"), {"choices": [], "usage": {}}], {"output": 5}, (1.0, None)),
+            "no usage": ([chat(content="a"), chat(content="b")], None, (1.0, None)),
+            "no output": ([chat(role="assistant"), {"error": {"message": "x"}}], {"output": 0}, (None, None)),
+            # an event of the wrong shape is no piece, and the others are still timed: tokens at 1, 4 and 5
+            "an event of the wrong shape": ([chat(content="a"), {"type": "response.output_item.added", "item": "x"}, {"choices": 5},
+                                             chat(content="b"), chat(content="c")], {"output": 3}, (1.0, 2.0)),
+            # Gemini's own: a thought at 1, text at 2, a tool call at 3, and an end that says nothing: ten tokens from 1 to 3
+            "gemini": ([{"candidates": [{"content": {"parts": [{"text": "hm", "thought": True}]}}]},
+                        {"candidates": [{"content": {"parts": [{"text": "a"}]}}]},
+                        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "ls", "args": {}}}]}}]},
+                        {"candidates": [{"content": {"parts": [{"text": ""}]}, "finishReason": "STOP"}], "usageMetadata": {}}],
+                       {"output": 10, "reasoning": 3}, (1.0, round(2 / 9, 6))),
+        }
+        for name, (events, usage, want) in cases.items():
+            with self.subTest(name):
+                got = self.timed(events, usage)
+                self.assertEqual((got["ttft"], got["tpot"]), want)
+
+    def test_an_event_arrives_with_the_read_that_ends_its_line_and_a_reply_not_streamed_says_none(self):
+        events = [{"choices": [{"delta": {"content": "a"}}]}, {"choices": [{"delta": {"content": "b"}}]}]
+        whole = len(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+        # the first read stops inside the first event, the second inside the second
+        got = self.timed(events, {"output": 2}, reads=[(10, 1.0), (whole // 2 + 10, 2.0), (whole, 3.0)])
+        self.assertEqual((got["ttft"], got["tpot"]), (2.0, 1.0))
+        alone = b"".join(b"data: " + json.dumps(e).encode() + b"\r\r" for e in events)      # lines a CR alone ends, as the relay reads a stream's
+        got = relay.latency(0.0, alone, [(len(alone) // 2, 1.0), (len(alone), 2.0)], {"output": 2})
+        self.assertEqual((got["ttft"], got["tpot"]), (1.0, 1.0))
+        # two reads an instant apart: a time per token that rounds to nothing is none, never 0
+        self.assertEqual(self.timed(events, {"output": 2000}, reads=[(whole // 2, 1.0), (whole, 1.0000001)])["tpot"], None)
+        self.assertEqual(self.timed(events, {"output": 2}, reads=[]), dict.fromkeys(relay.TIMED))
+        self.assertEqual(relay.latency(0.0, b"data: 7\n\ndata: [1]\n\n", [(20, 1.0)], {"output": 2}), dict.fromkeys(relay.TIMED))
+        deep = b"data: " + b"[" * 100_000 + b"\n\n"            # an event no reader can read still says when its headers came
+        self.assertEqual(relay.latency(0.0, deep, [(len(deep), 1.0)], None, 0.25), dict(dict.fromkeys(relay.TIMED), ttfb=0.25))
+
+    def test_a_reply_says_when_its_headers_came_how_long_it_reasoned_its_longest_wait_and_its_pieces(self):
+        chat = lambda **delta: {"choices": [{"delta": delta}]}
+        events = [chat(role="assistant"), chat(reasoning_content="hm"), chat(reasoning_content="hm"), chat(content="a"), chat(content="b")]
+        got = self.timed(events, {"output": 4}, at=[1.0, 2.0, 2.5, 6.0, 6.5], headers=0.25)
+        # reasoning from 2 to the first output at 6, the longest wait between them, a role is no piece
+        self.assertEqual({k: got[k] for k in ("ttfb", "ttft", "reasoning_time", "stall", "pieces")},
+                         {"ttfb": 0.25, "ttft": 2.0, "reasoning_time": 4.0, "stall": 3.5, "pieces": 4})
+        # reasoning the reply announces at 1 and first shows at 3 began at 1: five seconds to the first output, ten tokens from 1 to 7
+        late = [{"type": "response.output_item.added", "item": {"type": "reasoning"}}, {"type": "response.reasoning_summary_text.delta", "delta": "hm"},
+                {"type": "response.output_text.delta", "delta": "a"}, {"type": "response.output_text.delta", "delta": "b"}]
+        got = self.timed(late, {"output": 11, "reasoning": 8}, at=[1.0, 3.0, 6.0, 7.0])
+        self.assertEqual((got["ttft"], got["reasoning_time"], got["tpot"], got["pieces"]), (3.0, 5.0, 0.6, 3))
+        # output first, or alone: no reasoning to time; one piece, or all at one instant: no wait, said and never 0
+        self.assertIsNone(self.timed(events[3:] + events[1:3], {"output": 4}, headers=0.25)["reasoning_time"])
+        self.assertEqual([self.timed(events[3:4], {"output": 1})[k] for k in ("stall", "pieces")], [None, 1])
+        self.assertIsNone(self.timed(events[3:], {"output": 2}, at=[1.0, 1.0])["stall"])
+        self.assertIsNone(self.timed(events, {"output": 4}, reads=[], headers=0.25)["ttfb"])       # not streamed
+
+    def test_a_reply_says_its_own_id_and_what_its_server_took(self):
+        vllm = {"id": "chatcmpl-9", "choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+                "metrics": {"time_to_first_token_ms": 35.2, "generation_time_ms": 410.0, "queue_time_ms": 0.4, "mean_itl_ms": 20.5,
+                            "tokens_per_second": 44.9}}
+        stream = b'data: {"id":"chatcmpl-9","choices":[{"delta":{"content":"a"}}]}\n\ndata: ' + json.dumps(vllm).encode() + b"\n\n"
+        want = {"queue": 0.0004, "ttft": 0.0352, "generation": 0.41, "itl": 0.0205}
+        self.assertEqual({k: relay.reply_facts("/chat/completions", stream, True).get(k) for k in ("id", "timing")},
+                         {"id": "chatcmpl-9", "timing": want})
+        groq = {"id": "chatcmpl-1", "choices": [{"message": {"content": "a"}, "finish_reason": "stop"}],
+                "usage": {"queue_time": 0.02, "prompt_time": 0.003, "completion_time": 0.25, "total_time": 0.253, "completion_tokens": "x"}}
+        self.assertEqual(relay.reply_facts("/chat/completions", json.dumps(groq).encode(), False)["timing"],
+                         {"queue": 0.02, "prompt": 0.003, "completion": 0.25, "total": 0.253})
+        # a Responses object's, a message's; an id that is no name and a time that is no number are left out
+        done = b'data: ' + json.dumps({"type": "response.completed", "response": {"id": "resp_1", "status": "completed",
+                                                                                 "metrics": {"queue_time_ms": True}}}).encode() + b"\n\n"
+        self.assertEqual(relay.reply_facts("/responses", done, True), {"end": "completed", "id": "resp_1"})
+        start = b'data: ' + json.dumps({"type": "message_start", "message": {"id": "msg 1"}}).encode() + b"\n\n"
+        self.assertEqual(relay.reply_facts("/messages", start, True), {})
+
+    def test_a_trial_says_its_calls_latency_over_those_that_measured_it(self):
+        calls = [{"t0": 0.0, "t1": 1.0 * i, "ttft": 0.1 * i, "tpot": 0.01 * i, "ttfb": 0.01, "stall": 0.2, "reasoning_time": None, "pieces": 9}
+                 for i in range(1, 11)] + [{"t0": 0.0, "t1": 3.0, "ttft": 2.0, "tpot": None, "reasoning_time": 1.5},
+                                           {"t0": 5.0, "t1": 9.0, "ttft": None, "tpot": None}, {"status": 429, "t0": 0.0, "t1": 60.0}]
+        even = lambda v: {"n": 10, "mean": v, "p50": v, "p99": v}
+        self.assertEqual(relay.latencies(calls), {
+            "ttfb": even(0.01), "ttft": {"n": 11, "mean": 0.681818, "p50": 0.6, "p99": 1.9}, "reasoning": {"n": 1, "mean": 1.5, "p50": 1.5, "p99": 1.5},
+            "tpot": {"n": 10, "mean": 0.055, "p50": 0.055, "p99": 0.0991}, "stall": even(0.2),
+            # the whole call: the one a reply not streamed has
+            "duration": {"n": 12, "mean": 5.166667, "p50": 4.5, "p99": 9.89}, "unmeasured": 1})
+        self.assertEqual(sorted(relay.latencies(calls))[:-1], sorted(name for name, *_ in parse.LATENCY))  # the ones pages and commands name
+        self.assertEqual(relay.latencies([{"t0": 1.0, "t1": 3.0, **dict.fromkeys(relay.TIMED)}]),
+                         {"duration": {"n": 1, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 1})
+        self.assertEqual(relay.latencies([{"status": 200, "reply": {}, "t0": 1.0, "t1": 3.0}]), {})   # an older relay's record: not timed
+        # a record is a file: a value in it that is no time is not one its call measured
+        odd = {"t0": 0.0, "t1": float("inf"), "ttft": float("nan"), "tpot": -0.5, "stall": float("inf"), "ttfb": True, "reasoning_time": "2"}
+        huge = {"t0": 0.0, "t1": 1e300, "ttft": 10 ** 400, "tpot": 1.7e308, "stall": 2 ** 53 + 2}     # nor one no page can print
+        inside = {"t0": 1.0, "t1": 1.1, "ttft": 0.05, "reply": {"error": {"code": 502}}}      # a 200 holding an error is no answer
+        back = {"t0": 9.0, "t1": 4.0, "ttft": None}                                           # nor a call ending before it began
+        self.assertEqual(relay.latencies([odd, huge, inside, back, {"t0": 1.0, "t1": 3.0, "ttft": 0.5, "reply": "unread"}]),
+                         {"ttft": {"n": 1, "mean": 0.5, "p50": 0.5, "p99": 0.5}, "duration": {"n": 1, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 1})
 
 
 class CapTest(unittest.TestCase):
