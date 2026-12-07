@@ -81,9 +81,12 @@ def _reads_check(rule: Rule, trial_dirs: List[str]) -> str:
     if re.split(r"[\\/]", os.path.normpath(rule.file))[0] == "verifier":
         return f"reads {rule.file} in the verifier folder"
     for trial_dir in trial_dirs:
+        resolved = os.path.realpath(os.path.join(trial_dir, rule.file))
         verifier = os.path.realpath(os.path.join(trial_dir, "verifier"))
-        if os.path.realpath(os.path.join(trial_dir, rule.file)).startswith(verifier + os.sep):
+        if resolved.startswith(verifier + os.sep):
             return f"reads {rule.file}, which leads into the verifier folder of {trial_dir}"
+        if rule.regex is not None and resolved == os.path.realpath(os.path.join(trial_dir, "result.json")):
+            return f"searches {rule.file}, which leads to result.json of {trial_dir}, with a regex"
     return ""
 
 

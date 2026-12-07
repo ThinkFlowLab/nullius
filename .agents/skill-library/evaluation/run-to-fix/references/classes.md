@@ -101,8 +101,8 @@ trials of the shared tasks. The rules live in `<loop folder>/found-classes.json`
 1. `id` is lower-case letters, digits and `_`. `meaning` is one sentence. `file` is a path inside the trial folder;
    a file whose resolved path, through any link, lies outside the trial folder stops `classify`. With eval info
    hidden, `classify` and `compare` refuse, before they write anything, a rule that reads the benchmark's check: a
-   `file` in the trial's `verifier/` folder, as written or through a link, a `json_path` that starts with
-   `verifier_result`, or a `regex` on `result.json`. The message names the rule and `read --eval-info allowed`.
+   `file` in the trial's `verifier/` folder or a `regex` on its `result.json`, as written or after resolving links,
+   or a `json_path` that starts with `verifier_result`. The message names the rule and `read --eval-info allowed`.
 2. A rule has either `regex` (searched in the file's text) or `json_path` with `value`. A `json_path` segment is a
    key, a list index, or `*` for every element; the rule matches when any value reached equals `value`.
 3. A found class may read a file that only one agent writes.

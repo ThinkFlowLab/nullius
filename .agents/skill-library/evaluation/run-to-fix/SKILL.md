@@ -291,5 +291,7 @@ These follow `run-analysis`, with what the loop adds.
     mean of each reward of every run and its most frequent exception messages, a `Verifier` one included.
     `report.html` shows those messages too.
   - You can still open a trial folder by hand. Nothing stops it but the rule of stage 2.
+  - A found class on a file the agent wrote during the run, such as a copy of a `verifier/` file under `agent/`, is
+    not refused.
   - An exception whose type does not start with `Verifier` keeps its message in the signature and the example.
   - The loop cannot check what `commands.classes` and `commands.replay` read.

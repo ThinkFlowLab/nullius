@@ -95,6 +95,7 @@ VERIFIER_FILE = {"file": "verifier/ctrf.json", "regex": "failed"}
 LINK_INTO_VERIFIER = {"file": "agent/link.json", "regex": "failed"}
 VERIFIER_RESULT_PATH = {"file": "result.json", "json_path": "verifier_result.rewards.reward", "value": 0.0}
 REGEX_ON_RESULT = {"file": "result.json", "regex": "reward"}
+REGEX_THROUGH_LINK_TO_RESULT = {"file": "agent/r.json", "regex": "reward"}
 
 
 class FoundClassesOfTheCheck(LoopCase):
@@ -107,6 +108,7 @@ class FoundClassesOfTheCheck(LoopCase):
         run_dir = write_job(self.jobs, "run", "alpha", "harbor", trials)
         for t in trials:
             os.symlink(os.path.join("..", "verifier", "ctrf.json"), os.path.join(run_dir, t.name, "agent", "link.json"))
+            os.symlink(os.path.join("..", "result.json"), os.path.join(run_dir, t.name, "agent", "r.json"))
         self.set_adapter(adapter("alpha", NO_LIMITS, {}))
         r = self.read_in(run_dir, None, eval_info)
         self.assertEqual(r.code, 0, r.out + r.err)
@@ -150,6 +152,12 @@ class FoundClassesOfTheCheck(LoopCase):
 
     def test_a_regex_on_result_json_is_read_when_allowed(self) -> None:
         self.accepted(REGEX_ON_RESULT)
+
+    def test_a_regex_through_a_link_to_result_json_is_refused_when_hidden(self) -> None:
+        self.refused(REGEX_THROUGH_LINK_TO_RESULT)
+
+    def test_a_regex_through_a_link_to_result_json_is_read_when_allowed(self) -> None:
+        self.accepted(REGEX_THROUGH_LINK_TO_RESULT)
 
     def test_a_rule_on_agent_files_runs_when_hidden(self) -> None:
         for r in self.found_round({"file": "agent/notes.txt", "regex": "plain"}, "hidden"):
