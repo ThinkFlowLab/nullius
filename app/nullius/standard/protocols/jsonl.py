@@ -43,7 +43,8 @@ class Proc:
         self.p = subprocess.Popen(self.cmd, cwd=self.cwd, env=self.env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=self.err, text=True, errors="surrogateescape", bufsize=1,
                                   start_new_session=True)
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
         return self
 
     def _read(self):
@@ -109,7 +110,20 @@ class Proc:
                 except OSError:
                     pass
         if self.p:
-            for f in (self.p.stdin, self.p.stdout, self.err):
+            try:
+                self.p.stdin.close()             # first: what still holds the program's pipes may end on its end
+            except Exception:
+                pass
+            # the reader ends once nothing holds the program's stdout, and closing that stream waits for the reader:
+            # what the program started in a session of its own outlives the group kill and may hold it while it runs
+            if self.reader.is_alive():
+                self.reader.join(3)
+            if self.reader.is_alive():
+                _kill_holders(self.p.stdout)
+                self.reader.join(3)
+            for f in (self.p.stdout, self.err):
+                if f is self.p.stdout and self.reader.is_alive():
+                    continue                     # still held (no /proc, or not ours to kill): closing it would wait
                 try:
                     f.close()
                 except Exception:
@@ -118,6 +132,47 @@ class Proc:
                 self.p.wait(timeout=3)
             except Exception:
                 pass
+
+
+def _kill_holders(stream) -> None:
+    """Kill every other process that can write into the pipe ``stream`` reads, pass after pass until one finds
+    none: a holder that forked mid-scan handed it on. Linux only: without ``/proc`` none is found."""
+    try:
+        pipe = f"pipe:[{os.fstat(stream.fileno()).st_ino}]"
+    except (OSError, ValueError):
+        return
+    for _ in range(5):
+        try:
+            pids = [int(d) for d in os.listdir("/proc") if d.isdigit() and int(d) != os.getpid()]
+        except OSError:
+            return
+        holders = [pid for pid in pids if _holds(pid, pipe)]
+        for pid in holders:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        if not holders:
+            return
+
+
+def _holds(pid: int, pipe: str) -> bool:
+    """Whether ``pid`` holds the write end of ``pipe``: a fork of this process, until its exec, holds the read end."""
+    try:
+        fds = os.listdir(f"/proc/{pid}/fd")
+    except OSError:                              # ended, or not ours to read
+        return False
+    for fd in fds:
+        try:
+            if os.readlink(f"/proc/{pid}/fd/{fd}") != pipe:
+                continue
+            with open(f"/proc/{pid}/fdinfo/{fd}") as f:
+                flags = next(int(line.split()[1], 8) for line in f if line.startswith("flags:"))
+            if flags & os.O_ACCMODE != os.O_RDONLY:
+                return True
+        except (OSError, StopIteration, ValueError):
+            pass
+    return False
 
 
 def serve(handlers: dict, out=None) -> None:
