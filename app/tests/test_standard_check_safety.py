@@ -417,18 +417,40 @@ class Rule(unittest.TestCase):
         if os.path.exists("/proc/net/if_inet6"):
             self.assertIn(ipaddress.ip_network("::1/128"), held)
 
+    def test_a_run_s_list_names_a_host_and_port_or_a_domain_s_subdomains(self):
+        allow = ["pypi.org:443", "*.example.org:8443"]
+        for host, port, yes in (("pypi.org", 443, True), ("PyPI.org.", 443, True), ("pypi.org", 80, False),
+                                ("evil-pypi.org", 443, False), ("pypi.org.evil.example", 443, False),
+                                ("a.example.org", 8443, True), ("a.b.example.org", 8443, True), ("example.org", 8443, False),
+                                ("badexample.org", 8443, False), ("a.example.org", 443, False)):
+            self.assertEqual(egress.listed(host, port, allow), yes, (host, port))
+        self.assertFalse(egress.listed("pypi.org", 443, []))
+
     def test_a_request_names_its_destination(self):
         self.assertEqual(egress.target(b"CONNECT pypi.org:443 HTTP/1.1\r\nHost: pypi.org:443")[:3], ("CONNECT", "pypi.org", 443))
-        m, host, port, head, tls = egress.target(b"GET http://archive.example/ubuntu/x?y=1 HTTP/1.1\r\nHost: archive.example\r\n"
-                                            b"Proxy-Connection: keep-alive\r\nUser-Agent: apt")
+        m, host, port, head, tls = egress.target(b"GET http://archive.example/ubuntu/x?y=1 HTTP/1.1\r\nHost: another.example\r\n"
+                                            b"Proxy-Connection: keep-alive\r\nUser-Agent: apt\r\n host : folded.example")
         self.assertFalse(tls)
         self.assertEqual((m, host, port), ("GET", "archive.example", 80))
+        # the origin is named by the request's target, never by the client's Host: its address may serve other sites
+        self.assertEqual(head, b"GET /ubuntu/x?y=1 HTTP/1.1\r\nHost: archive.example\r\nUser-Agent: apt\r\nConnection: close\r\n\r\n")
+        self.assertIn(b"\r\nHost: archive.example:8080\r\n", egress.target(b"GET http://Archive.example:8080/ HTTP/1.1\r\nHost: x")[3])
+        with self.assertRaises(ValueError):          # a line break of its own could carry a second Host
+            egress.target(b"GET http://archive.example/ HTTP/1.1\r\nX-A: b\nHost: another.example")
         self.assertTrue(head.startswith(b"GET /ubuntu/x?y=1 HTTP/1.1\r\n"))
         self.assertIn(b"Connection: close\r\n", head)
         self.assertNotIn(b"Proxy-Connection", head)
         self.assertTrue(head.endswith(b"\r\n\r\n"))
         with self.assertRaises(ValueError):
             egress.target(b"GET /relative HTTP/1.1\r\nHost: x")
+
+    def test_a_proxy_goes_quiet_about_refusals_past_its_limit_and_still_says_what_it_let_through(self):
+        lines = []
+        with mock.patch.object(egress, "REFUSALS", 2), mock.patch.object(egress, "_refused", 0), \
+                mock.patch("builtins.print", lambda text, **kw: lines.append(json.loads(text))):
+            for event in ("refused", "refused", "refused", "allowed", "refused"):
+                egress._say(event, host="example.com", port=443)
+        self.assertEqual([said["event"] for said in lines], ["refused", "refused", "quiet", "allowed"])
 
     def test_absolute_https_names_tls_and_default_or_explicit_port(self):
         for uri, port in (("https://example.org/a?q=1", 443), ("https://example.org:8443/a?q=1", 8443)):
@@ -514,6 +536,26 @@ class Refusals(unittest.TestCase):
             with socket.create_connection(("127.0.0.1", port), timeout=10) as c:
                 c.sendall(f"CONNECT {to} HTTP/1.1\r\n\r\n".encode())
                 self.assertTrue(c.recv(4096).startswith(b"HTTP/1.1 403"), to)
+
+    def test_a_destination_the_run_does_not_list_is_refused_before_any_lookup(self):
+        with mock.patch.object(egress, "ALLOW", ["pypi.org:443", "*.example.org:8443"]), \
+                mock.patch.object(egress, "resolve", return_value=(None, ["10.0.0.1"])) as resolve:
+            for raw in (b"CONNECT example.com:443 HTTP/1.1\r\n\r\n", b"CONNECT pypi.org:8443 HTTP/1.1\r\n\r\n",
+                        b"GET http://example.org:8443/ HTTP/1.1\r\nHost: example.org\r\n\r\n"):
+                self.assertIn(b"is not allowed in this run", self.ask(raw), raw)
+            # a name the lookup would read short of what the list read (a NUL), or one too long to be a name: no proxy request
+            for raw in (b"CONNECT 127.0.0.1\x00.example.org:8443 HTTP/1.1\r\n\r\n",
+                        b"GET http://127.0.0.1\x00.example.org:8443/ HTTP/1.1\r\n\r\n",
+                        b"CONNECT " + b"a" * 250 + b".example.org:8443 HTTP/1.1\r\n\r\n"):
+                self.assertTrue(self.ask(raw).startswith(b"HTTP/1.1 400"), raw)
+            resolve.assert_not_called()
+            self.assertEqual([(e, kw.get("why")) for e, kw in self.said], [("refused", "not listed")] * 3)
+            # a listed one is looked up, and still refused when it is no public address
+            self.assertIn(b"is not a public address", self.ask(b"CONNECT a.example.org:8443 HTTP/1.1\r\n\r\n"))
+            resolve.assert_called_once_with("a.example.org", 8443)
+        with mock.patch.object(egress, "ALLOW", []), mock.patch.object(egress, "resolve") as resolve:
+            self.assertTrue(self.ask(b"CONNECT pypi.org:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403"))   # a closing tier
+            resolve.assert_not_called()
 
     def test_absolute_https_reaches_a_verified_tls_origin_at_the_checked_address(self):
         import ssl
@@ -727,6 +769,17 @@ class InDocker(unittest.TestCase):
             self.assertIn(curl(url), ("403", "000"), url)
         self.assertIn("refused", self.box.egress_said())
         self.assertNotEqual(curl("http://1.1.1.1/", "--noproxy", "*"), "200")       # no route but the proxy
+        if _online():
+            self.assertEqual(curl("https://pypi.org/simple/"), "200")
+
+    def test_a_run_s_tier_reaches_the_checks_way_out(self):
+        self.addCleanup(container.allow, None)
+        container.allow(["pypi.org:443"])
+        env = self.box.online()
+        curl = lambda url: self.box.run(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "15", url],
+                                        30, env=env)["output"].strip()[-3:]
+        self.assertNotEqual(curl("https://example.com/"), "200")
+        self.assertIn('"why": "not listed"', self.box.egress_said())
         if _online():
             self.assertEqual(curl("https://pypi.org/simple/"), "200")
 

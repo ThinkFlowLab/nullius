@@ -116,6 +116,7 @@ def job_detail(job: parse.Job) -> dict:
     data["score_summary"] = job.score_summary
     data["complement"] = job.complement
     data["latency"] = by_call.latency(t.dir for t in job.trials)      # over every call of its trials, as its page's Latency
+    data["narrowed"] = parse.narrowed_in(job.trials)                  # by grant its network tier narrowed, in how many trials
     for trial, raw in zip(job.trials, data["trials"]):
         raw["outcome_label"] = trial.outcome_label
         raw["ended_label"] = trial.ended_label
@@ -154,7 +155,7 @@ def trial_detail(job: parse.Job, trial: parse.Trial) -> dict:
     vocab = trial.vocab
     doc = {"job_id": job.job_id, "trial": _trial_record(trial),
            "vocab": {"gained": vocab.gained, "held": vocab.held, "has_patch": vocab.has_patch},
-           "trajectory": None, "steps": []}
+           "traffic": parse.traffic(job, trial), "trajectory": None, "steps": []}
     if not trial.has_trajectory:
         return doc
     traj = trajectory.load(trial.trajectory_path)
@@ -197,6 +198,16 @@ def _wheel_lines(wheels: list) -> list:
     return [f"  wheel: {w['path'].rpartition('/')[2]} {w['sha256'][:12]}" for w in wheels]
 
 
+def _network_lines(tier: str, narrowed: list, traffic: dict = None) -> list:
+    """A job's or a trial's network tier and what it narrowed, then what a trial's proxies let through and refused
+    (``parse.traffic``), as the pages' Network rows and table say them; none with nothing to say."""
+    said = " · ".join(filter(None, [tier, "narrowed: " + ", ".join(narrowed) if narrowed else ""]))
+    rows = [f"    {r['phase']} {r['host']}:{r['port']}: "
+            + " · ".join(f"{name} {r[name]}" for name in ("allowed", "refused", "unreachable") if r[name])
+            for r in (traffic or {}).get("rows", [])] + [f"    {note}" for note in (traffic or {}).get("notes", [])]
+    return ["  network:" + (f" {said}" if said else ""), *rows] if said or rows else []
+
+
 def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     doc = trial_detail(job, trial)
     t, vocab = trial, doc["vocab"]
@@ -221,7 +232,7 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     print(f"  time: total {_secs(t.dur_total)} · env {_secs(t.dur_env)} · "
           f"setup {_secs(t.dur_agent_setup)} · agent {_secs(t.dur_agent)} · "
           f"verifier {_secs(t.dur_verifier)}")
-    for line in _latency_lines(t.latency):
+    for line in _latency_lines(t.latency) + _network_lines(t.network_tier, t.narrowed, doc["traffic"]):
         print(line)
     print(f"  evidence: trajectory {'recorded' if t.has_trajectory else 'absent'} · "
           f"trace {'recorded' if t.has_trace else 'absent'} · "
@@ -380,7 +391,8 @@ def _show(args) -> int:
     bands = row["score_bands"]
     if bands:
         print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
-    for line in _latency_lines(by_call.latency(t.dir for t in job.trials)) + _wheel_lines(job.identity.get("wheels") or []):
+    for line in (_latency_lines(by_call.latency(t.dir for t in job.trials))
+                 + _wheel_lines(job.identity.get("wheels") or []) + _network_lines(job.network_tier, job.narrowed)):
         print(line)
     summary = job.score_summary
     if summary:

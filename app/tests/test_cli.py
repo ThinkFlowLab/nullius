@@ -160,7 +160,7 @@ class JobShow(Scratch):
         self.assertNotIn(OPTION_SECRET, out.stdout + out.stderr)              # the option filed under a credential's name
         doc = json.loads(out.stdout)
         self.assertEqual(doc["identity"], dict(IDENTITY, served={"calls": {"DeepInfra": 4}, "unnamed": 0, "held": {"m-1": True}}))
-        self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"]), (0.5, 0.375, {}))
+        self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"], doc["narrowed"]), (0.5, 0.375, {}, {}))
         # its latency is over every call of its trials (the middle of the four), never a mean of each trial's own
         self.assertEqual(doc["latency"], {"ttft": {"n": 4, "mean": 0.4, "p50": 0.25, "p99": 0.979},
                                           "duration": {"n": 4, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 0})
@@ -174,16 +174,44 @@ class JobShow(Scratch):
             raw.update(outcome_label=trial.outcome_label, ended_label=trial.ended_label, is_infra=trial.is_infra,
                        is_regression=trial.is_regression, has_trace=trial.has_trace)
         before = json.loads(json.dumps(before, default=lambda value: value.isoformat()))
-        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement", "latency"}  # each checked above
+        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement", "latency", "narrowed"}  # each checked above
         self.assertEqual({k: v for k, v in doc.items() if k not in apart}, {k: v for k, v in before.items() if k not in apart})
         text = self.sh("runs.cli", "show", self.tmp, "scored").stdout
         self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n", text)
         self.assertIn("  latency:\n    Duration: 4 calls · mean 2.00s · p50 2.00s · p99 2.00s\n"          # the whole call, then what it holds
                       "      TTFT: 4 calls · mean 400.00ms · p50 250.00ms · p99 979.00ms\n", text)
-        self.assertNotIn("wheel:", text)                                      # a run installed with no wheel says none
-        # the wheel a run was installed with, as the page's Wheel row
-        standard_job(self.tmp, "built", [1.0], wheels=[{"path": "dist/fake-1.2-py3-none-any.whl", "sha256": "ab" * 32}])
-        self.assertIn("  wheel: fake-1.2-py3-none-any.whl abababababab\n", self.sh("runs.cli", "show", self.tmp, "built").stdout)
+        self.assertNotIn("network:", text)                                    # a run with no tier says none
+        self.assertNotIn("wheel:", text)                                      # nor a wheel it was not installed with
+        # a run held to a network tier: what it narrowed and what a trial's proxy refused, as its pages say them
+        narrow = standard_job(self.tmp, "narrow", [1.0, 0.0], backend="container", network={"tier": "model"},
+                              narrowed={"tier": "model", "narrowed": ["web"]},
+                              wheels=[{"path": "dist/fake-1.2-py3-none-any.whl", "sha256": "ab" * 32}])
+        os.makedirs(os.path.join(narrow, "t-0__u0000", ".work", "relay"))
+        with open(os.path.join(narrow, "t-0__u0000", ".work", "relay", "egress.log"), "w") as f:
+            f.write(json.dumps({"event": "refused", "host": "example.com", "port": 443, "why": "not listed"}) + "\n"
+                    + json.dumps({"event": "quiet", "refused": 2000}) + "\n")          # its proxy said no later refusal
+        doc = json.loads(self.sh("runs.cli", "show", self.tmp, "narrow", "--json").stdout)
+        self.assertEqual((doc["identity"]["network"], doc["narrowed"]), ({"tier": "model"}, {"web": 2}))
+        self.assertIn("  wheel: fake-1.2-py3-none-any.whl abababababab\n"       # the wheel it was installed with, as the page's Wheel row
+                      "  network: Model only · narrowed: Public web (2 trials)\n", self.sh("runs.cli", "show", self.tmp, "narrow").stdout)
+        self.assertIn("  network: Model only · narrowed: Public web\n    Agent example.com:443: refused 1\n    Later refusals were not recorded\n",
+                      self.sh("runs.cli", "show", self.tmp, "narrow", "t-0__u0000").stdout)
+        trial = json.loads(self.sh("runs.cli", "show", self.tmp, "narrow", "t-0__u0000", "--json").stdout)
+        self.assertEqual(trial["traffic"], {"rows": [{"phase": "Agent", "host": "example.com", "port": 443, "allowed": 0, "refused": 1, "unreachable": 0}],
+                                            "notes": ["Later refusals were not recorded"]})
+        self.assertNotIn("traffic", doc["trials"][0])                     # a trial's own, read when it is shown
+        # with no tier the record still has its heading: a job whose trials alone say what was narrowed, a trial's proxy rows
+        loose = standard_job(self.tmp, "loose", [1.0], backend="container", narrowed={"tier": "model", "narrowed": ["web"]})
+        os.makedirs(os.path.join(loose, "t-0__u0000", "agent"), exist_ok=True)
+        with open(os.path.join(loose, "t-0__u0000", "agent", "egress.log"), "w") as f:
+            f.write(json.dumps({"event": "allowed", "host": "pypi.org", "port": 443}) + "\n")
+        self.assertIn("  network: narrowed: Public web (1 trial)\n", self.sh("runs.cli", "show", self.tmp, "loose").stdout)
+        with open(os.path.join(loose, "t-0__u0000", "result.json")) as f:
+            result = json.load(f)
+        del result["standard"]["network"]
+        with open(os.path.join(loose, "t-0__u0000", "result.json"), "w") as f:
+            json.dump(result, f)
+        self.assertIn("\n  network:\n    Agent pypi.org:443: allowed 1\n", self.sh("runs.cli", "show", self.tmp, "loose", "t-0__u0000").stdout)
 
     def test_a_job_folder_of_several_agents_gives_its_views_as_its_page_does(self):
         job = os.path.join(self.tmp, "pair")

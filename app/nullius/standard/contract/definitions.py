@@ -834,22 +834,24 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
     return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
 
 
-def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
+def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None, held: Optional[dict] = None) -> Tuple[dict, List[str]]:
     """:func:`options_of` for a run of ``bench``: an agent that has an option the benchmark sets for every
-    agent (``agent_options``, as its rules require) runs with that value; another value given is refused."""
+    agent (``agent_options``, as its rules require) runs with that value; another value given is refused.
+    ``held``: what the run itself sets the same way, by who sets it (``{"--network model": {"web_tools": "off"}}``)."""
     vals, bad = options_of(d, given)
     if d.get("_kind") != "agent":
         return vals, bad
     opts, given = d.get("options") or {}, given or {}
-    for n, v in (bench.get("agent_options") or {}).items():
-        if n not in opts:
-            continue                                     # it has no such setting: nothing of it to set
-        if given.get(n, v) != v:
-            bad.append(f"{bench.get('label') or bench.get('key')} runs every agent with {n}={v}, not {given[n]}")
-        why = option_problem(opts[n], v)
-        if why:
-            bad.append(f"option {n}: {why}, and {bench.get('label') or bench.get('key')} runs every agent with {n}={v}")
-        vals[n] = v
+    for who, fixed in ((bench.get("label") or bench.get("key"), bench.get("agent_options") or {}), *(held or {}).items()):
+        for n, v in fixed.items():
+            if n not in opts:
+                continue                                     # it has no such setting: nothing of it to set
+            if given.get(n, v) != v:
+                bad.append(f"{who} runs every agent with {n}={v}, not {given[n]}")
+            why = option_problem(opts[n], v)
+            if why:
+                bad.append(f"option {n}: {why}, and {who} runs every agent with {n}={v}")
+            vals[n] = v
     return vals, bad
 
 

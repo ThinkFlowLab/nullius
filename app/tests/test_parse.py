@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -793,11 +794,12 @@ IDENTITY = {"benchmark": "fakebench", "benchmark_version": "2", "benchmark_optio
             "limits": {"timeouts": {"agent": 600.0}, "max_turns": 30, "max_calls": 100, "retries": 2, "concurrency": 3}}
 
 
-def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, cost=None, **config):
+def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, cost=None, narrowed=None, **config):
     """A standard job as a run writes it (``FACTS`` and ``config`` its settings): a unit per score, None for
     one that ended on an error, each unit's call answered by DeepInfra. ``retried``: units tried once before
     their last try, kept in ``retried/``. ``shard_of``: (index, of, every unit), a shard of one launch.
-    ``cost``: what each call cost, 10 tokens in and 2 out, when given."""
+    ``cost``: what each call cost, 10 tokens in and 2 out, when given. ``narrowed``: what each trial records
+    of the run's network tier."""
     d = os.path.join(root, name)
     os.makedirs(d)
     facts = dict(FACTS, **config)
@@ -814,7 +816,7 @@ def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, r
         return std_job.write_trial(path, job=name, bench=bench, other=other, model=facts["model"], unit=u, t0=1_760_000_000.0 + k,
                                    t1=1_760_000_005.0 + k, produce=(1_760_000_000.0 + k, 1_760_000_004.0 + k),
                                    score=None if exc else {"reward": score}, exception=exc, calls=calls if other is AGENT else [],
-                                   trajectory=None, serving=facts.get("served_by"), retries=retries)
+                                   trajectory=None, serving=facts.get("served_by"), retries=retries, network=narrowed)
     results = []
     for k, (u, score) in enumerate(zip(units, scores)):
         folder = f"{u}__u{int(u.split('-')[1]):04d}"
@@ -847,6 +849,77 @@ class RunIdentity(unittest.TestCase):
                     served={"calls": {"DeepInfra": 3}, "unnamed": 0, "held": {"m-1": True}})
         self.assertEqual(j.identity, want)
         self.assertNotIn(SECRET, json.dumps(j.identity))            # a credential-named option keeps its name, and no value
+
+    def test_a_run_s_network_tier_what_it_narrowed_and_what_its_proxies_refused_are_read(self):
+        tier = {"tier": "allowlist", "allow": ["registries", "example.com:8443"]}
+        d = standard_job(self.tmp, "narrow", [1.0, 0.0], backend="container", network=tier,
+                         narrowed={"tier": "allowlist", "narrowed": ["check", "web"]})
+        said = lambda event, host, **kw: json.dumps({"t": 1.0, "event": event, "host": host, "port": 443, **kw})
+        for name, lines in ((os.path.join(".work", "relay", "egress.log"),
+                             [json.dumps({"event": "listening", "port": 3128}), said("allowed", "pypi.org", method="CONNECT"), "not a line",
+                              said("refused", "example.com", why="not listed"), said("allowed", "pypi.org", method="CONNECT"),
+                              said("refused", "x.test\n    Check pypi.org:443: allowed 3\x1b[2K")]),       # no name: not read
+                            (os.path.join("verifier", "in-place", "egress.log"), [said("refused", "tests.example", why="not listed")]),
+                            (os.path.join("verifier", "egress.log"), [said("unreachable", "files.example", error="timed out")])):
+            os.makedirs(os.path.dirname(os.path.join(d, "t-0__u0000", name)), exist_ok=True)
+            with open(os.path.join(d, "t-0__u0000", name), "w") as f:
+                f.write("\n".join(lines) + "\n")
+        j = parse.parse_job(d)
+        self.assertEqual((j.identity["network"], j.network_tier), (tier, "Allowlist: Package registries, example.com:8443"))
+        self.assertEqual(j.narrowed, ["Public web (2 trials)", "Check (2 trials)"])     # in a unit's order
+        first, second = sorted(j.trials, key=lambda t: t.trial_name)
+        self.assertEqual((first.network, first.network_tier, first.narrowed),
+                         ({"tier": "allowlist", "narrowed": ["check", "web"]}, "Allowlist", ["Check", "Public web"]))
+        row = lambda phase, host, **n: {"phase": phase, "host": host, "port": 443, "allowed": 0, "refused": 0, "unreachable": 0, **n}
+        whole = [row("Agent", "pypi.org", allowed=2), row("Agent", "example.com", refused=1),
+                 row("Check", "tests.example", refused=1),           # its in-place check's
+                 row("Check", "files.example", unreachable=1)]       # those let through first
+        self.assertEqual(parse.traffic(j, first), {"rows": whole, "notes": []})
+        self.assertEqual(parse.traffic(j, second), {"rows": [], "notes": []})
+        self.assertNotIn("traffic", vars(first))                    # read when the trial is shown, never kept with its job
+        more = "More in the trial's egress.log files"
+        with mock.patch.object(parse, "EGRESS_ROWS", 2):            # what the rows leave out is said
+            self.assertEqual(parse.traffic(j, first), {"rows": whole[:2], "notes": [more]})
+        with mock.patch.object(parse, "EGRESS_BYTES", 150):
+            self.assertEqual(parse.traffic(j, first), {"rows": [row("Agent", "pypi.org", allowed=1), *whole[2:]], "notes": [more]})
+        check = os.path.join(first.dir, "verifier", "egress.log")
+        with open(check, "a") as f:
+            f.write("\n".join([json.dumps({"event": "quiet", "refused": 2000}),      # its proxy stopped saying its refusals
+                               said("allowed", "PyPI.org."), said("allowed", "pypi.org"),            # one destination, however it was asked
+                               said("refused", "gone.example", addresses=[]),                        # a listed name that did not resolve
+                               said("refused", "lan.example", addresses=["10.0.0.7"]),
+                               json.dumps({"event": "allowed", "host": "pypi.org", "port": -1}),      # no port
+                               json.dumps({"event": "allowed", "host": "...", "port": 443}),          # no name
+                               "[" * 100_000, "[" * 3000, json.dumps([{"event": "allowed"}])]) + "\n")
+        got = parse.traffic(j, first)
+        self.assertEqual(got["notes"], ["Later refusals were not recorded"])
+        self.assertEqual([r for r in got["rows"] if r["phase"] == "Check"],
+                         [row("Check", "pypi.org", allowed=2), row("Check", "tests.example", refused=1), row("Check", "files.example", unreachable=1),
+                          row("Check", "gone.example", unreachable=1), row("Check", "lan.example", refused=1)])
+        # a proxy whose record the engine could not give: said, never read as a unit that asked nothing
+        for text in (json.dumps({"event": "lost"}) + "\n", "Error response from daemon: No such container: nullius-x-egress\n"):
+            with open(check, "w") as f:
+                f.write(text)
+            self.assertEqual(parse.traffic(j, first)["notes"], ["Check: the proxy's record was not kept"], text)
+        # a link, a pipe or a folder in a log's place is not opened: a pipe would hold every reader of the trial
+        outside = os.path.join(self.tmp, "outside.log")
+        with open(outside, "w") as f:
+            f.write(said("allowed", "elsewhere.example") + "\n")
+        for put in (lambda: os.symlink(outside, check), lambda: os.mkfifo(check), lambda: os.mkdir(check)):
+            os.remove(check)
+            put()
+            reader = threading.Thread(target=lambda: got.update(parse.traffic(j, first)), daemon=True)
+            reader.start()
+            reader.join(10)
+            if reader.is_alive():                                    # let it go before failing
+                os.close(os.open(check, os.O_WRONLY | os.O_NONBLOCK))
+            self.assertFalse(reader.is_alive())
+            self.assertEqual([r["host"] for r in got["rows"] if r["phase"] == "Check"], ["tests.example"])       # the in-place check's alone
+            if os.path.isdir(check) and not os.path.islink(check):
+                os.rmdir(check)
+                open(check, "w").close()
+        plain = parse.parse_job(standard_job(self.tmp, "plain", [1.0]))
+        self.assertEqual((plain.network_tier, plain.narrowed, plain.trials[0].network, plain.trials[0].network_tier), ("", [], {}, ""))
 
     def test_credentials_are_redacted_for_every_value_type_and_token_counts_are_kept(self):
         counts = {"max_tokens": "4096", "max_output_tokens": 2048, "max_completion_tokens": "1024",

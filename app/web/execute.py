@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from flask import abort, jsonify, request, url_for
 from nullius import execution, hosts, prerequisites, prices, providers, settings, workspace
@@ -11,6 +12,7 @@ from nullius.harbor import source as harbor_source
 from nullius.standard.backends import boat
 from nullius.standard.calls import ledger
 from nullius.standard.pages import recipe as standard_recipe
+from nullius.standard.requirements import network_requirements
 from nullius.standard.runner import rerun
 
 from .core import app
@@ -163,7 +165,7 @@ def _start_standard(recipe: dict, into: str = ""):
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=boat_size_problem, unpriced=unpriced)
+                                  boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
@@ -191,6 +193,25 @@ def unpriced(models: list) -> list:
     if time.monotonic() - _PRICED["at"] > 5:     # the builder asks at every keystroke: the list is read at most every five seconds
         _PRICED.update(at=time.monotonic(), rows=prices.table())
     return [m for m in models if m not in _PRICED["rows"]]
+
+
+_OUTSIDE = {}
+
+
+def endpoint_outside(choice: str):
+    """Why an Offline run on this machine refuses a provider's endpoint (``network_requirements.outside``), or
+    None: what its recipe is told at the Where step. The builder asks at every change: an answer is kept a
+    minute, and a name not answered within two seconds is left to the run."""
+    base = providers.record(choice, os.environ)["base"]
+    at, why = _OUTSIDE.get(base, (None, None))
+    if base and (at is None or time.monotonic() - at > 60):
+        said = []
+        asked = threading.Thread(target=lambda: said.append(network_requirements.outside(base)), daemon=True)
+        asked.start()
+        asked.join(2)
+        why = said[0] if said else None
+        _OUTSIDE[base] = (time.monotonic(), why)
+    return why
 
 
 _BOAT = {"at": 0.0, "key": None, "account": {}}

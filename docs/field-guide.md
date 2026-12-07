@@ -212,6 +212,7 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | `standard.units_file` | In `config.json`: the units file's name, sha256 and ordered ids, before sharding and the limit. | measured | standard |
 | `standard.task_set` | In the same config: the task set run, with its id, name, hash, ids and version. | measured | standard |
 | `standard.wheels` | In the same config: each wheel of its definition's folder the agent or Module was installed with (`install.wheels`, `path`), its `path` there and its `sha256`. [`rerun`](cli/rerun.md) is refused once the file differs. | measured | standard |
+| `standard.network` | In the same config: the run's [network tier](cli/run.md#a-network-tier) (`tier`) and an allowlist's entries (`allow`). In a trial's `result.json`: the tier, and the grants of its unit it narrowed (`narrowed`: `licence`, `preparation`, `web`, `internet`, `check`). Absent with no tier. | measured | standard |
 | `standard.constraints` | In the same config: what the machine allowed the run, when set. Shards may have different machine constraints; merging keeps the first shard's config values. | measured | standard |
 | `standard.served_by` | In the same config: the allowed OpenRouter provider slugs by model, in the order tried. | measured | standard |
 | `standard.reasoning` | In the same config: the reasoning level set by model (`--reasoning`), in place of the caller's own. | measured | standard |
