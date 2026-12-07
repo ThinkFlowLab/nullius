@@ -799,6 +799,20 @@ class KeptAlive(BaseHTTPRequestHandler):
         if body.get("mode") == "429":
             return self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json",
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
+        if body.get("mode") == "quote-key":      # a refused key's 401 quotes it; streamed, in two parts that split it
+            key = self.headers["Authorization"].split()[-1].encode()
+            said = b'{"error":{"message":"Incorrect API key provided: %s"}}' % key
+            if not body.get("stream"):
+                return self.reply(401, said, "application/json")
+            said = b"data: %s\n\n" % said
+            self.send_response(401)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(said)))
+            self.end_headers()
+            half = said.index(key) + 3
+            self.wfile.write(said[:half])
+            time.sleep(0.05)
+            return self.wfile.write(said[half:])
         if self.path.endswith("/messages"):
             if body.get("stream"):
                 return self.reply(200, MSG_SSE, "text/event-stream")
@@ -1085,6 +1099,21 @@ class PassThroughTest(unittest.TestCase):
         for name in os.listdir(d):
             with open(os.path.join(d, name)) as f:
                 self.assertNotIn("SECRETSECRET", f.read())
+
+    def test_a_key_the_provider_quotes_never_reaches_the_reply_or_the_record(self):
+        """A provider's error can quote the key it refused: cut out of what the agent reads, streamed or not,
+        and out of every file of the record, its exchanges kept or not. The rest of its words stay."""
+        for mode in ("off", "whole"):
+            r = self.relay(exchanges=mode)
+            for stream in (False, True):
+                status, _, body = self.post(r, "u", "/chat/completions", {"model": "m", "mode": "quote-key", "stream": stream})
+                self.assertEqual(status, 401)
+                self.assertIn(b"Incorrect API key provided: [REDACTED]", body)
+            self.assertEqual(["provided: [REDACTED]" in c["error"] for c in r.calls("u")], [True, True])
+            for folder, _, names in os.walk(r.dir):
+                for name in names:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        self.assertNotIn(b"sk-real", f.read(), (mode, name))
 
     def test_a_run_refuses_such_a_key_before_it_starts(self):
         from nullius.standard.runner import run
