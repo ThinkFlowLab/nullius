@@ -346,6 +346,26 @@ class AgentInternet(unittest.TestCase):
         bridge.assert_called_once()
         policy.assert_called_once_with(["sh", "-c", container.PROXY_SUDOERS], 60, user="0")
 
+    def test_a_steps_proxy_on_the_units_network_is_not_the_agents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = container.Unit("test", "u0001", tmp, image="base", app="/app", base="https://provider", key="",
+                                  network_probe="https://example.org/", probe_now=False)
+            box = container.Box("test", "u0001", "img", workdir="/", network=unit.names["network"])
+            with mock.patch.object(container, "base_image", return_value="base"), mock.patch.object(container, "make_bridge"), \
+                    mock.patch.object(container, "_docker", return_value=subprocess.CompletedProcess([], 0, "", "")) as docker, \
+                    mock.patch.object(unit, "_wait"), mock.patch.object(container, "wait_listening"), \
+                    mock.patch.object(box, "run", return_value={"exit": 0, "output": "/etc/sudoers.d/nullius-egress-0123456789\n"}):
+                unit._online()
+                env = box.online()
+                box.offline()
+        calls = [c.args[0] for c in docker.call_args_list]
+        names = [a[a.index("--name") + 1] for a in calls if a[0] == "run"]
+        aliases = [a[a.index("--alias") + 1] for a in calls if a[:2] == ["network", "connect"]]
+        self.assertEqual(len(set(names)), 2, names)                 # two proxies, two names
+        self.assertEqual(len(set(aliases)), 2, aliases)             # and two addresses on the one network
+        self.assertNotIn(["rm", "-f", names[0]], calls)             # the step's clean-up leaves the agent's proxy
+        self.assertNotEqual(env["HTTPS_PROXY"], unit.network_env["HTTPS_PROXY"])
+
     def test_a_failed_proxy_policy_install_is_not_accepted(self):
         box = container.Box("test", "u0001", "img", workdir="/")
         with mock.patch.object(container, "base_image", return_value="base"), \
