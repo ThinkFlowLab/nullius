@@ -90,7 +90,8 @@ class _Driver:
                                   "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": run.driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                                   "NULLIUS_VERSION": str(self.bench.get("_version") or ""),
                                   **run.option_env(self.options), **self.files})
-        return jsonl.Proc(cmd, self.bench["_here"], env, os.path.join(self.work, f"driver-{n}.log")).start()
+        return jsonl.Proc(cmd, self.bench["_here"], env, os.path.join(self.work, f"driver-{n}.log"),
+                          deadline=definitions.asks_deadline(self.bench)).start()
 
 
 def options_for(bench: dict, ds: dict, given: Optional[dict] = None, which=shutil.which) -> dict:

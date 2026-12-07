@@ -246,6 +246,10 @@ prints the writable folder under the active user catalogue. Work there, then:
   unless every file the upstream loads is there;
 - a unit's own limits the upstream declares (a task's agent timeout):
   `setup` returns `agent_seconds`, never one `limits.turn_seconds` for all;
+- a driver that bounds its own work: `driver.deadline`; every request then
+  carries `deadline`, and the work ends before it (`answer` raising
+  `AgentTimeoutError`, `score` `VerifierTimeoutError`), never at a limit read
+  from its definition;
 - keep tests and answers out of the workspace until `score`;
 - tasks that need different software (a licensed tool, a toolchain, a
   runtime): `environments`, one Dockerfile each in the benchmark's folder, a
