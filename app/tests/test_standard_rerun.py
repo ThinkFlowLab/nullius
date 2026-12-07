@@ -270,6 +270,24 @@ class ProgressRecords(unittest.TestCase):
         u = progress.fold(progress.read(str(path)))["units"]
         self.assertEqual((u["n"], u["done"], u["failed"]), (3, 3, 3))
 
+    def test_a_merged_job_s_trial_killed_in_a_rerun_runs_again(self):
+        """A merged job keeps no plan, and its feed holds only its re-runs': a trial a re-run was killed under is
+        found by the try it kept, named and run again."""
+        shards = [str(self.plan(name=f"shard-{i}", shard=(i, 2), launch="one")) for i in (1, 2)]
+        path = self.tmp / "merged"
+        merge.merge(shards, str(path))
+        self.again(path, ["good"])
+        self.crash(path)                        # killed under wrong, its try before moved into retried/
+        self.assertEqual(rerun.unfinished(str(path)), {"wrong__u0001": {"unit": "wrong", "folder": True}})
+        with self.assertRaisesRegex(run.Refused, "does not record the tasks it planned"):
+            rerun.rerun(str(path), [], every_unfinished=True, root=str(self.root), env={}, say=lambda s: None)
+        self.again(path, ["wrong"])
+        res = json.loads((path / "result.json").read_text())
+        self.assertEqual((res["n_total_trials"], res["stats"]["n_completed_trials"]), (3, 3))
+        self.assertEqual(json.loads((path / "wrong__u0001/result.json").read_text())["standard"]["retries"], 2)
+        self.assertTrue((path / "retried/wrong__u0001.try-2" / rerun.NO_RESULT).is_file())
+        self.assertEqual(rerun.unfinished(str(path)), {})
+
     def test_stopped_try_counts_only_the_results_kept(self):
         for fresh in (False, True):
             with self.subTest(fresh=fresh):
