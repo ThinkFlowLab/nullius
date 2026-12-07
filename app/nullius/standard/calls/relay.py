@@ -112,8 +112,9 @@ STOP = "stop"
 FATAL = "fatal.json"
 OVERFLOW = "context window"
 COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses|(?:models|tunedModels)/[^/:]+:generateContent)$")
-# Gemini's own API: the model in the path, the method after it (generateContent, streamGenerateContent, countTokens)
-_NAMED = re.compile(r"^/(models|tunedModels)/([^/:]+):([A-Za-z]+)$")
+# Gemini's own API: the model in the path, the method after its last colon (generateContent, streamGenerateContent,
+# countTokens); a gateway's model can hold one (gemma3:27b)
+_NAMED = re.compile(r"^/(models|tunedModels)/([^/]+):([A-Za-z]+)$")
 VERSIONS = ("/v1/", "/v1beta/")      # the version a client puts before its path: the provider's base holds its own
 _WHOLE = ((b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82", "image/png"), (b"\xff\xd8\xff", b"\xff\xd9", "image/jpeg"),
           (b"GIF87a", b";", "image/gif"), (b"GIF89a", b";", "image/gif"))

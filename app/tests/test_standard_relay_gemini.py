@@ -187,6 +187,10 @@ class GeminiTest(unittest.TestCase):
         status, got = self.post(r, "u1", "/models/gemini-run:generateContent", ask())
         self.assertEqual((status, json.loads(got)["error"]["type"], r.calls("u1")[-1]["refused"]), (402, "spending_cap", "cap"))
         self.assertEqual(len(Google.seen), sent)
+        alias = self.relay(model="gemma3:27b", prices={"gemma3:27b": self.PRICES["gemini-run"]}, max_calls=1)   # a gateway's, ':' in it
+        self.assertEqual(self.post(alias, "u1", "/models/gemini-asked:generateContent", ask())[0], 200)
+        self.assertEqual((Google.seen[-1][0], alias.calls("u1")[-1]["reply"]["text"]), ("/v1beta/models/gemma3%3A27b:generateContent", "hello"))
+        self.assertEqual(self.post(alias, "u1", "/models/gemini-asked:generateContent", ask())[0], 402)
 
     def test_a_body_that_is_no_json_object_is_refused_unsent(self):
         """Google takes other encodings; the caps read none, so such a call would pass them unbooked and uncounted."""

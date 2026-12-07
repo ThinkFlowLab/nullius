@@ -631,7 +631,7 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
     except urllib.error.HTTPError as e:
         e.close()
         out["reached"] = True
-        if e.code in (401, 403) or (provider == "google" and e.code == 400):     # Google answers a key it refuses with a 400
+        if e.code in (401, 403) or (e.code == 400 and "x-goog-api-key" in headers):     # Google answers a key it refuses with a 400
             out["key"] = "refused"
         elif provider == "custom" and e.code in (404, 405):
             out["note"] = "Model listing unavailable; key not verified"

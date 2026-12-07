@@ -59,7 +59,7 @@ _TRY = re.compile(r"\.try-[0-9]+$")
 _IDS = ("tool_call_id", "tool_use_id", "call_id")
 # what a part says besides its text: not shown as text
 _NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS,
-             "mimeType", "thoughtSignature", "mime_type"}
+             "mimeType", "thoughtSignature", "mime_type", "thought_signature"}
 _SAID = ("messages", "input", "contents")       # the fields that hold the conversation, by API
 _SYSTEM = ("system", "instructions", "systemInstruction", "system_instruction")    # the system text, by API
 _LABEL = {"system": "System text", "tools": "Tools", "user": "User message", "tool result": "Tool result",

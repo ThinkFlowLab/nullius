@@ -137,6 +137,8 @@ class Results(unittest.TestCase):
         got = providers.test("custom:GEM", gem, opener=fetch)
         self.assertEqual((got["key"], len(headers)), ("accepted", 2))
         self.assertTrue(all("X-goog-api-key" in h and "Authorization" not in h for h in headers))
+        got = providers.test("custom:GEM", gem, opener=Fake({"http://gem:8000/v1beta/models?pageSize=1000": 400}))   # its own key refused
+        self.assertEqual((got["ok"], got["key"], got["error"]), (False, "refused", ""))
 
     def test_a_wrong_key_also_accepted_means_the_server_checks_none(self):
         got = self.run_one(200, wrong=200)
