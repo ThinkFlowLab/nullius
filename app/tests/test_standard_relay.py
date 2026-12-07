@@ -1118,6 +1118,15 @@ class ProcTest(unittest.TestCase):
             self.p.request("boom")
         self.assertEqual(self.p.request("echo"), {"got": {}})
 
+    def test_a_program_that_asks_is_sent_each_requests_deadline(self):
+        q = jsonl.Proc(self.p.cmd, self.tmp, dict(os.environ), os.path.join(self.tmp, "log3"), deadline=True).start()
+        for timeout in (5, 300):
+            before = time.time()
+            got = q.request("echo", timeout=timeout, unit="a")["got"]
+            self.assertEqual(got["unit"], "a")
+            self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
+        q.close()
+
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
                        os.path.join(self.tmp, "log2")).start()

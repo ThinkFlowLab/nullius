@@ -245,14 +245,14 @@ class Driver(unittest.TestCase):
             kws.append(kw)
             raise KeyboardInterrupt
 
+        with open(os.path.join(HERE, "standard.json"), encoding="utf-8") as f:     # the core's wait with no --timeout
+            deadline = time.time() + json.load(f)["setups"]["original"]["turn_seconds"]
         with mock.patch.object(self.driver, "_vm", lambda *a: "vm"), mock.patch.object(self.driver, "_run", started), \
                 mock.patch.object(self.driver, "_task", lambda *_: {"instruction": "", "proxy": False}), \
                 mock.patch.object(self.driver, "_assets", lambda *a: "assets"), self.assertRaises(KeyboardInterrupt):
-            self.driver.answer("tasks__001", self.dir, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k")
-        left = kws[0]["until"] - time.time()
-        self.assertAlmostEqual(left, self.driver._turn_seconds() - self.driver.EVALUATE_SECONDS - self.driver.CLOSE_SECONDS,
-                               delta=5)
-        self.assertGreater(left, self.driver.EPISODE_SECONDS)
+            self.driver.answer("tasks__001", self.dir, "original", "MiniMax-M3", "http://127.0.0.1:9/u1/v1", "k", deadline=deadline)
+        self.assertEqual(kws[0]["until"], deadline - self.driver.EVALUATE_SECONDS - self.driver.CLOSE_SECONDS)
+        self.assertGreater(kws[0]["until"] - time.time(), self.driver.EPISODE_SECONDS)
 
     def test_a_runner_alive_an_evaluations_time_after_its_turn_limit_is_reaped_unscored(self):
         argv = [sys.executable, "-c", "import time; time.sleep(15)"]
