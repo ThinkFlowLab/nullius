@@ -166,6 +166,18 @@ class Merge(unittest.TestCase):
         self.assertTrue(os.path.samefile(os.path.join(src, "workspace", "solution.py"),
                                          os.path.join(got["out"], "t-1__u0001", "workspace", "solution.py")))
 
+    def test_the_merged_job_keeps_a_trials_links_as_links_never_followed(self):
+        dirs = self.shards()
+        ws = os.path.join(self.tmp, f"run-shard-{shard.of('t-1', 3)}of3", "t-1__u0001", "workspace")
+        outside = os.path.join(self.tmp, "outside"); os.makedirs(outside)
+        os.makedirs(os.path.join(ws, "lib"))
+        links = {"lib64": "lib", "solution-link": "solution.py", "away": outside}
+        for name, target in links.items():
+            os.symlink(target, os.path.join(ws, name))
+        got = os.path.join(merge.merge(dirs, os.path.join(self.tmp, "out", "run"))["out"], "t-1__u0001", "workspace")
+        self.assertEqual({n: os.readlink(os.path.join(got, n)) for n in links}, links)
+        self.assertEqual(sorted(os.listdir(got)), ["away", "lib", "lib64", "solution-link", "solution.py"])
+
     def test_the_merged_jobs_config_is_whole_before_its_result_is_written(self):
         seen = []
         real = merge.ondisk.write_whole
