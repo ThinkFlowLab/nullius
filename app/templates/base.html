@@ -390,16 +390,16 @@
 {#- The tour's stops: a group of the rail each, on its first page; then where a model key goes, which Settings, a dialog
     over the page, holds; the last is the checklist. #}
 {% set onb_tour = [
-  {'url': url_for('index'), 'sel': '#nav-analyse', 'k': 'Analyse', 'h': 'Read, compare and rank runs',
-   'p': "Runs holds every run you made or imported, down to each trial's trace. Compare sets runs side by side on the same tasks. Leaderboard ranks agents across benchmarks."},
-  {'url': url_for('new_run'), 'sel': '#nav-run', 'k': 'Run', 'h': 'Build a run, step by step',
-   'p': 'Benchmark, agents, model, limits and where it runs. Nothing starts until you press Run at Review.'},
-  {'url': url_for('benchmarks_page'), 'sel': '#nav-catalogue', 'k': 'Catalogue', 'h': 'What can run',
-   'p': 'Benchmarks, the agents and Modules that fit them, and the kits that prove they do. Add your own from each page.'},
+  {'url': url_for('index'), 'sel': '#nav-analyse', 'k': 'Analyse', 'h': 'Read your results',
+   'p': 'Open a run to see each trial and its trace. Compare puts runs side by side on the same tasks. The Leaderboard ranks agents across benchmarks.'},
+  {'url': url_for('new_run'), 'sel': '#nav-run', 'k': 'Run', 'h': 'Build a run',
+   'p': 'Choose a benchmark, agents and a model, one step at a time. Nothing starts until you press Run on the last step.'},
+  {'url': url_for('benchmarks_page'), 'sel': '#nav-catalogue', 'k': 'Catalogue', 'h': 'Benchmarks, agents and Modules',
+   'p': 'Each has a page saying what it is and what it works with. You can add your own.'},
   {'url': url_for('workspaces_page'), 'sel': '#nav-manage', 'k': 'Manage', 'h': 'Workspaces, launches and recipes',
-   'p': 'A workspace is the run folders you opened. A launch is what one Run started. A recipe is a run saved to build again.'},
+   'p': 'A workspace is a set of run folders. A launch is everything one press of Run started. A recipe is a saved setup you can run again.'},
   {'url': url_for('workspaces_page'), 'sel': '#nav-settings', 'k': 'Settings', 'h': 'Add a model key',
-   'p': 'Optional, under Model providers: agents need one, nop and oracle do not. Keys stay in a file on this machine.'},
+   'p': 'Agents need one; the nop and oracle checks do not. Add it under Model providers. Keys are kept in a file on this machine.'},
   {'url': url_for('workspaces_page'), 'sel': '#onb-panel', 'k': 'First steps', 'h': 'What is left to do',
    'p': ''},
 ] %}
