@@ -191,6 +191,8 @@ class Client:
                 m = json.loads(raw)
             except ValueError:
                 continue                          # an agent's stray print is not protocol
+            if not isinstance(m, dict):
+                continue                          # nor one that is JSON but not an object
             if "method" in m and "id" in m:
                 threading.Thread(target=self._answer, args=(m,), daemon=True).start()
             elif "method" in m:
