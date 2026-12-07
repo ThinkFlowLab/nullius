@@ -8,7 +8,7 @@
 home directory the way the page does (``workspace.list_all``: most recently
 opened first) and prints, per workspace, its name, its label, its roots, its
 runs and its checks as the page counts them (``workspace_runs.counts``: its
-jobs through its parse cache, the run records under the runs root), the job
+jobs through its parse cache, the run records under ``RUNS_DIR``, else the profile's), the job
 ids of the cache's index, and when it was last opened. It opens nothing and
 writes nothing: a job the cache does not hold is parsed and not kept.
 
@@ -32,7 +32,7 @@ EXIT_NOT_FOUND = 3
 EPILOG = """\
 examples:
   nullius workspace list
-  WORKSPACES_DIR=/srv/nullius/workspaces nullius workspace list --json
+  WORKSPACES_DIR=/srv/nullius/workspaces RUNS_DIR=/srv/nullius/runs nullius workspace list --json
   nullius workspace list --home /tmp/ws
 
 exit codes:
