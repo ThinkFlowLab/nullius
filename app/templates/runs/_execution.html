@@ -10,7 +10,7 @@
 {% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none, refused=none) %}
 {% set shown = own[0] if own else ex.state %}
 <section class="execution" id="execution" data-run="{{ url_for('run_status', run_id=ex.id) }}" data-job="{{ job_id or '' }}" data-stop="{{ url_for('run_stop', run_id=ex.id) }}" data-continue="{{ url_for('run_continue', run_id=ex.id) }}"
-         data-live="{{ 'yes' if ex.state in ('preparing', 'running') else 'no' }}" data-waiting="{{ 'yes' if waiting else 'no' }}" data-csrf="{{ csrf }}" data-own="{{ own[0] if own else '' }}">
+         data-live="{{ 'yes' if ex.state in ('preparing', 'running', 'paused', 'stopping') else 'no' }}" data-waiting="{{ 'yes' if waiting else 'no' }}" data-csrf="{{ csrf }}" data-own="{{ own[0] if own else '' }}">
   <div class="execution-line">
     <span class="chip {{ 'st-runs' if shown == 'done' else 'st-blocked' if shown == 'failed' or refused else 'st-lane' }}" id="execution-state">{{ 'refused' if refused else shown }}{% if not own and ex.step and ex.state in ('preparing', 'running') %} · {{ ex.step }}{% endif %}</span>
     <span class="small">on <strong>{{ ex.plan.host.label if ex.plan.host else 'this machine' }}</strong></span>
@@ -119,20 +119,21 @@
       }
       if (j.state === 'stopping') document.getElementById('execution-stop')?.remove();
       const ask = document.getElementById('execution-ask'); ask.hidden = j.state !== 'paused'; document.getElementById('execution-question').textContent = j.question || '';
-      if (!alive && live) { live = false; document.getElementById('execution-stop')?.remove(); if (j.error && (!own || j.state === own)) { const e = document.createElement('span'); e.className = 'small bad'; e.textContent = j.error; state.after(e); } }
+      if (!alive && live) { live = false; document.getElementById('execution-stop')?.remove(); if (j.error && (!own || j.state === own)) { const e = document.createElement('span'); e.className = 'small bad'; e.id = 'execution-error'; e.textContent = j.error; document.getElementById('execution-run').before(e); } }
       box.dataset.live = alive ? 'yes' : 'no';
       if (alive) setTimeout(tick, 1000);
     } catch { if (retry) setTimeout(tick, 5000); }
   };
   tick();
-  // The answer names the state (`stopping`) at once; the run's own thread
-  // finishes the stop. A refused stop puts the button back and says why.
+  // The answer names the state (`stopping`) at once, in the chip; a chip of this job's own keeps it, and
+  // the next answer says the run's beside. The run's own thread finishes the stop. A refused stop puts
+  // the button back and says why.
   document.getElementById('execution-stop')?.addEventListener('click', async e => {
     e.target.disabled = true;
     try {
       const r = await nulliusFetch(box.dataset.stop, {method: 'POST', headers: {'X-CSRF-Token': box.dataset.csrf}});
       if (!r.ok) throw new Error('stop refused: HTTP ' + r.status);
-      const j = await r.json(); state.textContent = j.state; e.target.remove();
+      const j = await r.json(); if (!box.dataset.own) state.textContent = j.state; e.target.remove();
     } catch (err) {
       e.target.disabled = false;
       const n = document.createElement('span'); n.className = 'small bad'; n.textContent = String(err.message || err); e.target.after(n);

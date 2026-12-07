@@ -44,7 +44,7 @@ class Proc:
             raise CancelledError("the run was stopped")
         self.err = open(self.log, "a")
         self.p = subprocess.Popen(self.cmd, cwd=self.cwd, env=self.env, stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, stderr=self.err, text=True, bufsize=1,
+                                  stdout=subprocess.PIPE, stderr=self.err, text=True, errors="surrogateescape", bufsize=1,
                                   start_new_session=True)
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -81,6 +81,10 @@ class Proc:
             raise
         if line is None:
             raise Failed(f"{op}: the program ended without replying ({self._tail()})")
+        try:
+            line.encode()                        # raises on a byte that was not UTF-8, read as a lone surrogate
+        except UnicodeEncodeError:
+            raise Failed(f"{op}: the reply is not UTF-8: {line[:200].encode(errors='surrogateescape')!r}")
         try:
             reply = json.loads(line)
         except ValueError:
