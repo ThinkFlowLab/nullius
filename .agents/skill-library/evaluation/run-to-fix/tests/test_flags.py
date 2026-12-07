@@ -79,6 +79,23 @@ class FlagsAndLabels(LoopCase):
                          {"label:environment": {"tasks": 1, "trials": 1},
                           "label:evaluator": {"tasks": 1, "trials": 1}})
 
+    def test_agent_classes_count_no_left_out_trial(self) -> None:
+        run_dir = four_failing(self.jobs, "harbor")
+        set_flag(run_dir, "a", "flawed", True, None)
+        set_label(run_dir, "b__r", "environment")
+        named = os.path.join(self.tmp, "classes.json")
+        write_json(named, {"trials": {"a__r": {"classes": ["loops"], "flags": ["slow"]},
+                                      "b__r": {"classes": ["loops"], "flags": ["slow"]},
+                                      "c__r": {"classes": ["loops"], "flags": ["slow"]}}})
+        classes = f"test -d {{job_dir}} && cp {named} {{out_json}}"
+        self.set_adapter(adapter("alpha", NO_LIMITS, {"classes": classes}))
+        self.read_ok(run_dir, None)
+        self.classify_ok()
+        agent = load(self.round_file("groups.json"))["agent_classes"]
+        self.assertEqual((agent["classes"], agent["flags"]), ({"loops": 1}, {"slow": 1}))
+        rows = self.by_trial()
+        self.assertEqual([rows[n]["agent_class:loops"] for n in ("a__r", "b__r", "c__r", "d__r")], ["1", "1", "1", "0"])
+
     def test_a_flag_on_another_version_of_the_task_leaves_nothing_out(self) -> None:
         trials = [failing("a__r", "bench/a"), failing("b__r", "bench/b"), trial("p__r", "bench/p", 1.0)]
         trials[0].checksum, trials[1].checksum, trials[2].checksum = "a-v2", "b-v1", "p-v1"
@@ -181,6 +198,7 @@ class SelectAndDecide(Flow):
         self.assertEqual((targets["before"], targets["after"]), ({"trials": 1, "passed": 0}, {"trials": 3, "passed": 3}))
 
 
+
 class Compare(LoopCase):
     def test_a_flagged_task_is_in_no_pair_on_either_run(self) -> None:
         kinds = ["both"] * 5 + ["won"] * 2 + ["neither"]
@@ -197,6 +215,24 @@ class Compare(LoopCase):
         self.assertEqual(result["pairs"], {"common_tasks": 7, "both": 5, "won": 1, "lost": 0, "neither": 1})
         self.assertEqual(result["left_out"], {"tasks": ["bench/t5"], "trials": {"before": 1, "new": 1}})
         self.assertEqual(result["pass_rate"]["new"]["trials"], 8)
+        self.assertEqual(result["pass_rate"]["outside_left_out"],
+                         {"before": {"trials": 7, "passed": 5}, "new": {"trials": 7, "passed": 6}})
+        lines = r.out.splitlines()
+        note = next(i for i, line in enumerate(lines) if line.startswith("pass rates count every task"))
+        self.assertEqual(lines[note], "pass rates count every task, the 1 flagged task included (1 trial before, "
+                                      "1 new); outside it, 5 of 7 trials passed before and 6 of 7 new")
+        self.assertTrue(lines[note - 1].startswith("pass rate new: "), lines[note - 1])
+        self.assertTrue(lines[note + 2].startswith("verdict: "), lines[note + 2])
+
+    def test_with_nothing_left_out_the_pass_rates_carry_no_note(self) -> None:
+        before_dir = write_job(self.jobs, "before", "alpha", "harbor", [trial("t0__b", "bench/t0", 1.0)])
+        new_dir = write_job(self.jobs, "new", "alpha", "harbor", [trial("t0__n", "bench/t0", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(before_dir, None)
+        r = run(["compare", "--loop", self.loop, "--new", new_dir, "--against", "run"])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertNotIn("outside_left_out", load(self.round_file("result.json"))["pass_rate"])
+        self.assertNotIn("pass rates count every task", r.out)
 
 
 
@@ -218,6 +254,7 @@ class Check(RepoCase):
         self.assertEqual(good["changed_trials"], ["f1__r", "f2__r"])
         self.assertEqual((bad["false_success_after"], bad["false_success_new"]), (0, []))
         self.assertEqual(good["kept_recorded"], {"before": 1, "after": 1})
+
 
 
 class OneNameSeveralUnits(LoopCase):

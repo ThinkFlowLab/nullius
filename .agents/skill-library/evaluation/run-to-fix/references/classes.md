@@ -120,5 +120,6 @@ A cause names the rule that counts its trials (`references/files.md`, causes).
 ## The agent's own classes
 
 `commands.classes` of the adapter writes classes and flags per trial. Each becomes a column `agent_class:<name>` or
-`agent_flag:<name>` of `trials.csv`, beside the seven classes. When the command is null, `groups.json` says the check
-did not run.
+`agent_flag:<name>` of `trials.csv`, beside the seven classes, on every trial. `agent_classes` of `groups.json` counts
+each class and flag on the trials in the search, as the found classes beside it. When the command is null,
+`groups.json` says the check did not run.

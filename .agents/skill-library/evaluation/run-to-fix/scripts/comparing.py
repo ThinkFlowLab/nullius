@@ -34,6 +34,10 @@ def rate_of(run: dict) -> dict:
             "trials": run["trials"], "trials_passed": run["trials_passed"]}
 
 
+def plural(n: int, noun: str) -> str:
+    return noun if n == 1 else noun + "s"
+
+
 def passes(rows: List[TrialRow]) -> dict:
     return {"trials": len(rows), "passed": sum(r.passed for r in rows)}
 
@@ -190,6 +194,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
     left = leftout.load(round_dir)
     before_rows, new_rows = left.unflagged(all_before), left.unflagged(all_new)
 
+    left_out_any = len(before_rows) < len(all_before) or len(new_rows) < len(all_new)
     pairs = pairs_of(before_rows, new_rows)
     won, lost = pairs["won"], pairs["lost"]
     p = binomial_two_sided(won, lost)
@@ -215,9 +220,12 @@ def cmd_compare(args: argparse.Namespace) -> None:
         "schema": "run-to-fix.result/v1", "created": now(), "round": os.path.basename(round_dir),
         "eval_info": record["eval_info"],
         "counts": "tasks for pairs; a task is solved when at least half of its trials pass. Trials for targets. "
-                  "pass_rate counts every task; pairs and what follows leave out the tasks of left_out",
+                  "pass_rate counts every task, its outside_left_out the trials outside the tasks of left_out; pairs "
+                  "and what follows leave out the tasks of left_out",
         "against": {"label": args.against, "job_dir": against["job_dir"]}, "new": {"spec": args.new, "job_dir": new_dir},
-        "pass_rate": {"before": rate_of(runs["before"]), "new": rate_of(runs["new"])},
+        "pass_rate": dict({"before": rate_of(runs["before"]), "new": rate_of(runs["new"])},
+                          **({"outside_left_out": {"before": passes(before_rows), "new": passes(new_rows)}}
+                             if left_out_any else {})),
         "pairs": pairs,
         "left_out": {"tasks": sorted({r.task for r in all_before + all_new} & set(left.tasks)),
                      "trials": {"before": len(all_before) - len(before_rows), "new": len(all_new) - len(new_rows)}},
@@ -239,6 +247,14 @@ def cmd_compare(args: argparse.Namespace) -> None:
         r = result["pass_rate"][label]
         print(f"pass rate {label}: {r['rate']:.3f}, standard error {r['standard_error']:.3f}, "
               f"over {r['tasks']} tasks ({r['trials_passed']} of {r['trials']} trials passed)")
+    if left_out_any:
+        out = result["pass_rate"]["outside_left_out"]
+        flagged = len(result["left_out"]["tasks"])
+        dropped = result["left_out"]["trials"]
+        print(f"pass rates count every task, the {flagged} flagged {plural(flagged, 'task')} included "
+              f"({dropped['before']} {plural(dropped['before'], 'trial')} before, {dropped['new']} new); outside "
+              f"{'it' if flagged == 1 else 'them'}, {out['before']['passed']} of {out['before']['trials']} trials "
+              f"passed before and {out['new']['passed']} of {out['new']['trials']} new")
     pr = result["pairs"]
     print(f"tasks on both: {pr['common_tasks']}; solved by both {pr['both']}, won {won}, lost {lost}, "
           f"neither {pr['neither']}")

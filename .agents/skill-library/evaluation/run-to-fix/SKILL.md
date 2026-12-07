@@ -277,7 +277,9 @@ These follow `run-analysis`, with what the loop adds.
 - A task is left out whole when its accepted flag covers one of its trials: a job that ran two versions of the task,
   only one of them flagged, loses both.
 - `compare` leaves the flagged tasks out of its pairs, verdict, targets, predictions, groups and found classes. Its
-  pass rates and `report.html` come from `run-analysis` and count every task.
+  pass rates and `report.html` come from `run-analysis` and count every task. When the round leaves tasks out,
+  `compare` prints after the pass rates how many flagged tasks and trials they include, and the passed trials of
+  each run outside them.
 - A round reads one job folder as its run and one as its new run. A trial that was run again in another job folder
   enters neither `read` nor `compare`; its effect is then a count by hand, marked as one.
 - A loop stopped with SIGTERM or Ctrl+C stops the adapter command it runs and removes its worktree. A loop killed with

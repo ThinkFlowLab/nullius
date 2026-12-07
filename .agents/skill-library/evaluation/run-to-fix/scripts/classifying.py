@@ -209,8 +209,8 @@ def cmd_classify(args: argparse.Namespace) -> None:
     count = collections.Counter(classes.values())
     write_json(os.path.join(round_dir, "groups.json"), {
         "schema": "run-to-fix.groups/v1", "eval_info": record["eval_info"],
-        "counts": "trials and classes: every trial of the run, each with one class; failures, groups and found "
-                  "classes: the trials in the search, a group being the failing ones of one signature; found_classes "
+        "counts": "trials and classes: every trial of the run, each with one class; failures, groups, found "
+                  "classes and agent classes: the trials in the search, a group being the failing ones of one signature; found_classes "
                   "and agent_classes of a group: its trials each class or flag matches; left_out: the trials and "
                   "tasks out of the search, by reason",
         "trials": len(rows), "failures": len(failing),
@@ -222,8 +222,10 @@ def cmd_classify(args: argparse.Namespace) -> None:
                                      **found_counts({t: v for t, v in found[r.id].items() if t in in_search}, classes))
                           for r in rules},
         "agent_classes": {"ran": agent["ran"], "reason": agent["reason"],
-                          "classes": {c: sum(c in v.get("classes", []) for v in agent["trials"].values()) for c in own_classes},
-                          "flags": {f: sum(f in v.get("flags", []) for v in agent["trials"].values()) for f in own_flags}},
+                          "classes": {c: sum(c in v.get("classes", []) for t, v in agent["trials"].items()
+                                             if t in in_search) for c in own_classes},
+                          "flags": {f: sum(f in v.get("flags", []) for t, v in agent["trials"].items()
+                                           if t in in_search) for f in own_flags}},
     })
     print(f"wrote {round_dir}: trials.csv, groups.json")
     print(f"{len(rows)} trials of the run, {len(rows) - len(searched)} of them left out of the search; "
