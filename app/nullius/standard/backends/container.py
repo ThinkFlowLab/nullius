@@ -96,6 +96,7 @@ from __future__ import annotations
 import functools
 import glob
 import hashlib
+import ipaddress
 import json
 import os
 import platform
@@ -1041,13 +1042,45 @@ def proxy_env(direct: Iterable[str] = (), alias: str = EGRESS_ALIAS) -> Dict[str
             "NO_PROXY": local, "no_proxy": local}
 
 
+def machine_addresses() -> List[str]:
+    """This machine's own addresses, a network each (a prefix routed to ``lo``
+    is all its own): the kernel's local routes on Linux; elsewhere the
+    addresses it goes out from."""
+    held = []
+    try:
+        with open("/proc/net/fib_trie") as f:
+            at = ""
+            for words in map(str.split, f):
+                if words[:1] == ["|--"]:
+                    at = words[1]
+                elif words[1:] == ["host", "LOCAL"]:
+                    held.append(at + words[0])
+    except OSError:
+        for family, probe in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+            try:
+                with socket.socket(family, socket.SOCK_DGRAM) as s:
+                    s.connect((probe, 9))
+                    held.append(s.getsockname()[0])
+            except OSError:
+                pass
+    try:
+        with open("/proc/net/if_inet6") as f:
+            held += [str(ipaddress.IPv6Address(bytes.fromhex(line.split()[0]))) for line in f if line.strip()]
+    except OSError:
+        pass
+    return list(dict.fromkeys(str(ipaddress.ip_network(a, strict=False)) for a in held))
+
+
 def egress_argv(image: str, *, name: str, job: str) -> List[str]:
     """``docker run`` for an own image's check's proxy (``egress.py``): on the
-    default bridge (``BRIDGE`` on podman), its one file mounted, nothing else given."""
+    default bridge (``BRIDGE`` on podman), its one file mounted, nothing else
+    given but this machine's public addresses, to refuse (:func:`machine_addresses`):
+    global, yet reached through the bridge they are this machine."""
+    own = [a for a in machine_addresses() if ipaddress.ip_network(a).is_global]
     return [DOCKER, "run", "-d", "--name", name, "--label", f"{LABEL}={job}", *way_out(), *_keep_id(), "--user", _user(),
             "--cap-drop", "ALL", *_security_opt(), "--init", *capped(),
             "-v", f"{EGRESS}:{EGRESS_IN}:ro", "-e", "PYTHONDONTWRITEBYTECODE=1",
-            image, "python3", EGRESS_IN, "--listen", f"0.0.0.0:{EGRESS_PORT}"]
+            image, "python3", EGRESS_IN, "--listen", f"0.0.0.0:{EGRESS_PORT}", *(["--refuse", ",".join(own)] if own else [])]
 
 
 def wait_listening(name: str, what: str, timeout: float = 30):
