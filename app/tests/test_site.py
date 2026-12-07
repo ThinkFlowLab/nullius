@@ -176,3 +176,31 @@ class Website(unittest.TestCase):
             self.assertEqual(hook('<a href="gsm8k.md">G</a>', page, config, None), '<a href="../gsm8k/">G</a>')
             self.assertEqual(hook('<a href="../../b/supported/gsm8k.md">G</a>', index, config, None), '<a href="../../b/supported/gsm8k/">G</a>')
             self.assertEqual(hook('<a href="../../b/supported/gsm8k.md">G</a>', page, config, None), '<a href="../../../b/supported/gsm8k/">G</a>')
+
+    def test_each_minor_release_is_one_version_and_the_newest_is_the_default(self):
+        versions = module('versions')
+        found = versions.releases(['v0.1.0', 'v0.1.1', 'v0.2.0rc1', 'v0.2.0', 'v0.10.0', 'v0.9.3', 'nightly'])
+        self.assertEqual(found, [('0.10', 'v0.10.0'), ('0.9', 'v0.9.3'), ('0.2', 'v0.2.0'), ('0.1', 'v0.1.1')])
+        listed = versions.versions_json(['0.10', '0.9'])
+        self.assertEqual([(v['title'], v['aliases']) for v in listed],
+                         [('main', []), ('Release 0.10', ['latest']), ('Release 0.9', [])])
+        self.assertEqual(versions.redirects('nullius/docs', '0.10', ['concepts/']).splitlines(),
+                         ['/ /nullius/docs/ 302', '/nullius/docs/ /nullius/docs/0.10/ 302',
+                          '/nullius/docs/concepts/ /nullius/docs/0.10/concepts/ 302'])
+        self.assertEqual(versions.redirects('', '0.10', []).splitlines(), ['/ /0.10/ 302'])
+
+    def test_a_release_from_before_the_picker_gets_it_and_builds_leniently(self):
+        versions = module('versions')
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            (tree / 'app/site/overrides').mkdir(parents=True)
+            (tree / 'app/site/assets').mkdir()
+            (tree / 'app/site/mkdocs.yml').write_text('strict: true\nextra:\n  generator: false\nnav: []\n')
+            (tree / 'app/site/overrides/main.html').write_text('{% extends "base.html" %}\n')
+            (tree / 'app/site/assets/site.css').write_text('a { color: red; }\n')
+            for _ in range(2):   # and only once
+                versions.prepare(tree)
+            config = (tree / 'app/site/mkdocs.yml').read_text()
+            self.assertTrue(config.startswith('strict: false\nextra:\n  version:\n    provider: mike\n    default: latest\n'))
+            self.assertEqual((tree / 'app/site/overrides/main.html').read_text().count('{% block outdated %}'), 1)
+            self.assertEqual((tree / 'app/site/assets/site.css').read_text().count('/* Versions'), 1)

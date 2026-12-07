@@ -97,10 +97,9 @@ No PyPI API token is stored in the repository. A pending publisher does not rese
    checksums, validates their names, versions and hashes, runs isolated
    installation checks, and runs `twine check --strict` on the distributions.
 5. The publishing job uploads the validated files unchanged; it does not rebuild.
-6. After a successful PyPI upload, a separate job advances `docs-release` to
-   the release tag's commit without force-pushing. Cloudflare builds that
-   production branch with previews disabled; see `app/site/README.md` for the
-   required host settings. If this final job fails, rerun only the failed job
+6. After a successful PyPI upload, a separate job calls the documentation
+   host's deploy hook, which rebuilds the site with this release; see
+   `app/site/README.md`. If this final job fails, rerun only the failed job
    after fixing it: the package is already published.
 
 After a successful upload, verify an installation outside the source checkout:

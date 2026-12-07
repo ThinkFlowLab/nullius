@@ -63,43 +63,50 @@ full reload, and that the mobile drawer closes after navigation.
 
 ## Publishing
 
-The host builds and publishes the site from `docs-release`, through its
-GitHub integration. The `publish to PyPI` workflow advances that branch to
-the published release tag only after its PyPI upload succeeds. The update
-is fast-forward only, so rerunning an older release cannot rewind the site.
-The branch must already exist, initialized at a published release commit.
+The site holds main and each release: `<site>/main/`, `<site>/0.3/`, and so on,
+with a version picker ("main", "Release 0.3"). A release is the newest patch
+tag of a minor version; release candidates are left out. The newest release is
+the default: the site root and the addresses of unversioned pages redirect to
+it, and every other version carries a "Not the latest release" banner.
+
+The host builds from `main` when a merge changes what the site is built from,
+and again for each release: the `publish to PyPI` workflow calls its deploy
+hook once the PyPI upload succeeds. Each build rebuilds every version.
 Set the same site URL in host `SITE_URL` and repository `DOCS_SITE_URL`. The `documentation site` workflow is only a check of the build, run by
 hand from the Actions tab on any branch: it runs the same build and fails on
 a broken link, asset, anchor or search target. The `tests` workflow also builds
 the site for documentation changes, full checks and nightly runs. Locally:
 `bash app/site/host-build.sh`.
 
-`host-build.sh` is the build, for the host and the check alike: it installs
-`requirements.txt`, builds for `SITE_URL`, checks, then lays the site out
-under the URL's path in `deploy/` (beside `dist/`), with a redirect from the
-root when there is a path. A shared domain must forward the site's path to the host unchanged.
+`host-build.sh` is the build, for the host and the check alike. It fetches the
+tags, then `versions.py` builds main and each release with that version's own
+`build.py`, `check.py` and `requirements.txt` (installed under `.packages/`),
+under the URL's path in `deploy/`, beside `versions.json` and the
+`_redirects`. A release is built without `strict`, since it can no longer be
+fixed, and one from before the picker gets its configuration from main. A shared domain must forward the site's path to the host unchanged.
 
 The host's project is set up once:
 
-1. Connect it to this repository, production branch `docs-release`, with
+1. Connect it to this repository, production branch `main`, with
    automatic production deployments enabled. Set preview branches to **None**.
-   Keep build watch paths inclusive: each release should build, even when its
-   changes are outside the documentation. Merges into `main` and PR pushes do
-   not deploy the site with these settings.
+   Build watch paths, included: `docs/*`, `app/site/*`, `app/static/fonts/*`,
+   `app/static/fonts.css`, `app/static/brand/*`, `LICENSE`.
 2. Build command `bash app/site/host-build.sh`, output directory `deploy` under `app/site` (the script writes it),
    variables `PYTHON_VERSION` = `3.12` and `SITE_URL`, the full site root
    with a trailing slash; set the repository variable `DOCS_SITE_URL` to the
    same value so the check matches.
-3. Gate the site's path on the domain and the host's own hostname behind an
+3. Create a deploy hook for `main` and store its URL as the repository secret
+   `DOCS_DEPLOY_HOOK`.
+4. Gate the site's path on the domain and the host's own hostname behind an
    access policy with the allowed emails while the site is private.
 
-If the final documentation-branch job fails after PyPI succeeds, the package
-is already published and the site remains on its previous release. Correct
-the branch or permission problem and rerun only the failed job; do not
-re-upload the package.
+If the final documentation job fails after PyPI succeeds, the package
+is already published and the site lacks the release. Correct the hook or
+secret and rerun only the failed job; do not re-upload the package.
 
-For another static host, serve that `deploy` directory the same way. Pass `--site-url` to
-the build and checker for that host's URL; both root and subpath hosting work.
+For another static host, serve that `deploy` directory the same way, with its
+`_redirects`. Pass `--site-url` to `versions.py` for that host's URL; both root
+and subpath hosting work.
 
 ## Writing a page
 
