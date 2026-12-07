@@ -667,28 +667,29 @@ CHECK_ENGINE = "NULLIUS_CHECK_ENGINE"   # beside it on podman: check_start as po
 _XDG = (("XDG_DATA_HOME", ".local/share"), ("XDG_CONFIG_HOME", ".config"))     # where podman keeps its images and settings
 
 
-def check_start() -> List[str]:
+def check_start(job: str = "") -> List[str]:
     """A check's container command up to its mounts (:func:`check_argv`): no
-    network, no capabilities, as this machine's user."""
-    return [DOCKER, "run", "--rm", "--network", "none", *_userns(), "--user", _user(), "--cap-drop", "ALL",
-            *_security_opt(), *capped()]
+    network, no capabilities, as this machine's user, labelled with ``job`` so
+    :func:`sweep` removes it when the driver is killed mid-check."""
+    return [DOCKER, "run", "--rm", "--network", "none", *(["--label", f"{LABEL}={job}"] if job else []),
+            *_userns(), "--user", _user(), "--cap-drop", "ALL", *_security_opt(), *capped()]
 
 
-def check_env() -> dict:
+def check_env(job: str) -> dict:
     """What a driver, which runs with a home of its own, gets to run
-    :func:`check_argv` on the same engine as the units. On Docker: the
-    ``DOCKER_*`` variables of :func:`client_env`. On podman: the variables of
+    :func:`check_argv` on the same engine as the units, labelled with ``job``.
+    On Docker: the ``DOCKER_*`` variables of :func:`client_env` and
+    ``CHECK_ENGINE``. On podman: the variables of
     ``CLIENT_KEEP`` (``CONTAINER_HOST``, ``REGISTRY_AUTH_FILE``...) except ``PATH``, ``HOME``,
     ``XDG_DATA_HOME`` and ``XDG_CONFIG_HOME``, and ``CHECK_ENGINE``. That is
     :func:`check_start` behind ``env``, which gives podman this user's XDG data
     and config folders."""
-    if not podman():                     # the machine's constraints reach the driver's checks as CHECK_ENGINE
-        return {**{k: v for k, v in client_env().items() if k.startswith("DOCKER")},
-                **({CHECK_ENGINE: json.dumps(check_start())} if _CEILING else {})}
+    if not podman():                     # the job's label and the machine's constraints reach the driver's checks as CHECK_ENGINE
+        return {**{k: v for k, v in client_env().items() if k.startswith("DOCKER")}, CHECK_ENGINE: json.dumps(check_start(job))}
     home = os.path.expanduser("~")
     xdg = [f"{k}={os.environ.get(k) or os.path.join(home, d)}" for k, d in _XDG]
     return {**{k: os.environ[k] for k in CLIENT_KEEP if k not in ("PATH", "HOME", *dict(_XDG)) and k in os.environ},
-            CHECK_ENGINE: json.dumps(["env", *xdg, *check_start()])}
+            CHECK_ENGINE: json.dumps(["env", *xdg, *check_start(job)])}
 
 
 def check_argv(workdir: str, here: List[str], inside: List[str]) -> List[str]:

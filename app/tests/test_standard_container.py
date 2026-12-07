@@ -130,10 +130,13 @@ class EngineTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, env, clear=True))
         self.enterContext(mock.patch.object(container, "rootless", return_value=False))
         with mock.patch.object(container, "DOCKER", "docker"):
-            self.assertEqual(container.check_env(), {"DOCKER_HOST": "unix:///d.sock"})
+            got = container.check_env("j")
+            self.assertEqual(json.loads(got.pop(container.CHECK_ENGINE)), container.check_start("j"))
+            self.assertEqual(got, {"DOCKER_HOST": "unix:///d.sock"})
         with mock.patch.object(container, "DOCKER", "podman"):
-            got = container.check_env()
-            start = container.check_start()
+            got = container.check_env("j")
+            start = container.check_start("j")
+        self.assertIn(f"{container.LABEL}=j", start)     # sweep(job) finds a check its killed driver left
         engine = json.loads(got.pop(container.CHECK_ENGINE))
         self.assertEqual(got, {"DOCKER_HOST": "unix:///d.sock", "XDG_RUNTIME_DIR": "/run/user/1",
                                "CONTAINER_HOST": "unix:///p.sock"})     # no XDG folder of the user's
