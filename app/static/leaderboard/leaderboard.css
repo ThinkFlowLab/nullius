@@ -123,7 +123,6 @@
 .lb-track i { width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--lb-grey); cursor: pointer; }
 .lb-track i.lb-me { width: 13px; height: 13px; margin: -6.5px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); z-index: 2; }
 .lb-track i:is(:hover, :focus-visible) { transform: scale(1.5); outline: none; }
-.lb-track u { top: 0; bottom: 0; border-left: 1.5px dashed var(--text-dim); }
 .lb-track em { width: 11px; height: 11px; margin: -5.5px; transform: rotate(45deg); background: var(--series-2); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; z-index: 3; }
 
 /* radars */
@@ -139,8 +138,8 @@
 .lb-chart-pair svg .lb-label:is(:hover, :focus-within) .lb-me { fill: var(--accent); }
 .lb-chart-pair svg .lb-me { fill: var(--text); font-weight: 600; }
 .lb-chart-pair svg .lb-versus { fill: var(--series-2); }
-.lb-wedge { fill: var(--accent); opacity: .14; }
-.lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.lb-wedge { fill: var(--accent); opacity: .14; pointer-events: none; }
+.lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .lb-radar-line.lb-comparison { stroke: var(--series-2); stroke-dasharray: 4 4; }
 .lb-point { fill: var(--accent); cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform 150ms; outline: none; }
 .lb-point.lb-comparison { fill: var(--series-2); cursor: default; }
