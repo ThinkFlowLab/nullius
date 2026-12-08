@@ -5,7 +5,7 @@ Every route takes a token (``nullius.access``) in ``Authorization: Bearer``,
 never a cookie or a query argument: a page in a browser cannot send one, so
 these routes take neither the form token nor the loopback rule, and the
 served-name rule (``shared._served_name``) leaves them to their token.
-``read`` reads; ``run`` also checks, starts, continues and stops runs, saves
+``read`` reads; ``run`` also checks, starts, continues, stops and copies back runs, saves
 recipes and asks a judge. Nothing here writes Settings or reads a key or a licence.
 A request that needs ``run``
 leaves a line in the server's log, with its token's name and id.
@@ -543,4 +543,16 @@ def api_run_stop(run_id):
 def api_run_continue(run_id):
     ex = _run(run_id)
     ex.continue_()
+    return _json(ex.summary())
+
+
+@app.route(PREFIX + "/runs/<run_id>/copy-back", methods=["POST"])
+@api("run")
+def api_run_copy_back(run_id):
+    """Copy back: the job an ended run left on its host copied here again; ``copying`` while it is."""
+    ex = _run(run_id)
+    try:
+        ex.copy_back()
+    except ValueError as e:
+        raise _Refused(409, str(e)) from None
     return _json(ex.summary())

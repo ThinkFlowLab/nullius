@@ -117,7 +117,8 @@ class Calls(Case):
                 (lambda: self.nx.run("r1", since=40), "GET", "/runs/r1", "since=40", None),
                 (lambda: self.nx.run("r1", job="r1-nop"), "GET", "/runs/r1", "job=r1-nop", None),
                 (lambda: self.nx.stop("r1"), "POST", "/runs/r1/stop", "", None),
-                (lambda: self.nx.continue_("r1"), "POST", "/runs/r1/continue", "", None)):
+                (lambda: self.nx.continue_("r1"), "POST", "/runs/r1/continue", "", None),
+                (lambda: self.nx.copy_back("r1"), "POST", "/runs/r1/copy-back", "", None)):
             self.answer(method, path, {"ok": path})
             self.assertEqual(call(), {"ok": path})
             self.assertEqual(self.last(), {"method": method, "path": "/api/v1" + path, "query": query,
@@ -321,6 +322,14 @@ class Remote(Case):
         for argv, query in ((("judgements", "a"), "lane=decision&workspace=w"), (("judge", "a", "t"), "workspace=w"), (("judge", "a", "--yes"), "workspace=w")):
             self.remote(*argv, "--workspace", "w")                              # a job read in another workspace is judged there
             self.assertEqual(self.last()["query"], query, argv)
+
+    def test_copy_back_waits_for_the_copy_and_exits_four_while_the_job_is_still_on_the_host(self):
+        for unsynced, code in ((None, 0), ("rsync: connection unexpectedly closed", 4)):
+            self.answer("POST", "/runs/r1/copy-back", {"id": "r1", "state": "failed", "copying": True, "unsynced": "before"})
+            self.answer("GET", "/runs/r1", {"id": "r1", "state": "failed" if unsynced else "done", "copying": False, "unsynced": unsynced, "log": []})
+            with mock.patch.object(client.time, "sleep"):
+                got, out, _ = self.remote("copy-back", "r1")
+            self.assertEqual((got, json.loads(out)["unsynced"], self.last()["path"]), (code, unsynced, "/api/v1/runs/r1"))
 
     def test_run_follow_prints_the_log_and_exits_by_how_the_run_ended(self):
         for state, code in (("done", 0), ("failed", 4)):
