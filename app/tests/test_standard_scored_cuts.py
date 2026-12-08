@@ -145,6 +145,16 @@ class ScoredCutsTest(unittest.TestCase):
         self.assertEqual((trials["quick"].exception_type, trials["quick"].reward), ("RateLimitError", None))
         self.assertEqual(trials["quick"].ended_tag, "")
 
+    def test_a_call_the_relay_cut_off_as_it_stopped_is_not_the_providers(self):
+        """Still unanswered when the relay stops, after the unit: its cut is the relay's, not the provider's. A missed
+        unit stays the agent's timeout, or its score where the benchmark scores the cut."""
+        driver = CUT_DRIVER.replace('"reward": 1.0, "passed": True', '"reward": 0.0, "passed": False')
+        for cuts, want in ((None, ("AgentTimeoutError", None)), (["time"], ("", 0.0))):
+            with self.subTest(cuts=cuts), mock.patch.object(Echo, "do_POST", lambda handler: time.sleep(10)), \
+                    mock.patch.object(relay, "STOP_WAIT", 0.5):
+                trials, _ = self.go(self.bench(["quick"], cuts=cuts, driver=driver))
+                self.assertEqual((trials["quick"].exception_type, trials["quick"].reward), want)
+
     def test_a_unit_whose_agent_reached_the_cap_on_model_calls_is_scored_once_the_next_call_is_refused(self):
         """An agent that goes on calling: its turn is cut once the cap refused its next call, long before its time,
         and the unit scored; without the declaration, the cap's error, as before."""
@@ -320,6 +330,30 @@ class EndedByTest(unittest.TestCase):
                                  "assert parse.parse_trial('j', sys.argv[1]).ended_by == ''", t.dir],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_pipe_in_place_of_a_job_s_file_does_not_wait_for_a_writer(self):
+        """A job's config.json and a trial's gateway log are read for every list of its folder; its result.json for
+        what its page says it spent; a trial's call record, a pipe or a link to a device that never ends, for its own page."""
+        zero = lambda path: os.symlink("/dev/zero", path)
+        for name, put in (("config.json", os.mkfifo), ("result.json", os.mkfifo), ("u__0001/agent/gateway.log", os.mkfifo),
+                          ("u__0001/agent/calls.jsonl", os.mkfifo), ("u__0001/agent/calls.jsonl", zero)):
+            with self.subTest(name=name, put=put):
+                folder = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+                job = os.path.join(folder, "j")
+                os.makedirs(os.path.join(job, "u__0001", "agent"))
+                for path, doc in (("config.json", {"job_name": "j"}), ("result.json", {}),
+                                  ("u__0001/result.json", {"task_name": "b/u", "trial_name": "u__0001"})):
+                    with open(os.path.join(job, path), "w") as f:
+                        json.dump(doc, f)
+                if os.path.lexists(os.path.join(job, name)):
+                    os.unlink(os.path.join(job, name))
+                put(os.path.join(job, name))
+                result = subprocess.run([sys.executable, "-c", "from nullius.runs import parse; from nullius.traces import calls; import sys; "
+                                         "from nullius.standard.runner import rerun; parse.load_all([sys.argv[1]]); "
+                                         "rerun.budget(sys.argv[1] + '/j'); calls.view(sys.argv[2])", folder, os.path.join(job, "u__0001")],
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_score_size_is_bounded(self):
         t = self.trial(ended="done")

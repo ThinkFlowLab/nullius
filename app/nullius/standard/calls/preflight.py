@@ -26,7 +26,7 @@ class Rejected(ValueError):
 def response_matches(path, body, streamed):
     """A response in the requested API, including its streamed form."""
     try:
-        parts = [json.loads(line[5:].strip()) for line in body.decode().splitlines()
+        parts = [json.loads(line[5:].strip()) for line in relay.stream_lines(body)
                  if line.startswith("data:") and line[5:].strip() not in ("", "[DONE]")] if streamed else [json.loads(body)]
     except (ValueError, UnicodeError):
         return False
@@ -75,10 +75,11 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
                 results[role] = "cached"
                 continue
             if r is None:
-                r = relay.Relay(base, key, folder, key_header=key_header, serving=serving,
+                r = relay.Relay(base, key, folder, model=models.get("agent"), key_header=key_header, serving=serving,
                                 reasoning=reasoning, prices=prices, ledger=ledger, unit_caps=False,
                                 timeout=timeout, upstreams=upstreams or None).start()
-            url = r.url("preflight-" + role, model=model).removesuffix("/v1") + spec["path"]
+            # the agent's route as the run's, unpinned: its key goes as key_header says, not as a bearer
+            url = r.url("preflight-" + role, model=None if role == "agent" else model).removesuffix("/v1") + spec["path"]
             body = json.dumps(spec["body"]).encode()
             request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", **headers})
             try:

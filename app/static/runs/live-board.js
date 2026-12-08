@@ -444,6 +444,8 @@
     if (initial) { try { snap = JSON.parse(initial.textContent); } catch (e) { /* the first poll paints */ } }
     paint();
     if (!snap || stateOf(snap) !== 'finished') { timer = setInterval(tick, 1000); tick(); }
+    // Copy back brought an ended run's job here (runs/_execution.html): its feed is read again
+    doc.addEventListener('job-copied', () => { if (!timer) { timer = setInterval(tick, 1000); tick(); } });
   }
   // The views of the job page: switched in place, kept in the address as ?view=.
   function mountTabs(doc) {

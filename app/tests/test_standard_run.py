@@ -287,20 +287,27 @@ class RunTest(unittest.TestCase):
         self.assertIsNone(r.halted)
 
     def test_an_unexpected_error_in_a_unit_is_that_units_alone(self):
-        """A missing agent binary (OSError) or a driver reply without its
-        prompt (KeyError) is written as that unit's error; the others run."""
-        real = run.Run.drive_agent
+        """A missing agent binary (OSError), a driver reply without its
+        prompt (KeyError) or a score whose reward is not a number is written
+        as that unit's error; the others run."""
+        real, asked = run.Run.drive_agent, jsonl.Proc.request
 
         def drive(self_, unit, *a, **kw):
             if unit == "good":
                 raise FileNotFoundError(2, "No such file or directory", "agent-acp")
             return real(self_, unit, *a, **kw)
-        with mock.patch.object(run.Run, "drive_agent", drive):
+
+        def request(self_, op, *a, **kw):
+            said = asked(self_, op, *a, **kw)
+            return dict(said, reward="n/a") if op == "score" and kw.get("unit") == "model" else said
+        with mock.patch.object(run.Run, "drive_agent", drive), mock.patch.object(jsonl.Proc, "request", request):
             job_dir = self.go("fakebench", "fake", dataset="responding")
         by_unit, j = self.outcomes(job_dir)
         self.assertEqual(sorted(by_unit), ["good", "model", "wrong"])           # every unit written
         self.assertEqual(by_unit["good"].exception_type, "FileNotFoundError")
         self.assertIn("agent-acp", by_unit["good"].exception_message)
+        self.assertEqual(by_unit["model"].exception_type, "VerifierError")
+        self.assertIn('score: the reward is not a number: "n/a"', by_unit["model"].exception_message)
         self.assertEqual(by_unit["wrong"].exception_type, "")
 
     def test_internet_is_a_boolean_task_policy_only_in_an_own_image(self):
@@ -1009,6 +1016,19 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "events.jsonl")) as f:
             self.assertTrue(any(e.get("failed_requests", 0) > 0 for e in map(json.loads, f)))
 
+    def test_a_command_agent_printing_bytes_that_are_not_utf8_is_still_scored(self):
+        here = os.path.join(self.tmp, "bytes")
+        os.makedirs(here)
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import sys\nopen('answer.txt', 'w').write('42')\nsys.stdout.buffer.write(b'wrote 42 \\xe2\\x80\\n')\n")
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), datasets=[{"id": "responding", "units": 3}])
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here, start={"command": ["python3", "{here}/agent.py", "{prompt}"]})
+        job_dir = run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
+                          say=lambda s: None, unsandboxed=True, dataset="responding", limit=1)
+        t = parse.parse_job(job_dir).trials[0]
+        self.assertEqual((t.exception_type, t.reward), ("", 1.0))
+        self.assertEqual(parse.read_detail(os.path.join(job_dir, t.trial_name))["answer"], "wrote 42 �")
+
     def test_permanent_refusal_interrupts_an_upstream_driver_retry_loop(self):
         here = os.path.join(self.tmp, "upstream-loop")
         os.makedirs(here)
@@ -1055,6 +1075,8 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "progress.jsonl")) as f:
             self.assertTrue(any(json.loads(line).get("stage") == "refused" for line in f))
         self.assertTrue(os.path.isfile(os.path.join(run.run(b, o, model="m-1:nitro", name="routed", **kw), "result.json")))
+        for name in ("models/m-1", "tunedModels/mine"):        # Google's names: listed without the prefix, a tuned model never
+            run.Run(b, o, model=name, **kw).known_models()
         Echo.listed = None
         self.assertTrue(os.path.isfile(os.path.join(run.run(b, o, model="m-typo", name="no-list", **kw), "result.json")))
 
@@ -1392,6 +1414,12 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "config.json")) as f:
             std = json.load(f)["standard"]
         self.assertEqual((std["timeouts"], std["max_turns"]), ({"agent": 2.0, "score": 30.0}, 50))
+        # its last allowed turn done in time, the user's reply after it is past the agent's limit
+        job_dir = run.run(b, definitions.get("agent", "fake", ROOT), model="m-1", provider="custom", jobs_root=self.tmp,
+                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, proving=True, limit=1,
+                          timeouts={"agent": 0.5, "score": 30}, max_turns=1)
+        by_unit, _ = self.outcomes(job_dir)
+        self.assertEqual((by_unit["a"].exception_type, by_unit["a"].reward), ("", 1.0))
         for bad in ({"agent": 0}, {"agent": run.MAX_TIMEOUT_SECONDS + 1}, {"lunch": 5}, {"agent": True}, {"agent": "x"}):
             with self.assertRaises(run.Refused, msg=bad):
                 run.forced_timeouts(bad)
@@ -1546,6 +1574,29 @@ class RunTest(unittest.TestCase):
         for bad in ({"nowhere": "x/y"}, {"openrouter": "a user"}, {}):
             self.assertIn("score.judge.served_as: {provider",
                           " ".join(definitions.problems(dict(b, score=dict(b["score"], judge={"model": "j", "says": "x", "served_as": bad})), "benchmark")))
+
+    def test_a_container_run_holds_its_job_name_on_the_machine_and_clears_what_a_killed_run_left(self):
+        """Containers and their networks carry the job's name alone, whichever jobs folder holds the job: while a run
+        holds the name another is refused, and the holder first removes what a killed run under it left. A run on
+        local processes holds no name."""
+        from unittest import mock
+        from nullius.standard.backends import container
+        b, a = definitions.get("benchmark", "fakebench", ROOT), definitions.get("agent", "fake", ROOT)
+        make = lambda folder, **kw: run.Run(b, a, model="m", provider="custom", env={"MODEL_API_URL": "http://127.0.0.1:9/v1"},
+                                            jobs_root=os.path.join(self.tmp, folder), name="boxed", **kw)
+        with mock.patch.object(container, "unusable", return_value=None), mock.patch.object(container, "sweep") as sweep:
+            first, second = make("a", backend="container"), make("b", backend="container")
+            with first.name_held():
+                sweep.assert_called_once_with("boxed")
+                with self.assertRaisesRegex(run.Refused, "another run under the job name boxed is running"):
+                    second.start()
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "b")))     # refused before it writes
+                with make("c", unsandboxed=True).name_held():
+                    pass
+            with second.name_held():                                              # let go with the first
+                pass
+            self.assertEqual(sweep.call_count, 2)
+            self.assertFalse(os.path.exists(run.name_lock("boxed")))              # no file kept for it
 
     def test_the_container_backend_needs_no_yes_but_a_usable_engine(self):
         from unittest import mock

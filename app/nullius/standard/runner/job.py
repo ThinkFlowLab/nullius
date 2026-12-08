@@ -49,7 +49,8 @@ def _text(content) -> str:
         return content
     if isinstance(content, dict):
         if content.get("type") == "text":
-            return content.get("text") or ""
+            text = content.get("text")
+            return text if isinstance(text, str) else ""       # a number or a list is no text
         if content.get("type") == "content":
             return _text(content.get("content"))
         if content.get("type") == "diff":
@@ -110,9 +111,10 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
                 open_msg["reasoning_content"] = open_msg.get("reasoning_content", "") + _text(u.get("content"))
         elif kind == "tool_call":
             open_msg = None
-            cid = u.get("toolCallId") or f"call-{len(tools) + 1}"
+            cid = u.get("toolCallId")
+            cid = cid if cid and not isinstance(cid, (list, dict)) else f"call-{len(tools) + 1}"   # a list or an object does not hash
             st = add("agent", t, message="", model_name=model,
-                     tool_calls=[{"tool_call_id": cid, "function_name": u.get("title") or u.get("kind") or "tool",
+                     tool_calls=[{"tool_call_id": cid, "function_name": str(u.get("title") or u.get("kind") or "tool"),
                                   "arguments": u.get("rawInput") if isinstance(u.get("rawInput"), dict) else {"input": u.get("rawInput")}}],
                      extra={"kind": u.get("kind"), "status": u.get("status")})
             tools[cid] = st
@@ -120,7 +122,8 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
             if u.get("content") or u.get("rawOutput") is not None:
                 st["observation"] = {"results": [{"source_call_id": cid, "content": _text(u.get("content")) or json.dumps(u.get("rawOutput"))[:8000]}]}
         elif kind == "tool_call_update":
-            st = tools.get(u.get("toolCallId"))
+            cid = u.get("toolCallId")
+            st = None if isinstance(cid, (list, dict)) else tools.get(cid)
             if st is None:
                 continue
             if u.get("status"):
@@ -133,15 +136,16 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
                 st["observation"] = {"results": [{"source_call_id": u.get("toolCallId"), "content": out}]}
         elif kind == "permission":
             open_msg = None
-            add("system", t, message=("granted" if u.get("granted") else "refused") + " permission: " +
-                _text((u.get("toolCall") or {}).get("title") or ""))
+            call = u.get("toolCall") if isinstance(u.get("toolCall"), dict) else {}
+            add("system", t, message=("granted" if u.get("granted") else "refused") + " permission: " + _text(call.get("title") or ""))
         elif kind == "notice":
             # an adapter's warning, sent apart from the agent's message: the client takes notices (acp)
             open_msg = None
             add("system", t, message=f"{u.get('severity') or 'notice'}: {u.get('title') or ''}"
                 + (f" - {u['description']}" if u.get("description") else ""))
         elif kind == "plan":
-            add("agent", t, message="plan:\n" + "\n".join(f"- [{x.get('status')}] {x.get('content')}" for x in u.get("entries") or []),
+            entries = u.get("entries") if isinstance(u.get("entries"), list) else []
+            add("agent", t, message="plan:\n" + "\n".join(f"- [{x.get('status')}] {x.get('content')}" for x in entries if isinstance(x, dict)),
                 model_name=model)
     tot = _usage_total(calls)
     return {"schema_version": "ATIF-v1.6", "session_id": session,
@@ -475,6 +479,11 @@ def served_total(results: List[dict], also: Optional[dict] = None) -> Optional[d
     return out
 
 
+def reward(score: dict) -> float:
+    """A score reply's reward as its trial records it, none as 0; one that is not a number raises."""
+    return float(score.get("reward") or 0.0)
+
+
 def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: str, unit: str, t0: float, t1: float,
                 produce: tuple, score: Optional[dict], exception: Optional[tuple], calls: List[dict],
                 trajectory: Optional[dict], extra_logs: Optional[dict] = None, environment: str = "",
@@ -527,7 +536,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                         **({"served": who} if (who := served(calls if served_calls is None else served_calls, serving)) else {}),
                         **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {})}}
     if score is not None:
-        value = float(score.get("reward") or 0.0)
+        value = reward(score)
         # a pass benchmark leaves a reward, as a verifier does; a score
         # benchmark a score and no pass or fail - the trial reads as Scored
         rewards = {"reward": value} if bench["score"]["kind"] == "pass" else {"score": value}

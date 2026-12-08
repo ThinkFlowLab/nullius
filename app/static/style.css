@@ -10,6 +10,8 @@
   --tool-h: 2.1rem;                               /* a page's buttons and a table's controls: as tall as a small button with its icon */
   --h1-size: clamp(1.35rem, 2vw, 1.65rem);
   --head-gap: 1.5rem;                             /* under a page's head, on every page */
+  --score-cut-min: 15%; --score-cut-max: 80%;      /* a partial score's mark is cut at its score, within these, on every page */
+  --score-cut-px: 2px;                            /* and each of its halves stays at least this thick */
   --nav-hover: #32363d;
   --nav-text: #d6d9df;
   color-scheme: dark;
@@ -277,7 +279,8 @@ h1 { font-size: var(--h1-size); font-weight: 500; line-height: 1.22; letter-spac
 .page-head-mark { display: inline-flex; align-items: center; height: var(--h1-line); margin-right: .45em; vertical-align: top; }
 .page-head .page-head-mark > * { width: calc(var(--h1-size) * .9); height: calc(var(--h1-size) * .9); }
 .page-head-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; min-width: 0; color: var(--text-dim); font-size: .9rem; line-height: 1.5; }
-.page-head-sub .mono { color: var(--text); overflow-wrap: anywhere; }
+.page-head-sub .mono { overflow-wrap: anywhere; }
+.page-head-sub .mono:not(.faint) { color: var(--text); }
 .page-head-actions { position: relative; grid-column: 2; grid-row: 1; align-self: start; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem;
   margin-top: calc((var(--h1-line) - var(--tool-h)) / 2); }
 .page-head-actions :is(.btn, .nb-button) { height: var(--tool-h); padding-block: 0; }
@@ -495,7 +498,7 @@ button.seg:hover { filter: brightness(1.25); }
 .grid td.acts-col { position: relative; white-space: nowrap; }
 .count-btn { font-variant-numeric: tabular-nums; }   /* an icon and a count, as one button */
 .btn[aria-disabled="true"] { opacity: .45; cursor: default; }   /* greyed: it cannot act here */
-.btn.ghost[aria-disabled="true"]:hover { color: var(--text-dim); border-color: var(--border); background: transparent; }
+.btn.ghost[aria-disabled="true"]:hover { color: var(--text); border-color: var(--text-faint); background: transparent; }
 .btn:not(.ghost)[aria-disabled="true"]:hover { background: var(--accent); }
 /* a column's alignment (its `align`), header and cells */
 .grid .align-right { text-align: right; }
@@ -1044,6 +1047,7 @@ tr.control-row td { color: var(--text-dim); }
 /* dot + segment + tag colours share one source of truth */
 .oc-resolved::before, .seg.oc-resolved, .tag.oc-resolved::before { background: var(--resolved); }
 .oc-scored::before, .seg.oc-scored, .tag.oc-scored::before { background: var(--scored); }
+.chip.oc-scored.sb-banded::before { background: linear-gradient(to top, var(--resolved) 50%, var(--failed_verification) 50%); }
 .seg.oc-scored.sb-full { background: var(--resolved); } .seg.oc-scored.sb-zero { background: var(--failed_verification); }
 .seg.oc-scored.sb-partial { background: linear-gradient(to top, var(--resolved) 3px, var(--surface) 3px 4px, var(--failed_verification) 4px); }
 .oc-patch_failed_tests::before, .seg.oc-patch_failed_tests, .tag.oc-patch_failed_tests::before { background: var(--patch_failed_tests); }
@@ -1203,11 +1207,11 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
 .btn.primary { font-size: 1rem; padding: .85rem 1.9rem; border-radius: 10px; }
 
 .btn.ghost {
-  background: transparent; color: var(--text-dim);
-  border-color: var(--border); box-shadow: none;
+  background: transparent; color: var(--text);
+  border-color: var(--text-faint); box-shadow: none;
 }
 .btn.ghost:hover {
-  color: var(--text); border-color: var(--text-faint);
+  color: var(--text); border-color: var(--text-dim);
   background: var(--surface-2); transform: none; box-shadow: none;
 }
 .btn.ghost:active { transform: translateY(1px); }
@@ -1221,7 +1225,7 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
   background: var(--surface-2); border: 1px solid var(--border); color: var(--text-dim);
   border-radius: 8px; padding: .65rem .85rem; font-size: .85rem; margin-bottom: 1rem;
 }
-.alert .mono { color: var(--text); }
+.alert .mono { color: var(--text); overflow-wrap: anywhere; }
 .alert.error {
   background: color-mix(in srgb, var(--bad) 12%, var(--surface));
   border-color: color-mix(in srgb, var(--bad) 45%, var(--border));

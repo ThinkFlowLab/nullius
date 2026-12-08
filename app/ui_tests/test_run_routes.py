@@ -5,6 +5,7 @@ takes. The execution's runners are fakes."""
 from __future__ import annotations
 
 import errno
+import io
 import json
 import os
 import re
@@ -15,12 +16,12 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from nullius import execution, hosts, workspace
+from nullius import execution, hosts, workspace, workspace_cli
 from nullius.runs import parse
 from .test_routes import web
 
@@ -152,6 +153,32 @@ class RunRoutes(unittest.TestCase):
         self.assertFalse(any("uv venv" in a[-1] or "envs" in a[-1] for a in self.calls if a[0] == "ssh"))       # nothing built on the host
         launch = next(a[-1] for a in self.calls if a[0] == "ssh" and "setsid nohup" in a[-1])
         self.assertIn("NULLIUS_HARBOR=harbor ", launch); self.assertIn("two", s.json["log"])
+
+    def test_a_job_left_on_its_host_is_copied_back_from_its_page(self):
+        """Every copy back after the part's end failed: the job page offers Copy back, which copies the job again."""
+        failing, answer = [True], execution.subprocess_run
+        def run(argv, timeout=600, stdin=None, stop=None):
+            if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls and failing[0]:
+                return 12, "rsync: connection unexpectedly closed\n"
+            return answer(argv, timeout, stdin, stop=stop)
+        self.stack.enter_context(patch.object(execution, "subprocess_run", run))
+        r = self.post({"name": "tau3-x3", "script": '"$NULLIUS_HARBOR" run', "where": "bench", "model": "openai/x", "jobs": [{"name": "tau3-x3"}]}); self.wait()
+        ex, headers = execution.EXECUTIONS[r.json["id"]], {"Origin": "http://localhost", "X-CSRF-Token": self.csrf}
+        self.assertEqual((ex.state, ex.unsynced), ("failed", "rsync: connection unexpectedly closed"), ex.lines)
+        page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
+        self.assertIn('<button type="button" class="btn sm" id="execution-copy-back">Copy back</button>', page.get_data(as_text=True))
+        failing[0] = False
+        self.assertEqual(self.client.post(f"/run/{ex.id}/copy-back", headers={**headers, "X-CSRF-Token": ""}).status_code, 403)
+        c = self.client.post(f"/run/{ex.id}/copy-back", headers=headers); self.addCleanup(c.close)
+        self.assertEqual(c.status_code, 200)
+        ex._copying.join(10)
+        s = self.client.get(f"/run/{ex.id}"); self.addCleanup(s.close)
+        self.assertEqual((s.json["state"], s.json["error"], s.json["unsynced"], s.json["copying"]), ("done", None, None, False), s.json["log"])
+        page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
+        self.assertIn('id="execution-copy-back" hidden>', page.get_data(as_text=True))
+        refused = self.client.post(f"/run/{ex.id}/copy-back", headers=headers); self.addCleanup(refused.close)
+        self.assertEqual((refused.status_code, refused.json["error"]), (409, "tau3-x3 left no job on a host: nothing to copy back"))
+        self.assertEqual(self.client.post("/run/nope/copy-back", headers=headers).status_code, 404)
 
     def test_what_is_refused(self):
         self.assertEqual(self.post({"name": "x", "script": "true", "where": "nobody@10.9.9.9"}).status_code, 400)          # not in Settings
@@ -503,6 +530,41 @@ class RunRoutes(unittest.TestCase):
         self.assertIn(("--include-task-name", "*banking*"), pairs); self.assertIn(("--agent-timeout-multiplier", "1"), pairs)
         self.assertEqual([n for n in out["notes"] if n.startswith("Not carried")], [])
         self.assertTrue(any("adapter directory" in n for n in out["notes"]))     # a job does not record it
+
+    def test_new_run_like_this_rebuilds_a_job_of_the_standard_as_its_recipe(self):
+        """A job of the standard that kept no recipe opens as the standard's recipe of what it recorded, never as a
+        Harbor one: the same command, what a recipe is not given named, a key in it redacted."""
+        from nullius.standard.pages import recipe as standard_recipe
+        std = {"benchmark": "gsm8k", "plugged": "codex", "kind": "agent", "provider": "openai", "backend": "container", "unsandboxed": False,
+               "options": {"reasoning_effort": "high"}, "retries": 2, "repeat": 3, "max_calls": 7, "timeouts": {"agent": 90}}
+        cfg = {"runner": "standard", "runner_label": "Nullius", "standard": std, "n_concurrent_trials": 2,
+               "agents": [{"name": "codex", "model_name": "gpt-5-mini"}], "datasets": [{"name": "gsm8k/platinum", "n_tasks": 3}]}
+        def opened(job):
+            with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
+                (link,) = like_links(self.client.get(f"/job/{job.job_id}").get_data(as_text=True))
+                schema = schema_of(self.client.get(link).get_data(as_text=True))
+            return schema, core(schema, "const o=C.fromJob(schema.loadLike);process.stdout.write(JSON.stringify({recipe:o.recipe,notes:o.notes}))")
+        self.write_job("std-cli", cfg)
+        (self.tmp / "jobs" / "std-cli" / "result.json").write_text(json.dumps({"stats": {}, "budget": {"max_usd": 1.5}}))
+        _, out = opened(parse.parse_job(str(self.tmp / "jobs" / "std-cli")))
+        self.assertEqual(out["notes"], ["Opened from job “std-cli”, as it recorded itself. Run gives it a new name."])
+        compiled = standard_recipe.compile(out["recipe"])
+        self.assertEqual(compiled["errors"], [])
+        (command,) = [line for line in compiled["parts"][0]["script"].splitlines() if "nullius standard run" in line]
+        ran = shlex.split(command.replace('"${NULLIUS_JOBS:-jobs_standard}"', "jobs"))
+        pairs = set(zip(ran, ran[1:]))
+        self.assertEqual([w.partition("@")[0] for w in ran[ran.index("run") + 1:ran.index("run") + 3]], ["gsm8k", "codex"])
+        for flag, value in (("--model", "gpt-5-mini"), ("--provider", "openai"), ("--dataset", "platinum"), ("--limit", "3"), ("-j", "2"),
+                            ("--option", "reasoning_effort=high"), ("--backend", "container"), ("--retries", "2"), ("--attempts", "3"),
+                            ("--max-calls", "7"), ("--timeout", "agent=90"), ("--max-usd", "1.5")):
+            self.assertIn((flag, value), pairs, flag)
+        # a list of tasks is not the first N: named, and no limit carried; a pin of a model no field names, too
+        listed = dict(cfg, standard=dict(std, plugged="sk-abcdefgh12345678", task_set={"name": "hard", "units": ["a"]},
+                                         served_by={"gpt-5-mini": ["a/b"], "other-model": ["c"]}))
+        schema, out = opened(self.write_job("std-set", listed))
+        self.assertNotIn("sk-abcdefgh", json.dumps(schema))
+        self.assertEqual((out["recipe"]["limit"], out["recipe"]["served_by"]), ("", {"model": ["a/b"]}))
+        self.assertIn("Not carried: its task set; the serving providers of other-model.", out["notes"])
 
     def test_what_the_job_ran_with_that_a_recipe_cannot_say_is_named(self):
         cfg = dict(TAU3_SMOKE, verifier={"disable": True},
@@ -1551,6 +1613,20 @@ class RunDelete(unittest.TestCase):
         self.assertIn('Deleted launch <span class="mono">L1</span>; the copy of s2 on ubuntu@10.0.0.5 stays: ssh: connect to host: No route.',
                       self.get(r.headers["Location"]).get_data(as_text=True))
 
+    def test_a_folder_that_cannot_go_is_said_in_the_notice(self):
+        real = execution._remove_run
+        def remove(path):
+            if os.path.basename(path) in ("r1", "s2"):
+                raise PermissionError(1, "Operation not permitted", path)               # as under a sticky runs root
+            return real(path)
+        stays = lambda name: f"; {name} stays in {os.path.realpath(self.tmp / 'runs' / name)}: Operation not permitted, its owner or root can remove it."
+        with patch.object(execution, "_remove_run", remove):
+            r = self.delete()                                                              # its one run kept whole: nothing went
+            self.assertIn('Could not delete launch <span class="mono">r1-*</span>' + stays("r1"), self.get(r.headers["Location"]).get_data(as_text=True))
+            r = self.delete(self.sharded())                                                # one of its two runs went
+            self.assertIn('Deleted part of launch <span class="mono">L1</span>' + stays("s2"), self.get(r.headers["Location"]).get_data(as_text=True))
+        self.assertTrue(self.run_dir.is_dir())
+
     def test_a_launch_with_a_job_from_elsewhere_has_no_delete(self):
         key = self.sharded(foreign=True)
         html = self.get("/runs?view=launch").get_data(as_text=True)
@@ -1570,6 +1646,22 @@ class RunDelete(unittest.TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn("s2 is running: stop it before you delete it", self.get(r.headers["Location"]).get_data(as_text=True))
         self.assertTrue((self.tmp / "runs" / "s1").is_dir())
+
+    def test_a_run_whose_host_has_not_answered_the_stop_goes_from_here_alone(self):
+        key = self.sharded()
+        s2 = next(e for e in execution.EXECUTIONS.values() if e.plan.name == "s2")
+        s2.state, s2.unanswered = "stopping", True
+        html = self.get("/runs?view=launch").get_data(as_text=True)
+        self.assertIn("<p><b>ubuntu@10.0.0.5</b> has not answered the Stop: s2 may still be running there, and its copy stays.</p>", html)
+        self.assertIn('value="ubuntu@10.0.0.4"', html); self.assertNotIn('value="ubuntu@10.0.0.5"', html)
+        self.assertIn(f"delete={key}", self.get("/job/L1-shard-2of3").get_data(as_text=True))
+        calls = []
+        with patch.object(execution, "subprocess_run", lambda argv, timeout: calls.append(argv[-2]) or (0, "")):
+            r = self.delete(key, hosts=["ubuntu@10.0.0.4", "ubuntu@10.0.0.5"])                # a stale form names it: still kept
+        self.assertEqual(calls, ["ubuntu@10.0.0.4"])
+        self.assertFalse((self.tmp / "runs" / "s2").exists()); self.assertTrue(s2.deleted)
+        self.assertIn('Deleted launch <span class="mono">L1</span>; ubuntu@10.0.0.5 has not answered the Stop: s2 may still be running there, and its copy stays.',
+                      self.get(r.headers["Location"]).get_data(as_text=True))
 
     def test_a_form_token_is_needed(self):
         self.assertEqual(self.delete(csrf="").status_code, 403)
@@ -1985,8 +2077,9 @@ class WorkspacesPage(unittest.TestCase):
 
     def test_runs_and_checks_count_as_the_runs_and_launches_pages_count_them(self):
         from tests.test_feasibility import write_job
-        d = self.tmp / "runs" / "r5"                                                                # a launch of an agent and its two checks
-        plan = execution.Plan(name="r5", script="true", jobs=[{"name": "r5-a", "agent": "my-agent"}, {"name": "r5-nop", "agent": "nop"}, {"name": "r5-oracle", "agent": "oracle"}])
+        d = self.tmp / "runs" / "r5"                                                # a launch of two agents, r5-b with no job, and two checks
+        plan = execution.Plan(name="r5", script="true", jobs=[{"name": "r5-a", "agent": "my-agent"}, {"name": "r5-b", "agent": "my-agent"},
+                                                              {"name": "r5-nop", "agent": "nop"}, {"name": "r5-oracle", "agent": "oracle"}])
         self._write_json(str(d / "run.json"), {"plan": plan.to_dict(), "state": "done", "step": "run"})
         for job, agent, reward in (("r5-a", "my-agent", 1), ("r5-nop", "nop", 0), ("r5-oracle", "oracle", 1)):
             write_job(str(d / "jobs"), job, agent, {"a": reward})
@@ -1998,12 +2091,17 @@ class WorkspacesPage(unittest.TestCase):
         rows = [LaunchesPage.cells(self, r) for r in re.findall(r'<tr data-launch="[^"]+"(.*?)</tr>', self.get("/launches").get_data(as_text=True), re.S)
                 if self.ws.name in re.search(r'data-f-ws="([^"]*)"', r).group(1).split("\n")]
         launched = str(sum(int(r["runs"]) for r in rows)), str(sum(int(r["checks"]) for r in rows))
-        self.assertEqual((listed, header, launched), (("3", "2"),) * 3)
+        self.assertEqual((listed, header, launched), (("4", "2"),) * 3)
+        with redirect_stdout(io.StringIO()) as out:                                                # the shell, the records read from disk
+            self.assertEqual(workspace_cli.main(["list", "--home", self.home, "--json"]), 0)
+        self.assertEqual([(r["runs"], r["checks"]) for r in json.loads(out.getvalue()) if r["name"] == self.ws.name], [(4, 2)])
+        with patch.dict(web.shared.STATE, {"workspace": None}):                                    # and the start page
+            self.assertIn("4 runs · 2 checks · ", re.sub(r"<[^>]+>", "", self.get("/runs").get_data(as_text=True)))
         table = page.split('<table class="grid sortable" id="runs">', 1)[1]                        # All runs: compare boxes of the toolkit's check column
         self.assertIn('<th data-col="pick" scope="col" class="pick-col sticky-col"><input type="checkbox" data-check-all aria-label="Select all runs for comparison"', table)
         self.assertIn('<td class="pick-col"><input type="checkbox" data-check value="r5-a" aria-label="Compare r5-a"></td>', table)
         ask = self.get(f"/workspaces/{self.ws.name}/roots/ask?root={d / 'jobs'}").get_data(as_text=True)
-        self.assertIn("<p>1 run · 2 checks · ", ask)                                                # the folder's Delete counts its run alike
+        self.assertIn("<p>2 runs · 2 checks · ", ask)                                               # the folder's Delete counts its run alike
 
     def test_counts_kept_between_loads_follow_the_disk(self):
         from tests.test_feasibility import write_job

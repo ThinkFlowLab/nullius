@@ -21,7 +21,7 @@ Replay and study accept `--price MODEL=INPUT,OUTPUT/TOKENS=INPUT,OUTPUT` for rat
 | The key | The provider's key from the environment or the saved settings, never written. |
 | `--max-usd` | Required: a send goes out only if the most it can cost fits under it. |
 | `--dry-run` | What would be sent, its estimate and its booking; sends and writes nothing. |
-| Refused | A call cut or saved as text, no price, no output limit, a stored conversation. |
+| Refused | A call cut or saved as text, no price, no output limit, a stored conversation, a call of Gemini's own API. |
 
 ## Changes
 

@@ -160,6 +160,37 @@ class LiveBoard(unittest.TestCase):
         # without the record: running
         self.assertTrue(self.client.get("/job/running-run/live").get_json()["running"])
 
+    def test_a_standard_run_killed_before_its_end_reads_stopped_once_no_process_holds_it(self):
+        """A standard runner killed mid-trial leaves its feed open and no record of this application's. The board
+        runs while a process holds the job's lock and settles at the feed's last event, stopped, once none does: the
+        page opens on Results. A run of this application's keeps its record's word: its runner may be on another
+        machine, whose lock this one cannot see."""
+        from nullius import execution
+        from nullius.harbor import feed
+        from nullius.standard.runner import run
+        from ui_tests.test_rerun_page import standard_job, trial_name
+        d = self.root / "killed-run"
+        standard_job(d, "killed-run")
+        w = feed.Writer(str(d / "events.jsonl"), "killed-run")
+        w.emit("job.start", n_total=1, tasks=["t-2"])
+        w.emit("trial.queued", trial_name(2), agent="fake", position=0)
+        w.emit("trial.phase", trial_name(2), phase="agent_run")
+        killed = parse.parse_job(str(d))
+        with patch.object(workspace, "load_jobs", side_effect=lambda ws, roots, runs=None: [killed]):
+            with run.hold_job(str(d)):
+                s = self.client.get("/job/killed-run/live").get_json()
+                self.assertEqual((s["state"], s["running"]), ("running", True))
+            s = self.client.get("/job/killed-run/live").get_json()
+            self.assertEqual((s["state"], s["running"], s["ended_by"], s["finished_at"]), ("finished", False, "stopped", s["tail"][-1]["ts"]))
+            self.assertEqual([t["outcome"] for t in s["trials"]], ["cancelled"])
+            page = self.client.get("/job/killed-run"); self.addCleanup(page.close)
+            self.assertIn('aria-controls="view-results" aria-selected="true"', page.get_data(as_text=True))
+            plan = execution.Plan(name="killed-run", script="true", jobs=[{"name": "killed-run"}])
+            ex = execution.Execution(plan, root=str(self.root / "runs"), run=lambda *a, **k: (0, ""))
+            ex.jobs, ex.state = str(self.root), "running"
+            with patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
+                self.assertTrue(self.client.get("/job/killed-run/live").get_json()["running"])
+
     def test_live_route_is_404_without_a_feed_or_a_job(self):
         for path in ("/job/old-run/live", "/job/nope/live"):
             r = self.client.get(path); self.addCleanup(r.close)
@@ -1056,8 +1087,8 @@ class ARunAndItsJob(unittest.TestCase):
                     ex.state = "stopped"
 
     def test_two_folders_of_one_job_count_and_check_as_the_first_and_list_each_as_it_is(self):
-        """An agent's and a nop's folder of one id: the launch, Compare and the workspace's counts read the first;
-        All runs reads each folder, and the pulse follows the first one's run."""
+        """An agent's and a nop's folder of one id: the launch and Compare read the first; All runs reads each folder,
+        the header and the workspace's counts count each, and the pulse follows the first one's run."""
         from nullius import execution
         nop = self.run_in("nop", 2.0)
         cfg = Path(nop.jobs) / "job-x" / "config.json"
@@ -1073,14 +1104,34 @@ class ARunAndItsJob(unittest.TestCase):
                 self.assertEqual(('data-control="nop"' in block, "task check" in block), (check, check), first.id)
                 self.assertEqual(sorted(re.findall(r'title="This run was (\w+) at', html)), ["failed", "stopped"])     # All runs: each its own
                 self.assertIn('data-runs="1"', html)                                    # the header: the agent's folder, wherever it is
+                self.assertIn('<span class="dot">·</span>1 check</span>', html)        # and the nop's
                 with web.app.test_request_context("/"):
                     self.assertEqual([bool(web.runs.feasibility.control_of(j)) for _, j, _, _ in web.runs.offered()], [check])
                     web.workspaces._COUNTS.clear()
-                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": int(not check), "checks": int(check)})
+                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": 1, "checks": 1})
                 pulse = self.client.get("/runs/pulse").get_json()["signature"]
                 first.state = "running"
                 self.assertNotEqual(self.client.get("/runs/pulse").get_json()["signature"], pulse)
                 first.state = "failed" if check else "stopped"
+
+    def test_a_second_folder_of_one_job_is_a_run_unless_it_started_with_the_first(self):
+        """Two folders of one id that started apart are two runs, in the header and the workspace's counts; one that
+        started when the other did is a copy of that run: All runs lists it once, and nothing counts it twice."""
+        from nullius import execution
+        other = self.run_in("other", 2.0)
+        with patch.dict(execution.EXECUTIONS, {other.id: other}):
+            for n, at in ((1, "2026-12-07T10:00:00Z"), (2, "2026-12-07T11:00:00Z")):
+                for ex, started in ((self.ex, "2026-12-07T10:00:00Z"), (other, at)):
+                    res = Path(ex.jobs) / "job-x" / "result.json"
+                    write_json(res, dict(json.loads(res.read_text()), started_at=started))
+                ws = workspace.create(web.shared.WS_HOME, [self.ex.jobs, other.jobs], f"{n} started")
+                web.shared.open_workspace(ws)
+                html = self.client.get("/runs").get_data(as_text=True)
+                self.assertIn(f'data-runs="{n}"', html)
+                self.assertEqual(len(re.findall(r'title="This run was (\w+) at', html)), n)          # All runs: a copy once
+                with web.app.test_request_context("/"):
+                    web.workspaces._COUNTS.clear()
+                    self.assertEqual(web.workspaces._counts(ws, (), ()), {"runs": n, "checks": 0})
 
     def test_a_row_reads_the_end_of_the_record_that_placed_it(self):
         """Two records write one folder: the block, its row's state and its withheld Delete are the first's, whichever is newer;

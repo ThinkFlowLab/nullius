@@ -290,7 +290,8 @@ class Reads(Case):
         workspace.save(other)
         self.assertEqual([j["job_id"] for j in self.get(f"/jobs?workspace={other.name}").json], ["oracle-b"])
         self.assertEqual(self.get(f"/jobs/oracle-a?workspace={other.name}").status_code, 404)
-        self.assertEqual(sorted(w["name"] for w in self.get("/workspaces").json), sorted([other.name, web.shared.STATE["workspace"].name]))
+        self.assertEqual({w["name"]: (w["runs"], w["checks"]) for w in self.get("/workspaces").json},
+                         {other.name: (0, 1), web.shared.STATE["workspace"].name: (0, 2)})
         for path in ("/jobs", "/jobs/oracle-a", "/leaderboard", "/compare?job=oracle-a&job=oracle-b", "/jobs/oracle-a/judgements"):
             r = self.get(path + ("&" if "?" in path else "?") + "workspace=nope")
             self.assertEqual((r.status_code, r.json), (404, {"error": "no workspace 'nope'"}), path)
@@ -674,8 +675,10 @@ class Runs(Case):
         self.assertEqual(self.get(f"/runs/{run_id}?job=unknown").status_code, 404)
         self.assertEqual([x["id"] for x in self.get("/runs").json], [run_id])
         self.assertEqual(self.get("/runs/nope").status_code, 404)
-        for verb in ("stop", "continue"):
+        for verb in ("stop", "continue", "copy-back"):
             self.assertEqual(self.post(f"/runs/nope/{verb}").status_code, 404)
+        refused = self.post(f"/runs/{run_id}/copy-back")                         # a run here left nothing on a host
+        self.assertEqual((refused.status_code, refused.json["error"]), (409, f"{r.json['name']} left no job on a host: nothing to copy back"))
 
     def test_a_running_run_is_stopped_from_another_machine(self):
         r = self.post("/runs", {"recipe": self.scripted("echo started; sleep 60")})

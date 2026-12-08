@@ -481,29 +481,36 @@
   const blockedProvider = r => agentBlocker(r) || !blockedRole(r) ? choiceOf(r) : unserved(r) ? '' : roleChoiceOf(r, blockedRole(r));
   // Why Run cannot start this recipe here, or '': one of its providers is not one of those. A recipe naming one keeps
   // it, said, until another is chosen - never switched behind the person's back. The server refuses the same
-  // (web/execute.py, providers_problem).
-  function providerBlocker(r) {
+  // (web/execute.py, providers_problem). `at`: where a provider is chosen, '' on the Model step itself.
+  function providerBlocker(r, at = ' on the Model step') {
     const role = agentBlocker(r) ? '' : blockedRole(r), c = role && roleChoiceOf(r, role);
-    if (!role) return agentBlocker(r);
+    if (!role) return agentBlocker(r, at);
     const name = role === 'judge' ? 'judge' : 'user simulator';
-    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + ' on the Model step.';
+    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + at + '.';
     return 'The ' + name + ' runs on ' + labelOf(c) + ', and ' + needsOf(c)
-      + ' is not set in Settings. Choose another provider for it on the Model step, or set it in Settings.';
+      + ' is not set in Settings. Choose another provider for it' + at + ', or set it in Settings.';
   }
-  function agentBlocker(r) {
+  // The agent's provider p cannot serve a part of the recipe.
+  const agentUnserved = (r, p) => PROVIDERS.includes(kindOf(p)) && !providersOf(r).includes(kindOf(p));
+  // providerBlocker is a provider that cannot serve the agent or a role, which recipe.py checks too, not a key.
+  const unservedBlocker = r => agentBlocker(r) ? agentUnserved(r, choiceOf(r)) : !!(blockedRole(r) && unserved(r));
+  // providerBlocker, unless a standard recipe's compile, `errors`, says it under Model: an unservedBlocker. Review and
+  // the Recipes page say each problem once.
+  const unsaidBlocker = (r, errors) => isStandard(r) && unservedBlocker(r) && (errors || []).some(e => e.step === STEP.model) ? '' : providerBlocker(r);
+  function agentBlocker(r, at = ' on the Model step') {
     if (!schema.credentials || (!isStandard(r) && !needsCredentials(r))) return '';
     if (isStandard(r) && standardKeyless(r)) return '';      // a control of an unjudged benchmark is handed no key (execution.Plan.keyless)
     if (isStandard(r) && agentIdle(r)) return '';            // controls whose judge has its own provider: the run's one (recipe.py)
     const offered = providersOf(r), have = available().filter(p => offered.includes(kindOf(p))), p = choiceOf(r);
     const or = xs => xs.slice(0, -1).join(', ') + (xs.length > 1 ? ' or ' : '') + xs[xs.length - 1];
     if (have.includes(p)) return '';
-    if (PROVIDERS.includes(kindOf(p)) && !offered.includes(kindOf(p)))
-      return labelOf(p) + ' does not serve what this recipe\'s agent speaks. Choose ' + or(offered.map(labelOf)) + ' on the Model step.';
+    if (agentUnserved(r, p))
+      return labelOf(p) + ' does not serve what this recipe\'s agent speaks. Choose ' + or(offered.map(labelOf)) + at + '.';
     if (!have.length) return 'Run needs a model key, and none is set in Settings: set ' + or(offered.map(x => PROVIDER_NEEDS[x])) + ' there.';
     if (((schema.credentials || {}).broken || []).includes(p))
       return 'This recipe runs on ' + labelOf(p) + ', and its URL in Settings holds a credential or is not an http(s) URL. Put the key in the Key field in Settings.';
     return 'This recipe runs on ' + labelOf(p) + ', and ' + needsOf(p) + ' is not set in Settings. Choose '
-      + or(have.map(labelOf)) + ' on the Model step to run it, or set it in Settings.';
+      + or(have.map(labelOf)) + at + ' to run it, or set it in Settings.';
   }
   // Harbor's registry agents: routed by prefix; an OpenAI-compatible endpoint is spelled openai/.
   const agentModel = (r, m = r.model) => (providerOf(r, m) === 'openrouter' ? 'openrouter' : 'openai') + '/' + (r.modelFormat === 'provider-id' ? String(m || '') : bareModel(m));
@@ -694,7 +701,7 @@
       if (!allowed.includes(r.model)) add(STEP.model, 'Choose one of the paper models on this provider.', '', !r.model);
     }
     if (callsModel && !named) add(STEP.model, benchmarkCallsModel(r) ? 'Enter a model for the agent and/or simulated user and evaluator.' : 'Enter a model.', '', true);
-    if (callsModel && !PROVIDERS.includes(r.provider)) add(STEP.model, 'Choose a provider: OpenRouter, OpenAI, Anthropic or a custom provider.');
+    if (callsModel && !PROVIDERS.includes(r.provider)) add(STEP.model, 'Choose a provider: OpenRouter, OpenAI, Anthropic, Google or a custom provider.');
     for (const [key,label] of [['keyEnv','API key source variable'],['urlEnv','Endpoint source variable']]) {
       if (callsModel && (key !== 'urlEnv' || r[key]) && !/^[A-Z_][A-Z0-9_]*$/.test(r[key])) add(STEP.model, label + ' must be an environment variable name.');
     }
@@ -902,6 +909,15 @@
   const KWARG_TYPE = v => typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : typeof v === 'string' ? 'string' : 'JSON';
   const NAMED_KWARGS = ['model', 'api_key', 'base_url', 'agent_timeout_sec', 'mcp_servers'];   // validate's "use the named field" list
   function fromJob(like) {
+    // a job of the standard: what its own record rebuilds (recipe.py, like), read as a saved recipe is
+    if (like && like.recipe) {
+      const raw = like.recipe, said = [], gone = [...(like.lost || [])];
+      if (!standardBench({benchmark: raw.benchmark})) gone.unshift('benchmark ' + raw.benchmark + ' (not offered here)');
+      const made = fromJSON(raw, said);
+      if (raw.provider && made.provider !== raw.provider) gone.push('provider ' + raw.provider + ' (not set up here)');
+      return {recipe: made, notes: ['Opened from job “' + like.job + '”, as it recorded itself. Run gives it a new name.',
+        ...(gone.length ? ['Not carried: ' + gone.join('; ') + '.'] : []), ...said]};
+    }
     const L = (like && like.launch) || {}, r = create(), lost = [], notes = [];
     const recorded = (L.agents || []).filter(a => a && a.name);
     if (!recorded.length && like.agent) recorded.push({name: like.agent, model: '', kwargs: {}, env: {}, secret: []});
@@ -1040,5 +1056,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

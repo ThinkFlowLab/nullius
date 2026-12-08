@@ -31,11 +31,12 @@ on it.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import queue
 from concurrent.futures import CancelledError
-from nullius.standard.protocols.cancellation import reply
+from nullius.standard.protocols.cancellation import reply, write
 import signal
 import subprocess
 import threading
@@ -90,6 +91,7 @@ def last_message(events: List[dict]) -> str:
     for e in events:
         u = e.get("update") or {}
         kind = u.get("sessionUpdate")
+        kind = kind if isinstance(kind, str) else None   # a list or an object would not hash below
         if kind == "agent_message_chunk":
             chunk_id = u.get("messageId")
             new_message = chunk_id != message_id if chunk_id and message_id else parted
@@ -97,7 +99,9 @@ def last_message(events: List[dict]) -> str:
                 parts, message_id = [], None
             message_id = chunk_id or message_id
             parted = False
-            parts.append(((u.get("content") or {}).get("text")) or "")
+            content = u.get("content")
+            text = content.get("text") if isinstance(content, dict) else None
+            parts.append(text if isinstance(text, str) else "")
         elif kind in _METADATA:
             parted = True
         elif kind not in _IN_MESSAGE:
@@ -179,25 +183,32 @@ class Client:
                                                 "clientInfo": {"name": "nullius", "version": "1"}}, timeout=INITIALIZE_SECONDS)
         return self
 
-    def _send(self, msg: dict):
-        data = (json.dumps(msg) + "\n").encode()
-        with self.lock:
-            self.p.stdin.write(data)
-            self.p.stdin.flush()
+    def _send(self, msg: dict, timeout: float = 600, cut=None):
+        """Still unread past ``timeout``, once stopped or ``cut``: the agent's group is killed (``cancellation.write``)."""
+        write(self.p.stdin, (json.dumps(msg) + "\n").encode(), timeout, self.stopped,
+              lambda: os.killpg(self.p.pid, signal.SIGKILL), self.lock, cut)
 
     def _read(self):
-        for raw in self.p.stdout:
+        # buffered here only: a raw pipe reads a line a byte per call, and close() must not wait on a blocked read
+        for raw in io.BufferedReader(self.p.stdout):
             try:
                 m = json.loads(raw)
             except ValueError:
                 continue                          # an agent's stray print is not protocol
+            if not isinstance(m, dict):
+                continue                          # nor one that is JSON but not an object
             if "method" in m and "id" in m:
                 threading.Thread(target=self._answer, args=(m,), daemon=True).start()
             elif "method" in m:
                 if m["method"] == "session/update":
-                    self.events.append({"t": time.time(), "update": (m.get("params") or {}).get("update") or {}})
-            elif m.get("id") in self.waiting:
-                self.waiting[m["id"]].put(m)
+                    params = m.get("params")
+                    update = params.get("update") if isinstance(params, dict) else None
+                    self.events.append({"t": time.time(), "update": update if isinstance(update, dict) else {}})
+            else:
+                i = m.get("id")                   # a list or an object does not hash; a request may drop its own meanwhile
+                q = None if isinstance(i, (list, dict)) else self.waiting.get(i)
+                if q is not None:
+                    q.put(m)
         self.ended.set()
         for q in list(self.waiting.values()):
             q.put(None)
@@ -217,12 +228,15 @@ class Client:
         self.n += 1
         i, q = self.n, queue.Queue()
         self.waiting[i] = q
+        deadline = time.monotonic() + timeout
         try:
-            self._send({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
+            self._send({"jsonrpc": "2.0", "id": i, "method": method, "params": params}, timeout, cut)
+        except TimeoutError:
+            raise TimeoutError(method)
         except (BrokenPipeError, OSError):
             raise AgentFailed(f"{method}: the agent had already ended ({self.tail()})")
         try:
-            m = reply(q, timeout, self.stopped, cut)
+            m = reply(q, deadline - time.monotonic(), self.stopped, cut, ended=lambda: self.p.poll() is not None)
         except queue.Empty:
             raise TimeoutError(method)
         finally:
@@ -230,9 +244,10 @@ class Client:
         if m is None:
             raise AgentFailed(f"{method}: the agent ended ({self.tail()})")
         if "error" in m:
-            e = m["error"] or {}
+            e = m["error"] if isinstance(m["error"], dict) else {"message": m["error"]}   # a string still says why
             raise AgentFailed(f"{method}: {e.get('message')} {json.dumps(e.get('data'))[:300] if e.get('data') else ''}".strip())
-        return m.get("result") or {}
+        result = m.get("result")
+        return result if isinstance(result, dict) else {}                               # a list or a string is no result
 
     def _answer(self, m: dict):
         method, params = m["method"], m.get("params") or {}
@@ -244,7 +259,7 @@ class Client:
                                                               "message": str(e)[:300]}}
         try:
             self._send(reply)
-        except OSError:
+        except (OSError, CancelledError):        # stopped: the agent's group was killed
             pass
 
     def _serve(self, method: str, params: dict):
@@ -288,7 +303,9 @@ class Client:
             if "auth" not in str(e).lower() or not self.authenticate():
                 raise
             res = self.request("session/new", params, timeout=SESSION_SECONDS)
-        sid = res["sessionId"]
+        sid = res.get("sessionId")
+        if not sid or isinstance(sid, (list, dict)):                                     # a list or an object does not hash
+            raise AgentFailed(f"session/new: no session id in its reply: {json.dumps(res)[:200]}")
         self.roots[sid] = os.path.abspath(cwd)
         return sid
 
@@ -313,7 +330,7 @@ class Client:
                                cut=cut)
         except TimeoutError:
             try:
-                self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}})
+                self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}, 3)
             except OSError:
                 pass
             time.sleep(3)

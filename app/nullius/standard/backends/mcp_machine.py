@@ -32,12 +32,14 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
 import threading
 from typing import List, Optional, Tuple
 
+from nullius.standard.backends import container
 from nullius.standard.requirements import install
 
 BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_bridge.py")
@@ -139,19 +141,23 @@ class Listener:
         with self.lock:
             self.closed = True
         if self.sock is not None:
-            try:
-                self.sock.close()
-            except OSError:
-                pass
-        for p in self.procs:
-            if p.poll() is None:
-                p.terminate()
+            container._close(self.sock)
+        for p in self.procs:                      # each server leads a session of its own: its children go with it
+            _signal_group(p, signal.SIGTERM)
         for p in self.procs:
             try:
                 p.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                p.kill()
+                pass
+            _signal_group(p, signal.SIGKILL)
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def _signal_group(p: subprocess.Popen, sig: int) -> None:
+    try:
+        os.killpg(p.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def doors(bench: dict, setup: dict, inst: Optional[str], base: dict, cwd: str, log_dir: str

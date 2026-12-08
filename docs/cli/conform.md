@@ -10,7 +10,7 @@ nullius standard conform <other>[@version] --model M [--provider P] [--port PORT
 | Flag | Does |
 | --- | --- |
 | `<other>` | `KEY` (its default version) or `KEY@VERSION` |
-| `--model`, `--provider` | The kits' model; `anthropic`, `custom`, `openai` or `openrouter` |
+| `--model`, `--provider` | The kits' model; `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--port PORT` | Only this port's kit (repeatable) |
 | `--unsandboxed`, `--backend` | As for a run: as you on this machine, or each check in a container |
 | `--option NAME=VALUE` | An agent's or Module's option (repeatable) |

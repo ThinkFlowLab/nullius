@@ -52,7 +52,7 @@ If one of the recipe's providers failed its last [test in Settings](settings/mod
 
 ### Which providers
 
-A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
+A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, Google for one that speaks `gemini`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
@@ -67,6 +67,7 @@ A recipe of controls alone needs no key unless the benchmark uses a judge or emb
 | OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1`, fixed |
 | OpenAI | `OPENAI_API_KEY` | `https://api.openai.com/v1`, fixed |
 | Anthropic | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1`, fixed |
+| Google | `GOOGLE_API_KEY` | `https://generativelanguage.googleapis.com/v1beta`, fixed |
 | Custom | The provider's key, optional (placeholder `local` without it) | The provider's base URL, required |
 
 Renaming a custom endpoint keeps its recipes. A recipe without an `endpoint` uses the one at
@@ -102,8 +103,9 @@ and Delete work only from a browser on the application host.
 | A host | Gets the running backend and effective catalogue, source edits and user entries included, no configuration stores |
 | Proofs | Local runs save to the user catalogue. A host's proofs come back beside `jobs/`; the user catalogue is unchanged |
 | Docker or Podman | Must answer `ps`, or the run stops before it starts |
-| Stop | Ends the current part (exit 130), records `stopped`; the next part never starts |
-| Delete launch | Once every run of the launch has ended. Deletes each run's `<RUNS_DIR>/<name>/` (a shard per machine included), every job of the launch, their judgements unless a copy of a job is found under another run or a workspace's root, or one of those roots cannot be read, and each run's copy on its host when ticked. A run still going is refused: stop it first. A launch with jobs from elsewhere has no Delete |
+| Stop | Ends the current part (exit 130), records `stopped`; the next part never starts. `stopping` until its host answers |
+| Copy back | A host run whose job three copies in a row could not fetch reads `failed`, with rsync's words. **Copy back**, on its job page, copies it again |
+| Delete launch | Once every run of the launch has ended. Deletes each run's `<RUNS_DIR>/<name>/` (a shard per machine included), every job of the launch, their judgements unless a copy of a job is found under another run or a workspace's root, or one of those roots cannot be read, and each run's copy on its host when ticked. A run still going is refused: stop it first. One stopping on a host that has not answered the Stop goes from this machine only; its host copy stays. A launch with jobs from elsewhere has no Delete |
 | Restart of Nullius | Reattaches; the job goes back into the workspace it started in, under the name a rename gave it, while that workspace exists, without opening it. The workspace open before the restart opens again. One process follows a runs folder: a second `nullius serve` on it stops with a message |
 | Cannot run from the page | Generated tasks and custom agents are not supported by Run |
 | Refused | Reads *refused* on the runs page, with why; the job was never written |

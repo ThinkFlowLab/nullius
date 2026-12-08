@@ -28,16 +28,18 @@ import urllib.request
 from typing import List, Optional
 
 from nullius import ondisk, paths, settings
+from nullius.redact import redact
 
 # --- the registry: protocols, presets and each provider's record ------------------------------------
 #
 # A protocol is a wire format, defined once here: its default path below a provider's base, how the key is
-# sent (``auth``: a bearer ``authorization`` header, or ``x-api-key`` with ``anthropic-version``) and what
-# it is called. The consumer picks the protocol it speaks; a provider never enforces one.
+# sent (``auth``: a bearer ``authorization`` header, ``x-api-key`` with ``anthropic-version``, or Google's
+# ``x-goog-api-key``) and what it is called. The consumer picks the protocol it speaks; a provider never enforces one.
 PROTOCOLS = {
     "chat": {"label": "OpenAI Chat Completions", "path": "/chat/completions", "auth": "authorization"},
     "responses": {"label": "OpenAI Responses", "path": "/responses", "auth": "authorization"},
     "messages": {"label": "Anthropic Messages", "path": "/messages", "auth": "x-api-key"},
+    "gemini": {"label": "Google Gemini", "path": "/models", "auth": "x-goog-api-key"},
     "systemone": {"label": "TypeSafe Decision", "path": "/systemone", "auth": "authorization"},
     "decisions": {"label": "OpenRouter Decisions", "path": "/decisions", "auth": "authorization"},
     "openai-decisions": {"label": "OpenAI Decisions", "path": "/decisions", "auth": "authorization"},
@@ -52,6 +54,8 @@ PRESETS = {
                "endpoints": {"chat": "/chat/completions", "responses": "/responses", "openai-decisions": "/decisions"}},
     "anthropic": {"name": "Anthropic", "base": "https://api.anthropic.com/v1", "key": "ANTHROPIC_API_KEY",
                   "endpoints": {"messages": "/messages"}},
+    "google": {"name": "Google", "base": "https://generativelanguage.googleapis.com/v1beta", "key": "GOOGLE_API_KEY",
+               "endpoints": {"gemini": "/models"}},
     "typesafe": {"name": "TypeSafe", "base": "https://api.typesafe.ai/v1", "key": "TYPESAFE_API_KEY",
                  "endpoints": {"systemone": "/systemone"}},
 }
@@ -203,7 +207,10 @@ def protocol_for(choice: str, apis, env=None) -> str:
 
 
 def auth(protocol: str, key: str) -> dict:
-    """The headers that carry ``key`` in ``protocol``: a bearer header, or Anthropic's ``x-api-key``."""
+    """The headers that carry ``key`` in ``protocol``: a bearer header, Anthropic's ``x-api-key`` or Google's
+    ``x-goog-api-key``."""
+    if PROTOCOLS[protocol]["auth"] == "x-goog-api-key":
+        return {"x-goog-api-key": key}
     if PROTOCOLS[protocol]["auth"] == "x-api-key":
         from nullius.standard.calls.relay import ANTHROPIC_VERSION
         return {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION}
@@ -222,7 +229,7 @@ GONE = ("The Native runner is no longer offered: the benchmark's own code runs a
         "on the Nullius runner.")
 
 # The providers a run is sent to, in the order the builder prefers them.
-PROVIDERS = ("openrouter", "openai", "anthropic", "custom")
+PROVIDERS = ("openrouter", "openai", "anthropic", "google", "custom")
 
 
 def endpoint_vars(endpoint: str = "") -> tuple:
@@ -325,10 +332,12 @@ def official_as(spec: dict, provider: str) -> str:
     return (spec.get("served_as") or {}).get(provider) or served_as(spec["model"], provider)
 
 
-def available(env=os.environ) -> List[str]:
+def available(env=os.environ, apis=None) -> List[str]:
     """The choices whose setting is set (``needs``), in the order the builder
-    prefers them: OpenRouter, OpenAI, Anthropic, then each custom provider."""
-    return [p for p in PROVIDERS if p in PRESETS and env.get(PRESETS[p]["key"])] + [choice("custom", e["id"]) for e in endpoints(env)]
+    prefers them: OpenRouter, OpenAI, Anthropic, Google, then each custom provider. With ``apis``, only those that
+    may serve a consumer speaking them (``offered``): a run on another is refused (``run.key_header``)."""
+    have = [p for p in PROVIDERS if p in PRESETS and env.get(PRESETS[p]["key"])] + [choice("custom", e["id"]) for e in endpoints(env)]
+    return have if apis is None else [c for c in have if split(c)[0] in offered(apis, env)]
 
 
 def embedding_problem(model: str, provider: str) -> str:
@@ -342,17 +351,17 @@ def embedding_problem(model: str, provider: str) -> str:
 
 def _where(provider: str, endpoint: str, env) -> tuple:
     """(base URL, key, headers) a choice is asked at, the headers its own protocol's (Anthropic's
-    ``x-api-key``); ValueError, before any request, when it cannot be asked."""
+    ``x-api-key``, Google's ``x-goog-api-key``); ValueError, before any request, when it cannot be asked."""
     rec = record(choice(provider, endpoint), env)
     base, key = rec["base"], env.get(rec["key"], "")
     if not base:
         raise ValueError("Set the provider endpoint in Settings, or enter a model ID.")
-    if provider in ("openai", "anthropic") and not key:
+    if provider in ("openai", "anthropic", "google") and not key:
         raise ValueError("Add the provider key in Settings, or enter a model ID.")
     parsed = urllib.parse.urlsplit(base)
     if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("The provider endpoint must be an HTTP or HTTPS base URL.")
-    native = "messages" if serves(rec, "messages") and not serves(rec, "chat") else "chat"
+    native = next((p for p in ("messages", "gemini") if serves(rec, p) and not serves(rec, "chat")), "chat")
     return base.rstrip("/"), key, auth(native, key)
 
 
@@ -365,13 +374,19 @@ _MOST = 8 * 1024 * 1024
 
 
 def _get(url: str, headers: dict, opener=None, timeout: float = 12) -> bytes:
-    """One GET, never another method: no redirect followed, so a key stays at its endpoint; at most 8 MiB read."""
+    """One GET, never another method: no redirect followed, so a key stays at its endpoint; at most 8 MiB read.
+    An error reply's first 64 KiB are kept on the error, as ``said``, for a provider that says why (:func:`test`)."""
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "nullius", **headers})
     try:
         with (opener or urllib.request.build_opener(_NoRedirect()).open)(req, timeout=timeout) as response:
             content = response.read(_MOST + 1)
     except urllib.error.HTTPError as e:
-        e.close()                                # its reply read by no one: closed, not left to the collector
+        try:
+            e.said = e.read(64 * 1024)
+        except (OSError, http.client.HTTPException):
+            e.said = b""
+        finally:
+            e.close()                            # its reply closed, not left to the collector
         raise
     if len(content) > _MOST:
         raise ValueError("response too large")
@@ -379,9 +394,15 @@ def _get(url: str, headers: dict, opener=None, timeout: float = 12) -> bytes:
 
 
 def _models(content: bytes, keep=lambda row: True) -> list[dict]:
-    """The model list of a ``{"data": [{"id": ...}]}`` answer, by name, of the rows ``keep`` accepts; ValueError when there is none."""
+    """The model list of a ``{"data": [{"id": ...}]}`` answer, by name, of the rows ``keep`` accepts; ValueError when there is none.
+    Google's own list (``{"models": [{"name": "models/<id>", "displayName": ...}]}``) is read as one."""
     data = json.loads(content)
     rows = data.get("data") if isinstance(data, dict) else None
+    if rows is None and isinstance(data, dict) and isinstance(data.get("models"), list):
+        if data.get("nextPageToken"):
+            raise ValueError("partial model list")
+        rows = [{"id": str(row.get("name") or "").removeprefix("models/"), "name": row.get("displayName")}
+                for row in data["models"] if isinstance(row, dict)]
     if not isinstance(rows, list):
         raise ValueError("missing model list")
     models = {}
@@ -410,7 +431,7 @@ def list_models(provider: str, env=None, *, opener=None, include_embeddings: boo
         raise ValueError("Choose a model provider.")
     base, _, headers = _where(provider, endpoint, env)
     try:
-        models = _models(_get(base + "/models" + ("?limit=1000" if provider == "anthropic" else ""), headers, opener))
+        models = _models(_get(base + "/models" + _whole(provider, headers), headers, opener))
         if provider == "openrouter":
             models += _models(_get(base + "/models?output_modalities=decisions", headers, opener), keep=_decides)
             if include_embeddings:
@@ -423,6 +444,12 @@ def list_models(provider: str, env=None, *, opener=None, include_embeddings: boo
         raise ValueError("Model list unavailable. Enter a model ID manually.") from None
 
 
+# what asks a provider's model list for all of it in one page
+_WHOLE_LIST = {"anthropic": "?limit=1000"}
+
+
+def _whole(provider: str, headers: dict) -> str:
+    return "?pageSize=1000" if "x-goog-api-key" in headers else _WHOLE_LIST.get(provider, "")
 DECISION_TTL = 6 * 3600     # seconds OpenRouter's list of decision models is kept before it is asked again
 
 
@@ -569,6 +596,13 @@ def _unreached(reason) -> str:
     return "not reached"
 
 
+def _told(e: urllib.error.HTTPError, key: str) -> str:
+    """An error reply in its provider's words (``relay._said``), ``HTTP <status>`` when it gives none; with
+    no key in them, its own or one shaped like a key."""
+    from nullius.standard.calls.relay import _said
+    return redact(_said(e.code, e.said, (key,)).rstrip(":"))
+
+
 def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
     """A provider asked with GETs that cost nothing, never a completion: its model list (and, for OpenRouter,
     its key's information). An OpenAI-compatible endpoint that answers with a key is asked once more with a
@@ -584,17 +618,13 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
         raise ValueError("Add the provider key in Settings.")
     base, key, headers = _where(provider, endpoint, env)
     openrouter = base == PRESETS["openrouter"]["base"]
-    models = base + "/models" + ("?limit=1000" if provider == "anthropic" else "")
+    models = base + "/models" + _whole(provider, headers)
     out = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reached": False, "key": "not tested",
            "models": None, "ms": 0, "error": ""}
     start = clock()
     try:
         # OpenRouter's model list is public: its key goes to its key endpoint only
         content = _get(models, {} if openrouter else headers, opener)
-        listing = json.loads(content)
-        if isinstance(listing, dict) and isinstance(listing.get("models"), list):
-            listing = {"data": [{"id": row.get("name", "")} for row in listing["models"] if isinstance(row, dict)]}
-            content = json.dumps(listing).encode()
         out["models"] = len(_models(content))
         out["reached"] = True
         if openrouter:
@@ -606,22 +636,27 @@ def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:
             out["key"] = "not checked"
         else:
             try:
-                _get(models, {**headers, **auth("messages" if "x-api-key" in headers else "chat", "nullius-wrong-" + secrets.token_hex(8))}, opener)
+                native = next((p for p in ("messages", "gemini") if PROTOCOLS[p]["auth"] in headers), "chat")
+                _get(models, {**headers, **auth(native, "nullius-wrong-" + secrets.token_hex(8))}, opener)
                 out["key"] = "not checked"
             except urllib.error.HTTPError as e:
                 e.close()
-                out["key"] = "accepted" if e.code in (401, 403) else "not tested"
+                out["key"] = "accepted" if e.code in (401, 403) or (native == "gemini" and e.code == 400) else "not tested"
             except (OSError, http.client.HTTPException):
                 pass
     except urllib.error.HTTPError as e:
+        from nullius.standard.calls.relay import _NO_KEY
         e.close()
         out["reached"] = True
-        if e.code in (401, 403):
+        # Google answers 400 to a key it refuses, in words the relay knows, and to more (a region it does not serve):
+        # its own words then
+        told = _told(e, key) if e.code == 400 and "x-goog-api-key" in headers else ""
+        if e.code in (401, 403) or _NO_KEY.search(told):
             out["key"] = "refused"
         elif provider == "custom" and e.code in (404, 405):
             out["note"] = "Model listing unavailable; key not verified"
         else:
-            out["error"] = f"HTTP {e.code}"
+            out["error"] = told or f"HTTP {e.code}"
     except urllib.error.URLError as e:
         out["error"] = _unreached(e.reason)
     except (OSError, http.client.HTTPException) as e:

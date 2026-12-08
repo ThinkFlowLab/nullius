@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import NamedTuple
 
+from nullius import ondisk
 from nullius.runs import verifier
 from nullius.runs import classify
 from nullius.runs import uid as job_uid
@@ -140,8 +141,8 @@ def _read_score(trial_dir: str):
             if not stat.S_ISREG(info.st_mode) or info.st_size > SCORE_BYTES:
                 return None
             raw = os.read(fd, SCORE_BYTES + 1)
-        return json.loads(raw) if 0 < len(raw) <= SCORE_BYTES else None
-    except (OSError, ValueError):
+        return json.loads(raw, **ondisk.NUMBERS) if 0 < len(raw) <= SCORE_BYTES else None
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -249,6 +250,8 @@ def count_rate_limits(path: str) -> int | None:
     (a control, an imported run, the direct transport) cannot be said to have
     hit no limits, only that nothing recorded it. Bounded by GATEWAY_SCAN_BYTES.
     """
+    if not os.path.isfile(path):                 # no log; a pipe in its place would hold the reader for a writer
+        return None
     try:
         handle = open(path, "rb")
     except OSError:
@@ -938,7 +941,8 @@ def find_job_dirs(roots, strict=None) -> list[str]:
     """Return every job directory found under the given root paths.
 
     A root may itself be a job dir, or a parent containing job dirs (one level
-    down). Duplicates are dropped in first-seen order. `strict`: for a reader
+    down). Duplicates are dropped in first-seen order. A root, or a folder in
+    one, that cannot be searched is passed over (`unsearched` names the root). `strict`: for a reader
     that must know every job (who owns a judgement), a test on a folder's name:
     OSError when a root, or a folder in one whose name passes, cannot be
     searched (`uid.searched`), so a hidden job is never taken for none.
@@ -963,15 +967,39 @@ def find_job_dirs(roots, strict=None) -> list[str]:
                 os.stat(os.path.join(root, "result.json"))
             except FileNotFoundError:
                 pass
-        if looks_like_job_dir(root):
-            add(root)
-        for name in sorted(os.listdir(root)):
+        try:
+            if looks_like_job_dir(root):
+                add(root)
+            names = sorted(os.listdir(root))
+        except OSError:
+            if strict:
+                raise
+            continue
+        for name in names:
             p = os.path.join(root, name)
             if strict and strict(name):
                 job_uid.searched(p)
-            if os.path.isdir(p) and looks_like_job_dir(p):
-                add(p)
+            try:
+                if os.path.isdir(p) and looks_like_job_dir(p):
+                    add(p)
+            except OSError:
+                if strict:
+                    raise
     return found
+
+
+def listable(folder: str) -> bool:
+    """Whether *folder* can be listed: a folder without permission exists but hides its jobs."""
+    try:
+        with os.scandir(folder):
+            return True
+    except OSError:
+        return False
+
+
+def unsearched(roots) -> list:
+    """Those of *roots* that are folders ``find_job_dirs`` cannot search (another user's, say): their jobs are unknown."""
+    return [r for r in roots if os.path.isdir(r) and not listable(r)]
 
 
 def _token_totals(res: dict) -> dict:
@@ -992,10 +1020,13 @@ def _token_totals(res: dict) -> dict:
             if isinstance(sr, dict) and sr.get("agent_result")
         ]
     totals = {"n_input_tokens": 0, "n_output_tokens": 0, "n_cache_tokens": 0, "cost_usd": None}
+    number = lambda v: type(v) in (int, float) and v >= 0          # a file may hold anything: a count is a number
     for ctx in contexts:
+        if not isinstance(ctx, dict):
+            continue
         for key in ("n_input_tokens", "n_output_tokens", "n_cache_tokens"):
-            totals[key] += ctx.get(key) or 0
-        if ctx.get("cost_usd") is not None:
+            totals[key] += ctx[key] if number(ctx.get(key)) else 0
+        if number(ctx.get("cost_usd")):
             totals["cost_usd"] = (totals["cost_usd"] or 0.0) + ctx["cost_usd"]
     return totals
 

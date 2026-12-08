@@ -228,11 +228,12 @@ def _nsdur(value):
     """
     if value is None:
         return "—"
+    # A unit hands over where its own figure would round to a thousand: "1.00ms", never "1000µs".
     if value < 1_000:
         return f"{value}ns"
-    if value < 1_000_000:
+    if value < 999_500:
         return f"{value / 1_000:.0f}µs"
-    if value < 1_000_000_000:
+    if value < 999_995_000:
         return f"{value / 1_000_000:.2f}ms"
     if value < 59_995_000_000:
         return f"{value / 1_000_000_000:.2f}s"

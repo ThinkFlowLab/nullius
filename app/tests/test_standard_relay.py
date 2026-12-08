@@ -8,9 +8,13 @@ import http.client
 import json
 import math
 import os
+import resource
 import shutil
+import signal
 import socket
 import ssl
+import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -19,6 +23,7 @@ from unittest import mock
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nullius.runs import classify
@@ -65,6 +70,8 @@ class Upstream(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Upstream.seen.append((self.path, self.headers.get("Authorization"), body))
         mode = body.get("mode")
+        if mode in ("slow", "hang"):
+            time.sleep(0.5 if mode == "slow" else 10)
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
         elif mode == "unsupported-native-tools":
@@ -82,6 +89,16 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_header(*(("Transfer-Encoding", "chunked") if mode == "cut" else ("Content-Length", str(len(CHAT_SSE) + 9))))
             self.end_headers()
             self.wfile.write(b"%x\r\n%s\r\n" % (len(CHAT_SSE), CHAT_SSE) if mode == "cut" else CHAT_SSE)
+        elif mode == "stall":                    # a stream stalled midway, its connection closed after it (nginx's last reply on one)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            first = CHAT_SSE.split(b"\n\n")[0] + b"\n\n"
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(first), first))
+            self.wfile.flush()
+            time.sleep(10)
         elif mode in HOLLOW:
             self.reply(200, HOLLOW[mode], "application/json", *[("X-Generation-Id", "gen-1")] * (mode == "not-json"),
                        ("Retry-After", "30"))
@@ -165,6 +182,37 @@ class RelayTest(unittest.TestCase):
         self.assertIn("cap of 2 model calls", said)
         self.assertEqual(classify.from_verdict(kind, None), classify.AGENT_ERROR)
 
+    def test_calls_arriving_at_once_are_all_answered(self):
+        """Sixty-four callers connect in the same instant: each waits to be accepted, none is reset."""
+        class Wide(ThreadingHTTPServer):
+            request_queue_size = 128             # the endpoint is never the narrow place
+
+        up, tmp = Wide(("127.0.0.1", 0), Upstream), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        threading.Thread(target=up.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        r = relay.Relay(f"http://127.0.0.1:{up.server_address[1]}/v1", "sk-real", tmp).start()
+        self.addCleanup(r.stop)
+        go, got = threading.Event(), []
+
+        def call(i):
+            req = urllib.request.Request(r.url(f"u{i}") + "/chat/completions", headers={"Content-Type": "application/json"},
+                                         data=json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}]}).encode())
+            go.wait()
+            try:
+                with urllib.request.urlopen(req, timeout=30) as answer:
+                    got.append(answer.status)
+            except OSError as e:
+                got.append(str(e))
+        callers = [threading.Thread(target=call, args=(i,)) for i in range(64)]
+        for c in callers:
+            c.start()
+        go.set()
+        for c in callers:
+            c.join()
+        self.assertEqual(got, [200] * 64)
+
     def test_plain_reply_passes_through_and_the_real_key_goes_out(self):
         status, body = self.post("u1", "/chat/completions", {"model": "m", "messages": [{"role": "user", "content": "hi"}]})
         self.assertEqual((status, json.loads(body)), (200, CHAT))
@@ -192,6 +240,24 @@ class RelayTest(unittest.TestCase):
         rec = self.relay.calls("u2")[-1]
         self.assertEqual(rec["reply"]["text"], "hello")
         self.assertEqual(rec["reply"]["usage"]["input"], 7)
+        self.post("u2n", "/chat/completions", {"model": "m", "stream": True, "stream_options": None, "messages": []})
+        self.assertEqual(Upstream.seen[-1][2]["stream_options"], {"include_usage": True})   # null is no options
+
+    def test_a_request_of_the_wrong_shape_is_answered_400_unsent(self):
+        """A model that is no name, stream options that are no object, a length that is no
+        number of bytes: each a 400 saying which, at once, held open or not."""
+        sent = len(Upstream.seen)
+        for body in ({"model": ["m"], "messages": []}, {"model": {"id": "m"}, "messages": []},
+                     {"model": "m", "stream": True, "stream_options": "x", "messages": []}):
+            status, said = self.post("ushape", "/chat/completions", body)
+            self.assertEqual(status, 400, body)
+            self.assertIn(b"not ", said)
+        for length in ("abc", "-1"):
+            with socket.create_connection(self.relay.server.server_address[:2], timeout=5) as s:
+                s.sendall(f"POST /ushape/v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n{{}}".encode())
+                self.assertTrue(s.recv(4096).startswith(b"HTTP/1.0 400 "), length)
+        self.assertEqual(len(Upstream.seen), sent)
+        self.assertEqual(self.relay.calls("ushape"), [])
 
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):
@@ -329,6 +395,22 @@ class RelayTest(unittest.TestCase):
             r.stop()
 
 
+def _past_descriptor_1023(test):
+    """Descriptors held until the next one is past 1023, which select.select refuses, as in a busy local
+    run whose units' relays share one process; given back at the test's end."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < 2048:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
+        except (ValueError, OSError):
+            test.skipTest("no descriptor past 1023 here")
+        test.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+    held = []
+    test.addCleanup(lambda: [os.close(fd) for fd in held])
+    while not held or held[-1] < 1024:
+        held.append(os.open(os.devnull, os.O_RDONLY))
+
+
 class CapTest(unittest.TestCase):
     """A relay of a run with a spending cap: a call is booked before it goes
     out and is not sent when it does not fit - the one answer that is the
@@ -345,10 +427,10 @@ class CapTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.up.shutdown()
 
-    def capped(self, cap, prices=None):
+    def capped(self, cap, prices=None, base=None):
         tmp = tempfile.mkdtemp()
         led = ledger.Ledger.create(os.path.join(tmp, "ledger", "ledger.json"), cap)
-        r = relay.Relay(self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
+        r = relay.Relay(base or self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
         self.addCleanup(r.stop)
         return r, led
 
@@ -360,6 +442,28 @@ class CapTest(unittest.TestCase):
                 return got.status, dict(got.headers.items()), got.read()
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers.items()), e.read()
+
+    def test_a_body_sent_chunked_is_read_and_booked_and_one_past_the_limit_never_leaves(self):
+        """Node, Go and reqwest send a streamed body chunked, with no Content-Length."""
+        r, led = self.capped(1.0)
+        body = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}).encode()
+
+        def chunked(parts):
+            conn = http.client.HTTPConnection(*r.server.server_address[:2], timeout=5)
+            conn.request("POST", "/u1/v1/chat/completions", body=iter(parts), encode_chunked=True,
+                         headers={"Content-Type": "application/json", "Transfer-Encoding": "chunked"})
+            self.addCleanup(conn.close)
+            return conn.getresponse().status
+
+        sent = len(Upstream.seen)
+        self.assertEqual(chunked([body[:10], body[10:]]), 200)
+        self.assertEqual(Upstream.seen[-1][2]["messages"], [{"role": "user", "content": "hi"}])
+        rec = r.calls("u1")[-1]
+        self.assertEqual(rec["model"], "m")
+        self.assertGreater(rec["booked_usd"], 0)
+        with mock.patch.object(relay, "CHUNKED_MAX", 20):
+            self.assertEqual(chunked([body[:10], body[10:]]), 413)
+        self.assertEqual(len(Upstream.seen), sent + 1)
 
     def test_a_call_that_fits_is_sent_and_its_booking_becomes_what_it_cost(self):
         r, led = self.capped(1.0)
@@ -405,6 +509,73 @@ class CapTest(unittest.TestCase):
         self.assertGreater(cut["cost_usd"], cut["booked_usd"])
         self.assertAlmostEqual(got["spent_usd"], cut["cost_usd"])
         self.assertNotIn("m", led._read()["seen"])
+
+    def test_a_call_in_flight_at_stop_is_recorded_and_settled_before_stop_returns(self):
+        # the runner reads a unit's calls right after stop(): an agent killed at its time limit mid-call
+        self.enterContext(mock.patch.object(Upstream, "protocol_version", "HTTP/1.1"))   # a kept connection, as a provider's
+        for mode, wait in (("slow", relay.STOP_WAIT), ("hang", 0.2)):    # answered in time; cut off at the bound
+            r, led = self.capped(1.0)
+            self.post(r, "u0", {"model": "m", "messages": []})
+            sent = len(Upstream.seen)
+            threading.Thread(target=lambda: self.post(r, "u1", {"model": "m", "mode": mode, "messages": []}), daemon=True).start()
+            deadline = time.time() + 10
+            while len(Upstream.seen) == sent and time.time() < deadline:     # at the provider
+                time.sleep(0.02)
+            with mock.patch.object(relay, "STOP_WAIT", wait):
+                t = time.time()
+                r.stop()
+            (call,) = r.calls("u1")
+            got = led.state()
+            self.assertLess(time.time() - t, 5)
+            self.assertEqual(len(Upstream.seen), sent + 1)                  # never sent again
+            self.assertEqual(got["held_usd"], 0)
+            if mode == "slow":
+                self.assertEqual(call["status"], 200)
+                self.assertAlmostEqual(got["spent_usd"], r.calls("u0")[0]["cost_usd"] + call["cost_usd"])
+            else:                                # it may have been billed: its whole booking kept
+                self.assertEqual(call["status"], 502)
+                self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])
+
+    def test_stop_cuts_off_a_reply_that_closes_its_connection_and_a_connection_never_answered(self):
+        # http.client hands the socket of a reply that closes its connection to the reply, and has none while it
+        # connects: the cut reached neither, and stop() gave up on the call, unrecorded, its booking held
+        self.enterContext(mock.patch.object(Upstream, "protocol_version", "HTTP/1.1"))
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        cert, key = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], check=True, capture_output=True)
+        tls = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)                          # a provider's, over TLS as theirs are
+        served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(cert, key)
+        tls.socket = served.wrap_socket(tls.socket, server_side=True)
+        threading.Thread(target=tls.serve_forever, daemon=True).start()
+        self.addCleanup(tls.server_close)
+        self.addCleanup(tls.shutdown)
+        self.enterContext(mock.patch.object(ssl, "_create_default_https_context", lambda: ssl.create_default_context(cafile=cert)))
+        full = socket.create_server(("127.0.0.1", 0), backlog=0)
+        self.addCleanup(full.close)
+        self.addCleanup(socket.create_connection(full.getsockname(), timeout=5).close)    # its queue full: no connect is answered
+        for base, mode in ((self.base, "stall"), (f"https://127.0.0.1:{tls.server_address[1]}/v1", "stall"),
+                           (f"http://127.0.0.1:{full.getsockname()[1]}/v1", "")):
+            with self.subTest(base=base):
+                r, led = self.capped(1.0, base=base)
+                caller = http.client.HTTPConnection(*r.server.server_address[:2], timeout=30)
+                self.addCleanup(caller.close)
+                caller.request("POST", "/u1/v1/chat/completions", json.dumps({"model": "m", "mode": mode, "messages": []}),
+                               {"Content-Type": "application/json"})
+                if mode:
+                    caller.getresponse()         # its headers passed on: the relay reads the reply
+                deadline = time.time() + 10
+                while not r.flying and time.time() < deadline:
+                    time.sleep(0.02)
+                with mock.patch.object(relay, "STOP_WAIT", 0.2):
+                    t = time.time()
+                    r.stop()
+                self.assertLess(time.time() - t, 5)
+                (call,) = r.calls("u1")
+                got = led.state()
+                self.assertEqual((call["status"], call.get("stopped"), got["held_usd"]), (502, True, 0))
+                self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"] if mode else 0)   # may have been billed; never sent
 
     def test_a_unit_asked_to_stop_books_nothing_and_a_200_with_no_reply_keeps_its_whole_booking(self):
         r, led = self.capped(1.0)
@@ -525,6 +696,10 @@ class CapTest(unittest.TestCase):
         self.assertEqual((refused.exception.code, refused.exception.headers.get("X-Nullius-Refused")), (402, "cap"))
         refused.exception.read()
 
+    def test_a_call_waits_for_the_calls_in_flight_past_descriptor_1023(self):
+        _past_descriptor_1023(self)              # its caller's connection there: still waiting, not taken for hung up
+        self.test_a_call_waits_for_the_calls_in_flight_and_is_refused_only_when_they_do_not_settle()
+
     def test_a_call_that_names_a_model_is_booked_on_any_route_and_a_ledger_that_fails_is_no_cap_reached(self):
         r, led = self.capped(1.0)
         req = urllib.request.Request(r.url("u1") + "/images/generations", data=json.dumps({"model": "m", "prompt": "a cat"}).encode(),
@@ -588,11 +763,20 @@ class CapTest(unittest.TestCase):
                 setattr(conn, step, mock.Mock(side_effect=error))
             return conn, False
 
-        for failing in (TimeoutError("timed out"), OSError(113, "No route to host"), ssl.SSLCertVerificationError("certificate verify failed")):
-            with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(connect=failing)):
+        for step, failing in (("connect", TimeoutError("timed out")), ("connect", OSError(113, "No route to host")),
+                              ("connect", ssl.SSLCertVerificationError("certificate verify failed")),
+                              ("send", ConnectionResetError(104, "Connection reset by peer"))):     # reset as it was written
+            with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(**{step: failing})):
                 self.assertEqual(self.post(r, "u1", body)[0], 502)
             got = led.state()
             self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"]), (0, 0.0, 0.0), failing)   # never sent: nothing kept
+        kept, _ = a_connection()
+        kept.sock = socket.socket()
+        kept.sock.close()                                                          # a kept connection its check fails on
+        r.pool.idle.append(kept)
+        self.assertEqual(self.post(r, "u1", body)[0], 502)
+        got = led.state()
+        self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"], kept.sock), (0, 0.0, 0.0, None))   # never sent, and closed
         with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(getresponse=TimeoutError("timed out"))):
             self.assertEqual(self.post(r, "u1", body)[0], 502)
         got = led.state()
@@ -634,6 +818,65 @@ class CapTest(unittest.TestCase):
         waiting.join(5)
         self.assertEqual((answered, len(Upstream.seen), led.closed()), ({"dropped": "RemoteDisconnected"}, sent, False))
 
+    def test_a_stream_whose_caller_reset_is_still_read_to_its_end_recorded_and_settled(self):
+        """A caller that resets its connection while the model thinks, or after the first event: the provider
+        answers and bills all the same, so the reply is read to its end, recorded, its booking settled, and
+        the connection kept for the next call."""
+        asked, go = threading.Event(), threading.Event()
+        first = CHAT_SSE[:CHAT_SSE.index(b"\n\n") + 2]
+
+        class Provider(KeptAlive):
+            def do_POST(self):
+                after = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["mode"] == "after"
+                asked.set()
+                if not after:
+                    go.wait(10)                  # the model thinks; its caller resets meanwhile
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(CHAT_SSE)))
+                self.end_headers()
+                self.wfile.write(first if after else b"")
+                go.wait(10)                      # its caller resets after the first event
+                self.wfile.write(CHAT_SSE[len(first):] if after else CHAT_SSE)
+
+        up = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        up.daemon_threads = True
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        led = ledger.Ledger.create(os.path.join(tmp, "ledger", "ledger.json"), 1.0)
+        r = relay.Relay(f"http://127.0.0.1:{up.server_address[1]}/v1", "sk-real", os.path.join(tmp, "relay"),
+                        prices=self.PRICES, ledger=led.path).start()
+        self.addCleanup(r.stop)
+        for n, mode in enumerate(("before", "after"), 1):
+            asked.clear()
+            go.clear()
+            body = json.dumps({"model": "m", "stream": True, "mode": mode, "messages": [], "max_tokens": 100}).encode()
+            caller = socket.create_connection(r.server.server_address[:2], timeout=10)
+            caller.sendall(b"POST /u1/v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                           b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+            self.assertTrue(asked.wait(10))
+            read = b""
+            while mode == "after" and first not in read:
+                read += caller.recv(65536)
+            caller.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))   # a reset, as an aborting client closes
+            caller.close()
+            time.sleep(0.2)                                                            # the reset has reached the relay
+            go.set()
+            for _ in range(1000):
+                if len(r.calls("u1")) == n and r.pool.idle:
+                    break
+                time.sleep(0.01)
+            calls = r.calls("u1")
+            self.assertEqual(len(calls), n, mode)
+            self.assertEqual((calls[-1]["status"], calls[-1]["reply"]["text"], calls[-1]["reply"]["usage"]["input"]), (200, "hello", 7))
+        got = led.state()
+        self.assertEqual((got["held_usd"], got["unsettled_usd"]), (0, 0.0))
+        self.assertAlmostEqual(got["spent_usd"], sum(c["cost_usd"] for c in calls))
+        self.assertEqual((r.pool.opened, len(r.pool.idle)), (1, 1))                    # one connection carried both, kept
+
     def test_a_refused_call_is_the_units_whatever_its_agent_did_next(self):
         calls = [{"status": 200}, {"status": 402, "refused": "cap", "error": "the run's spending cap"}, {"status": 200}]
         self.assertEqual(relay.failure(calls), (ledger.ERROR, "the run's spending cap"))
@@ -665,6 +908,34 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage({"completion_tokens_details": {"reasoning_tokens": 3}})["reasoning"], 3)
         self.assertEqual(relay._usage({"output_tokens_details": {"reasoning_tokens": 5}})["reasoning"], 5)
         self.assertEqual(relay._usage({"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 7}})["reasoning"], 7)
+
+    def test_reasoning_counted_apart_from_the_completion_is_output_too(self):
+        # xAI's usage: a total of prompt, completion and reasoning says the completion leaves the reasoning out
+        apart = {"prompt_tokens": 32, "completion_tokens": 9, "total_tokens": 135, "completion_tokens_details": {"reasoning_tokens": 94}}
+        self.assertEqual({k: relay._usage(apart)[k] for k in ("input", "output", "reasoning")}, {"input": 32, "output": 103, "reasoning": 94})
+        self.assertEqual(relay._usage({"input_tokens": 32, "output_tokens": 9, "total_tokens": 135,
+                                       "output_tokens_details": {"reasoning_tokens": 94}})["output"], 103)
+        # inside the completion, as OpenAI counts it, or with no total to tell: the completion is the output
+        self.assertEqual(relay._usage(dict(apart, completion_tokens=103))["output"], 103)
+        self.assertEqual(relay._usage({k: v for k, v in apart.items() if k != "total_tokens"})["output"], 9)
+
+    def test_a_usage_gives_only_the_counts_and_the_cost_that_are_numbers(self):
+        """A provider's word is read, never trusted: Python's json reads NaN and Infinity, and a count may be anything."""
+        none = {"input": 0, "output": 0, "cached": 0, "reasoning": 0}
+        odd = json.loads('{"prompt_tokens": "7", "completion_tokens": -3, "cost": NaN, "prompt_tokens_details": [1],'
+                         ' "completion_tokens_details": {"reasoning_tokens": true}, "cache_creation": 5}')
+        self.assertEqual(relay._usage(odd), none)
+        self.assertEqual(relay._usage({"prompt_tokens": 10 ** 400, "completion_tokens": 5.5, "cost": float("inf")}), none)
+        self.assertEqual(relay._usage({"input_tokens": 7, "cache_creation_input_tokens": "x", "cache_read_input_tokens": 2, "cost": -1}),
+                         dict(none, input=9, cached=2))
+        self.assertEqual(relay._usage({"prompt_tokens": 7, "completion_tokens": 5, "cost": 0.25}), dict(none, input=7, output=5, cost=0.25))
+        # a total that is no number says nothing of where the reasoning is counted
+        self.assertEqual(relay._usage({"total_tokens": True, "completion_tokens_details": {"reasoning_tokens": 1}}), dict(none, reasoning=1))
+        gemini = json.loads('{"promptTokenCount": "7", "toolUsePromptTokenCount": NaN, "candidatesTokenCount": -3,'
+                            ' "thoughtsTokenCount": true, "cachedContentTokenCount": [1]}')
+        self.assertEqual(relay._gemini_usage(gemini), none)
+        self.assertEqual(relay._gemini_usage({"promptTokenCount": 7, "candidatesTokenCount": 2, "thoughtsTokenCount": 3}),
+                         dict(none, input=7, output=5, reasoning=3))
 
 
 class ServeTest(unittest.TestCase):
@@ -795,15 +1066,35 @@ class KeptAlive(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         KeptAlive.seen.append((self.path, dict(self.headers.items()), body))
         KeptAlive.peers.append(self.client_address)
+        if body.get("mode") == "drop":                   # read whole, worked on, then the connection drops without a reply
+            self.close_connection = True
+            return
         if body.get("mode") == "429":
             return self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json",
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
+        if body.get("mode") == "quote-key":      # a refused key's 401 quotes it; streamed, in two parts that split it
+            key = self.headers["Authorization"].split()[-1].encode()
+            said = b'{"error":{"message":"%sIncorrect API key provided: %s"}}' % (b"x" * body.get("pad", 0), key)
+            if body.get("plain"):
+                return self.reply(401, said[21:-3], "text/plain")
+            if not body.get("stream"):
+                return self.reply(401, said, "application/json")
+            said = b"data: %s\n\n" % said
+            self.send_response(401)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(said)))
+            self.end_headers()
+            half = said.index(key) + 3
+            self.wfile.write(said[:half])
+            time.sleep(0.05)
+            return self.wfile.write(said[half:])
         if self.path.endswith("/messages"):
             if body.get("stream"):
                 return self.reply(200, MSG_SSE, "text/event-stream")
             return self.reply(200, json.dumps(MSG).encode(), "application/json")
         self.reply(200, json.dumps(CHAT).encode(), "application/json",
                    {"x-request-id": "req_1", "Set-Cookie": "track=1", "x-ratelimit-remaining-tokens": "99"})
+        self.close_connection = body.get("mode") == "bye"     # kept, as the reply says, then closed: an idle timeout
 
     def reply(self, status, body, kind, extra=None):
         self.send_response(status)
@@ -855,6 +1146,14 @@ class PassThroughTest(unittest.TestCase):
             self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
         self.assertEqual(len(set(KeptAlive.peers)), 1)
         self.assertEqual(r.pool.opened, 1)
+        time.sleep(0.2)
+        with mock.patch.object(relay._Pool, "IDLE", 0.1):       # idle past it: a NAT may have forgotten the flow
+            self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
+        self.assertEqual((r.pool.opened, len(KeptAlive.seen)), (2, 5))
+
+    def test_one_connection_carries_many_calls_past_descriptor_1023(self):
+        _past_descriptor_1023(self)
+        self.test_one_connection_carries_many_calls()
 
     def test_a_connection_the_provider_closed_is_replaced_once(self):
         r = self.relay(model="m")
@@ -869,6 +1168,18 @@ class PassThroughTest(unittest.TestCase):
         self.assertEqual((status, json.loads(body)), (200, CHAT))
         self.assertEqual(len(KeptAlive.seen), 2)  # sent once, not twice
         self.assertEqual(r.pool.opened, 2)
+        self.post(r, "u", "/chat/completions", {"model": "m", "messages": [], "mode": "bye"})
+        time.sleep(0.2)                           # the provider closed it while it sat idle
+        status, _, body = self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})
+        self.assertEqual((status, json.loads(body)), (200, CHAT))
+        self.assertEqual((len(KeptAlive.seen), r.pool.opened), (4, 3))
+
+    def test_a_call_the_provider_read_and_dropped_is_not_sent_again(self):
+        r = self.relay(model="m")
+        self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})
+        status, _, _ = self.post(r, "u", "/chat/completions", {"model": "m", "messages": [], "mode": "drop"})
+        self.assertEqual((status, len(KeptAlive.seen), r.pool.opened), (502, 2, 1))   # may have been billed: not twice
+        self.assertEqual([c["status"] for c in r.calls("u")], [200, 502])
 
     def test_headers_go_on_but_the_credentials_and_the_hops(self):
         r = self.relay(model="m")
@@ -1085,6 +1396,36 @@ class PassThroughTest(unittest.TestCase):
             with open(os.path.join(d, name)) as f:
                 self.assertNotIn("SECRETSECRET", f.read())
 
+    def test_a_key_the_provider_quotes_never_reaches_the_reply_or_the_record(self):
+        """A provider's error can quote the key it refused: cut out of what the agent reads, streamed or not,
+        and out of every file of the record, its exchanges kept or not. The rest of its words stay."""
+        for mode in ("off", "whole"):
+            r = self.relay(exchanges=mode)
+            for stream in (False, True):
+                status, _, body = self.post(r, "u", "/chat/completions", {"model": "m", "mode": "quote-key", "stream": stream})
+                self.assertEqual(status, 401)
+                self.assertIn(b"Incorrect API key provided: [REDACTED]", body)
+            self.assertEqual(["provided: [REDACTED]" in c["error"] for c in r.calls("u")], [True, True])
+            for folder, _, names in os.walk(r.dir):
+                for name in names:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        self.assertNotIn(b"sk-real", f.read(), (mode, name))
+
+    def test_a_quoted_key_is_cut_out_before_the_error_is_cut_to_length(self):
+        """The record keeps an error's first 300 characters, a text reply's first 200: a key quoted across
+        that cut left its first part in calls.jsonl, where no key shape tells redact it is one."""
+        key = "0f1e2d3c4b5a6978" * 4                  # no shape redact knows, as Together's
+        r = relay.Relay(self.base, key, tempfile.mkdtemp()).start()
+        self.addCleanup(r.stop)
+        for pad, plain in ((250, False), (160, True)):
+            status, _, _ = self.post(r, "u", "/chat/completions", {"model": "m", "mode": "quote-key", "pad": pad, "plain": plain})
+            self.assertEqual(status, 401)
+            self.assertIn("provided: [RED", r.calls("u")[-1]["error"])
+        for folder, _, names in os.walk(r.dir):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as f:
+                    self.assertNotIn(key[:12].encode(), f.read(), name)
+
     def test_a_run_refuses_such_a_key_before_it_starts(self):
         from nullius.standard.runner import run
         for key in ("sk-abc\r", " sk-abc", "\ufeffsk-abc", "sk-ab\u200bc"):
@@ -1117,12 +1458,82 @@ class ProcTest(unittest.TestCase):
             self.p.request("boom")
         self.assertEqual(self.p.request("echo"), {"got": {}})
 
+    def test_a_program_that_asks_is_sent_each_requests_deadline(self):
+        q = jsonl.Proc(self.p.cmd, self.tmp, dict(os.environ), os.path.join(self.tmp, "log3"), deadline=True).start()
+        for timeout in (5, 300):
+            before = time.time()
+            got = q.request("echo", timeout=timeout, unit="a")["got"]
+            self.assertEqual(got["unit"], "a")
+            self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
+        q.close()
+
+    def test_a_line_that_is_no_reply_is_raised_and_ends_the_program(self):
+        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]) + b'\\n{}\\n'); sys.stdout.flush()\n"
+        for line, said in ((b"caf\xe9", r"x: the reply is not UTF-8: b'caf\\xe9\\n'"),
+                           (b"loading upstream data...", r"x: the reply is not JSON: 'loading upstream data...\\n'"),
+                           (b"[1]", "x: the reply is not an object")):
+            with self.subTest(line):
+                q = jsonl.Proc([sys.executable, "-c", code, line.hex()], self.tmp, dict(os.environ),
+                               os.path.join(self.tmp, "log2")).start()
+                self.addCleanup(q.close)
+                with self.assertRaisesRegex(jsonl.Failed, said):
+                    q.request("x", timeout=10)              # at once, not "no reply in 10 s"
+                with self.assertRaisesRegex(jsonl.Failed, "y: the program had already ended"):
+                    q.request("y", timeout=10)              # never x's reply, the line after it
+
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
                        os.path.join(self.tmp, "log2")).start()
         with self.assertRaisesRegex(jsonl.Failed, "no reply in 1 s"):
             q.request("x", timeout=1)
         q.close()
+
+    def test_a_program_that_ends_while_its_child_holds_its_stdout_is_reported_at_once(self):
+        code = "import os, subprocess, sys\nsys.stdin.readline()\nsubprocess.Popen(['sleep', '60'])\nos._exit(3)\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, "x: the program ended without replying"):
+            q.request("x", timeout=60)                  # not "no reply in 60 s"
+
+    def test_a_request_the_program_does_not_read_ends_in_time_and_at_a_stop(self):
+        """Larger than the pipe holds: the write itself waits for the program."""
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                stopped = threading.Event()
+                q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
+                               os.path.join(self.tmp, "log2"), stopped=stopped).start()
+                self.addCleanup(q.close)
+                if stop:
+                    threading.Timer(1, stopped.set).start()
+                before = time.time()
+                with self.assertRaises(CancelledError if stop else jsonl.NoReply):
+                    q.request("x", timeout=60 if stop else 1, history="x" * (1 << 20))
+                self.assertLess(time.time() - before, 10)
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "finding what holds the pipe reads /proc")
+    def test_closing_stops_a_child_in_a_session_of_its_own_that_holds_its_stdout(self):
+        pid = os.path.join(self.tmp, "child.pid")
+        code = ("import subprocess, sys\n"
+                f"p = subprocess.Popen(['sleep', '60'], start_new_session=True); open({pid!r}, 'w').write(str(p.pid))\n"
+                "for line in sys.stdin:\n    print('{}', flush=True)\n")
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log3")).start()
+        self.assertEqual(q.request("x", timeout=10), {})
+        with open(pid) as f:
+            child = int(f.read())
+        self.addCleanup(lambda: _running(child) and os.kill(child, signal.SIGKILL))
+        t0 = time.time()
+        q.close()
+        self.assertLess(time.time() - t0, 20)           # not for as long as the child runs
+        self.assertFalse(_running(child))
+
+
+def _running(pid):
+    """Running, not a zombie waiting for init to reap it."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
 
 
 class Failure(unittest.TestCase):
@@ -1199,7 +1610,9 @@ class BackgroundResponsesTest(unittest.TestCase):
                 owner.seen.append((self.command, self.path, self.headers.get("Authorization"), raw))
                 body = json.dumps(owner.reply).encode()
                 if owner.streamed:
-                    body = b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
+                    body = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in owner.streamed) \
+                        if isinstance(owner.streamed, list) else \
+                        b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
                 self.reply(owner.status, body, "text/event-stream" if owner.streamed else "application/json")
 
             do_POST = do_GET = do_DELETE = answer
@@ -1312,6 +1725,20 @@ class BackgroundResponsesTest(unittest.TestCase):
         self.assertEqual(self.led.state()["held_usd"], 0)
         self.assertEqual(self.led.state()["spent_usd"], 0.5)
         self.assertEqual(len([c for c in self.r.calls("u1") if "cost_usd" in c]), 1)
+
+    def test_stream_ended_before_a_terminal_response_settles_its_booking(self):
+        created = {"type": "response.created", "response": dict(self.reply, status="in_progress")}
+        error = {"type": "error", "code": "server_error", "message": "The server had an error"}
+        for i, events in enumerate(([created, error], [created])):
+            self.streamed = events
+            req = urllib.request.Request(self.r.url("u1") + "/responses", method="POST",
+                                         data=json.dumps({"model": "m", "stream": True, "input": "hi"}).encode())
+            with urllib.request.urlopen(req) as got:
+                got.read()
+            self.assertEqual(self.led.state()["held_usd"], 0)
+            self.assertAlmostEqual(self.led.state()["unsettled_usd"], 0.4 * (i + 1))
+        self.assertEqual(self.r.responses, {})
+        self.assertEqual([c["booked_usd"] for c in self.r.calls("u1")], [0.4, 0.4])
 
     def test_streamed_poll_and_uncapped_calls_also_record_usage_once(self):
         self.r.ledger = None

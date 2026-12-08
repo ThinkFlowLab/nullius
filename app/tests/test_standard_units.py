@@ -23,7 +23,7 @@ from nullius.standard import cli
 from nullius.standard.backends import container
 from nullius.standard.contract import definitions
 from nullius.standard.requirements import install
-from nullius.standard.runner import merge, run, shard
+from nullius.standard.runner import job, merge, run, shard
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "standard", "catalogue")
 NOP = {"nop": {"source": "nullius", "from": "nothing said"}}
@@ -106,7 +106,7 @@ class Listed(unittest.TestCase):
                         say=lambda s: None, backend="container", units_file=run.units_file(self.file("good\nnope\n")))
             with self.assertRaisesRegex(run.Refused, "nope"):
                 r.start()
-        sweep.assert_called_once_with(r.name)
+        self.assertEqual(sweep.call_args_list, [mock.call(r.name)] * 2)      # as it starts, then as its list is refused
         self.assertTrue(r.drivers and all(d.p.poll() is not None for d in r.drivers))
         self.assertEqual(self.trials(r.job_dir), [])
 
@@ -144,6 +144,18 @@ class Listed(unittest.TestCase):
         self.assertEqual(read(os.path.join(job, "result.json"))["n_total_trials"], 4)
         cfg = read(os.path.join(job, "config.json"))["standard"]
         self.assertEqual((cfg["repeat"], cfg["units_file"]["units"]), (2, ["model", "good"]))
+
+    def test_shards_of_a_repeat_merge_with_each_units_attempts_and_their_pass_hat_k(self):
+        """Every attempt of a unit runs in the unit's shard: they are one unit's, not one unit in two shards."""
+        jobs = [self.go("good\nslow\n", shard=(i, 2), repeat=2, name=f"rep-shard-{i}of2", launch="L") for i in (1, 2)]
+        got = merge.merge(jobs, os.path.join(self.jobs, "rep"))
+        self.assertEqual((got["trials"], got["notes"]), (4, []))
+        trials = [read(os.path.join(got["out"], t, "result.json")) for t in self.trials(got["out"])]
+        self.assertEqual(read(os.path.join(got["out"], "result.json"))["pass_hat_k"], job.pass_hat(trials))
+        self.assertEqual(job.pass_hat(trials)["attempts"], 2)
+        once = self.go("good\nslow\n", shard=(2, 2), name="once-shard-2of2", launch="L")
+        with self.assertRaisesRegex(merge.Refused, "repeat: rep-shard-1of2 2, once-shard-2of2 1"):
+            merge.merge([jobs[0], once], os.path.join(self.jobs, "mixed"))
 
     def test_the_list_with_a_shard_and_a_limit_takes_the_listed_units_then_the_shard_then_the_limit(self):
         """The driver's units, then the listed ones, then the shard, then the limit. Shard 1 of 2 holds good,

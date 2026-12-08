@@ -22,14 +22,14 @@
         {%- if kind == 'control' %} data-control="{{ r.control }}" data-state="{{ v.state if v else 'pending' }}"
         {%- else %} data-outcomes="{% if j %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"{% endif %}>
         {%- if part == 'shard' %}
-        <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, workspace=workspace.name) }}{% endif %}</span></div></td>
+        <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, link=r.state != 'not in this workspace', workspace=workspace.name) }}{% endif %}</span></div></td>
         {%- else %}
         <td>{% if part == 'fold' %}<div class="la-fold-who"><button class="la-fold-btn" type="button" aria-expanded="false" aria-controls="fold-{{ L.key }}-{{ r.control or '' }}-{{ r.job_id }}" aria-label="Shards of {{ r.control or (j.agent_label if j and j.agent_label else r.job_id) }}"></button>{% endif %}<div class="la-who"><span class="la-name">
           {%- if kind == 'control' %}
-          {%- if part == 'fold' or r.twice %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
+          {%- if part == 'fold' or r.twice or r.state == 'not in this workspace' %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
           {%- else %}
           {%- set name = row_name(r, L) %}
-          {%- if part == 'fold' or r.twice %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ name }}</a>{% endif %}
+          {%- if part == 'fold' or r.twice or r.state == 'not in this workspace' %}{{ name }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ name }}</a>{% endif %}
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
           {% if j and j.configuration_name %}<small class="mono">{{ j.model_label }}</small>{% endif %}
@@ -55,9 +55,9 @@
         <td class="lh-mix">{% if j and j.trials %}{% set bands = j.score_bands %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{% if k == 'scored' and bands %}{% for b in BANDS %}{{ BAND_LABELS[b] }} {{ bands[b] }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ LABELS[k] }} {{ oc[k] }}{% endif %}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">
           {%- for k in ORDER %}{% if oc[k] and k == 'scored' and bands %}{% for b in BANDS %}{% if bands[b] %}<span class="oc-scored sb-{{ b }}" style="flex:{{ bands[b] }}"></span>{% endif %}{% endfor %}{% elif oc[k] %}<span class="oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor %}</span>{% else %}<span class="la-mix"></span>{% endif %}</td>
         {%- if kind == 'control' %}
-        <td class="num"><span class="faint" title="A check on the tasks, not a score">—</span></td>
+        <td class="num lh-solved"><span class="faint" title="A check on the tasks, not a score">—</span></td>
         {%- else %}
-        <td class="num">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">0{% if g.n_tasks %}/{{ g.n_tasks }}{% endif %}</span>{% endif %}
+        <td class="num lh-solved">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">—</span>{% endif %}
           {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run</span>{% endif %}</td>
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
@@ -86,6 +86,7 @@
   {%- if n_checks %}<span class="dot">·</span>{{ n_checks }} check{{ '' if n_checks == 1 else 's' }}{% endif %}</span>{% endset %}
 {% set actions %}<a class="btn sm" href="{{ url_for('new_run') }}">New run</a>{% endset %}
 {{ page_head('Runs', sub=counts, actions=actions) }}
+{% for root in unsearched %}<p class="alert warn">Cannot search <span class="mono">{{ root }}</span>: its runs are not listed.</p>{% endfor %}
 <div class="runs-filters">
 <div class="runs-views" role="group" aria-label="View">
   <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-pressed="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>
@@ -93,7 +94,7 @@
 </div>
 <div class="legend">
   {% for k in ORDER %}{% if totals[k] %}
-    <button class="chip oc-{{ k }}" data-outcome="{{ k }}"
+    <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}"
             title="Show runs containing a {{ LABELS[k]|lower }} trial">{{ LABELS[k] }} <b>{{ totals[k] }}</b></button>
   {% endif %}{% endfor %}
   {% set n_regr = jobs|map(attribute='n_regressions')|sum %}
@@ -111,7 +112,7 @@
   {% for g in launches %}{% set L = g.launch %}
   <section class="launch" data-launch="{{ L.key }}" id="{{ L.key|replace(':', '-') }}" aria-label="Launch {{ L.title }}">
     {% set by_runner = g.agents|map(attribute='job')|select|map(attribute='runner')|select|first %}
-    {% set words = g.agents|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
+    {% set words = (g.agents + g.controls)|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
     <header class="launch-head">
       <h2>{{ g.dataset_title if L.dataset else (L.name or g.dataset_title) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
       <span class="launch-id mono" title="{{ 'Launched together by one Run from the builder' if L.source == 'record' and not L.launch_ids else 'Shards of one launch, run on several machines' if L.launch_ids else 'Grouped: the same dataset, started within half an hour of the first' }}">{{ L.title }}</span>
@@ -128,7 +129,7 @@
     {% if g.agents or g.controls %}
     <div class="launch-table">
     <table class="launch-agents">
-      <thead><tr><th>Agent</th><th class="lh-state">State</th><th title="Solved ÷ trials that actually ran; the tick is the raw rate, solved ÷ all trials">Adjusted solve rate</th><th class="lh-mix">Outcomes</th><th class="num">Solved</th><th class="num lh-more">Tokens</th><th class="num lh-more">Cost</th><th class="num lh-more">Time</th><th></th></tr></thead>
+      <thead><tr><th>Agent</th><th class="lh-state">State</th><th title="Solved ÷ trials that actually ran; the tick is the raw rate, solved ÷ all trials">Adjusted solve rate</th><th class="lh-mix">Outcomes</th><th class="num lh-solved">Solved</th><th class="num lh-more">Tokens</th><th class="num lh-more">Cost</th><th class="num lh-more">Time</th><th></th></tr></thead>
       <tbody>
       {#- the task checks first: their verdict where an agent has its rate, never ranked, kept once they end #}
       {% for r in g.controls %}{{ launch_rows(r, g, 'control') }}{% endfor %}

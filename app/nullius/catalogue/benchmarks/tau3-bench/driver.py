@@ -141,7 +141,7 @@ You said to the user: {greeting}
 The user says:"""
 ENDED_CALL = "Error: the conversation has ended ({why}); this call was not made."
 RESTARTED_CALL = "Error: the conversation was started again; this call was not made."
-WAIT = 3600                    # the most a turn waits on the conversation thread: the run's own limits come first
+REPLY_SECONDS = 10             # what a turn keeps of its time, before its deadline, for this driver's own reply
 STATE = {}
 _TASKS = {}
 
@@ -311,12 +311,13 @@ class Conversation:
             if self.given == self.attempt:
                 self.inbox.put(("said", text, self.given))
 
-    def next(self):
+    def next(self, deadline):
         """What the user says next - in a new attempt, with ``restart`` - or done."""
+        wait = max(0.0, deadline - REPLY_SECONDS - time.time())
         try:
-            what, value, attempt = self.out.get(timeout=WAIT)
+            what, value, attempt = self.out.get(timeout=wait)
         except queue.Empty:
-            raise TimeoutError(f"the conversation did not answer in {WAIT} s")
+            raise TimeoutError(f"the conversation did not answer in {int(wait)} s")
         if what == "done":
             if self.error is not None and not isinstance(self.error, Aborted):
                 raise RuntimeError(f"the upstream's run raised {type(self.error).__name__}: {self.error}")
@@ -472,7 +473,7 @@ def _leave():
     _CURRENT[0] = None
 
 
-def units(dataset, setup=None):
+def units(dataset, setup=None, **_):
     """The tasks run; an original's upstream agent may keep only some (its registered task filter, as
     run_domain applies it: llm_agent_gt and llm_agent_solo take only the tasks they can run)."""
     keep = registry.get_agent_task_filter(upstream_agent()) if setup == "original" else None
@@ -496,7 +497,7 @@ def describe(dataset, **_):
     return {"units": out}
 
 
-def setup(unit, dir, attempt=None):
+def setup(unit, dir, attempt=None, **_):
     t = task(unit)
     _leave()                                              # one unit at a time: an earlier one left unfinished is ended
     env = environment(t)
@@ -508,7 +509,7 @@ def setup(unit, dir, attempt=None):
                                                                   **({"TAU_RETRIEVAL": retrieval()} if retrieval() else {})}}]}
 
 
-def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
+def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None, deadline=None):
     """The user's next message, or done. With nothing said yet, the upstream's
     Orchestrator starts: its first agent message, then the user's answer - in
     trial ``attempt - 1`` of the upstream's batch runner (``trial``)."""
@@ -519,16 +520,16 @@ def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
             raise ValueError("the user is played by a model, and none was given")
         use_judge(t, judge, st)
         c.start(run_config(agent=AGENT, **user_config(simulator)), t, attempt)
-        return c.next()
+        return c.next(deadline)
     if c.thread is None:
         raise ValueError("the conversation was not started: the first turn has an empty transcript")
     if c.over is not None:
         return {"done": True}
     c.said((transcript[-1].get("text") or "") if transcript[-1].get("role") == "agent" else "")
-    return c.next()
+    return c.next(deadline)
 
 
-def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None):
+def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None, **_):
     """The original: the upstream's own agent (its --agent, the ``upstream_agent`` option: LLMAgent by
     default) asked as ``model`` through the unit's relay, at the upstream's agent arguments
     (temperature 0) or the run's ``agent_reasoning_effort``, as --agent-llm-args gives one; the
@@ -553,7 +554,7 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
     return {"answer": said[-1] if said else ""}
 
 
-def score(unit, dir, transcript, answer, judge=None, setup=None):
+def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
     st, t = _state(unit), task(unit)
     c = st["conversation"]
     if st.get("original") is not None:                    # the original: what its batch runner returned
@@ -615,7 +616,7 @@ def _keep(dir, run):
             f.write(run.model_dump_json(indent=2))
 
 
-def oracle(unit, dir):
+def oracle(unit, dir, **_):
     """The gold actions, made through the upstream's environment, recorded as
     the Orchestrator records a call and its answer."""
     st, t = _state(unit), task(unit)

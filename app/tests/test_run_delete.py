@@ -470,6 +470,17 @@ class RunDelete(unittest.TestCase):
                 kept = [execution.RECORD] + ([] if locked == "jobs" else [job])          # a folder whose entries cannot go: nothing goes
                 self.stays_listed_and_deletes_again(name, lambda: os.chmod(folder, 0o755), kept)
 
+    def test_a_refused_sticky_removal_keeps_the_run_whole(self):
+        folder = os.path.realpath(os.path.join(self.root, "r1"))
+        whole = [os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs]
+        real, refusing = os.rmdir, [True]
+        def rmdir(path, *a, **k):
+            if refusing and path == folder:                                              # full or empty, as the kernel does under
+                raise PermissionError(1, "Operation not permitted", path)               # a sticky runs root another user owns
+            real(path, *a, **k)
+        with patch.object(execution.os, "rmdir", rmdir):
+            self.stays_listed_and_deletes_again("r1", refusing.clear, whole)
+
     def test_a_file_that_cannot_go_after_a_script_went_keeps_the_record_whole(self):
         parts = [{"id": i, "label": i, "script": f"printf '{i}\r{i}'"} for i in "abcdefgh"]   # a carriage return, kept as it is
         ex = execution.Execution(execution.Plan(name="p", script="printf 'p\rp'", parts=parts), root=self.root)

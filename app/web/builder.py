@@ -60,6 +60,12 @@ def new_run():
         data["loadLike"] = {"job": job.job_id, "agent": job.agent_name, "launch": job.launch,
                             "harbor": {"version": job.harbor_version, "editable": job.harbor_editable},
                             "env": next((t.env_type for t in job.trials if t.env_type), "")}
+        if job.standard:                         # a job of the standard: its own record, as a recipe of the standard
+            try:
+                with open(os.path.join(job.dir, "config.json"), encoding="utf-8") as f:
+                    data["loadLike"].update(standard_recipe.like(json.load(f), job.budget) or {})
+            except (OSError, ValueError):
+                pass
     elif request.args.get("saved"):
         data["loadSaved"] = next((x for x in recipe_store.listing() if x["id"] == request.args["saved"]), None)
         if data["loadSaved"] is None:

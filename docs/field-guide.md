@@ -400,24 +400,55 @@ kept where it is; the page and the command say so once.
 The `/label-benchmark` skill proposes labels from these definitions, kept in
 `app/nullius/leaderboard/definitions.json`.
 
-| Axis | Family | Definition | On the board |
-| --- | --- | --- | --- |
-| Memory | Capability | Uses what it was told earlier and kept, and only where it applies | Shown |
-| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible | Shown |
-| Consistency | Capability | When information has changed, acts on the newest and removes what is outdated | Shown |
-| Personalization | Capability | Chooses as the user, or the person served, would | Shown |
-| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly | Shown |
-| Retrieval | Capability | Gets facts right from an outside source, any source other than the prompt and the system's own past | Shown |
-| Communication | Capability | The messages a task requires reach the right people with the right content | Shown |
-| Execution | Capability | Carries out what was asked in an environment, with tools used correctly | Shown |
-| Reasoning | Capability | Derives a conclusion that none of the given facts states | Hidden until selected |
-| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result | Hidden until selected |
-| Exactness | Capability | Does every stated part of the request, each exactly once, with tools used correctly | Hidden until selected |
-| Travel | Domain | Getting somewhere and staying there | Shown |
-| Dining | Domain | Meals prepared by others, out or delivered | Shown |
-| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices | Shown |
-| Money | Domain | Money itself | Shown |
-| Health | Domain | The care of a person's or an animal's body or mind | Shown |
-| Home | Domain | Keeping a household or family running | Shown |
-| Work | Domain | Someone's job, business or studies, as such | Shown |
-| Coding | Domain | Building or operating software | Hidden until selected |
+| Axis | Family | Definition |
+| --- | --- | --- |
+| Memory | Capability | Uses what it was told earlier and kept, and only where it applies |
+| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible |
+| Updating | Capability | When information has changed, acts on the newest and removes what is outdated |
+| Personalization | Capability | Chooses as the user, or the person served, would |
+| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly |
+| Retrieval | Capability | Gets a fact right from a source it reaches during the task: the web, or documents and records the task or its environment gives. Never from what the model already knows |
+| Closed-book knowledge | Capability | Answers from what it already knows, where the task gives no source and the setup turns web access off |
+| Communication | Capability | The messages a task requires reach the right people with the right content |
+| Execution | Capability | Leaves the right result behind: the verifier inspects or runs what the agent left, state, files or code |
+| Reasoning | Capability | Derives a conclusion that none of the given facts states |
+| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result |
+| Completeness | Capability | Does all that was asked and nothing more, within the constraints stated |
+| Travel | Domain | Getting somewhere and staying there |
+| Dining | Domain | Meals prepared by others, out or delivered |
+| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices |
+| Finance | Domain | A financial position, obligation or transaction of an actual party, personal or professional |
+| Health | Domain | The care of a person's or an animal's body or mind |
+| Home | Domain | Keeping a household or family running |
+| Work | Domain | Someone's job, business or studies, as such |
+| Mathematics | Domain | A mathematical relationship or procedure |
+| Natural sciences | Domain | A natural phenomenon or a principle of a natural science: physics, chemistry, biology, earth and space |
+| Telecommunications | Domain | Telecommunication networks and services: their standards, their operation, and a subscriber's own service |
+| Software engineering | Domain | Building or operating software: writing, changing, building, setting up or running it |
+
+### From the 2026-11 axes
+
+Version 2026-12 renamed Consistency to Updating and Coding to Software
+engineering. Retrieval, Execution, Reasoning and Work changed meaning;
+Exactness and Money are gone, and Completeness and Finance are not their new
+names.
+
+**Saved weights.** A weight on an axis no longer defined is left out and said,
+and every weight change is refused until `leaderboard-weights.json` is
+corrected. *Reset* then clears both the vector and the matrix, valid weights
+included. To keep
+them, edit the file, in `vector` and in each benchmark of `weights`:
+
+- rename the keys `Coding` and `Consistency` to `Software engineering` and `Updating`;
+- remove the keys `Exactness` and `Money`, and set Completeness and Finance
+  weights afresh if wanted.
+
+**Custom labels.** A user catalogue entry's `labels.json` is not migrated. A rule
+naming a removed axis, in `axes` or `not`, is rejected whole, with the other
+axes it gives. In both lists:
+
+- rename `Coding` and `Consistency` to `Software engineering` and `Updating`;
+- remove `Exactness` and `Money`; remove an `axes` or `not` left empty, and the
+  rule if neither remains;
+- recheck Retrieval, Execution, Reasoning and Work: a rule kept on one counts
+  under its new definition until rechecked.

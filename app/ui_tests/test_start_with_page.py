@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from nullius.harbor import feed
-from nullius.standard.runner import sets
+from nullius.standard.runner import run, sets
 from ui_tests.test_capped_job import BENCH
 from ui_tests import test_rerun_page as rerun_page, test_task_set_pages as task_set_pages
 from ui_tests.test_rerun_page import text, trial_name
@@ -234,9 +234,10 @@ process.stdout.write(JSON.stringify(out));
         node = shutil.which("node")
         if not node:
             self.skipTest("Node is required for the board")
-        d = self.tmp / "loose" / "r1"                                            # no run record: the feed alone says it runs
+        d = self.tmp / "loose" / "r1"                                            # no run record: the feed says it runs
         rerun_page.standard_job(d, "r1")
         self.started_on_some(d)
+        held = run.hold_job(str(d)); self.addCleanup(held.close)                # and a runner holds the job, as one does
         board = Path(__file__).resolve().parents[1] / "static/runs/live-board.js"
         program = ("const L=require(" + json.dumps(str(board)) + ");const s=JSON.parse(process.argv[1]);"
                    "process.stdout.write(JSON.stringify(L.render(s,{selected:'t-5__u0005'})));")
@@ -272,6 +273,7 @@ process.stdout.write(JSON.stringify(out));
         d = self.tmp / "loose" / "r1"
         rerun_page.standard_job(d, "r1")
         self.started_on_some(d)
+        held = run.hold_job(str(d)); self.addCleanup(held.close)                # the later run's runner holds the job
         board = Path(__file__).resolve().parents[1] / "static/runs/live-board.js"
         program = ("const L=require(" + json.dumps(str(board)) + ");const s=JSON.parse(process.argv[1]);"
                    "process.stdout.write(JSON.stringify(L.render(s,{})));")

@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import CancelledError
 
 from nullius.standard.protocols import acp
 
@@ -109,6 +111,33 @@ class ClientTest(unittest.TestCase):
         steps = job.trajectory_from_events(t.events, [], {"key": "fake"}, "m", "s")["steps"]
         self.assertIn("warning: Model metadata not found", [s.get("message") for s in steps if s["source"] == "system"])
 
+    def test_a_line_not_in_the_protocols_shape_is_skipped(self):
+        from nullius.standard.runner import job
+        sid = self.c.new_session(self.ws)
+        t = self.c.prompt(sid, "stray", timeout=20)
+        self.assertEqual((t.text, t.stop), ("ok", ""))
+        steps = job.trajectory_from_events(t.events, [], {"key": "fake"}, "m", "s")["steps"]
+        self.assertEqual(steps[-1]["message"], "ok")
+        self.assertEqual([c["function_name"] for s in steps for c in s.get("tool_calls") or []], ["[2]"])
+
+    def test_a_session_reply_not_in_the_protocols_shape_is_the_agents_failure(self):
+        # each session/new in turn: a result that is a list, a session id that is a list, an error that is a string
+        code = ("import json, sys\n"
+                "said = [{'result': [1]}, {'result': {'sessionId': [1]}}, {'error': 'busy'}]\n"
+                "for line in sys.stdin:\n"
+                "    m = json.loads(line)\n"
+                "    r = said.pop(0) if m['method'] == 'session/new' else {'result': {}}\n"
+                "    print(json.dumps(dict(r, jsonrpc='2.0', id=m['id'])), flush=True)\n")
+        c = acp.Client([sys.executable, "-c", code], dict(os.environ), os.path.join(self.tmp, "c.log")).start()
+        try:
+            for said in ("session/new: no session id in its reply: {}", 'session/new: no session id in its reply: {"sessionId": [1]}',
+                         "session/new: busy"):
+                with self.assertRaises(acp.AgentFailed) as e:
+                    c.new_session(self.ws)
+                self.assertEqual(str(e.exception), said)
+        finally:
+            c.close()
+
     def test_permission_is_granted_only_when_granting_was_asked_for(self):
         sid = self.c.new_session(self.ws)
         self.assertEqual(self.c.prompt(sid, "ask", timeout=20).text, "granted yes")
@@ -149,10 +178,36 @@ class ClientTest(unittest.TestCase):
             self.c.prompt(sid, "hang", timeout=2)
         self.assertIsNotNone(self.c.p.poll())
 
+    def test_a_prompt_the_agent_does_not_read_ends_in_time_and_at_a_stop(self):
+        """Larger than the pipe holds: the write itself waits for the agent."""
+        deaf = ("import json,sys,time\n"
+                "for line in sys.stdin:\n"
+                "    m = json.loads(line); r = {'sessionId': 's1'} if m['method'] == 'session/new' else {'protocolVersion': 1}\n"
+                "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': r}), flush=True)\n"
+                "    if m['method'] == 'session/new': time.sleep(60)\n")
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                stopped = threading.Event()
+                c = acp.Client([sys.executable, "-c", deaf], dict(os.environ), os.path.join(self.tmp, "deaf.log"),
+                               stopped=stopped).start()
+                self.addCleanup(c.close)
+                sid = c.new_session(self.ws)
+                if stop:
+                    threading.Timer(1, stopped.set).start()
+                before = time.time()
+                with self.assertRaises(CancelledError if stop else acp.Timeout):
+                    c.prompt(sid, "x" * (1 << 20), timeout=60 if stop else 1)
+                self.assertLess(time.time() - before, 10)
+
     def test_an_agent_that_dies_mid_turn_is_reported(self):
         sid = self.c.new_session(self.ws)
         with self.assertRaisesRegex(acp.AgentFailed, "the agent ended"):
             self.c.prompt(sid, "die", timeout=20)
+
+    def test_an_agent_that_dies_while_its_child_holds_its_stdout_is_reported_at_once(self):
+        sid = self.c.new_session(self.ws)
+        with self.assertRaisesRegex(acp.AgentFailed, "the agent ended"):
+            self.c.prompt(sid, "die holding", timeout=60)     # not a Timeout 60 s later
 
 
 if __name__ == "__main__":

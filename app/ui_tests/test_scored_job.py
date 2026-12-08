@@ -93,7 +93,11 @@ class ScoredJobFromDisk(unittest.TestCase):
         self.assertIn('aria-label="Zero score: 1"', bar)
         self.assertRegex(html, r'<dt>full score</dt><dd id="full-score"[^>]*>3/6</dd>')
         self.assertIn('<span>Scored</span>', html)                                    # the legend row and its filter stay
+        # one Scored row, so the judge's lanes keep their lines: its swatch, and the filter menu's, in the bands' colours
+        self.assertIn('<i class="sw sb-banded"></i><b>6</b>', html)
+        self.assertIn('<i class="sw oc-scored sb-banded"></i><span>Scored</span>', html)
         runs = self.page("/runs")
+        self.assertIn('class="chip oc-scored sb-banded"', runs)
         self.assertIn('title="Full score: 3&#10;Partial score: 2&#10;Zero score: 1&#10;"', runs)
         self.assertRegex(runs, r'<span class="seg oc-scored sb-full" style="flex:3"></span><span class="seg oc-scored sb-partial" style="flex:2"></span>'
                                r'<span class="seg oc-scored sb-zero" style="flex:1"></span>')

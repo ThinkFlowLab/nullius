@@ -460,10 +460,11 @@ class Board:
         self.ended_by = how
         cut = [t for t in self.trials if t.state == "running"]
         for t in cut:
-            t.outcome, t.finished_at = "cancelled", at
+            # a re-run's earlier try no longer stands for it: the kill left it aside, with no result in its place
+            t.outcome, t.finished_at, t._previous = "cancelled", at, None
         never = self.counts().get("not_run", 0)
         self.notices.append(
-            f"The run was {how} at {at.strftime('%H:%M:%S')}Z before Harbor wrote job.end: "
+            f"The run was {how} at {at.strftime('%H:%M:%S')}Z before it recorded its end: "
             f"{len(cut)} trial{'s' if len(cut) != 1 else ''} cancelled"
             + (f", {never} never started" if never else "") + ".")
 
@@ -738,17 +739,21 @@ def timeline(events: list[Event]) -> dict:
 
 
 def snapshot(job_dir: str, now: datetime | None = None, ended: tuple | None = None,
-             with_timeline: bool = False) -> dict:
+             with_timeline: bool = False, held=None) -> dict:
     """Read and fold a job directory's feed.
 
     Pass ``now`` for live timers. Replay uses the last event's timestamp. ``ended`` is ``(how, at)`` from the runner's own record
     (`Execution.job_state`) when it knows the run is over: a feed Harbor
     never closed then settles instead of reading as a job still going.
+    ``held``, for a job no such record covers: whether a process still holds the job, asked only while its feed is
+    open. One none holds was killed before its end: the board settles at the feed's last event, stopped.
     ``with_timeline`` adds :func:`timeline` under ``"timeline"`` for the page.
     """
     path = feed_path(job_dir)
     feed = read_events(path)
     board = load(path, now=now or datetime.now(timezone.utc), feed=feed)
+    if ended is None and held is not None and board.finished_at is None and feed.events and not held():
+        ended = ("stopped", max(e.ts for e in feed.events))
     if ended is not None:
         board.end_by_runner(ended[1], ended[0])
     snap = board.snapshot()

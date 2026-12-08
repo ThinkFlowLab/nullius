@@ -98,7 +98,7 @@
 #nullius-builder .nb-timelimits .nb-mono { font: 12px var(--mono); color: var(--nb-muted); }
 #nullius-builder .nb-note code, #nullius-builder .nb-categoryhead code { font: 12px var(--mono); background: var(--nb-soft); border: 1px solid var(--nb-line); border-radius: 5px; padding: 2px 6px; color: var(--nb-text); white-space: nowrap; }
 /* Run from the Review step: the button, the state line, the log that follows the run. */
-#nullius-builder .nb-runbox{margin-top:18px;padding-top:14px;border-top:1px solid var(--nb-line)}#nullius-builder .nb-runline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#nullius-builder .nb-runline .nb-note{padding:0}#nullius-builder .nb-note.nb-ok{color:var(--nb-ok)}#nullius-builder .nb-note.nb-error{color:var(--nb-red)}#nullius-builder .nb-hoststate:empty{display:none}#nullius-builder #nb-test-host{margin-top:14px}
+#nullius-builder .nb-runbox{margin-top:18px;padding-top:14px;border-top:1px solid var(--nb-line)}#nullius-builder .nb-runbox:empty{display:none}#nullius-builder .nb-runline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}#nullius-builder .nb-runline .nb-note{padding:0}#nullius-builder .nb-note.nb-ok{color:var(--nb-ok)}#nullius-builder .nb-note.nb-error{color:var(--nb-red)}#nullius-builder .nb-hoststate:empty{display:none}#nullius-builder #nb-test-host{margin-top:14px}
 /* The step bar: one underline that slides to the active step. */
 #nullius-builder .nb-steps{position:relative}
 #nullius-builder .nb-step{transition:color .18s ease}

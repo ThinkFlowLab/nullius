@@ -42,6 +42,7 @@ from typing import Callable, Dict, List, Optional
 
 from nullius import constraints as limits, hosts, providers
 from nullius.providers import PROVIDERS, STEP
+from nullius.redact import redact
 from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, ledger, relay
 from nullius.standard.contract import definitions, match, ports
@@ -51,7 +52,7 @@ from nullius.standard.runner import run, sets
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
 
-CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic or a custom provider."
+CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic, Google or a custom provider."
 HARNESS = "standard"
 # The builder's runner card (command-builder-core.js, runners()): not a definition file, so builtin like Harbor's.
 RUNNER = {"key": HARNESS, "label": "Nullius", "builtin": True, "standard": True,
@@ -201,7 +202,7 @@ def _bench_page(b: dict) -> dict:
             "controls": controls,
             # One Original procedure, with separate reference-participant and paper-model metadata.
             "setups": [{"key": k, "label": definitions.setup_label(b, k), "summary": x["summary"],
-                        "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": list(x.get("apis") or ["chat"]), "gone": x.get("comparable") == [],
+                        "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": definitions.apis_of(b), "gone": x.get("comparable") == [],
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) not in (False, []), "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
                             "sent": {p: {m: definitions.setup_model(x, m, p) for m in definitions.paper_models(x)}
@@ -382,16 +383,17 @@ def choices(*, benchmark_keys=None) -> dict:
             "providers": list(PROVIDERS)}
 
 
-def licences_of(key: str) -> List[dict]:
+def licences_of(key: str, benches: Optional[List[dict]] = None) -> List[dict]:
     """The credentials a benchmark's environments need, every version's, as its
     Settings lists them: [{environment, summary, needs: [{name, kind, to,
     summary, path?, env?, provider?, status}]}], ``status`` the store's
     (``secrets.status``: dates, never a value; a data provider's token, its
-    provider's) or {"set": False}."""
+    provider's) or {"set": False}. ``benches``: the standard's benchmarks, every
+    version, when a caller asking for several keys read them once."""
     from nullius import secrets
     have = secrets.status(key)
     out: Dict[str, dict] = {}
-    for b in _all()["benchmark"]:
+    for b in _all()["benchmark"] if benches is None else benches:
         if b["key"] != key:
             continue
         for n, e in (b.get("environments") or {}).items():
@@ -799,7 +801,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     for pk in picks if provider in PROVIDERS else ():
         apis = None if pk["control"] else (pk["o"].get("model") or {}).get("apis") or ["chat"]
         if apis and provider not in providers.offered(apis):
-            add("model", f"{providers.label(provider)} does not serve what {pk['o']['label']} speaks: choose another provider.")
+            add("model", f"{providers.label(provider)} does not serve what {(pk.get('agent') or pk['o'])['label']} speaks: choose another provider.")
     for role_, used_ in (("judge", judges), ("simulator", bool(b.get("simulator")) and any(not p["control"] for p in picks))):
         on_ = prov(role_)
         if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]):
@@ -1352,6 +1354,55 @@ def again(job: str, trials: List[str], *, reason: str = "", max_usd: Optional[fl
                                               + _script(command)}
 
 
+#: how a job of the standard records the tasks it listed, by its config's key: a recipe rebuilt from it is given none
+_LISTED = (("task_set", "its task set"), ("units_file", "its file of tasks"), ("start_with", "its start on part of its plan"),
+           ("shard", "its shard of a launch"))
+
+
+def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
+    """What a job of the standard rebuilds for its page's *New run like this* when its run kept no recipe:
+    ``{recipe, lost}``. ``recipe``: what its ``config.json`` (``cfg``) says ran, and its caps (``budget``, as
+    ``parse.Job.budget``), for the builder to read as a saved recipe; every string redacted. ``lost``: the names
+    of what it records that a recipe is not given. None for a job of another runner."""
+    std = cfg.get("standard") if isinstance(cfg, dict) else None
+    if not isinstance(std, dict) or cfg.get("runner") != "standard" or not isinstance(std.get("benchmark"), str):
+        return None
+    word = lambda v: redact(v) if isinstance(v, str) else ""
+    words = lambda v: {word(k): word(x) for k, x in v.items() if isinstance(x, str)} if isinstance(v, dict) else {}
+    whole = lambda v: v if type(v) is int and v >= 1 else None
+    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < float("inf") else None
+    first = lambda key: next((x for x in (cfg.get(key) if isinstance(cfg.get(key), list) else []) if isinstance(x, dict)), {})
+    setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
+    sent = {"model": word(first("agents").get("model_name")), "judge": word(std.get("judge")), "simulator": word(std.get("simulator"))}
+    listed = [name for key, name in _LISTED if std.get(key)]
+    lost = listed + (["its machine's limits"] if std.get("constraints") else [])
+    clean = lambda v: [word(x) for x in v if isinstance(x, str)] if isinstance(v, list) else word(v)
+    timeouts = std.get("timeouts") if isinstance(std.get("timeouts"), dict) else {}
+    recipe = {"version": 1, "harness": "standard", "benchmark": word(std.get("benchmark_ref")) or word(std.get("benchmark")),
+              "datasets": [d for d in [word(first("datasets").get("name")).partition("/")[2]] if d],
+              "others": [p for p in [word(std.get("plugged"))] if p],
+              # a setup's model is the one its upstream was asked as, as a re-run reads it (rerun._prepare)
+              "model": word(setup.get("asked")) or sent["model"], "provider": word(std.get("provider")),
+              "judge_model": sent["judge"], "simulator_model": sent["simulator"],
+              "judge_provider": word(std.get("judge_provider")), "simulator_provider": word(std.get("simulator_provider")),
+              "backend": word(std.get("backend")), "boat_size": word(std.get("boat_size")), "unsandboxed": std.get("unsandboxed") is True,
+              "options": words(std.get("options")), "bench_options": words(std.get("benchmark_options")),
+              # the tasks it planned are a limit only for a run that listed none: a list is not the first N
+              "limit": None if listed else whole(first("datasets").get("n_tasks")), "concurrency": whole(cfg.get("n_concurrent_trials")),
+              "repeat": whole(std.get("repeat")), "retries": std.get("retries") if type(std.get("retries")) is int else None,
+              "turns": whole(std.get("max_turns")), "max_calls": whole(std.get("max_calls")),
+              "exchanges": word(std.get("exchanges")), "exchanges_max_mb": whole(std.get("exchanges_max_mb")),
+              "max_usd": number((budget or {}).get("max_usd")), "max_usd_per_unit": number((budget or {}).get("unit_max_usd")),
+              # seconds on the job, minutes in a recipe
+              "timeouts": {p: timeouts[p] / 60 for p in run.TIMEOUT_PHASES if number(timeouts.get(p))}}
+    # its pins and levels are by the model sent; a recipe's by the field that names it
+    for key, name in (("served_by", "serving providers"), ("reasoning", "reasoning")):
+        given = std.get(key) if isinstance(std.get(key), dict) else {}
+        recipe[key] = {role: clean(given[m]) for role, m in sent.items() if m and m in given}
+        lost += [f"the {name} of {word(m)}" for m in given if m not in sent.values()]
+    return {"recipe": {k: v for k, v in recipe.items() if v not in ("", None, {}, [])}, "lost": lost}
+
+
 def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: bool, stamp: str, backend: str = "local") -> dict:
     """The check an Agents or Modules page starts: every kit the agent or
     Module can take, as one command (``cli conform``), the jobs it will
@@ -1364,6 +1415,8 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
     o = dict(o, label=definitions.title(o))
     if provider not in PROVIDERS:
         errors.append(CHOOSE_PROVIDER)
+    elif provider not in providers.offered((o.get("model") or {}).get("apis") or ["chat"]):
+        errors.append(f"{providers.label(provider)} does not serve what {o['label']} speaks: choose another provider.")
     if not _MODEL.match(model or ""):
         errors.append("Choose a model or enter its ID.")
     backend = definitions.names.backend(backend)
@@ -1416,6 +1469,8 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append(f"Units at a time: a whole number from 1 to {MAX_CONCURRENT}.")
     if judged and provider not in PROVIDERS:
         errors.append("Choose the judge's provider: OpenRouter, OpenAI or an OpenAI-compatible endpoint.")
+    elif judged and provider not in providers.offered(["chat"]):      # the judge speaks chat, as each control's run does
+        errors.append(f"{providers.label(provider)} does not serve what {b['label']}'s judge speaks: choose another provider.")
     if judge_model and not _MODEL.match(judge_model):
         errors.append("The judge model, as the provider lists it - or empty for the benchmark's own.")
     if not re.match(r"^\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}$", stamp or ""):

@@ -5,7 +5,7 @@ Every route takes a token (``nullius.access``) in ``Authorization: Bearer``,
 never a cookie or a query argument: a page in a browser cannot send one, so
 these routes take neither the form token nor the loopback rule, and the
 served-name rule (``shared._served_name``) leaves them to their token.
-``read`` reads; ``run`` also checks, starts, continues and stops runs, saves
+``read`` reads; ``run`` also checks, starts, continues, stops and copies back runs, saves
 recipes and asks a judge. Nothing here writes Settings or reads a key or a licence.
 A request that needs ``run``
 leaves a line in the server's log, with its token's name and id.
@@ -46,7 +46,7 @@ from nullius.standard.runner import sets as task_sets
 from nullius import workspace, workspace_cli
 
 from .core import app
-from . import builder, execute, judge, runs, shared, traces
+from . import builder, execute, judge, runs, shared, traces, workspaces
 
 PREFIX = "/api/v1"
 app.logger.setLevel(logging.INFO)           # else the log drops what a token did (_logged)
@@ -181,7 +181,9 @@ def api_catalogue():
 @app.route(PREFIX + "/workspaces")
 @api("read")
 def api_workspaces():
-    return _json([workspace_cli.row(ws) for ws in workspace.list_all(shared.WS_HOME)])
+    wss = workspace.list_all(shared.WS_HOME)
+    counts = workspaces.counts_of(wss)
+    return _json([workspace_cli.row(ws, counts.get(ws.name)) for ws in wss])
 
 
 # Jobs and trials are the open workspace's, or ?workspace=<name>'s, as on the pages.
@@ -541,4 +543,16 @@ def api_run_stop(run_id):
 def api_run_continue(run_id):
     ex = _run(run_id)
     ex.continue_()
+    return _json(ex.summary())
+
+
+@app.route(PREFIX + "/runs/<run_id>/copy-back", methods=["POST"])
+@api("run")
+def api_run_copy_back(run_id):
+    """Copy back: the job an ended run left on its host copied here again; ``copying`` while it is."""
+    ex = _run(run_id)
+    try:
+        ex.copy_back()
+    except ValueError as e:
+        raise _Refused(409, str(e)) from None
     return _json(ex.summary())
