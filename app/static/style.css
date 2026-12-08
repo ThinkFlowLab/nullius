@@ -1022,6 +1022,28 @@ button.seg:hover { filter: brightness(1.25); }
 .bar.strip:has(+ .legend .chip.tt-unaccounted:hover) .seg.tt-unaccounted {
   transform: scaleY(1.35); z-index: 2;
 }
+/* and a segment lights its chip */
+.bar.strip:has(.seg.tt-llm:hover) .seg:not(.tt-llm),
+.bar.strip:has(.seg.tt-tool:hover) .seg:not(.tt-tool),
+.bar.strip:has(.seg.tt-reasoning:hover) .seg:not(.tt-reasoning),
+.bar.strip:has(.seg.tt-idle:hover) .seg:not(.tt-idle),
+.bar.strip:has(.seg.tt-unaccounted:hover) .seg:not(.tt-unaccounted) {
+  opacity: .12;
+}
+.bar.strip:has(.seg.tt-llm:hover) + .legend .chip:not(.tt-llm),
+.bar.strip:has(.seg.tt-tool:hover) + .legend .chip:not(.tt-tool),
+.bar.strip:has(.seg.tt-reasoning:hover) + .legend .chip:not(.tt-reasoning),
+.bar.strip:has(.seg.tt-idle:hover) + .legend .chip:not(.tt-idle),
+.bar.strip:has(.seg.tt-unaccounted:hover) + .legend .chip:not(.tt-unaccounted) {
+  opacity: .4;
+}
+.bar.strip:has(.seg.tt-llm:hover) + .legend .chip.tt-llm,
+.bar.strip:has(.seg.tt-tool:hover) + .legend .chip.tt-tool,
+.bar.strip:has(.seg.tt-reasoning:hover) + .legend .chip.tt-reasoning,
+.bar.strip:has(.seg.tt-idle:hover) + .legend .chip.tt-idle,
+.bar.strip:has(.seg.tt-unaccounted:hover) + .legend .chip.tt-unaccounted {
+  color: var(--text); border-color: var(--text-faint);
+}
 .legend .chip:hover { cursor: help; }
 
 .cat-tag { display: inline-flex; align-items: center; gap: .4rem; font-size: .82rem; color: var(--text-dim); }
