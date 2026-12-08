@@ -67,23 +67,7 @@
         "winning-avg-corewars"
       ],
       "axes": [
-        "Coding"
-      ]
-    },
-    {
-      "dataset": "full",
-      "checked": [
-        "2fd12b88aafdd04a52c298e3940bcb189f9766d6"
-      ],
-      "tasks": [
-        "fix-code-vulnerability",
-        "git-leak-recovery",
-        "modernize-scientific-stack",
-        "multi-source-data-merger",
-        "pytorch-model-cli"
-      ],
-      "axes": [
-        "Exactness"
+        "Software engineering"
       ]
     },
     {
@@ -192,14 +176,64 @@
         "2fd12b88aafdd04a52c298e3940bcb189f9766d6"
       ],
       "tasks": [
-        "count-dataset-tokens",
-        "crack-7z-hash",
-        "extract-moves-from-video",
-        "mteb-leaderboard",
-        "protein-assembly"
+        "adaptive-rejection-sampler",
+        "bn-fit-modify",
+        "build-cython-ext",
+        "build-pmars",
+        "build-pov-ray",
+        "caffe-cifar-10",
+        "cancel-async-tasks",
+        "circuit-fibsqrt",
+        "constraints-scheduling",
+        "custom-memory-heap-crash",
+        "distribution-search",
+        "dna-assembly",
+        "dna-insert",
+        "extract-elf",
+        "filter-js-from-html",
+        "financial-document-processor",
+        "fix-code-vulnerability",
+        "git-leak-recovery",
+        "git-multibranch",
+        "gpt2-codegolf",
+        "hf-model-inference",
+        "install-windows-3.11",
+        "kv-store-grpc",
+        "large-scale-text-editing",
+        "largest-eigenval",
+        "llm-inference-batching-scheduler",
+        "mcmc-sampling-stan",
+        "merge-diff-arc-agi-task",
+        "modernize-scientific-stack",
+        "multi-source-data-merger",
+        "nginx-request-logging",
+        "openssl-selfsigned-cert",
+        "overfull-hbox",
+        "path-tracing",
+        "path-tracing-reverse",
+        "polyglot-c-py",
+        "polyglot-rust-c",
+        "portfolio-optimization",
+        "protein-assembly",
+        "pytorch-model-cli",
+        "pytorch-model-recovery",
+        "query-optimize",
+        "regex-chess",
+        "regex-log",
+        "reshard-c4-data",
+        "rstan-to-pystan",
+        "sam-cell-seg",
+        "sanitize-git-repo",
+        "sqlite-with-gcov",
+        "torch-pipeline-parallelism",
+        "train-fasttext",
+        "tune-mjcf",
+        "video-processing",
+        "winning-avg-corewars",
+        "write-compressor"
       ],
       "axes": [
-        "Retrieval"
+        "Completeness"
       ]
     },
     {
@@ -208,10 +242,13 @@
         "2fd12b88aafdd04a52c298e3940bcb189f9766d6"
       ],
       "tasks": [
+        "dna-assembly",
+        "dna-insert",
+        "protein-assembly",
         "raman-fitting"
       ],
       "axes": [
-        "Work"
+        "Natural sciences"
       ]
     }
   ]

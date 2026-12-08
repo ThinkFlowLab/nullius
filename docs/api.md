@@ -74,7 +74,7 @@ job["adjusted_solve_rate"], job["counts"]
 | `jobs()`, `job(id)`, `live(id)` | As `nullius runs list` and `show --json`; the live board |
 | `trial(job, trial)`, `conversation(...)`, `trace(...)`, `artifacts(...)`, `artifact(..., key)` | One trial and its evidence, redacted as on the pages |
 | `compare(a, b, ..., matched=False)` | As `nullius compare --json` |
-| `leaderboard(rows=, every_task=, hide_axes=, show_axes=, hide_versions=, hide_runs=, unchecked_labels=)` | The [Leaderboard](field-guide.md#leaderboard) under the page's options, the rows chosen before anything is scored; `steps` and `calls` uncounted |
+| `leaderboard(rows=, every_task=, hide_axes=, hide_versions=, hide_runs=, unchecked_labels=)` | The [Leaderboard](field-guide.md#leaderboard) under the page's options, the rows chosen before anything is scored; `steps` and `calls` uncounted |
 | `judgements(job)`, `judgement(job, trial)` | A judge's stored answers; `lane="llm"` for the LLM judge |
 | `judge(job, trial)`, `judge_job(job, confirm=False)` | Ask a judge: [below](#asking-a-judge) |
 | `recipes()`, `recipe(id_or_name)`, `save_recipe(recipe)` | The builder's saved recipes |
@@ -159,7 +159,7 @@ Tools: read jobs, trials, judgements, comparisons and the leaderboard; check, st
 | `GET /jobs`, `/jobs/<job>`, `/jobs/<job>/live` | read |
 | `GET /jobs/<job>/trials/<trial>`, `…/conversation`, `…/trace`, `…/artifacts`, `…/artifacts/<key>` | read |
 | `GET /jobs/<job>/judgements`, `/jobs/<job>/trials/<trial>/judgement` (`?lane=decision\|llm`) | read |
-| `GET /compare?job=A&job=B[&matched=1]`, `/leaderboard[?row=KEY&tasks=every&hide_axis=&show_axis=&hide_version=&hide_run=&unchecked=]` | read |
+| `GET /compare?job=A&job=B[&matched=1]`, `/leaderboard[?row=KEY&tasks=every&hide_axis=&hide_version=&hide_run=&unchecked=]` | read |
 | `GET /recipes`, `/recipes/<id or name>` | read |
 | `GET /runs`, `/runs/<run>[?since=N&job=JOB]` | read |
 | `POST /recipes` | run |

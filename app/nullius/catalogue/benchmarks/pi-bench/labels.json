@@ -9,6 +9,106 @@
       "tasks": [
         "Financier",
         "law_trainee",
+        "researcher"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "pi-bench-researcher",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "researcher"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "law_trainee"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier"
+      ],
+      "axes": [
+        "Communication"
+      ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier",
+        "marketer",
+        "researcher"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench-researcher",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "researcher"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "marketer"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier",
+        "law_trainee",
         "marketer",
         "pharmacist",
         "researcher"
@@ -25,48 +125,22 @@
       "tasks": [
         "Financier",
         "law_trainee",
-        "researcher"
-      ],
-      "axes": [
-        "Communication"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "Financier",
-        "law_trainee",
-        "researcher"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "pharmacist"
-      ],
-      "axes": [
-        "Exactness"
-      ]
-    },
-    {
-      "dataset": "pi-bench",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "law_trainee",
         "marketer",
         "pharmacist",
         "researcher"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "law_trainee",
+        "marketer"
       ],
       "axes": [
         "Work"
@@ -93,31 +167,7 @@
         "researcher"
       ],
       "axes": [
-        "Communication"
-      ]
-    },
-    {
-      "dataset": "pi-bench-researcher",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "researcher"
-      ],
-      "axes": [
-        "Execution"
-      ]
-    },
-    {
-      "dataset": "pi-bench-researcher",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "researcher"
-      ],
-      "axes": [
-        "Work"
+        "Completeness"
       ]
     },
     {
@@ -141,6 +191,18 @@
         "marketer"
       ],
       "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "marketer"
+      ],
+      "axes": [
         "Work"
       ]
     },
@@ -165,19 +227,7 @@
         "pharmacist"
       ],
       "axes": [
-        "Exactness"
-      ]
-    },
-    {
-      "dataset": "pi-bench-pharmacist",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "pharmacist"
-      ],
-      "axes": [
-        "Work"
+        "Completeness"
       ]
     },
     {
@@ -201,19 +251,7 @@
         "law_trainee"
       ],
       "axes": [
-        "Communication"
-      ]
-    },
-    {
-      "dataset": "pi-bench-law-trainee",
-      "checked": [
-        "4f545be5d289b28ff022d2904d455007358ed3b7"
-      ],
-      "tasks": [
-        "law_trainee"
-      ],
-      "axes": [
-        "Execution"
+        "Completeness"
       ]
     },
     {
@@ -249,19 +287,74 @@
         "Financier"
       ],
       "axes": [
-        "Communication"
+        "Completeness"
       ]
-    },
+    }
+  ],
+  "copies": [
     {
-      "dataset": "pi-bench-financier",
+      "dataset": "pi-bench-researcher",
+      "of": "pi-bench",
       "checked": [
         "4f545be5d289b28ff022d2904d455007358ed3b7"
       ],
       "tasks": [
-        "Financier"
+        [
+          "researcher",
+          "researcher"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
       ],
-      "axes": [
-        "Execution"
+      "tasks": [
+        [
+          "marketer",
+          "marketer"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-pharmacist",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "pharmacist",
+          "pharmacist"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "law_trainee",
+          "law_trainee"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "Financier",
+          "Financier"
+        ]
       ]
     }
   ]

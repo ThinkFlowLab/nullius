@@ -1153,14 +1153,18 @@ class Execution:
 
     def holds(self, job_id: str) -> Optional[str]:
         """Why this run cannot run tasks of its job ``job_id`` again where it
-        ran, or None when it can: the job's record is there - asked of its
+        ran, or None when it can: the job's record is there, or the config of
+        a run killed before it wrote one (``rerun.killed``) - asked of its
         host now, whose copy Delete launch may have taken."""
         if job_id not in {str(j.get("name")) for j in self.plan.jobs}:
             return f"{self.plan.name} wrote no job {job_id}"
         if not self.on_host:
-            return None if os.path.isfile(os.path.join(self.jobs, job_id, "result.json")) else f"This machine no longer holds {job_id}"
-        record = _rq(f"{self._run_dir()}/jobs/{job_id}/result.json")
-        rc, out = self._run_plain(self.plan.host.argv(f"[ -f {record} ] && echo @held || echo @gone", timeout=15), 30)
+            here = os.path.join(self.jobs, job_id)
+            held = os.path.isfile(os.path.join(here, "result.json")) or os.path.isfile(os.path.join(here, "config.json"))
+            return None if held else f"This machine no longer holds {job_id}"
+        job = f"{self._run_dir()}/jobs/{job_id}"
+        found = f"[ -f {_rq(job + '/result.json')} ] || [ -f {_rq(job + '/config.json')} ]"
+        rc, out = self._run_plain(self.plan.host.argv(f"{{ {found}; }} && echo @held || echo @gone", timeout=15), 30)
         words = out.split()
         if rc == 0 and "@held" in words:
             return None
@@ -1670,11 +1674,15 @@ class Execution:
         The exact code imported here travels, including source edits, so
         installed wheels and editable checkouts have the same behaviour.
         Configuration and credential stores are not payload inputs; the
-        task sets the recipe runs are, from the user catalogue.
+        task sets the recipe runs are, from the user catalogue, unless the
+        part ahead runs tasks again: those name their own units, and a set
+        deleted or renamed since must not stop them.
         """
+        steps = self.plan.steps()
+        rerun = self.part < len(steps) and steps[self.part].get("again")
         try:
             return standard_payload.build(app_root(self.root), catalogue=self._catalogue,
-                                          sets=standard_payload.recipe_sets(self.plan.recipe))
+                                          sets=[] if rerun else standard_payload.recipe_sets(self.plan.recipe))
         except (OSError, ValueError) as e:
             self._fail("app", "the standard runner could not be packed: " + str(e)[-300:])
             return None
