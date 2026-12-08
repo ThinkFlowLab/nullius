@@ -1153,14 +1153,18 @@ class Execution:
 
     def holds(self, job_id: str) -> Optional[str]:
         """Why this run cannot run tasks of its job ``job_id`` again where it
-        ran, or None when it can: the job's record is there - asked of its
+        ran, or None when it can: the job's record is there, or the config of
+        a run killed before it wrote one (``rerun.killed``) - asked of its
         host now, whose copy Delete launch may have taken."""
         if job_id not in {str(j.get("name")) for j in self.plan.jobs}:
             return f"{self.plan.name} wrote no job {job_id}"
         if not self.on_host:
-            return None if os.path.isfile(os.path.join(self.jobs, job_id, "result.json")) else f"This machine no longer holds {job_id}"
-        record = _rq(f"{self._run_dir()}/jobs/{job_id}/result.json")
-        rc, out = self._run_plain(self.plan.host.argv(f"[ -f {record} ] && echo @held || echo @gone", timeout=15), 30)
+            here = os.path.join(self.jobs, job_id)
+            held = os.path.isfile(os.path.join(here, "result.json")) or os.path.isfile(os.path.join(here, "config.json"))
+            return None if held else f"This machine no longer holds {job_id}"
+        job = f"{self._run_dir()}/jobs/{job_id}"
+        found = f"[ -f {_rq(job + '/result.json')} ] || [ -f {_rq(job + '/config.json')} ]"
+        rc, out = self._run_plain(self.plan.host.argv(f"{{ {found}; }} && echo @held || echo @gone", timeout=15), 30)
         words = out.split()
         if rc == 0 and "@held" in words:
             return None

@@ -600,8 +600,7 @@ def _told(e: urllib.error.HTTPError, key: str) -> str:
     """An error reply in its provider's words (``relay._said``), ``HTTP <status>`` when it gives none; with
     no key in them, its own or one shaped like a key."""
     from nullius.standard.calls.relay import _said
-    told = _said(e.code, e.said).rstrip(":")
-    return redact(told.replace(key, "[REDACTED]") if key else told)
+    return redact(_said(e.code, e.said, (key,)).rstrip(":"))
 
 
 def test(choice: str, env=None, *, opener=None, clock=time.monotonic) -> dict:

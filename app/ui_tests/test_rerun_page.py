@@ -28,6 +28,7 @@ from web import execute
 
 UNITS = ["t-0", "t-1", "t-2"]
 AGAIN = execution.Execution.again
+HOLDS = execution.Execution.holds
 
 
 def trial_name(k):
@@ -352,6 +353,30 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertIn("--unit t-3__u0003 --unit t-1__u0001 --from-run", self.asked[-1][1]["script"])
         r = self.post("r1", {"trials": ["t-5__u0005"]})
         self.assertEqual((r.status_code, r.json["error"]), (400, "r1 holds no trial t-5__u0005"))
+
+    def test_a_job_whose_run_was_killed_is_finished_under_the_cap_it_had(self):
+        """No result.json, no job.end, its unit under way with no result: the page offers what the command takes,
+        under the cap its run said and what its ledger spent (``rerun.killed``), its config.json held here."""
+        self.stack.enter_context(patch.object(execution.Execution, "holds", HOLDS))
+        d = self.run_of()
+        os.remove(d / "result.json")
+        os.remove(d / trial_name(2) / "result.json")
+        writer = feed.Writer(str(d / "events.jsonl"), "r1")
+        writer.emit("job.start", n_total=3, tasks=UNITS, budget={"max_usd": 4.0})
+        for k in range(3):
+            writer.emit("trial.queued", trial_name(k), agent="fake", position=k)
+        led = ledger.Ledger.create(str(d / ".work" / "ledger" / "ledger.json"), 4.0)
+        led.settle(led.reserve(0.31)[0], 0.31)
+        self.open(d.parent)
+        html = self.page("/job/r1?view=results")
+        self.assertNotIn('id="rerun-why"', html)
+        self.assertEqual(text(html, r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "$0.31 spent · Change")
+        self.assertEqual(text(html, r'<p class="small" id="rerun-budget">.*?</p>'), "Budget for the whole run: $4.00, $3.69 left.")
+        r = self.post("r1", {"trials": [trial_name(2)]})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertIn(f"--unit {trial_name(2)} --from-run", self.asked[-1][1]["script"])
+        r = self.cap("r1", {"max_usd": "6"})
+        self.assertEqual((r.status_code, r.json["left_usd"]), (200, 5.69), r.get_data(as_text=True))
 
     def test_a_job_that_ran_on_a_host_is_finished_there(self):
         d = self.run_of(host="bench")

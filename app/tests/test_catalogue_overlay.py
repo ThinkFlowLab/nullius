@@ -12,8 +12,10 @@ from unittest.mock import patch
 
 from nullius import paths
 from nullius.catalogue import catalog, harbor_entry, storage
+from nullius.standard import cli
 from nullius.standard.contract import definitions, proofs
 from nullius.standard.requirements import install
+from nullius.standard.runner import rerun
 from .test_harbor_entry import form
 from .test_standard_definitions import AGENT, BENCH, MODULE
 from .test_standard_versions import VERSIONED
@@ -225,6 +227,15 @@ class Overlay(unittest.TestCase):
         loaded, errors = definitions.load("agent")
         self.assertEqual(loaded, [])
         self.assertTrue(any("schema" in p for p in errors))
+        # the run command and a run again say why it is refused, never that there is none
+        with self.assertRaises(SystemExit) as stopped:
+            cli._other("bot")
+        self.assertEqual(str(stopped.exception), "; ".join(errors))
+        self.assertEqual(rerun._gone("agent", "bot", None), "whose definition is refused now: " + "; ".join(errors))
+        self.assertEqual(rerun._gone("agent", "none", None), "which the catalogue no longer holds")
+        with self.assertRaises(SystemExit) as stopped:
+            cli._other("none")
+        self.assertTrue(str(stopped.exception).startswith("no agent or Module 'none'"))
         (folder / "agent.json").write_text("{")
         self.assertIsNone(definitions.get("agent", "bot"))
         self.assertTrue(definitions.load("agent")[1])

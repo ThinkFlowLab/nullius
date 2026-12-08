@@ -337,7 +337,7 @@ def again_offer(job, ex) -> dict | None:
         return {"why": "Merged from its shards' jobs: run a task again in its shard's job."}
     if ex is None or ex.plan.runner != standard_recipe.HARNESS:
         return {"why": "Not started from here: no record of where it ran."}
-    if ex.state in execution.ALIVE or job.is_running or job.is_preparing:
+    if ex.state in execution.ALIVE or job.is_running:     # ended with no result.json: killed (rerun.killed)
         return {"why": "Still running: more tasks can be started once it has ended."}
     if ex.plan.host is not None and ex.plan.host.entry not in {h.entry for h in _hosts()}:
         return {"why": f"Its host, {ex.plan.host.label}, is no longer in Settings."}
@@ -409,10 +409,16 @@ def job_cap(job, ex) -> dict | None:
         return None
     set_here = (ex.caps or {}).get(job.job_id) if ex is not None else None
     try:
-        got = rerun.budget(job.dir, cap=set_here)
+        got = rerun.budget(job.dir, _killed(job, ex), cap=set_here)
     except (OSError, ValueError, TypeError, KeyError):
         return None
     return got
+
+
+def _killed(job, ex) -> dict | None:
+    """Of a job whose run ended with no ``result.json``, the result its next run reads (``rerun.killed``); None
+    otherwise, for its own."""
+    return rerun.killed(job.dir) if job.is_preparing and ex is not None and ex.state not in execution.ALIVE else None
 
 
 @app.route("/job/<job_id>/cap", methods=["POST"])
@@ -436,7 +442,7 @@ def job_cap_change(job_id):
         cap = -1.0
     if not 0 < cap < float("inf"):
         return jsonify(ok=False, error="The spending cap is an amount in USD above zero."), 400
-    now = rerun.budget(j.dir, cap=cap)
+    now = rerun.budget(j.dir, _killed(j, ex), cap=cap)
     # nothing left (float noise included), or a cap that reads as the spend the page shows; a spend that is unknown
     # is not checked: the job's next run is refused until it is known
     if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
