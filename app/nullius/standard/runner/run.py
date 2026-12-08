@@ -2275,9 +2275,9 @@ class Run:
                               trajectory=traj, extra_logs=dict(logs or {}, **({"container-changes.txt": changes} if changes else {})),
                               environment=environment or "", retries=retry, retryable=retry_ok, serving=getattr(self, "serving", None),
                               cut=clock.get("cut"), network=self.narrowed(setup, env_def),
-                              # who served the unit: its agent's calls and its judge's and simulated user's routes
-                              served_calls=calls + ([c for side in ("judge", "simulator") for c in rl.calls(f"{tag}-{side}")]
-                                                    if rl is not None else []),
+                              # its judge's and its simulated user's calls, each on a route of its own
+                              role_calls={role: rl.calls(f"{tag}-{role}") for role in relay.ROLES} if rl is not None else None,
+                              role_models={role: getattr(self, role + "_model") for role in relay.ROLES},
                               image=(box.image if box is not None else getattr(rl, "unit_image", "")) or "")
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
         verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"
@@ -2563,7 +2563,10 @@ class Run:
         """Refused before anything is installed when the provider lists its
         models and one this run calls is not among them: every call to it
         would be refused the same way. A list that cannot be read checks
-        nothing; the first refusals then stop the run (``note_refusal``).
+        nothing; the first refusals then stop the run (``note_refusal``). One
+        refused with the key of a provider this run calls, the agent's or a
+        role's own, is said and the run goes on: a key may call a model and
+        not list them.
         A name's ``:suffix`` (OpenRouter's ``:nitro``, ``:floor``) routes the
         model it follows. A role's own provider (``role_providers``) is asked
         for that role's model alone."""
@@ -2579,13 +2582,22 @@ class Run:
         for role, p in roles.items():
             if getattr(self, role + "_model", None):
                 asked.setdefault((p, role), []).append(getattr(self, role + "_model"))
+        warned: List[str] = []
         for (provider, role), models in asked.items():
             env = self.role_env[role] if role else getattr(self, "provider_env", os.environ)
             try:
                 listed = {m["id"] for m in providers.list_models(
-                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)))}
-            except ValueError:
-                continue
+                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)), check_key=True)}
+            except ValueError as e:
+                listed = {m["id"] for m in getattr(e, "listed", ())}      # the list a refused key still got: names are checked
+                if models and getattr(e, "key_refused", False):
+                    whose = {"": "its", "judge": "the judge's", "simulator": "the user simulator's"}[role]
+                    name, key = providers.label(provider, env), providers.record(provider, env)["key"]
+                    # its key endpoint refused the key itself; a list refused may be all that key may not do
+                    warned.append(f"{name} refused {whose} key: set {key} again in Settings" if hasattr(e, "listed") else
+                                  f"{name} refused to list its models with {whose} key: check {key} in Settings")
+                    self.say("warning: " + warned[-1])
+                    self.progress.emit("models", detail="; ".join(warned), warning=True)      # a stage keeps one detail: every warning so far
             # Google lists gemini-x for models/gemini-x, and no tuned model
             unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed
                        and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")]

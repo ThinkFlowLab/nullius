@@ -417,19 +417,23 @@ def _models(content: bytes, keep=lambda row: True) -> list[dict]:
     return sorted(models.values(), key=lambda m: (m["name"].casefold(), m["id"]))
 
 
-def list_models(provider: str, env=None, *, opener=None, include_embeddings: bool = False) -> list[dict]:
+def list_models(provider: str, env=None, *, opener=None, include_embeddings: bool = False, check_key: bool = False) -> list[dict]:
     """Read model IDs from the selected provider; credentials never leave its endpoint.
 
     OpenRouter's default catalogue omits decision models; include their
     filtered catalogue too. Embeddings remain opt-in for runs needing them.
     Failure of any requested catalogue makes the list unavailable, never
     a partial list that would falsely reject a model during preflight.
+    ``check_key``: OpenRouter's key endpoint is asked too, as ``test`` asks
+    it: its lists answer any key. The failure's ``key_refused`` says whether
+    the provider refused the key, and ``listed`` holds the list that key
+    endpoint's refusal came after: a key refused there says nothing of a name.
     """
     env = os.environ if env is None else env
     provider, endpoint = split(provider)
     if provider not in PROVIDERS:
         raise ValueError("Choose a model provider.")
-    base, _, headers = _where(provider, endpoint, env)
+    base, key, headers = _where(provider, endpoint, env)
     try:
         models = _models(_get(base + "/models" + _whole(provider, headers), headers, opener))
         if provider == "openrouter":
@@ -438,10 +442,26 @@ def list_models(provider: str, env=None, *, opener=None, include_embeddings: boo
                 models += _models(_get(base + "/embeddings/models", headers, opener))
             models = list({m["id"]: m for m in models}.values())
             models.sort(key=lambda m: (m["name"].casefold(), m["id"]))
-        return models
-    except (OSError, ValueError, TypeError, http.client.HTTPException):
+    except (OSError, ValueError, TypeError, http.client.HTTPException) as e:
         # Provider errors can contain keys or private endpoint details; do not echo them.
-        raise ValueError("Model list unavailable. Enter a model ID manually.") from None
+        from nullius.standard.calls.relay import _NO_KEY
+        failed = ValueError("Model list unavailable. Enter a model ID manually.")
+        code = e.code if isinstance(e, urllib.error.HTTPError) else None
+        # a 401 or a 403; Google's 400 in its words for a key it refuses, as ``test`` reads it
+        failed.key_refused = code in (401, 403) or bool(code == 400 and "x-goog-api-key" in headers and _NO_KEY.search(_told(e, key)))
+        raise failed from None
+    if check_key and provider == "openrouter":
+        try:
+            _get(base + "/key", headers, opener)
+        except urllib.error.HTTPError as e:
+            e.close()
+            if e.code in (401, 403):
+                failed = ValueError("The provider refused the key.")
+                failed.key_refused, failed.listed = True, models
+                raise failed from None
+        except (OSError, ValueError, TypeError, http.client.HTTPException):
+            pass                                 # its key endpoint failing says nothing of the key, nor of the list
+    return models
 
 
 # what asks a provider's model list for all of it in one page

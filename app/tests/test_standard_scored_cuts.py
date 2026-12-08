@@ -202,8 +202,8 @@ class ScoredCutsTest(unittest.TestCase):
                 if isinstance(out.get(block), dict):
                     out[block] = sorted(out[block])
             out["standard"].pop("job")
-            timed = out["agent_result"]["latency"]       # how long its one call took is a time too
-            timed["duration"] = sorted(timed["duration"])
+            for timed in (out["agent_result"]["latency"], out["standard"]["roles"]["agent"]["latency"]):
+                timed["duration"] = sorted(timed["duration"])       # how long its one call took is a time too
             return out
         trials, cut_records = self.go(self.bench(["quick"], cuts=["time", "calls", "end"]), max_calls=5)
         _, base_records = self.go(self.bench(["quick"]), max_calls=5)

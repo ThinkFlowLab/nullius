@@ -33,7 +33,7 @@
     <ol class="xs-list" id="execution-stage-list">{% for st in sp.stages %}
       <li class="xs {{ st.state }}"{% if st.detail %} title="{{ st.detail }}"{% endif %}{% if st.state == 'running' %} aria-current="step"{% endif %}><i aria-hidden="true">{% if st.state == 'failed' %}<svg class="ic" aria-hidden="true"><use href="#i-octagon-x"/></svg>{% elif st.state not in ('done', 'cached') %}{{ loop.index }}{% endif %}</i><span class="xs-label"{% if st.full %} title="{{ st.full }}"{% endif %}>{{ st.label }}</span>
         {%- if st.state == 'cached' %}<span class="xs-time">cached</span>{% elif st.get('seconds') is not none and st.state in ('done', 'failed') %}<span class="xs-time">{{ st.seconds|secs }}</span>{% endif %}
-        {%- if st.state in ('running', 'failed') and st.detail and st.detail != sp.detail %}<span class="xs-detail">{{ st.detail }}</span>{% endif %}</li>{% endfor %}
+        {%- if (st.state in ('running', 'failed') or st.warning) and st.detail and st.detail != sp.detail %}<span class="xs-detail">{{ st.detail }}</span>{% endif %}</li>{% endfor %}
     </ol>
     <div class="xs-units" id="execution-units"{% if not sp.units %} hidden{% endif %}>{% if sp.units %}{% set u = sp.units %}<progress{% if u.n is not none %} max="{{ u.n or 1 }}" value="{{ u.done }}"{% endif %}></progress><span class="small"><b>{{ u.done }} / {{ u.n if u.n is not none else '?' }}</b> {{ u.noun }}{% for k in ('passed', 'failed', 'scored', 'errors') if u[k] %} · {{ u[k] }} {{ 'error' + ('' if u[k] == 1 else 's') if k == 'errors' else k }}{% endfor %}{% if u.running %} · {{ u.running }} running{% endif %}</span>{% endif %}</div>
     <details id="execution-environments"{% if not sp.units or not sp.units.environments %} hidden{% endif %}>
@@ -73,7 +73,7 @@
       else if (st.state === 'running' && st.t) li.append(el('span', 'xs-time', clock(Math.max(0, Date.now() / 1000 - st.t))));
       else if (st.seconds != null && (st.state === 'done' || st.state === 'failed')) li.append(el('span', 'xs-time', secs(st.seconds)));
       if (st.state === 'running' && st.bytes != null) li.append(el('span', 'xs-detail', Math.round(st.bytes / 1e6) + (st.total ? ' of ' + Math.round(st.total / 1e6) : '') + ' MB'));
-      else if ((st.state === 'running' || st.state === 'failed') && st.detail && st.detail !== sp.detail) li.append(el('span', 'xs-detail', st.detail));
+      else if ((st.state === 'running' || st.state === 'failed' || st.warning) && st.detail && st.detail !== sp.detail) li.append(el('span', 'xs-detail', st.detail));
     });
     while (list.children.length > sp.stages.length) list.lastElementChild.remove();
     const refused = document.getElementById('execution-refused');

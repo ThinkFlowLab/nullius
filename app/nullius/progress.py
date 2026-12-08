@@ -291,7 +291,7 @@ def fold(events: Iterable[dict]) -> dict:
         if state == "start":
             # A later part or retry starts this stage afresh; a later run of the same job adds to its seconds.
             earlier[key] = ev.get("previous_seconds") if ev.get("snapshot") else None
-            for field in ("seconds", "bytes", "total", "detail"):
+            for field in ("seconds", "bytes", "total", "detail", "warning"):
                 row.pop(field, None)
         full = label(ev)
         row["label"] = _DIGEST.sub(r"\1", full)
@@ -299,6 +299,8 @@ def fold(events: Iterable[dict]) -> dict:
             row["full"] = full
         if ev.get("detail") is not None:
             row["detail"] = ev["detail"]
+        if ev.get("warning"):
+            row["warning"] = True               # its detail stays on the page once the stage is done
         if state == "start":
             row.update(state="running", t=ev.get("t"))
         elif state in ("done", "cached", "failed"):

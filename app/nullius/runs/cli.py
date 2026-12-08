@@ -116,6 +116,7 @@ def job_detail(job: parse.Job) -> dict:
     data["score_summary"] = job.score_summary
     data["complement"] = job.complement
     data["latency"] = by_call.latency(t.dir for t in job.trials)      # over every call of its trials, as its page's Latency
+    data["by_role"] = job.by_role                                     # its trials' model usage by who called, as its page's By role
     data["narrowed"] = parse.narrowed_in(job.trials)                  # by grant its network tier narrowed, in how many trials
     for trial, raw in zip(job.trials, data["trials"]):
         raw["outcome_label"] = trial.outcome_label
@@ -123,6 +124,7 @@ def job_detail(job: parse.Job) -> dict:
         raw["is_infra"] = trial.is_infra
         raw["is_regression"] = trial.is_regression
         raw["has_trace"] = trial.has_trace
+        raw["by_role"] = trial.by_role
         raw["started_at"] = _stamp(trial.started_at)
         raw["finished_at"] = _stamp(trial.finished_at)
         raw["phases"] = {k: [_stamp(a), _stamp(b)] for k, (a, b) in trial.phases.items()}
@@ -138,6 +140,7 @@ def _trial_record(trial: parse.Trial) -> dict:
     raw["is_infra"] = trial.is_infra
     raw["is_regression"] = trial.is_regression
     raw["has_trace"] = trial.has_trace
+    raw["by_role"] = trial.by_role
     raw["started_at"] = _stamp(trial.started_at)
     raw["finished_at"] = _stamp(trial.finished_at)
     raw["phases"] = {k: [_stamp(a), _stamp(b)] for k, (a, b) in trial.phases.items()}
@@ -192,6 +195,18 @@ def _latency_lines(latency: dict) -> list:
     return ["  latency:", *rows] if rows else []
 
 
+def _role_lines(rows: list) -> list:
+    """A trial's or a job's model usage by role as the pages' By role table says it: a line a role, indented as its
+    row is; none when the agent alone called."""
+    out = ["  by role:"] if rows else []
+    for r in rows:
+        timed = "".join(f" · mean {name} {'—' if r[key] is None else parse.lasted(r[key])}"        # no call took it: its cell's dash
+                        for key, name in (("ttft", "TTFT"), ("duration", "duration")))
+        out.append(f"    {'  ' * r['depth']}{r['label']}: {r['calls']} call{'' if r['calls'] == 1 else 's'} · input {r['input']} · "
+                   f"output {r['output']} · cost {'—' if r['cost_usd'] is None else '$%.4f' % r['cost_usd']}{timed}")
+    return out
+
+
 def _wheel_lines(wheels: list) -> list:
     """Each wheel of its definition's folder a job's agent or Module was installed with, as the page's Wheel rows
     say it: the file's name, then the start of its sha256."""
@@ -232,7 +247,7 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     print(f"  time: total {_secs(t.dur_total)} · env {_secs(t.dur_env)} · "
           f"setup {_secs(t.dur_agent_setup)} · agent {_secs(t.dur_agent)} · "
           f"verifier {_secs(t.dur_verifier)}")
-    for line in _latency_lines(t.latency) + _network_lines(t.network_tier, t.narrowed, doc["traffic"]):
+    for line in _latency_lines(t.latency) + _role_lines(t.by_role) + _network_lines(t.network_tier, t.narrowed, doc["traffic"]):
         print(line)
     print(f"  evidence: trajectory {'recorded' if t.has_trajectory else 'absent'} · "
           f"trace {'recorded' if t.has_trace else 'absent'} · "
@@ -391,7 +406,7 @@ def _show(args) -> int:
     bands = row["score_bands"]
     if bands:
         print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
-    for line in (_latency_lines(by_call.latency(t.dir for t in job.trials))
+    for line in (_latency_lines(by_call.latency(t.dir for t in job.trials)) + _role_lines(job.by_role)
                  + _wheel_lines(job.identity.get("wheels") or []) + _network_lines(job.network_tier, job.narrowed)):
         print(line)
     summary = job.score_summary

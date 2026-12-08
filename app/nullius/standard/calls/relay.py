@@ -125,6 +125,7 @@ COMPLETION = re.compile(r"^/(?:chat/completions|completions|messages|responses|(
 # countTokens); a gateway's model can hold one (gemma3:27b)
 _NAMED = re.compile(r"^/(models|tunedModels)/([^/]+):([A-Za-z]+)$")
 VERSIONS = ("/v1/", "/v1beta/")      # the version a client puts before its path: the provider's base holds its own
+RESPONSE = re.compile(r"/responses/([^/]+)(/cancel)?")       # a Responses call made earlier, read again or ended: no call of its own
 _WHOLE = ((b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82", "image/png"), (b"\xff\xd8\xff", b"\xff\xd9", "image/jpeg"),
           (b"GIF87a", b";", "image/gif"), (b"GIF89a", b";", "image/gif"))
 _CONTEXT = re.compile(r"context[ _-]?(length|window|limit)|prompt is too long|token count .{0,40}exceeds"
@@ -1371,7 +1372,7 @@ class Relay:
             return
         tag, rest = bits[1], "/" + bits[2]
         rest = next((rest[len(v) - 1:] for v in VERSIONS if rest.startswith(v)), rest)
-        response_path = re.fullmatch(r"/responses/([^/]+)(/cancel)?", rest.split("?")[0])
+        response_path = RESPONSE.fullmatch(rest.split("?")[0])
         retrieval = response_path is not None and (h.command in ("GET", "DELETE")
                                                     or (h.command == "POST" and response_path[2]
                                                         and (tag, response_path[1]) in self.responses))

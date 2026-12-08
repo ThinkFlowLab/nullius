@@ -13,6 +13,19 @@
 </table></div>
 {% endmacro %}
 
+{#- A trial's or a job's model usage by who called (`parse.by_role`): a row a role, the side models' calls under
+    their agent's. #}
+{% macro roles_table(rows, id) %}
+<div class="table-wrap"><table class="grid compact" id="{{ id }}">
+  <thead><tr><th></th><th class="num">Calls</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cost</th><th class="num">Mean TTFT</th><th class="num">Mean duration</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr data-role="{{ r.key }}"><td><span class="depth" style="--depth:{{ r.depth }}">{{ r.label }}</span></td><td class="num">{{ r.calls }}</td><td class="num">{{ r.input|tokens('control') }}</td><td class="num">{{ r.output|tokens('control') }}</td><td class="num">{{ r.cost_usd|usd }}</td>{% for name in ('ttft', 'duration') %}<td class="num">{{ '—' if r[name] is none else r[name]|lasted }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
 {% macro usage_panel(trial, trajectory, growth=none) %}
 {% set traj = trajectory if trajectory and not trajectory.error else none %}
 {% set series = traj.token_series if traj else [] %}
@@ -24,7 +37,7 @@
 {% set output = (series|sum(attribute='completion')) if series else ((traj.final_metrics.get('total_completion_tokens') if traj else none) or trial.n_output_tokens or 0) %}
 {% set reasoning = traj.total_reasoning_tokens if traj else none %}
 {% set counted = sent or output or series or reasoning is not none %}
-{% if counted or growth or trial.latency %}
+{% if counted or growth or trial.latency or trial.by_role %}
 <div class="panel" id="task-usage">
   <h3 style="margin-top:0">Model usage</h3>
   {% if counted %}
@@ -74,6 +87,10 @@
   {% if trial.latency %}
   <h4 class="usage-section-title usage-growth-title">Latency</h4>
   {{ latency_table(trial.latency, 'usage-latency') }}
+  {% endif %}
+  {% if trial.by_role %}
+  <h4 class="usage-section-title usage-growth-title">By role</h4>
+  {{ roles_table(trial.by_role, 'usage-roles') }}
   {% endif %}
 
 </div>
