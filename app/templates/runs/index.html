@@ -110,7 +110,7 @@
   {% for g in launches %}{% set L = g.launch %}
   <section class="launch" data-launch="{{ L.key }}" id="{{ L.key|replace(':', '-') }}" aria-label="Launch {{ L.title }}">
     {% set by_runner = g.agents|map(attribute='job')|select|map(attribute='runner')|select|first %}
-    {% set words = g.agents|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
+    {% set words = (g.agents + g.controls)|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
     <header class="launch-head">
       <h2>{{ g.dataset_title if L.dataset else (L.name or g.dataset_title) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
       <span class="launch-id mono" title="{{ 'Launched together by one Run from the builder' if L.source == 'record' and not L.launch_ids else 'Shards of one launch, run on several machines' if L.launch_ids else 'Grouped: the same dataset, started within half an hour of the first' }}">{{ L.title }}</span>
