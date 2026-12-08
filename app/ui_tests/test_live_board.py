@@ -160,6 +160,37 @@ class LiveBoard(unittest.TestCase):
         # without the record: running
         self.assertTrue(self.client.get("/job/running-run/live").get_json()["running"])
 
+    def test_a_standard_run_killed_before_its_end_reads_stopped_once_no_process_holds_it(self):
+        """A standard runner killed mid-trial leaves its feed open and no record of this application's. The board
+        runs while a process holds the job's lock and settles at the feed's last event, stopped, once none does: the
+        page opens on Results. A run of this application's keeps its record's word: its runner may be on another
+        machine, whose lock this one cannot see."""
+        from nullius import execution
+        from nullius.harbor import feed
+        from nullius.standard.runner import run
+        from ui_tests.test_rerun_page import standard_job, trial_name
+        d = self.root / "killed-run"
+        standard_job(d, "killed-run")
+        w = feed.Writer(str(d / "events.jsonl"), "killed-run")
+        w.emit("job.start", n_total=1, tasks=["t-2"])
+        w.emit("trial.queued", trial_name(2), agent="fake", position=0)
+        w.emit("trial.phase", trial_name(2), phase="agent_run")
+        killed = parse.parse_job(str(d))
+        with patch.object(workspace, "load_jobs", side_effect=lambda ws, roots, runs=None: [killed]):
+            with run.hold_job(str(d)):
+                s = self.client.get("/job/killed-run/live").get_json()
+                self.assertEqual((s["state"], s["running"]), ("running", True))
+            s = self.client.get("/job/killed-run/live").get_json()
+            self.assertEqual((s["state"], s["running"], s["ended_by"], s["finished_at"]), ("finished", False, "stopped", s["tail"][-1]["ts"]))
+            self.assertEqual([t["outcome"] for t in s["trials"]], ["cancelled"])
+            page = self.client.get("/job/killed-run"); self.addCleanup(page.close)
+            self.assertIn('aria-controls="view-results" aria-selected="true"', page.get_data(as_text=True))
+            plan = execution.Plan(name="killed-run", script="true", jobs=[{"name": "killed-run"}])
+            ex = execution.Execution(plan, root=str(self.root / "runs"), run=lambda *a, **k: (0, ""))
+            ex.jobs, ex.state = str(self.root), "running"
+            with patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
+                self.assertTrue(self.client.get("/job/killed-run/live").get_json()["running"])
+
     def test_live_route_is_404_without_a_feed_or_a_job(self):
         for path in ("/job/old-run/live", "/job/nope/live"):
             r = self.client.get(path); self.addCleanup(r.close)
