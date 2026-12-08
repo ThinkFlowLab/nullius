@@ -582,6 +582,11 @@
     panel.removeAttribute('aria-busy');
     if (!fresh) { location.href = url; return; }
     const y = scrollY;
+    // A fold stays as the reader left it, whatever its labels now say.
+    const folds = new Map([...panel.querySelectorAll('details[data-fold]')].map(d => [d.dataset.fold, d.open]));
+    fresh.querySelectorAll('details[data-fold]').forEach(d => {
+      if (folds.has(d.dataset.fold)) d.open = folds.get(d.dataset.fold);
+    });
     panel.replaceChildren(...fresh.childNodes);
     if (push) history.pushState(null, '', url);
     bindWaterfall();

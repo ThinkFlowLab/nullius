@@ -32,7 +32,7 @@
     <div class="legend facets">
       {% for it in g.items %}
       {% if it.facets is defined %}
-      <details class="facet-fold"{% if it.mixed %} open{% endif %}>
+      <details class="facet-fold" data-fold="{{ g.kind }} {{ it.word }}"{% if it.mixed %} open{% endif %}>
         <summary class="chip k-{{ g.kind }}{% if it.hidden %} off{% endif %}"
                  title="{{ it.facets|length }} labels starting “{{ it.word }}”">{{ it.word }}
           <span class="faint">{{ it.facets|length }} labels</span> <b>{{ it.count }}</b></summary>
