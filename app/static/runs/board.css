@@ -42,6 +42,7 @@
 .rp .oc-setup_error { --oc: var(--setup_error); } .rp .oc-unknown { --oc: var(--unknown-mark); }
 .rp .oc-spending_cap { --oc: var(--spending_cap); } .rp .oc-scored { --oc: var(--scored); } .rp .oc-cancelled { --oc: var(--cancelled); }
 .rp .oc-scored.sb-full { --oc: var(--resolved); } .rp .oc-scored.sb-zero { --oc: var(--failed_verification); }
+.rp .sw.sb-banded { background: linear-gradient(to top, var(--resolved) 50%, var(--failed_verification) 50%); }
 .rp .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--oc); flex: none; }
 .rp .odot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--oc); flex: none; }
 .rp .adv { display: inline-block; font: 500 10.5px/16px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint);
@@ -313,7 +314,7 @@
 .rp .group-pass b { font: 600 12.5px/20px var(--mono); display: inline-block; min-width: 4ch; }
 .rp .sqs { display: inline-flex; gap: 3px; }
 /* a score from 0 to 1 as pass or fail: full and zero solid in their band's colour, partial cut in two at its score, off the edges */
-.rp .sw-fill.sb-partial { --cut: clamp(20%, var(--fill), 60%);
+.rp .sw-fill.sb-partial { --cut: clamp(var(--score-cut-min), var(--fill), var(--score-cut-max));
   background: linear-gradient(to top, var(--resolved) var(--cut), transparent var(--cut) calc(var(--cut) + 1px), var(--failed_verification) calc(var(--cut) + 1px)); }
 .rp .tt tr.in-group td:first-child { padding-left: 39px; }
 .rp .attempt-link { color: var(--text-dim); }

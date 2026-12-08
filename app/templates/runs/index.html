@@ -93,7 +93,7 @@
 </div>
 <div class="legend">
   {% for k in ORDER %}{% if totals[k] %}
-    <button class="chip oc-{{ k }}" data-outcome="{{ k }}"
+    <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}"
             title="Show runs containing a {{ LABELS[k]|lower }} trial">{{ LABELS[k] }} <b>{{ totals[k] }}</b></button>
   {% endif %}{% endfor %}
   {% set n_regr = jobs|map(attribute='n_regressions')|sum %}

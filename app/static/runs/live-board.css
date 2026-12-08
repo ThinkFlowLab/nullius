@@ -21,8 +21,8 @@
 .lb .lbo-scored.sb-full { --c: var(--resolved); } .lb .lbo-scored.sb-zero { --c: var(--failed_verification); }
 .lb .lbo-scored.sb-partial { --cut: 50%; --gap: 1px; --halves: linear-gradient(to top, var(--resolved) var(--cut),
   transparent var(--cut) calc(var(--cut) + var(--gap)), var(--failed_verification) calc(var(--cut) + var(--gap))); }
-/* a tile is cut at its score, never near enough an edge to read as full or as zero; the smaller marks at their middle */
-.lb .lb-tile.done.sb-partial { --cut: clamp(22%, var(--fill), 72%); --gap: 2px; }
+/* a tile is cut at its score, within the range Results uses too; the smaller marks at their middle */
+.lb .lb-tile.done.sb-partial { --cut: clamp(var(--score-cut-min), var(--fill), var(--score-cut-max)); --gap: 2px; }
 .lb .lb-legend .sb-partial { --cut: 4px; } .lb .lb-outcome.sb-partial { --cut: 3px; } .lb :is(.lb-mixbar .sb-partial, .lb-cap.sb-partial) { --cut: calc(50% - 1px); }
 .lb :is(.lb-tile.done.sb-partial i, .lb-legend .sb-partial i, .lb-outcome.sb-partial i, .lb-mixbar .sb-partial, .lb-cap.sb-partial) { background: var(--halves); }
 .lb .lbo-agent_error { --c: var(--agent_error); } .lb .lbo-infra_error { --c: var(--rate_limited); }
