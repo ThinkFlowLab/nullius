@@ -928,13 +928,7 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.tt-llm, .chip.tt-tool, .chip.tt-reasoning,
 .chip.tt-idle, .chip.tt-unaccounted { color: var(--text-dim); }
 
-.cov-in { background: var(--accent); }
-.cov-out {
-  background:
-    repeating-linear-gradient(45deg,
-      color-mix(in srgb, var(--text-faint) 55%, transparent) 0 3px,
-      color-mix(in srgb, var(--text-faint) 20%, transparent) 3px 6px);
-}
+.trace-coverage { grid-template-columns: 1fr; margin-top: 1rem; }
 
 /* ---- selected-span detail ---- */
 .wf-detail { min-height: 4rem; }

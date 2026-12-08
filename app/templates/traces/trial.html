@@ -407,20 +407,16 @@
   {% endif %}
   {% endif %}
 
-  {% if trace.coverage_pct %}
-  {% set uncovered = trace.totals.wall_ns - trace.instrumented_ns %}
-  <h3>Coverage</h3>
-  <div class="bar strip">
-    <span class="seg cov-in" style="flex:{{ trace.instrumented_ns }}"
-          title="Instrumented: {{ trace.instrumented_ns|nsdur }}"></span>
-    {% if uncovered > 0 %}
-    <span class="seg cov-out" style="flex:{{ uncovered }}"
-          title="Not instrumented: {{ uncovered|nsdur }}: startup, queueing and teardown the agent emitted no spans for"></span>
-    {% endif %}
-  </div>
-  {# `wall_ns` is the run the trace itself measures — the agent's own window,
-     not the trial total, which also carries image pull, setup and the verifier. #}
-  <p class="muted small">Coverage: <b>{{ trace.instrumented_ns|nsdur }}</b> of {{ trace.totals.wall_ns|nsdur }} {{ clocked }} ({{ '%.1f'|format(trace.coverage_pct) }}%). The axis spans the capture, not the whole run.</p>
+  {# A share, not a timeline: where the uncovered time falls is unknown, since
+     the spans are stamped in the container and `wall_ns` on the host. Shown
+     only when the spans miss part of the run, never as "100%"; `wall_ns` is the agent's own
+     window, not the trial total. #}
+  {% if trace.coverage_pct and trace.coverage_pct < 99.5 %}
+  <dl class="pane-stats trace-coverage">
+    <div><dt>Trace coverage</dt>
+      <dd>{{ trace.coverage_pct|share }}
+        <span class="muted small">{{ trace.instrumented_ns|nsdur }} of a {{ trace.totals.wall_ns|nsdur }} run</span></dd></div>
+  </dl>
   {% endif %}
 
   {% if trace.has_spans %}
