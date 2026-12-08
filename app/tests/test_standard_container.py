@@ -130,10 +130,13 @@ class EngineTest(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, env, clear=True))
         self.enterContext(mock.patch.object(container, "rootless", return_value=False))
         with mock.patch.object(container, "DOCKER", "docker"):
-            self.assertEqual(container.check_env(), {"DOCKER_HOST": "unix:///d.sock"})
+            got = container.check_env("j")
+            self.assertEqual(json.loads(got.pop(container.CHECK_ENGINE)), container.check_start("j"))
+            self.assertEqual(got, {"DOCKER_HOST": "unix:///d.sock"})
         with mock.patch.object(container, "DOCKER", "podman"):
-            got = container.check_env()
-            start = container.check_start()
+            got = container.check_env("j")
+            start = container.check_start("j")
+        self.assertIn(f"{container.LABEL}=j", start)     # sweep(job) finds a check its killed driver left
         engine = json.loads(got.pop(container.CHECK_ENGINE))
         self.assertEqual(got, {"DOCKER_HOST": "unix:///d.sock", "XDG_RUNTIME_DIR": "/run/user/1",
                                "CONTAINER_HOST": "unix:///p.sock"})     # no XDG folder of the user's
@@ -476,6 +479,13 @@ class ArgvTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.dirname(seen["path"])))          # gone once the relay listens
         self.assertNotIn("sk-real", json.dumps(calls))                           # no argument, no variable
         u.stop()
+
+    def test_the_relay_is_stopped_before_it_is_removed(self):
+        u, calls, _ = self.start()               # rm -f alone would kill it mid-call: that call unrecorded, its booking held
+        u.stop()
+        steps = [a for a, _ in calls if u.names["relay"] in a]
+        self.assertEqual([a[0] for a in steps[-3:]], ["stop", "logs", "rm"])
+        self.assertGreater(int(steps[-3][2]), container.relay.STOP_WAIT)
 
     def test_a_failed_start_removes_the_keys_file(self):
         u, calls, seen = self.start(fail_on=["network", "connect"])             # after the relay's run

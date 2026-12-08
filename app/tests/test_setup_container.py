@@ -80,25 +80,36 @@ class DriverContainer(unittest.TestCase):
         self.assertEqual(len(doors), 2)
         self.assertTrue(all(d.closed for d in doors))
 
-    def test_rootless_relay_doors_get_an_image_unique_names_and_reachable_addresses(self):
+    def test_rootless_relay_doors_get_an_image_unique_names_the_jobs_label_and_reachable_addresses(self):
         from types import SimpleNamespace
         opened = []
-        def door(url, *, image, job):
+        def door(url, *, image, job, container):
             d = SimpleNamespace(base='http://host.docker.internal:8000/v1',
                                 hosts={'host.docker.internal': f'10.88.0.{len(opened) + 2}'},
-                                container='door', closed=False, image=image, job=job)
+                                container='door', closed=False, image=image, job=job, name=container)
             d.start = lambda: d
             d.stop = lambda: setattr(d, 'closed', True)
             opened.append(d)
             return d
-        proc = setup_container.Process([], '/', {}, '/tmp/unused', name='fixture', image='base-img', doors=[])
+        proc = setup_container.Process([], '/', {}, '/tmp/unused', name='fixture', job='the-job', image='base-img', doors=[])
         with patch.object(container, 'Loopback', side_effect=door), \
                 patch.object(jsonl.Proc, 'request', return_value={}) as request:
             proc.request('answer', base_url='http://127.0.0.1:345/v1', judge={'base_url': 'http://127.0.0.1:678/v1'})
         self.assertEqual(request.call_args.kwargs['base_url'], 'http://10.88.0.2:8000/v1')
         self.assertEqual(request.call_args.kwargs['judge']['base_url'], 'http://10.88.0.3:8000/v1')
-        self.assertEqual(len({d.job for d in opened}), 2)
-        self.assertTrue(all(d.image == 'base-img' and d.closed for d in opened))
+        with tempfile.TemporaryDirectory() as root:                        # and the driver's own, from its environment
+            os.mkdir(root + '/.work')
+            with patch.object(setup_container.install, 'HOME', root + '/installs'), \
+                    patch.object(container, 'Loopback', side_effect=door), \
+                    patch.object(jsonl.Proc, 'start', lambda self: self), patch.object(container, '_docker'):
+                driver = setup_container.Driver({'_here': root, 'key': 'fixture'}, image='base-img', app='/source/app',
+                                                job='the-job', work=root, upstream=None, data=None, needs=[])
+                driver.start({'OPENAI_BASE_URL': 'http://127.0.0.1:11434/v1', 'EMBED_BASE_URL': 'http://127.0.0.1:9/v1'},
+                             root, root + '/log')
+        self.assertEqual(len({d.name for d in opened}), 4)                 # names differ between doors
+        self.assertEqual({d.job for d in opened}, {'the-job'})             # the label is the job's: sweep(job) finds them
+        self.assertTrue(all(d.image == 'base-img' for d in opened))
+        self.assertTrue(all(d.closed for d in opened[:2]))
 
     def test_close_removes_container_even_if_protocol_cleanup_fails(self):
         proc = setup_container.Process([], '/', {}, '/tmp/unused', name='fixture', doors=[])

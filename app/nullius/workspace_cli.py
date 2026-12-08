@@ -6,10 +6,11 @@
 
 ``list`` reads each ``workspace.json`` under the
 home directory the way the page does (``workspace.list_all``: most recently
-opened first) and prints, per workspace, its name, its label, its roots, the
-runs its parse cache holds (the page's *Cached runs*, and their ids from the
-cache's index, both known without parsing anything) and when it was last
-opened. It opens nothing and writes nothing.
+opened first) and prints, per workspace, its name, its label, its roots, its
+runs and its checks as the page counts them (``workspace_runs.counts``: its
+jobs through its parse cache, the run records under ``RUNS_DIR``, else the profile's), the job
+ids of the cache's index, and when it was last opened. It opens nothing and
+writes nothing: a job the cache does not hold is parsed and not kept.
 
 The home is ``--home``, else ``WORKSPACES_DIR``, else ``workspaces/`` in the
 working directory — the app's own rule (``workspace.home``).
@@ -23,7 +24,8 @@ import json
 import os
 import sys
 
-from nullius import workspace
+from nullius import execution, workspace, workspace_runs
+from nullius.runs import parse
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 3
@@ -31,7 +33,7 @@ EXIT_NOT_FOUND = 3
 EPILOG = """\
 examples:
   nullius workspace list
-  WORKSPACES_DIR=/srv/nullius/workspaces nullius workspace list --json
+  WORKSPACES_DIR=/srv/nullius/workspaces RUNS_DIR=/srv/nullius/runs nullius workspace list --json
   nullius workspace list --home /tmp/ws
 
 exit codes:
@@ -44,9 +46,9 @@ With --json, stdout is exactly one JSON document; everything else goes to stderr
 """
 
 
-def row(ws: workspace.Workspace) -> dict:
-    """One workspace as the page's table shows it, plus the job ids its
-    cache index names."""
+def row(ws: workspace.Workspace, counts: dict | None) -> dict:
+    """One workspace as the page's table shows it, *counts* its runs and checks
+    (None when its roots cannot be read, or one searched), plus the job ids its cache index names."""
     index, readable = workspace.job_index(ws), workspace.readable(ws)
     return {
         "name": ws.name,
@@ -55,13 +57,29 @@ def row(ws: workspace.Workspace) -> dict:
         "readable": readable,                       # else its roots are as its manifest holds them
         "roots": list(ws.roots) if readable else ws.roots,
         "job_roots": list(ws.job_roots) if readable else ws.job_roots,
-        "n_cached": ws.n_cached,
+        "runs": (counts or {}).get("runs"),
+        "checks": (counts or {}).get("checks"),
         "jobs": [{"dir": job_dir, "job_id": entry.get("job_id"), "n_trials": entry.get("n_trials"),
                   "dataset": entry.get("dataset"), "agent": entry.get("agent")}
                  for job_dir, entry in index.items()],
         "created": ws.created,
         "opened": ws.opened,
     }
+
+
+def _counts(ws: workspace.Workspace, recs: list) -> dict | None:
+    """*ws*'s runs and checks as /workspaces counts them, from *recs*, the run
+    records; None when its roots cannot be read, or one searched. Nothing written."""
+    if not workspace.readable(ws):
+        return None
+    walked = workspace.walked(ws)
+    if parse.unsearched(walked):
+        return None
+    try:
+        jobs = workspace.load_jobs(ws, walked, execution.run_ends(execution.writers(recs)), keep=False)
+    except OSError:
+        return None
+    return workspace_runs.counts(workspace_runs.grouped(jobs, recs, {os.path.realpath(r) for r in walked}))
 
 
 def _emit(doc) -> None:
@@ -78,15 +96,17 @@ def _list(args) -> int:
     if not found:
         print(f"no workspace found under {home}", file=sys.stderr)
         return EXIT_NOT_FOUND
+    recs = list(execution.recorded_runs(look=True))
+    rows = [row(ws, _counts(ws, recs)) for ws in found]
     if args.json:
-        _emit([row(ws) for ws in found])
+        _emit(rows)
         return EXIT_OK
     width = max(len(ws.name) for ws in found)
-    for ws in found:
-        r = row(ws)
+    for ws, r in zip(found, rows):
         opened = (ws.opened or "")[:16].replace("T", " ")
         print(f"{ws.name:<{width}}  {ws.label}")
-        print(f"{'':<{width}}  cached runs {r['n_cached']} · opened {opened or '—'}")
+        said = f"runs {r['runs']} · checks {r['checks']} · " if r["runs"] is not None else ""
+        print(f"{'':<{width}}  {said}opened {opened or '—'}")
         if not r["readable"]:
             print(f"{'':<{width}}  {workspace.UNREADABLE}")
         for root in workspace.walked(ws) if r["readable"] else ():

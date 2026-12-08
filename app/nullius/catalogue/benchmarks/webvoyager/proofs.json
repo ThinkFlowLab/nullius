@@ -1,0 +1,25 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "webvoyager",
+  "versions": {
+    "": {
+      "proven": {
+        "webvoyager": {
+          "units": {
+            "units": 643,
+            "passed": "643 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/643",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 643
+          }
+        }
+      }
+    }
+  }
+}

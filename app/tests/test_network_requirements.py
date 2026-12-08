@@ -58,7 +58,7 @@ class NetworkRequirements(unittest.TestCase):
                 self.assertIn(unit.names['agent'] + '-network-check', unit.started)
                 self.assertIn('--label', args)
                 self.assertNotIn('--rm', args)
-                self.assertEqual(unit.network_env['HTTPS_PROXY'], 'http://egress:3128')
+                self.assertEqual(unit.network_env['HTTPS_PROXY'], 'http://agent-egress:3128')
                 self.assertIn('relay', unit.network_env['NO_PROXY'])
                 argv, env = unit.wrap(['agent'], {}, '/workspace', [])
                 self.assertIn('HTTPS_PROXY', argv)
@@ -73,7 +73,7 @@ class NetworkRequirements(unittest.TestCase):
                                   key='fixture', network_probe='https://example.org/', probe_now=False)
             with patch.object(container, '_docker', return_value=SimpleNamespace(stdout='0', stderr='')) as docker, patch.object(unit, '_wait'):
                 unit._online()
-            self.assertEqual(unit.network_env['HTTPS_PROXY'], 'http://egress:3128')         # its proxy, still
+            self.assertEqual(unit.network_env['HTTPS_PROXY'], 'http://agent-egress:3128')         # its proxy, still
             self.assertNotIn(unit.names['agent'] + '-network-check', str(docker.call_args_list))
         from nullius.standard.runner import run
         r = run.Run.__new__(run.Run)

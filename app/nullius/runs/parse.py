@@ -927,7 +927,8 @@ def find_job_dirs(roots, strict=None) -> list[str]:
     """Return every job directory found under the given root paths.
 
     A root may itself be a job dir, or a parent containing job dirs (one level
-    down). Duplicates are dropped in first-seen order. `strict`: for a reader
+    down). Duplicates are dropped in first-seen order. A root, or a folder in
+    one, that cannot be searched is passed over (`unsearched` names the root). `strict`: for a reader
     that must know every job (who owns a judgement), a test on a folder's name:
     OSError when a root, or a folder in one whose name passes, cannot be
     searched (`uid.searched`), so a hidden job is never taken for none.
@@ -952,15 +953,39 @@ def find_job_dirs(roots, strict=None) -> list[str]:
                 os.stat(os.path.join(root, "result.json"))
             except FileNotFoundError:
                 pass
-        if looks_like_job_dir(root):
-            add(root)
-        for name in sorted(os.listdir(root)):
+        try:
+            if looks_like_job_dir(root):
+                add(root)
+            names = sorted(os.listdir(root))
+        except OSError:
+            if strict:
+                raise
+            continue
+        for name in names:
             p = os.path.join(root, name)
             if strict and strict(name):
                 job_uid.searched(p)
-            if os.path.isdir(p) and looks_like_job_dir(p):
-                add(p)
+            try:
+                if os.path.isdir(p) and looks_like_job_dir(p):
+                    add(p)
+            except OSError:
+                if strict:
+                    raise
     return found
+
+
+def listable(folder: str) -> bool:
+    """Whether *folder* can be listed: a folder without permission exists but hides its jobs."""
+    try:
+        with os.scandir(folder):
+            return True
+    except OSError:
+        return False
+
+
+def unsearched(roots) -> list:
+    """Those of *roots* that are folders ``find_job_dirs`` cannot search (another user's, say): their jobs are unknown."""
+    return [r for r in roots if os.path.isdir(r) and not listable(r)]
 
 
 def _token_totals(res: dict) -> dict:

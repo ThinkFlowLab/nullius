@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -171,9 +172,10 @@ class RunsByLaunch(unittest.TestCase):
     def test_a_later_paused_shard_has_a_resume_link(self):
         from web.runs import _launch_view
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
-        first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False)
+        first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
+                                job_state=lambda _: ("done", None), jobs=self.temp.name)
         second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
-        with patch("web.runs._control_planned", return_value=""):
+        with patch("nullius.workspace_runs.control_planned", return_value=""):
             self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
     def test_a_run_record_groups_its_jobs_and_names_the_ones_not_written_yet(self):
@@ -187,6 +189,10 @@ class RunsByLaunch(unittest.TestCase):
         self.assertIn("sweep-0919-claude-code", rec)                                   # named by the record, not written yet
         self.assertIn('<span class="la-state paused">', rec); self.assertIn("Open to resume", rec)
         self.assertIn(">claude-code</a>", rec)                                          # its name after the launch's prefix
+        solved = {re.findall(r'<small class="mono">([^<]*)</small>', row)[-1]: re.search(r'<td class="num lh-solved">(.*?)</td>', row, re.S).group(1)
+                  for row in re.findall(r"<tr .*?</tr>", rec, re.S)}
+        self.assertEqual(solved["sweep-0919-claude-code"], '<span class="faint">—</span>')   # no job: nothing to count, not 0 of 4
+        self.assertEqual(solved["sweep-0919-strong"], '3<span class="faint">/4</span>')
         self.assertIn("Recipe", rec)
         inferred = next(b for b in blocks(html) if "sweep-0919-nop" in b)
         self.assertNotIn("sweep-0919-strong", inferred)                                 # the record's jobs are not also inferred
@@ -203,10 +209,60 @@ class RunsByLaunch(unittest.TestCase):
             progress.Reporter(f"{ex.jobs}/std-0919").emit("refused", detail="could not install what the run needs: npm is not on this machine")
             self.addCleanup(shutil.rmtree, f"{ex.jobs}/std-0919", True)
             with patch.dict(execution.EXECUTIONS, {"r3": ex}, clear=True):
-                html = self.get("/runs")
+                html, page = self.get("/runs"), self.get("/job/std-0919")
         block = next(b for b in blocks(html) if 'data-launch="run:r3"' in b)
         self.assertIn('<span class="la-state refused" title="Refused before it started: could not install what the run needs: npm is not on this machine">', block)
+        self.assertIn('id="execution-state">refused</span>', page)                      # its page's chip, as Runs
         self.assertNotIn("not in this workspace", block)
+
+    def test_a_run_ended_before_its_job_was_written_reads_its_own_state(self):
+        """Stopped while its base image was made, or its part died there and the run was stopped at its question:
+        the job's folder holds no job. "not in this workspace" stays for a folder elsewhere, or one holding a job."""
+        from nullius import progress
+        plan = execution.Plan(name="nop-0919", script="", runner="standard", jobs=[{"name": f"nop-0919-{c}", "agent": c} for c in ("nop", "oracle")],
+                              parts=[{"id": c, "label": c, "script": "true"} for c in ("nop", "oracle")])
+        died = {"part": 1, "ends": {"nop": {"rc": 137, "at": 2.0, "label": "nop"}}}
+        for record, folder, says in (({}, "progress", "stopped"), (died, "progress", "failed"),
+                                     ({}, None, "not in this workspace"), ({}, "job", "not in this workspace")):
+            with self.subTest(says, folder=folder), tempfile.TemporaryDirectory() as root:
+                ex = execution.Execution(plan, root=root, record={"id": "r4", "state": "stopped", "launched": "nop", "started": 1.0,
+                                                                   "finished": 2.0, **record})
+                ex.jobs = self.ws.roots[0]                                      # a launch here; the workspace holds self.jobs alone
+                try:
+                    if folder == "job":
+                        write_job(ex.jobs, "nop-0919-nop", "nop", {"a": 0}, n_tasks=1)
+                    elif folder:
+                        progress.Reporter(f"{ex.jobs}/nop-0919-nop").emit("image", "start")
+                    with patch.dict(execution.EXECUTIONS, {"r4": ex}, clear=True):
+                        html, page = self.get("/runs"), self.get("/job/nop-0919-nop?workspace=active")
+                finally:
+                    shutil.rmtree(f"{ex.jobs}/nop-0919-nop", True)
+                block = next(b for b in blocks(html) if 'data-launch="run:r4"' in b)
+                self.assertIn(f'<span class="la-state {says.replace(" ", "-")}">', block)
+                self.assertIn(f"Task checks incomplete: nop {says}, oracle not run.", text_of(block))
+                if folder == "progress":
+                    self.assertIn('<a href="/job/nop-0919-nop?workspace=active">Open', block)
+                    self.assertIn(f'id="execution-state">{says}</span>', page)
+
+    def test_a_job_outside_the_workspace_links_nowhere(self):
+        """Neither its name nor Open links: the page they would open is its run's, not its job's."""
+        parts = ("nop", "oracle", "my-agent")
+        plan = execution.Plan(name="elsw-0919", script="", runner="standard", jobs=[{"name": f"elsw-0919-{p}", "agent": p} for p in parts],
+                              parts=[{"id": p, "label": p, "script": "true"} for p in parts])
+        with tempfile.TemporaryDirectory() as root:
+            ex = execution.Execution(plan, root=root, record={"id": "r6", "state": "done", "launched": "my-agent", "part": 2, "started": 1.0, "finished": 3.0,
+                                                               "ends": {p: {"rc": 0, "at": 2.0, "label": p} for p in parts}})
+            for p in parts:
+                write_job(ex.jobs, f"elsw-0919-{p}", p, {"a": 0 if p == "nop" else 1}, n_tasks=1)
+            self.jobs = [parse.parse_job(os.path.join(ex.jobs, "elsw-0919-nop"))]     # the workspace holds the nop's folder alone
+            with patch.dict(execution.EXECUTIONS, {"r6": ex}, clear=True):
+                html = self.get("/runs")
+        block = next(b for b in blocks(html) if 'data-launch="run:r6"' in b)
+        row = {i: next(r for r in re.findall(r"<tr\b.*?</tr>", block, re.S) if f"elsw-0919-{i}</small>" in r) for i in parts}
+        self.assertIn('<a href="/job/elsw-0919-nop?workspace=active">nop</a>', row["nop"])
+        for i in ("oracle", "my-agent"):
+            self.assertIn(">not in this workspace</span>", row[i])
+            self.assertNotIn("<a ", row[i])
 
     def test_a_run_of_several_is_running_one_part_and_the_rest_are_queued(self):
         # The parts run one after another: only the one launched is running. A
@@ -232,13 +288,71 @@ class RunsByLaunch(unittest.TestCase):
             page = self.get("/job/exp-1008-codex")                                     # its own page, before Harbor writes it
         self.assertIn('id="execution-state">queued</span>', page)
         self.assertIn("· the launch: running", page)
+        # it fails in codex's part, before either job is written: the run's error once, by the chip or the launch's line
+        ex.state, ex.launched, ex.part, ex.finished, ex.error = "failed", "codex", 3, 2.0, "codex run exited 1"
+        ex.ends = {a: {"rc": int(a == "codex"), "at": 2.0, "label": f"{a} run"} for a in agents[:3]}
+        with patch.dict(execution.EXECUTIONS, {"r2": ex}, clear=True):
+            failed, later = self.get("/job/exp-1008-codex"), self.get("/job/exp-1008-copilot-cli")
+        self.assertIn('id="execution-state">failed</span>', failed)
+        self.assertIn('id="execution-error">codex run exited 1</span>', failed); self.assertIn('id="execution-run" hidden>', failed)
+        self.assertIn('id="execution-state">not run</span>', later)
+        self.assertNotIn('id="execution-error"', later); self.assertIn("· the launch: failed · codex run exited 1", later)
+
+    def test_a_page_opened_at_a_pause_ends_as_a_reload_draws_it(self):
+        """Its part died and the run asks whether to go on. The page opened then, its own script answered the end,
+        after Continue or after its own Stop, draws what the page served after the end draws: no Stop, the run's
+        error once, the job's own state in its chip. Its Delete comes with a reload alone."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node runs the page's script")
+        plan = execution.Plan(name="nop-0919", script="", runner="standard", jobs=[{"name": f"nop-0919-{c}", "agent": c} for c in ("nop", "oracle")],
+                              parts=[{"id": c, "label": c, "script": "true"} for c in ("nop", "oracle")])
+
+        def line(html):      # the run's line: each part by its id, else its class, whether it is hidden, and its text
+            row = re.search(r'<div class="execution-line">(.*?)</div>', html, re.S).group(1)
+            return [[(re.search(r'\bid="([^"]*)"', a) or re.search(r'\bclass="([^"]*)"', a))[1], bool(re.search(r"\shidden\b", a)), text_of(inner)]
+                    for _, a, inner in re.findall(r"<(span|button|a)\b([^>]*)>(.*?)</\1>", row, re.S)]
+        program = r"""
+const vm = require('vm');
+const [source, data, line, answer, stop] = JSON.parse(process.argv[1]), kids = [], others = {};
+const node = (id, className, hidden, textContent = '') => ({id, className, hidden, textContent, dataset: {}, children: [], on: {},
+  remove() { const i = kids.indexOf(this); if (i >= 0) kids.splice(i, 1); },
+  after(e) { kids.splice(kids.indexOf(this) + 1, 0, e); }, before(e) { kids.splice(kids.indexOf(this), 0, e); },
+  addEventListener(k, f) { this.on[k] = f; }, querySelector() { return this; }, replaceChildren() {}});
+for (const [key, hidden, text] of line) kids.push(key.startsWith('execution-') ? node(key, '', hidden, text) : node('', key, hidden, text));
+const box = Object.assign(node('execution', '', false), {dataset: data}), button = kids.find(k => k.id === 'execution-stop');
+const document = {createElement: () => node('', '', false),
+  getElementById: id => id === 'execution' ? box : kids.find(k => k.id === id) || (others[id] ||= node(id, '', false))};
+vm.runInNewContext(source, {document, setTimeout() {}, nulliusFetch: async (url, o) => ({ok: true, json: async () => o.method ? {state: 'stopping'} : answer})});
+if (stop) button.on.click({target: button});
+setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className, !!k.hidden, k.textContent.trim().split(/\s+/).join(' ')]))));
+"""
+        for stop in (False, True):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as root:
+                ex = execution.Execution(plan, root=root, record={"id": "r5", "state": "paused", "launched": "nop", "part": 1, "started": 1.0,
+                                                                   "ends": {"nop": {"rc": 137, "at": 2.0, "label": "nop"}}})
+                ex.jobs = self.ws.roots[0]
+                with patch.dict(execution.EXECUTIONS, {"r5": ex}, clear=True):
+                    opened = self.get("/job/nop-0919-nop")
+                    if stop:                    # stopped at its question
+                        ex.state, ex.finished = "stopped", 3.0
+                    else:                       # continued, and the next part died too
+                        ex.state, ex.launched, ex.part, ex.finished, ex.error = "failed", "oracle", 2, 3.0, "nop exited 137; oracle exited 137"
+                        ex.ends["oracle"] = {"rc": 137, "at": 3.0, "label": "oracle"}
+                    answer, reloaded = json.loads(self.get("/run/r5?since=0&job=nop-0919-nop")), self.get("/job/nop-0919-nop")
+                box = re.search(r'<section class="execution"[^>]*>', opened).group(0)
+                script = re.search(r"<script>(.*?)</script>", opened.split(box, 1)[1], re.S).group(1)
+                data = dict(re.findall(r'\bdata-([a-z]+)="([^"]*)"', box))
+                self.assertIn("execution-stop", json.dumps(line(opened)))
+                drawn = subprocess.run([node, "-e", program, json.dumps([script, data, line(opened), answer, stop])], check=True, capture_output=True, text=True)
+                self.assertEqual(json.loads(drawn.stdout), [p for p in line(reloaded) if p[0] != "small run-delete"])
 
     def test_a_standard_launch_draws_its_controls_whatever_their_state(self):
         # A standard job carries a runner; its declared controls are still task checks, before and after they are written.
         def standard(job, control=""):
             path = Path(job.dir) / "config.json"
             cfg = json.loads(path.read_text())
-            cfg.update(runner="standard", runner_label="Nullius",
+            cfg.update(runner="standard", runner_label="Nullius", runner_items=["problem", "problems"],
                        standard={"control": {"name": control, "source": "nullius"}} if control else {})
             path.write_text(json.dumps(cfg))
             return parse.parse_job(job.dir)
@@ -249,7 +363,9 @@ class RunsByLaunch(unittest.TestCase):
         cases = (  # record, controls written with their trials, the states drawn, the task-check line
             ({"state": "running", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0}},
              ["running", "queued"], "Not checked yet: a control has not finished."),
-            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": 0}},
+            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": "CancelledError"}},
+             ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),           # Stop cut b short
+            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {}}, {"nop": {"a": 0}},           # before the agent wrote its job
              ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),
             ({"state": "failed", "launched": "oracle", "part": 2, "ends": {"my-agent": done, "nop": done, "oracle": dict(done, rc=1)}},
              {"nop": {t: 0 for t in "abcd"}, "oracle": {"a": 1}}, ["finished", "failed"], "Task checks incomplete: oracle failed."),
@@ -260,7 +376,7 @@ class RunsByLaunch(unittest.TestCase):
         )
         for record, written, states, line in cases:
             with self.subTest(record["state"], line=line), tempfile.TemporaryDirectory() as root:
-                self.jobs = [standard(write_job(root, "std-1113-my-agent", "my-agent", {t: 1 for t in "abcd"}, n_tasks=4))]
+                self.jobs = [standard(write_job(root, "std-1113-my-agent", "my-agent", {t: 1 for t in "abcd"}, n_tasks=4))] if "my-agent" in record["ends"] else []
                 for c, trials in written.items():
                     job = write_job(root, f"std-1113-{c}", c, trials, n_tasks=4)
                     if len(trials) < 4:
@@ -272,10 +388,12 @@ class RunsByLaunch(unittest.TestCase):
                     html = self.get("/runs")
                 block = next(b for b in blocks(html) if 'data-launch="run:r5"' in b)
                 self.assertIn("· 1 run · 2 checks</span>", block)
+                self.assertIn("tb-small · 4 problems", text_of(block))                    # the benchmark's word, with or without an agent job
                 self.assertEqual(block.count("<tr class="), 3)                       # every run counted is drawn
                 self.assertEqual(re.findall(r'<tr class="la-control st-([^"]+)" data-control="(\w+)"', block),
                                  list(zip(states, ("nop", "oracle"))))
                 self.assertIn(line, text_of(block))
+                self.assertNotIn("setup failure", text_of(block))
                 if record["state"] != "running":
                     self.assertNotIn("· running", text_of(block))              # the run's record wins over a result left "running"
                 self.assertNotIn("std-1113-nop&", block); self.assertNotIn("Compare these", block)   # never offered to Compare

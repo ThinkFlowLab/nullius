@@ -379,7 +379,7 @@ class Containers(unittest.TestCase):
             self.assertTrue(any(argv[i:i + len(flags)] == flags for i in range(len(argv))), what)
             self.assertNotIn("concurrency", " ".join(argv))
         with mock.patch.object(container, "podman", return_value=False):        # a driver's checks, in its own process
-            self.assertEqual(json.loads(container.check_env()[container.CHECK_ENGINE]), container.check_start())
+            self.assertEqual(json.loads(container.check_env("j")[container.CHECK_ENGINE]), container.check_start("j"))
         container.cap({})
         self.assertNotIn("--cpus", container.run_argv("img", ["a"], name="n", network="net", job="j", workdir="/w",
                                                       mounted=[], env={}, path="/bin"))
@@ -449,9 +449,9 @@ class ARun(unittest.TestCase):
         seen = {}
         real = run.jsonl.Proc
 
-        def proc(cmd, cwd, env, log, stopped=None):
+        def proc(cmd, cwd, env, log, **kw):
             seen.update(env)
-            return real(cmd, cwd, env, log, stopped=stopped)
+            return real(cmd, cwd, env, log, **kw)
         with mock.patch.object(run.jsonl, "Proc", proc):
             job = run.run(self.b, self.a, model="m", provider="custom", jobs_root=self.tmp, env=self.env, limit=1,
                           say=lambda s: None, unsandboxed=True, constraints={"gpu_ids": [1], "concurrency": 1})

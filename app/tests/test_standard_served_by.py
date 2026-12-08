@@ -469,6 +469,9 @@ class TheRun(WithUpstream):
         with self.assertRaisesRegex(run.Refused, "names m-other, which this run does not call"):
             self.make(reasoning={"m-1": "high", "m-other": "low"})
         self.assertEqual(self.make(provider="openai", env={"OPENAI_API_KEY": "sk-x"}, reasoning={"m-1": "high"}).reasoning, {"m-1": "high"})
+        gemini = dict(self.a, model=dict(self.a.get("model") or {}, apis=["gemini"]))      # its calls in Gemini's own API: never set
+        with self.assertRaisesRegex(run.Refused, r"--reasoning m-1: called in Gemini's own API"):
+            self.make(other=gemini, provider="google", env={"GOOGLE_API_KEY": "g"}, reasoning={"m-1": "high"})
 
     def test_a_provider_that_routes_no_model_to_several_is_refused_before_any_unit(self):
         for provider, env in (("openai", {"OPENAI_API_KEY": "sk-x"}), ("anthropic", {"ANTHROPIC_API_KEY": "x"}),

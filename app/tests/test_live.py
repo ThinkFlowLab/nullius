@@ -734,7 +734,7 @@ class EndedByRunner(unittest.TestCase):
         a = next(t for t in b.trials if t.trial == "a")
         self.assertEqual((a.state, a.outcome, a.finished_at), ("done", "cancelled", stopped_at))
         self.assertEqual((b.counts()["running"], b.counts()["completed"], b.counts()["pending"], b.counts()["not_run"]), (0, 2, 0, 2))
-        self.assertEqual(b.notices[-1], "The run was stopped at 08:00:58Z before Harbor wrote job.end: 1 trial cancelled, 2 never started.")
+        self.assertEqual(b.notices[-1], "The run was stopped at 08:00:58Z before it recorded its end: 1 trial cancelled, 2 never started.")
         snap = b.snapshot()
         self.assertEqual((snap["state"], snap["running"], snap["ended_by"]), ("finished", False, "stopped"))
         self.assertNotIn("ended_by", board_of(*lines, now=now).snapshot())                     # absent unless the runner ended it
@@ -770,6 +770,26 @@ class EndedByRunner(unittest.TestCase):
             self.assertEqual((snap["state"], snap["ended_by"], snap["counts"]["running"]), ("finished", "failed", 0))
             self.assertIn("The run was failed at 08:01:10Z", snap["notices"][-1])
             self.assertEqual(live.snapshot(d, now=start + timedelta(seconds=100))["state"], "running")   # without it
+
+    def test_a_feed_no_process_holds_settles_at_its_last_event(self):
+        """A runner killed before its end leaves its feed open and no record: ``held``, asked only while the feed is
+        open, says whether a process still holds the job. One none holds settles at the feed's last event, stopped."""
+        start, lines = self.lines()
+        now = start + timedelta(seconds=100)
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "events.jsonl").write_text("\n".join(lines) + "\n")
+            self.assertEqual(live.snapshot(d, now=now, held=lambda: True)["state"], "running")
+            snap = live.snapshot(d, now=now, held=lambda: False)
+            self.assertEqual((snap["state"], snap["running"], snap["ended_by"], snap["finished_at"], snap["counts"]["running"]),
+                             ("finished", False, "stopped", "2026-09-14T08:00:30Z", 0))
+            self.assertEqual(snap["notices"][-1], "The run was stopped at 08:00:30Z before it recorded its end: 1 trial cancelled, 2 never started.")
+            failed = live.snapshot(d, now=now, ended=("failed", start + timedelta(seconds=70)), held=lambda: False)
+            self.assertEqual((failed["ended_by"], failed["finished_at"]), ("failed", "2026-09-14T08:01:10Z"))   # a record's word first
+
+            def asked():
+                raise AssertionError("asked of a feed with its own end")
+            Path(d, "events.jsonl").write_text("\n".join(lines + [ev(7, "job.end", trial=None, ts=at_(start, 41))]) + "\n")
+            self.assertNotIn("ended_by", live.snapshot(d, now=now, held=asked))
 
 
 def at_(start, sec):

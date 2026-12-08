@@ -290,7 +290,8 @@ class Reads(Case):
         workspace.save(other)
         self.assertEqual([j["job_id"] for j in self.get(f"/jobs?workspace={other.name}").json], ["oracle-b"])
         self.assertEqual(self.get(f"/jobs/oracle-a?workspace={other.name}").status_code, 404)
-        self.assertEqual(sorted(w["name"] for w in self.get("/workspaces").json), sorted([other.name, web.shared.STATE["workspace"].name]))
+        self.assertEqual({w["name"]: (w["runs"], w["checks"]) for w in self.get("/workspaces").json},
+                         {other.name: (0, 1), web.shared.STATE["workspace"].name: (0, 2)})
         for path in ("/jobs", "/jobs/oracle-a", "/leaderboard", "/compare?job=oracle-a&job=oracle-b", "/jobs/oracle-a/judgements"):
             r = self.get(path + ("&" if "?" in path else "?") + "workspace=nope")
             self.assertEqual((r.status_code, r.json), (404, {"error": "no workspace 'nope'"}), path)
