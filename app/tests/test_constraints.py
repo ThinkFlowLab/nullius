@@ -379,7 +379,7 @@ class Containers(unittest.TestCase):
             self.assertTrue(any(argv[i:i + len(flags)] == flags for i in range(len(argv))), what)
             self.assertNotIn("concurrency", " ".join(argv))
         with mock.patch.object(container, "podman", return_value=False):        # a driver's checks, in its own process
-            self.assertEqual(json.loads(container.check_env()[container.CHECK_ENGINE]), container.check_start())
+            self.assertEqual(json.loads(container.check_env("j")[container.CHECK_ENGINE]), container.check_start("j"))
         container.cap({})
         self.assertNotIn("--cpus", container.run_argv("img", ["a"], name="n", network="net", job="j", workdir="/w",
                                                       mounted=[], env={}, path="/bin"))

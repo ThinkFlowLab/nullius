@@ -129,7 +129,9 @@ def benchmark_page(key):
                            deletable=os.path.isfile(os.path.join(paths.catalogue_dir(), catalog.BENCHMARKS, key, catalog.ENTRY)),
                            restore_bundle=storage.can_restore("benchmarks", key, catalog.ROOT),
                            local=shared._local_client(),
-                           providers=[(p, providers.label(p)) for p in providers.available(os.environ)])
+                           # Run control checks: the judge's providers, those set here that serve chat, which it speaks
+                           providers=[(p, providers.label(p)) for p in providers.available(os.environ, ["chat"])],
+                           fit=[providers.label(p) for p in providers.offered(["chat"])])
 
 
 # --- a dataset's tasks: browsed, chosen and kept as a task set ---------------------------------

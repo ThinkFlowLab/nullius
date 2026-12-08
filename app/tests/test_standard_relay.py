@@ -196,6 +196,24 @@ class RelayTest(unittest.TestCase):
         rec = self.relay.calls("u2")[-1]
         self.assertEqual(rec["reply"]["text"], "hello")
         self.assertEqual(rec["reply"]["usage"]["input"], 7)
+        self.post("u2n", "/chat/completions", {"model": "m", "stream": True, "stream_options": None, "messages": []})
+        self.assertEqual(Upstream.seen[-1][2]["stream_options"], {"include_usage": True})   # null is no options
+
+    def test_a_request_of_the_wrong_shape_is_answered_400_unsent(self):
+        """A model that is no name, stream options that are no object, a length that is no
+        number of bytes: each a 400 saying which, at once, held open or not."""
+        sent = len(Upstream.seen)
+        for body in ({"model": ["m"], "messages": []}, {"model": {"id": "m"}, "messages": []},
+                     {"model": "m", "stream": True, "stream_options": "x", "messages": []}):
+            status, said = self.post("ushape", "/chat/completions", body)
+            self.assertEqual(status, 400, body)
+            self.assertIn(b"not ", said)
+        for length in ("abc", "-1"):
+            with socket.create_connection(self.relay.server.server_address[:2], timeout=5) as s:
+                s.sendall(f"POST /ushape/v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n{{}}".encode())
+                self.assertTrue(s.recv(4096).startswith(b"HTTP/1.0 400 "), length)
+        self.assertEqual(len(Upstream.seen), sent)
+        self.assertEqual(self.relay.calls("ushape"), [])
 
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):
@@ -912,6 +930,20 @@ class KeptAlive(BaseHTTPRequestHandler):
         if body.get("mode") == "429":
             return self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json",
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
+        if body.get("mode") == "quote-key":      # a refused key's 401 quotes it; streamed, in two parts that split it
+            key = self.headers["Authorization"].split()[-1].encode()
+            said = b'{"error":{"message":"Incorrect API key provided: %s"}}' % key
+            if not body.get("stream"):
+                return self.reply(401, said, "application/json")
+            said = b"data: %s\n\n" % said
+            self.send_response(401)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(said)))
+            self.end_headers()
+            half = said.index(key) + 3
+            self.wfile.write(said[:half])
+            time.sleep(0.05)
+            return self.wfile.write(said[half:])
         if self.path.endswith("/messages"):
             if body.get("stream"):
                 return self.reply(200, MSG_SSE, "text/event-stream")
@@ -1212,6 +1244,21 @@ class PassThroughTest(unittest.TestCase):
             with open(os.path.join(d, name)) as f:
                 self.assertNotIn("SECRETSECRET", f.read())
 
+    def test_a_key_the_provider_quotes_never_reaches_the_reply_or_the_record(self):
+        """A provider's error can quote the key it refused: cut out of what the agent reads, streamed or not,
+        and out of every file of the record, its exchanges kept or not. The rest of its words stay."""
+        for mode in ("off", "whole"):
+            r = self.relay(exchanges=mode)
+            for stream in (False, True):
+                status, _, body = self.post(r, "u", "/chat/completions", {"model": "m", "mode": "quote-key", "stream": stream})
+                self.assertEqual(status, 401)
+                self.assertIn(b"Incorrect API key provided: [REDACTED]", body)
+            self.assertEqual(["provided: [REDACTED]" in c["error"] for c in r.calls("u")], [True, True])
+            for folder, _, names in os.walk(r.dir):
+                for name in names:
+                    with open(os.path.join(folder, name), "rb") as f:
+                        self.assertNotIn(b"sk-real", f.read(), (mode, name))
+
     def test_a_run_refuses_such_a_key_before_it_starts(self):
         from nullius.standard.runner import run
         for key in ("sk-abc\r", " sk-abc", "\ufeffsk-abc", "sk-ab\u200bc"):
@@ -1253,13 +1300,19 @@ class ProcTest(unittest.TestCase):
             self.assertTrue(before + timeout <= got["deadline"] <= time.time() + timeout, got)
         q.close()
 
-    def test_a_line_that_is_not_utf8_is_raised_and_the_reader_reads_on(self):
-        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(b'caf\\xe9\\n{}\\n'); sys.stdout.flush()\n"
-        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
-        self.addCleanup(q.close)
-        with self.assertRaisesRegex(jsonl.Failed, r"x: the reply is not UTF-8: b'caf\\xe9\\n'"):
-            q.request("x", timeout=10)                      # at once, not "no reply in 10 s"
-        self.assertEqual(q.request("y", timeout=10), {})    # the line after it: the reader read on
+    def test_a_line_that_is_no_reply_is_raised_and_ends_the_program(self):
+        code = "import sys\nfor line in sys.stdin:\n    sys.stdout.buffer.write(bytes.fromhex(sys.argv[1]) + b'\\n{}\\n'); sys.stdout.flush()\n"
+        for line, said in ((b"caf\xe9", r"x: the reply is not UTF-8: b'caf\\xe9\\n'"),
+                           (b"loading upstream data...", r"x: the reply is not JSON: 'loading upstream data...\\n'"),
+                           (b"[1]", "x: the reply is not an object")):
+            with self.subTest(line):
+                q = jsonl.Proc([sys.executable, "-c", code, line.hex()], self.tmp, dict(os.environ),
+                               os.path.join(self.tmp, "log2")).start()
+                self.addCleanup(q.close)
+                with self.assertRaisesRegex(jsonl.Failed, said):
+                    q.request("x", timeout=10)              # at once, not "no reply in 10 s"
+                with self.assertRaisesRegex(jsonl.Failed, "y: the program had already ended"):
+                    q.request("y", timeout=10)              # never x's reply, the line after it
 
     def test_no_reply_in_time_is_raised(self):
         q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
@@ -1368,7 +1421,9 @@ class BackgroundResponsesTest(unittest.TestCase):
                 owner.seen.append((self.command, self.path, self.headers.get("Authorization"), raw))
                 body = json.dumps(owner.reply).encode()
                 if owner.streamed:
-                    body = b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
+                    body = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in owner.streamed) \
+                        if isinstance(owner.streamed, list) else \
+                        b'data: ' + json.dumps({"type": "response.completed", "response": owner.reply}).encode() + b'\n\ndata: [DONE]\n\n'
                 self.reply(owner.status, body, "text/event-stream" if owner.streamed else "application/json")
 
             do_POST = do_GET = do_DELETE = answer
@@ -1481,6 +1536,20 @@ class BackgroundResponsesTest(unittest.TestCase):
         self.assertEqual(self.led.state()["held_usd"], 0)
         self.assertEqual(self.led.state()["spent_usd"], 0.5)
         self.assertEqual(len([c for c in self.r.calls("u1") if "cost_usd" in c]), 1)
+
+    def test_stream_ended_before_a_terminal_response_settles_its_booking(self):
+        created = {"type": "response.created", "response": dict(self.reply, status="in_progress")}
+        error = {"type": "error", "code": "server_error", "message": "The server had an error"}
+        for i, events in enumerate(([created, error], [created])):
+            self.streamed = events
+            req = urllib.request.Request(self.r.url("u1") + "/responses", method="POST",
+                                         data=json.dumps({"model": "m", "stream": True, "input": "hi"}).encode())
+            with urllib.request.urlopen(req) as got:
+                got.read()
+            self.assertEqual(self.led.state()["held_usd"], 0)
+            self.assertAlmostEqual(self.led.state()["unsettled_usd"], 0.4 * (i + 1))
+        self.assertEqual(self.r.responses, {})
+        self.assertEqual([c["booked_usd"] for c in self.r.calls("u1")], [0.4, 0.4])
 
     def test_streamed_poll_and_uncapped_calls_also_record_usage_once(self):
         self.r.ledger = None

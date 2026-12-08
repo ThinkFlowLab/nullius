@@ -332,10 +332,12 @@ def official_as(spec: dict, provider: str) -> str:
     return (spec.get("served_as") or {}).get(provider) or served_as(spec["model"], provider)
 
 
-def available(env=os.environ) -> List[str]:
+def available(env=os.environ, apis=None) -> List[str]:
     """The choices whose setting is set (``needs``), in the order the builder
-    prefers them: OpenRouter, OpenAI, Anthropic, Google, then each custom provider."""
-    return [p for p in PROVIDERS if p in PRESETS and env.get(PRESETS[p]["key"])] + [choice("custom", e["id"]) for e in endpoints(env)]
+    prefers them: OpenRouter, OpenAI, Anthropic, Google, then each custom provider. With ``apis``, only those that
+    may serve a consumer speaking them (``offered``): a run on another is refused (``run.key_header``)."""
+    have = [p for p in PROVIDERS if p in PRESETS and env.get(PRESETS[p]["key"])] + [choice("custom", e["id"]) for e in endpoints(env)]
+    return have if apis is None else [c for c in have if split(c)[0] in offered(apis, env)]
 
 
 def embedding_problem(model: str, provider: str) -> str:

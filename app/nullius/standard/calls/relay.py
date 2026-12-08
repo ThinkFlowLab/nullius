@@ -1,9 +1,11 @@
 """The model endpoint every agent, driver and Module of a run is given.
 
 It listens on 127.0.0.1, holds the real key and adds it on the way out, so
-what it relays for never holds one: their requests carry a placeholder. Each
-unit has a route of its own, ``http://127.0.0.1:<port>/<tag>/v1``, so a call is
-known by the unit that made it without reading its content.
+what it relays for never holds one: their requests carry a placeholder, and an
+error, which can quote the key it was sent, is read whole, streamed or not, and
+passed back with the key cut out. Each unit has a route of its own,
+``http://127.0.0.1:<port>/<tag>/v1``, so a call is known by the unit that made
+it without reading its content.
 
 A reply is passed through as it arrives - a streamed one (server-sent events)
 byte for byte - and recorded once it is complete, one line per call in
@@ -1129,7 +1131,11 @@ class Relay:
                 h.send_error(413 if "long" in str(e) else 400, str(e))
                 return
         else:
-            raw = h.rfile.read(int(h.headers.get("Content-Length") or 0))
+            length = h.headers.get("Content-Length") or "0"
+            if not (length.isascii() and length.isdigit()):
+                h.send_error(400, "Content-Length is not a number of bytes")
+                return
+            raw = h.rfile.read(int(length))
         try:
             req = json.loads(raw) if raw else {}
         except ValueError:
@@ -1137,6 +1143,12 @@ class Relay:
         gemini, came = named(rest) if h.command == "POST" else None, req
         if gemini and not (isinstance(req, dict) and req):       # nothing to read a call from: Google takes other encodings, the caps none
             h.send_error(400, "a call of Gemini's API needs a JSON object as its body")
+            return
+        if isinstance(req, dict) and not isinstance(req.get("model"), (str, type(None))):
+            h.send_error(400, "the request's model is not a name")
+            return
+        if isinstance(req, dict) and not isinstance(req.get("stream_options"), (dict, type(None))):
+            h.send_error(400, "the request's stream_options is not an object")
             return
         number = None                            # a call of an agent's route kept whole: its number there, in its record and its line
         if self.exchanges is not None and agent_route(tag) and h.command == "POST":
@@ -1164,7 +1176,7 @@ class Relay:
             elif self.model:
                 req["model"] = self.model
             if req.get("stream") and rest.split("?")[0].endswith("/chat/completions"):
-                req.setdefault("stream_options", {})["include_usage"] = True
+                req["stream_options"] = dict(req.get("stream_options") or {}, include_usage=True)
             pinned = self.serving.get(req["model"]) if isinstance(req.get("model"), str) and not gemini else None
             if pinned:
                 routing_asked = req.get("provider")
@@ -1221,7 +1233,7 @@ class Relay:
             body = json.dumps({"error": {"message": "the relay could not reach the endpoint: " + self._said(e)}}).encode()
         streamed = r is not None and "text/event-stream" in kind
         whole = False                            # the reply read to its end: its connection can be kept
-        if r is not None and not streamed:
+        if r is not None and not (streamed and status == 200):      # an error is read whole, even streamed, to cut the key out
             try:
                 body, whole = r.read(), True
             except Exception as e:               # cut off mid-reply
@@ -1249,16 +1261,16 @@ class Relay:
                         candidate = candidate.get("response")
                     if isinstance(candidate, dict) and (candidate.get("object") == "response" or "output" in candidate):
                         response = candidate
+            terminal = response is not None and response.get("status") in ("completed", "failed", "incomplete", "cancelled")
             state = None
             if response_path and retrieval:
                 state = self.responses.get((tag, response_path[1]))
                 booking = booked = None
             elif (rest.split("?")[0] == "/responses" and h.command == "POST" and response
-                  and response.get("id") and (req.get("background") or response.get("status"))):
+                  and response.get("id") and (req.get("background") or terminal or response.get("status") and not streamed)):
                 state = self.responses.setdefault((tag, response["id"]),
                     {"model": req.get("model"), "model_asked": asked, "side": side,
                      "booking": booking, "booked": booked, "done": False})
-            terminal = response is not None and response.get("status") in ("completed", "failed", "incomplete", "cancelled")
             charge = state is not None and terminal and not state["done"]
             if state is not None:
                 booking, booked = (state["booking"], state["booked"]) if charge else (None, None)
@@ -1296,7 +1308,7 @@ class Relay:
                 if cost is not None:
                     rec["cost_usd"], rec["cost_from"] = cost, how
             if status != 200:
-                rec["error"] = cut_off or _said(status, body)
+                rec["error"] = cut_off or _clean(_said(status, body), self.secrets)
                 code, wait = _code(body), _retry_after(back)
                 wait = _retry_delay(body) if wait is None and status == 429 else wait
                 if code:
@@ -1365,7 +1377,7 @@ class Relay:
             back = back + [("Content-Type", kind)]
         for n, v in back:
             h.send_header(n, v)
-        if streamed:
+        if streamed and status == 200:
             if not r.getheader("Cache-Control"):
                 h.send_header("Cache-Control", "no-cache")
             try:
@@ -1398,6 +1410,9 @@ class Relay:
                 else:
                     conn.close()
                 conn = None
+            if status != 200:                    # an error can quote the key it was sent: never to the caller
+                for k in exchange_store.secret_keys(self.secrets):
+                    body = body.replace(k.encode(), b"[REDACTED]")
             h.send_header("Content-Length", str(len(body)))
             h.end_headers()
             try:
