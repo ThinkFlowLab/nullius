@@ -18,7 +18,7 @@ from flask import (
     url_for,
 )
 from markupsafe import Markup, escape
-from nullius import execution
+from nullius import execution, workspace_runs
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
 from nullius import workspace
@@ -38,19 +38,18 @@ def home():
 @app.route("/runs")
 def index():
     if shared.STATE["workspace"] is None:
-        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME), readable=workspace.readable,
-                               unreadable=workspace.UNREADABLE)
-    jobs, have, mine, grouped, runs, twice = _grouped()
+        return _start()
+    jobs, have, mine, grouped, runs, twice = here = _grouped()
     # Runs started from the builder whose job Harbor has not written yet.
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return render_template("runs/start.html", workspaces=workspace.list_all(shared.WS_HOME), readable=workspace.readable,
-                               unreadable=workspace.UNREADABLE)
+        return _start()
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
-    # Each folder by itself: of two folders of one id, the first is its launch's (``_first``), the other its own run's.
-    by_id, key = _first(jobs, have), lambda j: (j.job_id, j.dir)
+    # Each folder by itself: of two folders of one id, the first is its launch's (``workspace_runs.first``), the other
+    # its own run's.
+    by_id, key = workspace_runs.first(jobs, have), lambda j: (j.job_id, j.dir)
     ended = {key(j): shared.ended_for(j.job_id, j) if by_id[j.job_id] is not j else
              runs[j.job_id].job_state(j.job_id) if j.job_id in runs else None for j in jobs}
     # The header and the chips describe the agents' trials. A
@@ -79,57 +78,33 @@ def index():
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
     view = request.args.get("view") if request.args.get("view") in ("launch", "all") else "launch"
+    # as Workspaces counts them: the launch heads' runs, those that wrote no job too, and a second folder of one id,
+    # which only All runs lists
+    counted = workspace_runs.counts(here)
     return render_template(
         "runs/index.html", jobs=jobs, totals=totals, n_trials=n_trials,
-        n_agent_runs=len(agents), controls=controls, verdicts=verdicts, ended=ended,
+        n_agent_runs=counted["runs"], controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
-        n_checks=sum(g["n_checks"] for g in groups),
+        n_checks=counted["checks"],
     )
 
 
+def _start():
+    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them."""
+    from . import workspaces as workspaces_web
+    wss = workspace.list_all(shared.WS_HOME)
+    return render_template("runs/start.html", workspaces=wss, readable=workspace.readable, unreadable=workspace.UNREADABLE,
+                           counts=workspaces_web.counts_of(wss[:6]))
+
+
 def _grouped(ws=None):
-    """The open workspace's jobs (less those a merge stands for), the folder of
-    each it parsed by id, the run records that belong to it, the launches By
-    launch shows: the runs grouped by the launch that made them
-    (nullius.runs.launches) - the builder's run record, else the same dataset
-    within half an hour - each of their jobs' run, the record that placed it
-    in its launch, and the jobs whose run is not known: two of those records
-    name it, or two folders here have its id (the first is the one read).
-    ``ws``: another workspace's, read from its cache without opening it."""
+    """``workspace_runs.grouped`` of the open workspace's jobs and this
+    application's run records. ``ws``: another workspace's, read from its
+    cache without opening it."""
     jobs = shared._load_jobs() if ws is None else workspace.load_jobs(ws, workspace.walked(ws), shared.run_ends())
-    have, twice = {}, set()
-    for j in jobs:
-        if have.setdefault(j.job_id, j.dir) != j.dir and os.path.realpath(have[j.job_id]) != os.path.realpath(j.dir):
-            twice.add(j.job_id)
-    # The run records are the app's, not the workspace's: only those launched
-    # into this workspace's roots, or with a job already written here, belong.
-    real = _real_roots(None if ws is None else workspace.walked(ws))
-    mine = [e for e in execution.EXECUTIONS.values() if _launched_here(e, have, real)]
-    merged = launches.merged_sources(jobs)
-    jobs = [j for j in jobs if j.job_id not in merged]
-    records = {e.id: _record(e, merged, have) for e in mine}
-    runs = {}
-    for e in mine:                                # as launches.group places them: the first record that names a job
-        twice.update(n for n in records[e.id][1] if runs.setdefault(n, e) is not e)
-    return jobs, have, mine, launches.group(list(_first(jobs, have).values()), records), runs, twice
-
-
-def _first(jobs, have) -> dict:
-    """Job id -> job, of two folders of one id the first (``have``): the one a launch lists and a link opens."""
-    return {j.job_id: j for j in jobs if have[j.job_id] == j.dir}
-
-
-def _writes(ex, job_id, have) -> bool:
-    """Whether the folder a workspace holds under that name, ``have``, is the one this run writes."""
-    return job_id in have and execution.writing([ex], job_id, have[job_id]) is not None
-
-
-def _record(ex, merged=(), have=()) -> tuple:
-    """A run record as ``launches.group`` reads it, less the jobs a merge stands
-    for and those a workspace holds, ``have``, in a folder that is not the run's."""
-    names = [n for n in (str(x.get("name")) for x in ex.plan.jobs) if n not in merged and (n not in have or _writes(ex, n, have))]
-    return ex.plan.name, names, ex.started, {str(x.get("launch") or "") for x in ex.plan.jobs}
+    return workspace_runs.grouped(jobs, execution.EXECUTIONS.values(), _real_roots(None if ws is None else workspace.walked(ws)),
+                                  shared.request_memo("real_jobs"))
 
 
 def _every() -> tuple:
@@ -147,7 +122,7 @@ def _every() -> tuple:
     named = {str(x.get("name")) for e in recs for x in e.plan.jobs}
     jobs = [parse.parse_job(d, trials=False) for d in parse.find_job_dirs([e.jobs for e in recs if os.path.isdir(e.jobs)])]
     jobs = [j for j in jobs if j.job_id in named or named & set(getattr(j, "merged_from", []))]
-    every = {j.dir: j for j in jobs}, launches.group(jobs, {e.id: _record(e) for e in recs}, folders={e.id: e.jobs for e in recs})
+    every = {j.dir: j for j in jobs}, launches.group(jobs, {e.id: workspace_runs.record(e) for e in recs}, folders={e.id: e.jobs for e in recs})
     if all(j.state == "finished" for j in jobs):
         _EVERY["last"] = (key, every)
     else:
@@ -184,38 +159,11 @@ def _launch_in_every(key) -> tuple:
     return g, _runs_of(g, _by_folder(g, by_dir)[1])
 
 
-def _tally(g, by_id, owner=None) -> dict:
-    """A launch's runs, its checks (nop, oracle) apart, as the Runs page and
-    the Launches page count them: its jobs written (less those a merge stands
-    for) and those its records name and that are not written yet, each shard
-    one."""
-    merged = launches.merged_sources([by_id[i] for i in g.job_ids])
-    written, pending = [i for i in g.job_ids if i not in merged], [i for i in g.pending if i not in merged]
-    checks = sum(1 for i in written if feasibility.control_of(by_id[i])) + sum(1 for i in pending if _control_planned(i, owner))
-    return {"n_runs": len(written) + len(pending) - checks, "n_checks": checks}
-
-
 def _real_roots(roots=None) -> set:
-    """``roots`` (the open workspace's when None), links resolved: what ``_launched_here`` matches against."""
+    """``roots`` (the open workspace's when None), links resolved: what ``workspace_runs.launched_here`` matches against."""
     if roots is None:
         roots = list(shared.STATE.get("roots") or []) + list(shared.STATE.get("job_roots") or [])
     return {os.path.realpath(r) for r in roots}
-
-
-def _launched_here(ex, have, real) -> bool:
-    """A run record belongs to a workspace when its job root is one of the
-    workspace's roots, ``real`` (``_real_roots``; a Run adopts it there), or
-    the folder of one of its jobs is here, ``have``. Each record's root is
-    resolved once per request, however many workspaces ask."""
-    if any(_writes(ex, str(x.get("name")), have) for x in ex.plan.jobs):
-        return True
-    jobs_dir = getattr(ex, "jobs", None)
-    if not jobs_dir:
-        return False
-    memo = shared.request_memo("real_jobs")
-    if jobs_dir not in memo:
-        memo[jobs_dir] = os.path.realpath(jobs_dir)
-    return memo[jobs_dir] in real
 
 
 # A launch's runs, in the order the block lists them: finished first, best
@@ -252,20 +200,6 @@ def _state_of(job_id, j, ended, owner):
     if j.is_running:
         return "running"
     return "finished"
-
-
-def _control_planned(job_id, owner=None) -> str:
-    """``nop`` or ``oracle`` when a job not written yet is one of the run's
-    controls by its plan, else ''. A standard plan names a declared control
-    by that word; its setups are ``original`` or ``model``, never one."""
-    ex = (owner or shared.run_for)(job_id)
-    return "" if ex is None else next((_control_of(j) for j in ex.plan.jobs if str(j.get("name")) == job_id), "")
-
-
-def _control_of(job: dict) -> str:
-    """``nop`` or ``oracle`` when a plan's job is a control, else ''."""
-    agent = str(job.get("agent") or "").lower()
-    return agent if agent in parse.CONTROL_AGENTS else ""
 
 
 # A control in one of these states ended before it checked every task.
@@ -349,7 +283,7 @@ def offered(ws=None) -> list:
     shards' rows as Runs lists them), newest launch first, checks included, a participant's shards one run as
     the Runs page folds them."""
     jobs, have, _, grouped, runs, _ = _grouped(ws)
-    by_id = _first(jobs, have)
+    by_id = workspace_runs.first(jobs, have)
     out = []
     for g in grouped:
         rows = [{"job": by_id[i], "job_id": i, "state": "finished", "control": feasibility.control_of(by_id[i])} for i in g.job_ids]
@@ -365,7 +299,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
     jobs = [by_id[i] for i in g.job_ids]
     checks = [(j, verdicts[j.job_id]) for j in jobs if verdicts[j.job_id] is not None]
     rows = [{"job": j, "job_id": j.job_id, "state": _state_of(j.job_id, j, ended, owner)} for j in jobs if verdicts[j.job_id] is None]
-    waiting = [(i, c) for i, c in ((i, _control_planned(i, owner)) for i in g.pending) if c]
+    waiting = [(i, c) for i, c in ((i, workspace_runs.control_planned(i, owner)) for i in g.pending) if c]
     rows += [{"job": None, "job_id": i, "state": _state_of(i, None, ended, owner), "twice": i in twice} for i in g.pending if i not in dict(waiting)]
     for r in rows:
         if r["state"] == "refused":
@@ -413,7 +347,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
             "launch": g, "checks": checks, "verdict": verdict,
             "controls": controls, "checked": checked, "agents": rows,
             "n_tasks": n_tasks, "compare": finished,
-            **_tally(g, by_id, owner),
+            **workspace_runs.tally(g, by_id, owner),
             "paused": next((i for i in g.job_ids + g.pending if known and owner(i) is not None and owner(i).state == "paused"), None),
             "summary": " · ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _STATE_ORDER.get(kv[0], 9))),
             "recipe": (g.job_ids + g.pending)[0] if known and g.source == "record" and ex is not None and ex.plan.recipe else None,
@@ -434,7 +368,8 @@ def _roots_pulse() -> str:
     others = [(os.path.basename(d), d) for d in dirs if have[os.path.basename(d)] != d]
     names = lambda e: {str(x.get("name")) for x in e.plan.jobs}
     marks = [(f"run:{e.id}", e.state, 0) for e in execution.EXECUTIONS.values()
-             if _launched_here(e, have, _real_roots()) or any(n in names(e) and _writes(e, n, {n: d}) for n, d in others)]
+             if workspace_runs.launched_here(e, have, _real_roots(), shared.request_memo("real_jobs"))
+             or any(n in names(e) and workspace_runs.writes(e, n, {n: d}) for n, d in others)]
     for d in dirs:
         feed = os.path.join(d, "events.jsonl")
         marks.append((os.path.basename(d), os.path.isfile(os.path.join(d, "result.json")),
@@ -807,7 +742,7 @@ def _inventory(g, runs, wss, by_dir) -> dict:
     its Delete would take is asked only when it opens (``launch_ask``)."""
     by_id, owner = _by_folder(g, by_dir)
     return {"launch": g, "runs": runs, "why": _undeletable(runs), "shards": len(runs), "state": _most_telling(map(_run_state, runs)),
-            **_tally(g, by_id, owner), "machines": list(dict.fromkeys(e.plan.host.label if e.plan.host else "this machine" for e in runs)),
+            **workspace_runs.tally(g, by_id, owner), "machines": list(dict.fromkeys(e.plan.host.label if e.plan.host else "this machine" for e in runs)),
             "bytes": sum(map(execution.run_size, runs)), "workspaces": wss,
             # the agents its jobs recorded, and those its records name for jobs not written yet
             "agents": sorted({by_id[i].agent_label for i in g.job_ids if by_id[i].agent_label} | {str(x["agent"]) for e in runs for x in e.plan.jobs if x.get("agent")})}
