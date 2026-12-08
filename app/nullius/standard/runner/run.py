@@ -128,6 +128,7 @@ _PROBED = threading.Lock()                # a run's first unit, claimed once (Ru
 HELD: dict = {}
 LIVE: dict = {}
 JOB_LOCK = "rerun.lock"                   # shared by an ordinary run and a re-run, including name reuse
+HOLD_WAIT_SECONDS = 0.2                   # how long a start waits out a lock held for an instant before refusing
 
 
 class Refused(Exception):
@@ -138,13 +139,18 @@ def hold_job(job_dir: str):
     """Hold the job through validation and execution; closing the file releases it. Another caller is refused."""
     os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
     held = open(os.path.join(job_dir, ".work", JOB_LOCK), "a")
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    until = time.monotonic() + HOLD_WAIT_SECONDS    # the page's probe (rerun.running) holds it for an instant
+    while True:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return held
+        except OSError:
+            if time.monotonic() < until:
+                time.sleep(0.01)
+                continue
         held.close()
         raise Refused(f"another run under the job name {os.path.basename(job_dir)} is running: "
-                      "start this one once it ends, or under another name") from None
-    return held
+                      "start this one once it ends, or under another name")
 
 
 class BenchmarkRefused(Refused):
