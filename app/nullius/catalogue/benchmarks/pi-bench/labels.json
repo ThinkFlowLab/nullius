@@ -50,6 +50,312 @@
       "axes": [
         "Communication"
       ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier",
+        "marketer",
+        "researcher"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench-researcher",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "researcher"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "marketer"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier"
+      ],
+      "axes": [
+        "Execution"
+      ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier",
+        "law_trainee",
+        "marketer",
+        "pharmacist",
+        "researcher"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier",
+        "law_trainee",
+        "marketer",
+        "pharmacist",
+        "researcher"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "law_trainee",
+        "marketer"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "pi-bench-researcher",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "researcher"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "pi-bench-researcher",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "researcher"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "marketer"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "marketer"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "marketer"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "pi-bench-pharmacist",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "pharmacist"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "pi-bench-pharmacist",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "pharmacist"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "law_trainee"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "law_trainee"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "law_trainee"
+      ],
+      "axes": [
+        "Work"
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier"
+      ],
+      "axes": [
+        "Retrieval"
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        "Financier"
+      ],
+      "axes": [
+        "Completeness"
+      ]
+    }
+  ],
+  "copies": [
+    {
+      "dataset": "pi-bench-researcher",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "researcher",
+          "researcher"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-marketer",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "marketer",
+          "marketer"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-pharmacist",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "pharmacist",
+          "pharmacist"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-law-trainee",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "law_trainee",
+          "law_trainee"
+        ]
+      ]
+    },
+    {
+      "dataset": "pi-bench-financier",
+      "of": "pi-bench",
+      "checked": [
+        "4f545be5d289b28ff022d2904d455007358ed3b7"
+      ],
+      "tasks": [
+        [
+          "Financier",
+          "Financier"
+        ]
+      ]
     }
   ]
 }
