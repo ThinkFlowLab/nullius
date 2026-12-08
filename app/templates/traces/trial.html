@@ -342,10 +342,10 @@
   <div class="legend" style="margin-bottom:0">
     {% for s in trace.totals.segments %}
     {% if s.key == 'unaccounted' %}
-    <span class="chip tt-{{ s.key }}{% if filt.only %} off{% endif %}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></span>
+    <span class="chip tt-{{ s.key }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></span>
     {% else %}
-    <a class="chip tt-{{ s.key }}{% if filt.only and filt.only != s.key %} off{% endif %}" href="{{ view_url(filt.showing(s.key)) }}"
-       title="{{ 'Show every category' if filt.only == s.key else 'Show only ' ~ s.label ~ ' spans' }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></a>
+    <a class="chip tt-{{ s.key }}" href="{{ view_url(filt.showing(s.key, trace.facets)) }}"
+       title="{{ 'Show every label again' if filt.shows(s.key, trace.facets) else 'Turn off every label that is not ' ~ s.label }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></a>
     {% endif %}
     {% endfor %}
   </div>
@@ -416,7 +416,6 @@
     {% for sid in filt.span_ids %}<input type="hidden" name="hide_span" value="{{ sid }}">{% endfor %}
     {% if filt.zoom %}<input type="hidden" name="zoom" value="{{ filt.zoom }}">{% endif %}
     {% if filt.window %}<input type="hidden" name="window" value="{{ filt.window }}">{% endif %}
-    {% if filt.only %}<input type="hidden" name="only" value="{{ filt.only }}">{% endif %}
     {% if viewing %}<input type="hidden" name="trace" value="{{ viewing }}">{% endif %}
     <label for="save-as" title="Saves the filtered spans and recomputed totals in a new file; original trace and totals are preserved.{% if trace.zoomed %} Zoom is not saved.{% endif %}">Save this view as</label>
     <input id="save-as" type="text" name="filename" value="{{ default_save_name }}" required

@@ -55,7 +55,7 @@ from .spans import (
     Span, _span,
 )
 from .fold import fold_llm_requests
-from .breakdown import _PRIORITY, Breakdown, breakdown, category_of, Totals, _totals
+from .breakdown import Breakdown, breakdown, category_of, Totals, _totals
 from .waterfall import Activity, activity, Extent, extent_of, flatten, in_window, raw_extent, ticks_for
 
 def clean(values) -> tuple:
@@ -73,8 +73,7 @@ class Filter:
     """What a view is leaving out: span labels, and individual spans by id.
 
     Both take the span's subtree with them;
-    see :func:`prune`. ``only`` (``?only=<category>``) keeps the spans of one
-    breakdown category alone, with the spans that only bracket them.
+    see :func:`prune`.
 
     Immutable and canonical: every mutation returns a new Filter with its values
     sorted and deduplicated, so the same view always produces the same query
@@ -94,15 +93,12 @@ class Filter:
     # A stretch of the capture the axis is re-based on, ``<from>-<to>`` in ns from its
     # start (``?window=``): a zoom like ``zoom``, on time rather than on a span. One or the other.
     window: str = ""
-    only: str = ""
 
     @classmethod
-    def of(cls, names=(), span_ids=(), zoom=None, window=None, only=None) -> "Filter":
+    def of(cls, names=(), span_ids=(), zoom=None, window=None) -> "Filter":
         zoom = str(zoom or "").strip()
-        only = str(only or "").strip()
         return cls(names=clean(names), span_ids=clean(span_ids), zoom=zoom,
-                   window="" if zoom else _window_text(window),
-                   only=only if only in _PRIORITY else "")
+                   window="" if zoom else _window_text(window))
 
     @property
     def window_ns(self) -> tuple | None:
@@ -114,14 +110,12 @@ class Filter:
 
     @property
     def active(self) -> bool:
-        return bool(self.names or self.span_ids or self.only)
+        return bool(self.names or self.span_ids)
 
     @property
     def query(self) -> dict:
         """Arguments for ``url_for``, so any filtered view is a plain link."""
         out = {"hide": list(self.names), "hide_span": list(self.span_ids)}
-        if self.only:
-            out["only"] = self.only
         if self.zoom:
             out["zoom"] = self.zoom
         if self.window:
@@ -142,25 +136,35 @@ class Filter:
         )
 
     def toggled_name(self, name: str) -> "Filter":
-        return Filter.of(toggled(self.names, name), self.span_ids, self.zoom, self.window, self.only)
+        return Filter.of(toggled(self.names, name), self.span_ids, self.zoom, self.window)
 
     def toggled_span(self, span_id: str) -> "Filter":
-        return Filter.of(self.names, toggled(self.span_ids, span_id), self.zoom, self.window, self.only)
-
-    def showing(self, category: str) -> "Filter":
-        """Only *category*'s spans, or every category again when it is the one shown."""
-        return Filter.of(self.names, self.span_ids, self.zoom, self.window,
-                         "" if category == self.only else category)
+        return Filter.of(self.names, toggled(self.span_ids, span_id), self.zoom, self.window)
 
     def cleared(self) -> "Filter":
         """Nothing hidden. The zoom is a separate view and keeps its own reset."""
         return Filter(zoom=self.zoom, window=self.window)
 
+    def _others(self, category: str, facets: list) -> set:
+        """The labels none of whose spans are *category*'s; a label that only brackets others is never one."""
+        return {f.name for f in facets if f.categories and category not in f.categories}
+
+    def shows(self, category: str, facets: list) -> bool:
+        """Is every label of another breakdown category turned off?"""
+        others = self._others(category, facets)
+        return bool(others) and others <= set(self.names)
+
+    def showing(self, category: str, facets: list) -> "Filter":
+        """Every label of another breakdown category turned off, or back on when they all are."""
+        others = self._others(category, facets)
+        names = set(self.names) - others if self.shows(category, facets) else set(self.names) | others
+        return Filter.of(names, self.span_ids, self.zoom, self.window)
+
     def zoomed_to(self, span_id: str) -> "Filter":
-        return Filter.of(self.names, self.span_ids, span_id, only=self.only)
+        return Filter.of(self.names, self.span_ids, span_id)
 
     def unzoomed(self) -> "Filter":
-        return Filter.of(self.names, self.span_ids, only=self.only)
+        return Filter.of(self.names, self.span_ids)
 
 
 def _window_text(value) -> str:
@@ -178,6 +182,7 @@ class Facet:
     name: str
     kind: str = ""              # the commonest kind under this label, for the swatch
     count: int = 0
+    categories: tuple = ()      # the breakdown categories its spans count toward
     hidden: bool = False
 
 
@@ -276,9 +281,12 @@ def inventory(spans: list, filt: "Filter | None" = None) -> list:
     filt = filt or Filter()
     counts: dict = {}
     kinds: dict = {}
+    categories: dict = {}
     for raw in raw_spans_of(spans):
         name = raw_label(raw)
         counts[name] = counts.get(name, 0) + 1
+        if category := category_of(raw):
+            categories.setdefault(name, set()).add(category)
         seen = kinds.setdefault(name, {})
         kind = str(raw.get("kind") or "")
         seen[kind] = seen.get(kind, 0) + 1
@@ -289,6 +297,7 @@ def inventory(spans: list, filt: "Filter | None" = None) -> list:
             # "Write"); the commonest wins, since it only picks the swatch.
             kind=max(kinds[name].items(), key=lambda kv: (kv[1], kv[0]))[0],
             count=count,
+            categories=tuple(sorted(categories.get(name, ()))),
             hidden=name in filt.names,
         )
         for name, count in counts.items()
@@ -320,10 +329,6 @@ def prune(spans: list, filt: "Filter | None" = None, depth: int = 0) -> tuple:
     Copy-on-write: a subtree nothing was removed from is passed through by
     reference, so the caller's document is never mutated and saving a filtered
     view cannot corrupt the original.
-
-    With ``filt.only``, a span of another category goes alone: what it holds of
-    the one shown moves up to its place. A span that only brackets others stays
-    while it still holds one.
     """
     filt = filt or Filter()
     kept: list = []
@@ -340,13 +345,7 @@ def prune(spans: list, filt: "Filter | None" = None, depth: int = 0) -> tuple:
             if dropped:
                 removed += dropped
                 raw = dict(raw, children=children)
-        category = category_of(raw) if filt.only else filt.only
-        if category == filt.only or (category is None and children):
-            kept.append(raw)
-            continue
-        removed += 1
-        if category is not None:
-            kept.extend(children)
+        kept.append(raw)
     return kept, removed
 
 
@@ -393,7 +392,6 @@ def filtered_document(data: dict, filt: "Filter | None" = None) -> dict:
         "source_producer": str(data.get("producer") or ""),
         "hide": list(filt.names),
         "hide_span": list(filt.span_ids),
-        "only": filt.only,
         "spans_removed": removed,
         "note": (
             "totals recomputed from the spans left, by charging every instant to one "

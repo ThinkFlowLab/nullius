@@ -73,6 +73,17 @@ class Filters(unittest.TestCase):
         self.assertEqual(f.toggled_name("Write").span_ids, ("x",))
         self.assertEqual(f.toggled_span("y").names, ("Read",))
 
+    def test_a_category_turns_off_the_labels_of_the_others_and_back_on(self):
+        spans = [span("agent", kind="agent", children=[span("model", kind="llm_request"),
+                                                        span("Bash"), span("Read")])]
+        facets = trace.inventory(spans)
+        mine = trace.Filter.of(["Read"])
+        only_llm = mine.showing("llm", facets)
+        # The bracket stays: hiding it would take the LLM call with it.
+        self.assertEqual(only_llm.names, ("Bash", "Read"))
+        self.assertTrue(only_llm.shows("llm", facets))
+        self.assertEqual(only_llm.showing("llm", facets).names, ())
+
 
 class Pruning(unittest.TestCase):
     def test_hiding_a_label_takes_the_subtree_with_it(self):
@@ -93,18 +104,6 @@ class Pruning(unittest.TestCase):
         source = raw()
         trace.prune(source["spans"], trace.Filter.of(["Write"]))
         self.assertEqual(raw_ids(source["spans"]), raw_ids(raw()["spans"]))
-
-    def test_one_category_keeps_its_spans_and_the_brackets_around_them(self):
-        tool = span("tool")
-        llm = span("llm", kind="llm_request", children=[tool])
-        bracket = span("agent", kind="agent", children=[llm, span("talk", kind="llm_request")])
-        empty = span("idle-agent", kind="agent", children=[span("other", kind="llm_request")])
-        kept, removed = trace.prune([bracket, empty], trace.Filter.of(only="tool"))
-        # The LLM call goes alone: the tool it ran moves up to its place.
-        self.assertEqual(raw_ids(kept), ["agent", "tool"])
-        self.assertEqual(removed, 4)
-        self.assertEqual(trace.Filter.of(only="tool").showing("tool"), trace.Filter())
-        self.assertFalse(trace.Filter.of(only="nonsense").active)
 
     def test_a_non_dict_in_the_span_list_is_skipped_rather_than_raising(self):
         kept, _ = trace.prune(["not a span", span("a")], trace.Filter())
