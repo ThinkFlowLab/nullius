@@ -106,7 +106,7 @@ class Listed(unittest.TestCase):
                         say=lambda s: None, backend="container", units_file=run.units_file(self.file("good\nnope\n")))
             with self.assertRaisesRegex(run.Refused, "nope"):
                 r.start()
-        sweep.assert_called_once_with(r.name)
+        self.assertEqual(sweep.call_args_list, [mock.call(r.name)] * 2)      # as it starts, then as its list is refused
         self.assertTrue(r.drivers and all(d.p.poll() is not None for d in r.drivers))
         self.assertEqual(self.trials(r.job_dir), [])
 

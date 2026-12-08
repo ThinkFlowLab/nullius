@@ -652,8 +652,9 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
         counts += [sum(said(trials.get(name) or {}).get("error") == error for name in picked)
                    for error in (ledgers.ERROR, run.CANCELLED)]
         say(f"unfinished: {counts[0]} no result, {counts[1]} spending cap, {counts[2]} stopped")
-    return _again(r, job_dir, old, cfg, trials, picked, work, first_try, reason, t0=time.time(), fresh=fresh,
-                  empty=empty, capped=capped)
+    with r.name_held():
+        return _again(r, job_dir, old, cfg, trials, picked, work, first_try, reason, t0=time.time(), fresh=fresh,
+                      empty=empty, capped=capped)
 
 
 def _begin(r: "run.Run", name: str, iur: tuple, retry: int, work_unit) -> Optional[dict]:
