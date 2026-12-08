@@ -25,11 +25,9 @@ _SEGMENTS = (
     ("idle", "Idle", "idle_ns"),
 )
 
-# The residual is a segment like any other once it reaches a strip, and both
-# `segments_of` and `Breakdown.compared_to` need to name and order it.
+# The residual is a segment like any other once it reaches a strip, and
+# `segments_of` needs to name it.
 _UNACCOUNTED = ("unaccounted", "Unaccounted")
-_SEGMENT_LABELS = {key: label for key, label, _ in _SEGMENTS} | {_UNACCOUNTED[0]: _UNACCOUNTED[1]}
-_SEGMENT_ORDER = [key for key, _, _ in _SEGMENTS] + [_UNACCOUNTED[0]]
 
 # What a span's own time counts toward when a breakdown has to be recomputed for
 # a filtered view. The structural kinds are absent on purpose: `session`,
@@ -152,31 +150,6 @@ class Breakdown:
     @property
     def segments(self) -> list:
         return segments_of(self)
-
-    def compared_to(self, other: "Breakdown") -> list:
-        """`segments`, each carrying `delta_ns` against *other*.
-
-        Both sides come from this
-        same partition, so every delta is the filter's doing and nothing else —
-        whereas the difference against the producer's reported strip mixes the
-        filter up with two different ways of accounting for the same run, and on
-        a log-derived trace those disagree by minutes, not milliseconds.
-
-        A category the filter emptied keeps its entry at 0ns: dropping it would
-        hide the largest thing the filter did.
-        """
-        was = {seg["key"]: seg["ns"] for seg in other.segments}
-        out = self.segments
-        here = {seg["key"] for seg in out}
-        out.extend(
-            {"key": key, "label": _SEGMENT_LABELS[key], "ns": 0, "pct": 0.0}
-            for key in was
-            if key not in here
-        )
-        out.sort(key=lambda seg: _SEGMENT_ORDER.index(seg["key"]))
-        for seg in out:
-            seg["delta_ns"] = seg["ns"] - was.get(seg["key"], 0)
-        return out
 
     def as_totals(self) -> dict:
         """The ``totals`` block to write into a saved filtered trace."""

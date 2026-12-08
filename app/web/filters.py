@@ -117,18 +117,6 @@ def _share(value):
     return f"{value:.1f}%" if value < 10 else f"{value:.0f}%"
 
 
-@app.template_filter("nsdelta")
-def _nsdelta(value):
-    """A signed change in nanoseconds — "" when nothing moved.
-
-    A true minus sign, not a hyphen: these sit next to durations in a legend and
-    a hyphen there reads as part of the number.
-    """
-    if not value:
-        return ""
-    return ("−" if value < 0 else "+") + _nsdur(abs(value))
-
-
 @app.template_filter("tokens")
 def _tokens(value, kind="agent"):
     """Token count. For a control the zero is real, so render it as 0.

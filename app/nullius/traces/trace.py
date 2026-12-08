@@ -82,7 +82,7 @@ class Filter:
     ``zoom`` rides along but is not a filter. It names the span whose subtree the
     waterfall's axis is re-based on (``?zoom=<span id>``), and it hides nothing:
     `active`, `hides` and :func:`filtered_document` are blind to it, and the
-    breakdown, the coverage strip and the charts stay over the whole filtered
+    breakdown, the coverage gauge and the charts stay over the whole filtered
     view. It lives here because every control on the trial page links through
     `query`, and a link that dropped it would silently un-zoom the reader.
     """
@@ -237,7 +237,7 @@ class Trace:
         """How much wall clock the spans actually cover.
 
         Off `extent`, never `axis`: a zoom re-bases the waterfall, and the
-        coverage strip describes the capture, not the view.
+        coverage gauge describes the capture, not the view.
         """
         return self.extent.span_ns if self.has_spans else 0
 

@@ -236,37 +236,12 @@ class Recomputing(unittest.TestCase):
         self.assertEqual(tr.view.tool_ns, 2_000)
 
 
-class ComparedToTheUnfilteredRun(unittest.TestCase):
-    """The delta a filtered strip shows, and why it is not against the producer."""
+class TheUnfilteredBaseline(unittest.TestCase):
 
     def test_the_baseline_is_the_same_arithmetic_over_the_whole_trace(self):
         filtered = trace.load(RICH, trace.Filter.of(["Write"]))
         self.assertEqual(filtered.baseline.tool_ns, PARTITIONED_TOOL_NS)
         self.assertEqual(filtered.baseline.tool_ns, trace.load(RICH).view.tool_ns)
-
-    def test_each_delta_is_what_the_filter_took_out(self):
-        # The group, so the wait for the human inside it goes too — that is what
-        # "hiding a call takes its whole cost" means, and hiding the execution
-        # alone would leave the wait behind.
-        filtered = trace.load(RICH, trace.Filter.of([GROUP]))
-        changed = {s["key"]: s["delta_ns"] for s in filtered.view.compared_to(filtered.baseline)}
-        self.assertEqual(changed["tool"], -PARTITIONED_TOOL_NS)
-        self.assertEqual(changed["idle"], -BLOCKED_NS)
-
-    def test_hiding_a_tool_gives_its_overlap_back_to_the_call_that_ran_it(self):
-        # Not a rounding artefact: those 3.5ms were covered by both the tool span
-        # and the LLM span, and went to the tool. With the tool gone they are the
-        # call's.
-        filtered = trace.load(RICH, trace.Filter.of(["Write"]))
-        compared = filtered.view.compared_to(filtered.baseline)
-        self.assertEqual({s["key"]: s["delta_ns"] for s in compared}["llm"], 3519315)
-        self.assertEqual({s["key"]: s["ns"] for s in compared}["tool"], 0)     # an emptied category keeps its entry
-
-    def test_nothing_filtered_means_no_deltas(self):
-        tr = trace.load(RICH)
-        self.assertEqual(
-            [s["delta_ns"] for s in tr.view.compared_to(tr.baseline)], [0, 0, 0, 0]
-        )
 
 
 class Percentages(unittest.TestCase):

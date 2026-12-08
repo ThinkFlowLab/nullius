@@ -1359,7 +1359,6 @@ a.chip { text-decoration: none; }
 /* A filtered breakdown carries the change against the unfiltered one. Colour is
    not the signal — a shorter category is not "good" — so both directions use the
    same faint treatment and only the sign distinguishes them. */
-.chip .delta { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 /* ---- distribution charts ---- */
 /* Four charts, two to a row where they fit, all on the page: nothing here scrolls.
