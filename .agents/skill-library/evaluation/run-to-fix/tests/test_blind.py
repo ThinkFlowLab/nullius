@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
+import subprocess
 import sys
 from typing import List, Optional
 
@@ -136,6 +138,21 @@ class SystemicFailure(LoopCase):
     def test_read_allowed_keeps_the_message(self) -> None:
         r = self.read_systemic("harbor", "allowed")
         self.assertIn(MARKER, r.err)
+
+    def test_the_named_command_shows_the_message_for_a_path_with_a_space(self) -> None:
+        run_dir = write_job(self.jobs, "run with space", "alpha", "harbor", systemic_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_in(run_dir, None, "hidden")
+        self.assertEqual(r.code, 1, r.out + r.err)
+        self.assertNotIn(MARKER, r.out + r.err)
+        with open(self.round_file("input.json"), encoding="utf-8") as fh:
+            self.assertNotIn(MARKER, fh.read())
+        lines = [line for line in r.err.splitlines() if "A person reads it with: " in line]
+        self.assertEqual(len(lines), 1, r.err)
+        command = shlex.split(lines[0].split("A person reads it with: ", 1)[1])
+        self.assertEqual(command, ["python3", rounds.RUNS_PY, "health", run_dir])
+        shown = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertIn(MARKER, shown.stdout, shown.stdout + shown.stderr)
 
     def check_compare_hidden(self, runner: str) -> None:
         run_dir = write_job(self.jobs, "run", "alpha", runner, canary_trials())

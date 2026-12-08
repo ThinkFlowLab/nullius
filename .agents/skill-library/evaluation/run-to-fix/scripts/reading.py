@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
@@ -105,7 +106,7 @@ def health(label: str, spec: str, threshold: float, hidden: bool) -> Health:
                 counts = SYSTEMIC_COUNTS.match(v)
                 head = counts.group(0) if counts else "systemic failure"
                 refused.append(f"{label}: {head}; eval info is hidden, so its message is left out. A person reads it "
-                               f"with: python3 {runs_py()} health {path}")
+                               f"with: python3 {shlex.quote(runs_py())} health {shlex.quote(path)}")
             else:
                 refused.append(f"{label}: {v}")
             refused += [] if hidden else [f"{label}: e.g. {example}"
