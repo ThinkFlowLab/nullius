@@ -10,17 +10,20 @@ driver; and a reader asked by the upstream's own client call sends what that
 call sends, retries included, to a fake model on loopback. GPQA's driver is
 checked on what it does around its upstream: the question the script never
 asks, the vote carried from answer to score, the .env it must not load, and
-that no unit is named in its entry. Those checks need
-the upstream and the driver's environment installed under ``STANDARD_DIR``
+that no unit is named in its entry. WebArena-Infinity's driver is checked on a
+made-up upstream: what its runner is given and the verdict it reads. The other
+checks need the upstream and the driver's environment installed under ``STANDARD_DIR``
 (``cli prove KEY`` installs both) and are skipped without them; nothing here
 reaches the network."""
 from __future__ import annotations
 
+import fcntl
 import gzip
 import http.server
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -954,6 +957,237 @@ class Gpqa(unittest.TestCase):
             if any(i in text for i in set().union(*ids.values())):
                 named.append(os.path.relpath(path, repo))
         self.assertEqual(named, [])
+
+
+class WebArenaInfinity(unittest.TestCase):
+    """The driver around the upstream's runner, on a made-up upstream whose run_eval_parallel.py records what it
+    is given and writes the result.json the upstream's run_task writes: the runner gets the relay's word and none
+    of the machine's keys, one task on a port no other unit holds, and the verdict is that result.json's passed."""
+
+    ENTRY = Path(__file__).resolve().parents[1] / "nullius" / "catalogue" / "benchmarks" / "webarena-infinity"
+    TASKS = [{"id": "task_e1", "difficulty": "easy", "instruction": "Star an email.", "verify": "real-tasks/task_e1.py"},
+             {"id": "task_h1", "difficulty": "hard", "instruction": "Archive every email.", "verify": "real-tasks/task_h1.py"}]
+    # the made-up runner: task_e1 passes, task_h1 fails; with several tries, the upstream's merged layout; its errors
+    # as browser-use's history.errors() gives them, None for each step without one
+    RUNNER = """
+import json, os, sys
+args = sys.argv[1:]
+get = lambda flag: args[args.index(flag) + 1]
+task, out = get("--task-id"), get("--output-dir")
+run = os.path.join(out, "gpt_20260101_000000_parallel")
+passed = task == "task_e1"
+where = os.path.join(run, "merged", "success" if passed else "fail", task) if "--repetitions" in args else os.path.join(run, task)
+os.makedirs(where)
+with open(os.path.join(os.path.dirname(out), "seen.json"), "w") as f:
+    json.dump({"argv": args, "env": dict(os.environ)}, f)
+with open(os.path.join(where, "result.json"), "w") as f:
+    json.dump({"task_id": task, "passed": passed, "verifier_message": "made-up", "elapsed": 1.0, "steps": 3,
+               "is_done": True, "final_result": "done", "errors": [None, "a made-up error", None]}, f)
+"""
+
+    # the made-up app's sanity_check_real.py, in the shape ten of the upstream's apps ship: a solver per task, then
+    # the verifier on the state; task_e1's seed fails and its solver solves it, task_h1's seed passes and its
+    # solver breaks it. As a script (the oracle) it exits 1 when the task fails
+    SANITY = """
+import argparse, json, os, sys
+APP = os.path.dirname(os.path.abspath(__file__))
+SOLVERS = {}
+def solver(tid):
+    def put(f):
+        SOLVERS[tid] = f
+        return f
+    return put
+@solver("task_e1")
+def _e1(state):
+    state["starred"] = True
+@solver("task_h1")
+def _h1(state):
+    state["archived"] = False
+def generate_seed_state():
+    return {"starred": False, "archived": True}
+def run_single_task(task, server_url):
+    state = dict(SEED)
+    SOLVERS[task["id"]](state)
+    ok = state["starred"] if task["id"] == "task_e1" else state["archived"]
+    return task["id"], ok, "made-up verifier: " + ("passed" if ok else "failed")
+def run_tasks_sequential(tasks, port, seed_state):
+    global SEED
+    SEED = seed_state
+    with open(os.path.join(APP, "..", "..", "sanity-seen.json"), "w") as f:
+        json.dump({"port": port, "tasks": [t["id"] for t in tasks], "argv": sys.argv[1:]}, f)
+    out = [run_single_task(t, "http://localhost:%d" % port) for t in tasks]
+    for r in out:
+        print("PASS" if r[1] else "FAIL", r[0], r[2])
+    return out
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--task-id")
+    p.add_argument("--port", type=int, default=9100)
+    a = p.parse_args()
+    with open(os.path.join(APP, "real-tasks.json")) as f:
+        tasks = [t for t in json.load(f) if t["id"] == a.task_id]
+    if not all(r[1] for r in run_tasks_sequential(tasks, a.port, generate_seed_state())):
+        sys.exit(1)
+"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.up = os.path.join(self.tmp, "up")
+        os.makedirs(os.path.join(self.up, "apps", "shop"))
+        os.makedirs(os.path.join(self.up, "evaluation"))
+        with open(os.path.join(self.up, "apps", "shop", "real-tasks.json"), "w") as f:
+            json.dump(self.TASKS, f)
+        with open(os.path.join(self.up, "apps", "shop", "sanity_check_real.py"), "w") as f:
+            f.write(self.SANITY)
+        with open(os.path.join(self.up, "evaluation", "run_eval_parallel.py"), "w") as f:
+            f.write(self.RUNNER)
+        self.locks = os.path.join(self.tmp, f"nullius-webarena-infinity-{os.getuid()}")
+        self.bin = os.path.join(self.tmp, "bin")           # the sanity scripts' seed loaders run node
+        os.makedirs(self.bin)
+        with open(os.path.join(self.bin, "node"), "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(os.path.join(self.bin, "node"), 0o755)
+
+    def driver(self, entry=None, **more):
+        """``entry``: a folder with the definition's agents.json and standard.json, the bundled one's by default."""
+        env = run.base_env(self.tmp, {"NULLIUS_UPSTREAM": self.up, "NULLIUS_DATASET_ID": "shop", "TMPDIR": self.tmp,
+                                      "NULLIUS_OPTION_AGENT": "gpt", "OPENAI_API_KEY": "the-machines-key",
+                                      "ANTHROPIC_API_KEY": "the-machines-key", **more})
+        agents = os.path.join(entry or self.ENTRY, "agents.json")
+        cmd = [sys.executable, str(self.ENTRY / "driver.py"), agents, os.path.join(self.tmp, "browsers")]
+        p = jsonl.Proc(cmd, self.tmp, env, os.path.join(self.tmp, "driver.log")).start()
+        self.addCleanup(p.close)
+        return p
+
+    def answer_and_score(self, p, unit):
+        dir = os.path.join(self.tmp, unit, "workspace")
+        p.request("answer", unit=unit, dir=dir, setup="original", model="gpt-4o", base_url="http://127.0.0.1:9/u/v1", key="relay-word")
+        with open(os.path.join(dir, "seen.json")) as f:
+            seen = json.load(f)
+        return seen, p.request("score", unit=unit, dir=dir, setup="original", transcript=[], answer="done")
+
+    def test_the_runner_gets_the_relays_word_and_none_of_the_machines_keys(self):
+        seen, _ = self.answer_and_score(self.driver(), "shop__task_e1")
+        env, argv = seen["env"], seen["argv"]
+        self.assertEqual((env["OPENAI_BASE_URL"], env["OPENAI_API_KEY"]), ("http://127.0.0.1:9/u/v1", "relay-word"))
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertEqual(env["PYTHON_DOTENV_DISABLED"], "1")                  # load_dotenv() reads no .env above it
+        self.assertEqual(env["ANONYMIZED_TELEMETRY"], "false")                # browser-use makes no PostHog client
+        self.assertEqual(env["PLAYWRIGHT_BROWSERS_PATH"], os.path.join(self.tmp, "browsers"))
+        self.assertEqual([argv[i + 1] for i in map(argv.index, ("--model", "--task-id", "--workers"))], ["gpt", "task_e1", "1"])
+        self.assertNotIn("--max-steps", argv)                                # browser-use's Agent() never reads it
+        self.assertEqual(argv[argv.index("--web-app") + 1], os.path.join(self.up, "apps", "shop"))
+        self.assertNotIn("--repetitions", argv)
+        p = self.driver(NULLIUS_OPTION_AGENT="claude")
+        dir = os.path.join(self.tmp, "claude", "workspace")
+        p.request("answer", unit="shop__task_e1", dir=dir, setup="original", model="claude-sonnet-4-6-20250514",
+                  base_url="http://127.0.0.1:9/u/v1", key="relay-word")
+        with open(os.path.join(dir, "seen.json")) as f:
+            seen = json.load(f)
+        env = seen["env"]
+        self.assertEqual((env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_API_KEY"]), ("http://127.0.0.1:9/u", "relay-word"))
+        self.assertNotIn("OPENAI_API_KEY", env)
+        self.assertEqual(seen["argv"][seen["argv"].index("--model") + 1], "claude")
+        # google-genai adds /v1beta to GOOGLE_GEMINI_BASE_URL itself, and reads GEMINI_API_KEY too
+        p = self.driver(NULLIUS_OPTION_AGENT="gemini-flash", GOOGLE_API_KEY="the-machines-key", GEMINI_API_KEY="the-machines-key")
+        dir = os.path.join(self.tmp, "gemini-flash", "workspace")
+        p.request("answer", unit="shop__task_e1", dir=dir, setup="original", model="gemini-3-flash-preview",
+                  base_url="http://127.0.0.1:9/u/v1", key="relay-word")
+        with open(os.path.join(dir, "seen.json")) as f:
+            env = json.load(f)["env"]
+        self.assertEqual((env["GOOGLE_GEMINI_BASE_URL"], env["GOOGLE_API_KEY"]), ("http://127.0.0.1:9/u", "relay-word"))
+        self.assertNotIn("GEMINI_API_KEY", env)
+
+    def test_a_port_another_unit_holds_or_something_listens_on_is_never_given(self):
+        """The two ports the driver would give first on this machine: one locked by another unit, one listened on."""
+        free = []
+        for port in range(18001, 19000):
+            s = socket.socket()
+            try:
+                s.bind(("", port))
+            except OSError:
+                s.close()
+                continue
+            self.addCleanup(s.close)
+            free.append((port, s))
+            if len(free) == 2:
+                break
+        (held_port, first), (busy_port, busy) = free
+        first.close()
+        os.makedirs(self.locks, mode=0o700)
+        held = open(os.path.join(self.locks, f"{held_port}.lck"), "a")
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        busy.listen()
+        seen, _ = self.answer_and_score(self.driver(), "shop__task_e1")
+        given = int(seen["argv"][seen["argv"].index("--base-port") + 1])
+        self.assertNotIn(given, (held_port, busy_port))
+        self.assertGreater(given, busy_port)
+
+    def test_the_verdict_is_the_result_jsons_passed_with_one_try_and_with_three(self):
+        p = self.driver()
+        self.assertEqual([self.answer_and_score(p, u)[1]["passed"] for u in ("shop__task_e1", "shop__task_h1")], [True, False])
+        p = self.driver(NULLIUS_OPTION_REPETITIONS="3")
+        seen, said = self.answer_and_score(p, "shop__task_e1")
+        self.assertEqual(seen["argv"][seen["argv"].index("--repetitions"):][:3], ["--repetitions", "3", "--failed-only"])
+        self.assertEqual((said["passed"], said["reward"]), (True, 1.0))
+        self.assertEqual(said["detail"]["agent_errors"], ["a made-up error"])
+        self.assertFalse(self.answer_and_score(p, "shop__task_h1")[1]["passed"])
+
+    def control(self, p, unit, name):
+        """A control's unit as the core runs it: setup, the oracle's answer or "", then score with no setup."""
+        dir = os.path.join(self.tmp, name, unit, "workspace")
+        said = p.request("setup", unit=unit, dir=dir)
+        answer = p.request("oracle", unit=unit, dir=dir)["answer"] if name == "oracle" else ""
+        return said, p.request("score", unit=unit, dir=dir, transcript=[], answer=answer)
+
+    def sanity_seen(self):
+        with open(os.path.join(self.up, "sanity-seen.json")) as f:
+            return json.load(f)
+
+    def test_the_oracle_is_the_apps_own_sanity_script_on_the_task_its_exit_the_verdict(self):
+        p = self.driver(PATH=self.bin + os.pathsep + os.defpath)
+        said, e1 = self.control(p, "shop__task_e1", "oracle")
+        self.assertEqual(said["prompt"], "Star an email.")
+        seen = self.sanity_seen()
+        self.assertEqual((seen["tasks"], seen["argv"][:2]), (["task_e1"], ["--task-id", "task_e1"]))
+        self.assertIn(seen["port"], range(18001, 19000))
+        self.assertEqual((e1["passed"], e1["reward"]), (True, 1.0))
+        self.assertIn("made-up verifier: passed", e1["detail"]["verifier"])
+        self.assertFalse(self.control(p, "shop__task_h1", "oracle")[1]["passed"])
+
+    def test_nop_is_the_apps_own_loop_on_the_seed_state_with_no_solver_applied(self):
+        p = self.driver(PATH=self.bin + os.pathsep + os.defpath)
+        _, e1 = self.control(p, "shop__task_e1", "nop")
+        self.assertEqual((e1["passed"], e1["reward"]), (False, 0.0))          # the oracle passes it: no solver ran
+        self.assertEqual(self.sanity_seen()["tasks"], ["task_e1"])
+        self.assertTrue(self.control(p, "shop__task_h1", "nop")[1]["passed"])  # its seed state already passes
+        with self.assertRaisesRegex(jsonl.Failed, "node"):
+            self.control(self.driver(PATH=os.path.join(self.tmp, "no-node")), "shop__task_e1", "nop")
+
+    def test_a_runner_that_never_ends_is_stopped_with_the_drivers_reason_before_the_cores_limit(self):
+        """The core waits for answer on its monotonic clock; the driver's bound fires first, its reason said,
+        even when this machine's wall clock runs slower than the monotonic one (WSL's did, by 130 s in 33 min)."""
+        with open(os.path.join(self.up, "evaluation", "run_eval_parallel.py"), "w") as f:
+            f.write("import time\ntime.sleep(3600)\n")
+        entry = os.path.join(self.tmp, "entry")
+        os.makedirs(entry)
+        shutil.copy(self.ENTRY / "agents.json", entry)
+        with open(self.ENTRY / "standard.json") as f:
+            std = json.load(f)
+        std["setups"]["original"]["turn_seconds"] = limit = 130
+        with open(os.path.join(entry, "standard.json"), "w") as f:
+            json.dump(std, f)
+        slow = os.path.join(self.tmp, "slow")
+        os.makedirs(slow)
+        with open(os.path.join(slow, "sitecustomize.py"), "w") as f:      # the driver's wall clock at a quarter speed
+            f.write("import time\n_real, _t0 = time.time, time.time()\ntime.time = lambda: _t0 + (_real() - _t0) / 4\n")
+        p = self.driver(entry=entry, PYTHONPATH=slow)
+        dir = os.path.join(self.tmp, "shop__task_e1", "workspace")
+        with self.assertRaisesRegex(jsonl.Failed, "the unit's time ran out"):
+            p.request("answer", unit="shop__task_e1", dir=dir, setup="original", model="gpt-4o",
+                      base_url="http://127.0.0.1:9/u/v1", key="relay-word", timeout=limit)
 
 
 if __name__ == "__main__":
