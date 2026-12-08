@@ -97,6 +97,21 @@ class Filters(unittest.TestCase):
         self.assertEqual(len(off.names), 3)
         self.assertEqual(off.toggled_names(fold.names), trace.Filter())
 
+    def test_left_out_names_a_whole_kind_a_fold_or_its_labels(self):
+        fetches = [span(f"f{i}", name=f"Fetching page{i}") for i in range(4)]
+        spans = [span("model", kind="llm_request"), *fetches, span("Fetching")]
+
+        def left_out(*hidden):
+            filt = trace.Filter.of(hidden)
+            return [(o.name, o.extra) for o in trace.left_out(trace.facet_groups(trace.inventory(spans, filt)))]
+
+        self.assertEqual(left_out(), [])
+        self.assertEqual(left_out("model"), [("LLM", "")])
+        self.assertEqual(left_out("Fetching page1", "Fetching page2"), [("Fetching page1", ""), ("Fetching page2", "")])
+        self.assertEqual(left_out("Fetching page1", "Fetching page2", "Fetching page3"), [("Fetching", "3 of 4")])
+        everything = [f.name for f in trace.inventory(spans) if f.kind == "tool"]
+        self.assertEqual(left_out(*everything), [("Tool", "")])
+
 
 class Pruning(unittest.TestCase):
     def test_hiding_a_label_takes_the_subtree_with_it(self):

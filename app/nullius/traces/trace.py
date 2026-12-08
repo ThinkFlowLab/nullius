@@ -215,6 +215,7 @@ class Trace:
     filter: Filter = field(default_factory=Filter)
     facets: list = field(default_factory=list)      # [Facet], from the unfiltered tree
     facet_groups: list = field(default_factory=list)  # [FacetGroup], the same labels as the Filter card shows them
+    left_out: list = field(default_factory=list)      # [LeftOut], what the filter hides, by label
     hidden_spans: list = field(default_factory=list)  # [(span_id, label)] hidden by id
     hidden_count: int = 0       # spans the filter removed, subtrees included
     activity: Activity = field(default_factory=Activity)   # calls at once along the axis, over the rows drawn
@@ -380,6 +381,50 @@ class FacetGroup:
     def count(self) -> int:
         return sum(i.count for i in self.items)
 
+    @property
+    def facets(self) -> list:
+        return [f for i in self.items for f in (i.facets if isinstance(i, FacetFold) else [i])]
+
+    @property
+    def hidden(self) -> bool:
+        return all(f.hidden for f in self.facets)
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """One chip of the Filter card's Left out row: what it names and the labels it brings back."""
+
+    kind: str
+    name: str
+    names: tuple
+    extra: str = ""
+
+
+# A fold with this many labels off is one chip, "turn · 15 of 16"; fewer are named.
+LEFT_OUT_FOLD_AT = 3
+
+
+def left_out(groups: list) -> list:
+    """What the filter hides, shortest first: a whole kind, a fold, or its labels."""
+    out = []
+    for g in groups:
+        off = [f for f in g.facets if f.hidden]
+        if not off:
+            continue
+        if len(off) == len(g.facets):
+            out.append(LeftOut(g.kind, g.name, tuple(f.name for f in off)))
+            continue
+        for i in g.items:
+            if isinstance(i, FacetFold):
+                fo = [f for f in i.facets if f.hidden]
+                if len(fo) >= LEFT_OUT_FOLD_AT:
+                    out.append(LeftOut(g.kind, i.word, tuple(f.name for f in fo), f"{len(fo)} of {len(i.facets)}"))
+                else:
+                    out.extend(LeftOut(g.kind, f.name, (f.name,)) for f in fo)
+            elif i.hidden:
+                out.append(LeftOut(g.kind, i.name, (i.name,)))
+    return out
+
 
 def _natural(name: str) -> list:
     return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", name)]
@@ -506,6 +551,7 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
     totals = _totals(data.get("totals") or {})
     names = labels_by_id(raw) if filt.span_ids else {}
 
+    groups = facet_groups(facets)
     return Trace(
         # Real files emit `trial_name`; the format doc calls it `run_id`. Take
         # either, prefer what the producer actually writes.
@@ -524,7 +570,8 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
         zoom_lost=zoom_lost,
         filter=filt,
         facets=facets,
-        facet_groups=facet_groups(facets),
+        facet_groups=groups,
+        left_out=left_out(groups),
         hidden_spans=[(sid, names.get(sid, sid)) for sid in filt.span_ids],
         hidden_count=hidden,
         # The wall clock is the run's, not the view's — see `Breakdown`. With no

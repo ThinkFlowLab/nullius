@@ -358,18 +358,24 @@
 <div class="panel">
   <h3 style="margin-top:0" title="Hiding a span also hides its children.">Filter</h3>
   {{ ui.facet_chips(trace.facet_groups, trace.facets, filt, chart_filter, view_url) }}
-  {% if trace.hidden_spans %}
-  {# Hidden one at a time rather than by label — these need their own controls,
-     since no chip above represents them. #}
-  <div class="legend facets" style="margin:.55rem 0 0">
-    {% for sid, label in trace.hidden_spans %}
-    <a class="chip off" href="{{ view_url(filt.toggled_span(sid)) }}" title="Show this span again">
-      {{ label }} <span class="mono faint">{{ sid[:12] }}</span></a>
-    {% endfor %}
-  </div>
-  {% endif %}
+  {# What the filter hides, one chip a kind, fold or label, and the calls hidden one
+     at a time, which no chip above represents. Each brings its spans back. #}
   {% if filt.active %}
-  <p class="wf-clear"><a class="btn sm ghost" href="{{ view_url(filt.cleared()) }}">Clear</a></p>
+  <div class="facet-group left-out">
+    <div class="facet-head small"><b>Left out</b></div>
+    <div class="legend facets">
+      {% for o in trace.left_out %}
+      <a class="chip k-{{ o.kind }}" href="{{ view_url(filt.toggled_names(o.names)) }}"{% if o.names|length == 1 %} data-name="{{ o.names[0] }}"{% endif %}
+         title="Show {{ o.name }} again">{{ o.name }}{% if o.extra %} <span class="muted">{{ o.extra }}</span>{% endif %}
+        <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+      {% endfor %}
+      {% for sid, label in trace.hidden_spans %}
+      <a class="chip" href="{{ view_url(filt.toggled_span(sid)) }}" title="Show this call again">{{ label }}
+        <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+      {% endfor %}
+      <a class="btn sm ghost" href="{{ view_url(filt.cleared()) }}">Clear</a>
+    </div>
+  </div>
   {% endif %}
 </div>
 
@@ -599,8 +605,29 @@
     e.preventDefault();
     // Answer the click now, before the filtered page arrives: the chip turns, and the
     // rows that label filters fade out.
-    if (a.classList.contains('chip')) {
+    if (a.closest('.left-out')) {
+      // A Left out chip fades, and the labels it brings back turn on above.
+      a.classList.add('leaving');
+      const name = a.dataset.name;
+      if (name) panel.querySelectorAll('.facet-groups a.chip[data-name]').forEach(c => {
+        if (c.dataset.name === name) c.classList.remove('off');
+      });
+    } else if (a.classList.contains('chip')) {
       a.classList.toggle('off');
+      // and the Left out row gains or loses its chip, before the view arrives
+      const row = panel.querySelector('.left-out .legend'), name = a.dataset.name;
+      if (row && name) {
+        const there = [...row.querySelectorAll('a.chip[data-name]')].find(c => c.dataset.name === name);
+        if (there) there.classList.add('leaving');
+        else if (a.classList.contains('off')) {
+          const chip = document.createElement('a');
+          chip.className = a.className.replace(/\boff\b/, '').trim();
+          chip.dataset.name = name;
+          chip.textContent = name + ' ';
+          chip.insertAdjacentHTML('beforeend', '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>');
+          row.insertBefore(chip, row.querySelector('.btn'));
+        }
+      }
       const href = a.getAttribute('href');
       panel.querySelectorAll('.wf-row[data-label-filter]').forEach(r => {
         if (r.getAttribute('data-label-filter') === href) r.classList.add('wf-leaving');

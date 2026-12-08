@@ -1353,6 +1353,12 @@ a.chip { text-decoration: none; }
 .facet-fold[open]::details-content { display: contents; }
 .facet-fold > summary { list-style: none; cursor: pointer; }
 .facet-fold > summary::-webkit-details-marker { display: none; }
+.facet-group.all-off .facet-head { opacity: .45; }
+.facet-group.left-out { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--border-soft); }
+.facet-group.left-out .facet-head::before { content: none; }
+.facet-group.left-out .legend { align-items: center; }
+.left-out .chip .ic { width: .8em; height: .8em; margin-left: .1rem; }
+.left-out .chip.leaving { opacity: .3; }
 @media (max-width: 700px) { .facet-group { grid-template-columns: 1fr; gap: .4rem; } }
 
 .chip.off {
@@ -1377,7 +1383,6 @@ a.chip { text-decoration: none; }
 
 .wf-actions { display: flex; gap: 1rem; flex-wrap: wrap; margin: .5rem 0 0; font-size: .82rem; }
 
-.wf-clear { margin: .9rem 0 0; }
 
 /* A filtered breakdown carries the change against the unfiltered one. Colour is
    not the signal — a shorter category is not "good" — so both directions use the

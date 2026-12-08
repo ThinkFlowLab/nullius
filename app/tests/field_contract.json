@@ -553,6 +553,8 @@
   "FacetGroup": [
    "category",
    "count",
+   "facets",
+   "hidden",
    "items",
    "kind",
    "name"
@@ -565,6 +567,12 @@
    "window",
    "window_ns",
    "zoom"
+  ],
+  "LeftOut": [
+   "extra",
+   "kind",
+   "name",
+   "names"
   ],
   "Trace": [
    "activity",
@@ -581,6 +589,7 @@
    "hidden_spans",
    "instrumented_ns",
    "kinds_present",
+   "left_out",
    "qualities_present",
    "roots",
    "rows",

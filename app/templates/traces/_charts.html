@@ -11,7 +11,7 @@
 {# The label filter's chips. Built from the *unfiltered* tree, so a hidden label
    keeps the chip that brings it back. #}
 {% macro facet_chip(f, filt, chart_filter, url) %}
-<a class="chip k-{{ f.kind }}{% if f.hidden %} off{% endif %}"
+<a class="chip k-{{ f.kind }}{% if f.hidden %} off{% endif %}" data-name="{{ f.name }}"
    href="{{ url(filt.toggled_name(f.name), chart_filter) }}"
    title="{{ 'Show' if f.hidden else 'Leave out' }} the {{ f.count }} span{{ '' if f.count == 1 else 's' }} labelled “{{ f.name }}”">{{ f.name }} <b>{{ f.count }}</b></a>
 {%- endmacro %}
@@ -22,7 +22,7 @@
 {% macro facet_chips(groups, facets, filt, chart_filter, url) %}
 <div class="facet-groups">
   {% for g in groups %}
-  <div class="facet-group k-{{ g.kind }}">
+  <div class="facet-group k-{{ g.kind }}{% if g.hidden %} all-off{% endif %}">
     <div class="facet-head small">
       {% if g.category %}<a href="{{ url(filt.showing(g.category, facets), chart_filter) }}"
         title="{{ 'Show every label again' if filt.shows(g.category, facets) else 'Turn off every label that is not ' ~ g.name }}"><b>{{ g.name }}</b></a>
