@@ -8,6 +8,7 @@ import http.client
 import json
 import math
 import os
+import resource
 import shutil
 import signal
 import socket
@@ -351,6 +352,22 @@ class RelayTest(unittest.TestCase):
             r.stop()
 
 
+def _past_descriptor_1023(test):
+    """Descriptors held until the next one is past 1023, which select.select refuses, as in a busy local
+    run whose units' relays share one process; given back at the test's end."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < 2048:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
+        except (ValueError, OSError):
+            test.skipTest("no descriptor past 1023 here")
+        test.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+    held = []
+    test.addCleanup(lambda: [os.close(fd) for fd in held])
+    while not held or held[-1] < 1024:
+        held.append(os.open(os.devnull, os.O_RDONLY))
+
+
 class CapTest(unittest.TestCase):
     """A relay of a run with a spending cap: a call is booked before it goes
     out and is not sent when it does not fit - the one answer that is the
@@ -595,6 +612,10 @@ class CapTest(unittest.TestCase):
         self.assertEqual((refused.exception.code, refused.exception.headers.get("X-Nullius-Refused")), (402, "cap"))
         refused.exception.read()
 
+    def test_a_call_waits_for_the_calls_in_flight_past_descriptor_1023(self):
+        _past_descriptor_1023(self)              # its caller's connection there: still waiting, not taken for hung up
+        self.test_a_call_waits_for_the_calls_in_flight_and_is_refused_only_when_they_do_not_settle()
+
     def test_a_call_that_names_a_model_is_booked_on_any_route_and_a_ledger_that_fails_is_no_cap_reached(self):
         r, led = self.capped(1.0)
         req = urllib.request.Request(r.url("u1") + "/images/generations", data=json.dumps({"model": "m", "prompt": "a cat"}).encode(),
@@ -663,6 +684,13 @@ class CapTest(unittest.TestCase):
                 self.assertEqual(self.post(r, "u1", body)[0], 502)
             got = led.state()
             self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"]), (0, 0.0, 0.0), failing)   # never sent: nothing kept
+        kept, _ = a_connection()
+        kept.sock = socket.socket()
+        kept.sock.close()                                                          # a kept connection its check fails on
+        r.pool.idle.append(kept)
+        self.assertEqual(self.post(r, "u1", body)[0], 502)
+        got = led.state()
+        self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"], kept.sock), (0, 0.0, 0.0, None))   # never sent, and closed
         with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(getresponse=TimeoutError("timed out"))):
             self.assertEqual(self.post(r, "u1", body)[0], 502)
         got = led.state()
@@ -1002,6 +1030,10 @@ class PassThroughTest(unittest.TestCase):
             self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
         self.assertEqual(len(set(KeptAlive.peers)), 1)
         self.assertEqual(r.pool.opened, 1)
+
+    def test_one_connection_carries_many_calls_past_descriptor_1023(self):
+        _past_descriptor_1023(self)
+        self.test_one_connection_carries_many_calls()
 
     def test_a_connection_the_provider_closed_is_replaced_once(self):
         r = self.relay(model="m")
