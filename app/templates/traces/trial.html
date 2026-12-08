@@ -714,10 +714,14 @@
 
   if (location.hash.startsWith('#span=')) {
     const id = decodeURIComponent(location.hash.slice('#span='.length));
-    if (byId.has(id)) {
+    // Opening a span's ancestors needs the shared disclosure script, which loads after this one.
+    const open = () => {
+      if (!byId.has(id)) return;
       select(id, false);
       byId.get(id).scrollIntoView({ block: 'center' });
-    }
+    };
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', open, { once: true });
+    else open();
   }
   }
   bindWaterfall();
