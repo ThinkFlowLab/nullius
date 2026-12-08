@@ -37,7 +37,9 @@ the job's cache. A job folder gone from disk, or no longer found under the roots
 read, leaves the index with its cache, and the stored counts go.
 
 Every change - a record, a rename, a delete, a cache, the index or the counts - is made
-under the profile lock (``identity.held``).
+under the profile lock (``identity.held``). A cache, the index or the counts is written by a
+reader that began before: it is published only while the workspace in its folder is still
+the one it read (``_publishing``), else dropped.
 """
 from __future__ import annotations
 
@@ -943,8 +945,9 @@ def _holds(ws: Workspace) -> Callable | None:
 
 @contextlib.contextmanager
 def _publishing(ws: Workspace):
-    """Under the profile lock, whether a write made for *ws* lands: False when the lock is not
-    had in time, since what is published here is a cache, read again later."""
+    """Under the profile lock, whether the workspace in *ws*'s folder is still *ws*
+    (``identity.workspace``): a write made for it lands there, else it is dropped. False too
+    when the lock is not had in time: what is published here is a cache, read again later."""
     try:
         hold = identity.held(ondisk.deadline())
         hold.__enter__()
@@ -952,7 +955,8 @@ def _publishing(ws: Workspace):
         yield False
         return
     try:
-        yield True
+        mine = ws.uid or ws.created or None
+        yield mine is not None and identity.workspace(ws.dir) == mine
     finally:
         hold.__exit__(None, None, None)
 
@@ -960,8 +964,8 @@ def _publishing(ws: Workspace):
 def _update_index(ws: Workspace, change: Callable) -> None:
     """``change`` made in place to the index as the file holds it, under the profile lock: of two
     writers at once, each reads what the other wrote, so neither change is lost. Nothing
-    once the workspace's folder is gone, renamed or deleted: no writer that began before
-    makes its old folder again."""
+    once the workspace's folder is gone, renamed or deleted (``_publishing``): no writer that
+    began before makes its old folder again, nor writes into a workspace made under its name."""
     if not _jobs_folder(ws):
         return
     try:
@@ -1069,7 +1073,7 @@ def _cached_as(path: str, sig: str | None) -> bool:
 def _write_cache(ws: Workspace, path: str, sig: str, head: str, job: parse.Job) -> bool:
     """*job*'s parse kept in *ws*'s ``jobs/``: written beside it, then put in place
     (``_publishing``). False, nothing kept, once *ws*'s folder is gone, renamed or deleted: no
-    parse that began before makes its old folder again."""
+    parse that began before makes its old folder again, nor lands in a workspace made under its name."""
     if not _jobs_folder(ws):
         return False
     body = {n: getattr(job, n) for n in _JOB_FIELDS if n != "trials"}
@@ -1202,6 +1206,8 @@ def clear_cache(ws: Workspace) -> int:
     if not os.path.isdir(ws.jobs_dir):
         return 0
     with identity.held(ondisk.deadline()):              # no index writer puts back what goes here
+        if identity.workspace(ws.dir) != (ws.uid or ws.created or None):
+            return 0                                     # another workspace under its name: not this one's to clear
         names = [n for n in os.listdir(ws.jobs_dir) if n.endswith(".json")]
         for n in names:
             try:
