@@ -323,7 +323,7 @@
                   stroke-dasharray="{{ '%.2f'|format(trace.coverage_pct) }} 100"/>
           </svg>
           <span>{{ trace.coverage_pct|share }}</span></span>
-        <span class="muted small">{{ trace.instrumented_ns|nsdur }} of a {{ trace.totals.wall_ns|nsdur }} run</span></dd></div>
+        <span class="muted small">{{ trace.instrumented_ns|nsdur }}/{{ trace.totals.wall_ns|nsdur }}</span></dd></div>
   </dl>
 </div>
 {% endif %}
@@ -349,7 +349,6 @@
     {% endif %}
     {% endfor %}
   </div>
-  <p class="muted small">Producer-reported totals; nested spans are not added together.{% if trace.totals.unaccounted_ns %} Unaccounted is time outside instrumented spans.{% endif %}</p>
   {%- else %}
   <p class="muted" style="margin:0">The trace reports no totals.</p>
   {% endif %}
