@@ -308,58 +308,6 @@
 {% endif %}
 
 <div class="panel">
-  <h3 style="margin-top:0" title="Hiding a span also hides its children. The breakdown is recomputed; producer totals stay unchanged.">Filter</h3>
-  {% if viewing %}
-  <p class="muted small" style="margin:-.15rem 0 .8rem">Saved view: <span class="mono">{{ viewing }}</span>.
-    <a class="linkish" href="{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name) }}">Back to trace.json</a></p>
-  {% endif %}
-  {{ ui.facet_chips(trace.facets, filt, chart_filter, view_url) }}
-  {% if trace.hidden_spans %}
-  {# Hidden one at a time rather than by label — these need their own controls,
-     since no chip above represents them. #}
-  <div class="legend facets" style="margin:.55rem 0 0">
-    {% for sid, label in trace.hidden_spans %}
-    <a class="chip off" href="{{ view_url(filt.toggled_span(sid)) }}" title="Show this span again">
-      {{ label }} <span class="mono faint">{{ sid[:12] }}</span></a>
-    {% endfor %}
-  </div>
-  {% endif %}
-  {% if filt.active %}
-  <p class="muted small" style="margin:.75rem 0 0">
-    <b>{{ trace.shown }}</b> span{{ '' if trace.shown == 1 else 's' }} shown ·
-    <b>{{ trace.hidden_count }}</b> left out ·
-    <a class="linkish" href="{{ view_url(filt.cleared()) }}">Clear <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
-  </p>
-  {% endif %}
-  {% if filt.active %}
-  <form class="wf-save" method="post"
-        action="{{ url_for('save_trace', job_id=job.job_id, trial_name=trial.trial_name) }}">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    {# The view is reproduced from these, not from a session — the file written is
-       the file this page is showing. #}
-    {% for name in filt.names %}<input type="hidden" name="hide" value="{{ name }}">{% endfor %}
-    {% for sid in filt.span_ids %}<input type="hidden" name="hide_span" value="{{ sid }}">{% endfor %}
-    {% if filt.zoom %}<input type="hidden" name="zoom" value="{{ filt.zoom }}">{% endif %}
-    {% if filt.window %}<input type="hidden" name="window" value="{{ filt.window }}">{% endif %}
-    {% if viewing %}<input type="hidden" name="trace" value="{{ viewing }}">{% endif %}
-    <label for="save-as" title="Saves the filtered spans and recomputed totals in a new file; original trace and totals are preserved.{% if trace.zoomed %} Zoom is not saved.{% endif %}">Save this view as</label>
-    <input id="save-as" type="text" name="filename" value="{{ default_save_name }}" required
-           pattern="[A-Za-z0-9][A-Za-z0-9._-]*" spellcheck="false" autocomplete="off"
-           title="A plain filename: letters, digits, dot, dash and underscore">
-    <button class="btn sm" type="submit">Save</button>
-  </form>
-  {% endif %}
-</div>
-
-{# ---- distributions ----
-   The population of calls, not the timeline: how long a typical call runs and
-   where the summed time sits. It draws from `trace.roots`, which is
-   already pruned by the same query string the page rendered from. #}
-{% if charts %}
-{{ ui.charts_panel(charts, chart_filter, filt, view_url) }}
-{% endif %}
-
-<div class="panel">
   <h3 style="margin-top:0">Time breakdown
     {% if trace.zero_measured %}<span class="muted">· inferred, not measured</span>{% endif %}</h3>
   {% if trace.totals.segments %}
@@ -418,9 +366,63 @@
         <span class="muted small">{{ trace.instrumented_ns|nsdur }} of a {{ trace.totals.wall_ns|nsdur }} run</span></dd></div>
   </dl>
   {% endif %}
+</div>
 
+<div class="panel">
+  <h3 style="margin-top:0" title="Hiding a span also hides its children. The breakdown is recomputed; producer totals stay unchanged.">Filter</h3>
+  {% if viewing %}
+  <p class="muted small" style="margin:-.15rem 0 .8rem">Saved view: <span class="mono">{{ viewing }}</span>.
+    <a class="linkish" href="{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name) }}">Back to trace.json</a></p>
+  {% endif %}
+  {{ ui.facet_chips(trace.facets, filt, chart_filter, view_url) }}
+  {% if trace.hidden_spans %}
+  {# Hidden one at a time rather than by label — these need their own controls,
+     since no chip above represents them. #}
+  <div class="legend facets" style="margin:.55rem 0 0">
+    {% for sid, label in trace.hidden_spans %}
+    <a class="chip off" href="{{ view_url(filt.toggled_span(sid)) }}" title="Show this span again">
+      {{ label }} <span class="mono faint">{{ sid[:12] }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if filt.active %}
+  <p class="muted small" style="margin:.75rem 0 0">
+    <b>{{ trace.shown }}</b> span{{ '' if trace.shown == 1 else 's' }} shown ·
+    <b>{{ trace.hidden_count }}</b> left out ·
+    <a class="linkish" href="{{ view_url(filt.cleared()) }}">Clear <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+  </p>
+  {% endif %}
+  {% if filt.active %}
+  <form class="wf-save" method="post"
+        action="{{ url_for('save_trace', job_id=job.job_id, trial_name=trial.trial_name) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {# The view is reproduced from these, not from a session — the file written is
+       the file this page is showing. #}
+    {% for name in filt.names %}<input type="hidden" name="hide" value="{{ name }}">{% endfor %}
+    {% for sid in filt.span_ids %}<input type="hidden" name="hide_span" value="{{ sid }}">{% endfor %}
+    {% if filt.zoom %}<input type="hidden" name="zoom" value="{{ filt.zoom }}">{% endif %}
+    {% if filt.window %}<input type="hidden" name="window" value="{{ filt.window }}">{% endif %}
+    {% if viewing %}<input type="hidden" name="trace" value="{{ viewing }}">{% endif %}
+    <label for="save-as" title="Saves the filtered spans and recomputed totals in a new file; original trace and totals are preserved.{% if trace.zoomed %} Zoom is not saved.{% endif %}">Save this view as</label>
+    <input id="save-as" type="text" name="filename" value="{{ default_save_name }}" required
+           pattern="[A-Za-z0-9][A-Za-z0-9._-]*" spellcheck="false" autocomplete="off"
+           title="A plain filename: letters, digits, dot, dash and underscore">
+    <button class="btn sm" type="submit">Save</button>
+  </form>
+  {% endif %}
+</div>
+
+{# ---- distributions ----
+   The population of calls, not the timeline: how long a typical call runs and
+   where the summed time sits. It draws from `trace.roots`, which is
+   already pruned by the same query string the page rendered from. #}
+{% if charts %}
+{{ ui.charts_panel(charts, chart_filter, filt, view_url) }}
+{% endif %}
+
+<div class="panel">
   {% if trace.has_spans %}
-  <h3>Waterfall</h3>
+  <h3 style="margin-top:0">Waterfall</h3>
   <style>
     /* The zoom control mirrors `.wf-hide` (style.css): present in the DOM at
        all times so the keyboard path exists, visible on hover or focus. */
@@ -540,7 +542,7 @@
     {% for q in trace.qualities_present %}<span class="chip q-{{ q }}">{{ q }}</span>{% endfor %}
   </div>
   {%- else %}
-  <h3>Waterfall</h3>
+  <h3 style="margin-top:0">Waterfall</h3>
   <p class="muted" style="margin:0">Every span is filtered out; nothing to draw.</p>
   {% endif %}
 </div>
