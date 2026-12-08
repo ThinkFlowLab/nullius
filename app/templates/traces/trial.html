@@ -317,9 +317,9 @@
   <dl class="pane-stats trace-coverage">
     <div><dt>Trace coverage</dt>
       <dd><span class="cov-gauge">
-          <svg viewBox="0 0 128 70" aria-hidden="true">
-            <path d="M12,64 A52,52 0 0 1 116,64" pathLength="100" class="cov-track"/>
-            <path d="M12,64 A52,52 0 0 1 116,64" pathLength="100" class="cov-fill"
+          <svg viewBox="0 0 128 50" aria-hidden="true">
+            <path d="M8,44 A56,36 0 0 1 120,44" pathLength="100" class="cov-track"/>
+            <path d="M8,44 A56,36 0 0 1 120,44" pathLength="100" class="cov-fill"
                   stroke-dasharray="{{ '%.2f'|format(trace.coverage_pct) }} 100"/>
           </svg>
           <span>{{ trace.coverage_pct|share }}</span></span>
@@ -331,7 +331,7 @@
   <h3 style="margin-top:0">Time breakdown
     {% if trace.zero_measured %}<span class="muted">· inferred, not measured</span>{% endif %}</h3>
   {% if trace.totals.segments %}
-  <div class="bar strip">
+  <div class="bar strip tb-strip">
     {% for s in trace.totals.segments %}
     <span class="seg tt-{{ s.key }}" style="flex:{{ s.ns }}"
           title="{{ s.label }}: {{ s.ns|nsdur }} · {{ s.pct|share }} of the {{ trace.totals.wall_ns|nsdur }} {{ clocked }}"></span>
