@@ -934,6 +934,9 @@ button.seg:hover { filter: brightness(1.25); }
 .trace-coverage { flex: 1; }
 .trace-coverage > div { display: flex; flex-direction: column; height: 100%; }
 .tb-strip { margin: .4rem 0 1rem; }
+/* Taller than its content beside the gauge: the strip and chips sit in the middle of what is left under the title. */
+.trace-top > .panel > .tb-strip { margin-top: auto; }
+.trace-top > .panel:has(> .tb-strip)::after { content: ""; margin-top: auto; }
 .trace-top > .panel:last-child { flex: 1; min-width: 0; }
 @media (max-width: 700px) { .trace-top { flex-direction: column; } }
 .trace-coverage dd { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; margin-top: 1rem; }
