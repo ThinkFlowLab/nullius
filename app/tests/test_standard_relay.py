@@ -875,6 +875,16 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage({"output_tokens_details": {"reasoning_tokens": 5}})["reasoning"], 5)
         self.assertEqual(relay._usage({"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 7}})["reasoning"], 7)
 
+    def test_reasoning_counted_apart_from_the_completion_is_output_too(self):
+        # xAI's usage: a total of prompt, completion and reasoning says the completion leaves the reasoning out
+        apart = {"prompt_tokens": 32, "completion_tokens": 9, "total_tokens": 135, "completion_tokens_details": {"reasoning_tokens": 94}}
+        self.assertEqual({k: relay._usage(apart)[k] for k in ("input", "output", "reasoning")}, {"input": 32, "output": 103, "reasoning": 94})
+        self.assertEqual(relay._usage({"input_tokens": 32, "output_tokens": 9, "total_tokens": 135,
+                                       "output_tokens_details": {"reasoning_tokens": 94}})["output"], 103)
+        # inside the completion, as OpenAI counts it, or with no total to tell: the completion is the output
+        self.assertEqual(relay._usage(dict(apart, completion_tokens=103))["output"], 103)
+        self.assertEqual(relay._usage({k: v for k, v in apart.items() if k != "total_tokens"})["output"], 9)
+
 
 class ServeTest(unittest.TestCase):
     """The relay as a process of its own: the key from its environment only,
