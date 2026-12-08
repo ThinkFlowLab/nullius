@@ -10,7 +10,7 @@ Each page's command, or why there is none.
 | `/job/<id>` | `nullius runs show <root> <id> [--json]` |
 | `/trial/<job>/<trial>` | `nullius runs show <root> <job> <trial> [--json]` |
 | A trial's Conversation, by call | `nullius runs show <root> <job> <trial> --calls` |
-| `/leaderboard?row=&tasks=&hide_axis=&show_axis=&hide_version=&hide_run=&unchecked=`; `&measure=mean_score` and `&family=domains` show the other of the two numbers and of the two families the command prints | `nullius leaderboard <root>... [--row KEY]... [--every-task] [--hide-axis AXIS] [--show-axis AXIS] [--hide-version BENCHMARK@VERSION] [--hide-run ID] [--unchecked-labels omit\|include] [--json]`; its *Scoring* dialog holds `row` (*Agents*), `hide_axis`, `show_axis`, `hide_version`, `hide_run`, `tasks`, `measure` and `unchecked`, and *Function*, a weight of the matrix or of the vector, *Normalize* and *Reset*: `--function counts\|vector\|matrix`, `--weight BENCHMARK:AXIS=NUMBER`, `--axis-weight AXIS=NUMBER`, `--normalize-weights`, `--reset-weights`, all saved by its *Apply* as by one command; `nullius remote leaderboard` against a served Nullius |
+| `/leaderboard?row=&tasks=&hide_axis=&hide_version=&hide_run=&unchecked=`; `&measure=mean_score` and `&family=domains` show the other of the two numbers and of the two families the command prints | `nullius leaderboard <root>... [--row KEY]... [--every-task] [--hide-axis AXIS] [--hide-version BENCHMARK@VERSION] [--hide-run ID] [--unchecked-labels omit\|include] [--json]`; its *Scoring* dialog holds `row` (*Agents*), `hide_axis`, `hide_version`, `hide_run`, `tasks`, `measure` and `unchecked`, and *Function*, a weight of the matrix or of the vector, *Normalize* and *Reset*: `--function counts\|vector\|matrix`, `--weight BENCHMARK:AXIS=NUMBER`, `--axis-weight AXIS=NUMBER`, `--normalize-weights`, `--reset-weights`, all saved by its *Apply* as by one command; `nullius remote leaderboard` against a served Nullius |
 | `/compare` | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]... [--json]` |
 | `/workspaces/open/<name>` | `nullius serve <root>...`, `WORKSPACE=<name>` |
 | `/workspaces` | `nullius workspace list [--home DIR] [--json]` |
@@ -27,6 +27,7 @@ Each page's command, or why there is none.
 | *Prove its ports* | `nullius standard conform KEY` ([Conform](conform.md)) |
 | `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)) |
 | A job's *Run selected again*, *Run the rest*, *Run a set* | `nullius standard rerun JOB_DIR --unit ID`, `--unfinished`, `--set NAME` ([Run tasks again](rerun.md)) |
+| A host run's *Copy back*, on its job page | `nullius remote copy-back RUN` against a served Nullius |
 
 ## While the app runs
 

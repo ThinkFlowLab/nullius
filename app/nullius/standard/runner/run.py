@@ -128,6 +128,7 @@ _PROBED = threading.Lock()                # a run's first unit, claimed once (Ru
 HELD: dict = {}
 LIVE: dict = {}
 JOB_LOCK = "rerun.lock"                   # shared by an ordinary run and a re-run, including name reuse
+HOLD_WAIT_SECONDS = 0.2                   # how long a start waits out a lock held for an instant before refusing
 
 
 class Refused(Exception):
@@ -138,13 +139,23 @@ def hold_job(job_dir: str):
     """Hold the job through validation and execution; closing the file releases it. Another caller is refused."""
     os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
     held = open(os.path.join(job_dir, ".work", JOB_LOCK), "a")
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    until = time.monotonic() + HOLD_WAIT_SECONDS    # the page's probe (rerun.running) holds it for an instant
+    while True:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return held
+        except OSError:
+            if time.monotonic() < until:
+                time.sleep(0.01)
+                continue
         held.close()
         raise Refused(f"another run under the job name {os.path.basename(job_dir)} is running: "
-                      "start this one once it ends, or under another name") from None
-    return held
+                      "start this one once it ends, or under another name")
+
+
+def name_lock(name: str) -> str:
+    """The file a container run holds for its job's name: by the name's hash, so no name leaves the folder."""
+    return os.path.join(paths.cache_dir(), "job-names", hashlib.sha256(name.encode()).hexdigest() + ".lck")
 
 
 class BenchmarkRefused(Refused):
@@ -1277,8 +1288,42 @@ class Run:
             self.drivers.append(d)
         return d
 
+    @contextmanager
+    def name_held(self):
+        """The job's name, held on this machine while a run under it uses containers: they and their networks carry
+        the name alone, whichever jobs folder holds the job, so a second run's cleanup would end the first's units.
+        Another is refused; what a killed run under the name left is removed, no live one holding it."""
+        if not (self.backend == "container" or self.relay_container or self.container_check):
+            yield
+            return
+        path = name_lock(self.name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        while True:
+            held = open(path, "a")
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                held.close()
+                raise Refused(f"another run under the job name {self.name} is running: "
+                              "start this one once it ends, or under another name") from None
+            try:
+                if os.path.samestat(os.fstat(held.fileno()), os.stat(path)):
+                    break
+            except OSError:
+                pass
+            held.close()                         # the file its last holder removed as it let go: the name's new one
+        try:
+            container.sweep(self.name)
+            yield
+        finally:
+            try:
+                os.unlink(path)                  # while held: a run that opened it meanwhile finds it gone, and takes the new one
+            except OSError:
+                pass                             # the cache was cleared under the run
+            held.close()
+
     def start(self) -> str:
-        with hold_job(self.job_dir):
+        with self.name_held(), hold_job(self.job_dir):
             lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
             try:
                 return self._start(lck, mine)
@@ -1420,10 +1465,8 @@ class Run:
             os.mkdir(kept)
             for path in earlier:
                 os.replace(path, os.path.join(kept, os.path.basename(path)))
-            for name in ("config.json", "result.json"):
-                path = os.path.join(self.job_dir, name)
-                if os.path.isfile(path):
-                    shutil.copy2(path, os.path.join(kept, name))
+            if os.path.isfile(config := os.path.join(self.job_dir, "config.json")):
+                shutil.copy2(config, os.path.join(kept, "config.json"))
         job.write_config(self.job_dir, job=self.name, bench=self.bench, other=self.other, model=self.model,
                          provider=self.provider, dataset=self.ds["id"], units=units, concurrency=self.concurrency,
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
@@ -1439,6 +1482,10 @@ class Run:
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
                          role_providers=self.role_providers)
+        # the earlier result too, once write_config has read the job's identity from it (job_uuid): left, it would
+        # stand for this run's until its end, and for good after a kill
+        if earlier and os.path.lexists(result := os.path.join(self.job_dir, "result.json")):
+            os.replace(result, os.path.join(kept, "result.json"))
         # every unit once, then every unit again: a repeat cut short still has each unit's first run
         work = [(i, u, r) for r in range(1, self.repeat + 1) for i, u in mine]
         # started on some of the plan: the plan's every trial queued, the start's begun; the rest stand planned for a re-run

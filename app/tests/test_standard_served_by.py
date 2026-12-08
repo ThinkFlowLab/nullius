@@ -190,17 +190,18 @@ class TheRelay(WithUpstream):
         # OpenRouter's one field for both of its APIs; on and off where a model has no levels
         for path, level, want in (("/chat/completions", "high", {"effort": "high"}), ("/responses", "off", {"enabled": False}),
                                   ("/chat/completions", "on", {"enabled": True})):
-            req = {"model": "m", "reasoning_effort": "low", "reasoning": {"exclude": True, "max_tokens": 9}}
+            req = {"model": "m", "reasoning_effort": "low", "reasoning": {"exclude": True, "max_tokens": 9, "context": "all_turns"}}
             relay.think(req, path, level, routed=True)
-            self.assertEqual(req, {"model": "m", "reasoning": {"exclude": True, **want}})
+            self.assertEqual(req, {"model": "m", "reasoning": {"exclude": True, "context": "all_turns", **want}})
         req = {"model": "m", "thinking": {"type": "enabled", "budget_tokens": 2048}}
         relay.think(req, "/messages", "off", routed=False)
         self.assertEqual(req, {"model": "m", "thinking": {"type": "disabled"}})
         # elsewhere off sends no reasoning field, which a model with no levels refuses, "none" included; none sends "none"
         for path, level, want in (("/responses", "off", {}), ("/chat/completions", "off", {}),
-                                  ("/responses", "none", {"reasoning": {"summary": "auto", "effort": "none"}}),
+                                  # a level replaces the caller's alone: a client's API may refuse a call without the rest
+                                  ("/responses", "none", {"reasoning": {"summary": "auto", "context": "all_turns", "effort": "none"}}),
                                   ("/chat/completions", "none", {"reasoning_effort": "none"})):
-            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto"}}
+            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto", "context": "all_turns"}}
             relay.think(req, path, level, routed=False)
             self.assertEqual(req, {"model": "m", **want}, (path, level))
 
@@ -291,6 +292,25 @@ class TheRelay(WithUpstream):
         self.assertEqual(relay.reply_facts("/chat/completions", b"not json", False), {})
         self.assertEqual(relay.reply_facts("/chat/completions", b"data: [1]\n\ndata: {\"error\": 5}\n\n", True), {})
 
+    def test_a_reply_of_a_shape_no_api_gives_reaches_its_caller_and_is_recorded(self):
+        """An event that is no object is skipped and the rest of its stream read; a field of another type leaves the
+        reply unread. Either way the caller has the reply as it came, and the call its record."""
+        r = self.relay(model="m-run")
+        usage = relay._usage({"prompt_tokens": 3, "completion_tokens": 1})
+        odd = [(b"data: null\n\n" + CHAT_SSE, True, usage), (b'data: "x"\n\ndata: [1, 2]\n\ndata: 7\n\n' + CHAT_SSE, True, usage),
+               (b'data: {"choices": 5}\n\n' + CHAT_SSE, True, None),
+               (b'data: {"choices": [{"delta": {"tool_calls": [3]}}]}\n\n' + CHAT_SSE, True, None),
+               (b'data: {"type": "content_block_start", "content_block": "x"}\n\n' + CHAT_SSE, True, None),
+               (json.dumps({"choices": [5]}).encode(), False, None),
+               (json.dumps({"choices": [{"message": {"content": "ok", "tool_calls": "x"}}]}).encode(), False, None)]
+        for n, (body, streamed, said) in enumerate(odd, 1):
+            for asked in {streamed, True}:       # a reply that is no stream, to a caller that asked for one too
+                with self.subTest(body=body, asked=asked):
+                    Upstream.next = (200, "text/event-stream" if streamed else "application/json", body)
+                    self.assertEqual(post(r.url(f"u{n}{asked:d}") + "/chat/completions", body_for("/chat/completions", asked)), body)
+                    calls = r.calls(f"u{n}{asked:d}")
+                    self.assertEqual([(c["status"], c["reply"].get("usage")) for c in calls], [(200, said)])
+
     def test_a_failed_responses_stream_is_read_beside_its_facts(self):
         """The facts are read apart: a failed Responses stream's text, tool calls and usage are read from its
         ``response.failed`` event, its error beside them."""
@@ -302,6 +322,21 @@ class TheRelay(WithUpstream):
         self.assertEqual(relay.read_reply("/responses", body, True), {"text": "x", "tool_calls": [], "usage": relay._usage({"input_tokens": 5, "output_tokens": 2})})
         self.assertEqual(relay.reply_facts("/responses", body, True),
                          {"end": "failed", "error": {"code": "server_error", "message": "failed"}})
+
+    def test_a_stream_is_cut_into_events_at_its_line_ends_alone(self):
+        """A JSON string may hold U+2028, U+2029 or U+0085 unescaped: an event holding one is still one event."""
+        raw = lambda *events: b"".join(b"data: " + json.dumps(e, ensure_ascii=False).encode() + b"\r\n\r\n" for e in events)
+        text, usage = "a\u2028b\u2029c\u0085d", relay._usage({"input_tokens": 5, "output_tokens": 2})
+        chat = raw({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+        whole = {"object": "response", "status": "completed", "usage": {"input_tokens": 5, "output_tokens": 2},
+                 "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
+        messages = raw({"type": "message_start", "message": {"usage": {"input_tokens": 5, "output_tokens": 0}}},
+                       {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}},
+                       {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}})
+        for path, body, end in (("/chat/completions", chat, "stop"), ("/responses", raw({"type": "response.completed", "response": whole}), "completed"),
+                                ("/messages", messages, "end_turn")):
+            self.assertEqual(relay.read_reply(path, body, True), {"text": text, "tool_calls": [], "usage": usage}, path)
+            self.assertEqual(relay.reply_facts(path, body, True), {"end": end}, path)
 
     def test_an_error_inside_a_200_is_recorded_and_changes_nothing_else(self):
         """Recorded beside the reply as it was read; the call keeps its status, no ``error`` of the record's own

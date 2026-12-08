@@ -79,6 +79,7 @@
 .task-activity{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:24px}
 .task-activity>.panel,.task-activity-left>.panel{min-width:0;margin:0;padding:16px}
 .task-activity-left{min-width:0;display:grid;gap:16px;align-content:start}
+.task-activity-left:only-child{grid-column:1/-1}
 .usage-tools-table{overflow-x:auto}
 #task-tools .tool-names td:first-child{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:1000px){.task-activity{grid-template-columns:minmax(0,1fr)}}

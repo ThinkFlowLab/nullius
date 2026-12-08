@@ -150,6 +150,11 @@ class Fold(unittest.TestCase):
                 self.assertEqual(during["mean_reward"], reward)
                 self.assertEqual(during["totals"]["cost_usd"], 0.25)
                 self.assertEqual(during["lanes"][0]["mean_reward"], reward)
+                stopped = board_of(*lines)
+                stopped.end_by_runner(stopped.now, "stopped")            # killed: the earlier try is kept aside, not the result
+                counts = stopped.snapshot()["counts"]
+                self.assertEqual((counts["completed"], counts["cancelled"], counts.get(outcome, 0)), (1, 1, 0))
+                self.assertIsNone(stopped.mean_reward())
                 lines += [ev(8, "trial.progress", cost_usd=0.03)]
                 self.assertAlmostEqual(board_of(*lines).snapshot()["totals"]["cost_usd"], 0.28)
                 lines += [ev(9, "trial.end", outcome="unresolved", reward=0.0, cost_usd=0.03)]

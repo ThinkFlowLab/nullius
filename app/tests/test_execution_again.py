@@ -391,3 +391,4 @@ class OnHost(HostBase):
         self.assertEqual(ex.holds("std-host"), "bench no longer holds std-host: nothing was started")
         self.assertEqual([c for c, _ in self.calls if c[0] == "rsync" or "setsid" in c[-1]], [])
         self.assertIn('[ -f "$HOME/.nullius/runs/std-host/jobs/std-host/result.json" ]', self.ssh_commands()[0])
+        self.assertIn('[ -f "$HOME/.nullius/runs/std-host/jobs/std-host/config.json" ]', self.ssh_commands()[0])   # killed: rerun.killed
