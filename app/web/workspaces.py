@@ -104,6 +104,8 @@ def counts_of(wss) -> dict:
     recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
     out = {}
     for ws in filter(workspace.readable, wss):
+        if parse.unsearched(workspace.walked(ws)):
+            continue
         try:
             out[ws.name] = _counts(ws, recs, cat)
         except OSError:

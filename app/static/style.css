@@ -1219,7 +1219,7 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
   background: var(--surface-2); border: 1px solid var(--border); color: var(--text-dim);
   border-radius: 8px; padding: .65rem .85rem; font-size: .85rem; margin-bottom: 1rem;
 }
-.alert .mono { color: var(--text); }
+.alert .mono { color: var(--text); overflow-wrap: anywhere; }
 .alert.error {
   background: color-mix(in srgb, var(--agent_error) 12%, var(--surface));
   border-color: color-mix(in srgb, var(--agent_error) 45%, var(--border));

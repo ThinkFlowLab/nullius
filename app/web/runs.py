@@ -39,12 +39,13 @@ def home():
 def index():
     if shared.STATE["workspace"] is None:
         return _start()
+    unsearched = parse.unsearched(shared.STATE["job_roots"])
     jobs, have, mine, grouped, runs, twice = here = _grouped()
     # Runs started from the builder whose job Harbor has not written yet.
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return _start()
+        return _start(unsearched)
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
     # Each folder by itself: of two folders of one id, the first is its launch's (``workspace_runs.first``), the other
@@ -86,16 +87,17 @@ def index():
         n_agent_runs=counted["runs"], controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
-        n_checks=counted["checks"],
+        n_checks=counted["checks"], unsearched=unsearched,
     )
 
 
-def _start():
-    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them."""
+def _start(unsearched=()):
+    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them.
+    ``unsearched``: the open workspace's roots that cannot be searched."""
     from . import workspaces as workspaces_web
     wss = workspace.list_all(shared.WS_HOME)
     return render_template("runs/start.html", workspaces=wss, readable=workspace.readable, unreadable=workspace.UNREADABLE,
-                           counts=workspaces_web.counts_of(wss[:6]))
+                           counts=workspaces_web.counts_of(wss[:6]), unsearched=unsearched)
 
 
 def _grouped(ws=None):

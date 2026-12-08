@@ -25,6 +25,7 @@ import os
 import sys
 
 from nullius import execution, workspace, workspace_runs
+from nullius.runs import parse
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 3
@@ -72,6 +73,8 @@ def _counts(ws: workspace.Workspace, recs: list) -> dict | None:
     if not workspace.readable(ws):
         return None
     walked = workspace.walked(ws)
+    if parse.unsearched(walked):
+        return None
     try:
         jobs = workspace.load_jobs(ws, walked, execution.run_ends(execution.writers(recs)), keep=False)
     except OSError:
