@@ -1612,6 +1612,22 @@ class RunDelete(unittest.TestCase):
         self.assertIn("s2 is running: stop it before you delete it", self.get(r.headers["Location"]).get_data(as_text=True))
         self.assertTrue((self.tmp / "runs" / "s1").is_dir())
 
+    def test_a_run_whose_host_has_not_answered_the_stop_goes_from_here_alone(self):
+        key = self.sharded()
+        s2 = next(e for e in execution.EXECUTIONS.values() if e.plan.name == "s2")
+        s2.state, s2.unanswered = "stopping", True
+        html = self.get("/runs?view=launch").get_data(as_text=True)
+        self.assertIn("<p><b>ubuntu@10.0.0.5</b> has not answered the Stop: s2 may still be running there, and its copy stays.</p>", html)
+        self.assertIn('value="ubuntu@10.0.0.4"', html); self.assertNotIn('value="ubuntu@10.0.0.5"', html)
+        self.assertIn(f"delete={key}", self.get("/job/L1-shard-2of3").get_data(as_text=True))
+        calls = []
+        with patch.object(execution, "subprocess_run", lambda argv, timeout: calls.append(argv[-2]) or (0, "")):
+            r = self.delete(key, hosts=["ubuntu@10.0.0.4", "ubuntu@10.0.0.5"])                # a stale form names it: still kept
+        self.assertEqual(calls, ["ubuntu@10.0.0.4"])
+        self.assertFalse((self.tmp / "runs" / "s2").exists()); self.assertTrue(s2.deleted)
+        self.assertIn('Deleted launch <span class="mono">L1</span>; ubuntu@10.0.0.5 has not answered the Stop: s2 may still be running there, and its copy stays.',
+                      self.get(r.headers["Location"]).get_data(as_text=True))
+
     def test_a_form_token_is_needed(self):
         self.assertEqual(self.delete(csrf="").status_code, 403)
         self.assertEqual(self.delete(csrf="stale").status_code, 403)

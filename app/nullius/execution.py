@@ -438,6 +438,7 @@ class Execution:
         # it saves, one at a time: a Stop is never written over, a record never half of each.
         self._turn = threading.RLock()
         self.deleted = False                        # its folder went with Delete launch: it never runs again (``again``) nor saves (``_save``)
+        self.unanswered = False                     # stopping on a host that has not answered the Stop (``_done``): Delete may take it
         self._lock = threading.RLock()              # the log's lines: a look's trial lines hold it from their record to the last
         self.thread: Optional[threading.Thread] = None
         self._lines: List[str] = []
@@ -648,7 +649,9 @@ class Execution:
                 self._waiting.append(clean)
 
     def _write(self, clean: str) -> bool:
-        """One line appended to the log; False when it was refused."""
+        """One line appended to the log; False when it was refused, or the run deleted."""
+        if self.deleted:
+            return False
         try:
             os.makedirs(self.dir, exist_ok=True)
             with open(self.log_path, "a", encoding="utf-8") as fh:
@@ -886,10 +889,11 @@ class Execution:
         the script's own bash die alone and its shell write that down.
 
         The Stop ended it - 130 - when anything of it was there (its claim,
-        pid file, log or a process), the target did not say, or its launch
-        had begun (``launched``: its script or its launcher on the way, cut
-        short before anything of it reached the target); None when none of
-        that, nor any part under way: the Stop ended none.
+        pid file, log or a process), or its launch had begun (``launched``:
+        its script or its launcher on the way, cut short before anything of
+        it reached the target); None when none of that, nor any part under
+        way: the Stop ended none. A target that does not answer ended
+        nothing: 130, and the part stays under way (``_live``).
 
         A launcher cut short may yet start the detached shell after this has
         looked - on a host the launcher goes on when the ssh that carried it
@@ -912,12 +916,15 @@ class Execution:
                    + f"ended; printf '\\n__part__ %s' \"$s\"")
         argv = self.plan.host.argv(command, timeout=15) if self.on_host else ["bash", "-c", command]
         rc, out = self._run_plain(argv, STOP_WAIT)
+        if rc != 0:
+            return 130                                   # not answered: the part stays under way, for ``_done`` to ask again
+        self._live = None                                # answered: it ended, by itself or by this
         text, mark, code = out.rpartition("\n__part__ ")
         code = code.strip()
-        if rc == 0 and (not mark or code == "none"):
+        if not mark or code == "none":
             # A stopped launch may have left no files.
             return 130 if self.launched == part["id"] else None
-        if rc != 0 or not code.isdigit():
+        if not code.isdigit():
             return 130
         text, size = self._logged(text)
         for line in text.splitlines():
@@ -1199,10 +1206,14 @@ class Execution:
           (``_kill_part``), and an end found there - since the run's last
           look, or while Nullius was away - is recorded as that look would
           have recorded it: its job reads done or failed.
-        - a part the Stop ended - found on the target without an exit code,
-          or on a target that did not answer - is 130, the line is
-          ``✕ stopped during <part>: exit 130``, and its job reads
-          ``stopped``, the run's.
+        - a part the Stop ended - found on the target without an exit code -
+          is 130, the line is ``✕ stopped during <part>: exit 130``, and its
+          job reads ``stopped``, the run's.
+        - a target that does not answer is asked again every ``SYNC_EVERY``
+          until it does, said once: the part may be running on there, so
+          the run stays ``stopping``, and a restart asks again too. On a
+          host, Delete launch may take it meanwhile (``unanswered``): its
+          folder here goes, and nothing of it is asked or written again.
         - the run's exit code is its last part's result: the exit code of a
           part that ended by itself, 130 for one the Stop ended. With no
           part under way - a pause, the moment between two parts, a part
@@ -1219,8 +1230,8 @@ class Execution:
         - on a host, the job is copied back once more before the run is
           recorded, once a part has run: the trials that ended there since
           the run's last look are here, and said. The copy goes through the
-          plain runner, and the kill and the copy together take at most
-          ``STOP_WAIT``; a host that took it all is not asked again.
+          plain runner, and the kill it answered and the copy together take
+          at most ``STOP_WAIT``; a host that took it all is not asked again.
         - a job the last copy back left on the host (``_mirror``) is said in
           the run's error, stopped or not, and a run with one is never done
           until Copy back fetches it (``copy_back``).
@@ -1230,6 +1241,21 @@ class Execution:
         if self._stop.is_set():
             until = time.monotonic() + STOP_WAIT
             ended = self._kill_part()
+            if self._live is not None:
+                self.log(f"  {self.plan.host.label if self.on_host else 'this machine'} did not answer the Stop: "
+                         f"{live['label']} may still be running there; asking again until it answers")
+            while self._live is not None:                # stopping meanwhile, after a restart too: never recorded ended
+                with self._turn:
+                    if self.deleted:                     # Delete took it from this machine: nothing of it is written again
+                        return
+                    self.unanswered = self.on_host       # on this machine the part runs in the very folder Delete takes
+                time.sleep(SYNC_EVERY)
+                until = time.monotonic() + STOP_WAIT
+                ended = self._kill_part()
+            with self._turn:
+                if self.deleted:
+                    return
+                self.unanswered = False
             if ended is not None:
                 rc = ended
             if self.on_host and (ended is not None or self.ends):
@@ -2672,18 +2698,20 @@ def run_size(ex: "Execution") -> int:
 
 
 def _deletable(name: str, root: Optional[str]) -> tuple:
-    """A run's folder and record, when it is a run that has ended; ValueError
-    (alive, or not a run) or OSError (its record unreadable) otherwise."""
+    """A run's folder, record and execution here, when it is a run that has
+    ended or is stopping on a host that has not answered the Stop
+    (``unanswered``); ValueError (alive, or not a run) or OSError (its record
+    unreadable) otherwise."""
     path = run_folder(name, root)
     with open(os.path.join(path, RECORD), encoding="utf-8") as fh:
         rec = json.load(fh)
     ex = next((e for e in EXECUTIONS.values() if e.plan.name == name and os.path.realpath(e.dir) == path), None)
     state = ex.state if ex is not None else rec.get("state")
-    if state in ALIVE:
+    if state in ALIVE and not (ex is not None and ex.unanswered):
         raise ValueError(f"{name} is {state}: stop it before you delete it")
     if ex is not None and ex.copying:
         raise ValueError(f"{name} is copying its job back: delete it once that is done")
-    return path, rec
+    return path, rec, ex
 
 
 def deletable(names: List[str], root: Optional[str] = None) -> None:
@@ -2698,8 +2726,10 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
     delete itself) copies in first those older records one of its jobs alone
     owns (`judgements.adopt_owned`), and names their folders (``judged``) to remove with it.
     ``uids``: its jobs' identities and where each came from (``Job.uid_source``),
-    whose judgements ``delete`` keeps when a copy is found elsewhere."""
-    path, rec = _deletable(name, root)
+    whose judgements ``delete`` keeps when a copy is found elsewhere.
+    ``unanswered``: the host that has not answered its Stop, whose copy stays."""
+    path, rec, ex = _deletable(name, root)
+    unanswered = ex.plan.host.label if ex is not None and ex.state in ALIVE else ""
     try:
         plan = recorded(path, scripts=False)[1] or {}
     except (OSError, ValueError):            # a run whose plan cannot be read goes from this machine alone
@@ -2707,7 +2737,7 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
     # the host folder is its own once its name was checked there (``checked``); a record from before that field,
     # once it launched or got past the name check. Any other folder of that name there is not its own
     owned = rec["checked"] if rec.get("checked") is not None else rec.get("launched") or rec.get("step") in ("uv", "tasks", "app", "run")
-    host = hosts.parse(plan["host"]) if plan.get("host") and owned else None
+    host = hosts.parse(plan["host"]) if plan.get("host") and owned and not unanswered else None
     held, olds = [], []
     for ws, roots in holding(path):
         dirs = parse.find_job_dirs(roots)
@@ -2724,7 +2754,7 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
         held.append({"ws": ws, "roots": roots, "jobs": dirs, "judged": judged, "unread": unread})
     uids = {j.uid: j.uid_source for j in (parse.parse_job(d, trials=False) for d in parse.find_job_dirs([os.path.join(path, "jobs")]))
             if j.uid}
-    return {"name": name, "dir": path, "bytes": size_of(path), "host": host, "workspaces": held, "uids": uids,
+    return {"name": name, "dir": path, "bytes": size_of(path), "host": host, "workspaces": held, "uids": uids, "unanswered": unanswered,
             "judged": judgements.job_dirs(judgements.home(), sorted(uids)),
             "judgements": judgements.records_of(judgements.home(), uids, olds)}
 
@@ -2759,8 +2789,9 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
              final: bool = False) -> dict:
     """What deleting the runs *names* of one launch removes: per run (``runs``)
     its folder and size, the host copy that is its own, and per workspace that
-    holds it its roots, parsed jobs and judgement folders; the totals, and the
-    number of copies per host. ValueError when any of them is alive, is not
+    holds it its roots, parsed jobs and judgement folders; the totals, the
+    number of copies per host, and per run stopping on a host that has not
+    answered the Stop that host (``unanswered``). ValueError when any of them is alive, is not
     a run or is among a workspace's roots that are not all paths: nothing goes then. ``holding``: a run folder's ``workspace.holding``,
     when the caller has it already. Its judgement folders in the user's store
     (``judged``) are those of every job of the runs; ``delete`` decides which
@@ -2782,7 +2813,8 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
         if r["host"]:
             copies[r["host"].label] = copies.get(r["host"].label, 0) + 1
     return {"runs": runs, "bytes": sum(r["bytes"] for r in runs), "judgements": sum(r["judgements"] for r in runs),
-            "workspaces": list(dict.fromkeys(w["ws"].label for r in runs for w in r["workspaces"])), "hosts": copies}
+            "workspaces": list(dict.fromkeys(w["ws"].label for r in runs for w in r["workspaces"])), "hosts": copies,
+            "unanswered": {r["name"]: r["unanswered"] for r in runs if r["unanswered"]}}
 
 
 def _remove_run(path: str) -> None:
@@ -2841,7 +2873,8 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
     every folder went or stayed: those of a job no folder of which is left.
     Each run is held by this delete alone, then found ended under its own
     lock, so a Rerun meanwhile is refused; ValueError for one alive or held
-    by another delete."""
+    by another delete. One stopping on a host that has not answered the Stop
+    (``unanswered``) goes from this machine alone, said in ``kept``."""
     held = []
     try:
         for n in dict.fromkeys(names):
@@ -2852,7 +2885,7 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
                 _DELETING.add(path); held.append(path)
             for ex in [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == path]:
                 with ex._turn:
-                    if ex.state in ALIVE:
+                    if ex.state in ALIVE and not ex.unanswered:
                         raise ValueError(f"{n} is {ex.state}: stop it before you delete it")
                     if ex.copying:
                         raise ValueError(f"{n} is copying its job back: delete it once that is done")
@@ -2872,15 +2905,25 @@ def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optio
             with contextlib.ExitStack() as turns:
                 for ex in held:
                     turns.enter_context(ex._turn)     # a save waits for the removal: then made, or refused once it went
-                _remove_run(r["dir"])
+                if any(ex.state in ALIVE and not ex.unanswered for ex in held):
+                    raise OSError(errno.EBUSY, "its host answered the Stop meanwhile: delete it once it has stopped")
                 for ex in held:
-                    ex.deleted = True                 # before its claim goes: a Rerun that found it is refused
+                    with ex._lock:
+                        ex.deleted = True             # before it goes: a Rerun that found it is refused, a line its Stop says is not written
+                try:
+                    _remove_run(r["dir"])
+                except OSError:
+                    for ex in held:
+                        ex.deleted = False
+                    raise
         except OSError as e:
             gone["stays"].append(r["name"])
             how = ", its owner or root can remove it" if e.errno == errno.EPERM and e.filename == r["dir"] else ""   # the folder itself
             gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}{how}")
             continue
         went.append(r)
+        if r["unanswered"]:
+            gone["kept"].append(f"{r['unanswered']} has not answered the Stop: {r['name']} may still be running there, and its copy stays")
         with _CLAIMS:
             for ex in held:                           # these alone: a launch of the name since is its own
                 if EXECUTIONS.get(ex.id) is ex:
