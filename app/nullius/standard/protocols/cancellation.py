@@ -1,5 +1,7 @@
 """Interrupt protocol waits when their run stops."""
+import contextlib
 import queue
+import threading
 import time
 from concurrent.futures import CancelledError
 
@@ -36,3 +38,33 @@ def reply(messages, timeout, stopped=None, cut=None, ended=None):
                     return messages.get(timeout=1)
                 except queue.Empty:
                     return None
+
+
+def write(stream, data, timeout, stopped=None, end=None, lock=None, cut=None):
+    """Write ``data`` to ``stream`` (under ``lock``) and flush it within ``timeout`` seconds: a program that no
+    longer reads cannot hold its caller past them, nor past its run's stop or ``cut``. Then ``end()`` (the program
+    killed, which breaks the write) and ``TimeoutError``, or ``CancelledError``, is raised; an error of the write as is."""
+    done = queue.Queue()
+
+    def go():
+        try:
+            with lock or contextlib.nullcontext():
+                stream.write(data)
+                stream.flush()
+            done.put(None)
+        except BaseException as e:
+            done.put(e)
+
+    threading.Thread(target=go, daemon=True).start()
+    try:
+        e = reply(done, timeout, stopped, cut)
+    except (queue.Empty, CancelledError) as why:
+        try:
+            end()
+        except OSError:
+            pass
+        if isinstance(why, CancelledError):
+            raise
+        raise TimeoutError(f"not read in {int(timeout)} s")
+    if e is not None:
+        raise e
