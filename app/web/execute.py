@@ -488,6 +488,22 @@ def run_stop(run_id):
     return jsonify(ok=True, **ex.summary())
 
 
+@app.route("/run/<run_id>/copy-back", methods=["POST"])
+def run_copy_back(run_id):
+    """The job an ended run left on its host copied here again (``Execution.copy_back``); the page polls its end."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    ex = execution.EXECUTIONS.get(run_id)
+    if ex is None:
+        abort(404)
+    try:
+        ex.copy_back()
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 409
+    return jsonify(ok=True, **ex.summary())
+
+
 def _hosts():
     try:
         return hosts.parse_list(os.environ.get("HOSTS", ""))

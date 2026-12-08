@@ -76,10 +76,11 @@ def gone(pid, seconds=5):
 # real host does. `late` in that home holds the launcher there until `go` appears (a slow connection:
 # the client may be gone by then); `launched` appears once the launcher is on its way there; `slow` the
 # seconds its answer takes to come back; `lag` the seconds every command waits before it runs (a host
-# slower to answer than STOP_POLL).
+# slower to answer than STOP_POLL); `down` fails every connection as a dropped network does.
 FAKE_SSH = """#!/bin/bash
 cmd="${@: -1}"
 export HOME=%(home)s
+[ -f "$HOME/down" ] && { echo "ssh: connect to host bench port 22: Connection timed out" >&2; exit 255; }
 [ -f "$HOME/pq" ] && printf '** WARNING: connection is not using a post-quantum key exchange algorithm.\\r\\n** This session may be vulnerable to "store now, decrypt later" attacks.\\r\\n** The server may need to be upgraded. See https://openssh.com/pq.html\\r\\n' >&2
 [ -f "$HOME/lag" ] && sleep "$(cat "$HOME/lag")"
 case "$cmd" in *"printf 'ok"*) printf 'ok\\nuv=yes\\ndocker=yes\\nharbor=yes\\nharbor_version=harbor 0.22.0\\ndocker_ok=yes\\nhostname=here\\n'; exit 0;; esac

@@ -42,7 +42,7 @@ nullius access revoke ID
 | Access | Allows |
 | --- | --- |
 | Read, `read` (default) | Catalogue, jobs, trials, judgements, comparisons, the leaderboard, saved recipes, runs |
-| Read and run, `run` | Read, and check, start, continue and stop runs, ask a judge, save recipes |
+| Read and run, `run` | Read, and check, start, continue, stop and copy back runs, ask a judge, save recipes |
 
 - Shown once, at creation. The server keeps its hash.
 - Expires after its days, or never. Revoked or expired: refused at once.
@@ -81,7 +81,7 @@ job["adjusted_solve_rate"], job["counts"]
 | `check(recipe, where=None)` | What Review shows: `ready`, `errors`, `confirm`, `machines` |
 | `start(recipe, where=None, name=None, confirm=False, workspace=None)` | `runs`: one per machine |
 | `runs()`, `run(id, since=0, job=None)`, `follow(id)`, `wait(id)` | State, stages, log |
-| `stop(id)`, `continue_(id)` | Stop; answer a paused run |
+| `stop(id)`, `continue_(id)`, `copy_back(id)` | Stop; answer a paused run; copy again the job a run left on its host |
 
 Jobs are the open workspace's; `workspace="NAME"` on a call that reads or judges jobs names another.
 
@@ -135,9 +135,10 @@ nullius remote run RECIPE [--where W] [--name N] [--workspace NAME] [--yes] [--f
 nullius remote status RUN
 nullius remote status RUN --job JOB
 nullius remote stop RUN
+nullius remote copy-back RUN
 ```
 
-`RECIPE`: a recipe file, or a saved recipe's name or id. `--workspace NAME` on `jobs`, `job`, `compare`, `leaderboard`, `judgements` and `judge` names another workspace. One JSON document on stdout. Exit 3 not found, 4 refused or unreachable; `run --follow` exits 4 unless the run ends `done`.
+`RECIPE`: a recipe file, or a saved recipe's name or id. `--workspace NAME` on `jobs`, `job`, `compare`, `leaderboard`, `judgements` and `judge` names another workspace. One JSON document on stdout. Exit 3 not found, 4 refused or unreachable; `run --follow` exits 4 unless the run ends `done`, `copy-back` while the job is still on the host.
 
 ## Assistants
 
@@ -163,7 +164,7 @@ Tools: read jobs, trials, judgements, comparisons and the leaderboard; check, st
 | `GET /runs`, `/runs/<run>[?since=N&job=JOB]` | read |
 | `POST /recipes` | run |
 | `POST /runs/check`, `/runs` | run |
-| `POST /runs/<run>/stop`, `/runs/<run>/continue` | run |
+| `POST /runs/<run>/stop`, `/runs/<run>/continue`, `/runs/<run>/copy-back` | run |
 | `POST /jobs/<job>/trials/<trial>/judge`, `/jobs/<job>/judge` | run |
 
 Jobs are the open workspace's; `?workspace=NAME` reads another, and judges a job there.
