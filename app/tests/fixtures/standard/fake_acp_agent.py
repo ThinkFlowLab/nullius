@@ -12,7 +12,8 @@
 - ``loop``: calls the model again and again, a refused call no error to it, and never ends the turn
 - ``die``: exits mid-turn
 - ``warn``: warns, then says ok - the warning a notice when the client takes them, else text, as an adapter does
-- ``stray``: prints lines and updates that are not the protocol's shape, then says ok
+- ``stray``: prints lines and updates that are not the protocol's shape, says ok, and ends its turn with a
+  result that is not an object
 - anything else: says it back, upper-cased
 """
 import json
@@ -90,6 +91,8 @@ def turn(mid, sid, text):
                   {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": 5}}):
             send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
         say(sid, "ok")
+        send({"jsonrpc": "2.0", "id": mid, "result": [1]})
+        return
     elif words and words[0] == "write":
         path = os.path.join(s["cwd"], words[1])
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {

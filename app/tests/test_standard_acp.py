@@ -113,10 +113,28 @@ class ClientTest(unittest.TestCase):
         from nullius.standard.runner import job
         sid = self.c.new_session(self.ws)
         t = self.c.prompt(sid, "stray", timeout=20)
-        self.assertEqual(t.text, "ok")
+        self.assertEqual((t.text, t.stop), ("ok", ""))
         steps = job.trajectory_from_events(t.events, [], {"key": "fake"}, "m", "s")["steps"]
         self.assertEqual(steps[-1]["message"], "ok")
         self.assertEqual([c["function_name"] for s in steps for c in s.get("tool_calls") or []], ["[2]"])
+
+    def test_a_session_reply_not_in_the_protocols_shape_is_the_agents_failure(self):
+        # each session/new in turn: a result that is a list, a session id that is a list, an error that is a string
+        code = ("import json, sys\n"
+                "said = [{'result': [1]}, {'result': {'sessionId': [1]}}, {'error': 'busy'}]\n"
+                "for line in sys.stdin:\n"
+                "    m = json.loads(line)\n"
+                "    r = said.pop(0) if m['method'] == 'session/new' else {'result': {}}\n"
+                "    print(json.dumps(dict(r, jsonrpc='2.0', id=m['id'])), flush=True)\n")
+        c = acp.Client([sys.executable, "-c", code], dict(os.environ), os.path.join(self.tmp, "c.log")).start()
+        try:
+            for said in ("session/new: no session id in its reply: {}", 'session/new: no session id in its reply: {"sessionId": [1]}',
+                         "session/new: busy"):
+                with self.assertRaises(acp.AgentFailed) as e:
+                    c.new_session(self.ws)
+                self.assertEqual(str(e.exception), said)
+        finally:
+            c.close()
 
     def test_permission_is_granted_only_when_granting_was_asked_for(self):
         sid = self.c.new_session(self.ws)

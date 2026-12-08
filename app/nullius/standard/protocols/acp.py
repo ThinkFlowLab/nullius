@@ -240,9 +240,10 @@ class Client:
         if m is None:
             raise AgentFailed(f"{method}: the agent ended ({self.tail()})")
         if "error" in m:
-            e = m["error"] or {}
+            e = m["error"] if isinstance(m["error"], dict) else {"message": m["error"]}   # a string still says why
             raise AgentFailed(f"{method}: {e.get('message')} {json.dumps(e.get('data'))[:300] if e.get('data') else ''}".strip())
-        return m.get("result") or {}
+        result = m.get("result")
+        return result if isinstance(result, dict) else {}                               # a list or a string is no result
 
     def _answer(self, m: dict):
         method, params = m["method"], m.get("params") or {}
@@ -298,7 +299,9 @@ class Client:
             if "auth" not in str(e).lower() or not self.authenticate():
                 raise
             res = self.request("session/new", params, timeout=SESSION_SECONDS)
-        sid = res["sessionId"]
+        sid = res.get("sessionId")
+        if not sid or isinstance(sid, (list, dict)):                                     # a list or an object does not hash
+            raise AgentFailed(f"session/new: no session id in its reply: {json.dumps(res)[:200]}")
         self.roots[sid] = os.path.abspath(cwd)
         return sid
 
