@@ -290,7 +290,7 @@ These follow `run-analysis`, with what the loop adds.
   - `health.txt`, `metrics.json` and `compare-metrics.json` come from `run-analysis` in either mode. They hold the
     mean of each reward of every run and its most frequent exception messages, a `Verifier` one included.
     `report.html` shows those messages too.
-  - You can still open a trial folder by hand. Nothing stops it but the rule of stage 2.
+  - You can still open a trial folder by hand. Only the rule of stage 2 forbids it.
   - A found class reads only files under a trial's `agent/` folder. No found class reads `result.json` or
     `exception.txt`. A file the agent wrote there during the run, such as a copy of a `verifier/` file, is not
     refused.
