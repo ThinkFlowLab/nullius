@@ -687,6 +687,37 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(evidence).to_contain_text(line)
         self.assertFalse(self.errors)
 
+    def test_a_strip_draws_average_best_or_an_agent_alike(self):
+        self.jobs.append(self.run_of("opencode", 0, 2))
+        self.open("/leaderboard")
+        strips = self.page.locator('[data-chart="strips-capabilities"]')
+        retrieval = strips.locator('.lb-srow', has=self.page.locator('[data-axis="Retrieval"]'))
+        for index, name in ((0, 'Average'), (1, 'Best'), (2, None)):
+            self.choose('#leaderboard-strips [data-vs-select]', index)
+            name = name or self.page.locator('#leaderboard-strips [data-vs-select] option').nth(index).inner_text()
+            marker = retrieval.locator('.lb-track em')
+            expect(marker).to_have_attribute('title', re.compile(rf'^{re.escape(name)} \d+%$'))
+            expect(retrieval.locator('.lb-sval small')).to_have_text(marker.get_attribute('title').rsplit(' ', 1)[1])
+            expect(strips.locator('.lb-track u')).to_have_count(0)     # no other average tick
+        self.assertFalse(self.errors)
+
+    def test_an_average_node_inside_the_agent_s_area_opens_its_card(self):
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
+            key: labels.check({"schema": 1, "labels": [{"axes": ["Retrieval", "Closed-book knowledge", "Communication"]}] if key == "gaia" else []},
+                              [b for b in benchmarks if b["key"] == key]) for key in {b["key"] for b in benchmarks}}))
+        self.open("/leaderboard")
+        expect(self.page.locator('#leaderboard-radars [data-vs-select]')).to_have_value('average')
+        radar = self.page.locator('[data-chart="radars-capabilities"]')
+        node = radar.locator('circle.lb-comparison[data-axis="Closed-book knowledge"]')
+        node.scroll_into_view_if_needed()
+        self.page.wait_for_timeout(600)                                 # the radar's reveal settles
+        # Codex 100%, the Average 75%: the node lies inside Codex's filled area
+        at = node.evaluate("e=>{const b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}}")
+        self.page.mouse.move(0, 0)
+        self.page.mouse.move(at["x"], at["y"], steps=4)
+        expect(self.page.locator('#lb-evidence strong')).to_have_text('Closed-book knowledge · Average')
+        self.assertFalse(self.errors)
+
     def test_a_phone_scrolls_the_table_not_the_page(self):
         for width in (360, 390):
             self.page.set_viewport_size({"width": width, "height": 900})
