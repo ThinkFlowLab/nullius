@@ -128,7 +128,9 @@ def _all():
 def _other(key):
     o = definitions.get("agent", key) or definitions.get("module", key)
     if not o:
-        sys.exit(f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'module') for d in definitions.load(k, every=True)[0]]}")
+        why = definitions.refused("agent", key) + definitions.refused("module", key)      # there, its definition refused
+        sys.exit("; ".join(why) if why else
+                 f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'module') for d in definitions.load(k, every=True)[0]]}")
     return o
 
 
@@ -598,7 +600,7 @@ def _bench(key):
     """A benchmark of the catalogue, or a conformance kit by its key."""
     b = definitions.get("benchmark", key) or next((k for k in definitions.kits() if k["key"] == key), None)
     if not b:
-        sys.exit(f"no benchmark {key!r}")
+        sys.exit("; ".join(definitions.refused("benchmark", key)) or f"no benchmark {key!r}")
     return b
 
 

@@ -427,7 +427,7 @@ dialog.std-how.rerun-ask { width: min(520px, calc(100vw - 32px)); }
 .run-identity-details dt{color:var(--text-dim)}
 .run-identity-details dd{margin:0;color:var(--text);overflow-wrap:anywhere}
 /* on a narrow screen it opens in the page's flow and pushes the cards below it down */
-@media(max-width:640px){.run-identity{align-items:flex-start}.run-identity-more>summary{width:fit-content;max-width:100%}.run-identity-details{position:static;margin-top:6px;max-width:100%}}
+@media(max-width:640px){.run-identity{align-items:flex-start}.run-identity-more>summary{width:fit-content;max-width:100%}.run-identity-details{position:static;margin-top:6px;width:auto;max-width:100%}}
 
 .run-runner-logo{width:32px;height:32px;flex:none;color:var(--text)}
 /* the Filtered score under the adjusted rate: a switch per kind of flag, and the rate without those tasks */

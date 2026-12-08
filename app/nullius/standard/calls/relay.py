@@ -267,13 +267,19 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
     served. ``cache_write`` counts writes separately; ``cache_write_1h`` is
     their one-hour subset when reported. Anthropic's ``input_tokens`` excludes
     cache reads and writes, so both are added to input, once. Chat Completions
-    already includes both in ``prompt_tokens``."""
+    already includes both in ``prompt_tokens``. ``output`` counts every token
+    the model wrote, ``reasoning`` those of them it reasoned with: a provider
+    that counts reasoning apart from the completion (xAI) says so by its total,
+    and both are then the output."""
     if not isinstance(u, dict):
         return None
     inp = u.get("prompt_tokens", u.get("input_tokens")) or 0
     out = u.get("completion_tokens", u.get("output_tokens")) or 0
     det = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
     rdet = u.get("completion_tokens_details") or u.get("output_tokens_details") or {}
+    reasoning = (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0
+    if reasoning and u.get("total_tokens") == inp + out + reasoning:
+        out += reasoning
     cached = (det or {}).get("cached_tokens") or 0
     written = u.get("cache_creation_input_tokens") or 0
     if "cache_read_input_tokens" in u or "cache_creation_input_tokens" in u:
@@ -281,7 +287,7 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
         inp += cached + written
     else:
         written = (det or {}).get("cache_write_tokens") or 0
-    got = {"input": inp, "output": out, "cached": cached, "reasoning": (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0}
+    got = {"input": inp, "output": out, "cached": cached, "reasoning": reasoning}
     if written:
         got["cache_write"] = written
         hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
@@ -342,12 +348,21 @@ def _hollow(path: str, body: bytes) -> Optional[tuple]:
         return 502, "no reply"
     if not isinstance(got, dict):
         return 502, "no reply"
-    if read_reply(path, body, False):
+    try:
+        if read_reply(path, body, False):
+            return None
+    except Exception:                            # a reply's shape with a field of another type: passed on as it came
         return None
     code = got["error"].get("code") if isinstance(got.get("error"), dict) else None
     code = code if isinstance(code, int) and not isinstance(code, bool) and 400 <= code < 600 else None
     return ((code if code in (402, 429) else 502), "an error" + (f" {code}" if code else "")) if got.get("error") \
         else (502, "no reply")
+
+
+def stream_lines(body: bytes) -> List[str]:
+    """A stream's lines, cut where server-sent events end one (CR, LF, CRLF) and nowhere else: a JSON string may
+    hold U+2028, U+2029 or U+0085 unescaped, and an event cut there reads as nothing."""
+    return [raw.decode("utf-8", "replace") for raw in body.splitlines()]
 
 
 def read_reply(path: str, body: bytes, streamed: bool, reasoning: bool = False, whole: bool = False) -> dict:
@@ -387,7 +402,7 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         return {}
     text, calls, usage, args, thought = [], {}, None, {}, []
     told = None                                  # Messages: the usage of message_start, then message_delta's on it
-    for line in body.decode("utf-8", "replace").splitlines():
+    for line in stream_lines(body):
         if not line.startswith("data:"):
             continue
         data = line[5:].strip()
@@ -396,6 +411,8 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         try:
             ev = json.loads(data)
         except ValueError:
+            continue
+        if not isinstance(ev, dict):             # an event that is no object says nothing
             continue
         kind = ev.get("type")
         if kind == "message_start":
@@ -503,8 +520,9 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
     routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
     ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
-    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
-    does not offer is the provider's to refuse. A call of Gemini's own API is left as its caller asked."""
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. What else the
+    caller's ``reasoning`` says (a summary, the context a client's own API asks for) goes on as sent. A level the
+    model does not offer is the provider's to refuse. A call of Gemini's own API is left as its caller asked."""
     off, on = level in ("none", "off"), level == "on"
     route = path.split("?")[0]
     if route.endswith("/messages"):
@@ -523,13 +541,13 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     kept = req.get("reasoning") if isinstance(req.get("reasoning"), dict) else {}
     if routed:                                   # one field for both APIs, OpenRouter's
         req.pop("reasoning_effort", None)
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k in ("exclude", "summary")},
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k not in ("effort", "enabled", "max_tokens")},
                             **({"enabled": on} if level in ("on", "off") else {"effort": level})}
     elif level == "off":
         req.pop("reasoning", None)
         req.pop("reasoning_effort", None)
     elif route.endswith("/responses"):
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": level}
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k != "effort"}, "effort": level}
     else:
         req.pop("reasoning", None)
         req["reasoning_effort"] = level
@@ -658,7 +676,7 @@ def _facts(path: str, body: bytes, streamed: bool) -> dict:
         elif got.get("object") == "response" or "output" in got:
             end = _status(got)
     else:
-        for line in body.decode("utf-8", "replace").splitlines():
+        for line in stream_lines(body):
             if not line.startswith("data:"):
                 continue
             try:
@@ -1288,8 +1306,7 @@ class Relay:
             nonlocal booking, booked
             response = None
             if status == 200 and (response_path or rest.split("?")[0] == "/responses"):
-                chunks = [line[5:] for line in body.decode("utf-8", "replace").splitlines()
-                          if line.startswith("data:")] if streamed else [body]
+                chunks = [line[5:] for line in stream_lines(body) if line.startswith("data:")] if streamed else [body]
                 for chunk in chunks:
                     try:
                         candidate = json.loads(chunk)
@@ -1332,7 +1349,10 @@ class Relay:
                 if status == 200 and not retrieval and self.max_calls and agent_route(tag) and isinstance(req, dict) and req.get("model") and not _free(rest):
                     with self.lock:
                         self.answered[tag] = self.answered.get(tag, 0) + 1
-                rec["reply"] = read_reply(rest, body, streamed)
+                try:
+                    rec["reply"] = read_reply(rest, body, streamed)
+                except Exception:                # a field of a type no API gives: unread, the call recorded all the same
+                    rec["reply"] = {}
                 try:
                     rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), self.secrets).items()
                                          if k not in rec["reply"]})
@@ -1555,7 +1575,10 @@ class Relay:
                         relay.flying -= 1
                         relay.landed.notify_all()
 
-        self.server = ThreadingHTTPServer((host, port), Handler)
+        class Server(ThreadingHTTPServer):
+            request_queue_size = 128             # calls arriving at once wait to be accepted: past the default 5 they are reset
+
+        self.server = Server((host, port), Handler)
         self.server.daemon_threads = True
         # stop() waits for the serving loop's next look: at the default half-second that idled a worker
         # slot up to 0.5 s at the end of every unit

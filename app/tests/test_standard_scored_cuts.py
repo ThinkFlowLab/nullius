@@ -331,6 +331,30 @@ class EndedByTest(unittest.TestCase):
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_pipe_in_place_of_a_job_s_file_does_not_wait_for_a_writer(self):
+        """A job's config.json and a trial's gateway log are read for every list of its folder; its result.json for
+        what its page says it spent; a trial's call record, a pipe or a link to a device that never ends, for its own page."""
+        zero = lambda path: os.symlink("/dev/zero", path)
+        for name, put in (("config.json", os.mkfifo), ("result.json", os.mkfifo), ("u__0001/agent/gateway.log", os.mkfifo),
+                          ("u__0001/agent/calls.jsonl", os.mkfifo), ("u__0001/agent/calls.jsonl", zero)):
+            with self.subTest(name=name, put=put):
+                folder = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+                job = os.path.join(folder, "j")
+                os.makedirs(os.path.join(job, "u__0001", "agent"))
+                for path, doc in (("config.json", {"job_name": "j"}), ("result.json", {}),
+                                  ("u__0001/result.json", {"task_name": "b/u", "trial_name": "u__0001"})):
+                    with open(os.path.join(job, path), "w") as f:
+                        json.dump(doc, f)
+                if os.path.lexists(os.path.join(job, name)):
+                    os.unlink(os.path.join(job, name))
+                put(os.path.join(job, name))
+                result = subprocess.run([sys.executable, "-c", "from nullius.runs import parse; from nullius.traces import calls; import sys; "
+                                         "from nullius.standard.runner import rerun; parse.load_all([sys.argv[1]]); "
+                                         "rerun.budget(sys.argv[1] + '/j'); calls.view(sys.argv[2])", folder, os.path.join(job, "u__0001")],
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_score_size_is_bounded(self):
         t = self.trial(ended="done")
         path = os.path.join(t.dir, "verifier", "score.json")

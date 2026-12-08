@@ -531,6 +531,41 @@ class RunRoutes(unittest.TestCase):
         self.assertEqual([n for n in out["notes"] if n.startswith("Not carried")], [])
         self.assertTrue(any("adapter directory" in n for n in out["notes"]))     # a job does not record it
 
+    def test_new_run_like_this_rebuilds_a_job_of_the_standard_as_its_recipe(self):
+        """A job of the standard that kept no recipe opens as the standard's recipe of what it recorded, never as a
+        Harbor one: the same command, what a recipe is not given named, a key in it redacted."""
+        from nullius.standard.pages import recipe as standard_recipe
+        std = {"benchmark": "gsm8k", "plugged": "codex", "kind": "agent", "provider": "openai", "backend": "container", "unsandboxed": False,
+               "options": {"reasoning_effort": "high"}, "retries": 2, "repeat": 3, "max_calls": 7, "timeouts": {"agent": 90}}
+        cfg = {"runner": "standard", "runner_label": "Nullius", "standard": std, "n_concurrent_trials": 2,
+               "agents": [{"name": "codex", "model_name": "gpt-5-mini"}], "datasets": [{"name": "gsm8k/platinum", "n_tasks": 3}]}
+        def opened(job):
+            with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
+                (link,) = like_links(self.client.get(f"/job/{job.job_id}").get_data(as_text=True))
+                schema = schema_of(self.client.get(link).get_data(as_text=True))
+            return schema, core(schema, "const o=C.fromJob(schema.loadLike);process.stdout.write(JSON.stringify({recipe:o.recipe,notes:o.notes}))")
+        self.write_job("std-cli", cfg)
+        (self.tmp / "jobs" / "std-cli" / "result.json").write_text(json.dumps({"stats": {}, "budget": {"max_usd": 1.5}}))
+        _, out = opened(parse.parse_job(str(self.tmp / "jobs" / "std-cli")))
+        self.assertEqual(out["notes"], ["Opened from job “std-cli”, as it recorded itself. Run gives it a new name."])
+        compiled = standard_recipe.compile(out["recipe"])
+        self.assertEqual(compiled["errors"], [])
+        (command,) = [line for line in compiled["parts"][0]["script"].splitlines() if "nullius standard run" in line]
+        ran = shlex.split(command.replace('"${NULLIUS_JOBS:-jobs_standard}"', "jobs"))
+        pairs = set(zip(ran, ran[1:]))
+        self.assertEqual([w.partition("@")[0] for w in ran[ran.index("run") + 1:ran.index("run") + 3]], ["gsm8k", "codex"])
+        for flag, value in (("--model", "gpt-5-mini"), ("--provider", "openai"), ("--dataset", "platinum"), ("--limit", "3"), ("-j", "2"),
+                            ("--option", "reasoning_effort=high"), ("--backend", "container"), ("--retries", "2"), ("--attempts", "3"),
+                            ("--max-calls", "7"), ("--timeout", "agent=90"), ("--max-usd", "1.5")):
+            self.assertIn((flag, value), pairs, flag)
+        # a list of tasks is not the first N: named, and no limit carried; a pin of a model no field names, too
+        listed = dict(cfg, standard=dict(std, plugged="sk-abcdefgh12345678", task_set={"name": "hard", "units": ["a"]},
+                                         served_by={"gpt-5-mini": ["a/b"], "other-model": ["c"]}))
+        schema, out = opened(self.write_job("std-set", listed))
+        self.assertNotIn("sk-abcdefgh", json.dumps(schema))
+        self.assertEqual((out["recipe"]["limit"], out["recipe"]["served_by"]), ("", {"model": ["a/b"]}))
+        self.assertIn("Not carried: its task set; the serving providers of other-model.", out["notes"])
+
     def test_what_the_job_ran_with_that_a_recipe_cannot_say_is_named(self):
         cfg = dict(TAU3_SMOKE, verifier={"disable": True},
                    agents=[dict(TAU3_SMOKE["agents"][0], kwargs={"seed": 300, "api_key": "sk-abcdefgh12345678"})],

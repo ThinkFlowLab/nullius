@@ -181,6 +181,37 @@ class RelayTest(unittest.TestCase):
         self.assertIn("cap of 2 model calls", said)
         self.assertEqual(classify.from_verdict(kind, None), classify.AGENT_ERROR)
 
+    def test_calls_arriving_at_once_are_all_answered(self):
+        """Sixty-four callers connect in the same instant: each waits to be accepted, none is reset."""
+        class Wide(ThreadingHTTPServer):
+            request_queue_size = 128             # the endpoint is never the narrow place
+
+        up, tmp = Wide(("127.0.0.1", 0), Upstream), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        threading.Thread(target=up.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        r = relay.Relay(f"http://127.0.0.1:{up.server_address[1]}/v1", "sk-real", tmp).start()
+        self.addCleanup(r.stop)
+        go, got = threading.Event(), []
+
+        def call(i):
+            req = urllib.request.Request(r.url(f"u{i}") + "/chat/completions", headers={"Content-Type": "application/json"},
+                                         data=json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}]}).encode())
+            go.wait()
+            try:
+                with urllib.request.urlopen(req, timeout=30) as answer:
+                    got.append(answer.status)
+            except OSError as e:
+                got.append(str(e))
+        callers = [threading.Thread(target=call, args=(i,)) for i in range(64)]
+        for c in callers:
+            c.start()
+        go.set()
+        for c in callers:
+            c.join()
+        self.assertEqual(got, [200] * 64)
+
     def test_plain_reply_passes_through_and_the_real_key_goes_out(self):
         status, body = self.post("u1", "/chat/completions", {"model": "m", "messages": [{"role": "user", "content": "hi"}]})
         self.assertEqual((status, json.loads(body)), (200, CHAT))
@@ -876,6 +907,16 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage({"completion_tokens_details": {"reasoning_tokens": 3}})["reasoning"], 3)
         self.assertEqual(relay._usage({"output_tokens_details": {"reasoning_tokens": 5}})["reasoning"], 5)
         self.assertEqual(relay._usage({"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 7}})["reasoning"], 7)
+
+    def test_reasoning_counted_apart_from_the_completion_is_output_too(self):
+        # xAI's usage: a total of prompt, completion and reasoning says the completion leaves the reasoning out
+        apart = {"prompt_tokens": 32, "completion_tokens": 9, "total_tokens": 135, "completion_tokens_details": {"reasoning_tokens": 94}}
+        self.assertEqual({k: relay._usage(apart)[k] for k in ("input", "output", "reasoning")}, {"input": 32, "output": 103, "reasoning": 94})
+        self.assertEqual(relay._usage({"input_tokens": 32, "output_tokens": 9, "total_tokens": 135,
+                                       "output_tokens_details": {"reasoning_tokens": 94}})["output"], 103)
+        # inside the completion, as OpenAI counts it, or with no total to tell: the completion is the output
+        self.assertEqual(relay._usage(dict(apart, completion_tokens=103))["output"], 103)
+        self.assertEqual(relay._usage({k: v for k, v in apart.items() if k != "total_tokens"})["output"], 9)
 
 
 class ServeTest(unittest.TestCase):
