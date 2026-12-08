@@ -17,7 +17,6 @@ brackets the call it is named after, so the reader re-kinds it `group` and it re
 and hiding "Write" leaves the bracket behind.
 """
 
-import json
 import unittest
 
 from nullius.traces import trace
@@ -278,66 +277,6 @@ class Percentages(unittest.TestCase):
         self.assertEqual(Breakdown().segments, [])
 
 
-class Saving(unittest.TestCase):
-    def out(self, *names, span_ids=()):
-        return trace.filtered_document(raw(), trace.Filter.of(names, span_ids))
-
-    def test_it_is_still_a_readable_trace_document(self):
-        out = self.out("Write")
-        self.assertEqual(out["schema_version"], "harbor-trace-v1")
-        self.assertEqual(out["trial_name"], raw()["trial_name"])
-        self.assertFalse(trace.parse(out).error)
-
-    def test_reopening_it_shows_the_same_spans_as_the_filtered_view(self):
-        filt = trace.Filter.of(["Write"])
-        saved = trace.parse(trace.filtered_document(raw(), filt))
-        self.assertEqual(ids(saved), ids(trace.load(RICH, filt)))
-
-    def test_totals_are_recomputed_over_what_is_left(self):
-        out = self.out(GROUP)
-        self.assertEqual(out["totals"]["tool_ns"], 0)
-        self.assertEqual(out["totals"]["span_count"], 5)
-        self.assertEqual(out["totals"]["wall_ns"], raw()["totals"]["wall_ns"])     # carried over unchanged
-
-    def test_the_producers_own_totals_survive_verbatim(self):
-        # A derived number that has overwritten the measured one is unfalsifiable.
-        self.assertEqual(self.out("Write")["filtered"]["source_totals"], raw()["totals"])
-
-    def test_it_says_who_wrote_it_without_losing_who_made_the_spans(self):
-        out = trace.filtered_document(
-            dict(raw(), producer="app/session_to_trace.py"), trace.Filter.of(["Write"])
-        )
-        self.assertEqual(out["producer"], trace.FILTER_PRODUCER)
-        self.assertEqual(out["filtered"]["source_producer"], "app/session_to_trace.py")
-        self.assertEqual(self.out("Write")["filtered"]["source_producer"], "")     # none in the source: empty, not invented
-
-    def test_the_filter_is_recorded_so_the_view_can_be_explained(self):
-        note = self.out(GROUP, span_ids=[LLM_1])["filtered"]
-        self.assertEqual(note["hide"], [GROUP])
-        self.assertEqual(note["hide_span"], [LLM_1])
-        self.assertEqual(note["spans_removed"], 4)
-        self.assertIn("app/nullius/trace.py", note["by"])
-
-    def test_the_content_is_written_unredacted(self):
-        # The file on disk is exactly as sensitive as its source; the app redacts
-        # at render, and a saved view must not be a lossy copy.
-        out = trace.filtered_document(raw(), trace.Filter.of(["output"]))
-        write = next(s for s in raw_spans_of(out["spans"]) if s["span_id"] == TOOL_WRITE)
-        self.assertEqual(write["content"]["arguments"]["content"], "Hello, world!")
-
-    def test_filtering_a_saved_view_keeps_the_first_filters_provenance(self):
-        once = trace.filtered_document(raw(), trace.Filter.of(["Write"]))
-        twice = trace.filtered_document(once, trace.Filter.of(["output"]))
-        self.assertEqual(twice["filtered"]["hide"], ["output"])
-        self.assertEqual(twice["filtered"]["previous"]["hide"], ["Write"])
-        self.assertEqual(
-            twice["filtered"]["previous"]["source_totals"], raw()["totals"]
-        )
-
-    def test_it_round_trips_through_json(self):
-        out = self.out("Write")
-        self.assertEqual(json.loads(json.dumps(out)), out)
-
 
 class Zooming(unittest.TestCase):
     """`?zoom=<span id>` re-bases the waterfall on one subtree.
@@ -434,10 +373,6 @@ class Zooming(unittest.TestCase):
         self.assertEqual(f.unzoomed(), trace.Filter.of(["Read"], ["x"]))
         self.assertEqual(f.zoomed_to("w").zoom, "w")
         self.assertNotIn("zoom", trace.Filter.of(["Read"]).query)
-        # What is written to disk knows nothing of it.
-        out = trace.filtered_document(raw(), trace.Filter.of(["output"], zoom=TOOL_PARENT))
-        self.assertNotIn("zoom", out["filtered"])
-        self.assertEqual(out["filtered"]["hide"], ["output"])
 
 
 if __name__ == "__main__":

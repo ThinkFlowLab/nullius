@@ -364,14 +364,6 @@ def _job_for_request(job_id):
     return job if job is not None else _find_job(_jobs_for_request(), job_id)
 
 
-def _safe_dest(base: str, rel: str) -> str | None:
-    """Join *rel* onto *base*, refusing anything that escapes *base*."""
-    dest = os.path.normpath(os.path.join(base, rel))
-    if os.path.commonpath([base, dest]) != base:
-        return None
-    return dest
-
-
 @app.template_global()
 def view_query(filt, chart_filt):
     """Every argument a trial view is defined by, as one set of `url_for` kwargs.

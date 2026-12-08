@@ -1377,11 +1377,7 @@ a.chip { text-decoration: none; }
 
 .wf-actions { display: flex; gap: 1rem; flex-wrap: wrap; margin: .5rem 0 0; font-size: .82rem; }
 
-.wf-save { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: .9rem 0 0; }
-.wf-save label { font-size: .84rem; color: var(--text-dim); }
-.wf-save input[type=text] {
-  flex: 0 1 20rem; font-size: .84rem; padding: .45rem .6rem; border-radius: 6px;
-}
+.wf-clear { margin: .9rem 0 0; }
 
 /* A filtered breakdown carries the change against the unfiltered one. Colour is
    not the signal — a shorter category is not "good" — so both directions use the

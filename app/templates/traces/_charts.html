@@ -132,8 +132,8 @@
       </div>
       {# A control, not a key: each chip drops its kind from *this* chart and the
          chart rescales to what is left. Its own query key, because it changes
-         one chart and not the trace — the waterfall, the breakdown and
-         save-trace are all blind to it. #}
+         one chart and not the trace — the waterfall and the breakdown
+         are blind to it. #}
       {% if c.kinds %}
       <div class="legend chart-legend">
         {% for k in c.kinds %}

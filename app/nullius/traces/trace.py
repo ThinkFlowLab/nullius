@@ -52,7 +52,7 @@ import re
 from dataclasses import dataclass, field
 
 from .spans import (
-    all_spans, find_span, _int_or_none, KIND_ORDER, mark_groups, MAX_DEPTH, raw_label, raw_spans_of,
+    all_spans, find_span, KIND_ORDER, mark_groups, MAX_DEPTH, raw_label, raw_spans_of,
     Span, _span,
 )
 from .fold import fold_llm_requests
@@ -78,11 +78,11 @@ class Filter:
 
     Immutable and canonical: every mutation returns a new Filter with its values
     sorted and deduplicated, so the same view always produces the same query
-    string, the same saved file and the same provenance block.
+    string.
 
     ``zoom`` rides along but is not a filter. It names the span whose subtree the
     waterfall's axis is re-based on (``?zoom=<span id>``), and it hides nothing:
-    `active`, `hides` and :func:`filtered_document` are blind to it, and the
+    `active` and `hides` are blind to it, and the
     breakdown, the coverage gauge and the charts stay over the whole filtered
     view. It lives here because every control on the trial page links through
     `query`, and a link that dropped it would silently un-zoom the reader.
@@ -454,66 +454,6 @@ def prune(spans: list, filt: "Filter | None" = None, depth: int = 0) -> tuple:
     return kept, removed
 
 
-# Stamped into a saved view as both its producer and the hand that filtered it.
-FILTER_PRODUCER = "app/nullius/trace.py (filtered view)"
-
-
-def filtered_document(data: dict, filt: "Filter | None" = None) -> dict:
-    """*data* with the hidden spans gone and ``totals`` recomputed over the rest.
-
-    What gets written to disk, and the reason :func:`prune` works on raw dicts.
-    Three things are load-bearing about the result:
-
-    * it is still a ``harbor-trace-v1`` document, so this app can open it;
-    * ``wall_ns`` is the source's, so removed time surfaces as ``unaccounted``
-      rather than vanishing into a shorter run;
-    * the producer's own ``totals`` survives verbatim under ``filtered``, since a
-      derived number that has overwritten the measured one is unfalsifiable.
-
-    Filtering a view that was itself saved from a filtered view works, and the
-    chain is kept under ``filtered.previous`` rather than overwritten — otherwise
-    the second save would present derived totals as if they were measured.
-    """
-    filt = filt or Filter()
-    # The same two normalisations `parse` does, in the same order, and each for
-    # its own reason. Folding first because hiding a call takes its subtree with
-    # it and folding is what puts the reply's blocks in that subtree, so an
-    # unfolded save would drop a different set of spans than the page showed;
-    # `mark_groups` because `hide` carries the displayed label, and "Bash [group]"
-    # only matches a span that has been re-kinded. Both are written out with the
-    # spans.
-    kept, removed = prune(mark_groups(fold_llm_requests(data.get("spans") or [])), filt)
-    source_totals = data.get("totals") or {}
-    view = breakdown(kept, _int_or_none(source_totals.get("wall_ns")) or 0)
-    out = dict(data)
-    out["spans"] = kept
-    out["totals"] = view.as_totals()
-    # This file was written here, whatever wrote the spans — `producer` naming a
-    # script that never saw these totals would misattribute them. The original moves
-    # into the block below rather than being dropped.
-    out["producer"] = FILTER_PRODUCER
-    out["filtered"] = {
-        "by": FILTER_PRODUCER,
-        "source_producer": str(data.get("producer") or ""),
-        "hide": list(filt.names),
-        "hide_span": list(filt.span_ids),
-        "spans_removed": removed,
-        "note": (
-            "totals recomputed from the spans left, by charging every instant to one "
-            "category at priority idle > tool > reasoning > llm; wall_ns is the source's, "
-            "so the removed time reads as unaccounted; log request spans matched to the "
-            "measured call they belong to were folded under it first (app.merged_from), "
-            "and spans that only bracket a same-named child are re-kinded 'group' and "
-            "charged no time"
-        ),
-        "source_totals": source_totals,
-    }
-    previous = data.get("filtered")
-    if isinstance(previous, dict):
-        out["filtered"]["previous"] = previous
-    return out
-
-
 def _raw_of(kept: list, zoomed) -> list:
     """The raw spans the waterfall draws: the view's, or the zoomed span's subtree alone."""
     if zoomed is None:
@@ -537,8 +477,7 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
     # Normalised before anything reads it, so `raw` is the unfiltered document as
     # the page will name it — the chips, the axis, the filter and the baseline
     # breakdown all come off this list, and a span has to be folded and named the
-    # same way in every one of them. Same order, and the same list, as
-    # `filtered_document` writes out.
+    # same way in every one of them.
     raw = mark_groups(fold_llm_requests(data.get("spans") or []))
     kept, hidden = prune(raw, filt)
     roots = [_span(s) for s in kept]

@@ -152,7 +152,7 @@ class Breakdown:
         return segments_of(self)
 
     def as_totals(self) -> dict:
-        """The ``totals`` block to write into a saved filtered trace."""
+        """As a trace document's ``totals`` block."""
         return {
             "wall_ns": self.wall_ns,
             "llm_ns": self.llm_ns,

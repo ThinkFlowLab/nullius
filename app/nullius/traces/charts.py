@@ -146,7 +146,7 @@ class ChartFilter:
     """Which kinds each chart is not drawing, keyed ``"<chart key>:<kind>"``.
 
     Nothing here
-    ever reaches ``save-trace``, and hiding a kind in one chart leaves the other
+    changes the trace, and hiding a kind in one chart leaves the other
     alone — they answer different questions, and a shared toggle would redraw a
     chart the reader never touched.
 

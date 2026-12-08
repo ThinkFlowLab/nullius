@@ -24,11 +24,6 @@ from nullius.runs import classify
 from nullius.runs import uid as job_uid
 from nullius.redact import redact
 
-# What a trace document in a trial's `agent/` may be called: the producer's own
-# capture, or a filtered view saved from the trial page. A bare filename, so
-# there is no path to traverse in the first place, and no leading dot to hide the
-# file it writes.
-TRACE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$")
 DEFAULT_TRACE_NAME = "trace.json"
 
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,

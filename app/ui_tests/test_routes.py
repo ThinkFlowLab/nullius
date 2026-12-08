@@ -338,8 +338,7 @@ class Routes(unittest.TestCase):
         self.assertIn("trace-payload-marker", visible["content"]["text"])
         self.assertLess(len(json.dumps(visible)), 8_000)
         for query in ({"span": "missing"}, {"span": "tool-fixture", "hide": "Bash"},
-                      {"span": "tool-fixture", "hide_span": "tool-fixture"},
-                      {"span": "tool-fixture", "trace": "not-present.json"}):
+                      {"span": "tool-fixture", "hide_span": "tool-fixture"}):
             with self.subTest(query=query):
                 self.assertEqual(self.client.get(endpoint, query_string=query).status_code, 404)
 
@@ -370,13 +369,12 @@ class Routes(unittest.TestCase):
 
     def test_every_mutation_takes_the_form_token(self):
         """A cross-site form or no-cors fetch is a simple request: without the
-        token these would plant runs, add roots, write into a run tree or
+        token these would plant runs, add roots or
         switch the open workspace from any page the user visits."""
         cross = {"Origin": "http://evil.example"}
         for path, data in [("/workspaces/create", {"name": "Scratch"}),
                            ("/change-source", {}), ("/workspaces/open/foreign", {}),
-                           ("/workspaces/refresh", {}),
-                           ("/trial/active-run/task-001/save-trace", {"name": "view.json", "hide": "llm"})]:
+                           ("/workspaces/refresh", {})]:
             with self.subTest(path=path):
                 r = self.client.post(path, data=data, headers=cross)
                 self.addCleanup(r.close)

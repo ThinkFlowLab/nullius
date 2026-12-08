@@ -8,16 +8,14 @@
 {% import "traces/_charts.html" as ui %}
 
 {# Every filter control is a link to this same page with a different `hide` set,
-   so a filtered view has a URL — shareable, bookmarkable, and exactly what
-   save-trace writes out. `viewing` rides along so toggling a chip while reading a
-   saved view does not silently drop back to the producer's capture.
+   so a filtered view has a URL — shareable and bookmarkable.
 
    `cf` is the charts' own legend state, which is a different query key and a
    different thing: it changes what one chart draws, never what the trace
    contains. It defaults to the current one so a control that only means to
    change `hide` carries the legend through untouched, and vice versa. #}
 {% macro view_url(f, cf=none) -%}
-{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name, trace=viewing or none, tab='trace',
+{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name, tab='trace',
            **view_query(f, cf if cf is not none else chart_filter)) }}
 {%- endmacro %}
 
@@ -358,11 +356,7 @@
 </div>
 
 <div class="panel">
-  <h3 style="margin-top:0" title="Hiding a span also hides its children. The breakdown is recomputed; producer totals stay unchanged.">Filter</h3>
-  {% if viewing %}
-  <p class="muted small" style="margin:-.15rem 0 .8rem">Saved view: <span class="mono">{{ viewing }}</span>.
-    <a class="linkish" href="{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name) }}">Back to trace.json</a></p>
-  {% endif %}
+  <h3 style="margin-top:0" title="Hiding a span also hides its children.">Filter</h3>
   {{ ui.facet_chips(trace.facet_groups, trace.facets, filt, chart_filter, view_url) }}
   {% if trace.hidden_spans %}
   {# Hidden one at a time rather than by label — these need their own controls,
@@ -375,23 +369,7 @@
   </div>
   {% endif %}
   {% if filt.active %}
-  <form class="wf-save" method="post"
-        action="{{ url_for('save_trace', job_id=job.job_id, trial_name=trial.trial_name) }}">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    {# The view is reproduced from these, not from a session — the file written is
-       the file this page is showing. #}
-    {% for name in filt.names %}<input type="hidden" name="hide" value="{{ name }}">{% endfor %}
-    {% for sid in filt.span_ids %}<input type="hidden" name="hide_span" value="{{ sid }}">{% endfor %}
-    {% if filt.zoom %}<input type="hidden" name="zoom" value="{{ filt.zoom }}">{% endif %}
-    {% if filt.window %}<input type="hidden" name="window" value="{{ filt.window }}">{% endif %}
-    {% if viewing %}<input type="hidden" name="trace" value="{{ viewing }}">{% endif %}
-    <label for="save-as" title="Saves the filtered spans and recomputed totals in a new file; original trace and totals are preserved.{% if trace.zoomed %} Zoom is not saved.{% endif %}">Save this view as</label>
-    <input id="save-as" type="text" name="filename" value="{{ default_save_name }}" required
-           pattern="[A-Za-z0-9][A-Za-z0-9._-]*" spellcheck="false" autocomplete="off"
-           title="A plain filename: letters, digits, dot, dash and underscore">
-    <button class="btn sm" type="submit">Save</button>
-    <a class="btn sm ghost" href="{{ view_url(filt.cleared()) }}">Clear</a>
-  </form>
+  <p class="wf-clear"><a class="btn sm ghost" href="{{ view_url(filt.cleared()) }}">Clear</a></p>
   {% endif %}
 </div>
 
@@ -453,7 +431,7 @@
   <div class="wf-toolbar">
     <button class="linkish" id="wf-toggle-all" type="button">Collapse all</button>
     <span class="muted small">{% if trace.run_id %}<span class="mono">{{ trace.run_id }}</span> · {% endif %}alt-click a bar to leave it out · shift-click, or <span class="mono">⤢</span>, to zoom the axis to it</span>
-    {% set pf = url_for('trace_perfetto', job_id=job.job_id, trial_name=trial.trial_name, trace=viewing or None, **filt.query) %}
+    {% set pf = url_for('trace_perfetto', job_id=job.job_id, trial_name=trial.trial_name, **filt.query) %}
     <span class="wf-perfetto">
       <button class="btn sm" id="wf-perfetto" type="button" data-src="{{ pf }}" data-title="{{ trial.trial_name }}">Open in Perfetto</button>
       <a class="linkish small" href="{{ pf }}{{ '&' if '?' in pf else '?' }}download=1">Download</a>
