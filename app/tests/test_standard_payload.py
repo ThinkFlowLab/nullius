@@ -54,6 +54,11 @@ class Snapshot(unittest.TestCase):
         _, here = self.build()
         self.assertTrue((Path(here) / "app/nullius/catalogue/benchmarks/sample/standard.json").is_file())
         self.assertFalse((Path(here) / "app/nullius/catalogue/agents/wip").exists())
+        # nor does an entry naming a file its folder lacks: it travels without it, so its own run says so there as here
+        self.write(self.catalogue / "agents/half/agent.json", {"key": "half", "start": {"command": ["python3", "{here}/run.py", "{here}/lib/x.py"]}})
+        self.write(self.catalogue / "agents/half/lib", "a file where a folder is named\n")
+        _, here = self.build()
+        self.assertEqual(sorted(p.name for p in (Path(here) / "app/nullius/catalogue/agents/half").iterdir()), ["agent.json"])
 
     def test_gitless_package_is_content_addressed_and_importable_elsewhere(self):
         self.bench(self.package / "catalogue")

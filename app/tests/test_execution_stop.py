@@ -192,6 +192,81 @@ class StopAtLaunch(LocalHost):
         self.assertFalse(self.ran.exists(), "the part ran after the Stop")
 
 
+class StopWhileTheHostIsDown(LocalHost):
+    """A Stop its host does not answer ends nothing there: the part runs on.
+    The run stays ``stopping`` and asks again, after a restart too, until the
+    host answers; only then is it ``stopped``, the part ended. Meanwhile
+    Delete launch takes it from this machine alone."""
+
+    def test_the_run_stays_stopping_until_the_host_answers(self):
+        down = self.home / "down"; self.addCleanup(down.unlink, True)
+        said = lambda e: any(l.startswith("  bench did not answer the Stop") for l in e.lines)
+        for how in ("live", "restored"):
+            with self.subTest(how):
+                down.unlink(True); root = self.tmp / "roots" / how
+                ex = execution.Execution(self.plan([{"id": "a", "label": "a", "script": "sleep 60"}], how), root=str(root), key="k" * 20).start()
+                pid = self.pid_of(self.on_host(how))
+                self.addCleanup(subprocess.run, ["kill", "-TERM", "--", f"-{pid}"], capture_output=True)   # a failed test leaves no part
+                for _ in range(500):                                      # launched: the run follows the part
+                    if ex.pid:
+                        break
+                    time.sleep(0.02)
+                down.touch()
+                ex.stop()
+                for _ in range(500):
+                    if said(ex) or not ex.thread.is_alive():
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(said(ex), ex.lines)
+                if how == "restored":                                     # Nullius gone, and back, while the host still does not answer
+                    ex._run_plain = lambda *a, **k: threading.Event().wait()
+                    ex._save = ex.log = lambda *a, **k: None
+                    execution.EXECUTIONS.clear()
+                    back = execution.restore(str(root), key="k" * 20)
+                    self.assertEqual(len(back), 1); ex = back[0]
+                time.sleep(0.5)
+                self.assertEqual(ex.state, "stopping", ex.lines); self.assertTrue(ex.thread.is_alive())
+                self.assertEqual(json.loads((root / how / "run.json").read_text())["state"], "stopping")
+                self.assertFalse(gone(pid, 0.2), "the part ended while its host did not answer")
+                down.unlink()
+                self.wait(ex, 20)
+                self.assertEqual((ex.state, ex.exit_code, ex.lines[-1]), ("stopped", 130, "✕ stopped during a: exit 130"), ex.lines)
+                self.assertTrue(gone(pid, 10), "the part outlived the Stop")
+
+    def test_delete_takes_it_from_this_machine_alone_meanwhile(self):
+        down = self.home / "down"; self.addCleanup(down.unlink, True)
+        root = self.tmp / "roots"
+        ex = execution.Execution(self.plan([{"id": "a", "label": "a", "script": "sleep 60"}]), root=str(root), key="k" * 20)
+        execution.EXECUTIONS[ex.id] = ex
+        ex.start()
+        pid = self.pid_of(self.on_host())
+        self.addCleanup(subprocess.run, ["kill", "-TERM", "--", f"-{pid}"], capture_output=True)
+        for _ in range(500):
+            if ex.pid:
+                break
+            time.sleep(0.02)
+        down.touch()
+        ex.stop()
+        for _ in range(500):                                            # its host did not answer: Delete may take it
+            try:
+                execution.deletable(["r"], str(root))
+                break
+            except ValueError:
+                time.sleep(0.02)
+        self.assertEqual(ex.state, "stopping", ex.lines)
+        asked = []
+        gone_ = execution.delete(["r"], str(self.tmp / "ws"), str(root), copies={"bench"}, run=lambda argv, timeout: asked.append(argv) or (0, ""))
+        self.assertEqual((gone_["stays"], gone_["hosts"], gone_["unanswered"]), ([], {}, {"r": "bench"}))
+        self.assertEqual(gone_["kept"], ["bench has not answered the Stop: r may still be running there, and its copy stays"])
+        self.assertEqual(asked, [])                                     # its host copy stays, though asked for
+        self.assertFalse((root / "r").exists()); self.assertTrue(self.on_host().is_dir())
+        self.wait(ex, 5)                                                # nothing of it asked again
+        ex.log("a line after the Delete")
+        self.assertFalse((root / "r").exists(), "the run wrote into its folder after the Delete")
+        self.assertNotIn(ex.id, execution.EXECUTIONS)
+        self.assertFalse(gone(pid, 0.2), "the Delete ended the part")
+
+
 class StopAfterThePartEnded(LocalHost):
     """A part that ends by itself between two of the run's looks, and a Stop
     pressed before the next look: the Stop reads the part's exit code before

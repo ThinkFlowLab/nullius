@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from nullius.leaderboard import labels
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, ports
 
 SKILL = Path(__file__).resolve().parents[2] / ".agents/skills/label-benchmark"
 SCRIPT = SKILL / "scripts/decide.py"
@@ -323,6 +323,30 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.run_script(JEV, YES)[0], script.OK)                # an empty value is evidence: sent as given
         self.assertEqual(Fake.seen[0][2]["state"], {"request": "TASK TEXT", "checks": {"actions": []}, "notes": [],
                                                     "policy": {"refunds": ["POLICY"]}, "given": {"tools": ["GIVEN"]}})
+
+    def test_the_catalogue_gives_benchmark_and_setup_and_both_are_sent(self):
+        spec = importlib.util.spec_from_file_location("label_catalogue_fields", SKILL / "scripts/catalogue_fields.py")
+        fields = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fields)
+        def printed(ref, dataset):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                fields.main([ref, dataset])
+            return json.loads(out.getvalue())
+        task, search = "agent.task/v1", "agent.search/v1"
+        browse = printed("browsecomp", "test")                                 # search, and a public network
+        self.assertEqual((list(browse["setup"]["required"]), browse["setup"]["available"]["web"]), ([task, search], "on"))
+        self.assertIn("search", browse["setup"]["available"])
+        alone = {"summary": "S.", "needs": [task, search], "datasets": [{"id": "d"}]}   # search alone: a collection, maybe
+        self.assertEqual(fields.fields(alone, "d", ports.PORTS)["setup"]["available"]["web"], "unknown")
+        self.assertEqual(printed("osworld2", "offline36")["benchmark"],        # what a task is, never how it is scored
+                         "Long multi-app tasks on an Ubuntu desktop VM.")
+        got = printed("simpleqa", "simpleqa")                                  # web tools off: closed book
+        self.assertEqual(got["setup"], {"required": {task: mock.ANY}, "available": {"web": "off"}})
+        self.write(["Execution"], **got)
+        code, lines, _ = self.run_script(JEV, YES, argv=["--dry-run"], key="")
+        self.assertEqual((code, lines[0]["body"]["state"]["setup"]["available"]), (script.OK, {"web": "off"}))
+        self.assertEqual(lines[0]["body"]["state"]["benchmark"], got["benchmark"])
 
     def lines(self, *tasks):
         self.tasks.write_text("".join(json.dumps({"dataset": "d", "task": str(n), "state": {"request": "TASK TEXT"}, **t}) + "\n"

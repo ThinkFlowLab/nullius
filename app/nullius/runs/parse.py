@@ -250,6 +250,8 @@ def count_rate_limits(path: str) -> int | None:
     (a control, an imported run, the direct transport) cannot be said to have
     hit no limits, only that nothing recorded it. Bounded by GATEWAY_SCAN_BYTES.
     """
+    if not os.path.isfile(path):                 # no log; a pipe in its place would hold the reader for a writer
+        return None
     try:
         handle = open(path, "rb")
     except OSError:
