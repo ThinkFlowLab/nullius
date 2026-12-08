@@ -136,7 +136,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
-from nullius import hosts, ondisk, paths, prices as price_list, progress, providers, redact, secrets, settings, workspace
+from nullius import hosts, identity, ondisk, paths, prices as price_list, progress, providers, redact, secrets, settings, trash, workspace
 from nullius.judge import store as judgements
 from nullius.runs import parse, uid as job_uid
 from nullius.harbor import source as harbor_source
@@ -859,8 +859,8 @@ class Execution:
         cut short included - copies the job back from a host once more, and
         records `stopped` (`_done` says the rule). Nothing
         here waits on the host, so a host that does not answer cannot hold
-        the button."""
-        with self._turn:
+        the button. Under the profile lock: never between a Delete's look at the run and its move."""
+        with identity.held(), self._turn:
             if self.state not in ALIVE:
                 return
             self.state = "stopping"
@@ -1034,13 +1034,12 @@ class Execution:
         ``Unreadable`` when a key Settings holds or a file there cannot be
         read: the run then as it was and nothing started. ``settle``: (job,
         cap), the cap set on the page that the job's record now holds, dropped
-        with the record that starts the part while ``caps`` still has it."""
-        if self._deleting():                             # at once: a delete under way may hold the run's lock until it is done
-            raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
-        with self._turn:
+        with the record that starts the part while ``caps`` still has it. Under the profile lock
+        (``ondisk.Busy`` when it is not had in time): a Delete sees it started, or it sees the run deleted."""
+        with identity.held(ondisk.deadline()), self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
-            if self._deleting():
+            if self.deleted:
                 raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
             if self.copying:
                 raise ValueError(f"{self.plan.name} is copying its job back: nothing was started")
@@ -1096,10 +1095,6 @@ class Execution:
         self.thread.start()
         return self
 
-    def _deleting(self) -> bool:
-        """Its folder went with Delete launch, or a delete holds it: nothing of it is written again."""
-        return self.deleted or os.path.realpath(self.dir) in _DELETING
-
     def _main_again(self) -> None:
         try:
             missing = self._missing()
@@ -1121,13 +1116,11 @@ class Execution:
         a Stop's event does not cut it short. Then its end is said again as
         ``_done`` says it, the job no longer in it once the copy went through.
         ValueError while it lives, is being deleted or copied back, or left no
-        job behind: nothing is copied."""
-        if self._deleting():                             # as ``again``: a delete under way may hold the lock until it is done
-            raise ValueError(f"{self.plan.name} is being deleted: nothing was copied")
-        with self._turn:
+        job behind: nothing is copied. Under the profile lock, as ``again``."""
+        with identity.held(ondisk.deadline()), self._turn:
             if self.state in ALIVE:
                 raise ValueError(f"{self.plan.name} is {self.state}: its job comes back as it runs")
-            if self._deleting():
+            if self.deleted:
                 raise ValueError(f"{self.plan.name} is being deleted: nothing was copied")
             if self.copying:
                 raise ValueError(f"{self.plan.name} is copying its job back already")
@@ -2351,7 +2344,13 @@ def reserve(runs: List[Execution]) -> None:
     so one launch alone holds each name; one launch at a time decides, the
     runs root itself locked. NameTaken for a name taken, OSError when
     the runs root cannot hold or lock it; either way the folders this
-    reserved are removed."""
+    reserved are removed. Under the profile lock: never between a Delete's move of a run
+    and its roots' detaching."""
+    with identity.held():
+        _reserve(runs)
+
+
+def _reserve(runs: List[Execution]) -> None:
     made = []
     try:
         for ex in runs:
@@ -2433,9 +2432,15 @@ def start_all(runs: List[Execution], reserved: bool = False, then: Optional[Call
     first run's root, ``preparing`` before any mark names it, ``committed``
     once every record is saved. A restart starts every run or none
     (``restore``); a launch still preparing is taken over (``_orphan``). The
-    file goes once this call removes every mark; otherwise it stays."""
+    file goes once this call removes every mark; otherwise it stays, until a start-up
+    (``sweep``) finds no mark naming it. All of it under the profile lock, held briefly."""
     if not runs:
         return runs
+    with identity.held():
+        return _start_all(runs, reserved, then, undo, kept)
+
+
+def _start_all(runs, reserved, then, undo, kept) -> List[Execution]:
     for ex in runs:
         if ex.plan.colliding():
             if reserved:
@@ -2482,8 +2487,7 @@ def start_all(runs: List[Execution], reserved: bool = False, then: Optional[Call
             os.unlink(decision)
     for ex in runs:
         _unhold(ex)
-        with _CLAIMS:                                   # never between a delete's look at an id and its removal
-            EXECUTIONS[ex.id] = ex
+        EXECUTIONS[ex.id] = ex
         ex.start()
     return runs
 
@@ -2609,6 +2613,8 @@ def recorded_runs(root: Optional[str] = None, **kw):
     except OSError:
         return
     for name in names:
+        if name == trash.FOLDER:                  # runs being deleted
+            continue
         if os.path.lexists(os.path.join(root, name, RESERVED)) and not _decided(os.path.join(root, name)):
             continue
         try:
@@ -2705,20 +2711,37 @@ def run_size(ex: "Execution") -> int:
     return size
 
 
+def _live(name: str, path: str) -> str:
+    """Why the run *name*, its folder *path*, is live, '' when it is not: only from what a
+    process holds, never from a record a process that ended left. Its execution here going
+    (not one stopping on a host that has not answered the Stop, ``unanswered``) or copying
+    its job back, or a rerun of one of its jobs holding that job's lock (``rerun.running``)."""
+    from nullius.standard.runner import rerun
+    for ex in [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == path]:
+        if ex.state in ALIVE and not ex.unanswered:
+            return f"{name} is {ex.state}: stop it before you delete it"
+        if ex.copying:
+            return f"{name} is copying its job back: delete it once that is done"
+    jobs = os.path.join(path, "jobs")
+    try:
+        names = sorted(os.listdir(jobs))
+    except OSError:
+        names = []
+    if any(rerun.running(os.path.join(jobs, n)) for n in names):
+        return f"{name} has a job being rerun: delete it once that is done"
+    return ""
+
+
 def _deletable(name: str, root: Optional[str]) -> tuple:
-    """A run's folder, record and execution here, when it is a run that has
-    ended or is stopping on a host that has not answered the Stop
-    (``unanswered``); ValueError (alive, or not a run) or OSError (its record
-    unreadable) otherwise."""
+    """A run's folder, record and execution here, when it is not live (``_live``);
+    ValueError (live, or not a run) or OSError (its record unreadable) otherwise."""
     path = run_folder(name, root)
     with open(os.path.join(path, RECORD), encoding="utf-8") as fh:
         rec = json.load(fh)
     ex = next((e for e in EXECUTIONS.values() if e.plan.name == name and os.path.realpath(e.dir) == path), None)
-    state = ex.state if ex is not None else rec.get("state")
-    if state in ALIVE and not (ex is not None and ex.unanswered):
-        raise ValueError(f"{name} is {state}: stop it before you delete it")
-    if ex is not None and ex.copying:
-        raise ValueError(f"{name} is copying its job back: delete it once that is done")
+    why = _live(name, path)
+    if why:
+        raise ValueError(why)
     return path, rec, ex
 
 
@@ -2760,37 +2783,79 @@ def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, 
             olds += [judgements.overlay(ws.dir, j) for j in jobs]
         unread = final and not workspace.readable(ws) and bool(judgements.job_dirs(ws.dir, [j.job_id for j in jobs]))
         held.append({"ws": ws, "roots": roots, "jobs": dirs, "judged": judged, "unread": unread})
-    uids = {j.uid: j.uid_source for j in (parse.parse_job(d, trials=False) for d in parse.find_job_dirs([os.path.join(path, "jobs")]))
-            if j.uid}
-    return {"name": name, "dir": path, "bytes": size_of(path), "host": host, "workspaces": held, "uids": uids, "unanswered": unanswered,
+    uids = _uids(path)
+    return {"name": name, "dir": path, "id": rec.get("id"), "folder": _folder_id(path),
+            "bytes": size_of(path), "host": host, "workspaces": held, "uids": uids, "unanswered": unanswered,
             "judged": judgements.job_dirs(judgements.home(), sorted(uids)),
             "judgements": judgements.records_of(judgements.home(), uids, olds)}
 
 
-def _judged_elsewhere(home: str, paths: list, uids: set) -> tuple:
-    """Which of the jobs *uids* of the run folders *paths*, deleted together,
-    keep their judgements, and why when it is not a copy: those with another
-    folder of the same identity outside them - a copy - under a root of any
-    workspace or another run, read afresh, never from a cache; all of them when
-    one of those roots, or a workspace, cannot be read, since who owns them is
-    then unknown, with what could not be read."""
-    try:
-        return _copies(home, paths, uids), ""
-    except OSError as e:
-        return set(uids), f"{e.filename} cannot be read: {e.strerror}" if e.filename else str(e)
+def _folder_id(path: str) -> tuple:
+    """A folder's device and inode: another made under its name since is not it."""
+    found = os.stat(path)
+    return found.st_dev, found.st_ino
 
 
-def _copies(home: str, paths: list, uids: set) -> set:
-    outside = lambda d: all(os.path.commonpath([os.path.realpath(d), p]) != p for p in paths)
+def _env(root: str, home: str) -> dict:
+    """This process's settings with *root* as the runs folder and *home* as the workspaces
+    folder: where their ``.deleting`` folders are (``trash``)."""
+    return {**os.environ, "RUNS_DIR": root, "WORKSPACES_DIR": home}
+
+
+def _scanned(home: str, root: str) -> list:
+    """The folders a copy of a job is looked for in: every workspace's (``walked``) and each
+    run's ``jobs`` in the runs folder *root*, none being deleted. OSError while one of them,
+    or a workspace, cannot be read: who owns a job is then unknown."""
     roots = []
     for ws in workspace.every(home):
         for r in workspace.walked(ws):
             if not os.path.isdir(r):
                 raise OSError(f"{r}, a root of workspace {ws.name}, cannot be found")
         roots += workspace.walked(ws)
-    roots += [j for parent in {os.path.dirname(p) for p in paths} for e in os.scandir(parent)
-              if e.is_dir(follow_symlinks=False) and e.path not in paths and os.path.isdir(j := os.path.join(e.path, "jobs"))]
-    return {job_uid.strict(d) for d in parse.find_job_dirs(roots, strict=lambda name: True) if outside(d)} & uids
+    with os.scandir(root) as listed:
+        roots += sorted(j for e in listed if e.name != trash.FOLDER and e.is_dir(follow_symlinks=False)
+                        and os.path.isdir(j := os.path.join(e.path, "jobs")))
+    return roots
+
+
+def _copies(home: str, root: str, uids: set, env: dict) -> tuple:
+    """Which of the jobs *uids* still have a folder of the same identity outside ``.deleting``,
+    read afresh, never from a cache, and the folders looked in (``_scanned``)."""
+    roots = _scanned(home, root)
+    found = {job_uid.strict(d) for d in parse.find_job_dirs(roots, strict=lambda name: True) if not trash.in_trash(d, env)}
+    return found & uids, roots
+
+
+def _unread(e: OSError) -> str:
+    return f"{e.filename} cannot be read: {e.strerror}" if e.filename else str(e)
+
+
+def _forget_judgements(uids: set, home: str, root: str, env: dict) -> list:
+    """The judgements in the user's store of the jobs *uids*, removed, but those of a job a
+    copy of which is left (``_copies``), or all when a folder or a workspace cannot be read.
+    The copies are looked for outside the profile lock, then the folders looked in are
+    listed again under it: the same, the judgements go; changed meanwhile, looked for once
+    more, then kept. Why some were kept when it is not a copy, one line each. Safe to repeat."""
+    if not uids or not judgements.job_dirs(judgements.home(), sorted(uids)):
+        return []
+    for _ in range(2):
+        try:
+            kept, roots = _copies(home, root, uids, env)
+            with identity.held(ondisk.deadline(), env):
+                if _scanned(home, root) != roots:
+                    continue
+                for d in judgements.job_dirs(judgements.home(), sorted(uids - kept)):
+                    judgements.remove(d)
+                return []
+        except OSError as e:
+            return [_unread(e)]
+    return ["the workspaces changed while Delete looked for copies"]
+
+
+def _uids(folder: str) -> dict:
+    """The identities of the jobs of the run folder *folder* and where each came from (``Job.uid_source``)."""
+    return {j.uid: j.uid_source for j in (parse.parse_job(d, trials=False) for d in parse.find_job_dirs([os.path.join(folder, "jobs")]))
+            if j.uid}
 
 
 def deletion(names: List[str], home: str, root: Optional[str] = None, holding: Optional[Callable] = None,
@@ -2825,137 +2890,185 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
             "unanswered": {r["name"]: r["unanswered"] for r in runs if r["unanswered"]}}
 
 
-def _remove_run(path: str) -> None:
-    """Remove the run folder *path*: refused before anything goes when it does
-    not let its entries go, or cannot go itself, as an rmdir of it still full
-    answers (a sticky runs root, a mount point); else its subfolders, its other
-    files, ``plan.json`` and ``run.json`` last, and its scripts written again,
-    byte for byte, when one of its files cannot go, so a removal stopped part way leaves a run
-    still listed and deletable again. An entry gone since the listing (a save
-    completed) counts as removed."""
-    if not os.access(path, os.W_OK | os.X_OK):
-        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
-    try:
-        os.rmdir(path)                       # still full: refused only when the folder itself cannot go
-        return
-    except OSError as e:
-        if e.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-            raise
-    last = {PLAN: 1, RECORD: 2}
-    with os.scandir(path) as listed:
-        entries = sorted(((e.path, e.is_dir(follow_symlinks=False), last.get(e.name, 0)) for e in listed),
-                         key=lambda e: (not e[1], e[2]))
-    scripts = {}
-    for entry, folder, _ in entries:
+def _detach(path: str, home: str, judged=None) -> list:
+    """The run folder *path* out of every workspace that holds it: its roots, their parsed
+    jobs, and *judged* ({workspace folder: older judgement folders its delete copied in}).
+    Safe to repeat: a workspace without them is left as it is. One line per workspace that
+    could not be written, which keeps them until the next start (``sweep``)."""
+    kept = []
+    for ws, roots in workspace.holding(home, path):
         try:
-            if folder:
-                shutil.rmtree(entry)
-                continue
-            if entry.endswith(".sh"):
-                with open(entry, "rb") as fh:
-                    scripts[os.path.basename(entry)] = fh.read()
-            os.remove(entry)
-        except FileNotFoundError:
-            continue
-        except OSError:
-            for name, data in scripts.items():
-                if not os.path.exists(os.path.join(path, name)):
-                    ondisk.write_whole(os.path.join(path, name), data)
-            raise
-    os.rmdir(path)
-
-
-# The run folders a delete holds, each by one delete (``_CLAIMS``): none of their runs takes one more part
-# (``Execution.again``) until it is done.
-_DELETING: set = set()
-_CLAIMS = threading.Lock()
+            judgements.forget(ws.dir, (judged or {}).get(ws.dir, []))
+            workspace.forget(ws, roots, [])
+        except OSError as e:
+            kept.append(f"workspace {ws.name} still lists {path}: {e.strerror or e}; Nullius takes it out at its next start")
+    return kept
 
 
 def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), run: Optional[Callable] = None) -> dict:
-    """Delete the runs *names* of one launch (``deletion`` says what goes):
-    per run its folder, its entry here, its roots, parsed jobs and judgements
-    in every workspace, and its copy on its host when that host's label is in
-    *copies*. Returns ``deletion``'s answer, with ``stays``: the runs whose
-    folder could not go (they keep everything else), and ``kept``: one line
-    per thing that stays. The judgements of the user's store go last, once
-    every folder went or stayed: those of a job no folder of which is left.
-    Each run is held by this delete alone, then found ended under its own
-    lock, so a Rerun meanwhile is refused; ValueError for one alive or held
-    by another delete. One stopping on a host that has not answered the Stop
-    (``unanswered``) goes from this machine alone, said in ``kept``."""
-    held = []
-    try:
-        for n in dict.fromkeys(names):
-            path = run_folder(n, root)
-            with _CLAIMS:
-                if path in _DELETING:
-                    raise ValueError(f"{n} is being deleted")
-                _DELETING.add(path); held.append(path)
-            for ex in [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == path]:
-                with ex._turn:
-                    if ex.state in ALIVE and not ex.unanswered:
-                        raise ValueError(f"{n} is {ex.state}: stop it before you delete it")
-                    if ex.copying:
-                        raise ValueError(f"{n} is copying its job back: delete it once that is done")
-        return _delete(names, home, root, copies, run)
-    finally:
-        with _CLAIMS:
-            _DELETING.difference_update(held)
-
-
-def _delete(names: List[str], home: str, root: Optional[str], copies, run: Optional[Callable]) -> dict:
+    """Delete the runs *names* of one launch (``deletion`` says what goes). Under the profile
+    lock, each run found not live (``_live``) - ValueError for one that is, nothing moved -
+    goes by one rename into ``.deleting`` (``trash.move``), and in the same hold is taken out
+    of every workspace (``_detach``) and of this process's runs; a rename that fails keeps
+    that run whole under its name (``stays``). Then the judgements of its jobs no copy is
+    left of (``_forget_judgements``), its copy on its host when that host's label is in
+    *copies*, and its files. Returns ``deletion``'s answer, with ``stays`` and ``kept``: one
+    line per thing that stays. A step killed part way is finished at the next start
+    (``sweep``). One stopping on a host that has not answered the Stop (``unanswered``) goes
+    from this machine alone, said in ``kept``."""
+    root = os.path.realpath(root or runs_root())
+    env = _env(root, home)
+    deletable(names, root)                       # at once, before a parse
     gone = deletion(names, home, root, final=True)
     gone["stays"], gone["kept"] = [], []
-    went = []
-    for r in gone["runs"]:
-        held = [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == r["dir"]]
-        try:
-            with contextlib.ExitStack() as turns:
-                for ex in held:
-                    turns.enter_context(ex._turn)     # a save waits for the removal: then made, or refused once it went
-                if any(ex.state in ALIVE and not ex.unanswered for ex in held):
-                    raise OSError(errno.EBUSY, "its host answered the Stop meanwhile: delete it once it has stopped")
-                for ex in held:
-                    with ex._lock:
-                        ex.deleted = True             # before it goes: a Rerun that found it is refused, a line its Stop says is not written
+    went, held = [], []
+    try:
+        with identity.held(ondisk.deadline(), env):
+            for r in gone["runs"]:                # again, under the lock: refused whole
+                path, rec, _ = _deletable(r["name"], root)
+                if (rec.get("id"), _folder_id(path)) != (r["id"], r["folder"]):
+                    raise ValueError(f"{r['name']} is another run since Delete read it: nothing was deleted")
+            for r in gone["runs"]:
+                runs = [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == r["dir"]]
                 try:
-                    _remove_run(r["dir"])
-                except OSError:
-                    for ex in held:
-                        ex.deleted = False
-                    raise
-        except OSError as e:
-            gone["stays"].append(r["name"])
-            how = ", its owner or root can remove it" if e.errno == errno.EPERM and e.filename == r["dir"] else ""   # the folder itself
-            gone["kept"].append(f"{r['name']} stays in {r['dir']}: {e.strerror or e}{how}")
-            continue
-        went.append(r)
-        if r["unanswered"]:
-            gone["kept"].append(f"{r['unanswered']} has not answered the Stop: {r['name']} may still be running there, and its copy stays")
-        with _CLAIMS:
-            for ex in held:                           # these alone: a launch of the name since is its own
-                if EXECUTIONS.get(ex.id) is ex:
-                    del EXECUTIONS[ex.id]
-        for w in r["workspaces"]:
-            judgements.forget(w["ws"].dir, w["judged"])
-            # read again: another run of the launch may have left this workspace already
-            ws = workspace.load(home, w["ws"].name)
-            if ws is not None:
-                workspace.forget(ws, w["roots"], w["jobs"])
-        host = r["host"]
-        if host and host.label in copies:
-            rc, out = (run or subprocess_run)(host.argv(f"rm -rf {_rq(REMOTE_HOME + '/runs/' + r['name'])}", timeout=15), 60)
-            if rc != 0:
-                gone["kept"].append(f"the copy of {r['name']} on {host.label} stays: " + redact.redact(out.strip()[-200:]))
-    # a run that stayed, even in part, keeps its jobs' identities as they were read before the delete
-    uids = {u for r in went for u in r["uids"]} - {u for r in gone["runs"] if r not in went for u in r["uids"]}
-    # a workspace that cannot be read keeps its records from before, as the user's store does its own then
-    whys = [f"workspace {w['ws'].name} cannot be read" for r in went for w in r["workspaces"] if w["unread"]]
-    if uids and judgements.job_dirs(judgements.home(), sorted(uids)):
-        kept, why = _judged_elsewhere(home, [r["dir"] for r in went], uids)
-        uids -= kept
-        whys.append(why)
-        for d in judgements.job_dirs(judgements.home(), sorted(uids)):
-            judgements.remove(d)
-    gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
+                    with contextlib.ExitStack() as turns:
+                        for ex in runs:
+                            turns.enter_context(ex._turn)     # a save waits for the move, then is refused
+                        if any(ex.state in ALIVE and not ex.unanswered for ex in runs):
+                            raise OSError(errno.EBUSY, "its host answered the Stop meanwhile: delete it once it has stopped")
+                        r["entry"] = trash.move("run", r["dir"], env)
+                        for ex in runs:
+                            ex.deleted = True                 # a Rerun that found it is refused, a line its Stop says is not written
+                except (OSError, trash.Refused) as e:
+                    gone["stays"].append(r["name"])
+                    how = ", its owner or root can remove it" if getattr(e, "errno", None) in (errno.EPERM, errno.EACCES) else ""
+                    gone["kept"].append(f"{r['name']} stays in {r['dir']}: {getattr(e, 'strerror', None) or e}{how}")
+                    continue
+                went.append(r)
+                with contextlib.suppress(OSError):
+                    held.append(trash.hold(r["entry"]))       # another start's sweep leaves it to this delete
+                for ex in runs:                               # these alone: a launch of the name since is its own
+                    if EXECUTIONS.get(ex.id) is ex:
+                        del EXECUTIONS[ex.id]
+                gone["kept"] += _detach(r["dir"], home, {w["ws"].dir: w["judged"] for w in r["workspaces"]})
+        for r in went:
+            if r["unanswered"]:
+                gone["kept"].append(f"{r['unanswered']} has not answered the Stop: {r['name']} may still be running there, and its copy stays")
+            host = r["host"]
+            if host and host.label in copies:
+                rc, out = (run or subprocess_run)(host.argv(f"rm -rf {_rq(REMOTE_HOME + '/runs/' + r['name'])}", timeout=15), 60)
+                if rc != 0:
+                    gone["kept"].append(f"the copy of {r['name']} on {host.label} stays: " + redact.redact(out.strip()[-200:]))
+        # a run that stayed keeps its jobs' identities as they were read before the delete
+        uids = {u for r in went for u in r["uids"]} - {u for r in gone["runs"] if r not in went for u in r["uids"]}
+        # a workspace that cannot be read keeps its records from before, as the user's store does its own then
+        whys = [f"workspace {w['ws'].name} cannot be read" for r in went for w in r["workspaces"] if w["unread"]]
+        whys += _forget_judgements(uids, home, root, env)
+        gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
+        for r in went:
+            try:
+                trash.remove(r["entry"])
+            except OSError as e:
+                gone["kept"].append(f"the files of {r['name']} stay in {r['entry']}: {e.strerror or e}; Nullius removes them at its next start")
+    finally:
+        for fd in held:
+            if fd is not None:
+                os.close(fd)
     return gone
+
+
+def live_in(ws) -> str:
+    """Why the workspace *ws* is live, '' when it is not: a run of this process going, or
+    copying its job back, that files its jobs under it or whose jobs it reads."""
+    roots = {os.path.realpath(r) for r in workspace.walked(ws) if isinstance(r, str)} if workspace.readable(ws) else set()
+    for ex in list(EXECUTIONS.values()):
+        if ((ex.state in ALIVE and not ex.unanswered) or ex.copying) and (ex.workspace == ws.name or os.path.realpath(ex.jobs) in roots):
+            return f"{ws.label} stays: its run {ex.plan.name} is {ex.state if ex.state in ALIVE else 'copying its job back'}. Delete it once that has ended."
+    return ""
+
+
+# --- the start-up sweep ---------------------------------------------------------
+
+_PART = re.compile(r"\.[0-9a-f]{32}\.part")             # an atomic write's own file (``ondisk.write_whole``)
+
+
+def _drop_decisions(root: str) -> None:
+    """The launch decisions (``.launch-<token>``) in the runs folder *root* that no run's mark
+    names any more, and the halves of their writes, removed; every one kept while a mark cannot
+    be read. The caller holds the profile lock: no launch is deciding meanwhile."""
+    named = set()
+    with os.scandir(root) as listed:
+        folders = [e.path for e in listed if e.is_dir(follow_symlinks=False)]
+    for folder in folders:
+        mark = os.path.join(folder, RESERVED)
+        if not os.path.lexists(mark):
+            continue
+        try:
+            text = _regular(mark)
+            if text:
+                named.add(os.path.basename(json.loads(text)["decision"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+    with os.scandir(root) as listed:
+        for e in listed:
+            if (_DECISION.fullmatch(e.name) and e.name not in named or _PART.fullmatch(e.name)) and e.is_file(follow_symlinks=False):
+                with contextlib.suppress(OSError):
+                    os.unlink(e.path)
+
+
+def _finish(kind: str, entry: str, home: str, root: str, env: dict) -> list:
+    """The cleanup of one ``.deleting`` entry, as its delete does it, then its files: what
+    stays, one line each. One whose intent cannot be read, of another profile or another
+    folder, is left whole; one another process is cleaning, alone."""
+    try:
+        fd = trash.hold(entry)
+    except OSError as e:
+        return [f"{entry} is left as it is: {e.strerror or e}"]
+    if fd is None:
+        return []
+    try:
+        said, named = trash.read(kind, os.path.basename(entry), env), trash.parse(os.path.basename(entry))
+        if (said is None or said["profile"] != identity.profile(env) or os.path.dirname(said["path"]) != trash.root(kind, env)
+                or os.path.basename(said["path"]) != named[0]):
+            return [f"{entry} is left as it is: what it was cannot be read"]
+        if kind == "workspace":
+            kept = workspace.finish(entry, said["path"])
+            if kept:
+                return kept
+        else:
+            kept = []
+            with identity.held(ondisk.deadline(), env):
+                if not os.path.lexists(said["path"]):        # else a run of its name since holds the roots
+                    kept += _detach(said["path"], home)
+            kept += [f"{entry} is kept for its judgements: {why}" for why in _forget_judgements(set(_uids(entry)), home, root, env)]
+            if kept:
+                return kept
+        trash.remove(entry)
+        return []
+    except Exception as e:                                # never a start stopped by one entry
+        return [f"{entry} stays: {getattr(e, 'strerror', None) or e}"]
+    finally:
+        os.close(fd)
+
+
+def sweep(root: Optional[str] = None, home: Optional[str] = None) -> list:
+    """At start-up, by the process that follows the runs folder *root* (``restore``): each
+    run and workspace left in ``.deleting`` finished as its Delete does it, then its files
+    removed (``_finish``), and the launch decisions no mark names (``_drop_decisions``).
+    What it cannot do, one line each; never raises, so it never stops a start."""
+    root, home = os.path.realpath(root or runs_root()), home or workspace.home()
+    env, said = _env(root, home), []
+    try:
+        with identity.held(ondisk.deadline(), env):
+            _drop_decisions(root)
+    except OSError as e:
+        said.append(f"the launch decisions in {root} stay: {e.strerror or e}")
+    for kind in trash.KINDS:
+        try:
+            entries = trash.entries(kind, env)
+        except (OSError, trash.Refused) as e:
+            said.append(f"the {kind}s being deleted stay: {getattr(e, 'strerror', None) or e}")
+            continue
+        for entry in entries:
+            said += _finish(kind, entry, home, root, env)
+    return said

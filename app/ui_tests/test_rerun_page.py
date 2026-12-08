@@ -471,22 +471,23 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertEqual((self.tmp / "runs" / "r2" / "run.json").read_bytes(), replaced["r2"])
 
     @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode")
-    def test_a_rerun_asked_while_a_delete_that_is_refused_holds_the_run_is_refused_at_once(self):
+    def test_a_rerun_asked_while_a_delete_that_is_refused_holds_the_profile_says_to_try_again(self):
         d = self.run_of()
         self.open(d.parent)
         self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
-        runs, real, reached, go, got = self.tmp / "runs", execution._remove_run, threading.Event(), threading.Event(), {}
-        def paused(path):
+        runs, real, reached, go, got = self.tmp / "runs", execution.trash.move, threading.Event(), threading.Event(), {}
+        def paused(*a, **kw):
             reached.set(); go.wait(10)
-            return real(path)
+            return real(*a, **kw)
         runs.chmod(0o555); self.addCleanup(runs.chmod, 0o755)
-        with patch.object(execution, "_remove_run", paused):
+        with patch.object(execution.trash, "move", paused):
             deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
             deleter.start(); self.addCleanup(go.set); self.assertTrue(reached.wait(10))
             poster = threading.Thread(target=lambda: got.update(posted=self.post("r1", {"trials": [trial_name(0)]})))
             poster.start(); poster.join(5)
             self.assertFalse(poster.is_alive(), "the rerun waited for the delete")
-            self.assertEqual((got["posted"].status_code, got["posted"].json["error"]), (409, "r1 is being deleted: nothing was started"))
+            self.assertEqual(got["posted"].status_code, 503)
+            self.assertIn("busy with another change", got["posted"].json["error"])
             go.set(); deleter.join(10)
         self.assertEqual(got["stays"], ["r1"])
         self.assertFalse((runs / "r1" / "run-again-1.sh").exists())
@@ -497,14 +498,14 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         d = self.run_of()
         self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
         self.open(d.parent)
-        runs, real = self.tmp / "runs", execution._remove_run
-        for mode, cap in ((0o555, "6"), (0o755, "7")):                          # the runs root refuses the removal, then lets it go
+        runs, real = self.tmp / "runs", execution.trash.move
+        for mode, cap in ((0o555, "6"), (0o755, "7")):                          # the runs root refuses the move, then lets it go
             reached, go, got = threading.Event(), threading.Event(), {}
-            def paused(path):
+            def paused(*a, **kw):
                 reached.set(); go.wait(10)
-                return real(path)
+                return real(*a, **kw)
             runs.chmod(mode); self.addCleanup(runs.chmod, 0o755)
-            with patch.object(execution, "_remove_run", paused):
+            with patch.object(execution.trash, "move", paused):
                 deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
                 deleter.start(); self.assertTrue(reached.wait(10))
                 poster = threading.Thread(target=lambda: got.update(posted=self.cap("r1", {"max_usd": cap})))

@@ -7,7 +7,7 @@ import re
 import threading
 import time
 from flask import abort, jsonify, request, url_for
-from nullius import execution, hosts, prerequisites, prices, providers, settings, workspace
+from nullius import execution, hosts, ondisk, prerequisites, prices, providers, settings, workspace
 from nullius.harbor import source as harbor_source
 from nullius.standard.backends import boat
 from nullius.standard.calls import ledger
@@ -254,12 +254,10 @@ def begin(plans: list, into: str = "") -> tuple:
     if into:
         dest = os.path.join(shared.WS_HOME, into)
         manifest = os.path.join(dest, "workspace.json")
-        lock = os.path.join(shared.WS_HOME, f".{into}.lock")
         home = os.path.realpath(shared.WS_HOME)
         if any(os.path.islink(path) or os.path.commonpath([home, os.path.realpath(path)]) != home for path in (dest, manifest)):
             return [], "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.", 400
-        if ((os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest))
-                or os.path.islink(lock) or (os.path.exists(lock) and not os.path.isfile(lock))):
+        if (os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest)):
             return [], "The launch workspace conflicts with an existing file or folder.", 400
     for plan in plans:
         problem = plan.check()
@@ -414,7 +412,7 @@ def job_rerun(job_id):
                  settle=settle)              # with the record that starts it, as the run holds the cap then
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
-    except execution.Unreadable as e:
+    except (execution.Unreadable, ondisk.Busy) as e:
         return jsonify(ok=False, error=f"{e}. Nothing was started."), 503
     except OSError as e:
         return jsonify(ok=False, error=f"The run's record could not be saved ({e.strerror or e}): nothing was started. "
@@ -528,6 +526,8 @@ def run_copy_back(run_id):
         ex.copy_back()
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
+    except ondisk.Busy as e:
+        return jsonify(ok=False, error=str(e)), 503
     return jsonify(ok=True, **ex.summary())
 
 

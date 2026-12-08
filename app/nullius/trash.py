@@ -1,15 +1,19 @@
 """Where a run or a workspace waits while it is deleted, ``<root>/.deleting/<kind>/<name>.<token>/``
 under the configured runs or workspaces root: where an entry goes, what keeps it out of
-discovery, the intent it carries. Nothing here removes anything.
+discovery, the intent it carries. Nothing here removes anything but an entry whose cleanup is
+done (``remove``).
 """
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import re
+import shutil
 import stat
 import uuid
 
-from nullius import identity, paths
+from nullius import identity, ondisk, paths
 
 KINDS = ("run", "workspace")
 FOLDER = ".deleting"
@@ -110,3 +114,71 @@ def read(kind: str, entry: str, env=None) -> dict | None:
     if not (isinstance(data, dict) and set(data) == set(fields) and all(isinstance(data[k], str) for k in fields) and data["kind"] == kind):
         return None
     return data
+
+
+def move(kind: str, path: str, env=None) -> str:
+    """The folder *path*, directly in *kind*'s root, moved whole into an entry of its own by one
+    rename, its intent in it: where it is now. The caller holds the profile lock. OSError or
+    ``Refused`` (a rename across filesystems, a mount point, a sticky root) leaves it where it
+    was, its intent taken out again: never copied."""
+    path = os.path.realpath(path)
+    if os.path.dirname(path) != root(kind, env):
+        raise Refused(f"{path} is not in the {kind}s folder")
+    to = destination(kind, os.path.basename(path), token(), env)
+    said = os.path.join(path, INTENT)
+    ondisk.write_whole(said, json.dumps(intent(kind, path, env)))
+    try:
+        os.rename(path, to)
+    except OSError:
+        try:
+            os.unlink(said)
+        except FileNotFoundError:
+            pass
+        raise
+    return to
+
+
+def entries(kind: str, env=None) -> list:
+    """The paths of *kind*'s entries, an empty list when there is no folder of them."""
+    try:
+        where = folder(kind, env=env)
+        return [os.path.join(where, n) for n in sorted(os.listdir(where))]
+    except FileNotFoundError:
+        return []
+
+
+def hold(entry: str):
+    """The entry's folder locked by this process until the descriptor is closed, so a start-up
+    sweep leaves one being cleaned alone; None when another holds it. The lock goes with the process."""
+    fd = os.open(entry, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def remove(entry: str) -> None:
+    """The files of an entry whose cleanup is done removed, as many as can go, its intent
+    last: OSError, the first refusal, when some stay, the intent with them to say what
+    they were."""
+    refused = []
+    for name in sorted(os.listdir(entry)):
+        if name == INTENT:
+            continue
+        path = os.path.join(entry, name)
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path, onexc=lambda f, p, e: refused.append(e))
+            else:
+                os.unlink(path)
+        except OSError as e:
+            refused.append(e)
+    if refused:
+        raise refused[0]
+    try:
+        os.unlink(os.path.join(entry, INTENT))
+    except FileNotFoundError:
+        pass
+    os.rmdir(entry)

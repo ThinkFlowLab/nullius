@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import g, jsonify, render_template, request, url_for
 
-from nullius import providers
+from nullius import ondisk, providers
 from nullius.judge import client as judge_client
 from nullius.runs import classify, parse
 from nullius import workspace
@@ -319,3 +319,9 @@ def _not_found(_):
 @app.errorhandler(500)
 def _server_error(_):
     return _error_page("Server error", 500)
+
+
+@app.errorhandler(ondisk.Busy)
+def _busy(e):
+    """The profile's lock not had in time (``identity.held``): the page says to try again."""
+    return _error_page(str(e), 503)

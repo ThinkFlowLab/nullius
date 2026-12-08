@@ -658,8 +658,8 @@ class ReopenAtStart(unittest.TestCase):
             with self.subTest(failing=failing), patch.dict(execution.EXECUTIONS, clear=True), \
                     patch.object(execution.Plan, "check", return_value=""), \
                     patch.object(execution.Execution, "start") as start:
-                target = web.shared.ondisk if failing == "lock" else workspace
-                method = "locked" if failing == "lock" else "save"
+                target = web.shared.identity if failing == "lock" else workspace
+                method = "held" if failing == "lock" else "save"
                 with patch.object(target, method, side_effect=OSError("disk failure")):
                     runs, problem, status = web.execute.begin([
                         execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
@@ -926,22 +926,22 @@ class ReopenAtStart(unittest.TestCase):
             self.assertEqual(status, 200, problem)
             self.assertTrue((self.tmp / "runs" / "launch" / "run.json").exists())
             self.assertIn(jobs, workspace.load(self.home, "trials").roots)
-        with self.subTest("its workspace moved as its lock is taken, another made under its name"):
+        with self.subTest("its workspace moved as the lock is taken, another made under its name"):
             fresh()
-            locked, armed = workspace._locked, []
+            real_held, armed = workspace.identity.held, []
 
             def armed_then_refused(handle):
                 armed.append(True)
                 refused(handle)
 
-            def moved_at_lock(ws):
-                if armed and ws.name == "trials":
+            def moved_at_lock(*a, **k):
+                if armed:
                     armed.clear()
                     workspace.rename(self.home, workspace.load(self.home, "trials"), "moved")
                     workspace.create(self.home, [jobs], "trials", opened=False)
                     raise FileNotFoundError(errno.ENOENT, "No such file or directory")
-                return locked(ws)
-            runs, problem, status = launch("trials", (workspace, "touch", armed_then_refused), (workspace, "_locked", moved_at_lock))
+                return real_held(*a, **k)
+            runs, problem, status = launch("trials", (workspace, "touch", armed_then_refused), (workspace.identity, "held", moved_at_lock))
             self.assertEqual(status, 503, problem)
             self.assertNotIn("Workspace", problem)
             self.assertEqual((workspace.load(self.home, "moved").roots, workspace.load(self.home, "trials").roots),
@@ -1192,9 +1192,7 @@ class ReopenAtStart(unittest.TestCase):
         home.mkdir()
         (home / "occupied-file").write_text("keep")
         (home / "occupied-manifest" / "workspace.json").mkdir(parents=True)
-        (home / ".lock-folder.lock").mkdir()
-        (home / ".lock-link.lock").symlink_to(self.tmp / "outside-lock")
-        for name in ("occupied-file", "occupied-manifest", "lock-folder", "lock-link"):
+        for name in ("occupied-file", "occupied-manifest"):
             with self.subTest(name=name), patch.dict(execution.EXECUTIONS, clear=True), \
                     patch.object(execution.Plan, "check", return_value=""), \
                     patch.object(execution.Execution, "_main", lambda ex: None):
@@ -1208,7 +1206,6 @@ class ReopenAtStart(unittest.TestCase):
                 self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
         self.assertEqual((home / "occupied-file").read_text(), "keep")
         self.assertTrue((home / "occupied-manifest" / "workspace.json").is_dir())
-        self.assertFalse((self.tmp / "outside-lock").exists())
 
     def test_an_absent_or_null_workspace_keeps_the_default_destination(self):
         for opened in (False, True):
@@ -1621,13 +1618,13 @@ class RunDelete(unittest.TestCase):
                       self.get(r.headers["Location"]).get_data(as_text=True))
 
     def test_a_folder_that_cannot_go_is_said_in_the_notice(self):
-        real = execution._remove_run
-        def remove(path):
-            if os.path.basename(path) in ("r1", "s2"):
-                raise PermissionError(1, "Operation not permitted", path)               # as under a sticky runs root
-            return real(path)
+        real = execution.trash.os.rename
+        def rename(src, dst, *a, **k):
+            if os.path.basename(src) in ("r1", "s2"):
+                raise PermissionError(1, "Operation not permitted", src)                # as under a sticky runs root
+            return real(src, dst, *a, **k)
         stays = lambda name: f"; {name} stays in {os.path.realpath(self.tmp / 'runs' / name)}: Operation not permitted, its owner or root can remove it."
-        with patch.object(execution, "_remove_run", remove):
+        with patch.object(execution.trash.os, "rename", rename):
             r = self.delete()                                                              # its one run kept whole: nothing went
             self.assertIn('Could not delete launch <span class="mono">r1-*</span>' + stays("r1"), self.get(r.headers["Location"]).get_data(as_text=True))
             r = self.delete(self.sharded())                                                # one of its two runs went

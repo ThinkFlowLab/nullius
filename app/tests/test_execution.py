@@ -215,16 +215,39 @@ class Here(Base):
     def test_a_launch_of_the_name_while_delete_ends_keeps_its_run_and_record(self):
         root = self.tmp / "runs"
         old = self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
-        real, new = execution._remove_run, []
-        def then_launched(path):
-            real(path)                                                         # the old folder went; its entry not yet
-            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
-        with mock.patch.object(execution, "_remove_run", then_launched):
+        real, new = execution.trash.move, []
+        launch = threading.Thread(target=lambda: new.append(self.wait(execution.start_all(
+            [execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])))
+        def then_launched(*a, **kw):
+            moved = real(*a, **kw)                                             # the old folder went; its entry not yet
+            launch.start(); launch.join(0.3)                                   # a launch of the name meanwhile waits for the hold
+            self.assertEqual(new, [])
+            return moved
+        with mock.patch.object(execution.trash, "move", then_launched):
             execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        launch.join(10)
         self.assertEqual((old.deleted, new[0].deleted, execution.EXECUTIONS.get(new[0].id)), (True, False, new[0]))
         self.assertEqual(execution.recorded(new[0].dir)[0]["state"], "done")
         new[0]._save()
         self.assertTrue(os.path.isfile(os.path.join(new[0].dir, "run.json")))
+
+    def test_a_delete_that_read_a_run_never_takes_a_new_run_of_its_name(self):
+        root = self.tmp / "runs"
+        self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
+        real, new = execution.deletion, []
+        def replaced_meanwhile(*a, **kw):                                      # Delete A read r; Delete B and a new launch of r meanwhile
+            found = real(*a, **kw)
+            if new:
+                return found
+            new.append(None)
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+            time.sleep(1.1)                                                    # another id, whatever the clock
+            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
+            return found
+        with mock.patch.object(execution, "deletion", replaced_meanwhile), \
+                self.assertRaisesRegex(ValueError, "^r is another run since Delete read it: nothing was deleted$"):
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        self.assertEqual((execution.recorded(new[1].dir)[0]["id"], execution.EXECUTIONS.get(new[1].id)), (new[1].id, new[1]))
 
 
 class FirstSave(Base):
