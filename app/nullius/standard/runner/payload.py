@@ -176,7 +176,7 @@ def _entry(root: Path, *, kit: bool = False) -> dict[str, tuple[bytes, int]]:
 
 
 def _cached(destination: Path, marker: str, files: dict) -> bool:
-    """Do not reuse or transfer a cache into which another file was written."""
+    """Do not reuse or transfer a cache into which another file was written; Python's bytecode is removed."""
     if not destination.exists():
         return False
     manifest = destination / "manifest.json"
@@ -189,6 +189,9 @@ def _cached(destination: Path, marker: str, files: dict) -> bool:
             p = Path(directory) / name
             if p.is_symlink():
                 raise ValueError("runner snapshot cache contains a symlink; remove " + str(destination))
+        if "__pycache__" in folders:      # a script run from the snapshot importing its sibling: dropped, never sent
+            folders.remove("__pycache__")
+            shutil.rmtree(Path(directory) / "__pycache__", ignore_errors=True)
         found.update((Path(directory) / name).relative_to(destination).as_posix() for name in names)
     valid = found == expected and manifest.read_text() == marker
     if valid:
