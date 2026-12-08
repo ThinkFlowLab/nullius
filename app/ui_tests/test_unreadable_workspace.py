@@ -1,13 +1,17 @@
-"""A workspace whose roots are no list of paths: listed with what to repair, never opened or renamed."""
+"""A workspace whose roots are no list of paths: listed with what to repair, never opened or renamed.
+One with a root that cannot be searched: listed, its counts unknown."""
+import io
 import json
 import os
+import re
+from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from ui_tests.test_routes import web
-from nullius import workspace
+from nullius import workspace, workspace_cli
 
 
 class UnreadableWorkspace(unittest.TestCase):
@@ -51,6 +55,33 @@ class UnreadableWorkspace(unittest.TestCase):
         self.assertIsNone(web.shared.STATE["workspace"])
         self.assertIn(workspace.UNREADABLE, self.post("/workspaces/rename", name=self.ws.name, label="Fixed").get_data(as_text=True))
         self.assertEqual(sorted(os.listdir(self.home)), [self.ws.name])
+
+
+@unittest.skipIf(os.geteuid() == 0, "root searches a folder whatever its mode")
+class UnsearchableRoot(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name) / "workspaces"
+        locked = Path(temporary.name) / "locked"                     # another user's folder, say
+        locked.mkdir(); locked.chmod(0); self.addCleanup(locked.chmod, 0o755)
+        for target in (patch.object(web.shared, "WS_HOME", str(self.home)),
+                       patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []})):
+            target.start()
+            self.addCleanup(target.stop)
+        workspace.create(str(self.home), [str(locked)], "Locked", opened=False)
+        self.client = web.app.test_client()
+
+    def test_the_start_page_workspaces_and_the_command_list_it_without_counts(self):
+        start, listed = (self.client.get(u) for u in ("/runs", "/workspaces"))
+        self.assertEqual((start.status_code, listed.status_code), (200, 200))
+        row = re.search(r"<span>Locked</span><small>(.*?)</small>", start.get_data(as_text=True), re.S).group(1)
+        self.assertEqual(re.sub(r"<[^>]+>", "", row), "1 folder")
+        self.assertNotIn(workspace.UNREADABLE, listed.get_data(as_text=True))           # its workspace.json reads
+        self.assertIn('aria-label="Roots of Locked: 1"', listed.get_data(as_text=True))   # the root is unlinked from there
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(workspace_cli.main(["list", "--home", str(self.home), "--json"]), 0)
+        self.assertEqual([(r["runs"], r["checks"]) for r in json.loads(out.getvalue())], [(None, None)])
 
 
 if __name__ == "__main__":

@@ -8,8 +8,9 @@ door, given to it as ``HTTP_PROXY`` and ``HTTPS_PROXY``. It resolves the
 destination itself and connects only to a *global* address (``ipaddress``'s
 ``is_global``): never a private range (RFC 1918), loopback, link-local
 (``169.254.0.0/16``, where cloud metadata services answer), the shared range
-``100.64.0.0/10`` (where some clouds put theirs, ``100.100.100.200``), nor the
-docker bridge and the machine behind it. It connects to the address it
+``100.64.0.0/10`` (where some clouds put theirs, ``100.100.100.200``), the
+docker bridge, nor any address of the machine behind it, which the run names
+(``--refuse``) since a public one is global. It connects to the address it
 checked, not to the name again, so a name that resolves differently the second
 time gains nothing. ``CONNECT`` is passed through unread (TLS stays the
 client's); an absolute HTTP(S) request is sent on with ``Connection: close``
@@ -41,17 +42,19 @@ from urllib.parse import urlsplit
 
 HEAD_LIMIT = 65536
 HOP = ("connection", "proxy-connection", "keep-alive", "proxy-authorization", "te", "trailer", "upgrade")
+REFUSED: tuple = ()     # the machine's own networks, though global (``--refuse``)
 
 
 def public(address: str) -> bool:
-    """Whether an address is one the check may reach: global, and not multicast."""
+    """Whether an address is one the check may reach: global, not multicast,
+    and in none of ``REFUSED``."""
     try:
         ip = ipaddress.ip_address(address.split("%", 1)[0])
     except ValueError:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return ip.is_global and not ip.is_multicast
+    return ip.is_global and not ip.is_multicast and not any(ip in net for net in REFUSED)
 
 
 def resolve(host: str, port: int) -> Tuple[Optional[tuple], List[str]]:
@@ -182,7 +185,10 @@ def _serve(conn: socket.socket) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="egress", description=__doc__.split("\n\n")[0])
     ap.add_argument("--listen", required=True, help="address:port to listen on")
+    ap.add_argument("--refuse", default="", help="networks to refuse though global, comma-separated")
     a = ap.parse_args(argv)
+    global REFUSED
+    REFUSED = tuple(ipaddress.ip_network(n, strict=False) for n in a.refuse.split(",") if n)
     host, _, port = a.listen.rpartition(":")
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
