@@ -1,4 +1,11 @@
 {
   "schema": 1,
-  "labels": []
+  "labels": [
+    {
+      "dataset": "test_v2",
+      "axes": [
+        "Execution"
+      ]
+    }
+  ]
 }
