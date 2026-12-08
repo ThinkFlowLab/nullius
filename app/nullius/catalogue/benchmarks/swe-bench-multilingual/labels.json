@@ -309,7 +309,22 @@
         "vuejs__core-11915"
       ],
       "axes": [
+        "Execution",
         "Software engineering"
+      ]
+    },
+    {
+      "dataset": "multilingual",
+      "checked": [
+        "87ab1f6ced28f75ba73ca899dc759b019310944a"
+      ],
+      "tasks": [
+        "astral-sh__ruff-15626",
+        "fastlane__fastlane-19765",
+        "google__gson-2479"
+      ],
+      "axes": [
+        "Completeness"
       ]
     }
   ]
