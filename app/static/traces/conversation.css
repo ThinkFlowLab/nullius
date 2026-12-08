@@ -82,6 +82,7 @@
 .task-activity-left:only-child{grid-column:1/-1}
 .usage-tools-table{overflow-x:auto}
 #task-tools .tool-names td:first-child{white-space:normal;overflow-wrap:anywhere}
+#trial-network td:nth-child(2){min-width:8rem;overflow-wrap:anywhere}
 @media(max-width:1000px){.task-activity{grid-template-columns:minmax(0,1fr)}}
 /* Failure analysis: what the benchmark recorded */
 table.grid.trial-evidence{width:auto;max-width:100%}

@@ -113,6 +113,46 @@ class TrialHead(unittest.TestCase):
             self.assertIn('id="usage-latency"', panel(empty, None))
             self.assertNotIn('Tokens', panel(empty, None))
 
+    def test_a_trial_held_to_a_network_tier_lists_what_its_proxies_let_through_and_refused(self):
+        """Its Network panel: the tier, what it narrowed, a row a destination with those let through first, and a
+        line when its logs hold more. The job page says the tier; a run with none has no panel."""
+        from tests.test_parse import standard_job
+        path = standard_job(self.tmp.name, "narrow", [1.0, 0.0], backend="container", network={"tier": "allowlist", "allow": ["registries"]},
+                            narrowed={"tier": "allowlist", "narrowed": ["web"]})
+        said = lambda event, host: json.dumps({"event": event, "host": host, "port": 443}) + "\n"
+        os.makedirs(os.path.join(path, "t-0__u0000", ".work", "relay"))
+        with open(os.path.join(path, "t-0__u0000", ".work", "relay", "egress.log"), "w") as f:
+            f.write(said("refused", "example.com") * 2 + said("allowed", "pypi.org") + json.dumps({"event": "quiet", "refused": 2000}) + "\n")
+        jobs = [parse.parse_job(path), write_job(self.tmp.name, "tb-plain", "my-agent", {"good": 1})]
+        with patch.object(web.shared, "_jobs_for_request", return_value=jobs):
+            pages = [self.client.get(url) for url in ("/trial/narrow/t-0__u0000", "/trial/narrow/t-1__u0001", "/job/narrow", "/trial/tb-plain/good__x")]
+        for page in pages:
+            self.addCleanup(page.close)
+        self.assertEqual([page.status_code for page in pages], [200] * 4)
+        logged, quiet, whole, plain = (page.get_data(as_text=True) for page in pages)
+        panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
+        rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
+        self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
+                                               "Agent pypi.org:443 1 —", "Agent example.com:443 — 2"])
+        self.assertIn("Later refusals were not recorded", panel(logged))
+        self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
+        self.assertNotIn("recorded", panel(quiet))
+        # a record that lands after its job was read is shown, and a line with no row to stand under is still said
+        os.makedirs(os.path.join(path, "t-1__u0001", "verifier"), exist_ok=True)
+        with open(os.path.join(path, "t-1__u0001", "verifier", "egress.log"), "w") as f:
+            f.write(said("allowed", "late.example"))
+        with open(os.path.join(path, "t-0__u0000", ".work", "relay", "egress.log"), "w") as f:
+            f.write(json.dumps({"event": "lost"}) + "\n")
+        with patch.object(web.shared, "_jobs_for_request", return_value=jobs):
+            later = [self.client.get(url) for url in ("/trial/narrow/t-1__u0001", "/trial/narrow/t-0__u0000")]
+        for page in later:
+            self.addCleanup(page.close)
+        late, lost = (panel(page.get_data(as_text=True)) for page in later)
+        self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
+        self.assertEqual((rows(lost), "Agent: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
+        self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
+        self.assertNotIn('id="trial-network"', plain)
+
     def test_a_value_the_trial_has_not_has_no_cell_and_no_dash(self):
         """No verifier record: no Reward. No trajectory: no Steps. No agent
         window: no Agent time. With nothing to say, the strip is not drawn."""

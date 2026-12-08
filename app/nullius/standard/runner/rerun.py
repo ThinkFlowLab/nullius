@@ -621,6 +621,9 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
     if capped is not None and capped["closed"]:
         raise run.Refused(spent_out(capped))
     bench, other = resolve(cfg, list(trials.values()), root, say=say)
+    if std.get("network") is not None and not isinstance(std["network"], dict):       # a task run again keeps the job's tier: never a guess of it
+        raise run.Refused("the job's config.json records a network tier that does not read (standard.network): "
+                          "correct it, or start the job anew")
     model = str(((cfg.get("agents") or [{}])[0] or {}).get("model_name") or "")
     dataset = str(((cfg.get("datasets") or [{}])[0] or {}).get("name") or "").partition("/")[2]
     prices = ((std.get("prices") or {}).get("models") or {})
@@ -639,7 +642,7 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
                 served_by=std.get("served_by") or None, reasoning=std.get("reasoning") or None,
                 exchanges=std.get("exchanges") or exchange_store.DEFAULT, exchanges_max_mb=std.get("exchanges_max_mb") or exchange_store.MAX_MB,
                 judge_provider=std.get("judge_provider") or None, simulator_provider=std.get("simulator_provider") or None,
-                role_env=role_env)
+                role_env=role_env, network=std.get("network"))
     # each trial's unit, its place and its attempt, as the runner named it; the try it is run again as.
     # ``fresh``: a trial with no folder, begun now as the try after those kept (none, for a task never begun)
     work, first_try, fresh = [], {}, {}

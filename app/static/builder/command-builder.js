@@ -572,13 +572,29 @@
   const boatSizes = (rec, b) => { const mem = vmMemory(rec, b);
     return ((schema.standardHere || {}).boatSizes || []).map(z => z.why ? {...z, note: 'Not on this account', why: 'Not on this account: ' + z.why}
       : mem && typeof z.memory_gb === 'number' && z.memory_gb <= mem ? {...z, note: 'Too small', why: `Too small for ${b.label}'s ${mem} GB VM`} : {...z, why: ''}); };
+  // A container run's network tier (recipe.py: network, network_allow, network_hosts; run --network, --allow): what the
+  // benchmark grants a unit beyond the model route, narrowed. Containers alone hold one, so it is asked under Container.
+  function networkTier(rec, own) {
+    const here = schema.standardHere || {}, tier = rec.network || '', allow = rec.network_allow || [], presets = C.networkPresets(rec) || [];
+    // a setup runs the benchmark's own scripts, whose network no tier holds (recipe.py refuses it): nothing to choose
+    const why = own ? `${own.label} runs the benchmark's own scripts, whose network no tier holds` : '';
+    return '<div class="nb-sectionhead std-wherehead"><h3>Network</h3></div>'
+      + `<div class="nb-pick-grid std-backends std-boat-sizes">${(here.networkTiers || []).map(t => tile({attr: 'std-network', key: t.key, on: tier === t.key && !(why && t.key),
+          disabled: !!(why && t.key), why, note: why && t.key ? 'Not with ' + own.label : '', title: t.label, tip: t.says})).join('')}</div>`
+      // what an allowlist lets through, under its own head: its presets are no more tiers
+      + (tier === 'allowlist' && !why ? '<div class="nb-sectionhead std-wherehead"><h3>Allowlist</h3></div>'
+        + (presets.length ? `<div class="nb-pick-grid std-backends std-boat-sizes">${presets.map(p => tile({attr: 'std-allow', key: p.key, on: allow.includes(p.key), title: p.label})).join('')}</div>` : '')
+        + field('Hosts', 'network_hosts', rec.network_hosts || '', {placeholder: 'example.com:443 *.example.org'}) : '');
+  }
   // The standard's Where step. Machines: hosts (this machine, Settings hosts; one shard each) or Boat sandboxes (a VM
   // per unit, as many at once as the account runs), never both. How it runs: on hosts, local processes or a container;
   // in a sandbox, or for a benchmark whose units boot VMs of their own (which a container cannot start), fixed.
   function standardWhere(rec) {
     const here = schema.standardHere || {}, list = C.whereList(rec), H = schema.hosts || [], b = C.standardBench(rec);
     const sandboxes = rec.backend === 'boat', vms = bootsVms(b), noun = unitsOf(rec).noun;
-    if (vms && rec.backend === 'container') rec.backend = 'local';          // recipe.py refuses it: nothing to choose
+    if (vms && rec.backend === 'container') {                               // recipe.py refuses it: nothing to choose
+      rec.backend = 'local'; delete rec.network; delete rec.network_allow; delete rec.network_hosts;      // a tier is a container's
+    }
     const backend = rec.backend || 'local';
     const selected = C.standardOthers(rec).filter(o => C.chosenOf(rec).includes(o.key));
     const dockerWhy = list.includes('local') && here.docker ? 'Not on this machine: ' + here.docker : '';
@@ -614,7 +630,8 @@
           + `<small>${vms ? (provider ? (sandboxes ? `${esc((provider.names || {})[provider.values[0]] || words(provider.values[0]))}, inside the ${esc(noun)}'s Boat VM` : `${esc(provider.label)}: ${esc((provider.names || {})[provider.values[0]] || words(provider.values[0]))}, used by ${esc(b.label)} itself`) : '') : 'Answers and keys stay on this machine'}</small></div>`
         : `<div class="nb-pick-grid std-backends">${how('local', 'Local processes', 'Its commands run as you, on the machine, not sandboxed.', '')}`
           + how('container', 'Container', web ? 'Sandboxed: Nullius starts a container for each unit, whose only ways out are its relay and a public web proxy.'
-            : 'Sandboxed: Nullius starts a container for each unit, whose only way out is its relay.', containerWhy) + '</div>')
+            : 'Sandboxed: Nullius starts a container for each unit, whose only way out is its relay.', containerWhy) + '</div>'
+          + (backend === 'container' ? networkTier(rec, selected.find(o => o.setup)) : ''))
       + (b ? benchOptions(rec, b, 'where') : '')
       + (agentRun && backend === 'local' ? consentBox(rec) : '')
       + (dockerOnly.length && backend !== 'container' && agentRun ? `<p class="nb-note nb-error">${esc(dockerOnly.join(', '))}: ${dockerOnly.length > 1 ? 'these environments need' : 'this environment needs'} a container - ${sandboxes ? 'in a Boat VM' : 'on local processes'} their units are recorded as not run.</p>` : '')
@@ -869,6 +886,9 @@
           const label = x.label || words(n);
           // one the benchmark sets for every agent that has it (recipe.py: agent_options), as its rules require
           if ((b.agent_options || {})[n] !== undefined) return fixed(label, (x.names || {})[b.agent_options[n]] || b.agent_options[n], b.label);
+          // one a network tier sets the same way (network_requirements.AGENT_OPTIONS): no proxy holds a provider's own search
+          const held = rec.network ? (schema.standardHere || {}).networkAgentOptions || {} : {};
+          if (held[n] !== undefined) return fixed(label, (x.names || {})[held[n]] || held[n], 'Network');
           const cur = mine[n] ?? x.default;
           return x.values
             ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${x.values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
@@ -1443,8 +1463,10 @@
     // the standard's machines: each a toggle, one at least; several split the run into shards
     else if(d.stdWhere){const rec=r(),list=C.whereList(rec),on=list.includes(d.stdWhere),next=on?list.filter(w=>w!==d.stdWhere):[...list,d.stdWhere];if(!next.length)return;rec.where=next.length>1?next:next[0];}
     // hosts or Boat sandboxes: a sandbox run starts from this machine alone
-    else if(d.stdMachines){const rec=r();if(d.stdMachines==='boat'){rec.backend='boat';rec.where='local';}else if(rec.backend==='boat')rec.backend='local';}
-    else if(d.stdBackend){r().backend=d.stdBackend;}
+    else if(d.stdMachines){const rec=r();if(d.stdMachines==='boat'){rec.backend='boat';rec.where='local';delete rec.network;delete rec.network_allow;delete rec.network_hosts;}else if(rec.backend==='boat')rec.backend='local';}
+    else if(d.stdBackend){const rec=r();rec.backend=d.stdBackend;if(d.stdBackend!=='container'){delete rec.network;delete rec.network_allow;delete rec.network_hosts;}}   // a tier is a container's
+    else if(d.stdNetwork!==undefined){const rec=r();if(d.stdNetwork)rec.network=d.stdNetwork;else delete rec.network;}   // an allowlist's entries stay for when it is chosen again: another tier takes none (recipe.py)
+    else if(d.stdAllow){const rec=r(),on=rec.network_allow||[];rec.network_allow=on.includes(d.stdAllow)?on.filter(k=>k!==d.stdAllow):[...on,d.stdAllow];}
     else if(d.stdBoatSize){r().boat_size=d.stdBoatSize;}
     else if(d.harborSource){r().source=d.harborSource;}
     else if(d.benchmark){C.setBenchmark(r(),d.benchmark);}

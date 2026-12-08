@@ -441,6 +441,9 @@ class Merge(unittest.TestCase):
         c = write_shard(self.tmp, "c", self.split[3], 3, 3)
         with self.assertRaisesRegex(merge.Refused, "backend"):
             merge.merge([a, c], os.path.join(self.tmp, "never"))
+        narrowed = write_shard(self.tmp, "d", self.split[3], 3, 3, backend="container", network={"tier": "model"})
+        with self.assertRaisesRegex(merge.Refused, "network tier: a None, d {'tier': 'model'}"):     # one held to a tier, one not
+            merge.merge([a, narrowed], os.path.join(self.tmp, "never"))
 
     def test_a_unit_run_twice_is_refused_and_named(self):
         a = write_shard(self.tmp, "a", self.split[1], 1, 3)

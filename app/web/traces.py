@@ -364,7 +364,7 @@ def trial(job_id, trial_name):
         if notice:
             flash(notice, "error")
     return render_template(
-        "traces/trial.html", job=j, trial=t, traj=traj,
+        "traces/trial.html", job=j, trial=t, traj=traj, traffic=parse.traffic(j, t),
         prompt_series=traj.token_series if ok and traj.token_series else calls.prompt_series(t.dir), loc=loc, bench_parts=bench_parts, detail=detail, evidence=rows, steps_of=steps_of,
         stop_reason=t.stop_reason if short else "",
         trace=tr, charts=ch, viewing=viewing,

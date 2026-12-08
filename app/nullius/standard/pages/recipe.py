@@ -28,7 +28,11 @@ unit's agent or Module in a container, also accepted as ``docker`` - which a
 host must have Docker or Podman for (``docker`` in the result: the run checks it
 before anything is sent), or ``boat`` - each unit's agent or Module in a
 boat.dev VM of its own (``boat.py``), started where the run runs, with this
-machine's key.
+machine's key. ``network``: under ``container``, the run's network tier
+(``network_requirements``: ``offline``, ``model`` or ``allowlist``), an
+allowlist's presets in ``network_allow`` and its hosts as typed in
+``network_hosts`` - ``--network`` and ``--allow`` on every job's command;
+under one, an agent's web tools are off whatever its options say.
 Each machine's constraints in Settings (``nullius.constraints``) go on its
 command.
 """
@@ -47,7 +51,7 @@ from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, ledger, relay
 from nullius.standard.contract import definitions, match, ports
 from nullius.standard.proofs import prove
-from nullius.standard.requirements import hostreq
+from nullius.standard.requirements import hostreq, network_requirements
 from nullius.standard.runner import run, sets
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
@@ -455,7 +459,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             docker_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_size_problem: Optional[Callable[[str], Optional[str]]] = None,
-            unpriced: Optional[Callable[[List[str]], List[str]]] = None) -> dict:
+            unpriced: Optional[Callable[[List[str]], List[str]]] = None,
+            endpoint_outside: Optional[Callable[[str], Optional[str]]] = None) -> dict:
     """{errors, notes, review, jobs, confirm, script, parts, model}
     for one recipe; errors name the step
     that edits what is wrong. And ``shards``: one per machine of *Where*, each
@@ -487,6 +492,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     ``unpriced``: asked, for a recipe with a cap, which of the models it
     names have no price in the user's list (``nullius.prices``): a run
     with a cap is refused without one.
+
+    ``endpoint_outside``: asked, for an Offline run on this machine, why the
+    endpoint of a provider it calls (a choice, as ``providers.choice`` names
+    one) is not on this machine or a private network - a reason is the Where
+    step's error, since the run refuses it (``network_requirements.outside``).
 
     ``judge_provider``, ``simulator_provider``: a provider of that role's own,
     as the Model step names one (``providers.choice``), compiled into
@@ -648,6 +658,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     several = len(refs) > 1
     picks = []                         # [{o, control, given, opts}]
     listed = []                        # the picks as Review lists them, with a procedure whose model is not yet one it runs
+    # what a network tier sets for every agent that has the option (run --network), fixed as the benchmark's own are
+    held = {"Network": network_requirements.AGENT_OPTIONS} if recipe.get("network") else {}
     provider_ = recipe.get("provider") if recipe.get("provider") in PROVIDERS else ""
     for ref in refs:
         control = ref in definitions.CONTROLS
@@ -702,8 +714,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             if not isinstance(given, dict) or not all(isinstance(v, str) for v in given.values()):
                 add("agent", "Options are names with a word each.")
                 given = {}
-            given = {k: v for k, v in given.items() if k not in (b.get("agent_options") or {})}    # the benchmark's own, shown fixed
-            opts, bad = definitions.agent_options_of(b, o, given)
+            given = {k: v for k, v in given.items()                                             # the benchmark's own and a tier's, shown fixed
+                     if k not in (b.get("agent_options") or {}) and not any(k in fixed for fixed in held.values())}
+            opts, bad = definitions.agent_options_of(b, o, given, held)
             for why_not in bad:
                 add("agent", f"{o['label']}: " + why_not)
         picks.append({"o": o, "control": control, "given": given, "opts": opts})
@@ -961,6 +974,27 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # driver runs on, which a container cannot do, and on Boat inside a VM big enough to hold it
     if b and definitions.boots_vms(b) and backend == "container":
         add("where", f"{b['label']} starts each unit's VM on the machine: choose local processes.")
+    # the run's network tier (run --network, --allow): what the benchmark grants a unit beyond the model route, narrowed.
+    # Held by containers alone, and never over a setup, whose scripts are the benchmark's own
+    tier = None
+    if recipe.get("network"):
+        hosts_typed, presets = recipe.get("network_hosts"), recipe.get("network_allow")
+        entries = [x.strip().lower() for x in ([x for x in presets if isinstance(x, str)] if isinstance(presets, list) else [])
+                   + (re.split(r"[\s,]+", hosts_typed.strip()) if isinstance(hosts_typed, str) and hosts_typed.strip() else [])]     # as the command reads them
+        unread = network_requirements.refused(entries)
+        own_scripts = [(p.get("agent") or {}).get("label") or definitions.setup_label(b, "original") for p in picks if p.get("setup")]
+        if not isinstance(recipe["network"], str) or recipe["network"] not in network_requirements.TIERS:
+            add("where", "Network: offline, model only or an allowlist.")
+        elif backend != "container":
+            add("where", "A network tier is held by containers: choose Container.")
+        elif own_scripts:
+            add("where", f"{own_scripts[0]} runs {b['label']}'s own scripts, whose network no tier holds: choose As granted, or remove {own_scripts[0]}.")
+        elif recipe["network"] == "allowlist" and not entries:
+            add("where", "An allowlist names what it lets through: choose a preset, or type a host.", field="network_hosts")
+        elif recipe["network"] == "allowlist" and unread:
+            add("where", f"Allowlist: {unread}.", field="network_hosts")
+        else:
+            tier = network_requirements.tier(recipe["network"], entries if recipe["network"] == "allowlist" else ())
     guest = max([definitions.vm_memory_gb(b, v) for v in per_ds.values()] or [0])
     if backend == "boat" and not boat.fits(boat_size, guest):
         add("where", f"A {boat.SIZES[boat_size]['label']} VM is too small for {b['label']}, whose units boot a {guest:g} GB VM: choose a larger size.")
@@ -1132,6 +1166,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                  *(["--judge-provider", out["roles"]["judge"]] if "judge" in out["roles"] else []),
                  "--name", job_of(d, p, index), *[w for k, v in given.items() for w in ("--option", f"{k}={v}")],
                  *(["--backend", backend] if backend != "local" else []),
+                 *(["--network", tier["tier"], *[w for x in tier.get("allow") or () for w in ("--allow", x)]] if tier else []),
                  *(["--boat-size", boat_size] if backend == "boat" and (whole or not control and not p.get("setup")) else []),
                  *(["--unsandboxed"] if side == "agent" and not control and not p.get("setup") and backend == "local" else []),
                  *(["--shard", f"{index}/{of}", "--launch", launch_of(d, p)] if of > 1 else []),
@@ -1182,6 +1217,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     whose = lambda p: "its own procedure" if p.get("setup") else "checks" if p["control"] else p["o"]["label"]
     # Nothing in the run asks a model: no key is handed to it, and none need be set.
     keyless = only_controls and not judges and not needs["embeddings"] and not needs["reranker"]
+    # an offline run calls no public address (run.Run): said here for this machine, where the endpoint is read
+    if tier and tier["tier"] == "offline" and endpoint_outside is not None and "local" in targets:
+        for called in dict.fromkeys([*([] if keyless else [out["provider"]]), *out["roles"].values()]):
+            why = providers.split(called)[0] in PROVIDERS and endpoint_outside(called)
+            if why:
+                add("where", f"Offline: {providers.label(called)}'s endpoint, {why}: choose Model only, or a provider on this "
+                             "machine or a private network.")
+                break
     # a row for each step chosen, an error or not: Review lists them above the errors
     out["review"] = [[STEP["benchmark"], "Benchmark", b["label"] + (f" · needs {', '.join(b['needs'])}" if b["needs"] else "")],
                      [STEP["runner"], "Runner", "Nullius"],
@@ -1203,7 +1246,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      *[row(p) for p in listed],
                      *[[STEP["agent"], "Options" + (f" of {p['o']['label']}" if several else ""),
                         ", ".join(f"{(p['o'].get('options') or {}).get(k, {}).get('label') or k.replace('_', ' ').capitalize()} {v}"
-                                  + (f" ({b['label']}'s)" if k in (b.get("agent_options") or {}) else "" if k in p["given"] else " (its default)")
+                                  + (f" ({b['label']}'s)" if k in (b.get("agent_options") or {})
+                                     else next((f" ({who}'s)" for who, fixed in held.items() if k in fixed), "" if k in p["given"] else " (its default)"))
                                   for k, v in p["opts"].items())]
                        for p in picks if p["opts"]],
                      [STEP["model"], "Model", "none: a control calls no model" if keyless and all(p["control"] for p in listed)
@@ -1242,7 +1286,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                       + ", ".join(where_label(t) for t in targets) + f" · {backend} backend")
                       + "".join(f" · {w.get('label') or k.replace('_', ' ').capitalize()} {(w.get('names') or {}).get(v) or v}" for k, v in {k: v for vals in per_ds.values() for k, v in vals.items()}.items()
                                 if (w := (b.get("options") or {})[k]).get("step") == "where")]]
-                       if not any(e["step"] == STEP["where"] for e in errors) else [])]
+                       if not any(e["step"] == STEP["where"] for e in errors) else []),
+                     *([[STEP["where"], "Network", network_requirements.named(tier)]] if tier else [])]
     if errors:
         return out
     # docker where it runs: the container backend, a control run in each unit's own image, whatever the backend,

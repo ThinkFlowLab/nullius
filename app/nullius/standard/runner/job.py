@@ -496,7 +496,8 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                 image: str = "", setup_end: Optional[float] = None, agent_ready: Optional[float] = None,
                 agent_unready: Optional[float] = None, checking: tuple = (None, None),
                 serving: Optional[Dict[str, List[str]]] = None, served_calls: Optional[List[dict]] = None,
-                retries: int = 0, retryable: bool = True, cut: Optional[str] = None) -> dict:
+                retries: int = 0, retryable: bool = True, cut: Optional[str] = None,
+                network: Optional[dict] = None) -> dict:
     """Write one unit's trial and return its result. ``serving``: the run's
     pin of serving providers by model; ``standard.served`` says who served
     ``served_calls`` (the unit's calls on every route of its relay: its
@@ -515,7 +516,9 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
     whatever its name (``retries``), which its record then says. ``cut``:
     what cut the agent's work short before the unit was scored, for a
     benchmark that scores that cut (``time``, ``calls`` or ``end``), which
-    its record says as ``standard.cut``; a unit no limit cut has none."""
+    its record says as ``standard.cut``; a unit no limit cut has none.
+    ``network``: the run's network tier and the grants of this unit it narrowed
+    (``run.Run.narrowed``), which its record says as ``standard.network``; a run with no tier has none."""
     os.makedirs(os.path.join(trial_dir, "agent"), exist_ok=True)
     os.makedirs(os.path.join(trial_dir, "verifier"), exist_ok=True)
     if produce and produce[0] and agent_ready:   # its run starts once it is set up: the trace's window too
@@ -541,7 +544,8 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                         "plugged": other.get("_ref") or other["key"], "job": job, **_version(bench), **_control(other), **_setup(other),
                         **({"environment": environment} if environment else {}), **({"image": image} if image else {}),
                         **({"served": who} if (who := served(calls if served_calls is None else served_calls, serving)) else {}),
-                        **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {})}}
+                        **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {}),
+                        **({"network": network} if network else {})}}
     if score is not None:
         value = reward(score)
         # a pass benchmark leaves a reward, as a verifier does; a score
@@ -629,7 +633,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
                  exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None,
-                 role_providers: Optional[Dict[str, str]] = None, wheels: Optional[List[dict]] = None):
+                 role_providers: Optional[Dict[str, str]] = None, wheels: Optional[List[dict]] = None,
+                 network: Optional[dict] = None):
     """``unsandboxed`` is true for an agent on the local backend only: in a
     container (``backend``, ``image``) it is not. ``standard.options`` holds
     every option's value, the defaults included, so two runs read side by side
@@ -664,6 +669,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     ``provider`` (``judge_provider``, ``simulator_provider``), said only then.
     ``wheels``: each wheel of its definition's folder the agent or Module was installed with, its path there and
     its sha256 (``install.local_wheels``), said only for a run that installed one.
+    ``network``: the run's network tier and, for an allowlist, its entries (``network_requirements.tier``),
+    said only for a run that set one.
     ``uuid``: the job's identity, made once; a run resumed into the same
     folder keeps the one already written when it is the same job (``job_uuid``)."""
     uid = job_uuid(job_dir, benchmark=bench["key"], plugged=other.get("_ref") or other["key"], model=model,
@@ -676,6 +683,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"judge": judge} if judge else {}),
                                 **{f"{r}_provider": p for r, p in sorted((role_providers or {}).items())},
                                 **({"wheels": wheels} if wheels else {}),
+                                **({"network": network} if network else {}),
                                 **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
                                 **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),

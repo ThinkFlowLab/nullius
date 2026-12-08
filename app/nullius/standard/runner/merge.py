@@ -11,7 +11,7 @@ the shards' with ``shard`` taken out and ``merged_from`` put in.
 What is merged must be one launch: the same launch id, benchmark and
 version, dataset, agent or Module and model, the same provider, judge and simulator and their providers,
 agent options (``options``), forced limits (``timeouts``, ``max_turns``, ``max_calls``), the same serving providers
-pinned for each model (``served_by``), the same reasoning (``reasoning``), the same ``repeat`` and the same number of shards - else it
+pinned for each model (``served_by``), the same reasoning (``reasoning``), the same network tier (``network``), the same ``repeat`` and the same number of shards - else it
 is refused, naming what differs, unless ``force``. Trials of one unit in
 two shards are always refused, with the units named: one of them would be
 counted twice. So are shards whose lists of units (``run.units_file``) hold
@@ -51,7 +51,8 @@ from nullius.standard.contract.names import backend as backend_name
 SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmark")),
         ("benchmark version", ("standard", "benchmark_version")), ("dataset", ("datasets", 0, "name")),
         ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
-        ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
+        ("backend", ("standard", "backend")), ("network tier", ("standard", "network")),
+        ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
         ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
         ("task set", ("standard", "task_set")), ("provider", ("standard", "provider")),
         ("judge", ("standard", "judge")), ("judge's provider", ("standard", "judge_provider")),

@@ -17,7 +17,7 @@ from nullius.recipes import launch as command_builder
 from nullius.recipes import store as recipe_store
 from nullius.standard.backends import boat
 from nullius.standard.contract import definitions
-from nullius.standard.requirements import hostreq
+from nullius.standard.requirements import hostreq, network_requirements
 from nullius.standard.pages import recipe as standard_recipe
 
 from .core import app
@@ -213,7 +213,12 @@ def _builder_data(*, recipes=None) -> dict:
     data["standardHere"] = {"docker": execute.docker_problem(), "boat": boat_why,
                             "boatSizes": [{"key": k, "label": z["label"], "spec": boat.spec(k), "memory_gb": z.get("memory_gb"),
                                            "why": types.get(k)} for k, z in boat.SIZES.items() if not types or k in types],
-                            "boatSlots": account.get("slots"), "boatKey": bool(boat.key()), "licences": _licence_states(), "host": host}
+                            "boatSlots": account.get("slots"), "boatKey": bool(boat.key()), "licences": _licence_states(), "host": host,
+                            # a container run's network tiers, none first, and an allowlist's presets: their names
+                            "networkTiers": [{"key": k, "label": label, "says": network_requirements.SAYS[k]}
+                                             for k, label in {"": "As granted", **network_requirements.TIERS}.items()],
+                            "networkPresets": [{"key": k, "label": x["label"]} for k, x in network_requirements.PRESETS.items()],
+                            "networkAgentOptions": network_requirements.AGENT_OPTIONS}
     return data
 
 
@@ -236,7 +241,8 @@ def new_run_runner():
 
 def _standard_compile(recipe: dict) -> dict:
     out = standard_recipe.compile(recipe, docker_unusable=execute.docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced)
+                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced,
+                                  endpoint_outside=execute.endpoint_outside)
     # served_models: each model field's model as the run sends it, which Served by lists the providers of;
     # own_reasoning: by field, what sets its reasoning in every job, which greys its select
     return {k: out[k] for k in ("errors", "notes", "review", "jobs", "confirm", "served_models", "own_reasoning")}

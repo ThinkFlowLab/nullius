@@ -510,6 +510,19 @@ class BuilderStandard(unittest.TestCase):
         self.assertIn("--shard 2/2 --launch fake-0101-120000", self.started[1].parts[0]["script"])
         self.assertEqual(len(r.get_json()["runs"]), 2)
 
+    def test_an_offline_recipe_on_a_public_endpoint_is_refused_at_where_and_never_started(self):
+        offline = self.recipe(provider="custom", backend="container", unsandboxed=False, network="offline")
+        with patch.dict(os.environ, {"MODEL_API_URL": "http://93.184.216.34:8000/v1"}), patch.dict(web.execute._OUTSIDE, clear=True):
+            (error,) = self.post("/new-run/runner", {"recipe": offline}).get_json()["errors"]
+            self.assertEqual(error["step"], 7)
+            self.assertIn("93.184.216.34 is a public address (93.184.216.34): choose Model only", error["message"])
+            started = self.post("/run", {"where": "local", "name": "fake-0101-120000", "recipe": offline})
+            self.assertEqual((started.status_code, started.get_json()["error"]), (400, error["message"]))
+            self.assertEqual(self.post("/new-run/runner", {"recipe": dict(offline, network="model")}).get_json()["errors"], [])
+        with patch.dict(os.environ, {"MODEL_API_URL": "http://10.0.0.7:8000/v1"}), patch.dict(web.execute._OUTSIDE, clear=True):
+            self.assertEqual(self.post("/new-run/runner", {"recipe": offline}).get_json()["errors"], [])      # a private network's
+        self.assertEqual(self.started, [])
+
     def test_run_refuses_a_host_a_misfit_and_an_unset_provider(self):
         for body, why in (({"where": ["local", "you@elsewhere"], "recipe": self.recipe(where=["local", "you@elsewhere"])}, "not one of the hosts in Settings"),
                           ({"where": "local", "recipe": self.recipe(other="fakemem")}, "Choose an agent"),
@@ -624,8 +637,14 @@ class StandardPieces(unittest.TestCase):
                  {"key": "default", "label": "Default", "spec": "4 vCPU, 8 GB", "memory_gb": 8, "why": None},
                  {"key": "large", "label": "Large", "spec": "", "memory_gb": None, "why": None},
                  {"key": "xlarge", "label": "XLarge", "spec": "", "memory_gb": None, "why": None}]
-        self.assertEqual(schema["standardHere"], {"docker": None, "boat": "no Boat API key: set it in Settings → Sandbox",
-                                                  "boatSizes": sizes, "boatSlots": None, "boatKey": False, "licences": {}, "host": {}})
+        here = schema["standardHere"]
+        # a container run's network tiers, none first, and an allowlist's presets, each by its name; what a tier sets of an agent
+        self.assertEqual(([(t["key"], t["label"]) for t in here.pop("networkTiers")], [(p["key"], p["label"]) for p in here.pop("networkPresets")]),
+                         ([("", "As granted"), ("offline", "Offline"), ("model", "Model only"), ("allowlist", "Allowlist")],
+                          [("registries", "Package registries"), ("licences", "Licence servers")]))
+        self.assertEqual(here.pop("networkAgentOptions"), {"web_tools": "off"})
+        self.assertEqual(here, {"docker": None, "boat": "no Boat API key: set it in Settings → Sandbox",
+                                "boatSizes": sizes, "boatSlots": None, "boatKey": False, "licences": {}, "host": {}})
 
     def test_the_builder_offers_the_boat_sizes_and_vms_at_once_its_account_says(self):
         from nullius.standard.backends import boat

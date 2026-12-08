@@ -305,6 +305,17 @@ def cap(values: dict) -> None:
     _CEILING = constraints.container(values)
 
 
+_ALLOW: Optional[List[str]] = None
+
+
+def allow(hosts: Optional[List[str]]) -> None:
+    """The run's network tier (``requirements.network_requirements.allowed``) as the rule of every proxy this
+    process starts (:func:`egress_argv`): the only destinations it lets through, ``host:port`` each; none
+    for an empty list; any public address for None."""
+    global _ALLOW
+    _ALLOW = None if hosts is None else list(hosts)
+
+
 def capped(task: Optional[dict] = None) -> List[str]:
     """The ceiling's docker flags, a task's own ``cpus`` and ``memory_mb``
     kept where lower (``constraints.argv``)."""
@@ -1076,12 +1087,23 @@ def egress_argv(image: str, *, name: str, job: str) -> List[str]:
     """``docker run`` for an own image's check's proxy (``egress.py``): on the
     default bridge (``BRIDGE`` on podman), its one file mounted, nothing else
     given but this machine's public addresses, to refuse (:func:`machine_addresses`):
-    global, yet reached through the bridge they are this machine."""
+    global, yet reached through the bridge they are this machine; and the run's tier (:func:`allow`)."""
     own = [a for a in machine_addresses() if ipaddress.ip_network(a).is_global]
     return [DOCKER, "run", "-d", "--name", name, "--label", f"{LABEL}={job}", *way_out(), *_keep_id(), "--user", _user(),
             "--cap-drop", "ALL", *_security_opt(), "--init", *capped(),
             "-v", f"{EGRESS}:{EGRESS_IN}:ro", "-e", "PYTHONDONTWRITEBYTECODE=1",
-            image, "python3", EGRESS_IN, "--listen", f"0.0.0.0:{EGRESS_PORT}", *(["--refuse", ",".join(own)] if own else [])]
+            image, "python3", EGRESS_IN, "--listen", f"0.0.0.0:{EGRESS_PORT}", *(["--refuse", ",".join(own)] if own else []),
+            *([] if _ALLOW is None else ["--allow", ",".join(_ALLOW)])]
+
+
+def proxy_said(name: str) -> str:
+    """What a proxy let through and refused, a JSON line each; a ``lost`` line when the engine cannot give its
+    record, never the engine's own words in its place."""
+    try:
+        r = _docker(["logs", name], check=False, timeout=30)
+    except Unavailable:
+        r = None
+    return r.stdout + r.stderr if r is not None and r.returncode == 0 else json.dumps({"event": "lost"}) + "\n"
 
 
 def wait_listening(name: str, what: str, timeout: float = 30):
@@ -1344,10 +1366,9 @@ class Unit:
                 pass
         if self.network_probe and self.names["agent"] + "-agent-egress" in self.started:
             try:
-                r = _docker(["logs", self.names["agent"] + "-agent-egress"], check=False, timeout=30)
                 with open(os.path.join(self.dir, "egress.log"), "w") as f:
-                    f.write(r.stdout + r.stderr)
-            except (Unavailable, OSError):
+                    f.write(proxy_said(self.names["agent"] + "-agent-egress"))
+            except OSError:
                 pass
         for n in dict.fromkeys(self.started):
             try:
@@ -1911,13 +1932,7 @@ class Box:
 
     def egress_said(self) -> str:
         """What the check's proxy let through and refused, a JSON line each."""
-        if not self.egress:
-            return ""
-        try:
-            r = _docker(["logs", self.egress], check=False, timeout=30)
-        except Unavailable:
-            return ""
-        return r.stdout + r.stderr
+        return proxy_said(self.egress) if self.egress else ""
 
     def runtime_problem(self, name: str) -> Optional[str]:
         """Why the agent's runtime ``name`` cannot start in this image, or

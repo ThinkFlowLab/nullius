@@ -204,6 +204,13 @@ class ABenchmarksOwn(unittest.TestCase):
         self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(options={}), _kind="agent")), ({}, []))
         self.assertEqual(definitions.agent_options_of(self.BENCH, dict(agent(), _kind="module")), ({"effort": "medium"}, []))
 
+    def test_what_the_run_itself_holds_is_set_the_same_way_under_its_own_name(self):
+        a, held = dict(agent(), _kind="agent"), {"--network model": {"effort": "low"}}
+        self.assertEqual(definitions.agent_options_of({"label": "Plain"}, a, None, held), ({"effort": "low"}, []))
+        self.assertEqual(definitions.agent_options_of({"label": "Plain"}, a, {"effort": "high"}, held)[1],
+                         ["--network model runs every agent with effort=low, not high"])
+        self.assertEqual(definitions.agent_options_of({"label": "Plain"}, dict(agent(options={}), _kind="agent"), None, held), ({}, []))
+
     def test_a_value_the_agent_does_not_allow_is_said(self):
         bench = dict(self.BENCH, agent_options={"effort": "max"})
         self.assertEqual(definitions.agent_options_of(bench, dict(agent(), _kind="agent"))[1],

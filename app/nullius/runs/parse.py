@@ -20,10 +20,12 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 
 from nullius import ondisk
+from nullius.runs import artifacts
 from nullius.runs import verifier
 from nullius.runs import classify
 from nullius.runs import uid as job_uid
 from nullius.redact import redact
+from nullius.standard.requirements import network_requirements
 
 # What a trace document in a trial's `agent/` may be called: the producer's own
 # capture, or a filtered view saved from the trial page. A bare filename, so
@@ -35,7 +37,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "36"
+SCHEMA = "37"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -303,6 +305,84 @@ def _latency(said) -> dict:
     return dict(out, unmeasured=unmeasured if type(unmeasured) is int and number(unmeasured) else 0) if out else {}
 
 
+# Where a standard trial keeps what each of its proxies let through and refused, a JSON line a request, with
+# the phase each served: the task's and the agent's own preparation, the agent's public web and its task's
+# internet, the check.
+EGRESS_LOGS = (("Preparation", os.path.join("setup", "egress.log")), ("Preparation", os.path.join("agent", "prepare-egress.log")),
+               ("Agent", os.path.join(".work", "relay", "egress.log")), ("Agent", os.path.join("agent", "egress.log")),
+               ("Check", os.path.join("verifier", "capture", "egress.log")), ("Check", os.path.join("verifier", "in-place", "egress.log")),
+               ("Check", os.path.join("verifier", "egress.log")))
+EGRESS_BYTES = 16 * 1024 * 1024         # of one log
+EGRESS_LINE = 4096                      # a proxy's line is a few hundred bytes: a longer one is not its own
+EGRESS_ROWS = 100
+_DESTINATION = re.compile(r"[A-Za-z0-9._:-]{1,253}")       # a name or an address, as the proxy takes one (``egress.HOST``)
+
+
+def _network(said) -> dict:
+    """A run's network tier as a job's config or a trial's result records it (``standard.network``), read leniently:
+    ``tier``, an allowlist's ``allow`` and a trial's ``narrowed`` grants, each a list of words. {} when it records none."""
+    if not isinstance(said, dict) or not isinstance(said.get("tier"), str) or not said["tier"]:
+        return {}
+    words = lambda key: [redact(x) for x in said[key] if isinstance(x, str)] if isinstance(said.get(key), list) else []
+    return {"tier": redact(said["tier"]), **{key: words(key) for key in ("allow", "narrowed") if words(key)}}
+
+
+def narrowed_in(trials) -> dict:
+    """By grant a run's network tier narrowed (its record's name, in a unit's order), in how many of ``trials``."""
+    met = [g for t in trials for g in t.network.get("narrowed") or []]
+    return {g: met.count(g) for g in network_requirements.GRANTS if g in met}
+
+
+def traffic(job, trial) -> dict:
+    """What a standard trial's proxies let through and refused (``EGRESS_LOGS``), read when the trial is shown and
+    never with its job: a job of thousands has thousands of logs, and one may land after its trial.
+
+    ``rows``: one for each phase and destination, ``{phase, host, port, allowed, refused, unreachable}``, a name in
+    lower case without its last dot, one that did not resolve counted unreachable; those let through first, then
+    the most asked, ``EGRESS_ROWS`` at most. ``notes``: what the rows leave out, a sentence each, as the page and
+    the command say it: rows or a log's end past ``EGRESS_BYTES``, the refusals a proxy stopped saying (``quiet``),
+    a proxy whose record was not kept (a ``lost`` line, or a log none of whose lines is a proxy's).
+
+    A line that does not read is skipped; a link, a pipe or a folder in a log's place is not opened."""
+    rows, more, quiet, lost = {}, False, False, []
+    for phase, name in EGRESS_LOGS if job.runner else ():
+        try:
+            f = os.fdopen(artifacts._open_under(trial.dir, name.replace(os.sep, "/"), os.O_RDONLY | os.O_NONBLOCK), "rb")
+        except OSError:
+            continue
+        with f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                continue
+            read, kept = 0, False
+            while line := f.readline(EGRESS_LINE):
+                read += len(line)
+                if read > EGRESS_BYTES:
+                    more = True
+                    break
+                try:
+                    said = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                event = said.get("event") if isinstance(said, dict) else None
+                if not isinstance(event, str) or event == "lost":
+                    continue
+                kept, quiet = True, quiet or event == "quiet"
+                host, port = said.get("host"), said.get("port")
+                if event not in ("allowed", "refused", "unreachable") or not isinstance(host, str) or not _DESTINATION.fullmatch(host) \
+                        or not host.strip(".") or type(port) is not int or not 0 < port < 65536:
+                    continue
+                key = (phase, host.lower().rstrip("."), port)
+                if key not in rows:
+                    rows[key] = {"phase": phase, "host": redact(key[1]), "port": port, "allowed": 0, "refused": 0, "unreachable": 0}
+                rows[key]["unreachable" if event == "refused" and said.get("addresses") == [] else event] += 1
+            if read and not kept and phase not in lost:
+                lost.append(phase)
+    order = sorted(rows.values(), key=lambda r: (not r["allowed"], -(r["allowed"] + r["refused"] + r["unreachable"])))
+    notes = [f"{phase}: the proxy's record was not kept" for phase in lost]
+    return {"rows": order[:EGRESS_ROWS], "notes": notes + ["Later refusals were not recorded"] * quiet
+            + ["More in the trial's egress.log files"] * (more or len(order) > EGRESS_ROWS)}
+
+
 def _iso(ts: str | None):
     """A stamp as an aware datetime. Harbor writes its stamps without a zone,
     in UTC; the standard, OpenTelemetry and zoned ATIF imports write one. A
@@ -418,6 +498,10 @@ class Trial:
     # as {n, mean, p50, p99} in seconds over the calls that measured it, and `unmeasured`, the answered calls
     # with no `ttft`. {} when the trial records none.
     latency: dict = field(default_factory=dict)
+    # The run's network tier and the grants of this unit it narrowed (`standard.network` of a standard trial:
+    # `tier`, `narrowed`); {} for a run with no tier. What its proxies let through and refused is read when the
+    # trial is shown (`traffic`).
+    network: dict = field(default_factory=dict)
     # What ended the agent's work on a standard trial (`_ended_by`): `agent`,
     # `done`, `fail`, `steps`, `time`, `calls` or `end`, or the benchmark's own
     # word for it; "" when it says none.
@@ -436,6 +520,16 @@ class Trial:
     @property
     def ended_label(self) -> str:
         return ENDED_LABELS.get(self.ended_by, self.ended_by)
+
+    @property
+    def network_tier(self) -> str:
+        """The run's network tier as a page names it; "" for a run with none."""
+        return network_requirements.named(self.network)
+
+    @property
+    def narrowed(self) -> list:
+        """The grants of its unit the run's network tier narrowed, as a page names each."""
+        return [network_requirements.GRANTS[g] for g in self.network.get("narrowed") or [] if g in network_requirements.GRANTS]
 
     @property
     def ended_tag(self) -> str:
@@ -652,6 +746,16 @@ class Job:
     def is_running(self) -> bool:
         """Trials still executing or queued — the run isn't over yet."""
         return (self.n_running_trials + self.n_pending_trials) > 0
+
+    @property
+    def network_tier(self) -> str:
+        """The run's network tier as a page names it, an allowlist with its entries; "" for a run with none."""
+        return network_requirements.named(self.identity.get("network"))
+
+    @property
+    def narrowed(self) -> list:
+        """Each grant the run's network tier narrowed, as a page and the command say it, with how many of its trials."""
+        return [f"{network_requirements.GRANTS[g]} ({n} trial{'' if n == 1 else 's'})" for g, n in narrowed_in(self.trials).items()]
 
     @property
     def harbor_label(self) -> str:
@@ -1167,6 +1271,7 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         phases=phases,
         ended_by=_ended_by(res, trial_dir),
         latency=_latency(said.get("latency") if isinstance(said := res.get("agent_result"), dict) else None),
+        network=_network(res["standard"].get("network")) if isinstance(res.get("standard"), dict) else {},
         unit=unit if isinstance(std := res.get("standard"), dict) and isinstance(unit := std.get("unit"), str) and unit else None,
         benchmark=b if isinstance(std, dict) and isinstance(b := std.get("benchmark"), str) and redact(b) == b else "",
         benchmark_version=v if isinstance(std, dict) and isinstance(v := std.get("benchmark_version"), str) and redact(v) == v else "",
@@ -1388,7 +1493,8 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     (``cfg``) and its ``result.json`` (``res``): the benchmark, its version and
     options; the agent as the run named it, the version its trials report
     (``agent_version``) and its options, defaults included, and each wheel of its definition's folder it was
-    installed with (``wheels``: its path there and its sha256); the backend its units ran on; the model; the
+    installed with (``wheels``: its path there and its sha256); the backend its units ran on and the network
+    tier it held them to (``network``: ``tier``, an allowlist's ``allow``); the model; the
     provider, and a judge's or user simulator's own (``role_providers``); the serving providers pinned by model (``served_by``) and who
     served (``served``); and the limits in force: time limits by phase, turns,
     model calls, attempts of each unit, retries, units at a time, and the
@@ -1413,6 +1519,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
     out["role_providers"] = {r: word(std[r + "_provider"]) for r in ("judge", "simulator") if isinstance(std.get(r + "_provider"), str)}
+    out["network"] = _network(std.get("network"))
     out["wheels"] = [{"path": word(x["path"]), "sha256": word(x["sha256"])}       # a file's name and its digest, or no row
                      for x in (std.get("wheels") if isinstance(std.get("wheels"), list) else [])
                      if isinstance(x, dict) and isinstance(x.get("path"), str) and x["path"].rpartition("/")[2]
