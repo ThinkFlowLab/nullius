@@ -858,8 +858,13 @@ class _Pool:
                 conn = self.idle.pop() if self.idle else None
             if conn is None:
                 break
-            if not select.select([conn.sock], [], [], 0)[0]:
-                return conn, True
+            try:
+                if not _readable(conn.sock):
+                    return conn, True
+            except Exception as e:               # a failure here is before anything was sent
+                conn.close()
+                e.unsent = True
+                raise
             conn.close()                         # readable while idle: the provider closed it
         kind = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
         conn = kind(self.host, self.port, timeout=self.timeout)
@@ -1557,12 +1562,20 @@ def _keyless(rest: str) -> str:
     return route + ("?" + "&".join(kept) if kept else "")
 
 
+def _readable(sock) -> bool:
+    """Whether a socket has something to read, or its other end closed, now. By poll: select.select refuses
+    a descriptor past 1023, which a busy local run's process holds."""
+    ready = select.poll()
+    ready.register(sock, select.POLLIN)
+    return bool(ready.poll(0))
+
+
 def _gone(h: Optional[BaseHTTPRequestHandler]) -> bool:
     """Whether a caller hung up while its call waited: its end of the connection reads closed."""
     if h is None:
         return False
     try:
-        return bool(select.select([h.connection], [], [], 0)[0]) and h.connection.recv(1, socket.MSG_PEEK) == b""
+        return _readable(h.connection) and h.connection.recv(1, socket.MSG_PEEK) == b""
     except (OSError, ValueError):
         return True
 
