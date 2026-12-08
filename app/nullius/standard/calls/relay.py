@@ -847,7 +847,7 @@ class _Pool:
         self.host, self.port = u.hostname, u.port or (443 if self.https else 80)
         self.prefix = u.path.rstrip("/")
         self.idle: List[http.client.HTTPConnection] = []
-        self.taken = weakref.WeakSet()           # each connection handed out, for cut()
+        self.socks = weakref.WeakSet()           # each socket of a call, from before it connects to its reply's end, for cut()
         self.shut = False                        # cut(): a call cut off is never sent again
         self.lock = threading.Lock()
         self.opened = 0                          # connections made, for a test to count
@@ -868,10 +868,35 @@ class _Pool:
             conn.close()                         # readable while idle: the provider closed it
         kind = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
         conn = kind(self.host, self.port, timeout=self.timeout)
+        conn._create_connection = self._open
         with self.lock:
             self.opened += 1
-            self.taken.add(conn)
         return conn, False
+
+    def _watch(self, s):
+        """``s``, which ``cut()`` shuts: http.client has no socket while it connects, and hands
+        a reply that closes its connection the socket. Refused once cut: nothing goes out after it."""
+        with self.lock:
+            if self.shut:
+                raise ConnectionAbortedError("the relay stopped")
+            self.socks.add(s)
+
+    def _open(self, address, timeout, source_address=None):
+        """``socket.create_connection`` (the pool binds no ``source_address``), each socket watched before it connects."""
+        err = OSError("getaddrinfo returns an empty list")
+        for family, kind, proto, _, addr in socket.getaddrinfo(*address, 0, socket.SOCK_STREAM):
+            s = None
+            try:
+                s = socket.socket(family, kind, proto)
+                self._watch(s)
+                s.settimeout(timeout)
+                s.connect(addr)
+                return s
+            except OSError as e:
+                err = e
+                if s is not None:
+                    s.close()
+        raise err
 
     def give(self, conn, r):
         """Back to the pool when the reply was read whole and the provider
@@ -894,6 +919,7 @@ class _Pool:
                 if conn.sock is None:
                     try:
                         conn.connect()           # the address, the connection, TLS: a failure here is before anything was sent
+                        self._watch(conn.sock)   # TLS's own, made from the one _open watched
                     except Exception as e:
                         e.unsent = True
                         raise
@@ -917,10 +943,10 @@ class _Pool:
             c.close()
 
     def cut(self):
-        """Every open connection shut: a call still reading its reply ends cut off."""
+        """Every open connection shut: a call still connecting or reading its reply ends cut off."""
         with self.lock:
             self.shut = True
-            socks = [c.sock for c in self.taken if c.sock is not None]
+            socks = list(self.socks)
         for s in socks:
             try:
                 socket.socket.shutdown(s, socket.SHUT_RDWR)
@@ -1314,6 +1340,8 @@ class Relay:
                     rec["cost_usd"], rec["cost_from"] = cost, how
             if status != 200:
                 rec["error"] = cut_off or _clean(_said(status, body), self.secrets)
+                if status == 502 and pool.shut:
+                    rec["stopped"] = True        # cut off as its relay stopped (cut()): the relay's doing, never the endpoint's
                 code, wait = _code(body), _retry_after(back)
                 wait = _retry_delay(body) if wait is None and status == 429 else wait
                 if code:
@@ -1635,7 +1663,8 @@ def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optio
     window is ``ContextWindowExceededError``, its own, whatever side call followed, and a side call's 200 does not
     recover the agent's own. Calls are taken in the order they began. A call
     the run's spending cap refused is the unit's wherever it falls: once one
-    is refused, every later one is."""
+    is refused, every later one is. One cut off as its relay stopped
+    (``stopped``), after the unit's end, is passed over."""
     cut = next((c for c in calls if c.get("refused") == "cap"), None)
     if cut:
         return ledgers.ERROR, cut.get("error") or ""
@@ -1645,7 +1674,7 @@ def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optio
     many = next((c for c in calls if c.get("refused") == "calls"), None)
     if many:                                     # its agent made the calls it was allowed: the agent's doing
         return CALLS_ERROR, many.get("error") or ""
-    calls = _begun(calls)
+    calls = _begun([c for c in calls if not c.get("stopped")])
     ok = [i for i, c in enumerate(calls) if c.get("status") == 200]
     after, side = max((i for i in ok if not (agent and calls[i].get("side"))), default=-1), max(ok, default=-1)
     calls = [c for i, c in enumerate(calls) if i > after and c.get("status") != 200 and not (c.get("side") and i < side)]

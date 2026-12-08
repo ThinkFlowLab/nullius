@@ -145,6 +145,16 @@ class ScoredCutsTest(unittest.TestCase):
         self.assertEqual((trials["quick"].exception_type, trials["quick"].reward), ("RateLimitError", None))
         self.assertEqual(trials["quick"].ended_tag, "")
 
+    def test_a_call_the_relay_cut_off_as_it_stopped_is_not_the_providers(self):
+        """Still unanswered when the relay stops, after the unit: its cut is the relay's, not the provider's. A missed
+        unit stays the agent's timeout, or its score where the benchmark scores the cut."""
+        driver = CUT_DRIVER.replace('"reward": 1.0, "passed": True', '"reward": 0.0, "passed": False')
+        for cuts, want in ((None, ("AgentTimeoutError", None)), (["time"], ("", 0.0))):
+            with self.subTest(cuts=cuts), mock.patch.object(Echo, "do_POST", lambda handler: time.sleep(10)), \
+                    mock.patch.object(relay, "STOP_WAIT", 0.5):
+                trials, _ = self.go(self.bench(["quick"], cuts=cuts, driver=driver))
+                self.assertEqual((trials["quick"].exception_type, trials["quick"].reward), want)
+
     def test_a_unit_whose_agent_reached_the_cap_on_model_calls_is_scored_once_the_next_call_is_refused(self):
         """An agent that goes on calling: its turn is cut once the cap refused its next call, long before its time,
         and the unit scored; without the declaration, the cap's error, as before."""
