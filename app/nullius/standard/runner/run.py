@@ -153,6 +153,11 @@ def hold_job(job_dir: str):
                       "start this one once it ends, or under another name")
 
 
+def name_lock(name: str) -> str:
+    """The file a container run holds for its job's name: by the name's hash, so no name leaves the folder."""
+    return os.path.join(paths.cache_dir(), "job-names", hashlib.sha256(name.encode()).hexdigest() + ".lck")
+
+
 class BenchmarkRefused(Refused):
     """This benchmark cannot run here; another benchmark may still run."""
 
@@ -1283,8 +1288,42 @@ class Run:
             self.drivers.append(d)
         return d
 
+    @contextmanager
+    def name_held(self):
+        """The job's name, held on this machine while a run under it uses containers: they and their networks carry
+        the name alone, whichever jobs folder holds the job, so a second run's cleanup would end the first's units.
+        Another is refused; what a killed run under the name left is removed, no live one holding it."""
+        if not (self.backend == "container" or self.relay_container or self.container_check):
+            yield
+            return
+        path = name_lock(self.name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        while True:
+            held = open(path, "a")
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                held.close()
+                raise Refused(f"another run under the job name {self.name} is running: "
+                              "start this one once it ends, or under another name") from None
+            try:
+                if os.path.samestat(os.fstat(held.fileno()), os.stat(path)):
+                    break
+            except OSError:
+                pass
+            held.close()                         # the file its last holder removed as it let go: the name's new one
+        try:
+            container.sweep(self.name)
+            yield
+        finally:
+            try:
+                os.unlink(path)                  # while held: a run that opened it meanwhile finds it gone, and takes the new one
+            except OSError:
+                pass                             # the cache was cleared under the run
+            held.close()
+
     def start(self) -> str:
-        with hold_job(self.job_dir):
+        with self.name_held(), hold_job(self.job_dir):
             lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
             try:
                 return self._start(lck, mine)
