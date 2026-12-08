@@ -479,13 +479,13 @@
   {% set cw = trace.axis.span_ns / act.columns|length %}
   <div class="wf-row wf-activity">
     <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Active</span></div>
-    <svg class="wf-activity-chart" viewBox="0 0 {{ act.columns|length }} 100" preserveAspectRatio="none" role="img"
+    <div class="wf-activity-track"><svg class="wf-activity-chart" viewBox="0 0 {{ act.columns|length }} 100" preserveAspectRatio="none" role="img"
          aria-label="Calls running at once, at most {{ '%.1f'|format(act.peak) }}">
       {% for c in act.columns %}{% if c %}{% set x = loop.index0 %}{% set y = namespace(v=100) %}
       <g><title>{{ (x * cw)|int|nsoff }} · {% for k in act.categories if c.get(k) %}{{ k }} {{ '%.1f'|format(c[k]) }}{{ ' · ' if not loop.last }}{% endfor %}</title>
         {%- for k in act.categories if c.get(k) %}{% set h = 100 * c[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ x }}" y="{{ '%.2f'|format(y.v) }}" width="1" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
       </g>{% endif %}{% endfor %}
-    </svg>
+    </svg></div>
     <div class="wf-dur" title="Most calls at once">{{ '%.1f'|format(act.peak)|replace('.0', '') }}</div>
   </div>
   {% endif %}
@@ -726,6 +726,43 @@
     tip.style.top = (box.bottom + 6) + 'px';
   });
   wf.addEventListener('mouseleave', () => { tip.hidden = true; });
+
+  // The Active row points into the waterfall: a moment on it marks the rows whose
+  // bar crosses it, and a click selects the first call among them. Read off the
+  // rows' own placement, so it is the server's arithmetic and nothing new.
+  const track = document.querySelector('.wf-activity-track');
+  if (track) {
+    const placed = rows.map(r => {
+      const left = parseFloat(r.style.getPropertyValue('--left')) || 0;
+      return [r, left, left + Math.max(parseFloat(r.style.getPropertyValue('--width')) || 0, 0)];
+    });
+    const CALLS = ['k-llm_request', 'k-tool', 'k-reasoning'];
+    let at = [];
+    const mark = (e) => {
+      const box = track.getBoundingClientRect();
+      const pct = Math.min(100, Math.max(0, (e.clientX - box.left) / box.width * 100));
+      at = placed.filter(([, a, b]) => a <= pct && pct <= b).map(([r]) => r);
+      wf.style.setProperty('--at', pct + '%');
+      track.style.setProperty('--at', pct + '%');
+      wf.classList.add('wf-at'); track.classList.add('wf-at');
+      rows.forEach(r => r.classList.toggle('at', at.includes(r)));
+    };
+    const clear = () => {
+      at = [];
+      wf.classList.remove('wf-at'); track.classList.remove('wf-at');
+      rows.forEach(r => r.classList.remove('at'));
+    };
+    track.addEventListener('mousemove', mark);
+    track.addEventListener('mouseleave', clear);
+    track.addEventListener('click', (e) => {
+      mark(e);
+      const visible = at.filter(r => r.dataset.expanded !== 'false');
+      const call = visible.find(r => CALLS.some(k => r.classList.contains(k))) || visible[visible.length - 1];
+      if (!call) return;
+      select(call.dataset.span);
+      call.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+  }
 
   if (location.hash.startsWith('#span=')) {
     const id = decodeURIComponent(location.hash.slice('#span='.length));
