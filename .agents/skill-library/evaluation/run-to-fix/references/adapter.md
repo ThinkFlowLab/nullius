@@ -97,7 +97,9 @@ means.
    folders, caches, environments. Read that description before the first loop command that starts an adapter
    command, and ask the person when an adapter has no description.
 9. With eval info hidden (`read --eval-info`), `commands.classes` and `commands.replay` must not read the `verifier/`
-   folder of a trial. The loop cannot check what the agent's own program reads.
+   folder of a trial, nor `verifier_result` and `exception_info` of its `result.json`: the trial's rewards and the
+   messages of its exceptions. What `commands.classes` finds there would reach `trials.csv` and `groups.json`. The
+   loop cannot check what the agent's own program reads.
 
 ## Exit codes and output
 
