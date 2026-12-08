@@ -668,7 +668,7 @@ def cmd_run(a):
                       **({"reasoning": run.reasoning(a.reasoning, a.model or "")} if a.reasoning else {}),
                       judge_provider=a.judge_provider, simulator_provider=a.simulator_provider,
                       role_env=role_env({"judge": a.judge_provider, "simulator": a.simulator_provider}, a.from_run),
-                      **({"env": run_env(a.provider)} if a.from_run else {}))
+                      forecast=not a.from_run, **({"env": run_env(a.provider)} if a.from_run else {}))
     except run.Refused as e:
         print("refused:", e)
         return 2

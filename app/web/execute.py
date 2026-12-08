@@ -185,12 +185,17 @@ def _start_standard(recipe: dict, into: str = ""):
 _PRICED = {"at": float("-inf"), "rows": {}}
 
 
+def priced() -> dict:
+    """The user's price list (``prices.table``), read at most every five seconds: the builder asks at every keystroke."""
+    if time.monotonic() - _PRICED["at"] > 5:
+        _PRICED.update(at=time.monotonic(), rows=prices.table())
+    return _PRICED["rows"]
+
+
 def unpriced(models: list) -> list:
     """Which of ``models`` have no price in the user's list (``nullius.prices``): what a recipe with a spending
     cap is told at its Limits step, since a run with a cap is refused without a price for each model it calls."""
-    if time.monotonic() - _PRICED["at"] > 5:     # the builder asks at every keystroke: the list is read at most every five seconds
-        _PRICED.update(at=time.monotonic(), rows=prices.table())
-    return [m for m in models if m not in _PRICED["rows"]]
+    return [m for m in models if m not in priced()]
 
 
 _BOAT = {"at": 0.0, "key": None, "account": {}}

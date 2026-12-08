@@ -806,8 +806,9 @@ class Run:
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
-                 role_env: Optional[Dict[str, dict]] = None):
-        """``proving``: the run is a conformance kit's, the one run that may
+                 role_env: Optional[Dict[str, dict]] = None, forecast: bool = True):
+        """``forecast``: say what the jobs beside this one forecast of it (``say_forecast``); False for a run the
+        app started, whose Review said it from the workspace. ``proving``: the run is a conformance kit's, the one run that may
         start before the port it checks is proven - the family must still match.
         ``unsandboxed``: consent to execute code as the user: required for
         local agents, and for setup checks that run code without Docker.
@@ -1136,6 +1137,7 @@ class Run:
         if (task_set or {}).get("questions") and not (bench.get("driver") or {}).get("questions"):
             raise Refused(f"{bench['key']} does not offer the task set's question selection")
         self.repeat = max(1, int(repeat or 1))
+        self.forecast = forecast
         # not given: the upstream's own retries (limits.retries), else none
         self.retries = max(0, int((bench.get("limits") or {}).get("retries", RETRIES) if retries is None else retries))
         self.retry_if = retry_if or retryable
@@ -1272,6 +1274,24 @@ class Run:
             self.drivers.append(d)
         return d
 
+    def say_forecast(self, units: List[str]) -> None:
+        """Review's forecast of ``units`` (``nullius.forecast``), from the jobs beside this one: said when they
+        hold this agent's trials of this benchmark. A check spends nothing and is not forecast; a forecast
+        that cannot be made is not said, and never stops the run."""
+        if not self.forecast or self.other["_kind"] == "control":
+            return
+        from nullius import forecast
+        try:
+            got = forecast.forecast(forecast.from_folder(os.path.dirname(self.job_dir), self.bench["key"], job.agent_name(self.other)),
+                                    model=self.model, row=self.prices.get(self.model), dataset=self.ds["id"], units=units,
+                                    attempts=self.repeat, concurrency=self.concurrency)
+            line, basis = forecast.said(got, self.bench["units"]["noun"], self.bench["units"]["nouns"],
+                                        agent_only=bool(self.judge_model or self.simulator_model))
+        except Exception:
+            return
+        if line:
+            self.say(f"forecast: {line}" + (f" ({basis})" if basis else ""))
+
     def start(self) -> str:
         with hold_job(self.job_dir):
             lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
@@ -1399,6 +1419,7 @@ class Run:
         p.emit("units", "start", job=self.name, n=len(begin) * self.repeat, of=len(everything), noun=self.bench["units"]["nouns"],
                **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
+        self.say_forecast(begin)
         # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
         # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run, and the
         # earlier run's feed and trials whole, which the job would read as this run's until it runs each again.

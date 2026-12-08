@@ -1214,7 +1214,7 @@
       // the standard's review names Where itself (recipe.py): its machines and its backend
       const rows=own?[...((runnerOut&&runnerOut.review)||[]),...(C.isStandard(rec)?[]:[[S.where,'Where',C.whereLabel(rec)]])]:C.review(rec);
       // a step's errors under its last row (refreshPlan); those of a step with no row, after them all
-      html='<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(([i,t,v],k)=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong></div>${button('Edit',`data-step="${i}"`)}</div>`+(rows.slice(k+1).some(([j])=>j===i)?'':`<div class="nb-errorlist" data-errors-of="${i}" hidden></div>`)).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div><div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
+      html='<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(([i,t,v,m],k)=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong>${m?`<div class="muted">${esc(m)}</div>`:''}</div>${button('Edit',`data-step="${i}"`)}</div>`+(rows.slice(k+1).some(([j])=>j===i)?'':`<div class="nb-errorlist" data-errors-of="${i}" hidden></div>`)).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div><div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
     }
     // a choice draws its step again: the keyboard stays on that choice
     keepFocus($('#nb-form'),()=>{$('#nb-form').innerHTML=html+'<p id="nb-localerrors" class="nb-error" role="status"></p>';placeGrids();});
