@@ -232,7 +232,7 @@ class Client:
         except (BrokenPipeError, OSError):
             raise AgentFailed(f"{method}: the agent had already ended ({self.tail()})")
         try:
-            m = reply(q, timeout, self.stopped, cut)
+            m = reply(q, timeout, self.stopped, cut, ended=lambda: self.p.poll() is not None)
         except queue.Empty:
             raise TimeoutError(method)
         finally:

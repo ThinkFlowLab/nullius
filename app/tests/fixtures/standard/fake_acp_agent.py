@@ -10,7 +10,7 @@
 - ``model``: calls the model at OPENAI_BASE_URL once and says its reply
 - ``swallow``: the same, but a refused call is no error to it: it says so and ends its turn
 - ``loop``: calls the model again and again, a refused call no error to it, and never ends the turn
-- ``die``: exits mid-turn
+- ``die``: exits mid-turn; ``die holding``: first starts a child that keeps its stdout open
 - ``warn``: warns, then says ok - the warning a notice when the client takes them, else text, as an adapter does
 - ``stray``: prints lines and updates that are not the protocol's shape, says ok, and ends its turn with a
   result that is not an object
@@ -69,6 +69,8 @@ def turn(mid, sid, text):
                 pass
             time.sleep(0.2)
     if words and words[0] == "die":
+        if words[1:] == ["holding"]:
+            subprocess.Popen(["sleep", "60"])
         os._exit(3)
     if words and words[0] == "warn":
         if isinstance((caps[0].get("session") or {}).get("notices"), dict):
