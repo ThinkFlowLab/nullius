@@ -221,7 +221,7 @@
     "setting": "playwright install chromium",
     "values": "Chromium",
     "default": "the newest playwright's",
-    "nullius": "fixed:playwright 1.58.0's Chromium in the driver's install, named by PLAYWRIGHT_BROWSERS_PATH - setup.sh's step fails at this commit, and the fix is open upstream, not merged (https://github.com/web-arena-x/webarena-infinity/pull/11, which locks the same playwright 1.58.0); browser-use 0.11.9 tries Google Chrome at /usr/bin/google-chrome-stable, /usr/bin/google-chrome and /usr/local/bin/google-chrome first"
+    "nullius": "fixed:playwright 1.61.0's Chromium in the driver's install, named by PLAYWRIGHT_BROWSERS_PATH - setup.sh's step fails at this commit, and the fix is open upstream, not merged (https://github.com/web-arena-x/webarena-infinity/pull/11, which locks playwright 1.58.0: that release refuses to install Chromium on Ubuntu 26.04, 1.61.0 is the first that does); browser-use 0.11.9 tries Google Chrome at /usr/bin/google-chrome-stable, /usr/bin/google-chrome and /usr/local/bin/google-chrome first"
   },
   {
     "entry": "setup.sh",
