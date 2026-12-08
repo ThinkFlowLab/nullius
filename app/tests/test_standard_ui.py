@@ -98,8 +98,11 @@ class Proving(unittest.TestCase):
         d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no"})
         with patch.object(recipe, "_all", lambda: d):
             got = recipe.proving("fakebench", stamp=STAMP, provider="openai", judge_model="gpt-5-mini")
+            unfit = recipe.proving("fakebench", stamp=STAMP, provider="anthropic")
         self.assertFalse(got["keyless"])
         self.assertIn("--provider openai --judge-model gpt-5-mini", got["script"])
+        # the judge speaks chat: a provider that serves none is refused before its run starts, as its command would refuse it
+        self.assertEqual((unfit["errors"], unfit["jobs"]), (["Anthropic does not serve what Fake bench's judge speaks: choose another provider."], []))
 
     def test_bad_choices_are_refused(self):
         self.assertTrue(recipe.proving("nope", stamp=STAMP)["errors"])

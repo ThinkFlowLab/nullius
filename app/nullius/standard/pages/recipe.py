@@ -1365,6 +1365,8 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
     o = dict(o, label=definitions.title(o))
     if provider not in PROVIDERS:
         errors.append(CHOOSE_PROVIDER)
+    elif provider not in providers.offered((o.get("model") or {}).get("apis") or ["chat"]):
+        errors.append(f"{providers.label(provider)} does not serve what {o['label']} speaks: choose another provider.")
     if not _MODEL.match(model or ""):
         errors.append("Choose a model or enter its ID.")
     backend = definitions.names.backend(backend)
@@ -1417,6 +1419,8 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append(f"Units at a time: a whole number from 1 to {MAX_CONCURRENT}.")
     if judged and provider not in PROVIDERS:
         errors.append("Choose the judge's provider: OpenRouter, OpenAI or an OpenAI-compatible endpoint.")
+    elif judged and provider not in providers.offered(["chat"]):      # the judge speaks chat, as each control's run does
+        errors.append(f"{providers.label(provider)} does not serve what {b['label']}'s judge speaks: choose another provider.")
     if judge_model and not _MODEL.match(judge_model):
         errors.append("The judge model, as the provider lists it - or empty for the benchmark's own.")
     if not re.match(r"^\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}$", stamp or ""):

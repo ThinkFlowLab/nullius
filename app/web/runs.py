@@ -886,7 +886,7 @@ def _live_board_state(j):
     if not live.has_feed(j.dir):
         return None
     try:
-        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True)
+        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True, held=_held(j))
     except live.FeedError as e:
         # A malformed line in the middle of the feed is a broken writer, not a
         # race. The page must still render — the settled sections read
@@ -896,6 +896,22 @@ def _live_board_state(j):
     # window and the starting state are on the board too, so it is every
     # state but finished — and unknown, an empty feed, which has nothing to show.
     return {"running": snap["state"] in ("preparing", "starting", "running"), "initial": _with_this_run(j, snap)}
+
+
+def _held(j):
+    """What the board asks of a standard job no run of this application writes while its feed is open: whether a
+    runner still holds the job's lock, as one does from its feed's first line to its end. None for a run of this
+    application's: its record says when it ended (``shared.ended_for``), and its runner may be on another machine."""
+    if not j.standard or shared.run_for(j.job_id, j) is not None:
+        return None
+    from nullius.standard.runner import rerun
+
+    def held():
+        try:
+            return rerun.running(j.dir)
+        except OSError:                          # a lock this server cannot open: as the feed says
+            return True
+    return held
 
 
 def _with_this_run(j, snap: dict) -> dict:
@@ -951,7 +967,7 @@ def job_live(job_id):
         response.headers["Cache-Control"] = "no-store"
         return response
     try:
-        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True)
+        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True, held=_held(j))
     except live.FeedError as e:
         response = jsonify({"error": f"events.jsonl is not a feed: {e}"})
         response.status_code = 422
