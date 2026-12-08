@@ -549,6 +549,7 @@
    "zoom"
   ],
   "Trace": [
+   "activity",
    "axis",
    "baseline",
    "coverage_pct",
@@ -617,6 +618,12 @@
   ]
  },
  "waterfall": {
+  "Activity": [
+   "categories",
+   "columns",
+   "peak",
+   "peak_at"
+  ],
   "Extent": [
    "end_ns",
    "span_ns",

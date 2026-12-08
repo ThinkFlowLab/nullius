@@ -474,6 +474,21 @@
     </div>
     <div class="wf-dur">Duration</div>
   </div>
+  {% set act = trace.activity %}
+  {% if act.columns %}
+  {% set cw = trace.axis.span_ns / act.columns|length %}
+  <div class="wf-row wf-activity">
+    <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Active</span></div>
+    <svg class="wf-activity-chart" viewBox="0 0 {{ act.columns|length }} 100" preserveAspectRatio="none" role="img"
+         aria-label="Calls running at once, at most {{ '%.1f'|format(act.peak) }}">
+      {% for c in act.columns %}{% if c %}{% set x = loop.index0 %}{% set y = namespace(v=100) %}
+      <g><title>{{ (x * cw)|int|nsoff }} · {% for k in act.categories if c.get(k) %}{{ k }} {{ '%.1f'|format(c[k]) }}{{ ' · ' if not loop.last }}{% endfor %}</title>
+        {%- for k in act.categories if c.get(k) %}{% set h = 100 * c[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ x }}" y="{{ '%.2f'|format(y.v) }}" width="1" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
+      </g>{% endif %}{% endfor %}
+    </svg>
+    <div class="wf-dur" title="Most calls at once">{{ '%.1f'|format(act.peak)|replace('.0', '') }}</div>
+  </div>
+  {% endif %}
   {# One global axis: every bar is positioned against the whole trace, so a
      child that starts before its parent renders early instead of being
      clamped into a tidy lie. Zoomed, the axis is the one span's extent and

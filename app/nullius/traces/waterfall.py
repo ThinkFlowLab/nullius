@@ -6,9 +6,10 @@ A bar is placed against the whole trace, never its parent: ``trace`` says why.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .spans import all_spans, _int_or_none, is_instant, raw_spans_of, Span
+from .breakdown import _PRIORITY, category_of
+from .spans import all_spans, _int_or_none, is_instant, MAX_DEPTH, merge_intervals, raw_spans_of, Span
 
 # An exporter can emit thousands of spans for a trivial task. Every row is
 # rendered server-side with its own detail pane, so the page has to be bounded.
@@ -141,6 +142,86 @@ def flatten(roots: list, collapsed=frozenset(), extent: Extent | None = None) ->
     for root in roots:
         walk(root, 0)
     return rows, truncated
+
+
+ACTIVITY_COLUMNS = 240
+
+
+@dataclass
+class Activity:
+    """How many calls ran at once along the axis, by breakdown category.
+
+    Each column holds the time-weighted mean of concurrent spans of a category
+    over its slice of the axis, so a call shorter than a column counts for the
+    share of it that it ran. Spans that only bracket others (`category_of` is
+    None) are left out, as in the breakdown.
+    """
+
+    columns: list = field(default_factory=list)    # [{category: mean count}]
+    peak: float = 0.0                               # highest column total
+    peak_at: int = 0                                # its column, for the axis offset
+    categories: tuple = ()                          # present, in the breakdown's order
+
+
+def _timed(raw: dict) -> tuple | None:
+    start, end = _int_or_none(raw.get("start_ns")), _int_or_none(raw.get("end_ns"))
+    return (start, end) if start is not None and end is not None and end > start else None
+
+
+def _own(spans: list, depth: int = 0):
+    """(category, start, end) for each piece of time a span spends outside its categorised descendants.
+
+    A tool call can sit inside the LLM call that asked for it: counting both would
+    show two calls at once where one was running.
+    """
+    for raw in spans:
+        if not isinstance(raw, dict):
+            continue
+        children = (raw.get("children") or []) if depth < MAX_DEPTH else []
+        category, timed = category_of(raw), _timed(raw)
+        if category and timed:
+            inner = merge_intervals([t for c in _nearest(children) if (t := _timed(c))])
+            cursor = timed[0]
+            for low, high in inner:
+                if low > cursor:
+                    yield category, cursor, min(low, timed[1])
+                cursor = max(cursor, high)
+            if cursor < timed[1]:
+                yield category, cursor, timed[1]
+        yield from _own(children, depth + 1)
+
+
+def _nearest(spans: list, depth: int = 0):
+    """The categorised spans under these, not looking past the first on each branch."""
+    for raw in spans:
+        if not isinstance(raw, dict):
+            continue
+        if category_of(raw):
+            yield raw
+        elif depth < MAX_DEPTH:
+            yield from _nearest(raw.get("children") or [], depth + 1)
+
+
+def activity(spans: list, extent: Extent, n: int = ACTIVITY_COLUMNS) -> Activity:
+    """Concurrency over *extent*, from raw *spans* (the view's, filtered and zoomed)."""
+    width = extent.span_ns / n
+    columns = [dict() for _ in range(n)]
+    for category, start, end in _own(spans):
+        low = max(start, extent.start_ns) - extent.start_ns
+        high = min(end, extent.end_ns) - extent.start_ns
+        if high <= low:
+            continue
+        for i in range(int(low // width), min(int(high // width), n - 1) + 1):
+            share = (min(high, (i + 1) * width) - max(low, i * width)) / width
+            if share > 0:
+                columns[i][category] = columns[i].get(category, 0.0) + share
+    totals = [sum(c.values()) for c in columns]
+    peak = max(totals, default=0.0)
+    present = {k for c in columns for k in c}
+    # Drawn bottom-up in the breakdown's order of precedence reversed: LLM at the base.
+    order = tuple(k for k in reversed(_PRIORITY) if k in present)
+    return Activity(columns=columns if peak else [], peak=peak,
+                    peak_at=totals.index(peak) if peak else 0, categories=order)
 
 
 def ticks_for(extent: Extent, n: int = 5) -> list:

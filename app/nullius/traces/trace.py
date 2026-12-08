@@ -56,7 +56,7 @@ from .spans import (
 )
 from .fold import fold_llm_requests
 from .breakdown import Breakdown, breakdown, Totals, _totals
-from .waterfall import Extent, extent_of, flatten, raw_extent, ticks_for
+from .waterfall import Activity, activity, Extent, extent_of, flatten, raw_extent, ticks_for
 
 def clean(values) -> tuple:
     """Deduplicated, sorted, blank-free — so one view has exactly one URL."""
@@ -165,6 +165,7 @@ class Trace:
     facets: list = field(default_factory=list)      # [Facet], from the unfiltered tree
     hidden_spans: list = field(default_factory=list)  # [(span_id, label)] hidden by id
     hidden_count: int = 0       # spans the filter removed, subtrees included
+    activity: Activity = field(default_factory=Activity)   # calls at once along the axis, over the rows drawn
     view: Breakdown = field(default_factory=Breakdown)   # totals over what is left
     baseline: Breakdown = field(default_factory=Breakdown)  # ... and over all of them
 
@@ -364,6 +365,13 @@ def filtered_document(data: dict, filt: "Filter | None" = None) -> dict:
     return out
 
 
+def _raw_of(kept: list, zoomed) -> list:
+    """The raw spans the waterfall draws: the view's, or the zoomed span's subtree alone."""
+    if zoomed is None:
+        return kept
+    return next(([raw] for raw in raw_spans_of(kept) if str(raw.get("span_id") or "") == zoomed.span_id), [])
+
+
 def parse(data: dict, filt: "Filter | None" = None) -> Trace:
     """Build a Trace from already-decoded JSON. Pure — what the tests drive.
 
@@ -411,6 +419,7 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
         axis=axis,
         rows=rows,
         ticks=ticks_for(axis) if rows else [],
+        activity=activity(_raw_of(kept, zoomed), axis) if rows else Activity(),
         truncated=truncated,
         shown=sum(1 for _ in all_spans(roots)),
         zoomed=zoomed,
