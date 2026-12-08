@@ -120,7 +120,10 @@ nullius standard new agent another-agent
 | Entry point | Field | Ports it can prove |
 | --- | --- | --- |
 | ACP, native or an adapter | `start.acp` | Task, workspace, tools, conversation, search, as proven |
-| A CLI that takes a prompt | `start.command` with `{prompt}` | Task, workspace and search only |
+| A CLI that takes a prompt | `start.command` with `{prompt}` | Task, workspace and search |
+| Its MCP servers | `{mcp}` in each command: a JSON file, `{"mcpServers": {name: {command, args, env}}}` | Tools and a desktop too |
+| A later prompt of the session | `start.resume` with `{prompt}` | A conversation too |
+| Both | `start.acp` and `start.command` | Either: `--option way=cli` picks the CLI; a run naming none takes ACP, or the CLI when only it can run the benchmark. Each way proves its own ports, the CLI's under `proven.cli` |
 
 ```json title="agent.json · a command entry point (mini-swe-agent)"
 {

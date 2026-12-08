@@ -77,8 +77,13 @@ dataset with its sha256. The placeholders a command may hold are named here
 An agent or a Module may have **options** (``options``): what a run may set
 of its own behaviour, each with its allowed values and a default that is the
 vendor's own, filled into its templates as ``{opt_<name>}`` (:func:`options_of`).
-An agent may name its own non-interactive command (``fidelity.command``), which
-``fidelity`` drives beside ACP to show both send the model the same requests.
+An agent's ``start`` is ``acp``, the command that speaks ACP; ``command``, its
+own CLI given ``{prompt}`` (with ``resume``, a later prompt of the same session,
+and ``{mcp}``, the session's MCP servers in a file: :func:`cli_ports`); or both,
+a run then choosing one by the option ``way`` (:func:`by_way`), each way with
+its own proofs - the CLI's under ``proven.cli``. ``fidelity`` drives its CLI
+(``start.command``, else ``fidelity.command``) beside ACP to show whether both
+send the model the same requests.
 
 A benchmark may bring its **own agents**: ``agents.json`` beside its
 ``standard.json``, keyed JSON whose ``agents`` are agent definitions that start
@@ -149,6 +154,10 @@ KINDS = {
 # {here} is the definition's folder, {install} the folder its packages were
 # installed into, {prompt} the unit's prompt (a command-template agent only).
 SLOTS = {"here", "install", "prompt"}
+# An agent's CLI (start.command, start.resume) may also name {mcp}: a JSON file of its session's MCP servers.
+CLI_SLOTS = SLOTS | {"mcp"}
+# How a run drives an agent whose start names both (the option ``way``, :func:`by_way`): ACP, or its own CLI.
+WAYS = ("acp", "cli")
 _WORD = re.compile(r"^(?:[A-Za-z0-9_./:=@+-]|\{[a-z]+\})+$")
 _SLOT = re.compile(r"\{([a-z]+)\}")
 # An install command may name extras (path[extra,other]) or an archive version containing ~.
@@ -284,7 +293,7 @@ def resolve(d: dict, version: Optional[str] = None) -> Optional[dict]:
         v = versions(d)[0]
         if version not in (None, v):
             return None
-        return dict(d, _version=v, _versions=[v], _default=v, _ref=d.get("key"))
+        return _with_way(dict(d, _version=v, _versions=[v], _default=v, _ref=d.get("key")))
     v = version or d.get("default")
     if v not in vs and version:                         # its name as pages show it (``main``), when one version has it
         named = [x for x in vs if isinstance(vs[x], dict) and version_name(dict(d, upstream=_version_upstream(d, x), _version=x)) == version]
@@ -304,8 +313,51 @@ def resolve(d: dict, version: Optional[str] = None) -> Optional[dict]:
     if not bench:                                                     # a benchmark offers nothing: it needs
         out["offers"] = [p for p in ports.PORTS if p in out["proven"]]
     every = {x: dict(d, upstream=_version_upstream(d, x), _version=x) for x in vs if isinstance(vs[x], dict)}
-    return dict(out, _version=v, _versions=list(vs), _default=d.get("default"), _ref=f"{d.get('key')}@{v}",
-                _labels={x: version_label(e) for x, e in every.items()}, _origins={x: origin_of(e) for x, e in every.items()})
+    return _with_way(dict(out, _version=v, _versions=list(vs), _default=d.get("default"), _ref=f"{d.get('key')}@{v}",
+                          _labels={x: version_label(e) for x, e in every.items()}, _origins={x: origin_of(e) for x, e in every.items()}))
+
+
+def both_ways(start) -> bool:
+    return isinstance(start, dict) and "acp" in start and "command" in start
+
+
+def _way_option() -> dict:
+    return {"label": "Interface", "summary": "How Nullius drives it: over ACP, or through its own CLI, its default when only "
+            "that can run the benchmark. Each way proves its own ports.", "values": list(WAYS), "names": {"acp": "ACP", "cli": "CLI"}, "default": "acp"}
+
+
+def _with_way(d: dict) -> dict:
+    """An agent whose start names both ACP and its CLI, with the option ``way`` first: how a run drives it."""
+    if not both_ways(d.get("start")):
+        return d
+    rest = {k: v for k, v in d["options"].items() if k != "way"} if isinstance(d.get("options"), dict) else {}
+    return dict(d, options={"way": _way_option(), **rest})
+
+
+def by_way(d: dict, way: Optional[str] = None) -> dict:
+    """An agent whose start names both ACP and its CLI as a run of ``way`` drives it (ACP by default): its start
+    that way alone, and the ports proven that way, the CLI's being under ``proven.cli``. A CLI is ``_way``
+    ``cli``. Any other definition, or one already of a way, as it is."""
+    st = d.get("start")
+    if not both_ways(st):
+        return d
+    if (way or "acp") != "cli":
+        return dict(d, start={"acp": st["acp"]})
+    proven = dict((d.get("proven") or {}).get("cli") or {})
+    return dict(d, start={k: v for k, v in st.items() if k != "acp"}, proven=proven,
+                offers=[p for p in ports.PORTS if p in proven], _way="cli")
+
+
+def cli_ports(start: dict) -> List[str]:
+    """The ports an agent's CLI (``start.command``) can serve: one prompt and its answer; the session's MCP
+    servers - its tools, a browser's, a desktop's - when each of its commands takes the ``{mcp}`` file; a
+    conversation when it can give a later prompt to the same session (``start.resume``)."""
+    cmds = [start.get(k) or [] for k in ("command", "resume") if k in start]
+    mcp = all(any("{mcp}" in w for w in c if isinstance(w, str)) for c in cmds)
+    can = {"agent.task/v1", "agent.workspace/v1", "agent.search/v1"}
+    can |= {"agent.tools/v1", "agent.browser/v1", "agent.computer/v1"} if mcp else set()
+    can |= {"agent.conversation/v1"} if "resume" in start else set()
+    return [p for p in ports.PORTS if p in can]
 
 
 def _version_upstream(d: dict, v: str) -> dict:
@@ -387,8 +439,10 @@ def find(others: List[dict], ref: str) -> Optional[dict]:
 
 def job_word(d: dict) -> str:
     """The resolved definition as a word of a job's name: its key, and its
-    version when the file has ``versions`` (``codex-2.2.2``)."""
-    return f"{d['key']}-{d['_version']}" if "@" in str(d.get("_ref") or "") else d["key"]
+    version when the file has ``versions`` (``codex-2.2.2``), and ``cli`` when
+    its CLI runs it (:func:`by_way`)."""
+    word = f"{d['key']}-{d['_version']}" if "@" in str(d.get("_ref") or "") else d["key"]
+    return word + ("-cli" if d.get("_way") == "cli" else "")
 
 
 def _in_home(path) -> bool:
@@ -1997,17 +2051,23 @@ def problems(d: dict, kind: str) -> List[str]:
             if isinstance(d["prepare"], dict):
                 bad += _command("prepare.run", d["prepare"].get("run"), {"here", "install"})
         st = d.get("start") or {}
-        if ("acp" in st) == ("command" in st):
-            bad.append("start: acp or command, one of them")
-        elif "acp" in st:
+        if "acp" not in st and "command" not in st:
+            bad.append("start: acp, command (its own CLI), or both")
+        if "acp" in st:
             bad += _command("start.acp", st["acp"], {"here", "install"})
-        else:
-            bad += _command("start.command", st["command"])
-            if not any("{prompt}" in w for w in st.get("command") or []):
-                bad.append("start.command: carries {prompt}")
-            extra = [p for p in d.get("offers") or [] if p not in ("agent.task/v1", "agent.workspace/v1", "agent.search/v1")]
+        if "resume" in st and "command" not in st:
+            bad.append("start.resume: a later prompt to the session of start.command, which it has not")
+        for k in ("command", "resume") if "command" in st else ():
+            if k in st:
+                bad += _command(f"start.{k}", st[k], CLI_SLOTS)
+                if not any("{prompt}" in w for w in st.get(k) or [] if isinstance(w, str)):
+                    bad.append(f"start.{k}: carries {{prompt}}")
+        if "command" in st and "acp" not in st:
+            extra = [p for p in d.get("offers") or [] if p not in cli_ports(st)]
             if extra:
-                bad.append(f"offers: a command agent can offer only agent.task/v1, agent.workspace/v1 and agent.search/v1, not {extra}")
+                bad.append(f"offers: its CLI can offer only {', '.join(cli_ports(st))}, not {extra}")
+        if "way" in (d.get("options") or {}) and (not both_ways(st) or d["options"]["way"] != _way_option()):
+            bad.append("options.way: Nullius's own, for an agent whose start names both acp and command")
         bad += _ports("offers", d.get("offers") or [], "agent")
         only = d.get("only_for")
         if only is not None and (not isinstance(only, list) or not only or len(set(map(str, only))) != len(only)
@@ -2445,7 +2505,8 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
     a version) and changes it in place; ``d`` then holds the result too.
     Without it, save the caller's evidence for its version. Authored fields
     are never written, including legacy embedded evidence; the sibling then
-    supersedes that evidence. A deleted or replaced definition is refused."""
+    supersedes that evidence. A deleted or replaced definition is refused.
+    An agent's CLI (:func:`by_way`) changes and keeps its own, ``proven.cli``."""
     user = _own(d["_here"], d["_kind"])           # explicit fixture roots remain local
     path = path_of(d)
     with _locked(path):
@@ -2459,16 +2520,25 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
         resolved = resolve(current, version)
         if resolved is None:
             raise ValueError("the definition no longer has the version this proof ran on")
-        work = {"offers": resolved.get("offers") or [], "proven": resolved.get("proven") or {}}
+        way, whole = d.get("_way"), resolved.get("proven") or {}
+        if way:
+            mine = dict(whole.get(way) or {})
+            work = {"offers": [p for p in ports.PORTS if p in mine], "proven": mine}
+        else:
+            work = {"offers": resolved.get("offers") or [], "proven": whole}
         if change is not None:
             change(work)
         else:
             work = {"offers": d.get("offers") or [], "proven": d.get("proven") or {}}
+        stored = work
+        if way:
+            rest = {k: v for k, v in whole.items() if k != way}
+            stored = {"offers": resolved.get("offers") or [], "proven": dict(rest, **({way: work["proven"]} if work["proven"] else {}))}
         evidence = proofs.document(current, d["_kind"])
         if user:
             evidence["versions"] = dict((proofs.own(current, d["_kind"], user) or {}).get("versions") or {})
         fields = ("proven",) if d["_kind"] == "benchmark" or "versions" in current else proofs.FIELDS
-        evidence["versions"][version] = {f: work[f] for f in fields}
+        evidence["versions"][version] = {f: stored[f] for f in fields}
         if user:
             proofs.write_own(user, evidence, current, d["_kind"])
         else:
@@ -2477,4 +2547,4 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
         d["proven"] = work["proven"]
         if d["_kind"] != "benchmark":
             d["offers"] = ([p for p in ports.PORTS if p in d["proven"]]
-                           if "versions" in current else work["offers"])
+                           if "versions" in current or way else work["offers"])

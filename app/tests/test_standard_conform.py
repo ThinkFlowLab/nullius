@@ -95,6 +95,10 @@ class ConformTest(unittest.TestCase):
                                                  "agent.computer/v1"])
         cmd = dict(a, start={"command": ["x", "{prompt}"]})
         self.assertEqual(conform.candidates(cmd), ["agent.task/v1", "agent.workspace/v1", "agent.search/v1"])
+        both = dict(a, start=dict(a["start"], command=["x", "{mcp}", "{prompt}"], resume=["x", "-c", "{mcp}", "{prompt}"]))
+        self.assertEqual(conform.candidates(definitions.by_way(both, "cli")), conform.candidates(a))
+        self.assertEqual(conform.candidates(definitions.by_way(dict(both, start=dict(both["start"], command=["x", "{prompt}"])), "cli")),
+                         ["agent.task/v1", "agent.workspace/v1", "agent.conversation/v1", "agent.search/v1"])
         self.assertEqual(conform.candidates(definitions.get("module", "fakemem", self.root)), ["cap.memory/v1"])
 
     def invoke(self, other, *args):

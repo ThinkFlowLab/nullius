@@ -7,6 +7,7 @@ import json
 import re
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -1028,6 +1029,115 @@ class RunTest(unittest.TestCase):
         t = parse.parse_job(job_dir).trials[0]
         self.assertEqual((t.exception_type, t.reward), ("", 1.0))
         self.assertEqual(parse.read_detail(os.path.join(job_dir, t.trial_name))["answer"], "wrote 42 �")
+
+    def test_an_agents_cli_holds_a_conversation_one_run_a_turn(self):
+        """Its first prompt runs start.command, each later one start.resume: a process each, the session
+        what it keeps in its home. The conversation kit passes on what the first turn kept."""
+        here = os.path.join(self.tmp, "cli")
+        os.makedirs(here)
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import os, re, sys\n"
+                    "way, prompt = sys.argv[1:]\n"
+                    "kept = os.path.join(os.environ['HOME'], 'session.txt')\n"
+                    "if way == 'new':\n"
+                    "    open(kept, 'w').write(prompt)\n"
+                    "    print('noted')\n"
+                    "else:\n"
+                    "    print(re.search(r'code word: (\\S+)\\.', open(kept).read()).group(1))\n")
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here,
+                 start={"command": ["python3", "{here}/agent.py", "new", "{prompt}"],
+                        "resume": ["python3", "{here}/agent.py", "resume", "{prompt}"]})
+        job_dir = run.run(definitions.kit("agent.conversation/v1"), o, model="m-1", provider="custom", jobs_root=self.tmp,
+                          concurrency=2, env=self.env, say=lambda s: None, unsandboxed=True, proving=True)
+        trials = parse.parse_job(job_dir).trials
+        self.assertEqual(sorted((t.exception_type, t.reward) for t in trials), [("", 1.0), ("", 1.0)])
+        # with ACP too: an ACP run is recorded as every one before the CLI's; its CLI's conversation on Boat is
+        # refused for its benchmark alone, another benchmark of the launch still runs
+        fake = definitions.load("agent", ROOT)[0][0]
+        both = definitions.resolve(dict(fake, start=dict(o["start"], acp=fake["start"]["acp"])))
+        kw = dict(model="m-1", provider="custom", jobs_root=self.tmp, env=self.env, say=lambda s: None, proving=True)
+        bench = definitions.get("benchmark", "fakebench", ROOT)
+        self.assertNotIn("way", run.Run(bench, both, name="acp", unsandboxed=True, **kw).options)
+        self.assertEqual(run.Run(bench, both, name="cli", unsandboxed=True, options={"way": "cli"}, **kw).options["way"], "cli")
+        with self.assertRaisesRegex(run.BenchmarkRefused, "Boat VM"):
+            run.Run(definitions.kit("agent.conversation/v1"), both, backend="boat", options={"way": "cli"}, **kw)
+        # only its CLI has passed the kits: a run naming no way takes the CLI and records it; a kit proves ACP unless told
+        cli_only = dict(both, proven={"cli": dict(fake["proven"])})
+        self.assertEqual(run.Run(bench, cli_only, name="auto", unsandboxed=True, **dict(kw, proving=False)).options["way"], "cli")
+        self.assertNotIn("way", run.Run(bench, cli_only, name="kit", unsandboxed=True, **kw).options)
+
+    def test_what_an_agents_cli_started_in_a_session_of_its_own_ends_with_its_run(self):
+        """A server it left in a session of its own, which the group kill misses (JiuwenSwarm's gateway), is
+        killed once its run ends, as an ACP agent's is."""
+        here = os.path.join(self.tmp, "cli-stray")
+        os.makedirs(here)
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import os, subprocess, sys\n"
+                    "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
+                    "open(os.path.join(os.environ['HOME'], 'stray'), 'w').write(str(p.pid))\n"
+                    "print('42')\n")
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here, start={"command": ["python3", "{here}/agent.py", "{prompt}"]})
+        b = dict(definitions.get("benchmark", "fakebench", ROOT), datasets=[{"id": "responding", "units": 3}])
+        job_dir = run.run(b, o, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env,
+                          say=lambda s: None, unsandboxed=True, dataset="responding", limit=1)
+        (trial,) = [n for n in os.listdir(job_dir) if "__u" in n]
+        with open(os.path.join(job_dir, trial, ".home", "stray")) as f:
+            pid = int(f.read())
+
+        def alive():
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    return f.read().rsplit(")", 1)[1].split()[0] != "Z"     # a zombie is dead, its parent gone
+            except OSError:
+                return False
+        self.addCleanup(lambda: alive() and os.kill(pid, 9))
+        deadline = time.monotonic() + 5
+        while alive() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(alive())
+
+    def test_an_agents_cli_ended_in_a_container_is_removed_at_once_and_its_prompt_stays_its_own(self):
+        """docker run killed past its time leaves the container running: it is removed then, not at the unit's
+        end. A "{mcp}" the prompt holds is the prompt's, never the file's path."""
+        seen, removed = [], []
+        me = types.SimpleNamespace(backend="container", inst=self.tmp, cancellation=None,
+                                   place=lambda rl, cmd, env, ws, home, **kw: (cmd, env))
+        a = {"_here": self.tmp, "start": {"command": ["agent", "{prompt}", "--mcp-config", "{mcp}"]}}
+
+        def ended(cmd, timeout, **kw):
+            seen.append(cmd)
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        with mock.patch.object(run, "run_group", ended):
+            c = run.Run.cli_client(me, a, {}, self.tmp, self.tmp, os.path.join(self.tmp, "agent.log"),
+                                   types.SimpleNamespace(remove_agent=lambda: removed.append(1)))
+            c.new_session(self.tmp, [])
+            with self.assertRaises(acp.Timeout):
+                c.prompt("cli-1", "write {mcp} here", timeout=1)
+        self.assertEqual(seen, [["agent", "write {mcp} here", "--mcp-config", os.path.join(self.tmp, ".nullius", "mcp.json")]])
+        self.assertEqual(removed, [1])
+
+    def test_an_agents_cli_reaches_its_sessions_mcp_servers_through_the_mcp_file(self):
+        """{mcp} names a file of the session's MCP servers, in the shape Claude Code's --mcp-config reads: the
+        tools kit's server, started from it, logs the call its check looks for."""
+        here = os.path.join(self.tmp, "cli-mcp")
+        os.makedirs(here)
+        with open(os.path.join(here, "agent.py"), "w") as f:
+            f.write("import json, os, subprocess, sys\n"
+                    "s = json.load(open(sys.argv[1]))['mcpServers']['kit']\n"
+                    "p = subprocess.Popen([s['command'], *s['args']], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,\n"
+                    "                     env=dict(os.environ, **s['env']))\n"
+                    "def ask(i, method, params):\n"
+                    "    p.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': i, 'method': method, 'params': params}) + '\\n')\n"
+                    "    p.stdin.flush()\n"
+                    "    return json.loads(p.stdout.readline())['result']\n"
+                    "ask(1, 'initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'cli', 'version': '1'}})\n"
+                    "print(ask(2, 'tools/call', {'name': 'lookup_code', 'arguments': {}})['content'][0]['text'])\n")
+        o = dict(definitions.get("agent", "fake", ROOT), _here=here,
+                 start={"command": ["python3", "{here}/agent.py", "{mcp}", "{prompt}"]})
+        job_dir = run.run(definitions.kit("agent.tools/v1"), o, model="m-1", provider="custom", jobs_root=self.tmp,
+                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, proving=True, limit=1)
+        t = parse.parse_job(job_dir).trials[0]
+        self.assertEqual((t.task_name.split("/")[-1], t.exception_type, t.reward), ("one-tool", "", 1.0))
 
     def test_permanent_refusal_interrupts_an_upstream_driver_retry_loop(self):
         here = os.path.join(self.tmp, "upstream-loop")

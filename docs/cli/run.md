@@ -39,7 +39,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
 | `--network TIER`, `--allow HOST[:PORT]` | On `container`, narrow the network the benchmark grants a unit: [below](#a-network-tier) |
-| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value; `way=cli` drives an agent through its CLI, on its CLI's proofs, its default when only the CLI can run the benchmark. Not for a conversation on `boat` |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
 | `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
@@ -129,7 +129,7 @@ A benchmark grants a unit's containers a network beyond the model route. `--netw
 
 ## A unit cut at a limit
 
-A benchmark that names a cut in `limits.scored_cuts` still scores an agent's unit that cut ends; elsewhere the cut stays an error. A unit where nothing moved, or whose last call the provider refused, stays an error.
+A benchmark that names a cut in `limits.scored_cuts` still scores an agent's unit that cut ends; elsewhere, and through an agent's CLI, the cut stays an error. A unit where nothing moved, or whose last call the provider refused, stays an error.
 
 | Cut | When |
 | --- | --- |

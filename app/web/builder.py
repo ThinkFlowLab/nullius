@@ -117,8 +117,7 @@ def new_run_agents():
     setup_items = [_setup_card(b, k, procedure) for k in setups]
     items = [_pick_card(b, e) for e in found]
     names = dict(definitions.FROM, benchmark=f"{name}'s own", elsewhere="Other benchmarks' agents")
-    choices = {"protocol": [(p, p) for p in ("ACP", "A command", "Its own script", "JSON lines")
-                            if any(i["protocol"] and i["protocol"]["value"] == p for i in items)],
+    choices = {"protocol": [(p, p) for p in standard_recipe.PROTOCOLS if any(p in i["protocol"] for i in items)],
                "fit": [(v, t) for v, t in (("fit", "Can run it"), ("unfit", "Cannot")) if any(i["fit"]["value"] == v for i in items)],
                "from": [(k, v) for k, v in names.items() if any(i["from"]["value"] == k for i in items)],
                "origin": [(o, t) for o, t in ORIGINS.items() if any(i["origin"]["value"] == o for i in items)],
@@ -161,7 +160,7 @@ def _setup_card(b: dict, key: str, procedure: str) -> dict:
     as its settings tab is."""
     x = b["setups"][key]
     return {"pick": {"value": key}, "id": "pick-" + key, "icon": "#i-origin", "title": {"text": procedure, "title": x.get("summary", "")},
-            "search": " ".join([procedure, b["label"], "its own procedure"]), "origin": origin_tag("benchmark"), "protocol": "",
+            "search": " ".join([procedure, b["label"], "its own procedure"]), "origin": origin_tag("benchmark"), "protocol": [],
             "fit": {"text": "Can run it", "value": "fit"}, "from": {"text": b["label"], "value": "benchmark"},
             "proves": [], "default": "Default", "ticks": [], "alert": None}
 
@@ -186,8 +185,8 @@ def _pick_card(b: dict, e: dict) -> dict:
         if d.get("benchmark") else {"text": definitions.FROM[origin], "value": origin}
     return {"pick": {"value": d["_ref"], "disabled": bool(why)}, "id": "pick-" + d["_ref"].replace(":", "-").replace("@", "-"),
             "icon": agent_mark_url(d["key"]) if b["family"] == "agent" else module_mark_url(d["key"]), "title": {"text": title, "title": d.get("summary", "")},
-            "search": " ".join([title, d["key"], version, e["protocol"], d.get("summary", "")]),
-            "protocol": {"text": e["protocol"], "value": e["protocol"]},
+            "search": " ".join([title, d["key"], version, *e["protocol"], d.get("summary", "")]),
+            "protocol": e["protocol"],
             "origin": origin_tag("benchmark" if d.get("benchmark") else definitions.origin_of(d)),
             "fit": {"text": "Cannot" if why else "Can run it", "value": "unfit" if why else "fit"}, "from": there,
             "benchmark": benchmark_agent_label(d),

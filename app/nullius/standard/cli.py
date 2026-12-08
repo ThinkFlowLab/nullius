@@ -48,7 +48,7 @@ why the rest cannot; ``conform`` runs the kits and writes what passed into
 each check K times, held by a majority); ``run`` runs a benchmark into a job under ``--jobs`` (``jobs_standard/``),
 or a suite, a run of each member one after the other (``_run_suite``);
 ``fidelity`` drives an agent over
-ACP and through its own command, compares the requests its model was sent, and
+ACP and through its CLI, compares the requests its model was sent, and
 writes the verdict into ``proofs.json`` (``standard/proofs/fidelity.py``); ``replay`` sends one
 recorded call of a trial again K times under a spending cap, as it was or changed, and
 counts the answers (``standard/runner/replay.py``); ``study`` does it for calls of several trials under named arms of
@@ -247,6 +247,9 @@ def cmd_list(a):
                 evaluates = ", ".join(definitions.EVALUATES[k] for k in definitions.evaluation_kinds(d))
                 setup = f" · setup {definitions.setup_label(d, 'original')}" if (d.get("setups") or {}).get("original") else ""
                 print(f"  {'':<18}   evaluates {evaluates}{setup}")
+            cli_way = definitions.by_way(d, "cli") if kind == "agent" else d
+            if cli_way.get("_way"):                      # an agent with ACP and a CLI: the offers above are ACP's
+                print(f"  {'':<18}   its CLI offers " + (", ".join(cli_way.get("offers") or []) or "nothing proven yet"))
             up = d.get("upstream") or {}
             if up.get("repository"):
                 print(f"  {'':<18}   upstream {up['repository'].removeprefix('https://')} @ "
@@ -336,10 +339,11 @@ def cmd_fit(a):
             print(f"    and its {s} skill: {have.get(s, '')}")
     others = definitions.load("agent" if b["family"] == "agent" else "module", every=True)[0]
     for o in others:
+        o = definitions.by_way(o, match.way(b, o))        # an agent with ACP and a CLI: its CLI when only that can run it
         why = match.fit(b, o)
         notes = [] if why else older(o, b["needs"]) + skills(o, b["needs"])
-        print(f"  {'✓' if not why else '✗'} {o['_ref']}" + ("" if not why else ": " + "; ".join(why))
-              + ("" if not notes else " (" + "; ".join(notes) + ")"))
+        print(f"  {'✓' if not why else '✗'} {o['_ref']}" + (" through its CLI (--option way=cli)" if o.get("_way") else "")
+              + ("" if not why else ": " + "; ".join(why)) + ("" if not notes else " (" + "; ".join(notes) + ")"))
     return 0
 
 
@@ -1693,7 +1697,7 @@ def main(argv=None):
     n.add_argument("--family", type=definitions.names.kind, choices=list(definitions.FAMILIES), help="a benchmark's family (agent by default)")
     n.add_argument("--port", type=definitions.names.port, help="the port a new benchmark needs")
     helps = {"conform": "run the kits, record what passed", "run": "run a benchmark into a job",
-             "fidelity": "drive an agent over ACP and through its own command: does its model get the same requests?"}
+             "fidelity": "drive an agent over ACP and through its CLI: does its model get the same requests?"}
     for name in ("conform", "run", "fidelity"):
         p = sub.add_parser(name, help=helps[name])
         if name == "run":

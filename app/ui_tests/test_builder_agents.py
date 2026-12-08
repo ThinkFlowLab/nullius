@@ -91,6 +91,13 @@ class AgentGrid(unittest.TestCase):
             for card in matches:
                 self.assertNotIn("Benchmark agent", card)
 
+    def test_every_protocol_a_card_shows_is_a_choice_of_its_filter(self):
+        html, cards = self.grid("gsm8k")
+        shown = {v for vs in re.findall(r'data-f-protocol="([^"]*)"', html) for v in vs.split("&#10;") if v}
+        menu = re.search(r'<fieldset data-filter-menu="protocol">.*?</fieldset>', html, re.S).group(0)
+        self.assertEqual(set(re.findall(r'data-value="([^"]+)"', menu)), shown)
+        self.assertIn('data-f-protocol="ACP&#10;CLI&#10;"', cards["claude-code@0.113.0"])  # each way a value: either filter keeps it
+
     def test_its_table_view_picks_as_its_cards_do(self):
         cards, _ = self.grid("osworld1")
         self.assertIn('href="/new-run/agents?benchmark=osworld1&amp;view=table" aria-label="Table"', cards)    # the toggle, cards by default

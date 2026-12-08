@@ -661,6 +661,62 @@
               "ok": true
             }
           }
+        },
+        "cli": {
+          "agent.task/v1": {
+            "passed": "3/3",
+            "model": "claude-haiku-5-5",
+            "provider": "anthropic",
+            "version": "0.113.0",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.workspace/v1": {
+            "passed": "2/2",
+            "model": "claude-haiku-5-5",
+            "provider": "anthropic",
+            "version": "0.113.0",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.tools/v1": {
+            "passed": "2/2",
+            "model": "claude-haiku-5-5",
+            "provider": "anthropic",
+            "version": "0.113.0",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "decoys": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "chain": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "retry": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
+          },
+          "agent.conversation/v1": {
+            "passed": "2/2",
+            "model": "claude-haiku-5-5",
+            "provider": "anthropic",
+            "version": "0.113.0",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.search/v1": {
+            "passed": "3/3",
+            "model": "claude-haiku-5-5",
+            "provider": "anthropic",
+            "version": "0.113.0",
+            "kit_version": 1,
+            "backend": "container"
+          }
         }
       }
     }

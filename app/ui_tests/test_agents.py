@@ -406,6 +406,36 @@ class Tabs(unittest.TestCase):
         self.assertTrue(plan.jobs[0]["name"].endswith("__fake-2.0"))
         self.assertTrue(plan.name.startswith("check-fake-2.0-"))
 
+    def test_an_agent_with_acp_and_its_cli_shows_and_proves_either_way(self):
+        root = self.tmp / "catalogue"
+        shutil.copytree(ROOT, root)
+        path = root / "agents" / "fake" / "agent.json"
+        d = json.loads(path.read_text())
+        d["start"]["command"] = ["python3", "{here}/cli.py", "{prompt}"]
+        d["proven"]["cli"] = {"agent.task/v1": {"on": "2026-10-11", "passed": "3/3"}}
+        path.write_text(json.dumps(d))
+        self.stack.enter_context(patch.object(definitions, "load", lambda kind, root_=None, every=False: _LOAD(kind, str(root), every=every)))
+        self.stack.enter_context(patch.object(definitions, "get", lambda kind, key, root_=None: _GET(kind, key, str(root))))
+        html = self.get("/agents/fake").get_data(as_text=True)
+        self.assertIn('<nav class="seg-toggle" aria-label="Interface"><a href="/agents/fake" aria-current="true">ACP</a>'
+                      '<a href="/agents/fake?way=cli" aria-current="false">CLI</a></nav>', html)
+        self.assertIn('<span class="std-tag">ACP</span><span class="std-tag">CLI</span>', html)          # a tag each way
+        self.assertIn('href="/new-run?standard=fakebench&amp;other=fake"', html)          # ACP has proven what fakebench needs
+        cli = self.get("/agents/fake?way=cli").get_data(as_text=True)
+        self.assertIn('<a href="/agents/fake?way=cli" aria-current="true">CLI</a>', cli)
+        self.assertIn(">3/3</b>", cli)                                                        # its CLI's own proof
+        self.assertIn("which Fake agent&#39;s CLI does not offer", cli)                       # and none of agent.workspace/v1
+        self.assertIn('<input type="hidden" name="way" value="cli">', cli)
+        r = self.client.post("/agents/fake/check", data={"csrf": self.csrf(), "provider": "openai", "model": "gpt-5-mini",
+                                                         "unsandboxed": "yes", "way": "cli"}, headers={"Origin": "http://localhost"})
+        self.addCleanup(r.close)
+        plan = self.started[0]
+        self.assertIn("conform fake --model gpt-5-mini --provider openai --stamp ", plan.script)
+        self.assertIn(" --option way=cli ", plan.script)
+        self.assertEqual({j["name"].rsplit("__", 1)[1] for j in plan.jobs}, {"fake-cli"})
+        self.assertEqual([j["dataset"] for j in plan.jobs], ["agent-task-v1", "agent-workspace-v1", "agent-search-v1"])   # what its CLI can serve
+        self.assertTrue(plan.name.startswith("check-fake-cli-"))
+
     def test_prove_its_ports_offers_only_the_providers_that_serve_what_it_speaks(self):
         # the fake agent speaks chat, which Anthropic does not serve: its command would refuse it
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789"}):

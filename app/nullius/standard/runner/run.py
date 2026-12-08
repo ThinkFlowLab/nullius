@@ -81,7 +81,7 @@ from nullius.harbor import feed as live_feed
 from nullius.standard.backends import boat, container, mcp_machine
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers, relay
 from nullius.standard.contract import definitions, match
-from nullius.standard.protocols import acp, jsonl
+from nullius.standard.protocols import acp, cli, jsonl
 from nullius.standard.requirements import hostreq, install, network_requirements
 from nullius.standard.runner import job, pace as pacing, payload, sets, shard as shards
 from nullius.standard.runner.retries import RETRIES, retryable
@@ -927,6 +927,12 @@ class Run:
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
+        if not proving and "way" not in (options or {}) and match.way(bench, other) == "cli":
+            options = dict(options or {}, way="cli")                       # only its CLI can run it, and the job says so
+        other = definitions.by_way(other, (options or {}).get("way"))      # an agent with ACP and a CLI, as the run drives it
+        if backend == "boat" and other.get("_way") == "cli" and "agent.conversation/v1" in (bench.get("needs") or []):
+            raise BenchmarkRefused(f"{other['label']}'s CLI starts once a turn, and each start in a Boat VM sends it its workspace "
+                          "again, over the work of its turns before: run its conversation over ACP, or on this machine or a host")
         if backend == "boat" and other.get("_kind") not in ("agent", "module"):
             # a setup or a check runs on the machine; on Boat it would run here unasked, beside the VMs
             raise Refused(f"{other['label']} runs on a machine, not in a Boat VM: run it on this machine or a host "
@@ -1006,6 +1012,8 @@ class Run:
             bench, other, options, {"--network " + self.network["tier"]: network_requirements.AGENT_OPTIONS} if self.network else None)
         if bad:
             raise Refused("; ".join(bad))
+        if self.options.get("way") == "acp":
+            del self.options["way"]              # recorded as every ACP run before it: one Leaderboard row with them
         # each role's own provider, when the run names one that is not the agent's (or reads it from elsewhere)
         role_env = dict(role_env or {})
         asked = {r: p for r, p in (("judge", judge_provider), ("simulator", simulator_provider))
@@ -2038,7 +2046,7 @@ class Run:
 
     def over_acp(self) -> bool:
         """Whether the unit's other is an agent driven over ACP: the one kind with a setup of its own,
-        its start and its session. A command agent starts and runs in one call, an upstream setup and a
+        its start and its session. An agent's CLI starts with each prompt, an upstream setup and a
         control are the driver's, and a Module's process answers nothing until its first request."""
         return self.other["_kind"] == "agent" and "command" not in self.other["start"]
 
@@ -3200,7 +3208,7 @@ class Run:
         """The cuts after which a unit an agent ran is still scored, as its benchmark declares them
         (``limits.scored_cuts``): none for any other participant, nor for a benchmark that declares none. Only an
         agent over a session is cut (:meth:`drive_agent`); one started as a command keeps the errors."""
-        if self.other.get("_kind") != "agent":
+        if not self.over_acp():
             return frozenset()
         return frozenset((self.bench.get("limits") or {}).get("scored_cuts") or ())
 
@@ -3230,6 +3238,8 @@ class Run:
         agent running here: one in a container has its workspace mounted, and
         serving it from this machine would let it swap a folder for a link
         between the check and the open and reach any file of the user's.
+        An agent run through its CLI (``start.command``) gets the same session
+        and turns from :class:`cli.Client`, each prompt one run of its command.
         ``clock`` gets when its setup ended: ``ready``, its session open, or
         ``failed``, its start over with none (it never answered, it exited, the
         run was stopped); and ``cut``, what cut its work short (:meth:`cut_of`)
@@ -3239,13 +3249,15 @@ class Run:
         env = agent_env(a, self.inst, home, rl.unit_url, self.model, self.options)
         log = os.path.join(os.path.dirname(ws), "agent", "agent.log")
         os.makedirs(os.path.dirname(log), exist_ok=True)
-        if "command" in a["start"]:
-            return self._command_agent(a, env, ws, home, setup, transcript, log, tag, unit, rl, box)
-        cmd = install.words(a["start"]["acp"], {"here": a["_here"], "install": self.inst})
-        if self.backend == "local":              # inside a container, its own PATH finds it
-            cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
-        cmd, env = self.place(rl, cmd, env, ws, home, box=box)
-        c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self.cancellation)
+        over_acp = "acp" in a["start"]
+        if over_acp:
+            cmd = install.words(a["start"]["acp"], {"here": a["_here"], "install": self.inst})
+            if self.backend == "local":              # inside a container, its own PATH finds it
+                cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
+            cmd, env = self.place(rl, cmd, env, ws, home, box=box)
+            c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self.cancellation)
+        else:
+            c = self.cli_client(a, env, ws, home, log, rl, box)
         events: List[dict] = []
         kinds, cut = self.scored_cuts(), None
         record = getattr(rl, "dir", None)
@@ -3259,12 +3271,13 @@ class Run:
                 except TimeoutError as e:
                     # the agent never answered its start: this unit's setup failed, not the run
                     raise _Ended("AgentSetupTimeoutError", f"the agent did not answer {e} in time ({c.tail()})")
-                if clock is not None:
+                if clock is not None and over_acp:
                     clock["ready"] = time.time()
                 prompt = setup["prompt"]
                 answer = ""
                 limit = self.agent_limit(setup)
-                self.phase(name, unit, "agent_run", limit)
+                if over_acp:                     # a CLI has no start of its own: its unit said its run began
+                    self.phase(name, unit, "agent_run", limit)
                 deadline = time.monotonic() + limit
 
                 def left() -> float:
@@ -3332,32 +3345,41 @@ class Run:
         finally:
             if watch is not None:
                 watch.stop()
-            if clock is not None and "ready" not in clock:
+            if clock is not None and over_acp and "ready" not in clock:
                 clock["failed"] = time.time()            # its start ended with no session: all of it was its setup
             c.close()
         if cut is not None and clock is not None:
             clock["cut"] = cut
         raw = "".join(json.dumps(e) + "\n" for e in events)
-        return answer, job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), {"acp.jsonl": raw}
+        return answer, job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), \
+            {"acp.jsonl": raw} if over_acp else {}
 
-    def _command_agent(self, a, env, ws, home, setup, transcript, log, tag, unit, rl, box=None):
-        cmd = install.words(a["start"]["command"], {"here": a["_here"], "install": self.inst, "prompt": setup["prompt"]})
-        cmd, env = self.place(rl, cmd, env, ws, home, interactive=False, box=box)
-        self.task_given(unit, ws, rl, tag)                # its command holds its task: its session starts with no window
-        transcript.append({"role": "user", "text": setup["prompt"]})
-        t = time.time()
-        try:
-            with open(log, "a") as err:
-                r = run_group(cmd, self.agent_limit(setup), stopped=self.cancellation, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=err, text=True, errors="replace")     # its answer: text, whatever bytes it printed
-        except subprocess.TimeoutExpired:
-            raise _Ended("AgentTimeoutError", f"the agent did not end in {int(self.agent_limit(setup))} s")
-        if r.returncode != 0:
-            raise _Ended("NonZeroAgentExitCodeError", f"exit {r.returncode}")
-        transcript.append({"role": "agent", "text": r.stdout})
-        events = [{"t": t, "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": setup["prompt"]}}},
-                  {"t": time.time(), "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": r.stdout}}}]
-        return r.stdout.strip(), job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), {}
+    def cli_client(self, a, env, ws, home, log, rl, box=None) -> cli.Client:
+        """The agent through its CLI: each prompt one run of its ``start.command``, then of its
+        ``start.resume``, placed as its ACP command would be, with no stdin. Its answer is what it
+        printed, whatever the bytes; its session's MCP servers are the file ``{mcp}``, in its home.
+        Each run ends whole: its group, what it started in a session of its own (``acp.reap``), and,
+        ended early, its container."""
+        mcp = os.path.join(home, ".nullius", "mcp.json")
+        tag = os.urandom(16).hex()
+
+        def run(which, prompt, timeout, stopped):
+            # the prompt last: a "{mcp}" it holds is the prompt's own
+            cmd = install.words(a["start"][which], {"here": a["_here"], "install": self.inst, "mcp": mcp, "prompt": prompt})
+            if self.backend == "local":
+                cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
+            placed, placed_env = self.place(rl, cmd, env, ws, home, interactive=False, box=box)
+            try:
+                with open(log, "a") as err:
+                    return run_group(placed, timeout, stopped=stopped, cwd=ws, env=dict(placed_env, **{acp.REAP_VAR: tag}),
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True, errors="replace")
+            except (subprocess.TimeoutExpired, CancelledError):
+                if box is None and self.backend == "container":
+                    rl.remove_agent()
+                raise
+            finally:
+                acp.reap(tag)
+        return cli.Client(run, mcp, log, stopped=self.cancellation)
 
     # -- a Module, through its port -------------------------------------------
     def drive_feature(self, unit, ws, home, tag, setup, transcript, rl):

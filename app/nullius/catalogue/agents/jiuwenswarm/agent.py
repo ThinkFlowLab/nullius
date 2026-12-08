@@ -32,7 +32,10 @@ changes, each taken from the protocol itself:
   Requests for the unit's own JiuwenSwarm home are served by this wrapper
   on both backends, so its config and todo files remain accessible.
 
-``--cli PROMPT`` runs the vendor's own CLI in place of the ACP bridge (fidelity).
+``--cli --mcp FILE [--resume] -- PROMPT`` runs the vendor's own CLI, ``jiuwenswarm
+chat``, in place of the ACP bridge: one prompt, the session's MCP servers read from
+FILE (``{"mcpServers": {name: {command, args, env}}}``) into ``config.yaml``, and
+``--resume`` the session of the run before, whose name is kept beside FILE.
 
 The resident worker uses a short, private socket path. When the bridge ends,
 the servers and worker are stopped.
@@ -58,6 +61,18 @@ WEB_TOOLS = ("free_search", "paid_search", "fetch_webpage", "mcp_free_search", "
 
 def say(*a):
     print("[nullius agent.py]", *a, file=sys.stderr, flush=True)
+
+
+def last_object(text):
+    """The last line of ``text`` that is a JSON object, else {}."""
+    for line in reversed(text.splitlines()):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            return obj
+    return {}
 
 
 def free_ports(n):
@@ -314,7 +329,7 @@ def stop_worker(env):
         say("runtime worker shutdown failed:", e)
 
 
-def run(runtime_socket, cli_prompt=None):
+def run(runtime_socket, cli=None):
     os.makedirs(HOME, exist_ok=True)
     if not os.path.isfile(os.path.join(CONFIG, "config.yaml")):
         r = subprocess.run([PY, "-c", "from jiuwenswarm.common.utils import prepare_workspace\n"
@@ -326,6 +341,9 @@ def run(runtime_socket, cli_prompt=None):
         memory_off()
     reasoning_level()
     web_tools()
+    if cli is not None:
+        with open(cli["mcp"]) as f:
+            mcp_into_config([dict(s, name=n) for n, s in (json.load(f).get("mcpServers") or {}).items()])
     ports = free_ports(4)
     write_env(ports)
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
@@ -357,13 +375,25 @@ def run(runtime_socket, cli_prompt=None):
                 return 1
             time.sleep(0.25)
         say(f"ready in {time.time() - t0:.1f} s: agent server :{ports[0]}, gateway :{ports[1]}")
-        if cli_prompt is not None:
+        if cli is not None:
             # The vendor CLI uses /tui; select the same agent mode as ACP.
+            named = os.path.join(os.path.dirname(cli["mcp"]), "jiuwenswarm-session")
+            if not cli["resume"]:
+                with open(named, "w") as f:
+                    f.write(f"nullius-{os.urandom(4).hex()}")
+            with open(named) as f:
+                session = f.read().strip()
+            # --json: one object whose content is chat.final's, the turn's last message, as ACP gives it;
+            # the plain output streams every message of the turn.
             bridge = subprocess.Popen([os.path.join(os.path.dirname(PY), "jiuwenswarm"),
-                                       "chat", "--mode", "agent", "--gateway-url",
+                                       "chat", "--mode", "agent", "--session", session, "--json", "--gateway-url",
                                        f"ws://127.0.0.1:{ports[1]}/tui", "--cwd", os.getcwd(),
-                                       "--", cli_prompt], stdin=subprocess.DEVNULL, env=env)
-            return bridge.wait()
+                                       "--", cli["prompt"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env)
+            said = last_object(bridge.communicate()[0].decode("utf-8", "replace"))
+            if said.get("error"):
+                say("chat:", said["error"])
+            sys.stdout.write(said.get("content") or "")
+            return bridge.returncode
         bridge = subprocess.Popen([os.path.join(os.path.dirname(PY), "jiuwenswarm-acp"),
                                    "--gateway-url", f"ws://127.0.0.1:{ports[1]}/acp"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr, env=env, bufsize=0)
@@ -380,17 +410,21 @@ def run(runtime_socket, cli_prompt=None):
         stop_worker(env)
 
 
-def main(cli_prompt=None):
+def main(cli=None):
     # A long job path exceeds the Unix socket limit. Each unit owns a short,
     # private directory, including on the local backend where /tmp is shared.
     with tempfile.TemporaryDirectory(prefix="nj-", dir="/tmp") as runtime:
-        if cli_prompt is not None:
-            return run(os.path.join(runtime, "worker.sock"), cli_prompt=cli_prompt)
-        return run(os.path.join(runtime, "worker.sock"))
+        return run(os.path.join(runtime, "worker.sock"), cli=cli)
 
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--cli", metavar="PROMPT", help="run the vendor CLI for fidelity")
-    sys.exit(main(parser.parse_args().cli))
+    parser.add_argument("--cli", action="store_true", help="run the vendor CLI on PROMPT, in place of ACP")
+    parser.add_argument("--mcp", metavar="FILE", help="with --cli: the session's MCP servers")
+    parser.add_argument("--resume", action="store_true", help="with --cli: the session of the run before")
+    parser.add_argument("prompt", nargs="?")
+    args = parser.parse_args()
+    if args.cli and (args.prompt is None or not args.mcp):
+        parser.error("--cli takes --mcp FILE and a PROMPT")
+    sys.exit(main({"prompt": args.prompt, "mcp": args.mcp, "resume": args.resume} if args.cli else None))

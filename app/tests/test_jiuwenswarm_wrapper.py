@@ -159,31 +159,46 @@ class RuntimeSocket(unittest.TestCase):
         bridge = Mock()
         bridge.wait.return_value = 0
         bridge.poll.return_value = 0
+        bridge.returncode = 0
+        bridge.communicate.return_value = (b'a log line\n{"ok": true, "content": "{\\"answer\\": 4}"}\n', None)
         with tempfile.TemporaryDirectory() as home, \
                 patch.object(agent, "HOME", home), \
                 patch.object(agent, "PY", "/install/.venv/bin/python"), \
                 patch.object(agent.os.path, "isfile", return_value=True), \
                 patch.object(agent, "reasoning_level"), \
                 patch.object(agent, "write_env"), \
+                patch.object(agent, "mcp_into_config") as into, \
                 patch.object(agent, "free_ports", return_value=[8001, 8002, 8003, 8004]), \
                 patch.object(agent, "listening", return_value=True), \
                 patch.object(agent, "stop_worker"), \
                 patch.object(agent.signal, "signal"), \
                 patch.object(agent.threading, "Thread"), \
-                patch.object(agent.subprocess, "Popen", side_effect=[server, bridge, server, bridge]) as start:
+                patch.object(agent.subprocess, "Popen", side_effect=[server, bridge] * 3) as start:
+            mcp = os.path.join(home, ".nullius", "mcp.json")
+            os.makedirs(os.path.dirname(mcp))
+            with open(mcp, "w") as f:
+                json.dump({"mcpServers": {"kit": {"command": "python3", "args": ["kit.py"], "env": {"K": "V"}}}}, f)
             self.assertEqual(agent.run("/tmp/test-worker.sock"), 0)
-            self.assertEqual(agent.run("/tmp/test-worker.sock", cli_prompt="write a file; $(literal)"), 0)
+            with patch.object(agent.sys, "stdout", io.StringIO()) as answer:
+                self.assertEqual(agent.run("/tmp/test-worker.sock", cli={"prompt": "-write a file; $(literal)", "mcp": mcp, "resume": False}), 0)
+            self.assertEqual(answer.getvalue(), '{"answer": 4}')            # chat.final's content alone: the turn's last message
+            with patch.object(agent.sys, "stdout", io.StringIO()):
+                self.assertEqual(agent.run("/tmp/test-worker.sock", cli={"prompt": "and then?", "mcp": mcp, "resume": True}), 0)
         self.assertEqual(start.call_args_list[1].args[0], [
             "/install/.venv/bin/jiuwenswarm-acp", "--gateway-url", "ws://127.0.0.1:8002/acp"])
-        self.assertEqual(start.call_args_list[3].args[0], [
-            "/install/.venv/bin/jiuwenswarm", "chat", "--mode", "agent", "--gateway-url",
-            "ws://127.0.0.1:8002/tui", "--cwd", os.getcwd(), "--", "write a file; $(literal)"])
+        first, then = start.call_args_list[3].args[0], start.call_args_list[5].args[0]
+        self.assertEqual(first[:5] + first[6:], [
+            "/install/.venv/bin/jiuwenswarm", "chat", "--mode", "agent", "--session", "--json", "--gateway-url",
+            "ws://127.0.0.1:8002/tui", "--cwd", os.getcwd(), "--", "-write a file; $(literal)"])
+        self.assertTrue(first[5].startswith("nullius-"))
+        self.assertEqual((then[4:6], then[-1]), (first[4:6], "and then?"))     # its later prompt, to the same session
         self.assertEqual(start.call_args_list[3].kwargs["stdin"], agent.subprocess.DEVNULL)
+        self.assertEqual(into.call_args.args[0], [{"command": "python3", "args": ["kit.py"], "env": {"K": "V"}, "name": "kit"}])
 
     def test_each_unit_gets_a_short_private_socket_directory_that_is_cleaned(self):
         paths = []
 
-        def run(path):
+        def run(path, cli=None):
             paths.append(path)
             self.assertLess(len(path.encode()), 104)
             self.assertEqual(os.stat(os.path.dirname(path)).st_mode & 0o777, 0o700)

@@ -11,12 +11,13 @@
   {% set d = e.d %}
   {% set tags %}
     {% if kind == 'module' %}<span class="cat-tag">{{ d.kind }}</span>{% endif %}
-    <span class="std-tag">{{ e.protocol }}</span>
+    {% for p in e.protocol %}<span class="std-tag">{{ p }}</span>{% endfor %}
     {% if kind == 'agent' %}<span class="origin-tag {{ origin }}">{{ origin|capitalize }}</span>{% endif %}
     {% if d.example %}<span class="std-tag" title="Nullius's own, to read or copy - not an agent to compare">example</span>{% endif %}
     {% if versions %}<span class="std-tag">{{ 'default version' if d._version == d._default else 'not the default version' }}</span>{% endif %}
   {% endset %}
-  {% set actions %}{% if restore_bundle and local %}{{ use_bundle('agents' if kind == 'agent' else 'modules', d.key, csrf) }}{% endif %}{% endset %}
+  {% set actions %}{% if 'way' in d.get('options', {}) %}{# ACP or its CLI: each way its own proofs, and what it runs #}<nav class="seg-toggle" aria-label="Interface">{% set at = {'v': d._version} if versions else {} %}{% for w in d.options.way['values'] %}<a href="{{ url_for('agent_page', key=d.key, **(dict(at, way=w) if w != 'acp' else at)) }}" aria-current="{{ 'true' if w == way else 'false' }}">{{ d.options.way.names[w] }}</a>{% endfor %}</nav>{% endif %}
+    {%- if restore_bundle and local %}{{ use_bundle('agents' if kind == 'agent' else 'modules', d.key, csrf) }}{% endif %}{% endset %}
   {% set mark %}<span class="std-mark">{{ agent_mark(kind, d.key, d.label) }}</span>{% endset %}
   {{ page_head(d.label, sub=tags, actions=actions, mark=mark, id='std-' ~ d.key) }}
   <section class="std-card" id="{{ d.key }}" aria-labelledby="std-{{ d.key }}">
@@ -25,7 +26,7 @@
     {# Each version has its own pins and its own proofs: a new release is offered only once it has proven its ports. #}
     <nav class="std-versions" aria-label="Versions">
       <span>Versions</span>
-      {% for x in versions %}<a href="{{ url_for('agent_page' if kind == 'agent' else 'feature_page', key=d.key, v=x.v) }}"{% if x.current %} aria-current="page"{% endif %}><b>{{ x.v }}</b><small>{{ x.proven }}/{{ x.ports }} proven{{ ' · default' if x.default else '' }}{% if x.origin %} <span class="origin-tag {{ x.origin }}">{{ x.origin|capitalize }}</span>{% endif %}</small></a>{% endfor %}
+      {% for x in versions %}<a href="{{ url_for('agent_page' if kind == 'agent' else 'feature_page', key=d.key, v=x.v, **({'way': way} if way == 'cli' else {})) }}"{% if x.current %} aria-current="page"{% endif %}><b>{{ x.v }}</b><small>{{ x.proven }}/{{ x.ports }} proven{{ ' · default' if x.default else '' }}{% if x.origin %} <span class="origin-tag {{ x.origin }}">{{ x.origin|capitalize }}</span>{% endif %}</small></a>{% endfor %}
     </nav>
     {% endif %}
     {% set upstream = d.get('upstream', {}) %}
@@ -92,7 +93,7 @@
         {% if not e.fits %}<p class="std-none">No benchmark of the standard takes {{ 'an agent' if kind == 'agent' else 'a Module' }} yet.</p>{% endif %}
         <ul class="std-fits">
         {% for f in e.fits %}
-          {% if not f.why %}<li class="fit"><svg class="bench-mark" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ f.key }}"/></svg><span><b>{{ f.label }}</b><small>needs {{ f.needs|join(', ') }}</small></span><a class="btn ghost" href="{{ url_for('new_run', standard=f.key, other=d._ref) }}">New run</a></li>
+          {% if not f.why %}<li class="fit"><svg class="bench-mark" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ f.key }}"/></svg><span><b>{{ f.label }}</b><small>needs {{ f.needs|join(', ') }}</small></span><a class="btn ghost" href="{{ url_for('new_run', standard=f.key, other=d._ref, **({'way': way} if way == 'cli' else {})) }}">New run</a></li>
           {% else %}<li class="unfit"><svg class="bench-mark" aria-hidden="true"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ f.key }}"/></svg><span><b>{{ f.label }}</b><small>{{ f.why|join('; ') }}</small></span></li>{% endif %}
         {% endfor %}
         </ul>
@@ -105,6 +106,7 @@
       <form method="post" action="{{ url_for('agent_check' if kind == 'agent' else 'feature_check', key=d.key) }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         {% if versions %}<input type="hidden" name="version" value="{{ d._version }}">{% endif %}
+        {% if way == 'cli' %}<input type="hidden" name="way" value="cli">{% endif %}
         <p>Test its ports with the selected model. Results update its proofs.</p>
         {% if providers %}
         <div class="std-form">

@@ -108,6 +108,40 @@
           "version": "0.2.8",
           "kit_version": 1,
           "backend": "docker"
+        },
+        "cli": {
+          "agent.task/v1": {
+            "passed": "3/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.8",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.workspace/v1": {
+            "passed": "2/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.8",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.conversation/v1": {
+            "passed": "2/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.8",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.search/v1": {
+            "passed": "3/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.8",
+            "kit_version": 1,
+            "backend": "container"
+          }
         }
       }
     },

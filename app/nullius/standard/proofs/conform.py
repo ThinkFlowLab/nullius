@@ -40,14 +40,15 @@ def job_name(stamp: str, kit: str, key: str) -> str:
 
 
 def candidates(other: dict) -> List[str]:
-    """The ports of the other side's family that have a kit; a command agent
-    can only ever offer the ports its form allows."""
+    """The ports of the other side's family that have a kit; an agent run
+    through its CLI can only ever offer the ports its command allows
+    (``definitions.cli_ports``)."""
     fam = other["_kind"]
     out = [p for p, s in ports.PORTS.items() if ports.family(p) == fam and s["kit"]]
     if fam == "module":
         out = [p for p in out if p.split(".", 1)[1].split("/")[0] == other.get("kind")]
     if fam == "agent" and "command" in (other.get("start") or {}):
-        out = [p for p in out if p in ("agent.task/v1", "agent.workspace/v1", "agent.search/v1")]
+        out = [p for p in out if p in definitions.cli_ports(other["start"])]
     return out
 
 
@@ -113,7 +114,9 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
     ``stamp`` being now unless given: a page that starts the check names the
     jobs before they exist. ``backend``: where the kits run (``run.Run``).
     ``options``: the agent's options for the kits'
-    runs; a record proven with any of them off its default says which.
+    runs; a record proven with any of them off its default says which. Its
+    ``way`` picks ACP or the agent's CLI (``definitions.by_way``), whose
+    proofs are its own.
     ``repeat``: how many times each check runs (:func:`outcome`).
 
     A kit refused for a reason of its own (``run.BenchmarkRefused``: what its
@@ -126,6 +129,7 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
     import os
     env = env if env is not None else os.environ
     repeat = max(1, int(repeat or 1))
+    other = definitions.by_way(other, (options or {}).get("way"))
     kits = [(p, definitions.kit(p)) for p in which or candidates(other)]
     if fixture_image:
         from ..backends import container
@@ -184,7 +188,8 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
                   **{k: o[k] for k in ("repeat", "checks", "skills") if k in o}}
         if fixture_image:
             got[p]["fixture"] = {"image": fixture_image, "user": "0", "kit": kit["key"]}
-        changed = {k: v for k, v in (options or {}).items() if v != ((other.get("options") or {}).get(k) or {}).get("default")}
+        changed = {k: v for k, v in (options or {}).items()     # the way is where the record is kept
+                   if k != "way" and v != ((other.get("options") or {}).get(k) or {}).get("default")}
         if changed:
             got[p]["options"] = changed
         for line in said(p, got[p]):

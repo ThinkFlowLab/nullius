@@ -7,11 +7,30 @@
   "upstream": {
     "package": "@agentclientprotocol/claude-agent-acp",
     "license": "Apache-2.0 (adapter); proprietary (Claude Code)",
-    "core": "Claude Code 2.1.331, the build in @anthropic-ai/claude-agent-sdk 0.3.331, which the adapter pins exactly; its CLI, @anthropic-ai/claude-code 2.1.331, is installed beside it for fidelity"
+    "core": "Claude Code 2.1.331, the build in @anthropic-ai/claude-agent-sdk 0.3.331, which the adapter pins exactly; its CLI, @anthropic-ai/claude-code 2.1.331, is installed beside it"
   },
   "start": {
     "acp": [
       "{install}/node_modules/.bin/claude-agent-acp"
+    ],
+    "command": [
+      "{install}/node_modules/.bin/claude",
+      "-p",
+      "--mcp-config",
+      "{mcp}",
+      "--strict-mcp-config",
+      "--",
+      "{prompt}"
+    ],
+    "resume": [
+      "{install}/node_modules/.bin/claude",
+      "-p",
+      "--continue",
+      "--mcp-config",
+      "{mcp}",
+      "--strict-mcp-config",
+      "--",
+      "{prompt}"
     ]
   },
   "model": {
@@ -57,14 +76,6 @@
         "off": "\"WebSearch\", \"WebFetch\""
       }
     }
-  },
-  "fidelity": {
-    "command": [
-      "{install}/node_modules/.bin/claude",
-      "-p",
-      "--",
-      "{prompt}"
-    ]
   },
   "default": "0.113.0",
   "versions": {

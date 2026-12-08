@@ -7,7 +7,7 @@ openJiuwen's WorkSwarm agent, with native memory disabled.
 <table>
 <tbody>
 <tr><th>Key</th><td><code>jiuwenswarm</code></td></tr>
-<tr><th>Driven over</th><td>ACP</td></tr>
+<tr><th>Driven over</th><td>ACP or its CLI</td></tr>
 <tr><th>From</th><td>PyPI</td></tr>
 <tr><th>Installed</th><td><code>workswarm==0.2.8</code>, <code>openjiuwen @ git+https:/<wbr>/<wbr>github.com/<wbr>openJiuwen-ai/<wbr>agent-core.git@79f6ec656f513dadc412aaafa13f60ecf7f0fc04</code></td></tr>
 <tr><th>Licence</th><td>Apache-2.0</td></tr>
@@ -31,6 +31,7 @@ openJiuwen's WorkSwarm agent, with native memory disabled.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | How much reasoning the model uses before answering, with `default` leaving the choice to the provider. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI, its default when only that can run the benchmark. Each way proves its own ports. | every version |
 | `web_tools` | **`default` (On)**, `off` (Off) | free_search, paid_search and fetch_webpage, JiuwenSwarm's web tools: `off` turns on its permission guard to refuse them, its built-in rules off and every other tool allowed; `default` leaves the guard off, as it ships. | every version |
 | `web_max_fetches` | default `3` | Pages fetched per invocation. | `jiuwenswarm@0.2.9` |
 

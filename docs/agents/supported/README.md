@@ -8,21 +8,21 @@ Every agent in the catalogue, the ports each version has proven, and the benchma
 
 | Agent | Versions (bare key: the default) | What it is | Driven over | From | Licence |
 |---|---|---|---|---|---|
-| [Claude Code](claude-code.md) | `claude-code@2.1.333`, `claude-code@0.113.0` | Anthropic's coding agent. | ACP via `claude-agent-acp` | npm | Apache-2.0 (adapter); proprietary (Claude Code) |
-| [Codex](codex.md) | `codex@2.12.1`, `codex@2.2.2`, `codex@0.16.0` | OpenAI's coding agent. | ACP via `codex-acp` | npm | Apache-2.0 |
-| [DigitalMate](digitalmate.md) | `digitalmate@0.1.13`, `digitalmate@0.1.13-fixes` | DigitalMate's Personal Agent service, run as Hive Home with its owned WorkSwarm runtimes. | a command | repository | Apache-2.0 |
+| [Claude Code](claude-code.md) | `claude-code@2.1.333`, `claude-code@0.113.0` | Anthropic's coding agent. | ACP via `claude-agent-acp` or its CLI | npm | Apache-2.0 (adapter); proprietary (Claude Code) |
+| [Codex](codex.md) | `codex@2.12.1`, `codex@2.2.2`, `codex@0.16.0` | OpenAI's coding agent. | ACP via `codex-acp` or its CLI | npm | Apache-2.0 |
+| [DigitalMate](digitalmate.md) | `digitalmate@0.1.13`, `digitalmate@0.1.13-fixes` | DigitalMate's Personal Agent service, run as Hive Home with its owned WorkSwarm runtimes. | its CLI | repository | Apache-2.0 |
 | [Goose](goose.md) | `goose@1.61.1`, `goose@1.53.0` | The AAIF's open-source agent, formerly Block's. | ACP | npm | Apache-2.0 |
 | [Hermes](hermes.md) | `hermes` | Nous Research's agent with persistent memory and reusable skills. | ACP | repository | MIT |
-| [JiuwenSwarm](jiuwenswarm.md) | `jiuwenswarm@0.2.7`, `jiuwenswarm@0.2.8`, `jiuwenswarm@0.2.9` | openJiuwen's WorkSwarm agent, with native memory disabled. | ACP | PyPI | Apache-2.0 |
+| [JiuwenSwarm](jiuwenswarm.md) | `jiuwenswarm@0.2.7`, `jiuwenswarm@0.2.8`, `jiuwenswarm@0.2.9` | openJiuwen's WorkSwarm agent, with native memory disabled. | ACP or its CLI | PyPI | Apache-2.0 |
 | [Kilo Code](kilo-code.md) | `kilo-code` | Kilo's terminal coding agent with native ACP support. | ACP via `kilo` | npm | MIT |
-| [mini-swe-agent](mini-swe-agent.md) | `mini-swe-agent` | Princeton's 100-line agent, bash only. | a command | PyPI | MIT |
+| [mini-swe-agent](mini-swe-agent.md) | `mini-swe-agent` | Princeton's 100-line agent, bash only. | its CLI | PyPI | MIT |
 | [OpenClaw](openclaw.md) | `openclaw` | OpenClaw’s personal assistant, with its native tools and configured MCP servers. | ACP | npm | MIT |
 | [OpenCode](opencode.md) | `opencode` | The open-source terminal coding agent. | ACP | npm | MIT |
 | [Pi](pi.md) | `pi` | An extensible terminal coding agent; its ACP adapter does not forward session MCP servers. | ACP via `pi-acp` | npm | MIT |
-| [SWE-agent](swe-agent.md) | `swe-agent` | Princeton’s software engineering agent with its upstream tool bundles. | a command | repository | MIT |
-| [Terminus 2](terminus-2.md) | `terminus-2` | Harbor's terminal agent, used by Terminal-Bench. | a command | PyPI | Apache-2.0 |
+| [SWE-agent](swe-agent.md) | `swe-agent` | Princeton’s software engineering agent with its upstream tool bundles. | its CLI | repository | MIT |
+| [Terminus 2](terminus-2.md) | `terminus-2` | Harbor's terminal agent, used by Terminal-Bench. | its CLI | PyPI | Apache-2.0 |
 
-- ACP (`start.acp`) can prove task, workspace, tools, conversation and search; a command (`start.command` with `{prompt}`) task, workspace and search only.
+- ACP (`start.acp`) can prove task, workspace, tools, conversation and search; a CLI (`start.command` with `{prompt}`) task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`. An agent with both runs either way (`--option way=cli`), each proving its own ports.
 
 ### Ports proven
 

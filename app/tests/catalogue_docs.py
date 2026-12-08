@@ -162,13 +162,13 @@ def _licence(d: dict) -> str:
 
 
 def _driven(d: dict) -> str:
-    """ACP, naming the adapter when it is not the agent's own command; else a command."""
+    """ACP, naming the adapter when it is not the agent's own command; its CLI; or either."""
     start = d.get("start") or {}
     if "acp" not in start:
-        return "a command"
+        return "its CLI"
     program = os.path.basename(start["acp"][0]) if start["acp"] else ""
     own = program in ("", d.get("key"), "python", "python3", "node", "uv", "uvx", "npx")
-    return "ACP" if own else f"ACP via `{program}`"
+    return ("ACP" if own else f"ACP via `{program}`") + (" or its CLI" if "command" in start else "")
 
 
 def _from(d: dict) -> str:
@@ -269,7 +269,9 @@ def render_agents_index() -> str:
         rows.append([_link(a.get("label", ""), _page_of(a)), _chips(_ref(v) for v in versions), a.get("summary", ""),
                      _driven(a), _from(a), _licence(a) or "not stated"])
     out += [_table(["Agent", "Versions (bare key: the default)", "What it is", "Driven over", "From", "Licence"], rows), "",
-            "- ACP (`start.acp`) can prove task, workspace, tools, conversation and search; a command (`start.command` with `{prompt}`) task, workspace and search only."]
+            "- ACP (`start.acp`) can prove task, workspace, tools, conversation and search; a CLI (`start.command` with `{prompt}`) "
+            "task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`. "
+            "An agent with both runs either way (`--option way=cli`), each proving its own ports."]
     if examples:
         out += ["- Examples, never offered for a run: "
                 + "; ".join(f"`{_ref(a)}` ({a.get('label')}: {a.get('summary')})" for a in examples)]

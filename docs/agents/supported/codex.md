@@ -7,7 +7,7 @@ OpenAI's coding agent.
 <table>
 <tbody>
 <tr><th>Key</th><td><code>codex</code></td></tr>
-<tr><th>Driven over</th><td>ACP via <code>codex-acp</code></td></tr>
+<tr><th>Driven over</th><td>ACP via <code>codex-acp</code> or its CLI</td></tr>
 <tr><th>From</th><td>npm</td></tr>
 <tr><th>Installed</th><td><code>@agentclientprotocol/<wbr>codex-acp@2.12.1</code>, <code>@openai/<wbr>codex@0.172.0</code></td></tr>
 <tr><th>Licence</th><td>Apache-2.0</td></tr>
@@ -32,6 +32,7 @@ OpenAI's coding agent.
 |---|---|---|---|
 | `mcp_tool_list_changed` | **`off`**, `on` | Re-read MCP tools when a server changes them; off matches Codex's default (core 0.164+). | `codex@2.12.1` |
 | `reasoning_effort` | `none`, `minimal`, `low`, **`medium`**, `high`, `xhigh`, `max` | Codex reasoning effort; medium matches the adapter fallback and CLI configuration. | `codex@2.12.1` |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI, its default when only that can run the benchmark. Each way proves its own ports. | `codex@2.12.1`, `codex@2.2.2` |
 | `web_tools` | **`default` (On)**, `off` (Off) | web_search, the search OpenAI runs for Codex: `off` writes web_search = "disabled" into its config.toml, `default` leaves Codex's own. | every version |
 | `reasoning_effort` | `minimal`, `low`, **`medium`**, `high` | How much reasoning the model uses before answering. | `codex@2.2.2`, `codex@0.16.0` |
 

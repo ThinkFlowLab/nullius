@@ -6,6 +6,7 @@ ahead; and a run started by Nullius reads the key it was handed, not
 app/.env."""
 from __future__ import annotations
 
+import io
 import os
 import json
 from pathlib import Path
@@ -17,7 +18,7 @@ from unittest.mock import patch
 
 from nullius import providers
 from nullius.standard import cli
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, match
 from nullius.standard.pages import recipe
 from nullius.standard.proofs import conform
 
@@ -90,6 +91,45 @@ class Compile(unittest.TestCase):
         self.assertEqual([row[1] for row in out["review"]], ["Benchmark", "Runner", "Dataset", "Setup", "Model", "Scope", "Where"])
         self.assertNotIn("--shard", out["script"])                                          # one machine: no shard
         self.assertEqual([(sh["where"], sh["name"]) for sh in out["shards"]], [("local", "fake-0101-120000")])
+
+    def test_an_agents_cli_runs_on_its_own_proofs(self):
+        """An agent with ACP and a CLI: the run's way is an option, and the pair fits on that way's proofs."""
+        fake = definitions.load("agent", ROOT)[0][0]
+        start = dict(fake["start"], command=["python3", "{here}/cli.py", "{prompt}"])
+        both = definitions.resolve(dict(fake, start=start, proven=dict(fake["proven"], cli={})))
+        d = defs()
+        d["agent"] = [dict(both, _here=fake["_here"], _kind="agent", _ref="fake@1.0", _version="1.0", _default="1.0",
+                           upstream=dict(both.get("upstream") or {}, version="1.0"))]          # a version: its title names it
+        self.assertEqual(recipe.compile(a_recipe(), d)["errors"], [])
+        out = recipe.compile(a_recipe(options={"way": "cli"}), d)
+        self.assertEqual([e["step"] for e in out["errors"]], [recipe.STEP["agent"]])
+        self.assertIn(f"which {fake['label']} 1.0's CLI does not offer", out["errors"][0]["message"])     # its version once
+        self.assertTrue(dict((r[1], r[2]) for r in out["review"])["Agent"].endswith(" · CLI"))            # nothing proven that way
+        both["proven"]["cli"].update({p: fake["proven"][p] for p in ("agent.task/v1", "agent.workspace/v1")})
+        out = recipe.compile(a_recipe(options={"way": "cli"}), d)
+        self.assertEqual(out["errors"], [])
+        self.assertIn(" · CLI · proven agent.task/v1", dict((r[1], r[2]) for r in out["review"])["Agent"])
+        self.assertIn("--option way=cli ", out["script"])
+        # a conversation in a Boat VM: each turn's start would send its workspace again, as run.Run refuses it
+        d["benchmark"] = [dict(x, needs=[*x["needs"], "agent.conversation/v1"]) if x["key"] == "fakebench" else x for x in d["benchmark"]]
+        both["proven"]["cli"]["agent.conversation/v1"] = fake["proven"]["agent.task/v1"]
+        out = recipe.compile(a_recipe(options={"way": "cli"}, backend="boat"), d)
+        self.assertEqual([(e["step"], e["message"]) for e in out["errors"]],
+                         [(recipe.STEP["where"], f"{fake['label']} 1.0's CLI cannot hold a conversation in a Boat VM: choose ACP, or Hosts.")])
+        self.assertNotIn("Boat VM", str(recipe.compile(a_recipe(options={"way": "acp"}, backend="boat"), d)["errors"]))   # over ACP it can
+        # its ACP has no conversation: a recipe naming no way takes the CLI, the fits and the command say so
+        out = recipe.compile(a_recipe(), d)
+        self.assertEqual(out["errors"], [])
+        self.assertIn("--option way=cli ", out["script"])
+        self.assertIn(" · CLI", dict((r[1], r[2]) for r in out["review"])["Agent"])
+        self.assertEqual(match.table(d["benchmark"], d["agent"], [])["fakebench"]["fake@1.0"], [])
+        self.assertEqual(match.one_way(d["benchmark"], d["agent"])["fakebench"], {"fake@1.0": "cli"})
+        bench = next(x for x in d["benchmark"] if x["key"] == "fakebench")
+        with patch.object(definitions, "get", lambda kind, key, *a, **k: bench), \
+                patch.object(definitions, "load", lambda kind, *a, **k: (d["agent"], [])), \
+                patch("sys.stdout", new_callable=io.StringIO) as said:
+            cli.main(["fit", "fakebench"])
+        self.assertIn("✓ fake@1.0 through its CLI (--option way=cli)", said.getvalue())
 
     def test_several_agents_are_one_run_a_job_each(self):
         twin = dict(definitions.load("agent", ROOT)[0][0], key="twin", label="Twin agent")

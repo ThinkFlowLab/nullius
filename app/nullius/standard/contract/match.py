@@ -33,6 +33,7 @@ def fit(bench: dict, other: dict) -> List[str]:
     offers, proven = set(other.get("offers") or []), other.get("proven") or {}
     version = str((other.get("upstream") or {}).get("version") or "")
     name = f"{other['label']} {version}" if "@" in str(other.get("_ref") or "") else other["label"]
+    name += "'s CLI" if other.get("_way") == "cli" else ""          # an agent with ACP and a CLI, driven by its CLI
     only = other.get("only_for") or []
     if only and bench.get("key") not in only:
         if other.get("benchmark"):                 # a benchmark's own agent (its agents.json)
@@ -58,10 +59,25 @@ def fit(bench: dict, other: dict) -> List[str]:
     return why
 
 
+def ways(bench: dict, other: dict) -> List[str]:
+    """The ways an agent with ACP and a CLI can run ``bench``, each on its own proofs (``definitions.by_way``),
+    ACP first; none for any other."""
+    if not definitions.both_ways(other.get("start")):
+        return []
+    return [w for w in definitions.WAYS if not fit(bench, definitions.by_way(other, w))]
+
+
+def way(bench: dict, other: dict) -> str:
+    """How a run that names none drives an agent with ACP and a CLI: over ACP, or through its CLI when only
+    that can run ``bench``."""
+    return "cli" if ways(bench, other) == ["cli"] else "acp"
+
+
 def table(benches: List[dict], agents: List[dict], modules: List[dict]) -> Dict[str, Dict[str, List[str]]]:
     """For every benchmark, every agent or Module of its family - each
     version by its ``key@version`` when it has several - and the reasons it
-    does not fit (empty: offered); then the controls it declares, ``nop`` and
+    does not fit (empty: offered), an agent with ACP and a CLI the way a run
+    takes (:func:`way`); then the controls it declares, ``nop`` and
     ``oracle``, which always fit. A benchmark is keyed as an agent is: its
     key for its default version, ``key@version`` for another."""
     out = {}
@@ -69,6 +85,17 @@ def table(benches: List[dict], agents: List[dict], modules: List[dict]) -> Dict[
     for b in benches:
         others = agents if b.get("family") == "agent" else modules
         k = ref_of(b) if "_version" in b else b["key"]
-        out[k] = {(o.get("_ref") or o["key"]): fit(b, o) for o in others}
+        out[k] = {(o.get("_ref") or o["key"]): fit(b, definitions.by_way(o, way(b, o))) for o in others}
         out[k].update({c: [] for c in CONTROLS if c in (b.get("controls") or {})})
+    return out
+
+
+def one_way(benches: List[dict], agents: List[dict]) -> Dict[str, Dict[str, str]]:
+    """For every benchmark of the agent family, keyed as :func:`table` keys it, each agent with ACP and a CLI
+    of which only one can run it, and that one: the builder sets it, as a run would take it."""
+    out = {}
+    for b in benches:
+        if b.get("family") == "agent":
+            only = {(o.get("_ref") or o["key"]): w for o in agents for w in [ways(b, o)] if len(w) == 1}
+            out[ref_of(b) if "_version" in b else b["key"]] = {k: w[0] for k, w in only.items()}
     return out

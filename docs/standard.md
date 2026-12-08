@@ -16,8 +16,8 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 
 | Between | Protocol |
 | --- | --- |
-| Nullius → agent | **ACP**, the Agent Client Protocol: JSON-RPC 2.0 over stdio; the working directory, a session's MCP servers, multi-turn prompts, tool calls and results as events |
-| Environment → agent | **MCP**: stdio servers, given in ACP's `session/new` |
+| Nullius → agent | **ACP**, the Agent Client Protocol: JSON-RPC 2.0 over stdio; the working directory, a session's MCP servers, multi-turn prompts, tool calls and results as events. Or the agent's **CLI**: one run a prompt, its answer on stdout |
+| Environment → agent | **MCP**: stdio servers, given in ACP's `session/new`, or to a CLI as a file (`{mcp}`) |
 | Agent → model | OpenAI-compatible HTTP (`/chat/completions`, `/responses`), Anthropic's `/messages` or Gemini's own `/models/<model>:generateContent`, through the relay |
 | Nullius → driver, Module | **JSON lines over stdio**: one request, one reply; any language |
 
@@ -121,7 +121,8 @@ benchmark[@version] × agent|Module × model × dataset × its options × listed
    │ else the unit's agent_seconds, else limits.turn_seconds)
 setup    driver fills the unit's workspace, returns the prompt (+ MCP servers),
          or for a Module, what to add and what to recall
-produce  agent: an ACP session in the workspace, model via the relay
+produce  agent: an ACP session in the workspace, or its CLI, one run a
+         prompt (`--option way=cli`), model via the relay
          (more turns from the driver's `turn` for a conversation)
          Module: Nullius sends it add/recall; the driver's `produce` reads
          the recall with the model via the relay
@@ -411,7 +412,7 @@ commands share the user storage shown by `nullius paths`.
 | `new` | A definition to fill in |
 | `conform` | Run the kits, record what passed |
 | `run` | Run a benchmark into a job |
-| `fidelity` | Does ACP send the model the same requests as the agent's own command? |
+| `fidelity` | Does ACP send the model the same requests as the agent's CLI? |
 | `prove` | A benchmark's controls, units and leak check; record what passed |
 | `merge` | Merge the shard jobs of one launch into one job |
 
@@ -602,7 +603,7 @@ An agent or a Module may keep several versions in its one file: an older release
 
 | Rule | Detail |
 | --- | --- |
-| The CLI | The version's `fidelity.command`, a template carrying `{prompt}` (Codex: `codex exec --skip-git-repo-check --json -- {prompt}`) |
+| The CLI | `start.command`, as a run through it starts it; else the version's `fidelity.command`, a template carrying `{prompt}` |
 | The runs | The workspace kit's two units both ways, twice each, alternating, at the same paths, each way on its own relay routes |
 | Not recorded | The prompt: `instructions`, each tool and each `input` item are kept as a digest; `client_metadata` and `prompt_cache_key` are left out |
 | Compared | Configuration fields over every request (`reasoning.effort`, `tools[<name>]`, `instructions`, `include`, …) and each unit's first request item by item (`input[i]`); a field that differs between two runs of the same way is noise |
@@ -790,6 +791,8 @@ When present, that file is authoritative; missing evidence never falls back to
 embedded records or another version.
 
 Each `proven` record holds its model, score, kit version, skills shown and, for a repeated check, its counts; never its job or date, which only the machine that ran it could read. `cli list` shows them all.
+
+An agent with ACP and a CLI keeps its CLI's records under `proven.cli`; a run through its CLI fits on those alone.
 
 ## Not in version 1
 

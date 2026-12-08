@@ -15,7 +15,7 @@ nullius standard new version <key> <version>
 | --- | --- |
 | `list` | Every definition, which pairs fit, each `proven` record |
 | `check [path]` | The definitions, or one file, against the catalogue and the kits |
-| `fit <benchmark>` | What can run it, and why the rest cannot |
+| `fit <benchmark>` | What can run it, an agent through its CLI where only that can, and why the rest cannot |
 | `pins <benchmark>` | Compare `images.json`, or literal image pins in `driver.py`, with registry tags; report same, moved (both digests), gone, or not checked |
 | `new benchmark KEY` | `standard.json` and `driver.py` under `benchmarks/<key>/` in the user catalogue; `--family module --port PORT` for a Module benchmark |
 | `new agent KEY`, `new module KEY` | A definition to fill in, in its user catalogue folder |

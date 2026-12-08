@@ -7,7 +7,7 @@ DigitalMate's Personal Agent service, run as Hive Home with its owned WorkSwarm 
 <table>
 <tbody>
 <tr><th>Key</th><td><code>digitalmate</code></td></tr>
-<tr><th>Driven over</th><td>a command</td></tr>
+<tr><th>Driven over</th><td>its CLI</td></tr>
 <tr><th>From</th><td>repository</td></tr>
 <tr><th>Installed</th><td><code>github.com/<wbr>openJiuwen-ai/<wbr>DigitalMate</code> at <code>7dbfc6729963</code>; <code>websockets==15.0.1</code></td></tr>
 <tr><th>Licence</th><td>Apache-2.0</td></tr>

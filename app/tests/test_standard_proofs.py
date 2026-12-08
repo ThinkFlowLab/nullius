@@ -100,6 +100,35 @@ class ProofFiles(unittest.TestCase):
         self.assertEqual(written["versions"]["1.0.0"]["proven"], old["proven"])
         self.assertEqual(set(written), {"schema", "kind", "key", "versions"})
 
+    def test_an_agents_cli_keeps_proofs_of_its_own(self):
+        """A version with ACP and a CLI: each way's proof is its own, the CLI's under proven.cli, and a pair
+        fits on the proofs of the way it runs."""
+        both = copy.deepcopy(VERSIONED)
+        both["start"].update(command=["bot", "--mcp", "{mcp}", "{prompt}"], resume=["bot", "-c", "--mcp", "{mcp}", "{prompt}"])
+        path = self.manifest("agent", both)
+        before = path.read_bytes()
+        acp = self.get("agent", "bot@1.0.0")
+        self.assertEqual(next(iter(acp["options"])), "way")
+        cli = definitions.by_way(acp, "cli")
+        self.assertEqual((sorted(cli["start"]), cli["offers"], definitions.job_word(cli)), (["command", "resume"], [], "bot-1.0.0-cli"))
+        record = dict(PROOF, version="1.0.0")
+        definitions.save(cli, lambda cur: cur.update(offers=["agent.task/v1"], proven={"agent.task/v1": record}))
+        definitions.save(definitions.by_way(self.get("agent", "bot@1.0.0")),
+                         lambda cur: cur["proven"].update({"agent.task/v1": record}))
+        got = self.get("agent", "bot@1.0.0")
+        self.assertEqual((match.fit(BENCH, got), match.fit(BENCH, definitions.by_way(got))), ([], []))
+        self.assertIn("needs agent.workspace/v1", match.fit(BENCH, definitions.by_way(got, "cli"))[0])
+        definitions.save(definitions.by_way(got, "cli"), lambda cur: cur["proven"].update({"agent.workspace/v1": record}))
+        self.assertEqual(path.read_bytes(), before)
+        got = self.get("agent", "bot@1.0.0")
+        self.assertEqual(got["proven"]["cli"], {"agent.task/v1": record, "agent.workspace/v1": record})
+        self.assertEqual((got["offers"], definitions.by_way(got, "cli")["offers"]),
+                         (["agent.task/v1", "agent.workspace/v1"], ["agent.task/v1", "agent.workspace/v1"]))
+        self.assertEqual(match.fit(BENCH, definitions.by_way(got, "cli")), [])
+        self.assertEqual(definitions.problems(definitions.resolve(json.loads(path.read_text()), "1.0.0"), "agent"), [])
+        self.assertIn("options.way: Nullius's own, for an agent whose start names both acp and command",
+                      definitions.problems(dict(acp, options={"way": {"values": ["acp"], "default": "acp"}}), "agent"))
+
     def test_an_external_file_cannot_resurrect_missing_legacy_versions(self):
         path = self.manifest("agent", VERSIONED)
         self.write_proofs(path, self.envelope("agent", VERSIONED, {

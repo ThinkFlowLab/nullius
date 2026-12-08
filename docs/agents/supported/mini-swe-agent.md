@@ -7,7 +7,7 @@ Princeton's 100-line agent, bash only.
 <table>
 <tbody>
 <tr><th>Key</th><td><code>mini-swe-agent</code></td></tr>
-<tr><th>Driven over</th><td>a command</td></tr>
+<tr><th>Driven over</th><td>its CLI</td></tr>
 <tr><th>From</th><td>PyPI</td></tr>
 <tr><th>Installed</th><td><code>mini-swe-agent==2.4.6</code>, <code>litellm==1.105.7</code></td></tr>
 <tr><th>Licence</th><td>MIT</td></tr>

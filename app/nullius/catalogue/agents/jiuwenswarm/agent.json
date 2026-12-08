@@ -8,6 +8,25 @@
     "acp": [
       "{install}/.venv/bin/python",
       "{here}/agent.py"
+    ],
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/agent.py",
+      "--cli",
+      "--mcp",
+      "{mcp}",
+      "--",
+      "{prompt}"
+    ],
+    "resume": [
+      "{install}/.venv/bin/python",
+      "{here}/agent.py",
+      "--cli",
+      "--mcp",
+      "{mcp}",
+      "--resume",
+      "--",
+      "{prompt}"
     ]
   },
   "model": {
@@ -121,14 +140,6 @@
           "WEB_RESEARCH_MAX_FETCHES": "{opt_web_max_fetches}",
           "NULLIUS_WEB_TOOLS": "{opt_web_tools}"
         }
-      },
-      "fidelity": {
-        "command": [
-          "{install}/.venv/bin/python",
-          "{here}/agent.py",
-          "--cli",
-          "{prompt}"
-        ]
       }
     }
   }

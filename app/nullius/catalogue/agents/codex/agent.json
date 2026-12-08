@@ -69,12 +69,25 @@
       "env": {
         "INITIAL_AGENT_MODE": "agent-full-access"
       },
-      "fidelity": {
+      "start": {
+        "acp": [
+          "{install}/node_modules/.bin/codex-acp"
+        ],
         "command": [
+          "node",
+          "{here}/cli.mjs",
           "{install}/node_modules/.bin/codex",
-          "exec",
-          "--skip-git-repo-check",
-          "--json",
+          "{mcp}",
+          "new",
+          "--",
+          "{prompt}"
+        ],
+        "resume": [
+          "node",
+          "{here}/cli.mjs",
+          "{install}/node_modules/.bin/codex",
+          "{mcp}",
+          "resume",
           "--",
           "{prompt}"
         ]
@@ -134,12 +147,25 @@
       "env": {
         "INITIAL_AGENT_MODE": "agent-full-access"
       },
-      "fidelity": {
+      "start": {
+        "acp": [
+          "{install}/node_modules/.bin/codex-acp"
+        ],
         "command": [
+          "node",
+          "{here}/cli.mjs",
           "{install}/node_modules/.bin/codex",
-          "exec",
-          "--skip-git-repo-check",
-          "--json",
+          "{mcp}",
+          "new",
+          "--",
+          "{prompt}"
+        ],
+        "resume": [
+          "node",
+          "{here}/cli.mjs",
+          "{install}/node_modules/.bin/codex",
+          "{mcp}",
+          "resume",
           "--",
           "{prompt}"
         ]

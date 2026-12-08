@@ -71,7 +71,17 @@
     if (!r.others.length && !ownAgentsOf(b).length && (b.setups || []).some(s => s.key === 'original')) r.others = ['original'];
     delete r.other;
     if (r.options) delete r.options[key];
-    return keepDefaultProvider(r);
+    return keepDefaultProvider(keepWays(r));
+  }
+  // A chosen agent with ACP and a CLI of which only one can run the benchmark runs that way, as the run would take
+  // it (recipe.py, choices: ways); ACP is its default.
+  function keepWays(r) {
+    const ways = standard().ways || {}, only = ways[r.benchmark] || ways[(standardBench(r) || {}).key] || {};
+    for (const k of chosenOf(r)) {
+      const {way, ...rest} = (r.options || {})[k] || {};
+      if (only[k] && (way || 'acp') !== only[k]) r.options = {...(r.options || {}), [k]: only[k] === 'acp' ? rest : {...rest, way: only[k]}};
+    }
+    return r;
   }
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
@@ -235,7 +245,7 @@
     if (r.bench_options && ownAgentsOf(b).length) delete r.bench_options.agent;     // each own agent is its own choice
     if (r.network_allow) keepPresets(r);
     if (was !== b || r.name === 'standard-experiment') { r.name = b.key + '-experiment'; r.title = b.label + ' experiment'; }
-    return keepDefaultProvider(r);
+    return keepDefaultProvider(keepWays(r));
   }
   // A benchmark whose lists name the list they are cut from (``subset_of``): the dataset a list is drawn under, its
   // own id for one cut from none. A choice of another list of that dataset takes the place of the one chosen, its task
@@ -1017,6 +1027,8 @@
     // ?standard=<benchmark>[&other=<agent or Module>]: the standard's recipe for that pair (the Agents and Modules pages link here).
     if(query.standard) {
       const r = createStandard(query.standard, query.other || '');
+      // &way=cli: from the CLI side of an agent's page, its CLI drives it
+      if (query.way === 'cli' && r.others.includes(query.other)) r.options[query.other] = {...(r.options[query.other] || {}), way: 'cli'};
       if ((standardBench(r)?.datasets || []).some(d => d.id === query.dataset)) {
         r.datasets = [query.dataset];
         if (query.set) setTaskSet(r, query.dataset, query.set);

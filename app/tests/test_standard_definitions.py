@@ -199,12 +199,21 @@ class Problems(unittest.TestCase):
     def test_an_offer_without_its_proof_is_refused(self):
         self.bad(AGENT, "agent", lambda d: d["offers"].append("agent.tools/v1"), "offers agent.tools/v1, which has no conformance record")
 
-    def test_command_agent_offers_only_task_and_workspace(self):
-        def edit(d):
-            d["start"] = {"command": ["bot", "{prompt}"]}
-            d["offers"].append("agent.tools/v1")
-            d["proven"]["agent.tools/v1"] = {}
-        self.bad(AGENT, "agent", edit, "a command agent can offer only")
+    def test_an_agents_cli_offers_only_what_its_commands_take(self):
+        """Tools need the {mcp} file in each of its commands, a conversation a resume."""
+        def edit(d, start, port):
+            d["start"] = start
+            d["offers"].append(port)
+            d["proven"][port] = {}
+        self.bad(AGENT, "agent", lambda d: edit(d, {"command": ["bot", "{prompt}"]}, "agent.tools/v1"), "offers: its CLI can offer only")
+        self.bad(AGENT, "agent", lambda d: edit(d, {"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{prompt}"]},
+                                                "agent.tools/v1"), "offers: its CLI can offer only")
+        self.bad(AGENT, "agent", lambda d: edit(d, {"command": ["bot", "{prompt}"], "resume": ["bot", "-c"]}, "agent.conversation/v1"),
+                 "start.resume: carries {prompt}")
+        ok = copy.deepcopy(AGENT)
+        edit(ok, {"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{mcp}", "{prompt}"]}, "agent.tools/v1")
+        edit(ok, ok["start"], "agent.conversation/v1")
+        self.assertEqual(definitions.problems(ok, "agent"), [])
 
     def test_model_templates_use_known_slots_and_stay_in_home(self):
         self.bad(AGENT, "agent", lambda d: d["model"]["env"].update(X="{password}"), "is not a slot")

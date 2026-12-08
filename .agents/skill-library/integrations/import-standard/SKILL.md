@@ -319,8 +319,9 @@ prints the writable folder under the active user catalogue. Work there, then:
   whose core floats (a caret range) gets the core pinned in `install` too.
 - `options` for what a run may set (default: the vendor's own, its source
   said in `summary`), filled as `{opt_<name>}`; an agent with a CLI of its
-  own gets `fidelity.command`, then `cli fidelity KEY --model <cheap model>
-  --unsandboxed` (`docs/standard.md`, "Options", "Fidelity").
+  own gets it as `start.command` beside `start.acp` (else `fidelity.command`),
+  then `cli fidelity KEY --model <cheap model> --unsandboxed`
+  (`docs/standard.md`, "Options", "Fidelity").
 
 **Module** (the `import-module` skill has the full procedure).
 `cli new module KEY`, then wrap the real component in `capability.py`, calls

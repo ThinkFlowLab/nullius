@@ -13,7 +13,7 @@ nullius standard conform <other>[@version] --model M [--provider P] [--port PORT
 | `--model`, `--provider` | The kits' model; `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--port PORT` | Only this port's kit (repeatable) |
 | `--unsandboxed`, `--backend` | As for a run: as you on this machine, or each check in a container |
-| `--option NAME=VALUE` | An agent's or Module's option (repeatable) |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); `way=cli` proves an agent's CLI, beside ACP |
 | `--attempts K` | Each check K times; a majority passes it. Default 1 |
 | `--jobs`, `--stamp` | Where kit jobs go (default `jobs_standard/`), and their time stamp |
 | `--from-run` | Started by Nullius: `OPENAI_API_KEY` only, saved settings unread |
@@ -37,6 +37,6 @@ Without `--port`, a kit refused for what its benchmark needs of this machine is 
 
 - [Fidelity](fidelity.md)
 
-    ACP against the agent's own command.
+    ACP against the agent's CLI.
 
 </div>
