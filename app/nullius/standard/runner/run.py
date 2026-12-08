@@ -1426,10 +1426,8 @@ class Run:
             os.mkdir(kept)
             for path in earlier:
                 os.replace(path, os.path.join(kept, os.path.basename(path)))
-            for name in ("config.json", "result.json"):
-                path = os.path.join(self.job_dir, name)
-                if os.path.isfile(path):
-                    shutil.copy2(path, os.path.join(kept, name))
+            if os.path.isfile(config := os.path.join(self.job_dir, "config.json")):
+                shutil.copy2(config, os.path.join(kept, "config.json"))
         job.write_config(self.job_dir, job=self.name, bench=self.bench, other=self.other, model=self.model,
                          provider=self.provider, dataset=self.ds["id"], units=units, concurrency=self.concurrency,
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
@@ -1445,6 +1443,10 @@ class Run:
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
                          role_providers=self.role_providers)
+        # the earlier result too, once write_config has read the job's identity from it (job_uuid): left, it would
+        # stand for this run's until its end, and for good after a kill
+        if earlier and os.path.lexists(result := os.path.join(self.job_dir, "result.json")):
+            os.replace(result, os.path.join(kept, "result.json"))
         # every unit once, then every unit again: a repeat cut short still has each unit's first run
         work = [(i, u, r) for r in range(1, self.repeat + 1) for i, u in mine]
         # started on some of the plan: the plan's every trial queued, the start's begun; the rest stand planned for a re-run

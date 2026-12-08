@@ -2206,6 +2206,12 @@ def _load(kind: str, root: Optional[str], every: bool) -> Tuple[List[dict], List
     return out, bad
 
 
+def refused(kind: str, ref: str, root: Optional[str] = None) -> List[str]:
+    """Why the entry ``ref`` names is left out: :func:`load`'s errors about it. [] when it is not there, or loads."""
+    start = f"{said(kind)} {split(ref)[0]}: "
+    return [why for why in load(kind, root, every=True)[1] if why.startswith(start)]
+
+
 def get(kind: str, ref: str, root: Optional[str] = None) -> Optional[dict]:
     """One definition by ``key`` (its default version) or ``key@version``, resolved."""
     kind = names.kind(kind)
