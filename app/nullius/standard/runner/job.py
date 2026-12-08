@@ -479,6 +479,11 @@ def served_total(results: List[dict], also: Optional[dict] = None) -> Optional[d
     return out
 
 
+def reward(score: dict) -> float:
+    """A score reply's reward as its trial records it, none as 0; one that is not a number raises."""
+    return float(score.get("reward") or 0.0)
+
+
 def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: str, unit: str, t0: float, t1: float,
                 produce: tuple, score: Optional[dict], exception: Optional[tuple], calls: List[dict],
                 trajectory: Optional[dict], extra_logs: Optional[dict] = None, environment: str = "",
@@ -531,7 +536,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                         **({"served": who} if (who := served(calls if served_calls is None else served_calls, serving)) else {}),
                         **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {})}}
     if score is not None:
-        value = float(score.get("reward") or 0.0)
+        value = reward(score)
         # a pass benchmark leaves a reward, as a verifier does; a score
         # benchmark a score and no pass or fail - the trial reads as Scored
         rewards = {"reward": value} if bench["score"]["kind"] == "pass" else {"score": value}

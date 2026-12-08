@@ -25,7 +25,7 @@
       <li><form method="post" action="{{ url_for('workspace_open', name=ws.name) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
         <button class="start-ws-row" type="submit">
           <span class="ws-avatar" style="--hue:{{ ws_hue(ws.name) }}">{{ ws.label[:2]|upper }}</span>
-          <span class="start-ws-text"><span>{{ ws.label }}</span><small>{% if readable(ws) %}{{ ws.n_cached }} run{{ '' if ws.n_cached == 1 else 's' }} · {% set n = ws.walked|length %}{{ n }} folder{{ '' if n == 1 else 's' }}{% if ws.opened %} · opened {{ ws.opened[:10] }}{% endif %}{% else %}{{ unreadable }}{% endif %}</small></span>
+          <span class="start-ws-text"><span>{{ ws.label }}</span><small>{% if readable(ws) %}{% if ws.name in counts %}{% set c = counts[ws.name] %}<span class="nowrap">{{ c.runs }} run{{ '' if c.runs == 1 else 's' }}</span>{% if c.checks %} · <span class="nowrap">{{ c.checks }} check{{ '' if c.checks == 1 else 's' }}</span>{% endif %} · {% endif %}{% set n = ws.walked|length %}<span class="nowrap">{{ n }} folder{{ '' if n == 1 else 's' }}</span>{% if ws.opened %} · <span class="nowrap">opened {{ ws.opened[:10] }}</span>{% endif %}{% else %}{{ unreadable }}{% endif %}</small></span>
           <span class="start-go">Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></span>
         </button>
       </form></li>

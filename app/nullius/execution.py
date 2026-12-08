@@ -406,11 +406,12 @@ def _clean_env() -> Dict[str, str]:
 class Execution:
     """One run of one plan, in its own thread. ``state`` is one of preparing,
     running, paused, stopping, done, failed, stopped; ``log`` is what
-    happened, redacted."""
+    happened, redacted. ``look``: a record read by a process that does not
+    follow the run (``recorded_runs``): no key is read, nothing settled."""
 
     def __init__(self, plan: Plan, root: Optional[str] = None, run: Optional[Callable] = None,
                  key: Optional[str] = None, url: Optional[str] = None, env=os.environ, record: Optional[dict] = None,
-                 agent_keys: Optional[Dict[str, str]] = None, licences: Optional[Dict[str, bytes]] = None):
+                 agent_keys: Optional[Dict[str, str]] = None, licences: Optional[Dict[str, bytes]] = None, look: bool = False):
         self.plan = plan
         self.root = root or runs_root(env)
         self._catalogue = paths.catalogue_dir(env)
@@ -424,7 +425,10 @@ class Execution:
         # the first command cut short.
         self._run_plain = run or subprocess_run
         self._run = run or (lambda argv, timeout=600.0, stdin=None: subprocess_run(argv, timeout, stdin, stop=self._stop))
-        self._credentials(key, url, env, agent_keys)
+        if look:
+            self._key, self._url, self._roles, self._agent_keys = "", "", {}, {}
+        else:
+            self._credentials(key, url, env, agent_keys)
         # the benchmark's licences a standard run on a host is sent: read from its store at each launch, unless given
         self._licences_given = licences
         self._redact: List[str] = []              # the licences' values sent, as text: never in a log line
@@ -483,7 +487,8 @@ class Execution:
         self._settled: set = set()                  # the kept tries whose trial's copy was settled (settle_retried)
         if rec.get("pending"):
             self._pending = rec["pending"]
-            self._settle_said()
+            if not look:                            # the log and the record are the following process's to repair
+                self._settle_said()
         if record:
             # a run still going reads its log now, to go on from it; one that ended when its page asks
             self._unread = True
@@ -2387,11 +2392,12 @@ def active() -> List[Execution]:
     return [e for e in EXECUTIONS.values() if e.state in ALIVE]
 
 
-def writers() -> Dict[str, List[Execution]]:
+def writers(recs: Optional[List[Execution]] = None) -> Dict[str, List[Execution]]:
     """Each job a plan names -> the executions whose script writes it, newest
-    first; those started at once, as listed."""
+    first; those started at once, as listed. ``recs``: the runs read, else
+    this process's (``EXECUTIONS``)."""
     out: Dict[str, List[Execution]] = {}
-    for e in EXECUTIONS.values():
+    for e in EXECUTIONS.values() if recs is None else recs:
         for j in e.plan.jobs:
             out.setdefault(str(j.get("name")), []).append(e)
     for runs in out.values():
@@ -2493,20 +2499,15 @@ def recorded(path: str, scripts: bool = True) -> tuple:
     return rec, plan
 
 
-def restore(root: Optional[str] = None, **kw) -> List[Execution]:
-    """At start-up: every recorded run under the root. The ones still alive
-    are reattached (their thread follows the part that was running, or
-    waits at the pause it was at); the finished ones are listed as they
-    ended. A run still marked ``RESERVED`` is left out unless its launch
-    decided to start (``_decided``). Returns the ones
-    reattached. ``Followed`` when another process holds the root (``_follow``)."""
+def recorded_runs(root: Optional[str] = None, **kw):
+    """Every run recorded under the root, one by one, as its record left it:
+    none reattached. A run still marked ``RESERVED`` is left out unless its
+    launch decided to start (``_decided``). ``look=True``: only read (``Execution``)."""
     root = root or runs_root(kw.get("env", os.environ))
-    _follow(root)
-    back = []
     try:
         names = sorted(os.listdir(root))
     except OSError:
-        return back
+        return
     for name in names:
         if os.path.lexists(os.path.join(root, name, RESERVED)) and not _decided(os.path.join(root, name)):
             continue
@@ -2515,7 +2516,19 @@ def restore(root: Optional[str] = None, **kw) -> List[Execution]:
             plan = Plan.from_dict(plan)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        ex = Execution(plan, root=root, record=rec, **kw)
+        yield Execution(plan, root=root, record=rec, **kw)
+
+
+def restore(root: Optional[str] = None, **kw) -> List[Execution]:
+    """At start-up: every recorded run under the root (``recorded_runs``).
+    The ones still alive are reattached (their thread follows the part that
+    was running, or waits at the pause it was at); the finished ones are
+    listed as they ended. Returns the ones reattached. ``Followed`` when
+    another process holds the root (``_follow``)."""
+    root = root or runs_root(kw.get("env", os.environ))
+    _follow(root)
+    back = []
+    for ex in recorded_runs(root, **kw):
         EXECUTIONS[ex.id] = ex
         if ex.state in ALIVE:
             back.append(ex.resume())
