@@ -452,7 +452,7 @@ class Wrappers(unittest.TestCase):
         self.assertEqual(self.cs.plotted, 2)
         self.assertEqual(self.cs.summed_ns, 30 * MS)
         self.assertEqual({k.kind for k in chart(self.cs, "kind-hist").kinds}, {"tool", "llm_request"})
-        self.assertIn("llm_request", chart(self.cs, "kind-cdf").head.unit)
+        self.assertIn("LLM", chart(self.cs, "kind-cdf").head.unit)
 
     def test_the_note_counts_them_apart_from_the_spans_with_no_duration(self):
         self.assertEqual((self.cs.total, self.cs.excluded, self.cs.wrapped), (5, 1, 2))
@@ -481,7 +481,7 @@ class Anatomy(unittest.TestCase):
     def test_the_headlines_are_a_real_spans_duration_or_how_many_calls(self):
         self.assertEqual(chart(self.cs, "time-cdf").head.ns, 8000 * MS)         # 8s is past half of the 8.06s summed
         self.assertEqual(chart(self.cs, "kind-cdf").head.ns, 4000 * MS)         # the llm calls' lower middle
-        self.assertIn("llm_request", chart(self.cs, "kind-cdf").head.unit)
+        self.assertIn("LLM", chart(self.cs, "kind-cdf").head.unit)
         fullest = chart(self.cs, "time-hist").head
         self.assertTrue(fullest.lo_ns <= 8000 * MS <= fullest.hi_ns)
         self.assertTrue(fullest.text.endswith("%"))
@@ -505,7 +505,7 @@ class Anatomy(unittest.TestCase):
         off = charts.charts_for(parse(span("a", 0, 10 * MS, kind="tool"), span("d", 0, 4000 * MS, kind="llm_request")).roots,
                                 charts.ChartFilter.of(["kind-hist:llm_request", "kind-cdf:llm_request"]))
         self.assertEqual(chart(off, "kind-hist").head.text, "1")
-        self.assertEqual(chart(off, "kind-cdf").head.unit, "median tool")
+        self.assertEqual(chart(off, "kind-cdf").head.unit, "median Tool")
         self.assertEqual(chart(cs, "kind-cdf").head.ns, 4000 * MS)
         everything = charts.ChartFilter.of(["kind-hist:llm_request", "kind-hist:tool"])
         none = chart(charts.charts_for(parse(span("a", 0, 10 * MS, kind="tool"), span("d", 0, 4000 * MS, kind="llm_request")).roots, everything), "kind-hist")

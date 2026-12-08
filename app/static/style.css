@@ -679,8 +679,7 @@ button.seg:hover { filter: brightness(1.25); }
 .overview-tiles > .panel { margin: 0; padding: .85rem 1rem; }
 .overview-tiles h3 { margin: 0 0 .6rem; }
 .overview-tiles .bar.phases { height: 8px; }
-.overview-tiles .legend { gap: .3rem; margin-top: .6rem; }
-.overview-tiles .legend .chip { font-size: .72rem; padding: .12rem .5rem; }
+.overview-tiles .legend { margin-top: .6rem; }
 .chip.ph-other { color: var(--text-dim); }
 .chip.ph-other::before { background: var(--text-faint); }
 .chip.ph-env::before { background: var(--rate_limited); }
@@ -1427,9 +1426,7 @@ a.chip { text-decoration: none; }
 .ch-x .end { transform: translateX(-100%); }
 .ch-x-title { margin: .15rem 0 0; font-size: .7rem; line-height: 1.3; text-align: center; color: var(--text-faint); }
 
-.chart-legend { margin: 0; gap: .3rem; }
-.chart-legend .chip { border-color: var(--text-faint); background: var(--surface); color: var(--text); }
-.chart-legend a.chip:hover { border-color: var(--accent); }
+.chart-legend { margin: 0; }
 .chart-note { margin: 0; font-size: .72rem; }
 .chart-foot { margin: .8rem 0 0; }
 

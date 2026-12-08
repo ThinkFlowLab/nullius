@@ -65,6 +65,7 @@ import math
 from dataclasses import dataclass, replace
 
 from nullius.traces.trace import clean as _clean
+from nullius.traces.trace import kind_name
 from nullius.traces.trace import toggled as _toggled
 from nullius.traces.spans import KIND_ORDER, all_spans, is_instant
 
@@ -715,7 +716,7 @@ def cdf_by_kind(samples: list, edges: tuple, box: Box = BOX) -> tuple:
     out = []
     for kind in _kinds_present(samples):
         group = grouped.get(kind) or []
-        series = _cdf_series([(s.ns, 1.0) for s in group], float(len(group)), edges, box, kind=kind, label=kind, n=len(group))
+        series = _cdf_series([(s.ns, 1.0) for s in group], float(len(group)), edges, box, kind=kind, label=kind_name(kind), n=len(group))
         if series:
             out.append(series)
     return tuple(out)
@@ -861,7 +862,7 @@ def charts_of(samples: tuple, total: int, excluded: int,
             xticks=_xticks(cdf_edges), yticks=shares if cdf_kinds else (),
             kinds=_facets(samples, cdf_off),
             readouts=_readouts(kind_series, cdf_edges),
-            head=Headline(ns=slowest[1], unit=f"median {slowest[0]}" + (", the slowest kind" if len(kind_series) > 1 else "")) if slowest else None,
+            head=Headline(ns=slowest[1], unit=f"median {kind_name(slowest[0])}" + (", the slowest kind" if len(kind_series) > 1 else "")) if slowest else None,
             note=_kind_note(cdf_off, cdf_kinds),
         ),
     }

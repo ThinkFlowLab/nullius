@@ -102,7 +102,7 @@
                 <b>{{ col.share or (col.count ~ (' span' if col.count == 1 else ' spans')) }}</b>
                 <span class="ch-tip-sub">{{ col.lo_ns|nsround }}–{{ col.hi_ns|nsround }}{% if col.share %} · {{ col.count }} span{{ '' if col.count == 1 else 's' }}{% endif %}</span>
                 {% if col.segs|length > 1 or col.segs[0].kind %}
-                {% for b in col.segs|reverse %}<span class="ch-tip-row"><i class="ch-key k-{{ b.kind }}"></i><b>{{ b.ns|nsdur if col.share else b.count }}</b> {{ b.kind }}</span>{% endfor %}
+                {% for b in col.segs|reverse %}<span class="ch-tip-row"><i class="ch-key k-{{ b.kind }}"></i><b>{{ b.ns|nsdur if col.share else b.count }}</b> {{ b.kind|kind_name }}</span>{% endfor %}
                 {% endif %}
               </div>
             </div>
@@ -139,7 +139,7 @@
         {% for k in c.kinds %}
         <a class="chip k-{{ k.kind }}{% if k.off %} off{% endif %}"
            href="{{ url(filt, chart_filter.toggled(c.key, k.kind)) }}#chart-{{ c.key }}"
-           title="{{ 'Draw' if k.off else 'Leave out' }} the {{ k.n }} {{ k.kind }} span{{ '' if k.n == 1 else 's' }} in this chart; the trace itself is untouched">{{ k.kind }} <b>{{ k.n }}</b></a>
+           title="{{ 'Draw' if k.off else 'Leave out' }} the {{ k.n }} {{ k.kind|kind_name }} span{{ '' if k.n == 1 else 's' }} in this chart; the trace itself is untouched">{{ k.kind|kind_name }} <b>{{ k.n }}</b></a>
         {% endfor %}
         {% if c.hidden_kinds %}
         <a class="chip clear" href="{{ url(filt, chart_filter.cleared(c.key)) }}#chart-{{ c.key }}"
@@ -148,7 +148,7 @@
       </div>
       {% endif %}
       {% if c.key_kinds|length > 1 %}
-      <div class="legend chart-legend chart-key">{% for k in c.key_kinds %}<span class="chip k-{{ k.kind }}">{{ k.kind }}</span>{% endfor %}</div>
+      <div class="legend chart-legend chart-key">{% for k in c.key_kinds %}<span class="chip k-{{ k.kind }}">{{ k.kind|kind_name }}</span>{% endfor %}</div>
       {% endif %}
       {% if c.note %}<p class="muted small chart-note">{{ c.note }}</p>{% endif %}
     </figure>
