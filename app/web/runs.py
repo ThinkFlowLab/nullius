@@ -669,7 +669,7 @@ def _undeletable(runs) -> str:
     """Why Delete cannot take these runs, in a few words; '' when it can."""
     if not runs:
         return "no run record"
-    if any(e.state in execution.ALIVE for e in runs):
+    if any(e.state in execution.ALIVE and not e.unanswered for e in runs):
         return "not while it runs"
     try:
         execution.deletable([e.plan.name for e in runs], runs[0].root)
@@ -690,7 +690,7 @@ def _deletion(runs, held=None):
 
 def _deletable(job_id, ex):
     """The key of this job's launch when the Runs page offers its Delete, else None."""
-    if ex is None or ex.state in execution.ALIVE:
+    if ex is None or (ex.state in execution.ALIVE and not ex.unanswered):
         return None
     grouped, runs, twice = _grouped()[3:]
     g = next((g for g in grouped if job_id in g.job_ids + g.pending), None)
@@ -832,7 +832,8 @@ def launch_add(key):
 def launch_delete(key):
     """Delete a launch that has ended: every run of it (``execution.delete``),
     each shard's copy on its own host when ticked. A launch with a run still
-    going, or with a job from elsewhere, is refused. ``back=launches`` returns to the Launches page."""
+    going - not one stopping on a host that has not answered the Stop -
+    or with a job from elsewhere, is refused. ``back=launches`` returns to the Launches page."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403)

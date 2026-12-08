@@ -8,11 +8,13 @@ import http.client
 import json
 import math
 import os
+import resource
 import shutil
 import signal
 import socket
 import ssl
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -86,6 +88,16 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_header(*(("Transfer-Encoding", "chunked") if mode == "cut" else ("Content-Length", str(len(CHAT_SSE) + 9))))
             self.end_headers()
             self.wfile.write(b"%x\r\n%s\r\n" % (len(CHAT_SSE), CHAT_SSE) if mode == "cut" else CHAT_SSE)
+        elif mode == "stall":                    # a stream stalled midway, its connection closed after it (nginx's last reply on one)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            first = CHAT_SSE.split(b"\n\n")[0] + b"\n\n"
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(first), first))
+            self.wfile.flush()
+            time.sleep(10)
         elif mode in HOLLOW:
             self.reply(200, HOLLOW[mode], "application/json", *[("X-Generation-Id", "gen-1")] * (mode == "not-json"),
                        ("Retry-After", "30"))
@@ -351,6 +363,22 @@ class RelayTest(unittest.TestCase):
             r.stop()
 
 
+def _past_descriptor_1023(test):
+    """Descriptors held until the next one is past 1023, which select.select refuses, as in a busy local
+    run whose units' relays share one process; given back at the test's end."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < 2048:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
+        except (ValueError, OSError):
+            test.skipTest("no descriptor past 1023 here")
+        test.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+    held = []
+    test.addCleanup(lambda: [os.close(fd) for fd in held])
+    while not held or held[-1] < 1024:
+        held.append(os.open(os.devnull, os.O_RDONLY))
+
+
 class CapTest(unittest.TestCase):
     """A relay of a run with a spending cap: a call is booked before it goes
     out and is not sent when it does not fit - the one answer that is the
@@ -367,10 +395,10 @@ class CapTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.up.shutdown()
 
-    def capped(self, cap, prices=None):
+    def capped(self, cap, prices=None, base=None):
         tmp = tempfile.mkdtemp()
         led = ledger.Ledger.create(os.path.join(tmp, "ledger", "ledger.json"), cap)
-        r = relay.Relay(self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
+        r = relay.Relay(base or self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
         self.addCleanup(r.stop)
         return r, led
 
@@ -475,6 +503,47 @@ class CapTest(unittest.TestCase):
             else:                                # it may have been billed: its whole booking kept
                 self.assertEqual(call["status"], 502)
                 self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])
+
+    def test_stop_cuts_off_a_reply_that_closes_its_connection_and_a_connection_never_answered(self):
+        # http.client hands the socket of a reply that closes its connection to the reply, and has none while it
+        # connects: the cut reached neither, and stop() gave up on the call, unrecorded, its booking held
+        self.enterContext(mock.patch.object(Upstream, "protocol_version", "HTTP/1.1"))
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        cert, key = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], check=True, capture_output=True)
+        tls = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)                          # a provider's, over TLS as theirs are
+        served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(cert, key)
+        tls.socket = served.wrap_socket(tls.socket, server_side=True)
+        threading.Thread(target=tls.serve_forever, daemon=True).start()
+        self.addCleanup(tls.server_close)
+        self.addCleanup(tls.shutdown)
+        self.enterContext(mock.patch.object(ssl, "_create_default_https_context", lambda: ssl.create_default_context(cafile=cert)))
+        full = socket.create_server(("127.0.0.1", 0), backlog=0)
+        self.addCleanup(full.close)
+        self.addCleanup(socket.create_connection(full.getsockname(), timeout=5).close)    # its queue full: no connect is answered
+        for base, mode in ((self.base, "stall"), (f"https://127.0.0.1:{tls.server_address[1]}/v1", "stall"),
+                           (f"http://127.0.0.1:{full.getsockname()[1]}/v1", "")):
+            with self.subTest(base=base):
+                r, led = self.capped(1.0, base=base)
+                caller = http.client.HTTPConnection(*r.server.server_address[:2], timeout=30)
+                self.addCleanup(caller.close)
+                caller.request("POST", "/u1/v1/chat/completions", json.dumps({"model": "m", "mode": mode, "messages": []}),
+                               {"Content-Type": "application/json"})
+                if mode:
+                    caller.getresponse()         # its headers passed on: the relay reads the reply
+                deadline = time.time() + 10
+                while not r.flying and time.time() < deadline:
+                    time.sleep(0.02)
+                with mock.patch.object(relay, "STOP_WAIT", 0.2):
+                    t = time.time()
+                    r.stop()
+                self.assertLess(time.time() - t, 5)
+                (call,) = r.calls("u1")
+                got = led.state()
+                self.assertEqual((call["status"], call.get("stopped"), got["held_usd"]), (502, True, 0))
+                self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"] if mode else 0)   # may have been billed; never sent
 
     def test_a_unit_asked_to_stop_books_nothing_and_a_200_with_no_reply_keeps_its_whole_booking(self):
         r, led = self.capped(1.0)
@@ -595,6 +664,10 @@ class CapTest(unittest.TestCase):
         self.assertEqual((refused.exception.code, refused.exception.headers.get("X-Nullius-Refused")), (402, "cap"))
         refused.exception.read()
 
+    def test_a_call_waits_for_the_calls_in_flight_past_descriptor_1023(self):
+        _past_descriptor_1023(self)              # its caller's connection there: still waiting, not taken for hung up
+        self.test_a_call_waits_for_the_calls_in_flight_and_is_refused_only_when_they_do_not_settle()
+
     def test_a_call_that_names_a_model_is_booked_on_any_route_and_a_ledger_that_fails_is_no_cap_reached(self):
         r, led = self.capped(1.0)
         req = urllib.request.Request(r.url("u1") + "/images/generations", data=json.dumps({"model": "m", "prompt": "a cat"}).encode(),
@@ -665,6 +738,13 @@ class CapTest(unittest.TestCase):
                 self.assertEqual(self.post(r, "u1", body)[0], 502)
             got = led.state()
             self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"]), (0, 0.0, 0.0), failing)   # never sent: nothing kept
+        kept, _ = a_connection()
+        kept.sock = socket.socket()
+        kept.sock.close()                                                          # a kept connection its check fails on
+        r.pool.idle.append(kept)
+        self.assertEqual(self.post(r, "u1", body)[0], 502)
+        got = led.state()
+        self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"], kept.sock), (0, 0.0, 0.0, None))   # never sent, and closed
         with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(getresponse=TimeoutError("timed out"))):
             self.assertEqual(self.post(r, "u1", body)[0], 502)
         got = led.state()
@@ -1008,6 +1088,10 @@ class PassThroughTest(unittest.TestCase):
         with mock.patch.object(relay._Pool, "IDLE", 0.1):       # idle past it: a NAT may have forgotten the flow
             self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
         self.assertEqual((r.pool.opened, len(KeptAlive.seen)), (2, 5))
+
+    def test_one_connection_carries_many_calls_past_descriptor_1023(self):
+        _past_descriptor_1023(self)
+        self.test_one_connection_carries_many_calls()
 
     def test_a_connection_the_provider_closed_is_replaced_once(self):
         r = self.relay(model="m")

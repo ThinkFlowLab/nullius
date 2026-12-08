@@ -174,14 +174,14 @@ class RunsByLaunch(unittest.TestCase):
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
         first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
                                 job_state=lambda _: ("done", None), jobs=self.temp.name)
-        second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
+        second = SimpleNamespace(state="paused", unanswered=False, plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
         with patch("nullius.workspace_runs.control_planned", return_value=""):
             self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
     def test_a_run_record_groups_its_jobs_and_names_the_ones_not_written_yet(self):
         plan = SimpleNamespace(name="sweep-0919", recipe={"agents": ["my-agent", "opencode", "claude-code"]}, runner="harbor",
                                jobs=[{"name": "sweep-0919-strong"}, {"name": "sweep-0919-weak"}, {"name": "sweep-0919-claude-code"}])
-        ex = SimpleNamespace(id="r1", plan=plan, state="paused", started=1.0, finished=None, job_state=lambda job_id: None, live_state=lambda job_id: "paused",
+        ex = SimpleNamespace(id="r1", plan=plan, state="paused", unanswered=False, started=1.0, finished=None, job_state=lambda job_id: None, live_state=lambda job_id: "paused",
                              jobs=self.temp.name, summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": "paused"})
         with patch.dict(execution.EXECUTIONS, {"r1": ex}, clear=True):
             html = self.get("/runs")
@@ -401,7 +401,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
     def test_a_run_record_from_another_workspace_is_not_a_launch_here(self):
         def ex_of(key, name, jobs_dir, state="running"):
             plan = SimpleNamespace(name=name, recipe={}, runner="harbor", jobs=[{"name": f"{name}-agent"}, {"name": f"{name}-nop"}])
-            return SimpleNamespace(id=key, plan=plan, state=state, started=1.0, finished=None, jobs=jobs_dir, job_state=lambda job_id: None, live_state=lambda job_id: state,
+            return SimpleNamespace(id=key, plan=plan, state=state, unanswered=False, started=1.0, finished=None, jobs=jobs_dir, job_state=lambda job_id: None, live_state=lambda job_id: state,
                                    summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": state})
         with tempfile.TemporaryDirectory() as elsewhere:
             records = {"away": ex_of("away", "elsewhere-0930", elsewhere),                 # launched into another workspace
