@@ -132,9 +132,12 @@ def _cut(text, n=4000):
     return text[: n // 4] + f"\n[... {len(text) - n} characters left out ...]\n" + text[-(3 * n // 4):]
 
 
-def _said(status: int, body: bytes) -> str:
+def _said(status: int, body: bytes, keys=()) -> str:
     """An error reply's message, then the provider's own reason beneath it when the message does not
-    say it (OpenRouter's ``error.metadata.raw``): the message of its JSON, else its text."""
+    say it (OpenRouter's ``error.metadata.raw``): the message of its JSON, else its text; ``keys`` cut
+    out before it is cut short, which would leave a key's first part."""
+    for k in exchange_store.secret_keys(keys):
+        body = body.replace(k.encode(), b"[REDACTED]")
     try:
         e = json.loads(body).get("error") or {}
         m = e.get("message") if isinstance(e, dict) else str(e)
@@ -1368,7 +1371,7 @@ class Relay:
                 if cost is not None:
                     rec["cost_usd"], rec["cost_from"] = cost, how
             if status != 200:
-                rec["error"] = cut_off or _clean(_said(status, body), self.secrets)
+                rec["error"] = cut_off or _clean(_said(status, body, self.secrets), self.secrets)
                 if status == 502 and pool.shut:
                     rec["stopped"] = True        # cut off as its relay stopped (cut()): the relay's doing, never the endpoint's
                 code, wait = _code(body), _retry_after(back)

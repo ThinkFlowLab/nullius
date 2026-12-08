@@ -1072,7 +1072,9 @@ class KeptAlive(BaseHTTPRequestHandler):
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
         if body.get("mode") == "quote-key":      # a refused key's 401 quotes it; streamed, in two parts that split it
             key = self.headers["Authorization"].split()[-1].encode()
-            said = b'{"error":{"message":"Incorrect API key provided: %s"}}' % key
+            said = b'{"error":{"message":"%sIncorrect API key provided: %s"}}' % (b"x" * body.get("pad", 0), key)
+            if body.get("plain"):
+                return self.reply(401, said[21:-3], "text/plain")
             if not body.get("stream"):
                 return self.reply(401, said, "application/json")
             said = b"data: %s\n\n" % said
@@ -1402,6 +1404,21 @@ class PassThroughTest(unittest.TestCase):
                 for name in names:
                     with open(os.path.join(folder, name), "rb") as f:
                         self.assertNotIn(b"sk-real", f.read(), (mode, name))
+
+    def test_a_quoted_key_is_cut_out_before_the_error_is_cut_to_length(self):
+        """The record keeps an error's first 300 characters, a text reply's first 200: a key quoted across
+        that cut left its first part in calls.jsonl, where no key shape tells redact it is one."""
+        key = "0f1e2d3c4b5a6978" * 4                  # no shape redact knows, as Together's
+        r = relay.Relay(self.base, key, tempfile.mkdtemp()).start()
+        self.addCleanup(r.stop)
+        for pad, plain in ((250, False), (160, True)):
+            status, _, _ = self.post(r, "u", "/chat/completions", {"model": "m", "mode": "quote-key", "pad": pad, "plain": plain})
+            self.assertEqual(status, 401)
+            self.assertIn("provided: [RED", r.calls("u")[-1]["error"])
+        for folder, _, names in os.walk(r.dir):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as f:
+                    self.assertNotIn(key[:12].encode(), f.read(), name)
 
     def test_a_run_refuses_such_a_key_before_it_starts(self):
         from nullius.standard.runner import run
