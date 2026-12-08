@@ -9,10 +9,12 @@ import shutil
 import tempfile
 import unittest
 from contextlib import ExitStack
+from html import unescape
 from pathlib import Path
 from unittest.mock import patch
 
-from nullius import execution, prerequisites
+from nullius import execution, prerequisites, workspace
+from .test_rerun_page import standard_job
 from .test_routes import web
 
 
@@ -96,6 +98,12 @@ class SuiteRoutes(unittest.TestCase):
         out = self.post("/new-run/runner", {"recipe": dict(CHECKS, benchmark="gsm8k", datasets=["test"])}).get_json()
         self.assertEqual((out["errors"], "suite" in out, out["review"][0][1]), ([], False, "Benchmark"))
         self.assertNotIn('href="/suites/gsm8k"', self.get("/benchmarks").get_data(as_text=True))
+    def test_a_member_s_job_page_says_the_tasks_its_benchmark_no_longer_has(self):
+        line = "smoke@2026-12 lists 1 task that GSM8K's dataset test does not hold: 9999"
+        standard_job(self.tmp / "jobs" / "m1", "m1", suite={"key": "smoke", "version": "2026-12", "member": "gsm8k.test", "participant": "nop",
+                                                            "unsupported": [], "missing": ["9999"], "missing_line": line})
+        web.shared.open_workspace(workspace.create(str(self.tmp / "workspaces"), [str(self.tmp / "jobs")], label="suite"))
+        self.assertIn(f'<div class="alert" id="suite-missing">{line}</div>', unescape(self.get("/job/m1").get_data(as_text=True)))
 
 if __name__ == "__main__":
     unittest.main()

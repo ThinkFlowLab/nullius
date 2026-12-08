@@ -111,6 +111,8 @@
 </div>
 {% endif %}
 
+{# a suite's member: the tasks its suite lists that its benchmark no longer has, as the command said them; the others ran #}
+{% if job.suite_missing %}<div class="alert" id="suite-missing">{{ job.suite_missing }}</div>{% endif %}
 {%- set shard_stop = job.budget and job.budget.stopped and job.budget.shards and not job.reruns %}
 {% if (job_cap and ((job_cap.closed and not job_cap.unknown) or (shard_stop and not job_cap.changed))) or (not job_cap and job.budget and job.budget.stopped and job.budget.max_usd) %}
 {# The run's own spending cap ended it (a Nullius standard run's --max-usd), or some of its shards at their share:

@@ -663,7 +663,7 @@ def job_uuid(job_dir: str, *, benchmark: str, plugged: str, model: str, dataset:
 
 def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str, provider: str, dataset: str, units: List[str],
                  concurrency: int, granted: bool, judge: str = "", backend: str = "local", image: str = "", boat_size: str = "",
-                 options: Optional[dict] = None, launch: str = "", shard: Optional[dict] = None, repeat: int = 1,
+                 options: Optional[dict] = None, launch: str = "", suite: Optional[dict] = None, shard: Optional[dict] = None, repeat: int = 1,
                  retries: int = 0, bench_options: Optional[dict] = None,
                  simulator: str = "", prices: Optional[dict] = None, units_file: Optional[dict] = None,
                  task_set: Optional[dict] = None, start_with: Optional[dict] = None,
@@ -676,7 +676,9 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     container (``backend``, ``image``) it is not. ``standard.options`` holds
     every option's value, the defaults included, so two runs read side by side
     say what differed. ``launch`` and ``shard``: a shard of a launch run over
-    several machines (``shard``), which ``merge`` reads back. ``units_file``:
+    several machines (``shard``), which ``merge`` reads back. ``suite``: the
+    suite run the job is a member of (``run SUITE``): its key, version, member,
+    participant and model, the members unsupported for its participant, and the tasks its benchmark no longer has (``missing``) with the line the run said of them (``missing_line``). ``units_file``:
     the file a run's units were listed in (``run.units_file``), its name, its
     sha256 and its units, said only for such a run. ``task_set``: the task
     set a run's units came from (``sets.record``): its id, name, revision,
@@ -725,7 +727,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"definitions": digests} if digests else {}),
                                 **({"network": network} if network else {}),
                                 **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
-                                **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
+                                **({"launch": launch} if launch else {}), **({"suite": suite} if suite else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),
                                 **({"task_set": task_set} if task_set else {}),
                                 **({"start_with": start_with} if start_with else {}),
