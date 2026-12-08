@@ -75,13 +75,13 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 - 12 tasks already pass before the agent acts. An agent that does nothing passes these: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20.
 - While a task runs, its app listens on every network interface and lets anyone who reaches it change its state, with no password: run it on a network you trust.
 - The Claude agent asks for claude-sonnet-4-6-20250514, an ID Anthropic does not serve: as published, its tasks fail. Nullius sends Claude Sonnet 4.6, the model the upstream's README names.
-- The gemini-pro agent asks for gemini-3-pro-preview, which Google has shut down: it cannot run as published, and is not offered.
+- The gemini-pro and gemini-cu agents ask for models Google lists as shut down (gemini-3-pro-preview, gemini-2.5-computer-use-preview-10-2025): they cannot run as published, and are not offered.
 - The agent's browser is the machine's Google Chrome when it has one in /usr/bin or /usr/local/bin, before the installed Chromium: the browser can differ between machines.
 
 ## Nullius limitations
 
-- Kimi K2.5 and Qwen 3.5 Plus, two of the paper's three agents, do not run here: their addresses are fixed in the upstream's code, so Nullius cannot route their calls. Only Gemini 3 Flash's runs compare with the paper's.
-- The upstream's claude-cu and gemini-cu agents are not brought in yet.
+- The kimi and qwen agents, Kimi K2.5 and Qwen 3.5 Plus, two of the paper's three, do not run here: their addresses are fixed in the upstream's code, so Nullius cannot route their calls. Only Gemini 3 Flash's runs compare with the paper's.
+- The upstream's claude-cu agent is not brought in yet.
 
 ## Cite
 

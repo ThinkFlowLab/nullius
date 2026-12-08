@@ -46,7 +46,7 @@
     "setting": "gemini-cu: vision_agents.GeminiComputerUseAgent, gemini-2.5-computer-use-preview-10-2025, GOOGLE_API_KEY",
     "values": "gemini-2.5-computer-use-preview-10-2025",
     "default": "gemini-2.5-computer-use-preview-10-2025",
-    "nullius": "not offered - not brought in yet: it imports playwright, which pyproject.toml leaves out; Google's deprecations page has its model shut down on 2026-07-28, though Google's model list still names it"
+    "nullius": "not offered - Google's deprecations and models pages have gemini-2.5-computer-use-preview-10-2025 shut down on 2026-07-28, and OpenRouter no longer lists it; it also imports playwright, which pyproject.toml leaves out"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
@@ -60,14 +60,14 @@
     "setting": "kimi: vision_agents.KimiVisionAgent, kimi-k2.5 at https://api.moonshot.ai/v1, KIMI_API_KEY",
     "values": "kimi-k2.5",
     "default": "kimi-k2.5",
-    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change"
+    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change; it also imports playwright, which pyproject.toml leaves out; Moonshot lists kimi-k2.5 as deprecated and plans to retire its K2 series by the end of December 2026"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
     "setting": "qwen: vision_agents.Qwen35VLAgent, qwen3.5-plus at https://dashscope-intl.aliyuncs.com/compatible-mode/v1, DASHSCOPE_API_KEY",
     "values": "qwen3.5-plus",
     "default": "qwen3.5-plus",
-    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change"
+    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change; it also imports playwright, which pyproject.toml leaves out"
   },
   {
     "entry": "evaluation/run_eval_parallel.py",
