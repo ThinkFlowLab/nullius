@@ -47,8 +47,8 @@ JUDGE_SCREENSHOTS = "15"                                # run_eval.sh's --max_at
 KEPT = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "XDG_RUNTIME_DIR",
         "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 STOP_SECONDS = 30
-# the core waits for answer turn_seconds, and for score score_seconds, on its monotonic clock: each bound is on
-# the same clock, early enough for the stop (STOP_SECONDS) and the reply
+# each request's deadline (driver.deadline), taken onto the monotonic clock as the request comes: each bound ends
+# early enough for the stop (STOP_SECONDS) and the reply
 MARGIN_SECONDS = 120
 
 
@@ -61,6 +61,14 @@ class VerifierError(RuntimeError):
 
 
 class CancelledError(RuntimeError):
+    pass
+
+
+class AgentTimeoutError(RuntimeError):
+    pass
+
+
+class VerifierTimeoutError(RuntimeError):
     pass
 
 
@@ -163,7 +171,7 @@ def _task_dir(dir, task):
     return found[0]
 
 
-def answer(unit, dir, setup, model, base_url, key, **_):
+def answer(unit, dir, setup, model, base_url, key, deadline, **_):
     task = _task(unit)
     if setup == "model":
         model = _load(STANDARD_FILE)["setups"]["model"]["runs_as"]      # the relay sends the model chosen
@@ -174,7 +182,7 @@ def answer(unit, dir, setup, model, base_url, key, **_):
     observation = os.environ.get("NULLIUS_OPTION_OBSERVATION", "screenshots")
     if observation not in FLAGS:
         raise RuntimeError(f"unknown observation {observation}")
-    until = time.monotonic() + _load(STANDARD_FILE)["setups"]["original"]["turn_seconds"] - MARGIN_SECONDS
+    until = time.monotonic() + deadline - time.time() - MARGIN_SECONDS
     if os.path.lexists(os.path.join(dir, RESULTS)):     # an earlier attempt's folder, kept aside
         os.replace(os.path.join(dir, RESULTS), os.path.join(dir, f"{RESULTS}.{time.time_ns()}"))
     os.makedirs(os.path.join(dir, DOWNLOADS), exist_ok=True)
@@ -185,7 +193,10 @@ def answer(unit, dir, setup, model, base_url, key, **_):
     argv = [sys.executable, os.path.join(UP, "run.py"), "--test_file", os.path.join(dir, TEST_FILE),
             "--api_key", key, "--api_model", model, "--output_dir", os.path.join(dir, RESULTS),
             "--download_dir", os.path.join(dir, DOWNLOADS), *FLAGS[observation]]
-    code = _run(argv, dir, env, until, os.path.join(dir, LOG))
+    try:
+        code = _run(argv, dir, env, until, os.path.join(dir, LOG))
+    except EnvironmentSetupError as e:                  # its time ran out: the agent's
+        raise AgentTimeoutError(str(e)) from None
     if code:
         raise EnvironmentSetupError(f"run.py exited {code}: " + _tail(os.path.join(dir, LOG)))
     task_dir = _task_dir(dir, task)
@@ -197,18 +208,18 @@ def answer(unit, dir, setup, model, base_url, key, **_):
     return {"answer": said if isinstance(said, str) else "", "model": model}
 
 
-def _judge(task_dir, judge, log):
+def _judge(task_dir, judge, log, deadline):
     """auto_eval_one.py on the task's folder: {"result": 1, 0 or None, "said": the judge's reply}."""
     out = os.path.join(os.path.dirname(task_dir), "judged.json")
     env = _base_env()
     argv = [sys.executable, JUDGE, UP, task_dir, out, JUDGE_SCREENSHOTS]
     if judge:
         argv += [judge["model"], judge["base_url"], judge["key"]]
-    until = time.monotonic() + _load(STANDARD_FILE).get("limits", {}).get("score_seconds", 600) - MARGIN_SECONDS
+    until = time.monotonic() + deadline - time.time() - MARGIN_SECONDS
     try:
         code = _run(argv, os.path.dirname(task_dir), env, until, log)
     except EnvironmentSetupError:                       # auto_eval asks again until it has a reply: the judge's failure
-        raise VerifierError("the judge gave no verdict in time: " + _tail(log))
+        raise VerifierTimeoutError("the judge gave no verdict in time: " + _tail(log))
     if code or not os.path.exists(out):
         raise VerifierError(f"auto_eval exited {code}: " + _tail(log))
     return _load(out)
@@ -227,7 +238,7 @@ def _control_dir(dir, task):
     return task_dir
 
 
-def score(unit, dir, setup=None, judge=None, **_):
+def score(unit, dir, setup=None, judge=None, deadline=None, **_):
     task = _task(unit)
     if setup is None:                                   # the core sends a control's unit no setup
         task_dir = _control_dir(dir, task)
@@ -237,7 +248,7 @@ def score(unit, dir, setup=None, judge=None, **_):
         raise VerifierError("no judge: the official one, gpt-4-vision-preview, is retired; run with --judge-model")
     else:
         task_dir = _task_dir(dir, task)
-    r = _judge(task_dir, judge, os.path.join(dir, "judge.log"))
+    r = _judge(task_dir, judge, os.path.join(dir, "judge.log"), deadline)
     if r["result"] is None:
         raise VerifierError("the judge's reply says neither SUCCESS nor NOT SUCCESS: " + str(r["said"])[-300:])
     passed = r["result"] == 1

@@ -132,11 +132,11 @@ class Agreement(unittest.TestCase):
                 for root in row["roots"]:
                     self.assertIn(f'<span class="mono">{html.escape(root)}</span>', roots)
                 self.assertIn(row["opened"][:16].replace("T", " "), block)
+                cells = re.findall(r"<td[^>]*>(.*?)</td>", re.sub(r"<template.*?</template>", "", block, flags=re.S), re.S)
+                self.assertEqual([str(row["runs"]), str(row["checks"])], [" ".join(re.sub(r"<[^>]+>", " ", c).split()) for c in cells[2:4]])
         # the open workspace is the one the page marks, its label in the rename box
         self.assertEqual(rows[0]["name"], self.ws.name)
         self.assertIn(f'value="{html.escape(self.ws.label)}"', page)
-        # and the cache the CLI counts is what the page counts: the jobs the pages read
-        self.assertEqual(rows[0]["n_cached"], len(parse.find_job_dirs(self.roots)))
         self.assertEqual(sorted(j["job_id"] for j in rows[0]["jobs"]),
                          sorted(j.job_id for j in parse.load_all(self.roots)))
         code, text = cli(workspace_cli.main, ["list", "--home", self.home])

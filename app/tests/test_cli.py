@@ -26,7 +26,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from nullius import workspace, workspace_cli, paths
+from nullius import execution, workspace, workspace_cli, paths
 from nullius.compare import cli as compare_cli
 from nullius.runs import cli as runs_cli
 from nullius.runs import parse
@@ -345,12 +345,20 @@ class Workspaces(Scratch):
         # and the listing prints ids and counts, never a record
         errored_job(self.tmp)
         home, ws = workspace_home(self.tmp, [self.tmp], "Errored")
-        before = snapshot(home)
+        errored_job(self.tmp, "errored-since")                         # one its cache does not hold: read, not kept
+        with open(os.path.join(errored_job(self.tmp, "two-agents"), "config.json"), "w", encoding="utf-8") as fh:
+            json.dump({"agents": [{"name": a, "model_name": "local/m"} for a in ("agent-x", "agent-y")]}, fh)   # and a trial of neither: 3 runs
+        runs = tempfile.mkdtemp(prefix="nullius-runs-"); self.addCleanup(shutil.rmtree, runs, True)
+        left = execution.Execution(execution.Plan(name="left", script="true", jobs=[{"name": "left-a"}]), root=runs)
+        left._pending = {"job": "left-a", "from": 0, "said": [["  ✓ left-a · task-1 · resolved", 40]]}
+        left._save()                                    # lines a Nullius gone meanwhile left: the next one settles them
+        before = snapshot(home), snapshot(runs)
         no_socket = patch.object(socket, "socket", side_effect=AssertionError("socket opened"))
         here = os.getcwd()
         os.chdir(self.cwd)
         try:
-            with no_socket, patch.object(workspace, "load_jobs", side_effect=AssertionError("parsed")), \
+            with no_socket, patch.dict(os.environ, {"RUNS_DIR": runs}), \
+                    patch.object(execution.Execution, "_credentials", side_effect=AssertionError("a key read")), \
                     patch.object(workspace, "touch", side_effect=AssertionError("opened")), \
                     patch.object(workspace, "save", side_effect=AssertionError("saved")):
                 for argv in (["list", "--home", home], ["list", "--home", home, "--json"]):
@@ -358,9 +366,11 @@ class Workspaces(Scratch):
                         self.assertEqual(workspace_cli.main(argv), 0)
                     self.assertNotIn(SECRET, so.getvalue() + se.getvalue())
                     self.assertIn("errored-job", so.getvalue())
+                listed = json.loads(so.getvalue())[0]
+                self.assertEqual((listed["runs"], listed["checks"]), (5, 0))             # the ones not cached counted too
         finally:
             os.chdir(here)
-        self.assertEqual(snapshot(home), before)
+        self.assertEqual((snapshot(home), snapshot(runs)), before)
         self.assertEqual(ws.opened, workspace.load(home, ws.name).opened)
         self.assertCwdUntouched()
 

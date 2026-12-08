@@ -46,6 +46,18 @@ class SetupChecks(unittest.TestCase):
                     env = proc.call_args.args[2]
                     self.assertEqual(env[container.CHECK_IMAGE], "nullius/base:test")
 
+    @mock.patch.object(container, "unusable", return_value=None)
+    def test_a_local_run_with_container_checks_sweeps_its_job_when_it_ends_early(self, usable):
+        r = self.runner()
+        driver = mock.Mock(**{"request.side_effect": RuntimeError("driver killed")})
+        with mock.patch.object(container, "present", return_value=True), \
+             mock.patch.object(container, "base_image", return_value="nullius/base:test"), \
+             mock.patch.object(run.Run, "driver", return_value=driver), \
+             mock.patch.object(container, "sweep") as sweep:
+            with self.assertRaisesRegex(RuntimeError, "driver killed"):
+                r.start()
+        sweep.assert_called_with(r.name)     # a check container its killed driver left carries the job's label
+
     @mock.patch.object(container, "unusable", return_value="daemon unavailable")
     def test_no_docker_requires_consent_before_any_work(self, usable):
         with self.assertRaisesRegex(run.Refused, "--unsandboxed"):

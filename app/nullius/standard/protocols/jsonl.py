@@ -4,7 +4,10 @@ The benchmark's driver and a Module are both this: a process started from
 its definition's command, a request written as one JSON line on its stdin
 (``{"op": ..., ...}``), one JSON line back on its stdout. A reply carrying
 ``error`` is raised as :class:`Failed`; anything that is not one JSON object
-line, or no reply within the timeout, is raised too, naming what it got.
+line, or no reply within the timeout, is raised too, naming what it got, and
+closes the program, which a later request finds ended.
+A program that asks is sent with each request when that timeout ends
+(``deadline``, in seconds since the epoch).
 Its stderr goes to a log file, never into the reply.
 """
 from __future__ import annotations
@@ -17,6 +20,7 @@ from nullius.standard.protocols.cancellation import reply as wait_reply
 import signal
 import subprocess
 import threading
+import time
 from typing import List, Optional
 
 
@@ -29,9 +33,9 @@ class NoReply(Failed):
 
 
 class Proc:
-    def __init__(self, cmd: List[str], cwd: str, env: dict, log: str, stopped=None):
+    def __init__(self, cmd: List[str], cwd: str, env: dict, log: str, stopped=None, deadline: bool = False):
         self.cmd, self.cwd, self.env, self.log = cmd, cwd, env, log
-        self.stopped = stopped
+        self.stopped, self.deadline = stopped, deadline
         self.p: Optional[subprocess.Popen] = None
         self.lines: "queue.Queue[Optional[str]]" = queue.Queue()
         self.unanswered = False          # a request the stop cut short: its late reply may still come
@@ -59,6 +63,10 @@ class Proc:
             raise CancelledError("the run was stopped")
         if self.p is None:
             self.start()
+        elif self.p.stdin.closed:                # closed: never started again, a reply it owed may still be queued
+            raise Failed(f"{op}: the program had already ended")
+        if self.deadline:                # when its reply stops being waited for: it can end its work first, saying why
+            kw["deadline"] = time.time() + timeout
         try:
             self.p.stdin.write(json.dumps(dict(kw, op=op)) + "\n")
             self.p.stdin.flush()
@@ -76,15 +84,19 @@ class Proc:
             raise
         if line is None:
             raise Failed(f"{op}: the program ended without replying ({self._tail()})")
+        # a line that is no reply (prints go to stderr) closes the program: its reply would answer the next request
         try:
             line.encode()                        # raises on a byte that was not UTF-8, read as a lone surrogate
         except UnicodeEncodeError:
+            self.close()
             raise Failed(f"{op}: the reply is not UTF-8: {line[:200].encode(errors='surrogateescape')!r}")
         try:
             reply = json.loads(line)
         except ValueError:
+            self.close()
             raise Failed(f"{op}: the reply is not JSON: {line[:200]!r}")
         if not isinstance(reply, dict):
+            self.close()
             raise Failed(f"{op}: the reply is not an object")
         if reply.get("error"):
             raise Failed(f"{op}: {reply['error']}")

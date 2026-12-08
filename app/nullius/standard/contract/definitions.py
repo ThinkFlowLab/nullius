@@ -449,6 +449,11 @@ def driver_install(bench: dict) -> dict:
             "install": (bench.get("driver") or {}).get("install") or {}, "upstream": bench.get("upstream") or {}}
 
 
+def asks_deadline(bench: dict) -> bool:
+    """Whether every start of the benchmark's driver sends each request its deadline (``driver.deadline``)."""
+    return bool((bench.get("driver") or {}).get("deadline"))
+
+
 def _install_block(d: dict, inst: dict) -> List[str]:
     bad = []
     for p in inst.get("npm") or []:
@@ -1809,6 +1814,8 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad += _command("driver.list_command", drv["list_command"], {"here"})
             if "task_given" in drv and not isinstance(drv["task_given"], bool):
                 bad.append("driver.task_given: true or false - whether the driver is told when the agent is given its task")
+            if "deadline" in drv and not isinstance(drv["deadline"], bool):
+                bad.append("driver.deadline: true or false - whether each request is told when its reply stops being waited for")
         bad += _mcp_servers(d.get("mcp_servers"), isinstance(drv, dict) and "install" in drv)
         ds = d.get("datasets")
         if not isinstance(ds, list) or not ds:
