@@ -138,8 +138,8 @@
 .lb-chart-pair svg .lb-label:is(:hover, :focus-within) .lb-me { fill: var(--accent); }
 .lb-chart-pair svg .lb-me { fill: var(--text); font-weight: 600; }
 .lb-chart-pair svg .lb-versus { fill: var(--series-2); }
-.lb-wedge { fill: var(--accent); opacity: .14; }
-.lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.lb-wedge { fill: var(--accent); opacity: .14; pointer-events: none; }
+.lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .lb-radar-line.lb-comparison { stroke: var(--series-2); stroke-dasharray: 4 4; }
 .lb-point { fill: var(--accent); cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform 150ms; outline: none; }
 .lb-point.lb-comparison { fill: var(--series-2); cursor: default; }

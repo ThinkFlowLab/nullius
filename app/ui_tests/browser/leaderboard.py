@@ -701,6 +701,23 @@ class LeaderboardBrowser(unittest.TestCase):
             expect(strips.locator('.lb-track u')).to_have_count(0)     # no other average tick
         self.assertFalse(self.errors)
 
+    def test_an_average_node_inside_the_agent_s_area_opens_its_card(self):
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
+            key: labels.check({"schema": 1, "labels": [{"axes": ["Retrieval", "Closed-book knowledge", "Communication"]}] if key == "gaia" else []},
+                              [b for b in benchmarks if b["key"] == key]) for key in {b["key"] for b in benchmarks}}))
+        self.open("/leaderboard")
+        expect(self.page.locator('#leaderboard-radars [data-vs-select]')).to_have_value('average')
+        radar = self.page.locator('[data-chart="radars-capabilities"]')
+        node = radar.locator('circle.lb-comparison[data-axis="Closed-book knowledge"]')
+        node.scroll_into_view_if_needed()
+        self.page.wait_for_timeout(600)                                 # the radar's reveal settles
+        # Codex 100%, the Average 75%: the node lies inside Codex's filled area
+        at = node.evaluate("e=>{const b=e.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}}")
+        self.page.mouse.move(0, 0)
+        self.page.mouse.move(at["x"], at["y"], steps=4)
+        expect(self.page.locator('#lb-evidence strong')).to_have_text('Closed-book knowledge · Average')
+        self.assertFalse(self.errors)
+
     def test_a_phone_scrolls_the_table_not_the_page(self):
         for width in (360, 390):
             self.page.set_viewport_size({"width": width, "height": 900})
