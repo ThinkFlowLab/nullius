@@ -352,7 +352,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         def standard(job, control=""):
             path = Path(job.dir) / "config.json"
             cfg = json.loads(path.read_text())
-            cfg.update(runner="standard", runner_label="Nullius",
+            cfg.update(runner="standard", runner_label="Nullius", runner_items=["problem", "problems"],
                        standard={"control": {"name": control, "source": "nullius"}} if control else {})
             path.write_text(json.dumps(cfg))
             return parse.parse_job(job.dir)
@@ -365,6 +365,8 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
              ["running", "queued"], "Not checked yet: a control has not finished."),
             ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": "CancelledError"}},
              ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),           # Stop cut b short
+            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {}}, {"nop": {"a": 0}},           # before the agent wrote its job
+             ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),
             ({"state": "failed", "launched": "oracle", "part": 2, "ends": {"my-agent": done, "nop": done, "oracle": dict(done, rc=1)}},
              {"nop": {t: 0 for t in "abcd"}, "oracle": {"a": 1}}, ["finished", "failed"], "Task checks incomplete: oracle failed."),
             ({"state": "done", "launched": "oracle", "part": 2, "ends": {a: done for a in agents}},
@@ -374,7 +376,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         )
         for record, written, states, line in cases:
             with self.subTest(record["state"], line=line), tempfile.TemporaryDirectory() as root:
-                self.jobs = [standard(write_job(root, "std-1113-my-agent", "my-agent", {t: 1 for t in "abcd"}, n_tasks=4))]
+                self.jobs = [standard(write_job(root, "std-1113-my-agent", "my-agent", {t: 1 for t in "abcd"}, n_tasks=4))] if "my-agent" in record["ends"] else []
                 for c, trials in written.items():
                     job = write_job(root, f"std-1113-{c}", c, trials, n_tasks=4)
                     if len(trials) < 4:
@@ -386,6 +388,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
                     html = self.get("/runs")
                 block = next(b for b in blocks(html) if 'data-launch="run:r5"' in b)
                 self.assertIn("· 1 run · 2 checks</span>", block)
+                self.assertIn("tb-small · 4 problems", text_of(block))                    # the benchmark's word, with or without an agent job
                 self.assertEqual(block.count("<tr class="), 3)                       # every run counted is drawn
                 self.assertEqual(re.findall(r'<tr class="la-control st-([^"]+)" data-control="(\w+)"', block),
                                  list(zip(states, ("nop", "oracle"))))
