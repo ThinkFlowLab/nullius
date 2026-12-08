@@ -348,7 +348,10 @@ def _hollow(path: str, body: bytes) -> Optional[tuple]:
         return 502, "no reply"
     if not isinstance(got, dict):
         return 502, "no reply"
-    if read_reply(path, body, False):
+    try:
+        if read_reply(path, body, False):
+            return None
+    except Exception:                            # a reply's shape with a field of another type: passed on as it came
         return None
     code = got["error"].get("code") if isinstance(got.get("error"), dict) else None
     code = code if isinstance(code, int) and not isinstance(code, bool) and 400 <= code < 600 else None
@@ -408,6 +411,8 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         try:
             ev = json.loads(data)
         except ValueError:
+            continue
+        if not isinstance(ev, dict):             # an event that is no object says nothing
             continue
         kind = ev.get("type")
         if kind == "message_start":
@@ -1337,7 +1342,10 @@ class Relay:
                 if status == 200 and not retrieval and self.max_calls and agent_route(tag) and isinstance(req, dict) and req.get("model") and not _free(rest):
                     with self.lock:
                         self.answered[tag] = self.answered.get(tag, 0) + 1
-                rec["reply"] = read_reply(rest, body, streamed)
+                try:
+                    rec["reply"] = read_reply(rest, body, streamed)
+                except Exception:                # a field of a type no API gives: unread, the call recorded all the same
+                    rec["reply"] = {}
                 try:
                     rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), self.secrets).items()
                                          if k not in rec["reply"]})

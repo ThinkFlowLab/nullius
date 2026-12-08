@@ -292,6 +292,25 @@ class TheRelay(WithUpstream):
         self.assertEqual(relay.reply_facts("/chat/completions", b"not json", False), {})
         self.assertEqual(relay.reply_facts("/chat/completions", b"data: [1]\n\ndata: {\"error\": 5}\n\n", True), {})
 
+    def test_a_reply_of_a_shape_no_api_gives_reaches_its_caller_and_is_recorded(self):
+        """An event that is no object is skipped and the rest of its stream read; a field of another type leaves the
+        reply unread. Either way the caller has the reply as it came, and the call its record."""
+        r = self.relay(model="m-run")
+        usage = relay._usage({"prompt_tokens": 3, "completion_tokens": 1})
+        odd = [(b"data: null\n\n" + CHAT_SSE, True, usage), (b'data: "x"\n\ndata: [1, 2]\n\ndata: 7\n\n' + CHAT_SSE, True, usage),
+               (b'data: {"choices": 5}\n\n' + CHAT_SSE, True, None),
+               (b'data: {"choices": [{"delta": {"tool_calls": [3]}}]}\n\n' + CHAT_SSE, True, None),
+               (b'data: {"type": "content_block_start", "content_block": "x"}\n\n' + CHAT_SSE, True, None),
+               (json.dumps({"choices": [5]}).encode(), False, None),
+               (json.dumps({"choices": [{"message": {"content": "ok", "tool_calls": "x"}}]}).encode(), False, None)]
+        for n, (body, streamed, said) in enumerate(odd, 1):
+            for asked in {streamed, True}:       # a reply that is no stream, to a caller that asked for one too
+                with self.subTest(body=body, asked=asked):
+                    Upstream.next = (200, "text/event-stream" if streamed else "application/json", body)
+                    self.assertEqual(post(r.url(f"u{n}{asked:d}") + "/chat/completions", body_for("/chat/completions", asked)), body)
+                    calls = r.calls(f"u{n}{asked:d}")
+                    self.assertEqual([(c["status"], c["reply"].get("usage")) for c in calls], [(200, said)])
+
     def test_a_failed_responses_stream_is_read_beside_its_facts(self):
         """The facts are read apart: a failed Responses stream's text, tool calls and usage are read from its
         ``response.failed`` event, its error beside them."""
