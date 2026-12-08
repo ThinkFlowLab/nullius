@@ -93,27 +93,29 @@ def bound(req: dict, raw: bytes, row: dict, path: str = "", seen: Optional[int] 
     JSON whole, less what it carries as base64 - at the dearer of the input
     and the cache-write price. Output: ``seen``, the average reply the run
     has had from this model, or ``OUTPUT`` before any; never more than the
-    limit the call names or the row's own. An embeddings call has none.
+    limit the call names (Gemini's, in its ``generationConfig``) or the row's own. An embeddings call has none.
     ``output`` False: the request alone, which is no guess."""
     tokens = math.ceil(max(0, len(raw) - _blobs(req)) / 3)
     row = prices.rates(row, tokens)
     rate = max(row["input"], row.get("cache_write") or 0, row.get("cache_write_1h") or 0)
     out = 0
     if output and not path.split("?")[0].endswith("/embeddings"):
-        named = [req.get(k) for k in _LIMITS if isinstance(req.get(k), int) and not isinstance(req.get(k), bool) and req.get(k) > 0]
+        config = req.get("generationConfig") or req.get("generation_config")
+        said = [req.get(k) for k in _LIMITS] + ([config.get("maxOutputTokens"), config.get("max_output_tokens")] if isinstance(config, dict) else [])
+        named = [x for x in said if isinstance(x, int) and not isinstance(x, bool) and x > 0]
         out = min(x for x in (named[0] if named else None, row.get("max_output"), seen or OUTPUT) if x)
     return (tokens * rate + out * row["output"]) / 1e6
 
 
 def _blobs(v) -> int:
     """Characters of a request that are an encoded file, not a prompt: a
-    ``data:`` address, a block's base64 ``data``."""
+    ``data:`` address, a block's base64 ``data``, Gemini's inline ``data``."""
     if isinstance(v, str):
         return len(v) if v.startswith("data:") else 0
     if isinstance(v, list):
         return sum(_blobs(x) for x in v)
     if isinstance(v, dict):
-        if v.get("type") == "base64" and isinstance(v.get("data"), str):
+        if (v.get("type") == "base64" or isinstance(v.get("mimeType") or v.get("mime_type"), str)) and isinstance(v.get("data"), str):
             return len(v["data"])
         return sum(_blobs(x) for x in v.values())
     return 0

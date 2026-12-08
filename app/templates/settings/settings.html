@@ -64,7 +64,7 @@
     </div>
     <div class="st-nav-group">
       <div class="st-nav-label">Evaluation</div>
-      {{ section_link('providers', 'Model providers', 'module', 'openrouter openai anthropic openai-compatible local endpoint ollama vllm api key model_api_url') }}
+      {{ section_link('providers', 'Model providers', 'module', 'openrouter openai anthropic google gemini openai-compatible local endpoint ollama vllm api key model_api_url') }}
       {% set access_search = namespace(words='agent keys agent_keys cursor copilot dataset credentials token licence benchmark access') %}
       {% for b in benchmark_access %}{% set access_search.words = access_search.words ~ ' ' ~ b.title %}{% for s in b.needs %}{% set access_search.words = access_search.words ~ ' ' ~ s.name ~ ' ' ~ s.summary %}{% endfor %}{% endfor %}
       {{ section_link('data-providers', 'Data providers', 'cloud-down', 'hugging face huggingface hf_token docker hub login registry token dataset pull limit') }}

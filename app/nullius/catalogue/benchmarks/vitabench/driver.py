@@ -77,7 +77,7 @@ The user says:""",
 ENDED_CALL = "Error: the conversation has ended ({why}); this call was not made."
 RESTARTED_CALL = "Error: the conversation was started again; this call was not made."
 GATHER = 0.1                                          # how close together calls are parallel ones
-WAIT = 590                     # under the 600 s a turn's answer is given
+REPLY_SECONDS = 10             # what a turn keeps of its time, before its deadline, for this driver's own reply
 STATE, _TASKS = {}, {}
 _CURRENT = [None]              # the conversation running: a driver holds one unit at a time
 
@@ -269,12 +269,13 @@ class Conversation:
             if self.given == self.attempt:
                 self.inbox.put(("said", text, self.given))
 
-    def next(self):
+    def next(self, deadline):
         """What the user says next - in a new attempt, with ``restart`` - or done."""
+        wait = max(0.0, deadline - REPLY_SECONDS - time.time())
         try:
-            what, value, attempt = self.out.get(timeout=WAIT)
+            what, value, attempt = self.out.get(timeout=wait)
         except queue.Empty:
-            raise TimeoutError(f"the conversation did not answer in {WAIT} s")
+            raise TimeoutError(f"the conversation did not answer in {int(wait)} s")
         if what == "done":
             return {"done": True}
         with self.lock:
@@ -360,7 +361,7 @@ def _leave():
     _CURRENT[0] = None
 
 
-def units(dataset, setup=None):
+def units(dataset, setup=None, **_):
     return {"units": list(tasks())}
 
 
@@ -375,7 +376,7 @@ def describe(dataset=None, **_):
     return {"units": out}
 
 
-def setup(unit, dir, attempt=None):
+def setup(unit, dir, attempt=None, **_):
     t = task(unit)
     _leave()
     env, language = environment(t), dataset()[1]
@@ -389,23 +390,23 @@ def setup(unit, dir, attempt=None):
             "mcp": [{"name": "vita", "server": "vita", "env": {"VITA_AT": c.at}}]}
 
 
-def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
+def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None, deadline=None):
     st, t = _state(unit), task(unit)
     c = st["conversation"]
     if not transcript:
         args = run_args(t, "nullius_acp", simulator, judge, attempt, "heard_")
         st.update(judge=judge["model"], args=args)
         c.start(llm_agent="nullius-acp", llm_args_agent={}, **args)
-        return c.next()
+        return c.next(deadline)
     if c.thread is None:
         raise ValueError("the conversation was not started: the first turn has an empty transcript")
     if c.over is not None:
         return {"done": True}
     c.said((transcript[-1].get("text") or "") if transcript[-1].get("role") == "agent" else "")
-    return c.next()
+    return c.next(deadline)
 
 
-def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None):
+def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, attempt=None, **_):
     """The original: the upstream's own agent as ``model``, its --agent, --enable-think and model settings the run's options."""
     if setup != "original":
         raise ValueError(f"VitaBench has no {setup} setup")
@@ -425,7 +426,7 @@ def answer(unit, dir, setup, model, base_url, key, simulator=None, judge=None, a
     return {"answer": said[-1] if said else ""}
 
 
-def score(unit, dir, transcript, answer, judge=None, setup=None):
+def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
     st, t = _state(unit), task(unit)
     c = st["conversation"]
     try:

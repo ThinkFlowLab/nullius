@@ -95,11 +95,12 @@ class Tabs(unittest.TestCase):
             self.assertIn(body["label"], self.get("/agents").get_data(as_text=True))
 
     def test_catalogue_pages_match_uncached_reads(self):
-        for route in ("/agents", "/agents/fake", "/new-run", "/recipes", "/settings"):
+        for route in ("/agents", "/agents/fake", "/new-run", "/recipes", "/settings?embedded=1"):
             with self.subTest(route=route):
-                cached = self.get(route).data
+                cached = self.get(route)
+                self.assertEqual(cached.status_code, 200)                       # a redirect would pass unrendered
                 with patch.object(definitions, "_read_once", side_effect=lambda key, read: read()):
-                    self.assertEqual(self.get(route).data, cached)
+                    self.assertEqual(self.get(route).data, cached.data)
 
     def test_active_catalogue_tree_is_open_before_javascript(self):
         for url, tree in (("/kits/agent-task-v1", "kits"), ("/agents/fake", "agent"), ("/modules/fakemem", "module")):
@@ -403,11 +404,23 @@ class Tabs(unittest.TestCase):
         self.assertTrue(plan.jobs[0]["name"].endswith("__fake-2.0"))
         self.assertTrue(plan.name.startswith("check-fake-2.0-"))
 
+    def test_prove_its_ports_offers_only_the_providers_that_serve_what_it_speaks(self):
+        # the fake agent speaks chat, which Anthropic does not serve: its command would refuse it
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789"}):
+            form = self.get("/agents/fake").get_data(as_text=True).split('<details class="std-check">')[1]
+        self.assertIn('<select name="provider"><option value="openai">OpenAI</option></select>', form)
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789", "OPENAI_API_KEY": ""}):
+            form = self.get("/agents/fake").get_data(as_text=True).split('<details class="std-check">')[1]
+        self.assertNotIn('name="provider"', form)
+        self.assertIn("A key for OpenRouter, OpenAI or OpenAI-compatible is needed first", form)
+
     def test_check_refuses_without_the_yes_the_token_or_a_set_provider(self):
         csrf = self.csrf()
         for form in ({"csrf": csrf, "provider": "openai", "model": "m"},                               # an agent, no yes
-                     {"csrf": csrf, "provider": "openrouter", "model": "m", "unsandboxed": "yes"}):    # its key not set
-            r = self.client.post("/agents/fake/check", data=form, headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
+                     {"csrf": csrf, "provider": "openrouter", "model": "m", "unsandboxed": "yes"},     # its key not set
+                     {"csrf": csrf, "provider": "anthropic", "model": "m", "unsandboxed": "yes"}):     # set, and serves no chat
+            with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789"}):
+                r = self.client.post("/agents/fake/check", data=form, headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
             self.assertEqual(r.status_code, 302)
         r = self.client.post("/agents/fake/check", data={"provider": "openai", "model": "m", "unsandboxed": "yes"}); self.addCleanup(r.close)
         self.assertEqual(r.status_code, 403)
@@ -678,6 +691,27 @@ class StandardPieces(unittest.TestCase):
         panel = html[html.index('id="standard"'):html.index('id="datasets"')]
         self.assertIn('type="hidden" name="dataset" value="humaneval"', panel)                # a single one: a fixed value
         self.assertNotIn('<select name="dataset">', panel)
+
+    def test_run_control_checks_offers_only_the_providers_its_judge_speaks(self):
+        def panel():
+            html = self.get("/benchmarks/browsecomp").get_data(as_text=True)
+            return html[html.index('id="standard"'):html.index('id="datasets"')]
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789"}):
+            got = panel()
+            self.get("/benchmarks/browsecomp")
+            with self.client.session_transaction() as s:
+                csrf = s["csrf"]
+            r = self.client.post("/benchmarks/browsecomp/prove", data={"csrf": csrf, "provider": "anthropic", "limit": "1"},
+                                 headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
+        self.assertIn('<select name="provider"><option value="openai">OpenAI</option></select>', got)      # Anthropic serves no chat
+        self.assertEqual((r.status_code, self.started), (302, []))                                       # a refused one never starts
+        with self.client.session_transaction() as s:
+            self.assertIn("does not serve what BrowseComp", str(s["_flashes"]))
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789", "OPENAI_API_KEY": ""}):
+            got = panel()
+        self.assertNotIn('name="provider"', got)
+        self.assertIn("The judge needs a key for OpenRouter, OpenAI or OpenAI-compatible first", got)
+        self.assertNotIn(">Run checks</button>", got)
 
     def test_selected_proofs_are_shown_beside_dataset_proofs(self):
         from nullius.standard.proofs import prove

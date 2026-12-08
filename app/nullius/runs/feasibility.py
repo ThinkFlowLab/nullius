@@ -28,7 +28,7 @@ feasible only when both sides ran and said the right thing:
                          verifier is unstable; whatever oracle said, the
                          task is not feasible
     missing              a side is absent (never ran, or not in this
-                         workspace) or recorded no outcome
+                         workspace), was stopped, or recorded no outcome
     setup_failure        a side failed before the verifier ran — an
                          environment, image, API or agent error — so the
                          task was not exercised
@@ -80,13 +80,14 @@ DESCRIPTIONS = {
     TASK_BROKEN: "The empty solution failed previously passing tests. Because nop changes nothing, the task is broken or its verifier is unstable. The failures are named. Not feasible, whatever the oracle did.",
     REFERENCE_REJECTED: "Both controls reached the verifier, and it rejected the reference solution. The task cannot be passed as shipped.",
     SETUP_FAILURE: "A control failed before verification because of an environment build, image, API or agent error. The task was not exercised on that side.",
-    MISSING: "A control has no recorded outcome for this task: it did not run, ran elsewhere, or recorded nothing. Not validated.",
+    MISSING: "A control has no recorded outcome for this task: it did not run, was stopped, ran elsewhere, or recorded nothing. Not validated.",
 }
 
 # Outcomes that mean a control reached the verifier and was rejected.
 _REJECTED = {classify.FAILED_VERIFICATION, classify.PATCH_FAILED_TESTS, classify.PATCH_NOT_APPLIED, classify.NO_PATCH}
-# Outcomes that mean the control failed before the verifier could say anything.
-_FAILED_BEFORE_VERIFIER = classify.INFRA_OUTCOMES | {classify.AGENT_ERROR}
+# Outcomes that mean the control failed before the verifier could say anything. A trial its run's Stop cut short
+# failed nothing: it is unscored.
+_FAILED_BEFORE_VERIFIER = (classify.INFRA_OUTCOMES - {classify.CANCELLED}) | {classify.AGENT_ERROR}
 
 _SUFFIX = re.compile(r"-(?:bracket-)?(?:nop|oracle)$")
 
@@ -129,7 +130,7 @@ class Side:
 
     @property
     def unscored(self) -> bool:
-        return not self.present or self.outcome == classify.UNKNOWN
+        return not self.present or self.outcome in (classify.UNKNOWN, classify.CANCELLED)
 
     @property
     def broke_tests(self) -> bool:

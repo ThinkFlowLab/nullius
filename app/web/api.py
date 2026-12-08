@@ -46,7 +46,7 @@ from nullius.standard.runner import sets as task_sets
 from nullius import workspace, workspace_cli
 
 from .core import app
-from . import builder, execute, judge, runs, shared, traces
+from . import builder, execute, judge, runs, shared, traces, workspaces
 
 PREFIX = "/api/v1"
 app.logger.setLevel(logging.INFO)           # else the log drops what a token did (_logged)
@@ -181,7 +181,9 @@ def api_catalogue():
 @app.route(PREFIX + "/workspaces")
 @api("read")
 def api_workspaces():
-    return _json([workspace_cli.row(ws) for ws in workspace.list_all(shared.WS_HOME)])
+    wss = workspace.list_all(shared.WS_HOME)
+    counts = workspaces.counts_of(wss)
+    return _json([workspace_cli.row(ws, counts.get(ws.name)) for ws in wss])
 
 
 # Jobs and trials are the open workspace's, or ?workspace=<name>'s, as on the pages.

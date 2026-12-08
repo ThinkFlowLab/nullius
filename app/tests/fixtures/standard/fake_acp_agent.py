@@ -12,6 +12,8 @@
 - ``loop``: calls the model again and again, a refused call no error to it, and never ends the turn
 - ``die``: exits mid-turn
 - ``warn``: warns, then says ok - the warning a notice when the client takes them, else text, as an adapter does
+- ``stray``: prints lines and updates that are not the protocol's shape, says ok, and ends its turn with a
+  result that is not an object
 - anything else: says it back, upper-cased
 """
 import json
@@ -75,6 +77,22 @@ def turn(mid, sid, text):
         else:
             say(sid, "Warning: Model metadata not found.\n\n")
         say(sid, "ok")
+    elif words and words[0] == "stray":
+        with lock:
+            sys.stdout.write('42\n"done"\n[1]\nnull\n{"id": [1]}\n')
+            sys.stdout.flush()
+        send({"jsonrpc": "2.0", "method": "session/update", "params": [1]})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": [1]}})
+        for u in ({"sessionUpdate": "agent_message_chunk", "content": "hi"}, {"sessionUpdate": [1]},
+                  {"sessionUpdate": "tool_call", "toolCallId": [1], "title": [2]},
+                  {"sessionUpdate": "tool_call_update", "toolCallId": [1], "status": "completed"},
+                  {"sessionUpdate": "permission", "toolCall": [1]},
+                  {"sessionUpdate": "plan", "entries": 5}, {"sessionUpdate": "plan", "entries": [1]},
+                  {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": 5}}):
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
+        say(sid, "ok")
+        send({"jsonrpc": "2.0", "id": mid, "result": [1]})
+        return
     elif words and words[0] == "write":
         path = os.path.join(s["cwd"], words[1])
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {

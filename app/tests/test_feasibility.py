@@ -85,8 +85,8 @@ class Classification(unittest.TestCase):
         return jobs
 
     def test_every_class_from_the_pair_of_outcomes(self):
-        nop = {"good": 0, "leaky": 1, "broken-ref": 0, "env": "EnvironmentSetupError", "half": 0, "blank": None}
-        oracle = {"good": 1, "leaky": 1, "broken-ref": 0, "env": 1, "blank": 1, "oracle-only": 1}
+        nop = {"good": 0, "leaky": 1, "broken-ref": 0, "env": "EnvironmentSetupError", "half": 0, "blank": None, "stopped": "CancelledError"}
+        oracle = {"good": 1, "leaky": 1, "broken-ref": 0, "env": 1, "blank": 1, "oracle-only": 1, "stopped": 1}
         jobs = self.sweep(nop, oracle)
         rep = feasibility.report(jobs[0], jobs)
         by = {r.task_base: r for r in rep.rows}
@@ -97,8 +97,9 @@ class Classification(unittest.TestCase):
         self.assertEqual(by["half"].verdict, feasibility.MISSING)                   # oracle never ran this task
         self.assertEqual(by["blank"].verdict, feasibility.MISSING)                  # nop recorded no verifier answer
         self.assertEqual(by["oracle-only"].verdict, feasibility.MISSING)
+        self.assertEqual(by["stopped"].verdict, feasibility.MISSING)                # the run's Stop cut nop short: no setup failure
         self.assertEqual([r.task_base for r in rep.rows if r.validated], ["good"])
-        self.assertEqual(rep.counts, {"feasible": 1, "unexpected_reward": 1, "task_broken": 0, "reference_rejected": 1, "setup_failure": 1, "missing": 3})
+        self.assertEqual(rep.counts, {"feasible": 1, "unexpected_reward": 1, "task_broken": 0, "reference_rejected": 1, "setup_failure": 1, "missing": 4})
         # both outcomes are kept on every row, as recorded
         self.assertEqual((by["env"].nop.label, by["env"].nop.exception_type, by["env"].oracle.label), ("Setup error", "EnvironmentSetupError", "Resolved"))
         self.assertEqual((by["half"].nop.present, by["half"].oracle.present), (True, False))
@@ -106,6 +107,7 @@ class Classification(unittest.TestCase):
         self.assertEqual(by["env"].why, "nop: EnvironmentSetupError")
         self.assertEqual(by["half"].why, "oracle not run")
         self.assertEqual(by["blank"].why, "nop unscored")
+        self.assertEqual((by["stopped"].why, by["stopped"].nop.label), ("nop unscored", "Run stopped"))
 
     def test_a_task_is_never_validated_on_one_side(self):
         # every pairing where a side is absent, unscored or failed — with the other side as right as it can be

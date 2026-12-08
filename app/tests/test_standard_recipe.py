@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from nullius import providers
 from nullius.standard import cli
 from nullius.standard.contract import definitions
 from nullius.standard.pages import recipe
@@ -459,6 +460,16 @@ class Conformance(unittest.TestCase):
                                          stamp="2026-10-10__12-00-00", backend="unknown")
                 self.assertTrue(bad["errors"])
                 self.assertEqual(bad["script"], "")
+
+    def test_a_provider_that_cannot_serve_what_it_speaks_is_refused_before_its_kits(self):
+        chat = definitions.load("agent", ROOT)[0][0]
+        messages = dict(chat, model=dict(chat["model"], apis=["messages"]))
+        for agent, refused, kept in ((chat, "anthropic", "openai"), (messages, "openai", "anthropic")):
+            with self.subTest(apis=agent["model"]["apis"]), patch.object(definitions, "get", lambda kind, key, root=None: agent):
+                got = recipe.conformance("agent", "fake", model="m", provider=refused, unsandboxed=True, stamp="2026-10-10__12-00-00")
+                self.assertEqual((got["errors"], got["jobs"]),
+                                 ([f"{providers.label(refused)} does not serve what Fake agent speaks: choose another provider."], []))
+                self.assertEqual(recipe.conformance("agent", "fake", model="m", provider=kept, unsandboxed=True, stamp="2026-10-10__12-00-00")["errors"], [])
 
     def test_an_agent_check_waits_for_the_yes(self):
         fake = definitions.load("agent", ROOT)[0][0]

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+from nullius.standard.pages import recipe
 from ui_tests.builder_support import AGENT, APP, PIN, CompilerCase
 
 
@@ -185,10 +186,17 @@ class ProviderFromSettings(CompilerCase):
         # provider that serves chat, then for its key
         judged = ("const b=C.standard().benchmarks.find(x=>x.key==='healthagentbench');const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard(b.key,k);r.model='x';"
                   "C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge',%s);"
-                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r)]))")
+                  "process.stdout.write(JSON.stringify([C.providersOf(r),C.providerBlocker(r),C.blockedProvider(r),C.unsaidBlocker(r,[{step:C.STEP.model}])]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "''"),
-                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
-        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic'])
+                         [['anthropic', 'custom'], 'Anthropic does not serve what the judge speaks. Choose a provider for the judge on the Model step.', '', ''])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], judged % "'openrouter'"), [['anthropic', 'custom'], '', 'anthropic', ''])
+        # a provider that cannot serve the agent, which the compile says under Model (recipe.py), is not said again; a key is
+        unserved = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('terminal-bench',k);r.model='x';"
+                    "C.setChoice(r,'openai');process.stdout.write(JSON.stringify([C.providerBlocker(r),C.unsaidBlocker(r,[{step:C.STEP.model}]),C.unsaidBlocker(r,[])]))")
+        why, unsaid, alone = self.on(['openai'], unserved)
+        self.assertEqual([why, unsaid, alone], ["OpenAI does not serve what this recipe's agent speaks. Choose Anthropic or OpenAI-compatible on the Model step.", '', why])
+        why, unsaid, _ = self.on(['openai'], unserved.replace("'openai'", "'anthropic'"))
+        self.assertEqual((why.startswith('Run needs a model key'), unsaid), (True, why))
         # a user simulator left on the agent's provider speaks chat there too; a control never asks it
         sim = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('tau3-bench',k);r.model='x';C.setChoice(r,'anthropic');%s"
                "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
@@ -208,9 +216,9 @@ class ProviderFromSettings(CompilerCase):
         kept = ("const r=C.createStandard('tau3-bench','codex');r.model='x';C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
                 "C.setChoice(r,'openai');C.setChoice(r,'openrouter');process.stdout.write(JSON.stringify(r.judge_provider||''))")
         self.assertEqual(self.on(['openrouter', 'openai'], kept), 'openai')
-        self.assertEqual(self.on(['anthropic'], judged % "'openrouter'")[1:],
-                         ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
-                          'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter'])
+        why, provider, unsaid = self.on(['anthropic'], judged % "'openrouter'")[1:]
+        self.assertEqual([why, provider, unsaid], ['The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set in Settings. '
+                                                   'Choose another provider for it on the Model step, or set it in Settings.', 'openrouter', why])
         # a recipe of controls alone calls no model: nothing to wait for
         self.assertEqual(self.on([], "const r=C.create();r.agents=['nop','oracle'];C.setBenchmark(r,'terminal-bench');r.source='local';r.path='/t';"
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
@@ -226,6 +234,31 @@ class ProviderFromSettings(CompilerCase):
         self.assertEqual(result, [[False, label], [True, '']])
         label, result = self.on(['anthropic'], code % "'claude-code'")
         self.assertEqual(result, [[True, ''], [False, label]])
+
+    def test_the_model_step_says_a_provider_problem_once_and_heads_only_a_key_not_set(self):
+        """The Model step's own line (keyLine): a provider that cannot serve a standard recipe is left to its compile,
+        which says it once under Model; one that cannot serve a Harbor recipe is an error; "Not set in Settings" heads
+        a key that is not set. None sends the person to the step they are on."""
+        page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
+        line = lambda start: page[page.index(start):page.index('\n', page.index(start)) + 1]
+        start = page.index('  const keyLine = ')
+        draw = line('  const esc = ') + line('  const button = ') + line('  const note = ') + page[start:page.index('\n  };\n', start) + 5]
+        code = lambda edit: draw + ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;"
+                                    "const r=C.createStandard('browsecomp');C.toggleParticipant(r,k);C.toggleParticipant(r,'original');"   # Claude Code alone
+                                    "r.model='x';C.setChoice(r,'anthropic');" + edit
+                                    + "process.stdout.write(JSON.stringify([keyLine(r),r]))")
+        said, rec = self.on(['anthropic'], code(''))                                        # the judge, Same as agent, speaks chat
+        self.assertEqual(said, '')
+        unserved = [e for e in recipe.compile(rec)['errors'] if 'does not serve' in e['message']]
+        self.assertEqual([e['step'] for e in unserved], [recipe.STEP['model']])            # said once, by the compile
+        said, _ = self.on(['anthropic'], code("C.setRoleChoice(r,'judge','openrouter');"))
+        self.assertEqual(said, '<div class="nb-notice"><strong>Not set in Settings</strong>The judge runs on OpenRouter, and OPENROUTER_API_KEY is not set '
+                               'in Settings. Choose another provider for it, or set it in Settings. <button type="button" class="nb-inlinebutton" '
+                               'data-href="/settings#OPENROUTER_API_KEY">Settings</button></div>')
+        harbor = draw + ("const r=C.create();r.agents=['tau3-llm-agent'];" + PIN + "r.model='x';r.provider='anthropic';"
+                         "process.stdout.write(JSON.stringify(keyLine(C.fromJSON(JSON.stringify(r)))))")
+        self.assertEqual(self.on(['anthropic'], harbor), '<p class="nb-error">Anthropic does not serve what this recipe&#39;s agent speaks. '
+                                                         'Choose OpenRouter, OpenAI or OpenAI-compatible.</p>')
 
 
 class CredentialReferences(CompilerCase):

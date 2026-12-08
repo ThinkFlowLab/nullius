@@ -18,8 +18,9 @@ a folder and no ``result.json``: the folder is kept as the try it was, in
 ``retried/``, with ``no-result.json`` in it, and the trial runs again. A
 trial the run's spending cap cut off, or a Stop ended, has a result that says
 so: ``unfinished`` takes it too, since its run was interrupted, not judged.
-A job whose feed does not say what it planned (a merged job keeps none) has
-only its trials to run again.
+A job whose feed does not say what it planned has only its trials to run
+again. A merged job keeps no plan, its feed only its re-runs' lines: a trial
+a re-run of it was killed under is found by the try it kept in ``retried/``.
 
 A job started on some of its plan (``run --start-with``) has the rest planned
 with no attempt: :func:`more` takes more of them, a number of them
@@ -369,11 +370,19 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     return bench, other
 
 
+def _merged(job_dir: str) -> bool:
+    """Whether the job is a merge of shards (``merge.merge``): it keeps no plan, and its feed only its re-runs'."""
+    std = merge._read(os.path.join(job_dir, "config.json")).get("standard")
+    return isinstance(std, dict) and bool(std.get("merged_from"))
+
+
 def planned(job_dir: str) -> Optional[List[tuple]]:
     """Each trial the job's run set out to run, (its name, its unit) in the run's order, as its live feed says
     before the first unit begins: the run's ``job.start`` names its units, then a ``trial.queued`` line names
-    each trial at its place (``run.Run.start``). None when the feed says none: no feed (a merged job keeps
-    none), or one that names no trial."""
+    each trial at its place (``run.Run.start``). None when the feed says none: no feed, one that names no
+    trial, or a merged job's."""
+    if _merged(job_dir):
+        return None
     out, units = [], None
     try:
         with open(os.path.join(job_dir, live_feed.FEED), encoding="utf-8") as f:
@@ -401,11 +410,21 @@ def planned(job_dir: str) -> Optional[List[tuple]]:
 
 def unfinished(job_dir: str, plan: Optional[List[tuple]] = None) -> Dict[str, dict]:
     """The trials the job planned (:func:`planned`) that have no result, by name: {"unit", "folder"}, ``folder``
-    true when its run began and was killed before it wrote one. {} for a job that does not say what it planned."""
+    true when its run began and was killed before it wrote one. {} for a job that does not say what it planned.
+    Of a merged job, those a re-run was killed under: each has a try kept in ``retried/``, which names its unit."""
     out = {}
     for name, unit in (planned(job_dir) if plan is None else plan) or []:
         here = os.path.join(job_dir, name)
         if not os.path.isfile(os.path.join(here, "result.json")):
+            out[name] = {"unit": unit, "folder": os.path.isdir(here) and not os.path.islink(here)}
+    kept = os.path.join(job_dir, "retried")
+    for k in sorted(os.listdir(kept)) if _merged(job_dir) and os.path.isdir(kept) else ():
+        name, _, n = k.rpartition(".try-")
+        here = os.path.join(job_dir, name)
+        if not name or not n.isdigit() or name in out or os.path.isfile(os.path.join(here, "result.json")):
+            continue
+        unit = (merge._read(os.path.join(kept, k, "result.json")).get("standard") or {}).get("unit")
+        if isinstance(unit, str) and unit:
             out[name] = {"unit": unit, "folder": os.path.isdir(here) and not os.path.islink(here)}
     return out
 
