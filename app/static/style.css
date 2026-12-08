@@ -783,6 +783,11 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-row.wf-activity:hover { background: none; }
 .wf-activity-track { position: relative; cursor: crosshair; }
 .wf-activity-chart { width: 100%; height: 40px; display: block; }
+.wf-activity-sel {
+  position: absolute; top: 0; bottom: 0; pointer-events: none;
+  background: var(--accent-soft); border: 1px solid var(--accent);
+}
+.wf-activity-sel[hidden] { display: none; }
 .wf-activity-track.wf-at::after, .wf.wf-at .wf-track::after {
   content: ""; position: absolute; top: -7px; bottom: -7px; left: var(--at); width: 1px;
   background: var(--text-dim); pointer-events: none;

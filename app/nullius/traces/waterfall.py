@@ -6,7 +6,7 @@ A bar is placed against the whole trace, never its parent: ``trace`` says why.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .breakdown import _PRIORITY, category_of
 from .spans import all_spans, _int_or_none, is_instant, MAX_DEPTH, merge_intervals, raw_spans_of, Span
@@ -91,9 +91,10 @@ def place(span: Span, extent: Extent) -> tuple:
     that overflow a JS double are exact here.
     """
     left = _clamp((span.start_ns - extent.start_ns) / extent.span_ns * 100)
-    duration = span.duration_ns or 0
-    width = _clamp(duration / extent.span_ns * 100, 0.0, 100.0 - left)
-    return left, width
+    # Cut at the axis's right edge, and its left: a span that starts before a
+    # zoomed stretch of time shows only the part inside it.
+    right = _clamp((span.start_ns + (span.duration_ns or 0) - extent.start_ns) / extent.span_ns * 100)
+    return left, max(right - left, 0.0)
 
 
 def flatten(roots: list, collapsed=frozenset(), extent: Extent | None = None) -> tuple:
@@ -222,6 +223,17 @@ def activity(spans: list, extent: Extent, n: int = ACTIVITY_COLUMNS) -> Activity
     order = tuple(k for k in reversed(_PRIORITY) if k in present)
     return Activity(columns=columns if peak else [], peak=peak,
                     peak_at=totals.index(peak) if peak else 0, categories=order)
+
+
+def in_window(roots: list, low: int, high: int) -> list:
+    """The spans that run during [low, high], with their parents; copies, the tree is untouched."""
+    out = []
+    for span in roots:
+        children = in_window(span.children, low, high)
+        end = span.end_ns if span.end_ns is not None else span.start_ns
+        if children or (span.start_ns <= high and end >= low):
+            out.append(replace(span, children=children))
+    return out
 
 
 def ticks_for(extent: Extent, n: int = 5) -> list:

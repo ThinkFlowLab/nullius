@@ -340,6 +340,7 @@
     {% for name in filt.names %}<input type="hidden" name="hide" value="{{ name }}">{% endfor %}
     {% for sid in filt.span_ids %}<input type="hidden" name="hide_span" value="{{ sid }}">{% endfor %}
     {% if filt.zoom %}<input type="hidden" name="zoom" value="{{ filt.zoom }}">{% endif %}
+    {% if filt.window %}<input type="hidden" name="window" value="{{ filt.window }}">{% endif %}
     {% if viewing %}<input type="hidden" name="trace" value="{{ viewing }}">{% endif %}
     <label for="save-as" title="Saves the filtered spans and recomputed totals in a new file; original trace and totals are preserved.{% if trace.zoomed %} Zoom is not saved.{% endif %}">Save this view as</label>
     <input id="save-as" type="text" name="filename" value="{{ default_save_name }}" required
@@ -455,6 +456,12 @@
       · width <b>{{ trace.axis.span_ns|nsdur }}</b>. Offsets start at the zoomed span.</span>
     <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
   </p>
+  {% elif trace.windowed %}
+  <p class="wf-zoomchip">
+    <span class="chip on">Zoomed to <b>{{ trace.zoom_offset_ns|nsoff }}</b> to <b>{{ (trace.zoom_offset_ns + trace.axis.span_ns)|nsoff }}</b></span>
+    <span class="muted small">{{ trace.rows|length }} of {{ trace.shown }} span{{ '' if trace.shown == 1 else 's' }}</span>
+    <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+  </p>
   {% elif trace.zoom_lost %}
   <p class="wf-zoomchip">
     <span class="chip off">No span <span class="mono">{{ trace.zoom_lost[:24] }}</span> in this view</span>
@@ -479,7 +486,9 @@
   {% set cw = trace.axis.span_ns / act.columns|length %}
   <div class="wf-row wf-activity">
     <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Active</span></div>
-    <div class="wf-activity-track"><svg class="wf-activity-chart" viewBox="0 0 {{ act.columns|length }} 100" preserveAspectRatio="none" role="img"
+    <div class="wf-activity-track" data-window-url="{{ view_url(filt.unzoomed()) }}"
+         data-from="{{ trace.axis.start_ns - trace.extent.start_ns }}" data-span="{{ trace.axis.span_ns }}"
+         title="Drag to zoom to a stretch of time"><span class="wf-activity-sel" hidden></span><svg class="wf-activity-chart" viewBox="0 0 {{ act.columns|length }} 100" preserveAspectRatio="none" role="img"
          aria-label="Calls running at once, at most {{ '%.1f'|format(act.peak) }}">
       {% for c in act.columns %}{% if c %}{% set x = loop.index0 %}{% set y = namespace(v=100) %}
       <g><title>{{ (x * cw)|int|nsoff }} · {% for k in act.categories if c.get(k) %}{{ k }} {{ '%.1f'|format(c[k]) }}{{ ' · ' if not loop.last }}{% endfor %}</title>
@@ -752,9 +761,34 @@
       wf.classList.remove('wf-at'); track.classList.remove('wf-at');
       rows.forEach(r => r.classList.remove('at'));
     };
-    track.addEventListener('mousemove', mark);
+    // Dragging across it zooms to that stretch: the server's own link for the
+    // unzoomed view, with the stretch added as offsets into the capture.
+    const sel = track.querySelector('.wf-activity-sel');
+    const pctOf = (e) => { const box = track.getBoundingClientRect(); return Math.min(100, Math.max(0, (e.clientX - box.left) / box.width * 100)); };
+    let from = null, dragged = false;
+    track.addEventListener('pointerdown', (e) => { if (e.button === 0) { from = pctOf(e); dragged = false; track.setPointerCapture(e.pointerId); e.preventDefault(); } });
+    track.addEventListener('pointermove', (e) => {
+      mark(e);
+      if (from === null) return;
+      const to = pctOf(e);
+      dragged = dragged || Math.abs(to - from) > 1;
+      sel.style.left = Math.min(from, to) + '%'; sel.style.width = Math.abs(to - from) + '%';
+      sel.hidden = !dragged;
+    });
+    track.addEventListener('pointerup', (e) => {
+      if (from === null) return;
+      const to = pctOf(e), a = Math.min(from, to), b = Math.max(from, to);
+      from = null;
+      if (!dragged) return;
+      sel.hidden = true;
+      const start = Number(track.dataset.from), span = Number(track.dataset.span);
+      const url = new URL(track.dataset.windowUrl, location.href);
+      url.searchParams.set('window', Math.round(start + span * a / 100) + '-' + Math.round(start + span * b / 100));
+      showView(url.toString());
+    });
     track.addEventListener('mouseleave', clear);
     track.addEventListener('click', (e) => {
+      if (dragged) { dragged = false; return; }
       mark(e);
       const visible = at.filter(r => r.dataset.expanded !== 'false');
       const call = visible.find(r => CALLS.some(k => r.classList.contains(k))) || visible[visible.length - 1];

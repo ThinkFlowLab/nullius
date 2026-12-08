@@ -56,7 +56,7 @@ from .spans import (
 )
 from .fold import fold_llm_requests
 from .breakdown import Breakdown, breakdown, Totals, _totals
-from .waterfall import Activity, activity, Extent, extent_of, flatten, raw_extent, ticks_for
+from .waterfall import Activity, activity, Extent, extent_of, flatten, in_window, raw_extent, ticks_for
 
 def clean(values) -> tuple:
     """Deduplicated, sorted, blank-free — so one view has exactly one URL."""
@@ -90,10 +90,23 @@ class Filter:
     names: tuple = ()
     span_ids: tuple = ()
     zoom: str = ""
+    # A stretch of the capture the axis is re-based on, ``<from>-<to>`` in ns from its
+    # start (``?window=``): a zoom like ``zoom``, on time rather than on a span. One or the other.
+    window: str = ""
 
     @classmethod
-    def of(cls, names=(), span_ids=(), zoom=None) -> "Filter":
-        return cls(names=clean(names), span_ids=clean(span_ids), zoom=str(zoom or "").strip())
+    def of(cls, names=(), span_ids=(), zoom=None, window=None) -> "Filter":
+        zoom = str(zoom or "").strip()
+        return cls(names=clean(names), span_ids=clean(span_ids), zoom=zoom,
+                   window="" if zoom else _window_text(window))
+
+    @property
+    def window_ns(self) -> tuple | None:
+        """(from, to) in ns from the capture's start, or None."""
+        if not self.window:
+            return None
+        low, _, high = self.window.partition("-")
+        return int(low), int(high)
 
     @property
     def active(self) -> bool:
@@ -105,6 +118,8 @@ class Filter:
         out = {"hide": list(self.names), "hide_span": list(self.span_ids)}
         if self.zoom:
             out["zoom"] = self.zoom
+        if self.window:
+            out["window"] = self.window
         return out
 
     def hides(self, raw: dict) -> bool:
@@ -121,20 +136,28 @@ class Filter:
         )
 
     def toggled_name(self, name: str) -> "Filter":
-        return Filter.of(toggled(self.names, name), self.span_ids, self.zoom)
+        return Filter.of(toggled(self.names, name), self.span_ids, self.zoom, self.window)
 
     def toggled_span(self, span_id: str) -> "Filter":
-        return Filter.of(self.names, toggled(self.span_ids, span_id), self.zoom)
+        return Filter.of(self.names, toggled(self.span_ids, span_id), self.zoom, self.window)
 
     def cleared(self) -> "Filter":
         """Nothing hidden. The zoom is a separate view and keeps its own reset."""
-        return Filter(zoom=self.zoom)
+        return Filter(zoom=self.zoom, window=self.window)
 
     def zoomed_to(self, span_id: str) -> "Filter":
         return Filter.of(self.names, self.span_ids, span_id)
 
     def unzoomed(self) -> "Filter":
         return Filter.of(self.names, self.span_ids)
+
+
+def _window_text(value) -> str:
+    """``<from>-<to>``, two whole ns offsets with from < to, or "" for anything else."""
+    low, sep, high = str(value or "").strip().partition("-")
+    if not (sep and low.isdigit() and high.isdigit()) or int(low) >= int(high):
+        return ""
+    return f"{int(low)}-{int(high)}"
 
 
 @dataclass
@@ -160,6 +183,7 @@ class Trace:
     shown: int = 0              # spans in the filtered view, whatever the zoom leaves in the waterfall
     zoomed: "Span | None" = None    # the span the waterfall is re-based on
     zoom_lost: str = ""         # a `zoom` that names no span in this view — shown whole, with a note
+    windowed: bool = False      # the axis is a stretch of time (`Filter.window`)
     error: str = ""             # set if the file could not be read
     filter: Filter = field(default_factory=Filter)
     facets: list = field(default_factory=list)      # [Facet], from the unfiltered tree
@@ -204,7 +228,7 @@ class Trace:
     @property
     def zoom_offset_ns(self) -> int:
         """Where the zoomed window starts, as an offset into the capture."""
-        return self.axis.start_ns - self.extent.start_ns if self.zoomed else 0
+        return self.axis.start_ns - self.extent.start_ns if self.zoomed or self.windowed else 0
 
     @property
     def coverage_pct(self) -> float:
@@ -399,13 +423,21 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
     # zoom on a span the filter hides falls back to the whole trace with a note,
     # and the axis it re-bases on is the subtree's own extent.
     axis, zoomed, zoom_lost = extent, None, ""
+    drawn, drawn_raw = roots, kept
     if filt.zoom:
         zoomed = find_span(roots, filt.zoom)
         if zoomed is None:
             zoom_lost = filt.zoom
         else:
             axis = extent_of([zoomed])
-    rows, truncated = flatten([zoomed] if zoomed else roots, extent=axis)
+            drawn, drawn_raw = [zoomed], _raw_of(kept, zoomed)
+    window = filt.window_ns
+    if window and window[0] < extent.span_ns:
+        low, high = extent.start_ns + window[0], min(extent.start_ns + window[1], extent.end_ns)
+        axis = Extent(start_ns=low, end_ns=high, span_ns=max(high - low, 1))
+        # A stretch of time draws the calls it holds, cut at its edges; the rest are left out.
+        drawn = in_window(roots, low, high)
+    rows, truncated = flatten(drawn, extent=axis)
     totals = _totals(data.get("totals") or {})
     names = labels_by_id(raw) if filt.span_ids else {}
 
@@ -419,7 +451,8 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
         axis=axis,
         rows=rows,
         ticks=ticks_for(axis) if rows else [],
-        activity=activity(_raw_of(kept, zoomed), axis) if rows else Activity(),
+        activity=activity(drawn_raw, axis) if rows else Activity(),
+        windowed=bool(window and window[0] < extent.span_ns),
         truncated=truncated,
         shown=sum(1 for _ in all_spans(roots)),
         zoomed=zoomed,

@@ -546,6 +546,8 @@
    "names",
    "query",
    "span_ids",
+   "window",
+   "window_ns",
    "zoom"
   ],
   "Trace": [
@@ -572,6 +574,7 @@
    "truncated",
    "view",
    "visible",
+   "windowed",
    "zero_measured",
    "zoom_lost",
    "zoom_offset_ns",
