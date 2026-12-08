@@ -599,7 +599,7 @@
   const state=d=>JSON.stringify([d.function,d.cells,d.vector,d.unused.map(u=>u.weight)]);
   let draft=fresh();
   /* the board the draft names: only the groups of boxes changed are rewritten, so the agents counted stay unnamed
-     until Agents itself is changed. An axis hidden unless asked is named when ticked; anything else when not; the
+     until Agents itself is changed. An axis, version or run is named when not ticked; the
      agents counted are named when not all of them, an empty `row=` when none */
   function asked(){
     const q=address();
@@ -608,7 +608,7 @@
       const all=boxes().filter(b=>b.dataset.choose===name), on=all.filter(b=>b.checked);
       q.delete(name);
       if(name==='row'){if(on.length<all.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
-      else all.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
+      else all.filter(b=>!b.checked).forEach(b=>q.append(name,b.value));
     });
     return q;
   }
