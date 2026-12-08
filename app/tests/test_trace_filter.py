@@ -84,6 +84,17 @@ class Filters(unittest.TestCase):
         self.assertTrue(only_llm.shows("llm", facets))
         self.assertEqual(only_llm.showing("llm", facets).names, ())
 
+    def test_labels_sharing_a_first_word_fold_and_go_together(self):
+        fetches = [span(f"f{i}", name=f"Fetching page{i}") for i in range(3)]
+        facets = trace.inventory([span("model", kind="llm_request"), *fetches, span("Fetching")])
+        llm, tool = trace.facet_groups(facets)
+        self.assertEqual((llm.name, tool.name), ("LLM", "Tool"))
+        fold = tool.items[0]
+        self.assertEqual((fold.word, fold.count), ("Fetching", 3))     # a bare "Fetching" stays its own chip
+        off = trace.Filter().toggled_names(fold.names)
+        self.assertEqual(len(off.names), 3)
+        self.assertEqual(off.toggled_names(fold.names), trace.Filter())
+
 
 class Pruning(unittest.TestCase):
     def test_hiding_a_label_takes_the_subtree_with_it(self):

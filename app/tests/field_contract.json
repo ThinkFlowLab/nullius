@@ -542,6 +542,21 @@
    "kind",
    "name"
   ],
+  "FacetFold": [
+   "count",
+   "facets",
+   "hidden",
+   "mixed",
+   "names",
+   "word"
+  ],
+  "FacetGroup": [
+   "category",
+   "count",
+   "items",
+   "kind",
+   "name"
+  ],
   "Filter": [
    "active",
    "names",
@@ -558,6 +573,7 @@
    "coverage_pct",
    "error",
    "extent",
+   "facet_groups",
    "facets",
    "filter",
    "has_spans",

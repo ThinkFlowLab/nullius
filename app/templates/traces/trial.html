@@ -363,7 +363,7 @@
   <p class="muted small" style="margin:-.15rem 0 .8rem">Saved view: <span class="mono">{{ viewing }}</span>.
     <a class="linkish" href="{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name) }}">Back to trace.json</a></p>
   {% endif %}
-  {{ ui.facet_chips(trace.facets, filt, chart_filter, view_url) }}
+  {{ ui.facet_chips(trace.facet_groups, trace.facets, filt, chart_filter, view_url) }}
   {% if trace.hidden_spans %}
   {# Hidden one at a time rather than by label — these need their own controls,
      since no chip above represents them. #}

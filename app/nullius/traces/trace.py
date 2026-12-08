@@ -55,7 +55,7 @@ from .spans import (
     Span, _span,
 )
 from .fold import fold_llm_requests
-from .breakdown import Breakdown, breakdown, category_of, Totals, _totals
+from .breakdown import _KIND_CATEGORY, Breakdown, breakdown, category_of, Totals, _totals
 from .waterfall import Activity, activity, Extent, extent_of, flatten, in_window, raw_extent, ticks_for
 
 def clean(values) -> tuple:
@@ -145,6 +145,12 @@ class Filter:
         """Nothing hidden. The zoom is a separate view and keeps its own reset."""
         return Filter(zoom=self.zoom, window=self.window)
 
+    def toggled_names(self, names) -> "Filter":
+        """*names* all turned off, or all back on when they already are."""
+        names = set(names)
+        kept = set(self.names) - names if names <= set(self.names) else set(self.names) | names
+        return Filter.of(kept, self.span_ids, self.zoom, self.window)
+
     def _others(self, category: str, facets: list) -> set:
         """The labels none of whose spans are *category*'s; a label that only brackets others is never one."""
         return {f.name for f in facets if f.categories and category not in f.categories}
@@ -203,6 +209,7 @@ class Trace:
     error: str = ""             # set if the file could not be read
     filter: Filter = field(default_factory=Filter)
     facets: list = field(default_factory=list)      # [Facet], from the unfiltered tree
+    facet_groups: list = field(default_factory=list)  # [FacetGroup], the same labels as the Filter card shows them
     hidden_spans: list = field(default_factory=list)  # [(span_id, label)] hidden by id
     hidden_count: int = 0       # spans the filter removed, subtrees included
     activity: Activity = field(default_factory=Activity)   # calls at once along the axis, over the rows drawn
@@ -305,6 +312,74 @@ def inventory(spans: list, filt: "Filter | None" = None) -> list:
     # Commonest first, then alphabetical — a stable order.
     out.sort(key=lambda f: (-f.count, f.name))
     return out
+
+
+# What the Filter card calls a kind's group; a kind not here shows its own name.
+KIND_NAMES = {"llm_request": "LLM", "user_message": "User message"}
+
+# Labels sharing a first word fold into one chip from this many on: a tool that
+# names each call after its argument ("Fetching robots.txt") is one thing to filter.
+FOLD_AT = 3
+
+
+@dataclass
+class FacetFold:
+    """Labels sharing a first word, filtered together or opened one by one."""
+
+    word: str
+    facets: list
+
+    @property
+    def count(self) -> int:
+        return sum(f.count for f in self.facets)
+
+    @property
+    def names(self) -> list:
+        return [f.name for f in self.facets]
+
+    @property
+    def hidden(self) -> bool:
+        return all(f.hidden for f in self.facets)
+
+    @property
+    def mixed(self) -> bool:
+        return not self.hidden and any(f.hidden for f in self.facets)
+
+
+@dataclass
+class FacetGroup:
+    """One kind's labels in the Filter card, commonest first."""
+
+    kind: str
+    name: str
+    category: str = ""          # its time breakdown category, if it has one
+    items: list = field(default_factory=list)      # [Facet | FacetFold]
+
+    @property
+    def count(self) -> int:
+        return sum(i.count for i in self.items)
+
+
+def facet_groups(facets: list) -> list:
+    """*facets* by kind, in `KIND_ORDER`, with labels sharing a first word folded."""
+    by_kind: dict = {}
+    for f in facets:
+        by_kind.setdefault(f.kind, []).append(f)
+    order = [k for k in KIND_ORDER if k in by_kind] + sorted(set(by_kind) - set(KIND_ORDER))
+    groups = []
+    for kind in order:
+        by_word: dict = {}
+        for f in by_kind[kind]:
+            word, sep, _ = f.name.partition(" ")
+            # A label of one word is its own chip, even when it is the word others start with.
+            by_word.setdefault((word, bool(sep)), []).append(f)
+        items = []
+        for (word, _), fs in by_word.items():
+            items.extend([FacetFold(word, fs)] if len(fs) >= FOLD_AT else fs)
+        items.sort(key=lambda i: -i.count)
+        groups.append(FacetGroup(kind=kind, name=KIND_NAMES.get(kind, kind.replace("_", " ").capitalize()),
+                                 category=_KIND_CATEGORY.get(kind, ""), items=items))
+    return groups
 
 
 def labels_by_id(spans: list) -> dict:
@@ -458,6 +533,7 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
         # A stretch of time draws the calls it holds, cut at its edges; the rest are left out.
         drawn = in_window(roots, low, high)
     rows, truncated = flatten(drawn, extent=axis)
+    facets = inventory(raw, filt)
     totals = _totals(data.get("totals") or {})
     names = labels_by_id(raw) if filt.span_ids else {}
 
@@ -478,7 +554,8 @@ def parse(data: dict, filt: "Filter | None" = None) -> Trace:
         zoomed=zoomed,
         zoom_lost=zoom_lost,
         filter=filt,
-        facets=inventory(raw, filt),
+        facets=facets,
+        facet_groups=facet_groups(facets),
         hidden_spans=[(sid, names.get(sid, sid)) for sid in filt.span_ids],
         hidden_count=hidden,
         # The wall clock is the run's, not the view's — see `Breakdown`. With no

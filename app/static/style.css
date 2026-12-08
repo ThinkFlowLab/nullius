@@ -1328,6 +1328,28 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
    through, because a chip that only dimmed read as "disabled", not "excluded". */
 .legend.facets { max-height: 10.5rem; overflow-y: auto; margin-bottom: 0; }
 a.chip { text-decoration: none; }
+/* The Filter card: one row per kind, its name and count, then its labels. */
+.facet-groups { display: grid; gap: .7rem; }
+.facet-group { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.facet-group { --c: var(--span-neutral); }
+.facet-group.k-llm_request { --c: var(--span-llm); }
+.facet-group.k-reasoning { --c: var(--span-reasoning); }
+.facet-group.k-output { --c: var(--span-output); }
+.facet-group.k-tool { --c: var(--span-tool); }
+.facet-group.k-subagent { --c: var(--span-subagent); }
+.facet-head { display: flex; align-items: center; gap: .45rem; padding-top: .35rem; }
+.facet-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.facet-head a { color: var(--text); text-decoration: none; }
+.facet-head a:hover { text-decoration: underline; }
+.facet-head .muted { margin-left: auto; }
+.facet-group .legend.facets { margin: 0; max-height: none; overflow: visible; }
+.facet-fold { display: contents; }
+.facet-fold:not([open])::details-content { display: none; }
+.facet-fold[open]::details-content { display: contents; }
+.facet-fold > summary { list-style: none; cursor: pointer; }
+.facet-fold > summary::-webkit-details-marker { display: none; }
+@media (max-width: 700px) { .facet-group { grid-template-columns: 1fr; gap: .4rem; } }
+
 .chip.off {
   border-style: dashed; color: var(--text-faint);
   text-decoration: line-through; text-decoration-color: var(--text-faint);

@@ -10,12 +10,39 @@
 
 {# The label filter's chips. Built from the *unfiltered* tree, so a hidden label
    keeps the chip that brings it back. #}
-{% macro facet_chips(facets, filt, chart_filter, url) %}
-<div class="legend facets">
-  {% for f in facets %}
-  <a class="chip k-{{ f.kind }}{% if f.hidden %} off{% endif %}"
-     href="{{ url(filt.toggled_name(f.name), chart_filter) }}"
-     title="{{ 'Show' if f.hidden else 'Leave out' }} the {{ f.count }} span{{ '' if f.count == 1 else 's' }} labelled “{{ f.name }}”">{{ f.name }} <b>{{ f.count }}</b></a>
+{% macro facet_chip(f, filt, chart_filter, url) %}
+<a class="chip k-{{ f.kind }}{% if f.hidden %} off{% endif %}"
+   href="{{ url(filt.toggled_name(f.name), chart_filter) }}"
+   title="{{ 'Show' if f.hidden else 'Leave out' }} the {{ f.count }} span{{ '' if f.count == 1 else 's' }} labelled “{{ f.name }}”">{{ f.name }} <b>{{ f.count }}</b></a>
+{%- endmacro %}
+
+{# One row per kind. A kind with a time breakdown category names it as a link
+   that turns off every other category's labels, as its chip there does; labels
+   sharing a first word fold into one chip that opens on its labels. #}
+{% macro facet_chips(groups, facets, filt, chart_filter, url) %}
+<div class="facet-groups">
+  {% for g in groups %}
+  <div class="facet-group k-{{ g.kind }}">
+    <div class="facet-head small">
+      {% if g.category %}<a href="{{ url(filt.showing(g.category, facets), chart_filter) }}"
+        title="{{ 'Show every label again' if filt.shows(g.category, facets) else 'Turn off every label that is not ' ~ g.name }}"><b>{{ g.name }}</b></a>
+      {% else %}<b>{{ g.name }}</b>{% endif %}
+      <span class="muted">{{ g.count }}</span>
+    </div>
+    <div class="legend facets">
+      {% for it in g.items %}
+      {% if it.facets is defined %}
+      <details class="facet-fold"{% if it.mixed %} open{% endif %}>
+        <summary class="chip k-{{ g.kind }}{% if it.hidden %} off{% endif %}"
+                 title="{{ it.facets|length }} labels starting “{{ it.word }}”">{{ it.word }}
+          <span class="faint">{{ it.facets|length }} labels</span> <b>{{ it.count }}</b></summary>
+        <a class="chip k-{{ g.kind }}{% if it.hidden %} off{% endif %}" href="{{ url(filt.toggled_names(it.names), chart_filter) }}">{{ 'Show all' if it.hidden else 'Leave all out' }}</a>
+        {% for f in it.facets %}{{ facet_chip(f, filt, chart_filter, url) }}{% endfor %}
+      </details>
+      {% else %}{{ facet_chip(it, filt, chart_filter, url) }}{% endif %}
+      {% endfor %}
+    </div>
+  </div>
   {% endfor %}
 </div>
 {% endmacro %}
