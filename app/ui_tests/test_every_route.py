@@ -124,6 +124,7 @@ class EveryRoute(unittest.TestCase):
                 args["trial_name"] = trials[0].trial_name
                 args["key"] = "result"
             args["span"] = cls.a_span_id(job)
+            args["traced"] = next((t.trial_name for t in job.trials if t.has_trace), "")
         return args
 
     @staticmethod
@@ -186,6 +187,11 @@ class EveryRoute(unittest.TestCase):
                     if not editable:                       # every shipped Harbor benchmark runs on the standard too
                         self.skipTest("no Harbor-only entry in the catalogue to edit")
                     local["key"] = editable[0]
+                # a trace's Perfetto file exists only for a trial that kept a trace
+                if raw == "/trial/<job_id>/<trial_name>/trace.perfetto":
+                    if not self.values.get("traced"):
+                        self.skipTest("no trial with a trace in the fixtures")
+                    local["trial_name"] = self.values["traced"]
                 url = rule.build(local, append_unknown=False)[1] if rule.arguments else raw
                 if raw in NEEDS_SPAN:
                     if not self.values.get("span"):
