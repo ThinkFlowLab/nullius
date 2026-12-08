@@ -782,6 +782,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-activity { border-bottom: 1px solid var(--border-soft); padding: .2rem 0; }
 .wf-row.wf-activity:hover { background: none; }
 .wf-activity-track { position: relative; cursor: crosshair; }
+.wf-perfetto { display: inline-flex; gap: .6rem; align-items: center; margin-left: auto; }
 .wf-activity-chart { width: 100%; height: 40px; display: block; }
 .wf-activity-sel {
   position: absolute; top: 0; bottom: 0; pointer-events: none;

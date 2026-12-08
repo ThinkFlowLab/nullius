@@ -12,7 +12,7 @@ from urllib.parse import quote
 from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
 from werkzeug.http import quote_header_value
-from nullius.traces import behavior, calls, charts, conversation, trace, trajectory
+from nullius.traces import behavior, calls, charts, conversation, perfetto, trace, trajectory
 from nullius.runs import artifacts, attempts as task_attempts, evidence, parse
 
 from .core import app
@@ -399,6 +399,21 @@ def trial_attempts(job_id, trial_name):
 def _judgement_panel(job, trial, lane="decision"):
     from . import judge
     return judge.panel(job, trial, lane)
+
+
+@app.route("/trial/<job_id>/<trial_name>/perfetto.json")
+def trace_perfetto(job_id, trial_name):
+    """The trace this view shows, filter and zoom applied, as Chrome trace events for Perfetto."""
+    _, t = _trial_evidence(job_id, trial_name, tries=True)
+    tr, _ = _requested_trace(t)
+    if tr is None or tr.error or not tr.rows:
+        abort(404)
+    response = jsonify(perfetto.events(tr))
+    response.headers["Cache-Control"] = "no-store"
+    if request.args.get("download"):
+        name = f"{trial_name}.perfetto.json"
+        response.headers["Content-Disposition"] = f"attachment; filename={quote_header_value(name)}"
+    return response
 
 
 @app.route("/trial/<job_id>/<trial_name>/save-trace", methods=["POST"])

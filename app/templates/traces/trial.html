@@ -473,6 +473,11 @@
     <button class="linkish" id="wf-toggle-all" type="button">Collapse all</button>
     <span class="muted small">{{ trace.rows|length }} span{{ '' if trace.rows|length == 1 else 's' }}{% if trace.run_id %} · <span class="mono">{{ trace.run_id }}</span>{% endif %}
       · alt-click a bar to leave it out · shift-click, or <span class="mono">⤢</span>, to zoom the axis to it</span>
+    {% set pf = url_for('trace_perfetto', job_id=job.job_id, trial_name=trial.trial_name, trace=viewing or None, **filt.query) %}
+    <span class="wf-perfetto">
+      <button class="btn sm" id="wf-perfetto" type="button" data-src="{{ pf }}" data-title="{{ trial.trial_name }}">Open in Perfetto</button>
+      <a class="linkish small" href="{{ pf }}{{ '&' if '?' in pf else '?' }}download=1">Download</a>
+    </span>
   </div>
   <div class="wf-head">
     <div>Span</div>
@@ -711,6 +716,29 @@
     if (row && (e.target.closest('.wf-label') || e.target.closest('.wf-track'))) {
       select(row.dataset.span);
     }
+  });
+
+  // Perfetto's own way to receive a trace from another page: open it, wait for its
+  // PONG, post the bytes. It reads them in the browser; nothing is uploaded.
+  const perfettoBtn = document.getElementById('wf-perfetto');
+  if (perfettoBtn) perfettoBtn.addEventListener('click', async () => {
+    const ORIGIN = 'https://ui.perfetto.dev';
+    const win = window.open(ORIGIN);
+    if (!win) { nulliusNotify('The browser blocked the Perfetto tab.', {error: true}); return; }
+    let buffer;
+    try {
+      const r = await nulliusFetch(perfettoBtn.dataset.src, {cache: 'no-store'});
+      if (!r.ok) throw new Error(r.status);
+      buffer = await r.arrayBuffer();
+    } catch { win.close(); nulliusNotify('The trace could not be read.', {error: true}); return; }
+    const ping = setInterval(() => win.postMessage('PING', ORIGIN), 100);
+    const onPong = (e) => {
+      if (e.source !== win || e.data !== 'PONG') return;
+      clearInterval(ping); removeEventListener('message', onPong);
+      win.postMessage({perfetto: {buffer, title: perfettoBtn.dataset.title, fileName: perfettoBtn.dataset.title + '.json'}}, ORIGIN);
+    };
+    addEventListener('message', onPong);
+    setTimeout(() => { clearInterval(ping); removeEventListener('message', onPong); }, 30000);
   });
 
   const toggleAll = document.getElementById('wf-toggle-all');
