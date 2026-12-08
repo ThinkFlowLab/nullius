@@ -299,6 +299,18 @@ class Snapshot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cache has changed"):
             self.build()
 
+    def test_a_snapshot_a_script_ran_from_is_reused_without_its_bytecode(self):
+        folder = self.bench(self.package / "catalogue")
+        self.write(folder / "driver.py", "import helper\n")
+        self.write(folder / "helper.py", "print('sample')\n")
+        key, here = self.build()
+        driver = Path(here) / "app/nullius/catalogue/benchmarks/sample/driver.py"
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        subprocess.run([sys.executable, str(driver)], env=env, check=True, capture_output=True)
+        self.assertTrue((driver.parent / "__pycache__").is_dir())
+        self.assertEqual(self.build(), (key, here))
+        self.assertFalse((driver.parent / "__pycache__").exists())
+
     def test_real_runtime_snapshot_loads_user_definition_from_an_unrelated_directory(self):
         source = payload.PACKAGE / "catalogue/agents/goose"
         entry = self.catalogue / "agents/goose"

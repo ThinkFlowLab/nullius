@@ -5,6 +5,7 @@ re-run recorded. No key, no network: the provider is a local fake endpoint."""
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -52,6 +53,17 @@ def said(text):
             out = real(client, sid, want, timeout=timeout)
         return out
     return mock.patch.object(acp.Client, "prompt", prompt)
+
+
+class ProbeAndStart(unittest.TestCase):
+    def test_a_start_inside_the_pages_probe_waits_it_out(self):
+        # the page's probe (rerun.running) takes the job's lock for an instant: a run starting then is not refused
+        job_dir = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(job_dir, ".work"))
+        probe = open(os.path.join(job_dir, ".work", run.JOB_LOCK), "a")
+        fcntl.flock(probe, fcntl.LOCK_EX)
+        threading.Timer(0.02, probe.close).start()
+        run.hold_job(job_dir).close()
 
 
 class RerunRecords(unittest.TestCase):
