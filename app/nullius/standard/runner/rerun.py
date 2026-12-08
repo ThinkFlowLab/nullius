@@ -326,6 +326,12 @@ def _ran_before_versions(bench: dict, root: Optional[str]) -> Optional[dict]:
     return definitions.get("benchmark", f"{bench['key']}@{v}", root) if v else None
 
 
+def _gone(kind: str, ref: str, root: Optional[str]) -> str:
+    """What became of an entry a job ran and the catalogue cannot give: its definition's errors, or that it is gone."""
+    why = definitions.refused(kind, ref, root) if kind in ("benchmark", "agent", "module") else []
+    return f"whose definition is refused now: {'; '.join(why)}" if why else "which the catalogue no longer holds"
+
+
 def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Optional[Callable[[str], None]] = None) -> tuple:
     """(benchmark, agent or other) a job ran, from today's catalogue; refused, naming the difference, when either
     is gone or resolves to another version than the job recorded (its config, its trials' ``agent_info``). A job
@@ -335,7 +341,7 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     ref = std.get("benchmark_ref") or std.get("benchmark") or ""
     bench = definitions.get("benchmark", ref, root) or next((k for k in definitions.kits() if k["key"] == ref), None)
     if bench is None:
-        raise run.Refused(f"the job ran the benchmark {ref}, which the catalogue no longer holds")
+        raise run.Refused(f"the job ran the benchmark {ref}, {_gone('benchmark', ref, root)}")
     ran = {k: std[k] for k in ("benchmark_version", "benchmark_ref") if std.get(k)}
     earlier = _ran_before_versions(bench, root) if not ran and job._version(bench) else None
     if earlier is not None:
@@ -363,7 +369,7 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     else:
         other = definitions.get(kind, plugged, root)
     if other is None:
-        raise run.Refused(f"the job ran {plugged}, which the catalogue no longer holds")
+        raise run.Refused(f"the job ran {plugged}, {_gone(kind, plugged, root)}")
     recorded = sorted({str((r.get("agent_info") or {}).get("version") or "") for r in results})
     now = str((other.get("upstream") or {}).get("version") or "")
     if recorded and recorded != [now]:
