@@ -328,6 +328,11 @@ class PaidScriptsRun(RepoCase):
         self.assertEqual(os.listdir(os.path.join(self.loop, "worktrees")), [])
 
 
+def default_ctrl_c() -> None:
+    """A child of a shell's background job inherits SIGINT ignored, and Python then installs no Ctrl+C handler."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 class Cancellation(RepoCase):
     """A loop stopped by SIGTERM or Ctrl+C stops the adapter command it runs and removes its worktree."""
 
@@ -339,7 +344,7 @@ class Cancellation(RepoCase):
         self.candidate("good", self.repo.good, self.repo.test_ref, "outcome")
         proc = subprocess.Popen([sys.executable, LOOP, "check", "--loop", self.loop, "--candidate", "good"],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+                                env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), preexec_fn=default_ctrl_c)
         deadline = time.monotonic() + 30
         while not self.read_pid(pid_file) and time.monotonic() < deadline:
             time.sleep(0.1)
