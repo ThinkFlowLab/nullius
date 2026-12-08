@@ -928,7 +928,15 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.tt-llm, .chip.tt-tool, .chip.tt-reasoning,
 .chip.tt-idle, .chip.tt-unaccounted { color: var(--text-dim); }
 
-.trace-coverage { grid-template-columns: 1fr; margin-top: 1rem; }
+.trace-coverage { grid-template-columns: 1fr; }
+.trace-coverage dd { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
+.cov-gauge { display: grid; width: 8rem; }
+.cov-gauge > * { grid-area: 1 / 1; }
+.cov-gauge svg { width: 100%; height: auto; display: block; }
+.cov-gauge > span { align-self: end; justify-self: center; }
+.cov-track, .cov-fill { fill: none; stroke-width: 12; stroke-linecap: round; }
+.cov-track { stroke: var(--border-soft); }
+.cov-fill { stroke: var(--accent); }
 
 /* ---- selected-span detail ---- */
 .wf-detail { min-height: 4rem; }

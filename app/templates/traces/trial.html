@@ -300,6 +300,26 @@
    wall clock is named. #}
 {% set clocked = 'inferred' if trace.zero_measured else 'measured' %}
 
+{# A share, not a timeline: where the uncovered time falls is unknown, since
+   the spans are stamped in the container and `wall_ns` on the host. Shown
+   only when the spans miss part of the run, never as "100%"; `wall_ns` is the
+   agent's own window, not the trial total. #}
+{% if trace.coverage_pct and trace.coverage_pct < 99.5 %}
+<div class="panel">
+  <dl class="pane-stats trace-coverage">
+    <div><dt>Trace coverage</dt>
+      <dd><span class="cov-gauge">
+          <svg viewBox="0 0 128 70" aria-hidden="true">
+            <path d="M12,64 A52,52 0 0 1 116,64" pathLength="100" class="cov-track"/>
+            <path d="M12,64 A52,52 0 0 1 116,64" pathLength="100" class="cov-fill"
+                  stroke-dasharray="{{ '%.2f'|format(trace.coverage_pct) }} 100"/>
+          </svg>
+          <span>{{ trace.coverage_pct|share }}</span></span>
+        <span class="muted small">{{ trace.instrumented_ns|nsdur }} of a {{ trace.totals.wall_ns|nsdur }} run</span></dd></div>
+  </dl>
+</div>
+{% endif %}
+
 {% if trace.zero_measured %}
 <div class="panel warn-panel">
   <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
@@ -360,17 +380,6 @@
   {% endif %}
   {% endif %}
 
-  {# A share, not a timeline: where the uncovered time falls is unknown, since
-     the spans are stamped in the container and `wall_ns` on the host. Shown
-     only when the spans miss part of the run, never as "100%"; `wall_ns` is the agent's own
-     window, not the trial total. #}
-  {% if trace.coverage_pct and trace.coverage_pct < 99.5 %}
-  <dl class="pane-stats trace-coverage">
-    <div><dt>Trace coverage</dt>
-      <dd>{{ trace.coverage_pct|share }}
-        <span class="muted small">{{ trace.instrumented_ns|nsdur }} of a {{ trace.totals.wall_ns|nsdur }} run</span></dd></div>
-  </dl>
-  {% endif %}
 </div>
 
 <div class="panel">
