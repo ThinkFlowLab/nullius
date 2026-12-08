@@ -146,7 +146,7 @@ of `trial.json` and `cheapest_option` of `result.json` hold such prices.
 |---|---|
 | `config.json` | the runner of the job: on a job of the standard, the task lists hold unit ids |
 | `failure-analysis.json` | the task flags and trial labels of the round's run, read with `nullius.runs.failure_analysis` |
-| `<trial>/result.json` | task, trial name, reward (in either mode, for pass or fail), exception, agent phase, cost, agent name, unit id, and the standard's own count of model calls (`agent_result.n_model_calls`) where it holds one |
+| `<trial>/result.json` | task, trial name, reward (in either mode, for pass or fail), exception and its time (`occurred_at`), the check's start (`verifier.started_at`), agent phase, cost, agent name, unit id, and the standard's own count of model calls (`agent_result.n_model_calls`) where it holds one |
 | `<trial>/agent/trajectory.json` | model calls where `result.json` holds no count of them, and the largest reply; the page of `run-analysis` counts model calls from it always |
 | `<trial>/verifier/ctrf.json`, `test-stdout.txt`, `score.json` | the detail of a `verifier_failed` signature, with eval info allowed only |
 | any file a found class names; with eval info hidden, only files under the trial's `agent/` folder | the found class's column |

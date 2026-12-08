@@ -54,6 +54,36 @@ def systemic_trials() -> List[Trial]:
 SYSTEMIC_HIDDEN = "systemic failure: 3/7 trials share one error"
 
 
+def leaks(loop: str) -> List[str]:
+    """The files of the loop folder that hold the marker, run-analysis's own files left out."""
+    found = []
+    for root, _, files in os.walk(loop):
+        for name in files:
+            if name in RUN_ANALYSIS_FILES:
+                continue
+            with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
+                if MARKER in fh.read():
+                    found.append(os.path.relpath(os.path.join(root, name), loop))
+    return found
+
+
+#: the check's start in a trial's result.json, with Harbor's time zone, and a moment before and after it
+CHECK_BEGAN = "2026-11-01T14:00:00+00:00"
+BEFORE_CHECK = "2026-11-01T13:59:00+00:00"
+AFTER_CHECK = "2026-11-01T14:00:05+00:00"
+
+
+def set_times(job_dir: str, name: str, check_began: Optional[str], occurred: Optional[str]) -> None:
+    """Writes into one trial's result.json when its check began and when its exception occurred."""
+    path = os.path.join(job_dir, name, "result.json")
+    res = load(path)
+    if check_began is not None:
+        res["verifier"] = {"started_at": check_began, "finished_at": "2026-11-01T14:00:10+00:00"}
+    if occurred is not None:
+        res["exception_info"]["occurred_at"] = occurred
+    write_json(path, res)
+
+
 class Canary(LoopCase):
     def loop_round(self, runner: str, eval_info: str) -> List[Result]:
         run_dir = write_job(self.jobs, "run", "alpha", runner, canary_trials())
@@ -65,15 +95,7 @@ class Canary(LoopCase):
         return out
 
     def leaks(self) -> List[str]:
-        found = []
-        for root, _, files in os.walk(self.loop):
-            for name in files:
-                if name in RUN_ANALYSIS_FILES:
-                    continue
-                with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
-                    if MARKER in fh.read():
-                        found.append(os.path.relpath(os.path.join(root, name), self.loop))
-        return found
+        return leaks(self.loop)
 
     def check_hidden(self, runner: str) -> None:
         for r in self.loop_round(runner, "hidden"):
@@ -107,6 +129,58 @@ class Canary(LoopCase):
 
     def test_allowed_standard(self) -> None:
         self.check_allowed("standard")
+
+
+class ExceptionsOfTheCheck(LoopCase):
+    """An exception of a trial whose check had begun, unless recorded before it, keeps its type alone when hidden."""
+
+    def one_exception(self, runner: str, failing: Trial, check_began: Optional[str], occurred: Optional[str],
+                      eval_info: str) -> List[Result]:
+        run_dir = write_job(self.jobs, "run", "alpha", runner,
+                            [trial(f"p{i}__x", f"bench/p{i}", 1.0) for i in range(4)] + [failing])
+        set_times(run_dir, failing.name, check_began, occurred)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        out = [self.read_in(run_dir, None, eval_info), run(["classify", "--loop", self.loop]),
+               run(["compare", "--loop", self.loop, "--new", run_dir, "--against", "run"])]
+        for r in out:
+            self.assertEqual(r.code, 0, r.out + r.err)
+        return out
+
+    def scoring_failure(self) -> Trial:
+        t = trial("e__x", "bench/e", None)
+        t.exception = ("EnvironmentSetupError", f"score: EnvironmentSetupError: the scorer said {MARKER}")
+        return t
+
+    def test_a_standard_scoring_failure_is_its_type_alone_when_hidden(self) -> None:
+        for r in self.one_exception("standard", self.scoring_failure(), CHECK_BEGAN, None, "hidden"):
+            self.assertNotIn(MARKER, r.out + r.err)
+        self.assertEqual(leaks(self.loop), [])
+        self.assertEqual(self.by_trial()["e__x"]["signature"], "exception: EnvironmentSetupError")
+
+    def test_a_standard_scoring_failure_keeps_its_message_when_allowed(self) -> None:
+        self.one_exception("standard", self.scoring_failure(), CHECK_BEGAN, None, "allowed")
+        with open(self.round_file("groups.json"), encoding="utf-8") as fh:
+            self.assertIn(MARKER, fh.read())
+
+    def test_a_standard_setup_failure_keeps_its_message_when_hidden(self) -> None:
+        t = trial("e__x", "bench/e", None)
+        t.exception = ("EnvironmentSetupError", f"the task needs {MARKER}")
+        self.one_exception("standard", t, None, None, "hidden")
+        self.assertIn(MARKER, self.by_trial()["e__x"]["signature"])
+
+    def test_a_harbor_reward_file_error_after_the_check_began_is_its_type_alone_when_hidden(self) -> None:
+        t = trial("e__x", "bench/e", None)
+        t.exception = ("RewardFileEmptyError", f"Reward file is empty at /logs/verifier/{MARKER}/reward.txt")
+        for r in self.one_exception("harbor", t, CHECK_BEGAN, AFTER_CHECK, "hidden"):
+            self.assertNotIn(MARKER, r.out + r.err)
+        self.assertEqual(leaks(self.loop), [])
+        self.assertEqual(self.by_trial()["e__x"]["signature"], "exception: RewardFileEmptyError")
+
+    def test_a_harbor_agent_timeout_before_the_check_keeps_its_message_when_hidden(self) -> None:
+        t = trial("e__x", "bench/e", 0.0)
+        t.exception = ("AgentTimeoutError", f"Agent execution timed out after {MARKER} seconds")
+        self.one_exception("harbor", t, CHECK_BEGAN, BEFORE_CHECK, "hidden")
+        self.assertIn(MARKER, self.by_trial()["e__x"]["signature"])
 
 
 class SystemicFailure(LoopCase):

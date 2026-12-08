@@ -42,8 +42,8 @@ python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-thre
 ```
 
 Ask the person whether the benchmark's check may be read for this run: its verifier output, its rewards and the
-messages of its `Verifier` exceptions. Pass `--eval-info allowed` only on the person's word, else `hidden`. `read`
-records the mode. Every later command of the round follows it.
+messages of its exceptions of the check (`references/classes.md`). Pass `--eval-info allowed` only on the person's
+word, else `hidden`. `read` records the mode. Every later command of the round follows it.
 
 The person names `B`, the budget of the round. Before the person names it, say that `B` also pays for the new run
 that `compare` reads, unless that run is the round's own run or one of its trial runs (`references/files.md`, the
@@ -288,11 +288,13 @@ These follow `run-analysis`, with what the loop adds.
 - Every amount in US dollars on the command line is a finite number of 0 or more.
 - Eval info hidden covers only what `loop.py` writes and prints:
   - `health.txt`, `metrics.json` and `compare-metrics.json` come from `run-analysis` in either mode. They hold the
-    mean of each reward of every run and its most frequent exception messages, a `Verifier` one included.
+    mean of each reward of every run and its most frequent exception messages, one of the check included.
     `report.html` shows those messages too.
   - You can still open a trial folder by hand. Only the rule of stage 2 forbids it.
   - A found class reads only files under a trial's `agent/` folder. No found class reads `result.json` or
     `exception.txt`. A file the agent wrote there during the run, such as a copy of a `verifier/` file, is not
     refused.
-  - An exception whose type does not start with `Verifier` keeps its message in the signature and the example.
+  - The message of an exception raised before the check began stays in the signature and the example, a setup
+    failure included. A job of the standard records no time of its exception. Every exception of its trials whose
+    check began is therefore the type alone, a rate limit of the agent's calls included.
   - The loop cannot check what `commands.classes` and `commands.replay` read.

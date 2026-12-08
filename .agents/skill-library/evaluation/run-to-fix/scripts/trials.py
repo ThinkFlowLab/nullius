@@ -51,6 +51,8 @@ class TrialRow:
     agent: Optional[str]
     verifier_ran: bool
     unit: Optional[str]
+    #: the check had begun when the trial ended, and its exception is not recorded as earlier than the check
+    exception_in_check: bool
 
 
 def read_json(path: str) -> object:
@@ -156,6 +158,17 @@ def run_names(rows: List[TrialRow], tasks: List[str], standard: bool) -> List[st
     return names
 
 
+def _in_check(result: dict, exc: dict) -> bool:
+    """Whether an exception may come from the benchmark's check: `verifier.started_at` is set, and `occurred_at` is
+    absent or not before it."""
+    verifier = result.get("verifier")
+    began = _time(verifier.get("started_at")) if isinstance(verifier, dict) else None
+    if not exc or began is None:
+        return False
+    occurred = _time(exc.get("occurred_at"))
+    return occurred is None or occurred >= began
+
+
 def read_trial(trial_dir: str, pass_threshold: float) -> TrialRow:
     result = read_json(os.path.join(trial_dir, "result.json"))
     if not isinstance(result, dict) or "task_name" not in result:
@@ -181,7 +194,7 @@ def read_trial(trial_dir: str, pass_threshold: float) -> TrialRow:
         exception_message=str(exc.get("exception_message") or "") if exc else None,
         agent_s=_span(result.get("agent_execution")), model_calls=calls, max_completion_tokens=max_out,
         cost_usd=float(cost) if cost is not None else None, agent=info.get("name"),
-        verifier_ran=reward is not None, unit=unit_of(result))
+        verifier_ran=reward is not None, unit=unit_of(result), exception_in_check=_in_check(result, exc))
 
 
 def classify(row: TrialRow, limits: Limits) -> str:
@@ -311,11 +324,11 @@ class Signature:
 
 def signature(row: TrialRow, cls: str, hidden: bool) -> Signature:
     """The class and its masked detail; `example` is the detail as written, with secrets masked. With eval info
-    `hidden` no verifier output and no message of a Verifier exception is read."""
+    `hidden` no verifier output is read, and no message of a Verifier exception or of one from the check."""
     raw = ""
     if row.exception_type is not None and cls in ("time_limit", "exception"):
-        raw = (row.exception_type if hidden and row.exception_type.startswith(VERIFIER_TYPE_PREFIX)
-               else _exception_detail(row))
+        of_check = row.exception_type.startswith(VERIFIER_TYPE_PREFIX) or row.exception_in_check
+        raw = row.exception_type if hidden and of_check else _exception_detail(row)
     elif cls == "verifier_failed" and not hidden:
         raw = _verifier_detail(row.dir)
     detail = mask(raw, cls == "exception")

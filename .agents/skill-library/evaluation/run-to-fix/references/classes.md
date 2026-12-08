@@ -52,9 +52,11 @@ A log line below error level opens with `TRACE`, `DEBUG`, `INFO`, `SUCCESS` or `
 may end in a time zone (`Z`, `+00:00`, `-0500`), directly or after one space. The same word
 elsewhere in a line, as in `test_level[DEBUG] FAILED`, does not make a log line.
 
-With eval info hidden, an `exception` or `time_limit` detail of a type that starts with `Verifier` is the type alone,
-and so is its `example`. `groups.json` and `result.json` record `eval_info`, so that a reader knows why a group has no
-detail.
+With eval info hidden, the `exception` or `time_limit` detail of an exception of the check is the type alone, and so
+is its `example`. An exception of the check has a type that starts with `Verifier`, or belongs to a trial whose check
+had begun (`verifier.started_at` in `result.json`) and is not recorded before that start (`exception_info.occurred_at`).
+The message of an exception raised before the check began stays, a setup failure included. `groups.json` and
+`result.json` record `eval_info`, so that a reader knows why a group has no detail.
 
 A detail longer than 200 characters is cut at the last space before that limit, or at the limit when that space
 lies in its first half. The printout of `classify` cuts a

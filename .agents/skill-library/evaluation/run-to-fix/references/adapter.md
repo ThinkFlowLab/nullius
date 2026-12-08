@@ -97,10 +97,10 @@ means.
    folders, caches, environments. Read that description before the first loop command that starts an adapter
    command, and ask the person when an adapter has no description.
 9. With eval info hidden (`read --eval-info`), `commands.classes` and `commands.replay` must not read the `verifier/`
-   folder of a trial, `verifier_result` of its `result.json`, which holds the trial's rewards, or the message of a
-   `Verifier` exception, which is in `exception_info` of `result.json` and in the trial's `exception.txt`. What
-   `commands.classes` finds there would reach `trials.csv` and `groups.json`. The loop cannot check what the agent's
-   own program reads.
+   folder of a trial, `verifier_result` of its `result.json`, which holds the trial's rewards, or the message of an
+   exception of the check (`references/classes.md`), which is in `exception_info` of `result.json` and in the trial's
+   `exception.txt`. What `commands.classes` finds there would reach `trials.csv` and `groups.json`. The loop cannot
+   check what the agent's own program reads.
 
 ## Exit codes and output
 
