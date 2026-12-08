@@ -600,7 +600,7 @@ class Upload(Port):
     def test_a_file_sent_once_for_a_run_reaches_the_next_units_desktop_by_its_sha256(self):
         run = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run, True)
-        content = os.urandom(3000)
+        content = b"\0" + os.urandom(2999)                       # a first byte of 0: a 0 written over it changes nothing
         digest = hashlib.sha256(content).hexdigest()
         c = self.start(held=cp.Held(run), given=False)          # the first unit sends the bytes
         self.assertIn("the run holds no file of that sha256", error(c.call("upload", path="tool.bin", sha256=digest)))
