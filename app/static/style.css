@@ -933,13 +933,13 @@ button.seg:hover { filter: brightness(1.25); }
 .trace-top > .panel { margin: 0; padding-bottom: 1.1rem; display: flex; flex-direction: column; }
 .trace-coverage { flex: 1; }
 .trace-coverage > div { display: flex; flex-direction: column; height: 100%; }
-.tb-strip { margin: .4rem 0 1rem; }
+.tb-strip { margin: .4rem 0 1.3rem; }
 /* Taller than its content beside the gauge: the strip and chips sit in the middle of what is left under the title. */
 .trace-top > .panel > .tb-strip { margin-top: auto; }
 .trace-top > .panel:has(> .tb-strip)::after { content: ""; margin-top: auto; }
 .trace-top > .panel:last-child { flex: 1; min-width: 0; }
 @media (max-width: 700px) { .trace-top { flex-direction: column; } }
-.trace-coverage dd { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; margin-top: .6rem; }
+.trace-coverage dd { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7rem; margin-top: .6rem; }
 .cov-gauge { display: grid; width: 6.5rem; }
 .cov-gauge > * { grid-area: 1 / 1; }
 .cov-gauge svg { width: 100%; height: auto; display: block; }
@@ -1005,6 +1005,21 @@ button.seg:hover { filter: brightness(1.25); }
 .bar.phases:has(~ .legend .chip.ph-agent:hover) .seg.ph-agent,
 .bar.phases:has(~ .legend .chip.ph-verify:hover) .seg.ph-verify,
 .bar.phases:has(~ .legend .chip.ph-other:hover) .seg.ph-other {
+  transform: scaleY(1.35); z-index: 2;
+}
+/* the time breakdown's chips light their segment, as the phase bar's do */
+.bar.strip:has(+ .legend .chip.tt-llm:hover) .seg:not(.tt-llm),
+.bar.strip:has(+ .legend .chip.tt-tool:hover) .seg:not(.tt-tool),
+.bar.strip:has(+ .legend .chip.tt-reasoning:hover) .seg:not(.tt-reasoning),
+.bar.strip:has(+ .legend .chip.tt-idle:hover) .seg:not(.tt-idle),
+.bar.strip:has(+ .legend .chip.tt-unaccounted:hover) .seg:not(.tt-unaccounted) {
+  opacity: .12;
+}
+.bar.strip:has(+ .legend .chip.tt-llm:hover) .seg.tt-llm,
+.bar.strip:has(+ .legend .chip.tt-tool:hover) .seg.tt-tool,
+.bar.strip:has(+ .legend .chip.tt-reasoning:hover) .seg.tt-reasoning,
+.bar.strip:has(+ .legend .chip.tt-idle:hover) .seg.tt-idle,
+.bar.strip:has(+ .legend .chip.tt-unaccounted:hover) .seg.tt-unaccounted {
   transform: scaleY(1.35); z-index: 2;
 }
 .legend .chip:hover { cursor: help; }
