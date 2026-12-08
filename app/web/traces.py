@@ -138,7 +138,8 @@ def _requested_trace(trial, *, notify=False):
     hides nothing (`trace.Filter`).
     """
     filt = trace.Filter.of(request.args.getlist("hide"), request.args.getlist("hide_span"),
-                           request.args.get("zoom"), request.args.get("window"))
+                           request.args.get("zoom"), request.args.get("window"),
+                           request.args.get("only"))
     wanted = (request.args.get("trace") or "").strip()
     path, viewing = (trial.trace_path if trial.has_trace else None), ""
     if wanted:
@@ -432,7 +433,8 @@ def save_trace(job_id, trial_name):
     # The zoom rides along only so the page comes back as it was; the file written
     # is the filtered tree whole.
     filt = trace.Filter.of(request.form.getlist("hide"), request.form.getlist("hide_span"),
-                           request.form.get("zoom"), request.form.get("window"))
+                           request.form.get("zoom"), request.form.get("window"),
+                           request.form.get("only"))
     # Filtering a saved view again is allowed, so the source is whichever file the
     # page was rendering — falling back to the producer's if that one has gone.
     source_name = (request.form.get("trace") or "").strip()

@@ -94,6 +94,18 @@ class Pruning(unittest.TestCase):
         trace.prune(source["spans"], trace.Filter.of(["Write"]))
         self.assertEqual(raw_ids(source["spans"]), raw_ids(raw()["spans"]))
 
+    def test_one_category_keeps_its_spans_and_the_brackets_around_them(self):
+        tool = span("tool")
+        llm = span("llm", kind="llm_request", children=[tool])
+        bracket = span("agent", kind="agent", children=[llm, span("talk", kind="llm_request")])
+        empty = span("idle-agent", kind="agent", children=[span("other", kind="llm_request")])
+        kept, removed = trace.prune([bracket, empty], trace.Filter.of(only="tool"))
+        # The LLM call goes alone: the tool it ran moves up to its place.
+        self.assertEqual(raw_ids(kept), ["agent", "tool"])
+        self.assertEqual(removed, 4)
+        self.assertEqual(trace.Filter.of(only="tool").showing("tool"), trace.Filter())
+        self.assertFalse(trace.Filter.of(only="nonsense").active)
+
     def test_a_non_dict_in_the_span_list_is_skipped_rather_than_raising(self):
         kept, _ = trace.prune(["not a span", span("a")], trace.Filter())
         self.assertEqual(raw_ids(kept), ["a"])

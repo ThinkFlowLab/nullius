@@ -544,6 +544,7 @@
   "Filter": [
    "active",
    "names",
+   "only",
    "query",
    "span_ids",
    "window",
