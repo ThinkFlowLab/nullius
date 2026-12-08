@@ -930,7 +930,7 @@ button.seg:hover { filter: brightness(1.25); }
 
 .trace-coverage { grid-template-columns: 1fr; }
 .trace-top { display: flex; gap: 1.5rem; margin: 1.5rem 0; }
-.trace-top > .panel { margin: 0; display: flex; flex-direction: column; }
+.trace-top > .panel { margin: 0; padding-bottom: 1.1rem; display: flex; flex-direction: column; }
 .trace-coverage { flex: 1; }
 .trace-coverage > div { display: flex; flex-direction: column; height: 100%; }
 .tb-strip { margin: .4rem 0 1rem; }
@@ -939,7 +939,7 @@ button.seg:hover { filter: brightness(1.25); }
 .trace-top > .panel:has(> .tb-strip)::after { content: ""; margin-top: auto; }
 .trace-top > .panel:last-child { flex: 1; min-width: 0; }
 @media (max-width: 700px) { .trace-top { flex-direction: column; } }
-.trace-coverage dd { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; margin-top: 1rem; }
+.trace-coverage dd { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; margin-top: .6rem; }
 .cov-gauge { display: grid; width: 6.5rem; }
 .cov-gauge > * { grid-area: 1 / 1; }
 .cov-gauge svg { width: 100%; height: auto; display: block; }
