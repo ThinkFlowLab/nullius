@@ -25,14 +25,14 @@
     "setting": "gemini-flash: browser-use ChatGoogle(model=\"gemini-3-flash-preview\"), GOOGLE_API_KEY",
     "values": "gemini-3-flash-preview",
     "default": "gemini-3-flash-preview",
-    "nullius": "not offered - it calls Google's own Gemini API, which the relay does not serve"
+    "nullius": "setup:original"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
     "setting": "gemini-pro: browser-use ChatGoogle(model=\"gemini-3-pro-preview\"), GOOGLE_API_KEY",
     "values": "gemini-3-pro-preview",
     "default": "gemini-3-pro-preview",
-    "nullius": "not offered - Google's own Gemini API, which the relay does not serve; OpenRouter no longer lists the model"
+    "nullius": "not offered - Google shut gemini-3-pro-preview down on 2026-03-09 (its deprecations page), and OpenRouter no longer lists it: as published, its calls fail"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
@@ -46,7 +46,7 @@
     "setting": "gemini-cu: vision_agents.GeminiComputerUseAgent, gemini-2.5-computer-use-preview-10-2025, GOOGLE_API_KEY",
     "values": "gemini-2.5-computer-use-preview-10-2025",
     "default": "gemini-2.5-computer-use-preview-10-2025",
-    "nullius": "not offered - Google's own Gemini API, which the relay does not serve; it also imports playwright, which the project does not declare"
+    "nullius": "not offered - not brought in yet: it imports playwright, which pyproject.toml leaves out; Google's deprecations page has its model shut down on 2026-07-28, though Google's model list still names it"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",

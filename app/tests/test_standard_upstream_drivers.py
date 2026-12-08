@@ -1052,7 +1052,8 @@ if __name__ == "__main__":
     def driver(self, entry=None, **more):
         """``entry``: a folder with the definition's agents.json and standard.json, the bundled one's by default."""
         env = run.base_env(self.tmp, {"NULLIUS_UPSTREAM": self.up, "NULLIUS_DATASET_ID": "shop", "TMPDIR": self.tmp,
-                                      "OPENAI_API_KEY": "the-machines-key", "ANTHROPIC_API_KEY": "the-machines-key", **more})
+                                      "NULLIUS_OPTION_AGENT": "gpt", "OPENAI_API_KEY": "the-machines-key",
+                                      "ANTHROPIC_API_KEY": "the-machines-key", **more})
         agents = os.path.join(entry or self.ENTRY, "agents.json")
         cmd = [sys.executable, str(self.ENTRY / "driver.py"), agents, os.path.join(self.tmp, "browsers")]
         p = jsonl.Proc(cmd, self.tmp, env, os.path.join(self.tmp, "driver.log")).start()
@@ -1088,6 +1089,15 @@ if __name__ == "__main__":
         self.assertEqual((env["ANTHROPIC_BASE_URL"], env["ANTHROPIC_API_KEY"]), ("http://127.0.0.1:9/u", "relay-word"))
         self.assertNotIn("OPENAI_API_KEY", env)
         self.assertEqual(seen["argv"][seen["argv"].index("--model") + 1], "claude")
+        # google-genai adds /v1beta to GOOGLE_GEMINI_BASE_URL itself, and reads GEMINI_API_KEY too
+        p = self.driver(NULLIUS_OPTION_AGENT="gemini-flash", GOOGLE_API_KEY="the-machines-key", GEMINI_API_KEY="the-machines-key")
+        dir = os.path.join(self.tmp, "gemini-flash", "workspace")
+        p.request("answer", unit="shop__task_e1", dir=dir, setup="original", model="gemini-3-flash-preview",
+                  base_url="http://127.0.0.1:9/u/v1", key="relay-word")
+        with open(os.path.join(dir, "seen.json")) as f:
+            env = json.load(f)["env"]
+        self.assertEqual((env["GOOGLE_GEMINI_BASE_URL"], env["GOOGLE_API_KEY"]), ("http://127.0.0.1:9/u", "relay-word"))
+        self.assertNotIn("GEMINI_API_KEY", env)
 
     def test_a_port_another_unit_holds_or_something_listens_on_is_never_given(self):
         """The two ports the driver would give first on this machine: one locked by another unit, one listened on."""

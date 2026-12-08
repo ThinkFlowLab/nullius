@@ -219,9 +219,10 @@
       "reference_agent": "Browser Use",
       "models": [
         "gpt-4o",
-        "claude-sonnet-4-6-20250514"
+        "claude-sonnet-4-6-20250514",
+        "gemini-3-flash-preview"
       ],
-      "default": "gpt-4o",
+      "default": "gemini-3-flash-preview",
       "served_as": {
         "gpt-4o": "openai/gpt-4o",
         "claude-sonnet-4-6-20250514": "anthropic/claude-sonnet-4.6"
@@ -229,10 +230,13 @@
       "providers": {
         "openai": "",
         "openrouter": "",
+        "google": "",
         "custom": ""
       },
       "turn_seconds": 2100,
-      "comparable": false,
+      "comparable": [
+        "gemini-3-flash-preview"
+      ],
       "paper": "the upstream's blog post: success rate over the 1,260 real tasks of ten apps, for Gemini 3 Flash with Browser Use, Kimi K2.5 and Qwen 3.5 Plus"
     },
     "model": {

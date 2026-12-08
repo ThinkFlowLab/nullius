@@ -1,6 +1,33 @@
 {
   "about": "The upstream's agents the driver runs, each an agent of the catalogue (nullius.agent/v1, start.driver), its upstream value the agent option's: evaluation/run_eval_parallel.py at the tested commit with that --model, as published, on one task. argv is what the README's invocation passes, less what Nullius sets for every unit (the task, the app, one worker on a free port, the unit's results folder); env points the agent's model client at the unit's relay, through the variables its client reads: {base_url} the relay (ending /v1), {base} the same without /v1, {key} the relay's placeholder.",
   "agents": {
+    "gemini-flash": {
+      "key": "gemini-flash",
+      "label": "Browser Use with Gemini 3 Flash",
+      "summary": "Browser Use's agent with Gemini 3 Flash, over Google's Gemini API. It reads each page as text.",
+      "models": [
+        "gemini-3-flash-preview"
+      ],
+      "model": {
+        "apis": [
+          "gemini"
+        ]
+      },
+      "start": {
+        "driver": {
+          "agent": "gemini-flash",
+          "script": "evaluation/run_eval_parallel.py",
+          "argv": [
+            "--model",
+            "gemini-flash"
+          ],
+          "env": {
+            "GOOGLE_GEMINI_BASE_URL": "{base}",
+            "GOOGLE_API_KEY": "{key}"
+          }
+        }
+      }
+    },
     "gpt": {
       "key": "gpt",
       "label": "Browser Use with GPT-4o",
