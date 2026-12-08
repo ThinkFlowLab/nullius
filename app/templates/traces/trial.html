@@ -300,6 +300,14 @@
    wall clock is named. #}
 {% set clocked = 'inferred' if trace.zero_measured else 'measured' %}
 
+{% if trace.zero_measured %}
+<div class="panel warn-panel">
+  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
+  <p class="muted small" style="margin:0">All {{ trace.totals.span_count }} timings are inferred from logs, not measured; parallel calls can make them wrong.</p>
+</div>
+{% endif %}
+
+<div class="trace-top">
 {# A share, not a timeline: where the uncovered time falls is unknown, since
    the spans are stamped in the container and `wall_ns` on the host. Shown
    only when the spans miss part of the run, never as "100%"; `wall_ns` is the
@@ -319,14 +327,6 @@
   </dl>
 </div>
 {% endif %}
-
-{% if trace.zero_measured %}
-<div class="panel warn-panel">
-  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
-  <p class="muted small" style="margin:0">All {{ trace.totals.span_count }} timings are inferred from logs, not measured; parallel calls can make them wrong.</p>
-</div>
-{% endif %}
-
 <div class="panel">
   <h3 style="margin-top:0">Time breakdown
     {% if trace.zero_measured %}<span class="muted">· inferred, not measured</span>{% endif %}</h3>
@@ -380,6 +380,7 @@
   {% endif %}
   {% endif %}
 
+</div>
 </div>
 
 <div class="panel">
