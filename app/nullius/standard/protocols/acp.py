@@ -31,6 +31,7 @@ on it.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import queue
@@ -188,7 +189,8 @@ class Client:
               lambda: os.killpg(self.p.pid, signal.SIGKILL), self.lock, cut)
 
     def _read(self):
-        for raw in self.p.stdout:
+        # buffered here only: a raw pipe reads a line a byte per call, and close() must not wait on a blocked read
+        for raw in io.BufferedReader(self.p.stdout):
             try:
                 m = json.loads(raw)
             except ValueError:

@@ -205,6 +205,15 @@ class Client:
         """The answer to a run that paused with a ``question``: go on."""
         return self.request("POST", self._q("runs", run_id, "continue"))
 
+    def copy_back(self, run_id: str, every: float = 2.0) -> dict:
+        """The job an ended run left on its host copied here again: the run once the copy is over,
+        ``unsynced`` saying why when the job is still there."""
+        got = self.request("POST", self._q("runs", run_id, "copy-back"))
+        while got.get("copying"):
+            time.sleep(every)
+            got = self.run(run_id, since=1 << 30)
+        return got
+
     def follow(self, run_id: str, every: float = 2.0) -> Iterator[str]:
         """The run's log lines as they come, until it ends or pauses with a question."""
         seen = 0
@@ -305,7 +314,8 @@ def main(argv=None) -> int:
     p.add_argument("run_id")
     p.add_argument("--since", type=int, default=0)
     p.add_argument("--job", help="show stages and counts for this job of the run")
-    for name, text in (("stop", "stop a run"), ("continue", "answer a paused run: go on")):
+    for name, text in (("stop", "stop a run"), ("continue", "answer a paused run: go on"),
+                       ("copy-back", "copy back the job an ended run left on its host; exit 4 if it is still there")):
         p = sub.add_parser(name, help=text)
         p.add_argument("run_id")
     a = ap.parse_args(argv)
@@ -339,7 +349,7 @@ def main(argv=None) -> int:
                                      else nx.judge_job(a.job_id, a.lane, confirm=a.yes, workspace=a.workspace)),
                    "check": lambda: nx.check(_recipe_arg(a.recipe), a.where),
                    "status": lambda: nx.run(a.run_id, a.since, job=a.job), "stop": lambda: nx.stop(a.run_id),
-                   "continue": lambda: nx.continue_(a.run_id)}[a.cmd]()
+                   "continue": lambda: nx.continue_(a.run_id), "copy-back": lambda: nx.copy_back(a.run_id)}[a.cmd]()
     except ApiError as e:
         print(e, file=sys.stderr)
         if e.document and set(e.document) - {"error"}:
@@ -349,7 +359,7 @@ def main(argv=None) -> int:
         print(e, file=sys.stderr)
         return EXIT_USAGE
     print(json.dumps(out, indent=1))
-    return EXIT_OK
+    return EXIT_FAILED if a.cmd == "copy-back" and out.get("unsynced") else EXIT_OK
 
 
 if __name__ == "__main__":

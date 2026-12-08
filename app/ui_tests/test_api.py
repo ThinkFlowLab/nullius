@@ -675,8 +675,10 @@ class Runs(Case):
         self.assertEqual(self.get(f"/runs/{run_id}?job=unknown").status_code, 404)
         self.assertEqual([x["id"] for x in self.get("/runs").json], [run_id])
         self.assertEqual(self.get("/runs/nope").status_code, 404)
-        for verb in ("stop", "continue"):
+        for verb in ("stop", "continue", "copy-back"):
             self.assertEqual(self.post(f"/runs/nope/{verb}").status_code, 404)
+        refused = self.post(f"/runs/{run_id}/copy-back")                         # a run here left nothing on a host
+        self.assertEqual((refused.status_code, refused.json["error"]), (409, f"{r.json['name']} left no job on a host: nothing to copy back"))
 
     def test_a_running_run_is_stopped_from_another_machine(self):
         r = self.post("/runs", {"recipe": self.scripted("echo started; sleep 60")})
