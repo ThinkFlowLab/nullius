@@ -35,7 +35,7 @@ import json
 import os
 import queue
 from concurrent.futures import CancelledError
-from nullius.standard.protocols.cancellation import reply
+from nullius.standard.protocols.cancellation import reply, write
 import signal
 import subprocess
 import threading
@@ -182,11 +182,10 @@ class Client:
                                                 "clientInfo": {"name": "nullius", "version": "1"}}, timeout=INITIALIZE_SECONDS)
         return self
 
-    def _send(self, msg: dict):
-        data = (json.dumps(msg) + "\n").encode()
-        with self.lock:
-            self.p.stdin.write(data)
-            self.p.stdin.flush()
+    def _send(self, msg: dict, timeout: float = 600, cut=None):
+        """Still unread past ``timeout``, once stopped or ``cut``: the agent's group is killed (``cancellation.write``)."""
+        write(self.p.stdin, (json.dumps(msg) + "\n").encode(), timeout, self.stopped,
+              lambda: os.killpg(self.p.pid, signal.SIGKILL), self.lock, cut)
 
     def _read(self):
         for raw in self.p.stdout:
@@ -227,12 +226,15 @@ class Client:
         self.n += 1
         i, q = self.n, queue.Queue()
         self.waiting[i] = q
+        deadline = time.monotonic() + timeout
         try:
-            self._send({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
+            self._send({"jsonrpc": "2.0", "id": i, "method": method, "params": params}, timeout, cut)
+        except TimeoutError:
+            raise TimeoutError(method)
         except (BrokenPipeError, OSError):
             raise AgentFailed(f"{method}: the agent had already ended ({self.tail()})")
         try:
-            m = reply(q, timeout, self.stopped, cut)
+            m = reply(q, deadline - time.monotonic(), self.stopped, cut)
         except queue.Empty:
             raise TimeoutError(method)
         finally:
@@ -255,7 +257,7 @@ class Client:
                                                               "message": str(e)[:300]}}
         try:
             self._send(reply)
-        except OSError:
+        except (OSError, CancelledError):        # stopped: the agent's group was killed
             pass
 
     def _serve(self, method: str, params: dict):
@@ -326,7 +328,7 @@ class Client:
                                cut=cut)
         except TimeoutError:
             try:
-                self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}})
+                self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}, 3)
             except OSError:
                 pass
             time.sleep(3)

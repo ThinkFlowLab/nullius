@@ -21,6 +21,7 @@ from unittest import mock
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nullius.runs import classify
@@ -1320,6 +1321,21 @@ class ProcTest(unittest.TestCase):
         with self.assertRaisesRegex(jsonl.Failed, "no reply in 1 s"):
             q.request("x", timeout=1)
         q.close()
+
+    def test_a_request_the_program_does_not_read_ends_in_time_and_at_a_stop(self):
+        """Larger than the pipe holds: the write itself waits for the program."""
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                stopped = threading.Event()
+                q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
+                               os.path.join(self.tmp, "log2"), stopped=stopped).start()
+                self.addCleanup(q.close)
+                if stop:
+                    threading.Timer(1, stopped.set).start()
+                before = time.time()
+                with self.assertRaises(CancelledError if stop else jsonl.NoReply):
+                    q.request("x", timeout=60 if stop else 1, history="x" * (1 << 20))
+                self.assertLess(time.time() - before, 10)
 
     @unittest.skipUnless(os.path.isdir("/proc"), "finding what holds the pipe reads /proc")
     def test_closing_stops_a_child_in_a_session_of_its_own_that_holds_its_stdout(self):

@@ -16,7 +16,7 @@ import json
 import os
 import queue
 from concurrent.futures import CancelledError
-from nullius.standard.protocols.cancellation import reply as wait_reply
+from nullius.standard.protocols.cancellation import reply as wait_reply, write
 import signal
 import subprocess
 import threading
@@ -67,15 +67,22 @@ class Proc:
             raise Failed(f"{op}: the program had already ended")
         if self.deadline:                # when its reply stops being waited for: it can end its work first, saying why
             kw["deadline"] = time.time() + timeout
-        try:
-            self.p.stdin.write(json.dumps(dict(kw, op=op)) + "\n")
-            self.p.stdin.flush()
+        deadline = time.monotonic() + timeout
+        try:                             # still unread past its time, or once stopped: the program's group is killed
+            write(self.p.stdin, json.dumps(dict(kw, op=op)) + "\n", timeout, None if force else self.stopped,
+                  lambda: os.killpg(self.p.pid, signal.SIGKILL))
+        except TimeoutError:
+            self.close()
+            raise NoReply(f"{op}: the request was not read in {int(timeout)} s")
+        except CancelledError:
+            self.unanswered = True
+            raise
         except (BrokenPipeError, OSError):
             raise Failed(f"{op}: the program had already ended ({self._tail()})")
         if on_sent is not None:
             on_sent()
         try:
-            line = wait_reply(self.lines, timeout, None if force else self.stopped)
+            line = wait_reply(self.lines, deadline - time.monotonic(), None if force else self.stopped)
         except queue.Empty:
             self.close()
             raise NoReply(f"{op}: no reply in {int(timeout)} s")
