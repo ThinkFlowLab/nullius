@@ -153,6 +153,7 @@ URL_NAMES = ("API_URL", "OPENAI_BASE_URL", "LLM_BASE_URL")
 # either may be empty, so only this line says the two arrived whole.
 STDIN_END = "@end"
 SYNC_EVERY = 1.0                             # seconds between looks at a running part (mirror, log, exit)
+COPY_TRIES = 3                                # copies back in a row that fail before a part's end is taken without its job (_follow)
 STOP_POLL = 0.5                               # how often a running command looks for a Stop
 STOP_WAIT = 20.0                              # seconds a Stop's own commands on the target take at most: the kill and the last copy back, together
 LAUNCH_GRACE = 5.0                            # seconds a restart waits for a part a launcher claimed to start (_settle)
@@ -486,6 +487,9 @@ class Execution:
         self._held: Optional[int] = None          # the folder's lock while it has no record yet (``reserve``)
         self.caps: dict = dict(rec.get("caps") or {})   # a job's spending cap set on its page, {job: USD}: it holds from the job's next run
         self._settled: set = set()                  # the kept tries whose trial's copy was settled (settle_retried)
+        # why the last copy back from the host failed, None once one went through (_mirror): a job left there, which Copy back fetches
+        self.unsynced: Optional[str] = rec.get("unsynced")
+        self._copying: Optional[threading.Thread] = None   # Copy back's copy, while it is made (copy_back)
         if rec.get("pending"):
             self._pending = rec["pending"]
             if not look:                            # the log and the record are the following process's to repair
@@ -574,6 +578,8 @@ class Execution:
                     "again": [{k: v for k, v in p.items() if k != "script"} for p in self.plan.parts if p.get("again")]}
             if self._pending:
                 data["pending"] = self._pending
+            if self.unsynced:
+                data["unsynced"] = self.unsynced
             if self._seen_trials:
                 data["seen_trials"] = [list(k) for k in sorted(self._seen_trials, key=str)]
             if inline:
@@ -787,7 +793,7 @@ class Execution:
         return {"id": self.id, "name": self.plan.name, "state": self.state, "step": self.step, "host": self.plan.host.label if self.plan.host else "this machine",
                 "exit_code": self.exit_code, "error": self.error, "started": self.started, "finished": self.finished, "jobs": self.jobs,
                 "job_ids": [str(j.get("name")) for j in self.plan.jobs], "lines": len(self.lines), "question": self.question,
-                "progress": self.progress, "stages": self.stages(job_id)}
+                "progress": self.progress, "stages": self.stages(job_id), "unsynced": self.unsynced, "copying": self.copying}
 
     def stages(self, job_id: Optional[str] = None) -> dict:
         """The stages said so far, folded for the page (``progress.fold``).
@@ -1036,6 +1042,8 @@ class Execution:
                 raise ValueError(f"{self.plan.name} is {self.state}: a run takes one more part once it has ended")
             if self._deleting():
                 raise ValueError(f"{self.plan.name} is being deleted: nothing was started")
+            if self.copying:
+                raise ValueError(f"{self.plan.name} is copying its job back: nothing was started")
             name = _base(part) + ".sh"
             if any(p.get("id") == part["id"] or _base(p) + ".sh" == name for p in self.plan.parts):
                 raise ValueError(f"{self.plan.name} ran {name} already: nothing was started")
@@ -1102,6 +1110,46 @@ class Execution:
             self._parts()
         except Exception as e:
             self._fail(self.step or "run", f"{type(e).__name__}: {e}")
+
+    @property
+    def copying(self) -> bool:
+        return self._copying is not None and self._copying.is_alive()
+
+    def copy_back(self) -> "Execution":
+        """Copy back: the job this ended run left on its host (``unsynced``)
+        copied here again, in a thread of its own, through the plain runner so
+        a Stop's event does not cut it short. Then its end is said again as
+        ``_done`` says it, the job no longer in it once the copy went through.
+        ValueError while it lives, is being deleted or copied back, or left no
+        job behind: nothing is copied."""
+        if self._deleting():                             # as ``again``: a delete under way may hold the lock until it is done
+            raise ValueError(f"{self.plan.name} is being deleted: nothing was copied")
+        with self._turn:
+            if self.state in ALIVE:
+                raise ValueError(f"{self.plan.name} is {self.state}: its job comes back as it runs")
+            if self._deleting():
+                raise ValueError(f"{self.plan.name} is being deleted: nothing was copied")
+            if self.copying:
+                raise ValueError(f"{self.plan.name} is copying its job back already")
+            if not self.on_host or not self.unsynced:
+                raise ValueError(f"{self.plan.name} left no job on a host: nothing to copy back")
+            self.log(f"— copying the job back from {self.plan.host.label}")
+            self._copying = threading.Thread(target=self._copy_again, name=f"copy-{self.plan.name}", daemon=True)
+            self._copying.start()
+        return self
+
+    def _copy_again(self) -> None:
+        try:
+            self._mirror(self._run_plain)
+        except OSError as e:
+            self.unsynced = e.strerror or str(e)
+            self.log("  the job did not sync back: " + self.unsynced)
+        with self._turn:
+            if self.exit_code is not None:               # a step that failed (``_fail``) keeps its own error
+                self._ended(self.exit_code, self.state == "stopped")
+            if not self.unsynced:
+                self.log(f"✓ the job came back from {self.plan.host.label}")
+            self._save()
 
     def holds(self, job_id: str) -> Optional[str]:
         """Why this run cannot run tasks of its job ``job_id`` again where it
@@ -1184,6 +1232,9 @@ class Execution:
           the run's last look are here, and said. The copy goes through the
           plain runner, and the kill it answered and the copy together take
           at most ``STOP_WAIT``; a host that took it all is not asked again.
+        - a job the last copy back left on the host (``_mirror``) is said in
+          the run's error, stopped or not, and a run with one is never done
+          until Copy back fetches it (``copy_back``).
 
         The next part is never started."""
         live, ended = self._live, None
@@ -1212,21 +1263,28 @@ class Execution:
                 if left >= 1:
                     self._mirror(self._run_plain, left)
                 else:
-                    self.log(f"  the job did not sync back: the host took the Stop's {int(STOP_WAIT)} s")
+                    self.unsynced = f"the host took the Stop's {int(STOP_WAIT)} s"
+                    self.log("  the job did not sync back: " + self.unsynced)
         with self._turn:                                 # a Stop said as the run ends is "stopped", never left "stopping"
             self.exit_code, self.finished, self.pid = rc, time.time(), None
-            self.state = "stopped" if self._stop.is_set() else ("done" if rc == 0 else "failed")
-            if self.state == "failed":
-                failed = [f"{e['label']} exited {e['rc']}" for e in self.ends.values() if e.get("rc")]
-                self.error = "; ".join(failed) if failed else f"the run exited {rc}"
+            self._ended(rc, self._stop.is_set())
             if self.state == "stopped":
                 steps = self.plan.steps()
                 where = (f"during {live['label']}" if live is not None and ended is not None and live["id"] not in self.ends
                          else f"before {steps[self.part]['label']}" if self.part < len(steps) else f"after {steps[-1]['label']}")
                 self.log(f"✕ stopped {where}: exit {rc}")
             else:
-                self.log(f"{'✓' if rc == 0 else '✕'} finished: exit {rc}")
+                self.log(f"{'✓' if self.state == 'done' else '✕'} finished: exit {rc}")
             self._save()
+
+    def _ended(self, rc: int, stopped: bool) -> None:
+        """The state and error of a run that ended with ``rc``: from its
+        parts' ends and the job it left on its host (``unsynced``)."""
+        self.state = "stopped" if stopped else ("done" if rc == 0 and not self.unsynced else "failed")
+        failed = [f"{e['label']} exited {e['rc']}" for e in self.ends.values() if e.get("rc")] if self.state == "failed" else []
+        if self.unsynced:
+            failed.append(f"the job did not come back from {self.plan.host.label}: {self.unsynced}")
+        self.error = "; ".join(failed) or (f"the run exited {rc}" if self.state == "failed" else None)
 
     def _begin(self, step: str, what: str, stage: bool = False) -> None:
         """A step of the run, said and saved. ``stage``: one that gets the
@@ -2043,10 +2101,13 @@ class Execution:
     def _follow(self, part: dict) -> int:
         """Look at the running part every few seconds - its log, the mirror,
         the trials - until its exit code lands; a part with no process left
-        and no exit code is gone, a failure of its own."""
+        and no exit code is gone, a failure of its own. On a host its end is
+        taken at a look whose copy back went through, or once ``COPY_TRIES``
+        in a row have failed: the run's end then says so (``_done``)."""
         base = _base(part)
         # Alive while a process runs its script in its run directory (_part_pids).
         alive = f"[ -n \"$({_part_pids(part, [self.pid])})\" ] && echo alive || echo gone"
+        failed = 0                                         # copies back in a row that failed
         while True:
             if not self._settle_said():                # trial lines a look left unsettled: nothing read on, no end taken, until they are
                 if self._stop.wait(SYNC_EVERY):
@@ -2066,10 +2127,11 @@ class Execution:
                     self._save()
                 status = status.strip()
                 if self.on_host:
-                    self._mirror()
+                    failed = 0 if self._mirror() else failed + 1
                 else:
                     self._trial_lines()
-                settled = self._pending is None              # else the part ends at a look that settles its trials' lines
+                # else the part ends at a look that settles its trials' lines, and whose copy back went through
+                settled = self._pending is None and (failed == 0 or failed >= COPY_TRIES)
                 if settled and status.isdigit():
                     return int(status)
                 if settled and status == "gone":
@@ -2078,15 +2140,19 @@ class Execution:
             if self._stop.wait(SYNC_EVERY):
                 return 130
 
-    def _mirror(self, run: Optional[Callable] = None, timeout: float = 900.0) -> None:
+    def _mirror(self, run: Optional[Callable] = None, timeout: float = 900.0) -> bool:
         """The job copied back from the host, and the trials that ended said;
-        ``run`` and ``timeout`` for the last copy a Stop makes (``_done``)."""
+        True once copied. Why a copy failed is kept (``unsynced``) until one
+        goes through. ``run`` and ``timeout`` for the last copy a Stop makes (``_done``)."""
         rc, out = self._copy_back(run, timeout)
         if rc != 0:
-            self.log("  the job did not sync back: " + out.strip()[-300:])
+            self.unsynced = out.strip()[-300:] or f"rsync exited {rc}"
+            self.log("  the job did not sync back: " + self.unsynced)
         else:
+            self.unsynced = None
             settle_retried(self.jobs, self._settled)
         self._trial_lines()
+        return rc == 0
 
 
 def settle_retried(jobs: str, seen: Optional[set] = None) -> None:
@@ -2643,6 +2709,8 @@ def _deletable(name: str, root: Optional[str]) -> tuple:
     state = ex.state if ex is not None else rec.get("state")
     if state in ALIVE and not (ex is not None and ex.unanswered):
         raise ValueError(f"{name} is {state}: stop it before you delete it")
+    if ex is not None and ex.copying:
+        raise ValueError(f"{name} is copying its job back: delete it once that is done")
     return path, rec, ex
 
 
@@ -2819,6 +2887,8 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
                 with ex._turn:
                     if ex.state in ALIVE and not ex.unanswered:
                         raise ValueError(f"{n} is {ex.state}: stop it before you delete it")
+                    if ex.copying:
+                        raise ValueError(f"{n} is copying its job back: delete it once that is done")
         return _delete(names, home, root, copies, run)
     finally:
         with _CLAIMS:
