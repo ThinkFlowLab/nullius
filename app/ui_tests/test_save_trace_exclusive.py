@@ -33,11 +33,16 @@ class SaveTraceExclusive(unittest.TestCase):
         self.client.get(f"/trial/job-x/{TRIAL}")
         self.dest = agent / "view.json"
 
-    def save(self):
+    def save(self, follow=True):
         with self.client.session_transaction() as s:
             token = s["csrf"]
-        return self.client.post(f"/trial/job-x/{TRIAL}/save-trace", follow_redirects=True,
+        return self.client.post(f"/trial/job-x/{TRIAL}/save-trace", follow_redirects=follow,
                                 data={"csrf": token, "filename": "view.json", "hide_span": "fbe9aa3b5d05bfec"})
+
+    def test_a_save_returns_to_the_trace_tab(self):
+        r = self.save(follow=False)
+        self.assertTrue(self.dest.exists())
+        self.assertIn("tab=trace", r.headers["Location"])
 
     def test_a_file_that_appears_after_the_check_is_not_overwritten(self):
         real = web.traces.trace.filtered_document

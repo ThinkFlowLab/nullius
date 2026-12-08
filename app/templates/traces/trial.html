@@ -452,8 +452,7 @@
   {% endif %}
   <div class="wf-toolbar">
     <button class="linkish" id="wf-toggle-all" type="button">Collapse all</button>
-    <span class="muted small">{{ trace.rows|length }} span{{ '' if trace.rows|length == 1 else 's' }}{% if trace.run_id %} · <span class="mono">{{ trace.run_id }}</span>{% endif %}
-      · alt-click a bar to leave it out · shift-click, or <span class="mono">⤢</span>, to zoom the axis to it</span>
+    <span class="muted small">{% if trace.run_id %}<span class="mono">{{ trace.run_id }}</span> · {% endif %}alt-click a bar to leave it out · shift-click, or <span class="mono">⤢</span>, to zoom the axis to it</span>
     {% set pf = url_for('trace_perfetto', job_id=job.job_id, trial_name=trial.trial_name, trace=viewing or None, **filt.query) %}
     <span class="wf-perfetto">
       <button class="btn sm" id="wf-perfetto" type="button" data-src="{{ pf }}" data-title="{{ trial.trial_name }}">Open in Perfetto</button>

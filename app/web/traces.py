@@ -441,7 +441,7 @@ def save_trace(job_id, trial_name):
         source, source_name = t.trace_path, ""
     back = url_for(
         "trial", job_id=job_id, trial_name=trial_name,
-        trace=source_name or None, **filt.query,
+        trace=source_name or None, tab="trace", **filt.query,
     )
 
     if not os.path.isfile(source):
@@ -486,7 +486,7 @@ def save_trace(job_id, trial_name):
         flash(Markup(f"Could not write {shown}: {escape(str(exc))}"), "error")
         return redirect(back)
 
-    view = url_for("trial", job_id=job_id, trial_name=trial_name, trace=os.path.basename(dest))
+    view = url_for("trial", job_id=job_id, trial_name=trial_name, trace=os.path.basename(dest), tab="trace")
     flash(Markup(
         f"Saved {shown} beside the trial's own trace: {out['filtered']['spans_removed']} "
         f'span(s) removed, totals recomputed. <a href="{view}">Open it</a>.'
