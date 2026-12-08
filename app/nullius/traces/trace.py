@@ -48,6 +48,7 @@ Everything is redacted at load, so templates hold display text only. Stdlib only
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from .spans import (
@@ -329,8 +330,8 @@ def inventory(spans: list, filt: "Filter | None" = None) -> list:
         )
         for name, count in counts.items()
     ]
-    # Commonest first, then alphabetical — a stable order.
-    out.sort(key=lambda f: (-f.count, f.name))
+    # Commonest first, then by name, numbers by value: turn 2 before turn 10.
+    out.sort(key=lambda f: (-f.count, _natural(f.name)))
     return out
 
 
@@ -380,6 +381,15 @@ class FacetGroup:
         return sum(i.count for i in self.items)
 
 
+def _natural(name: str) -> list:
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", name)]
+
+
+def kind_name(kind: str) -> str:
+    """A span kind as the page names it: `user_message` reads "User message"."""
+    return KIND_NAMES.get(kind, kind.replace("_", " ").capitalize())
+
+
 def facet_groups(facets: list) -> list:
     """*facets* by kind, in `KIND_ORDER`, with labels sharing a first word folded."""
     by_kind: dict = {}
@@ -397,7 +407,7 @@ def facet_groups(facets: list) -> list:
         for (word, _), fs in by_word.items():
             items.extend([FacetFold(word, fs)] if len(fs) >= FOLD_AT else fs)
         items.sort(key=lambda i: -i.count)
-        groups.append(FacetGroup(kind=kind, name=KIND_NAMES.get(kind, kind.replace("_", " ").capitalize()),
+        groups.append(FacetGroup(kind=kind, name=kind_name(kind),
                                  category=_KIND_CATEGORY.get(kind, ""), items=items))
     return groups
 

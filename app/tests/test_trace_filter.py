@@ -87,12 +87,13 @@ class Filters(unittest.TestCase):
         self.assertEqual(only_llm.showing("llm", facets).names, ())
 
     def test_labels_sharing_a_first_word_fold_and_go_together(self):
-        fetches = [span(f"f{i}", name=f"Fetching page{i}") for i in range(3)]
+        fetches = [span(f"f{i}", name=f"Fetching page{i}") for i in (10, 2, 1)]
         facets = trace.inventory([span("model", kind="llm_request"), *fetches, span("Fetching")])
         llm, tool = trace.facet_groups(facets)
         self.assertEqual((llm.name, tool.name), ("LLM", "Tool"))
         fold = tool.items[0]
         self.assertEqual((fold.word, fold.count), ("Fetching", 3))     # a bare "Fetching" stays its own chip
+        self.assertEqual(fold.names, ["Fetching page1", "Fetching page2", "Fetching page10"])
         off = trace.Filter().toggled_names(fold.names)
         self.assertEqual(len(off.names), 3)
         self.assertEqual(off.toggled_names(fold.names), trace.Filter())

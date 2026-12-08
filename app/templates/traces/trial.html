@@ -525,7 +525,7 @@
   {% endif %}
 
   <div class="legend" style="margin:.7rem 0 .2rem">
-    {% for k in trace.kinds_present %}<span class="chip k-{{ k }}"{% if k == 'group' %} title="A group wraps its contents and adds no time. Hiding it hides its contents."{% endif %}>{{ k }}</span>{% endfor %}
+    {% for k in trace.kinds_present %}<span class="chip k-{{ k }}"{% if k == 'group' %} title="A group wraps its contents and adds no time. Hiding it hides its contents."{% endif %}>{{ k|kind_name }}</span>{% endfor %}
   </div>
   <div class="legend" style="margin:0">
     {% for q in trace.qualities_present %}<span class="chip q-{{ q }}">{{ q }}</span>{% endfor %}

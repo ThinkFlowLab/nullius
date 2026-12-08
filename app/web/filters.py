@@ -13,6 +13,7 @@ from nullius.judge import client as judge_client
 from nullius.runs import classify
 from nullius import workspace
 from nullius.standard.calls import ledger
+from nullius.traces import trace
 from nullius.standard.contract import ports, definitions
 
 from .core import app
@@ -45,6 +46,11 @@ def kit_icon(key: str) -> str:
 def module_mark_url(key: str) -> str:
     """A Module's bundled upstream logo, when available."""
     return url_for("static", filename="catalogue/modules/mem0.png") if key.split("@")[0] == "mem0" else ""
+
+
+@app.template_filter("kind_name")
+def kind_name(kind):
+    return trace.kind_name(kind)
 
 
 @app.template_filter("pct")
