@@ -1,4 +1,4 @@
-"""A file written whole, a lock, a digest."""
+"""A file written whole, a lock, a digest, and the numbers a JSON file read back may hold."""
 from __future__ import annotations
 
 import contextlib
@@ -11,6 +11,17 @@ import uuid
 
 # a handle that searches a folder without reading it: a folder its writer cannot list (0300) is written all the same
 _SEARCH = getattr(os, "O_PATH", 0) or getattr(os, "O_SEARCH", 0) or os.O_RDONLY
+
+
+def _float(text: str):
+    x = float(text)
+    return x if x - x == 0 else None             # 1e999 reads as infinity
+
+
+# ``json.load``'s hooks for a file a run, a provider or a hand wrote: what is no number (NaN, Infinity), and a
+# number no page can print (a whole one past 19 digits, one past what a float holds), read as absent
+NUMBERS = {"parse_constant": lambda _: None, "parse_int": lambda text: int(text) if len(text) < 20 else None,
+           "parse_float": _float}
 
 
 def write_whole(path, data, mode=None) -> None:

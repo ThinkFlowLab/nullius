@@ -917,6 +917,24 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage(dict(apart, completion_tokens=103))["output"], 103)
         self.assertEqual(relay._usage({k: v for k, v in apart.items() if k != "total_tokens"})["output"], 9)
 
+    def test_a_usage_gives_only_the_counts_and_the_cost_that_are_numbers(self):
+        """A provider's word is read, never trusted: Python's json reads NaN and Infinity, and a count may be anything."""
+        none = {"input": 0, "output": 0, "cached": 0, "reasoning": 0}
+        odd = json.loads('{"prompt_tokens": "7", "completion_tokens": -3, "cost": NaN, "prompt_tokens_details": [1],'
+                         ' "completion_tokens_details": {"reasoning_tokens": true}, "cache_creation": 5}')
+        self.assertEqual(relay._usage(odd), none)
+        self.assertEqual(relay._usage({"prompt_tokens": 10 ** 400, "completion_tokens": 5.5, "cost": float("inf")}), none)
+        self.assertEqual(relay._usage({"input_tokens": 7, "cache_creation_input_tokens": "x", "cache_read_input_tokens": 2, "cost": -1}),
+                         dict(none, input=9, cached=2))
+        self.assertEqual(relay._usage({"prompt_tokens": 7, "completion_tokens": 5, "cost": 0.25}), dict(none, input=7, output=5, cost=0.25))
+        # a total that is no number says nothing of where the reasoning is counted
+        self.assertEqual(relay._usage({"total_tokens": True, "completion_tokens_details": {"reasoning_tokens": 1}}), dict(none, reasoning=1))
+        gemini = json.loads('{"promptTokenCount": "7", "toolUsePromptTokenCount": NaN, "candidatesTokenCount": -3,'
+                            ' "thoughtsTokenCount": true, "cachedContentTokenCount": [1]}')
+        self.assertEqual(relay._gemini_usage(gemini), none)
+        self.assertEqual(relay._gemini_usage({"promptTokenCount": 7, "candidatesTokenCount": 2, "thoughtsTokenCount": 3}),
+                         dict(none, input=7, output=5, reasoning=3))
+
 
 class ServeTest(unittest.TestCase):
     """The relay as a process of its own: the key from its environment only,
@@ -1446,6 +1464,13 @@ class ProcTest(unittest.TestCase):
         with self.assertRaisesRegex(jsonl.Failed, "no reply in 1 s"):
             q.request("x", timeout=1)
         q.close()
+
+    def test_a_program_that_ends_while_its_child_holds_its_stdout_is_reported_at_once(self):
+        code = "import os, subprocess, sys\nsys.stdin.readline()\nsubprocess.Popen(['sleep', '60'])\nos._exit(3)\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, "x: the program ended without replying"):
+            q.request("x", timeout=60)                  # not "no reply in 60 s"
 
     def test_a_request_the_program_does_not_read_ends_in_time_and_at_a_stop(self):
         """Larger than the pipe holds: the write itself waits for the program."""

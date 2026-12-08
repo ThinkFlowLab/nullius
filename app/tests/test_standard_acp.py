@@ -204,6 +204,11 @@ class ClientTest(unittest.TestCase):
         with self.assertRaisesRegex(acp.AgentFailed, "the agent ended"):
             self.c.prompt(sid, "die", timeout=20)
 
+    def test_an_agent_that_dies_while_its_child_holds_its_stdout_is_reported_at_once(self):
+        sid = self.c.new_session(self.ws)
+        with self.assertRaisesRegex(acp.AgentFailed, "the agent ended"):
+            self.c.prompt(sid, "die holding", timeout=60)     # not a Timeout 60 s later
+
 
 if __name__ == "__main__":
     unittest.main()
