@@ -160,6 +160,7 @@ _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _HTTPS = re.compile(r"^https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_.%@+-]+)+$")
 _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")
+_WHEEL = re.compile(r"^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.+-]*\.whl\Z")     # relative; + as a local version has one
 _NPM = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
 _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
@@ -422,7 +423,9 @@ def _install(d: dict, where: str = "install") -> List[str]:
     upstream as a Python project (``project``, a folder of the repository at
     ``upstream.tested``, with ``extras``), on a ``python`` of its own;
     ``wheels`` for a wheel served by URL only (a model package), each pinned by
-    its sha256 and resolved with ``pip``; ``indexes`` for packages served elsewhere (installed first, so the
+    its sha256, or, an agent's or a Module's, one in the definition's folder (``path``: a candidate built there,
+    the file itself and no link), each resolved with ``pip``;
+    ``indexes`` for packages served elsewhere (installed first, so the
     project's resolution keeps them; each a name, or a name pinned), and ``prefetch``, models fetched from
     the Hugging Face hub at install time so a run needs no network for them;
     ``locked``, the project's own lock file (``uv.lock``) installed as its
@@ -485,10 +488,22 @@ def _install_block(d: dict, inst: dict) -> List[str]:
         if not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not x.get("packages") \
                 or any(not _PKG.match(str(p)) for p in x.get("packages") or []):
             bad.append(f"install.indexes[{i}]: {{url: https, packages: [names]}}")
+    # a wheel of the folder is the candidate an agent or a Module is: its job records it. A driver's is pinned by its sha256
+    own, here = d.get("_kind") != "driver", d.get("_here")
     for i, x in enumerate(inst.get("wheels") or []):
-        if not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not str(x.get("url")).endswith(".whl") \
-                or not _SHA256.match(str(x.get("sha256", ""))):
-            bad.append(f"install.wheels[{i}]: {{url: https, a .whl, sha256: the file's}}")
+        if own and isinstance(x, dict) and set(x) == {"path"} and isinstance(x["path"], str) and _WHEEL.match(x["path"]):
+            parts = x["path"].split("/")
+            if here and not os.path.isfile(os.path.join(here, x["path"])):
+                bad.append(f"install.wheels[{i}]: {x['path']} is not in the definition's folder")
+            elif here and any(os.path.islink(os.path.join(here, *parts[:n + 1])) for n in range(len(parts))):
+                bad.append(f"install.wheels[{i}]: {x['path']} is a link: put the file itself in the definition's folder")
+        elif not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not str(x.get("url")).endswith(".whl") \
+                or not _SHA256.match(str(x.get("sha256", ""))) or "path" in x:
+            bad.append(f"install.wheels[{i}]: {{url: https, a .whl, sha256: the file's}}"
+                       + (", or {path: a .whl in the definition's folder}" if own else ""))
+    named = [str(x.get("path") or x.get("url")).rsplit("/", 1)[-1] for x in inst.get("wheels") or [] if isinstance(x, dict)]
+    for name in sorted({n for n in named if named.count(n) > 1}):
+        bad.append(f"install.wheels: {name} twice: the install keeps one file a name")
     for m in inst.get("prefetch") or []:
         if not _HF.match(str(m)):
             bad.append(f"install.prefetch: {m!r} is not a hub model id (owner/name)")

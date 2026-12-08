@@ -85,6 +85,7 @@ from nullius.harbor import feed as live_feed
 from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 from nullius.standard.contract import definitions
+from nullius.standard.requirements import install
 from nullius.standard.runner import job, merge, run
 
 LOCK = run.JOB_LOCK                          # an ordinary run and a re-run cannot overlap, even on name reuse
@@ -334,7 +335,8 @@ def _gone(kind: str, ref: str, root: Optional[str]) -> str:
 
 def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Optional[Callable[[str], None]] = None) -> tuple:
     """(benchmark, agent or other) a job ran, from today's catalogue; refused, naming the difference, when either
-    is gone or resolves to another version than the job recorded (its config, its trials' ``agent_info``). A job
+    is gone or resolves to another version than the job recorded (its config, its trials' ``agent_info``), or a
+    wheel of the agent's or Module's folder is not the file the job installed (``standard.wheels``). A job
     that records no version of a benchmark that has versions now ran the one it had before
     (:func:`earlier_version`): taken as that one, and ``say`` told."""
     std = cfg["standard"]
@@ -375,6 +377,7 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     if recorded and recorded != [now]:
         raise run.Refused(f"the job ran {plugged} {', '.join(v or 'with no version' for v in recorded)}, and {plugged} "
                           f"resolves to {now or 'no version'} now: start a new run to compare")
+    same_wheels(std, [x for x in install.resolved(other).get("wheels") or [] if "path" in x])
     return bench, other
 
 
@@ -382,6 +385,17 @@ def _merged(job_dir: str) -> bool:
     """Whether the job is a merge of shards (``merge.merge``): it keeps no plan, and its feed only its re-runs'."""
     std = merge._read(os.path.join(job_dir, "config.json")).get("standard")
     return isinstance(std, dict) and bool(std.get("merged_from"))
+
+
+def same_wheels(std: dict, now: List[dict]) -> None:
+    """Refused unless the wheels of its definition's folder (``now``, each ``{path, sha256}``) are those the job
+    installed (``standard.wheels``): one built again is another candidate, and the job's record names one."""
+    built = {x["path"]: x["sha256"] for x in now}
+    had = {x["path"]: x.get("sha256") for x in std.get("wheels") or [] if isinstance(x, dict) and isinstance(x.get("path"), str)}
+    if built != had:
+        name = sorted(p for p in {*built, *had} if built.get(p) != had.get(p))[0]
+        raise run.Refused(f"the job ran {std.get('plugged')} with the wheel {name} at sha256 {str(had.get(name) or 'none')[:12]}, "
+                          f"and it is {str(built.get(name) or 'none')[:12]} now: start a new run to compare")
 
 
 def planned(job_dir: str) -> Optional[List[tuple]]:
@@ -716,6 +730,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
               + f", {ledgers.usd(capped['spent_usd'])} spent, {ledgers.usd(capped['left_usd'])} left for this run")
     r.known_models()
     r.ready()                                # refused here, the job reads as it did: nothing has moved
+    same_wheels(cfg["standard"], install.local_wheels(r.inst))      # as installed, should a file have changed since it was read
     p.emit("plan", stages="units")           # a later run of the job: its units said after the first's
     r.n_units = len(work)
     # Keep selections before execution. A killed run may leave no result for any of them.

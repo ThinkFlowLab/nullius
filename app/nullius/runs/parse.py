@@ -1387,7 +1387,8 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     """What tells a Nullius standard run from another, from its ``config.json``
     (``cfg``) and its ``result.json`` (``res``): the benchmark, its version and
     options; the agent as the run named it, the version its trials report
-    (``agent_version``) and its options, defaults included; the backend its units ran on; the model; the
+    (``agent_version``) and its options, defaults included, and each wheel of its definition's folder it was
+    installed with (``wheels``: its path there and its sha256); the backend its units ran on; the model; the
     provider, and a judge's or user simulator's own (``role_providers``); the serving providers pinned by model (``served_by``) and who
     served (``served``); and the limits in force: time limits by phase, turns,
     model calls, attempts of each unit, retries, units at a time, and the
@@ -1412,6 +1413,10 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
     out["role_providers"] = {r: word(std[r + "_provider"]) for r in ("judge", "simulator") if isinstance(std.get(r + "_provider"), str)}
+    out["wheels"] = [{"path": word(x["path"]), "sha256": word(x["sha256"])}       # a file's name and its digest, or no row
+                     for x in (std.get("wheels") if isinstance(std.get("wheels"), list) else [])
+                     if isinstance(x, dict) and isinstance(x.get("path"), str) and x["path"].rpartition("/")[2]
+                     and isinstance(x.get("sha256"), str) and x["sha256"]]
     pins = std.get("served_by") if isinstance(std.get("served_by"), dict) else {}
     out["served_by"] = {redact(str(m)): [word(s) for s in slugs if isinstance(s, str)]
                         for m, slugs in pins.items() if isinstance(slugs, list) and slugs}
@@ -1427,7 +1432,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
               "retries": retries if type(retries) is int and retries >= 0 else None, "concurrency": whole(cfg.get("n_concurrent_trials")),
               "max_usd": budget.get("max_usd"), "unit_max_usd": budget.get("unit_max_usd")}
     out["limits"] = {k: v for k, v in limits.items() if v is not None and v != {}}
-    return {k: v for k, v in out.items() if v not in ("", {})}
+    return {k: v for k, v in out.items() if v not in ("", {}, [])}
 
 
 def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:

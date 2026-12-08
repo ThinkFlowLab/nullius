@@ -201,6 +201,12 @@
       {% call(i) each() %}<td>{% if jobs[i].runner %}{{ what_ran(jobs[i]) }}{% else %}<span class="faint">—</span>{% endif %}</td>{% endcall %}
     </tr>
     {% endif %}
+    {% if jobs|map(attribute='identity')|selectattr('wheels')|list %}
+    <tr>
+      <th{{ classes(METRIC, true, 'rowhead') }}>Wheel</th>
+      {% call(i) each() %}<td>{% for w in jobs[i].identity.wheels or [] %}<span class="mono" title="{{ w.path }} sha256 {{ w.sha256 }}">{{ w.sha256[:12] }}</span>{% if not loop.last %}, {% endif %}{% else %}<span class="faint">—</span>{% endfor %}</td>{% endcall %}
+    </tr>
+    {% endif %}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }}>Outcome mix</th>
       {% call(i) each() %}{% set j = jobs[i] %}{% set oc = j.counts %}

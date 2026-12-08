@@ -4,9 +4,10 @@ Everything goes under ``STANDARD_DIR`` (``standard/`` in the persistent user dat
 
 - ``agents/<key>/<digest>/`` and ``capabilities/<key>/<digest>/`` (a Module's): the packages a
   definition's ``install`` names (``npm`` into ``node_modules``, ``pip`` and
-  ``wheels`` - a wheel by its URL, checked by its sha256 - into a ``uv`` environment, then
-  its ``commands``, the upstream's own install steps), the digest taken over that list so a re-pin installs
-  beside the old one rather than over it;
+  ``wheels`` - a wheel by its URL, checked by its sha256, or one of the definition's folder - into a ``uv``
+  environment, then its ``commands``, the upstream's own install steps), the digest taken over that list, and the
+  sha256 of each wheel of the definition's folder (:func:`resolved`), so a re-pin, or such a wheel built again,
+  installs beside the old one rather than over it;
 - ``drivers/<key>/<digest>/``: a benchmark's ``driver.install`` the same way -
   the environment its upstream's own code needs, which its driver imports
   (``driver_argv``), never this application's and never an agent's. Its
@@ -128,18 +129,47 @@ def packages(d: dict, home: str = HOME, run_in: Optional[Callable[..., List[str]
     already on this machine, which ``project`` is installed from instead of
     a clone of its own (a benchmark's driver: its upstream clone)."""
     assert (run_in is None) == (image is None), "an install in the base image is named by its tag"
-    inst = d.get("install") or {}
+    inst = resolved(d)
     up = (d.get("upstream") or {}) if inst.get("project") else {}
-    where = packages_dir(d, home, image)
+    where = packages_dir(dict(d, install=inst), home, image)
     if os.path.exists(os.path.join(where, MARK)):
         return where
     with _locked(where):
-        return _packages(inst, where, up, run_in, src)
+        return _packages(inst, where, up, run_in, src, d.get("_here") or "")
+
+
+def resolved(d: dict) -> dict:
+    """A definition's ``install``, each wheel of its folder (``path``) with the sha256 its file has now ("" for one
+    not there or not readable, which the install refuses, saying why): what the install folder's digest is taken
+    over and what its marker keeps, so a wheel built again is another install."""
+    inst = d.get("install") or {}
+
+    def sha256(path: str) -> str:
+        try:
+            return ondisk.sha256_of(os.path.join(d.get("_here") or "", path))
+        except OSError:
+            return ""
+    wheels = [dict(x, sha256=sha256(x["path"])) if "path" in x and "sha256" not in x else x for x in inst.get("wheels") or []]
+    return dict(inst, wheels=wheels) if wheels else inst
+
+
+def local_wheels(where: Optional[str]) -> List[dict]:
+    """The wheels of its definition's folder the install in ``where`` holds, each ``{path, sha256}`` as its marker
+    keeps them; none for a folder not installed, or for no install (a control's)."""
+    if not where:
+        return []
+    try:
+        with open(os.path.join(where, MARK)) as f:
+            inst = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [{"path": x["path"], "sha256": x["sha256"]} for x in (inst.get("wheels") or [] if isinstance(inst, dict) else [])
+            if isinstance(x, dict) and "path" in x and "sha256" in x]
 
 
 def packages_dir(d: dict, home: str = HOME, image: Optional[str] = None) -> str:
     """Where ``packages`` installs a definition's packages, installed or not."""
-    inst = d.get("install") or {}
+    inst = resolved(d)
     kind = {"agent": "agents", "driver": "drivers"}.get(d.get("_kind"), "capabilities")      # a Module's earlier name: installs made under it stay in use
     up = (d.get("upstream") or {}) if inst.get("project") else {}
     key = dict(inst, _at=up.get("tested")) if up else inst
@@ -152,7 +182,7 @@ def ready(where: Optional[str]) -> bool:
 
 
 HF = "hf"         # inside an install: the models prefetched from the hub (HF_HUB_CACHE at run time)
-WHEELS = "wheels"  # inside an install: the wheels it names by URL, as downloaded
+WHEELS = "wheels"  # inside an install: the wheels it names, as downloaded or copied from the definition's folder
 SRC = "src"       # inside an install: the definition's upstream, at its tested commit, for install.project
 SCRATCH = (".home", ".npm-cache", ".uv-cache")     # what an install in the base image keeps of its own (container.install_argv)
 # A GitHub submodule named by its ssh address is read over https: a public one needs no key on the machine.
@@ -190,7 +220,7 @@ def remove_scratch(where: str) -> None:
 
 
 def _packages(inst: dict, where: str, up: Optional[dict] = None, run_in: Optional[Callable] = None,
-              src: Optional[str] = None) -> str:
+              src: Optional[str] = None, here: str = "") -> str:
     if os.path.exists(os.path.join(where, MARK)):
         return where                                  # another run finished it while this one waited
     if os.path.isdir(where):
@@ -202,7 +232,7 @@ def _packages(inst: dict, where: str, up: Optional[dict] = None, run_in: Optiona
     else:
         step = lambda cmd, env=None: _run(cmd, where, log, env=dict(install_env(), **(env or {})))
     try:
-        _steps(inst, where, up, src, log, step, boxed=run_in is not None)
+        _steps(inst, where, up, src, log, step, boxed=run_in is not None, here=here)
     finally:
         remove_scratch(where)
     with open(os.path.join(where, MARK), "w") as f:
@@ -210,7 +240,8 @@ def _packages(inst: dict, where: str, up: Optional[dict] = None, run_in: Optiona
     return where
 
 
-def _steps(inst: dict, where: str, up: Optional[dict], src: Optional[str], log: str, step: Callable, boxed: bool):
+def _steps(inst: dict, where: str, up: Optional[dict], src: Optional[str], log: str, step: Callable, boxed: bool,
+           here: str = ""):
     if inst.get("npm"):
         if not boxed and not shutil.which("npm"):
             raise InstallFailed("npm is not on this machine: install Node.js 22 here, or run on the container backend, "
@@ -226,6 +257,15 @@ def _steps(inst: dict, where: str, up: Optional[dict], src: Optional[str], log: 
         wheels = []                                  # each checked by its sha256 before it is installed
         for x in inst.get("wheels") or []:
             os.makedirs(os.path.join(where, WHEELS), exist_ok=True)
+            if "path" in x:                          # copied in: an install in the base image sees this folder alone
+                wheels.append(os.path.join(where, WHEELS, os.path.basename(x["path"])))
+                try:
+                    shutil.copyfile(os.path.join(here, x["path"]), wheels[-1])
+                except OSError as e:
+                    raise InstallFailed(f"wheel {x['path']}: {e}")
+                if ondisk.sha256_of(wheels[-1]) != x["sha256"]:
+                    raise InstallFailed(f"wheel {x['path']} changed while it was being installed")
+                continue
             wheels.append(os.path.join(where, WHEELS, x["url"].rsplit("/", 1)[1]))
             _fetch(x["url"], x["sha256"], wheels[-1], "wheel")
         locked = bool(inst.get("project") and inst.get("locked"))

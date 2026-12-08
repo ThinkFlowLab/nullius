@@ -191,6 +191,12 @@ def _latency_lines(latency: dict) -> list:
     return ["  latency:", *rows] if rows else []
 
 
+def _wheel_lines(wheels: list) -> list:
+    """Each wheel of its definition's folder a job's agent or Module was installed with, as the page's Wheel rows
+    say it: the file's name, then the start of its sha256."""
+    return [f"  wheel: {w['path'].rpartition('/')[2]} {w['sha256'][:12]}" for w in wheels]
+
+
 def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     doc = trial_detail(job, trial)
     t, vocab = trial, doc["vocab"]
@@ -374,7 +380,7 @@ def _show(args) -> int:
     bands = row["score_bands"]
     if bands:
         print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
-    for line in _latency_lines(by_call.latency(t.dir for t in job.trials)):
+    for line in _latency_lines(by_call.latency(t.dir for t in job.trials)) + _wheel_lines(job.identity.get("wheels") or []):
         print(line)
     summary = job.score_summary
     if summary:

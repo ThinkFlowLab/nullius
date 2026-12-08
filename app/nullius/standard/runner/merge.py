@@ -21,7 +21,8 @@ comments, line endings and sha256 may differ from shard to shard, and the
 merged job records the first shard's list. Shards of different task sets
 (``sets``), of different revisions of one, or of a set and none, are refused
 as the other differences are, unless ``force``; the merged job keeps the
-first shard's set. Units no shard ran
+first shard's set. So are shards that installed different builds of a wheel of the agent's or Module's folder
+(``wheels``). Units no shard ran
 are not a refusal - a shard may be missing, or stopped early - and are said:
 the shards absent, and the units a shard planned and has no trial for. A
 trial whose record names another job, benchmark, version, control or agent
@@ -57,7 +58,7 @@ SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmar
         ("simulator", ("standard", "simulator")), ("simulator's provider", ("standard", "simulator_provider")),
         ("agent options", ("standard", "options")), ("time limits", ("standard", "timeouts")),
         ("most turns", ("standard", "max_turns")), ("most model calls", ("standard", "max_calls")),
-        ("repeat", ("standard", "repeat")))
+        ("repeat", ("standard", "repeat")), ("wheels", ("standard", "wheels")))
 
 
 LISTED = 1000
@@ -106,6 +107,8 @@ def _shown(cfg: dict, path) -> object:
     if path == ("standard", "task_set") and got is not None:
         name, revision, identity, digest = got
         return f"{name}@{revision} ({str(identity)[:8]}, {str(digest)[:12]})"
+    if path == ("standard", "wheels") and isinstance(got, list):      # as a job's Wheel rows say them
+        return ", ".join(f"{str(w.get('path')).rpartition('/')[2]} {str(w.get('sha256'))[:12]}" for w in got if isinstance(w, dict))
     return got
 
 

@@ -101,7 +101,8 @@ Keep the whole copied definition, `model.env` and `options` included.
 To
 contribute it to the bundled catalogue, copy its whole folder into
 `app/nullius/catalogue/agents/` in a source checkout, run the relevant suites,
-and refresh `python3 app/tests/catalogue_docs.py --write`.
+and refresh `python3 app/tests/catalogue_docs.py --write`. An entry with a wheel
+built here stays in the user catalogue.
 
 !!! warning "Conformance makes paid model calls"
     Each check is a trial; `--attempts 3` runs each three times.
@@ -114,6 +115,7 @@ nullius standard new agent another-agent
 
 1. Replace the capitalised placeholders: package, version, executable.
 2. Set the variables or files **that agent** reads for its model endpoint, and its entry point.
+3. A wheel built here goes in the definition's folder: `"install": {"wheels": [{"path": "dist/my_agent-0.1.0-py3-none-any.whl"}]}` ([install keys](../standard.md#the-drivers-environment)).
 
 | Entry point | Field | Ports it can prove |
 | --- | --- | --- |

@@ -254,6 +254,34 @@ class WheelsTest(unittest.TestCase):
         self.assertEqual(open(wheel, "rb").read(), self.body)
         self.assertEqual(runs[-1][-2:], ["lib==1.0", wheel])          # one resolution: the wheel's dependencies are pip's
 
+    def test_a_wheel_of_the_definitions_folder_is_installed_again_once_built_again(self):
+        import hashlib
+        here = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, here, True)
+        os.makedirs(os.path.join(here, "dist"))
+        d = {"key": "a", "_kind": "agent", "_here": here, "install": {"pip": ["lib==1.0"], "wheels": [{"path": "dist/a-0.1-py3-none-any.whl"}]}}
+        built, folders = os.path.join(here, "dist", "a-0.1-py3-none-any.whl"), []
+        for body in (b"PK one", b"PK two"):
+            with open(built, "wb") as f:
+                f.write(body)
+            runs = []
+            with mock.patch.object(install, "_run", side_effect=lambda cmd, *a, **k: runs.append(cmd)):
+                folders.append(install.packages(d, self.home))
+            copied = os.path.join(folders[-1], install.WHEELS, "a-0.1-py3-none-any.whl")
+            self.assertEqual(open(copied, "rb").read(), body)
+            self.assertEqual(runs[-1][-2:], ["lib==1.0", copied])           # resolved with the pins, as a wheel by URL
+            self.assertEqual(install.local_wheels(folders[-1]), [{"path": "dist/a-0.1-py3-none-any.whl", "sha256": hashlib.sha256(body).hexdigest()}])
+        self.assertNotEqual(*folders)                                       # never the earlier build's install
+        self.assertEqual(install.packages_dir(d, self.home), folders[1])
+        os.remove(built)
+        with mock.patch.object(install, "_run"), self.assertRaisesRegex(install.InstallFailed, "wheel dist/a-0.1-py3-none-any.whl: "):
+            install.packages(d, self.home)
+        self.assertEqual((install.local_wheels(install.packages_dir(d, self.home)), install.local_wheels("")), ([], []))
+        with open(built, "wb") as f:                                        # nor one that cannot be read: its install says so
+            f.write(b"PK three")
+        os.chmod(built, 0)
+        with mock.patch.object(install, "_run"), self.assertRaisesRegex(install.InstallFailed, "wheel dist/a-0.1-py3-none-any.whl: .*denied"):
+            install.packages(d, self.home)
+
     def test_install_commands_run_last_in_the_install_folder(self):
         runs = []
         d = {"key": "a", "_kind": "agent", "install": {"pip": ["lib==1.0"], "commands": [["{install}/.venv/bin/python", "{install}/setup.py"]]}}
