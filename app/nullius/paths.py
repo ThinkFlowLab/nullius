@@ -57,6 +57,11 @@ def own_prices_file(env=None) -> str:
     return f"{root}-own{ext}"
 
 
+def profile_lock(env=None) -> str:
+    """The profile's one lock, whatever ``WORKSPACES_DIR`` and ``RUNS_DIR`` say. Permanent: never removed."""
+    return os.path.join(data_dir(env), "._home.lock")
+
+
 def catalogue_dir(env=None) -> str:
     env = os.environ if env is None else env
     return env.get("NULLIUS_CATALOGUE") or os.path.join(data_dir(env), "catalogue")
