@@ -3166,7 +3166,7 @@ class Run:
                     self.task_given(unit, ws, rl, tag)    # before the first prompt: the window from the session's start closes
                 if watch is not None:
                     watch.start()
-                for _ in range(self.max_turns if opened else 0):
+                for n in range(self.max_turns if opened else 0):
                     transcript.append({"role": "user", "text": prompt})
                     try:
                         turn = c.prompt(sid, prompt, timeout=left(), **({"cut": watch.event} if watch is not None else {}))
@@ -3179,8 +3179,9 @@ class Run:
                         break
                     if "agent.conversation/v1" not in self.bench["needs"]:
                         break
+                    # asked after the last allowed turn too: the driver hears the agent's last reply there
                     nxt = self.driver().request("turn", unit=unit, dir=ws, transcript=transcript, timeout=600, **sim, **self.attempt_kw())
-                    if nxt.get("done"):
+                    if nxt.get("done") or n == self.max_turns - 1:
                         break
                     left()                       # the simulated user's time is the conversation's too
                     prompt = nxt["message"]

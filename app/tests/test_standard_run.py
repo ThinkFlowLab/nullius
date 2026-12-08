@@ -1414,6 +1414,12 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "config.json")) as f:
             std = json.load(f)["standard"]
         self.assertEqual((std["timeouts"], std["max_turns"]), ({"agent": 2.0, "score": 30.0}, 50))
+        # its last allowed turn done in time, the user's reply after it is past the agent's limit
+        job_dir = run.run(b, definitions.get("agent", "fake", ROOT), model="m-1", provider="custom", jobs_root=self.tmp,
+                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, proving=True, limit=1,
+                          timeouts={"agent": 0.5, "score": 30}, max_turns=1)
+        by_unit, _ = self.outcomes(job_dir)
+        self.assertEqual((by_unit["a"].exception_type, by_unit["a"].reward), ("", 1.0))
         for bad in ({"agent": 0}, {"agent": run.MAX_TIMEOUT_SECONDS + 1}, {"lunch": 5}, {"agent": True}, {"agent": "x"}):
             with self.assertRaises(run.Refused, msg=bad):
                 run.forced_timeouts(bad)
