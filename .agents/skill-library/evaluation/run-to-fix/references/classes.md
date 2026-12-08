@@ -51,7 +51,8 @@ With eval info hidden, an `exception` or `time_limit` detail of a type that star
 and so is its `example`. `groups.json` and `result.json` record `eval_info`, so that a reader knows why a group has no
 detail.
 
-A detail longer than 200 characters is cut at the last space before that limit. The printout of `classify` cuts a
+A detail longer than 200 characters is cut at the last space before that limit, or at the limit when that space
+lies in its first half. The printout of `classify` cuts a
 signature the same way at 110 characters and ends a cut one with ` ...`.
 
 In an `exception` detail, a quoted string becomes `'#'` or `"#"` before the detail is cut. Two

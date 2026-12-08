@@ -6,8 +6,11 @@ import os
 import sys
 from typing import Dict, List
 
-from jobs import (LIMITS, NO_LIMITS, LoopCase, Result, Trial, adapter, load, run, trial, write, write_job,
+from jobs import (LIMITS, NO_LIMITS, SKILL, LoopCase, Result, Trial, adapter, load, run, trial, write, write_job,
                   write_json, write_trial)
+
+sys.path.insert(0, os.path.join(SKILL, "scripts"))
+import trials  # noqa: E402  (the skill's own scripts)
 
 FIVE = {"pass", "time_limit", "exception", "no_score", "verifier_failed"}
 SEVEN = FIVE | {"step_limit", "output_limit"}
@@ -178,6 +181,19 @@ class Signatures(LoopCase):
         self.assertTrue(shown.endswith(" ..."), printed)
         self.assertTrue(("FAILED " + words).startswith(shown[:-len(" ...")] + " "), printed)
 
+
+    def test_one_long_word_is_cut_at_the_limit(self) -> None:
+        text = "exception: ValueError: " + "x" * 120
+        self.assertEqual(trials.cut_at_word(text, 110), text[:110])
+        self.assertEqual(trials.cut_at_word("a" * 60 + " " + "b" * 60, 110), "a" * 60)
+        long = trial("long__a", "bench/long", None)
+        long.exception = ("ValueError", "x" * 120)
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", [long, trial("p__a", "bench/p", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        r = run(["classify", "--loop", self.loop])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertIn(text[:110] + " ...", r.out)
 
 def shared_failure(name: str, task: str) -> Trial:
     t = trial(name, task, 0.0)

@@ -242,11 +242,12 @@ def _collapse(text: str) -> str:
 
 
 def cut_at_word(text: str, limit: int) -> str:
-    """`text` cut to at most `limit` characters at the last space, or at the limit when it holds no space."""
+    """`text` cut to at most `limit` characters at the last space, or at the limit when that space lies in the first
+    half of it."""
     if len(text) <= limit:
         return text
     space = text.rfind(" ", 0, limit + 1)
-    return text[:space].rstrip() if space > 0 else text[:limit]
+    return text[:space].rstrip() if space > limit // 2 else text[:limit]
 
 
 def mask(text: str, quotes: bool) -> str:
