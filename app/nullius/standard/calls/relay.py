@@ -203,6 +203,12 @@ _NO_MODEL = re.compile(r"\b(not a valid model|invalid model|unknown model|no suc
                        r"|\bmodels?\b[^.]{0,80}?\b(does not exist|not exist|not found)\b", re.I)
 
 
+def _count(v) -> int:
+    """A token count as a usage says it: a whole number from 0 up that a page can print, else 0 (a string, a NaN,
+    a negative one, a 400-digit one)."""
+    return v if type(v) is int and 0 <= v <= 2 ** 53 else 0
+
+
 def named(path: str) -> Optional[tuple]:
     """(model, method) of a call in Gemini's own API, which names its model in the path
     (``/models/gemini-2.5-flash:generateContent``, a tuned model as ``tunedModels/<name>``); None for another API's."""
@@ -221,10 +227,10 @@ def _gemini_usage(u) -> Optional[dict]:
     results are counted beside the prompt, and the thoughts beside the candidates: both are added, input and output."""
     if not isinstance(u, dict):
         return None
-    thought = u.get("thoughtsTokenCount") or 0
-    return {"input": (u.get("promptTokenCount") or 0) + (u.get("toolUsePromptTokenCount") or 0),
-            "output": (u.get("candidatesTokenCount") or 0) + thought,
-            "cached": u.get("cachedContentTokenCount") or 0, "reasoning": thought}
+    thought = _count(u.get("thoughtsTokenCount"))
+    return {"input": _count(u.get("promptTokenCount")) + _count(u.get("toolUsePromptTokenCount")),
+            "output": _count(u.get("candidatesTokenCount")) + thought,
+            "cached": _count(u.get("cachedContentTokenCount")), "reasoning": thought}
 
 
 def _gemini_chunks(body: bytes, streamed: bool) -> List[dict]:
@@ -270,31 +276,34 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
     already includes both in ``prompt_tokens``. ``output`` counts every token
     the model wrote, ``reasoning`` those of them it reasoned with: a provider
     that counts reasoning apart from the completion (xAI) says so by its total,
-    and both are then the output."""
+    and both are then the output. A count or a cost that is no number
+    (``_count``) is not taken: a provider's word is read, never trusted."""
     if not isinstance(u, dict):
         return None
-    inp = u.get("prompt_tokens", u.get("input_tokens")) or 0
-    out = u.get("completion_tokens", u.get("output_tokens")) or 0
-    det = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
-    rdet = u.get("completion_tokens_details") or u.get("output_tokens_details") or {}
-    reasoning = (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0
-    if reasoning and u.get("total_tokens") == inp + out + reasoning:
+    of = lambda d: d if isinstance(d, dict) else {}
+    inp = _count(u.get("prompt_tokens", u.get("input_tokens")))
+    out = _count(u.get("completion_tokens", u.get("output_tokens")))
+    det = of(u.get("prompt_tokens_details") or u.get("input_tokens_details"))
+    rdet = of(u.get("completion_tokens_details") or u.get("output_tokens_details"))
+    reasoning = _count(rdet.get("reasoning_tokens")) or _count(rdet.get("thinking_tokens"))
+    if reasoning and _count(u.get("total_tokens")) == inp + out + reasoning:
         out += reasoning
-    cached = (det or {}).get("cached_tokens") or 0
-    written = u.get("cache_creation_input_tokens") or 0
+    cached = _count(det.get("cached_tokens"))
+    written = _count(u.get("cache_creation_input_tokens"))
     if "cache_read_input_tokens" in u or "cache_creation_input_tokens" in u:
-        cached = u.get("cache_read_input_tokens") or 0
+        cached = _count(u.get("cache_read_input_tokens"))
         inp += cached + written
     else:
-        written = (det or {}).get("cache_write_tokens") or 0
+        written = _count(det.get("cache_write_tokens"))
     got = {"input": inp, "output": out, "cached": cached, "reasoning": reasoning}
     if written:
         got["cache_write"] = written
-        hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
+        hour = _count(of(u.get("cache_creation")).get("ephemeral_1h_input_tokens"))
         if hour:
             got["cache_write_1h"] = min(hour, written)
-    if isinstance(u.get("cost"), (int, float)):
-        got["cost"] = u["cost"]
+    cost = u.get("cost")
+    if type(cost) in (int, float) and 0 <= cost <= 2 ** 53:
+        got["cost"] = cost
     return got
 
 

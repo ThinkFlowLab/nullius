@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import NamedTuple
 
+from nullius import ondisk
 from nullius.runs import verifier
 from nullius.runs import classify
 from nullius.runs import uid as job_uid
@@ -140,8 +141,8 @@ def _read_score(trial_dir: str):
             if not stat.S_ISREG(info.st_mode) or info.st_size > SCORE_BYTES:
                 return None
             raw = os.read(fd, SCORE_BYTES + 1)
-        return json.loads(raw) if 0 < len(raw) <= SCORE_BYTES else None
-    except (OSError, ValueError):
+        return json.loads(raw, **ondisk.NUMBERS) if 0 < len(raw) <= SCORE_BYTES else None
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -1007,10 +1008,13 @@ def _token_totals(res: dict) -> dict:
             if isinstance(sr, dict) and sr.get("agent_result")
         ]
     totals = {"n_input_tokens": 0, "n_output_tokens": 0, "n_cache_tokens": 0, "cost_usd": None}
+    number = lambda v: type(v) in (int, float) and v >= 0          # a file may hold anything: a count is a number
     for ctx in contexts:
+        if not isinstance(ctx, dict):
+            continue
         for key in ("n_input_tokens", "n_output_tokens", "n_cache_tokens"):
-            totals[key] += ctx.get(key) or 0
-        if ctx.get("cost_usd") is not None:
+            totals[key] += ctx[key] if number(ctx.get(key)) else 0
+        if number(ctx.get("cost_usd")):
             totals["cost_usd"] = (totals["cost_usd"] or 0.0) + ctx["cost_usd"]
     return totals
 

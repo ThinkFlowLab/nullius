@@ -454,7 +454,8 @@ class Board:
         self.ended_by = how
         cut = [t for t in self.trials if t.state == "running"]
         for t in cut:
-            t.outcome, t.finished_at = "cancelled", at
+            # a re-run's earlier try no longer stands for it: the kill left it aside, with no result in its place
+            t.outcome, t.finished_at, t._previous = "cancelled", at, None
         never = self.counts().get("not_run", 0)
         self.notices.append(
             f"The run was {how} at {at.strftime('%H:%M:%S')}Z before it recorded its end: "
