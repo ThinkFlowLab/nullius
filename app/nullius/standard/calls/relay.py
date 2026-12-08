@@ -227,10 +227,10 @@ def _gemini_usage(u) -> Optional[dict]:
     results are counted beside the prompt, and the thoughts beside the candidates: both are added, input and output."""
     if not isinstance(u, dict):
         return None
-    thought = u.get("thoughtsTokenCount") or 0
-    return {"input": (u.get("promptTokenCount") or 0) + (u.get("toolUsePromptTokenCount") or 0),
-            "output": (u.get("candidatesTokenCount") or 0) + thought,
-            "cached": u.get("cachedContentTokenCount") or 0, "reasoning": thought}
+    thought = _count(u.get("thoughtsTokenCount"))
+    return {"input": _count(u.get("promptTokenCount")) + _count(u.get("toolUsePromptTokenCount")),
+            "output": _count(u.get("candidatesTokenCount")) + thought,
+            "cached": _count(u.get("cachedContentTokenCount")), "reasoning": thought}
 
 
 def _gemini_chunks(body: bytes, streamed: bool) -> List[dict]:

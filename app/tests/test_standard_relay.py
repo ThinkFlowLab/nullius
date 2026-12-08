@@ -805,6 +805,11 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage({"input_tokens": 7, "cache_creation_input_tokens": "x", "cache_read_input_tokens": 2, "cost": -1}),
                          dict(none, input=9, cached=2))
         self.assertEqual(relay._usage({"prompt_tokens": 7, "completion_tokens": 5, "cost": 0.25}), dict(none, input=7, output=5, cost=0.25))
+        gemini = json.loads('{"promptTokenCount": "7", "toolUsePromptTokenCount": NaN, "candidatesTokenCount": -3,'
+                            ' "thoughtsTokenCount": true, "cachedContentTokenCount": [1]}')
+        self.assertEqual(relay._gemini_usage(gemini), none)
+        self.assertEqual(relay._gemini_usage({"promptTokenCount": 7, "candidatesTokenCount": 2, "thoughtsTokenCount": 3}),
+                         dict(none, input=7, output=5, reasoning=3))
 
 
 class ServeTest(unittest.TestCase):
