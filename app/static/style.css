@@ -9,8 +9,9 @@
   --ic-xl: 32px;                                 /* an interface icon at its largest drawn size */
   --tool-h: 2.1rem;                               /* a page's buttons and a table's controls: as tall as a small button with its icon */
   --h1-size: clamp(1.35rem, 2vw, 1.65rem);
-  --head-gap: 1.5rem;
-  --score-cut-min: 15%; --score-cut-max: 80%;      /* a partial score's mark is cut at its score, within these, on every page */                             /* under a page's head, on every page */
+  --head-gap: 1.5rem;                             /* under a page's head, on every page */
+  --score-cut-min: 15%; --score-cut-max: 80%;      /* a partial score's mark is cut at its score, within these, on every page */
+  --score-cut-px: 2px;                            /* and each of its halves stays at least this thick */
   --nav-hover: #32363d;
   --nav-text: #d6d9df;
   color-scheme: dark;

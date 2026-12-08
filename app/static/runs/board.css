@@ -314,7 +314,8 @@
 .rp .group-pass b { font: 600 12.5px/20px var(--mono); display: inline-block; min-width: 4ch; }
 .rp .sqs { display: inline-flex; gap: 3px; }
 /* a score from 0 to 1 as pass or fail: full and zero solid in their band's colour, partial cut in two at its score, off the edges */
-.rp .sw-fill.sb-partial { --cut: clamp(var(--score-cut-min), var(--fill), var(--score-cut-max));
+.rp .sw-fill.sb-partial { --cut: clamp(max(var(--score-cut-min), var(--score-cut-px)), var(--fill),
+  min(var(--score-cut-max), calc(100% - 1px - var(--score-cut-px))));
   background: linear-gradient(to top, var(--resolved) var(--cut), transparent var(--cut) calc(var(--cut) + 1px), var(--failed_verification) calc(var(--cut) + 1px)); }
 .rp .tt tr.in-group td:first-child { padding-left: 39px; }
 .rp .attempt-link { color: var(--text-dim); }
