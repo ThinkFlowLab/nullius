@@ -52,6 +52,19 @@ def _pct(value):
     return "—" if value is None else f"{value * 100:.0f}%"
 
 
+@app.template_filter("score")
+def _score(value):
+    """Two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)."""
+    if not 0 < value < 1:
+        return f"{value or 0:.2f}"
+    for digits in range(2, 101):
+        text = f"{value:.{digits}f}"
+        if 0 < float(text) < 1:
+            return text
+    # Beyond toFixed's precision limit, keep the round-trip value in scientific notation.
+    return re.sub(r"e([+-])0+", r"e\1", str(value))
+
+
 @app.template_filter("runtime")
 def _runtime(minutes):
     """A run's start to finish: seconds under a minute, so a run of forty seconds is not "0m"."""
@@ -262,6 +275,8 @@ def _inject():
         "DESCRIPTIONS": classify.DESCRIPTIONS,
         "INFRA": classify.INFRA_OUTCOMES,
         "ORDER": classify.ORDER,
+        "BANDS": classify.BANDS,
+        "BAND_LABELS": classify.BAND_LABELS,
         "workspace": shared.STATE["workspace"],
         "record_workspace": None if g.get("error_page") else shared._record_workspace(),
         # For the rail's switcher: the most recent few, and a stable hue per

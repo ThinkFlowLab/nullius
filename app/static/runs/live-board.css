@@ -16,6 +16,16 @@
 /* ---- hues: a feed outcome, and a phase ---- */
 .lb { --lb-track: color-mix(in srgb, var(--text-faint) 16%, var(--surface)); --lb-hair: var(--border-soft); }
 .lb .lbo-resolved { --c: var(--resolved); } .lb .lbo-unresolved { --c: var(--failed_verification); } .lb .lbo-scored { --c: var(--scored); }
+/* a scored trial by its band, as pass or fail: full the resolved square, zero the unresolved one, and partial a square
+   cut in two, the resolved colour from the foot up to the cut and the unresolved colour above */
+.lb .lbo-scored.sb-full { --c: var(--resolved); } .lb .lbo-scored.sb-zero { --c: var(--failed_verification); }
+.lb .lbo-scored.sb-partial { --cut: 50%; --gap: 1px; --halves: linear-gradient(to top, var(--resolved) var(--cut),
+  transparent var(--cut) calc(var(--cut) + var(--gap)), var(--failed_verification) calc(var(--cut) + var(--gap))); }
+/* a tile is cut at its score, within the range Results uses too; the smaller marks at their middle */
+.lb .lb-tile.done.sb-partial { --gap: 2px; --cut: clamp(max(var(--score-cut-min), var(--score-cut-px)), var(--fill),
+  min(var(--score-cut-max), calc(100% - var(--gap) - var(--score-cut-px)))); }
+.lb .lb-legend .sb-partial { --cut: 4px; } .lb .lb-outcome.sb-partial { --cut: 3px; } .lb :is(.lb-mixbar .sb-partial, .lb-cap.sb-partial) { --cut: calc(50% - 1px); }
+.lb :is(.lb-tile.done.sb-partial i, .lb-legend .sb-partial i, .lb-outcome.sb-partial i, .lb-mixbar .sb-partial, .lb-cap.sb-partial) { background: var(--halves); }
 .lb .lbo-agent_error { --c: var(--agent_error); } .lb .lbo-infra_error { --c: var(--rate_limited); }
 .lb .lbo-timeout { --c: var(--patch_failed_tests); } .lb .lbo-budget { --c: var(--spending_cap); } .lb .lbo-cancelled { --c: var(--unknown); }
 .lb .lbp-env_setup { --c: var(--rate_limited); } .lb .lbp-agent_setup { --c: var(--patch_failed_tests); }
