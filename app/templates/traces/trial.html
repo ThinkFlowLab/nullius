@@ -486,7 +486,7 @@
         {%- for k in act.categories if c.get(k) %}{% set h = 100 * c[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ x }}" y="{{ '%.2f'|format(y.v) }}" width="1" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
       </g>{% endif %}{% endfor %}
     </svg></div>
-    <div class="wf-dur" title="Most calls at once">{{ '%.1f'|format(act.peak)|replace('.0', '') }}</div>
+    <div class="wf-dur"></div>
   </div>
   {% endif %}
   {# One global axis: every bar is positioned against the whole trace, so a
