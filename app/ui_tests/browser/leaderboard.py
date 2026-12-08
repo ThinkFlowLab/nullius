@@ -687,6 +687,20 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(evidence).to_contain_text(line)
         self.assertFalse(self.errors)
 
+    def test_a_strip_draws_average_best_or_an_agent_alike(self):
+        self.jobs.append(self.run_of("opencode", 0, 2))
+        self.open("/leaderboard")
+        strips = self.page.locator('[data-chart="strips-capabilities"]')
+        retrieval = strips.locator('.lb-srow', has=self.page.locator('[data-axis="Retrieval"]'))
+        for index, name in ((0, 'Average'), (1, 'Best'), (2, None)):
+            self.choose('#leaderboard-strips [data-vs-select]', index)
+            name = name or self.page.locator('#leaderboard-strips [data-vs-select] option').nth(index).inner_text()
+            marker = retrieval.locator('.lb-track em')
+            expect(marker).to_have_attribute('title', re.compile(rf'^{re.escape(name)} \d+%$'))
+            expect(retrieval.locator('.lb-sval small')).to_have_text(marker.get_attribute('title').rsplit(' ', 1)[1])
+            expect(strips.locator('.lb-track u')).to_have_count(0)     # no other average tick
+        self.assertFalse(self.errors)
+
     def test_a_phone_scrolls_the_table_not_the_page(self):
         for width in (360, 390):
             self.page.set_viewport_size({"width": width, "height": 900})
