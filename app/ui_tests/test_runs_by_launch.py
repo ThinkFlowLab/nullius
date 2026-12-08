@@ -363,8 +363,8 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         cases = (  # record, controls written with their trials, the states drawn, the task-check line
             ({"state": "running", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0}},
              ["running", "queued"], "Not checked yet: a control has not finished."),
-            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": 0}},
-             ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),
+            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": "CancelledError"}},
+             ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),           # Stop cut b short
             ({"state": "stopped", "launched": "nop", "part": 1, "ends": {}}, {"nop": {"a": 0}},           # before the agent wrote its job
              ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),
             ({"state": "failed", "launched": "oracle", "part": 2, "ends": {"my-agent": done, "nop": done, "oracle": dict(done, rc=1)}},
@@ -393,6 +393,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
                 self.assertEqual(re.findall(r'<tr class="la-control st-([^"]+)" data-control="(\w+)"', block),
                                  list(zip(states, ("nop", "oracle"))))
                 self.assertIn(line, text_of(block))
+                self.assertNotIn("setup failure", text_of(block))
                 if record["state"] != "running":
                     self.assertNotIn("· running", text_of(block))              # the run's record wins over a result left "running"
                 self.assertNotIn("std-1113-nop&", block); self.assertNotIn("Compare these", block)   # never offered to Compare

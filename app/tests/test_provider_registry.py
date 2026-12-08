@@ -59,7 +59,8 @@ class Records(unittest.TestCase):
         self.assertIn("JSON object", providers.record_problem("MODEL_GW", "https://gw/v1"))
 
     def test_a_base_on_a_presets_host_suggests_its_endpoints(self):
-        self.assertEqual(set(providers.KNOWN_HOSTS), {"openrouter.ai", "api.openai.com", "api.anthropic.com", "api.typesafe.ai"})
+        self.assertEqual(set(providers.KNOWN_HOSTS), {"openrouter.ai", "api.openai.com", "api.anthropic.com", "api.typesafe.ai",
+                                                     "generativelanguage.googleapis.com"})
         got = providers.suggestions("https://user:pw@openrouter.ai/api/v1")
         self.assertEqual(got["decisions"], "https://openrouter.ai/api/alpha/decisions")                 # never the user or password
         self.assertEqual(providers.suggestions("https://api.anthropic.com/v1"), {"messages": "https://api.anthropic.com/v1/messages"})
@@ -101,6 +102,7 @@ class Consumers(unittest.TestCase):
         self.assertEqual(providers.offered(["chat"], {}), ["openrouter", "openai", "custom"])          # Anthropic: not for a chat-only agent
         self.assertEqual(providers.offered(["messages"], {}), ["anthropic", "custom"])
         self.assertEqual(providers.offered(["responses"], {}), ["openrouter", "openai", "custom"])
+        self.assertEqual(providers.offered(["gemini"], {}), ["google", "custom"])
         env = dict(KEYS, MODEL_GW=json.dumps({"base": "https://gw/v1", "endpoints": {"decisions": "/d"}}), MODEL_LAB=json.dumps({"base": "http://lab/v1"}))
         self.assertEqual(list(client._table(["decisions"], env, known=False)), ["openrouter", "custom:GW", "custom:LAB"])
         self.assertEqual(list(client.decision_judge_providers(env)), ["openrouter", "openai", "typesafe", "custom:GW"])
@@ -109,6 +111,7 @@ class Consumers(unittest.TestCase):
         self.assertEqual(providers.protocol_for("anthropic", ["chat", "messages"], env), "messages")
         self.assertEqual(run.key_header("anthropic", {"model": {"apis": ["messages"]}}, env), "x-api-key")
         self.assertEqual(run.key_header("openrouter", {"model": {"apis": ["chat"]}}, env), "authorization")
+        self.assertEqual(run.key_header("google", {"model": {"apis": ["chat", "gemini"]}}, env), "x-goog-api-key")
         with self.assertRaisesRegex(run.Refused, "Anthropic does not serve what chat-agent speaks"):
             run.key_header("anthropic", {"key": "chat-agent", "model": {"apis": ["chat"]}}, env)     # as recipe.compile refuses it
 

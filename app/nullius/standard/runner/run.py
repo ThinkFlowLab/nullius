@@ -1108,6 +1108,11 @@ class Run:
         self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
         self.key_header = "authorization" if keyless else key_header(provider, other, env)
+        # Google's header is Gemini's own API, whose calls go as the agent sent them (relay.think): a level would be kept, never sent
+        spoken = [m for m in self.reasoning if m in ledgers.models(other, self.model, None, None, None)] if self.key_header == "x-goog-api-key" else []
+        if spoken:
+            raise Refused(f"--reasoning {', '.join(spoken)}: called in Gemini's own API, whose calls go as the agent sends them; "
+                          "leave its reasoning to the agent")
         # by role, its own provider: (base, key) its relay routes call (``relay.Relay``'s upstreams), and where it is read
         self.role_providers, self.role_env, self.upstreams = {}, {}, {}
         for role, p in asked.items():
@@ -2485,7 +2490,9 @@ class Run:
                     provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)))}
             except ValueError:
                 continue
-            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed]
+            # Google lists gemini-x for models/gemini-x, and no tuned model
+            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed
+                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")]
             if listed and unknown:
                 raise Refused(f"{providers.label(provider, env)} lists no model {', '.join(unknown)}: check the name")
 

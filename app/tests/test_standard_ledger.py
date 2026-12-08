@@ -269,6 +269,9 @@ class BoundTest(unittest.TestCase):
         for name in ("max_completion_tokens", "max_output_tokens"):
             other = {"model": "m", "input": "hi", name: 50}
             self.assertAlmostEqual(self.bound(other), (-(-len(json.dumps(other)) // 3) * 1.0 + 50 * 10.0) / 1e6)
+        for config, name in (("generationConfig", "maxOutputTokens"), ("generation_config", "max_output_tokens")):   # Gemini's, either spelling
+            gemini = {"model": "m", "contents": [{"role": "user", "parts": [{"text": "hi"}]}], config: {name: 50}}
+            self.assertAlmostEqual(self.bound(gemini, path="/models/m:generateContent"), (-(-len(json.dumps(gemini)) // 3) * 1.0 + 50 * 10.0) / 1e6)
 
     def test_a_call_in_flight_is_booked_what_the_runs_replies_have_been_never_past_a_limit(self):
         """Its cost is known only when its reply comes back: until then it counts as the average reply the run

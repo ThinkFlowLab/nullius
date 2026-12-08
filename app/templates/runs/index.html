@@ -85,6 +85,7 @@
   {%- if n_checks %}<span class="dot">·</span>{{ n_checks }} check{{ '' if n_checks == 1 else 's' }}{% endif %}</span>{% endset %}
 {% set actions %}<a class="btn sm" href="{{ url_for('new_run') }}">New run</a>{% endset %}
 {{ page_head('Runs', sub=counts, actions=actions) }}
+{% for root in unsearched %}<p class="alert warn">Cannot search <span class="mono">{{ root }}</span>: its runs are not listed.</p>{% endfor %}
 <div class="runs-filters">
 <div class="runs-views" role="group" aria-label="View">
   <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-pressed="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>

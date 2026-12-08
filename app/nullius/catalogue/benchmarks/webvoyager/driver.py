@@ -12,7 +12,8 @@ answer   - a setup's (original, model): run.py on a test file of the one task, w
            README's text-only flags with the accessibility tree), the unit's folder as its output and
            download folders, and the run's model as --api_model (the model setup: runs_as, the relay
            sending the model chosen). Chrome is the one the driver's install downloaded (SELENIUM),
-           found by Selenium Manager from its SE_ variables
+           found by Selenium Manager from its SE_ variables; where the machine gives it no sandbox (Ubuntu
+           23.10 and later, root), started with --no-sandbox, as Chrome's own message says
 score    - the upstream's auto_eval_by_gpt4v on the task's folder (auto_eval_one.py), with run_eval.sh's
            15 screenshots and the judge's route; a control's unit (no setup) gets the folder run.py leaves
            when no step runs: its interact_messages.json with the system message alone
@@ -20,13 +21,16 @@ setup    - a control's unit only: the task's question
 
 run.py gets only the variables below: no key of this machine; its --api_key is the relay's word."""
 import contextlib
+import functools
 import glob
 import json
 import os
 import queue
+import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -163,6 +167,41 @@ def _base_env():
     return {**{k: v for k, v in os.environ.items() if k in KEPT}, "PYTHONUNBUFFERED": "1"}
 
 
+@functools.lru_cache(maxsize=None)
+def _sandboxless():
+    """The install's Chrome if it starts here only without its sandbox, else "": on Ubuntu 23.10 and later a Chrome
+    in a user's folder gets none, and as root Chrome takes none; it then stops, saying to use --no-sandbox. Tried once."""
+    found = sorted(glob.glob(os.path.join(glob.escape(SELENIUM), "chrome", "*", CHROME + ".*", "chrome")))
+    if not found:
+        return ""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        p = subprocess.Popen(["sh", "-c", 'ulimit -c 0; exec "$0" "$@"', found[-1], "--headless", "--no-first-run",
+                              "--user-data-dir=" + os.path.join(tmp, "profile"), "--dump-dom", "about:blank"],
+                             env={**_base_env(), "HOME": tmp}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            said = p.communicate(timeout=60)[1].decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            said = ""
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
+    return found[-1] if p.returncode and "--no-sandbox" in said else ""
+
+
+def _chrome(dir):
+    """What Selenium Manager is told of Chrome beyond the install: nothing where its Chrome starts with its sandbox,
+    else a script in the unit's folder that starts it with --no-sandbox."""
+    chrome = _sandboxless()
+    if not chrome:
+        return {}
+    path = os.path.join(dir, "chrome")
+    with open(path, "w") as f:
+        f.write(f'#!/bin/sh\nexec {shlex.quote(chrome)} --no-sandbox "$@"\n')
+    os.chmod(path, 0o755)
+    return {"SE_BROWSER_PATH": path}
+
+
 def _task_dir(dir, task):
     """The task's folder run.py wrote: <output_dir>/<its start time>/task<id>."""
     found = glob.glob(os.path.join(glob.escape(os.path.join(dir, RESULTS)), "*", glob.escape("task" + task["id"])))
@@ -189,7 +228,7 @@ def answer(unit, dir, setup, model, base_url, key, deadline, **_):
     with open(os.path.join(dir, TEST_FILE), "w", encoding="utf-8") as f:
         f.write(json.dumps(task) + "\n")
     env = {**_base_env(), "OPENAI_BASE_URL": base_url,
-           "SE_CACHE_PATH": SELENIUM, "SE_BROWSER_VERSION": CHROME, "SE_OFFLINE": "true"}
+           "SE_CACHE_PATH": SELENIUM, "SE_BROWSER_VERSION": CHROME, "SE_OFFLINE": "true", **_chrome(dir)}
     argv = [sys.executable, os.path.join(UP, "run.py"), "--test_file", os.path.join(dir, TEST_FILE),
             "--api_key", key, "--api_model", model, "--output_dir", os.path.join(dir, RESULTS),
             "--download_dir", os.path.join(dir, DOWNLOADS), *FLAGS[observation]]

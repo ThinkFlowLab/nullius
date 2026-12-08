@@ -558,18 +558,9 @@ def _check_roots(ws: Workspace, made) -> None:
     from nullius.judge import store
     if not made and not any(os.path.isdir(os.path.join(ws.dir, r)) for r in store.ROOTS.values()):
         return
-    unread = [r for r in dict.fromkeys([*ws.roots, *ws.job_roots]) if not _listable(r)]
+    unread = [r for r in dict.fromkeys([*ws.roots, *ws.job_roots]) if not parse.listable(r)]
     if unread:
         raise ValueError(f"{ws.label} stays: {unread[0]} cannot be read, so its judgements cannot be kept. Reconnect it or remove the root first.")
-
-
-def _listable(folder: str) -> bool:
-    """Whether *folder* can be listed: a folder without permission exists but hides its jobs."""
-    try:
-        with os.scandir(folder):
-            return True
-    except OSError:
-        return False
 
 
 def _analyses(ws: Workspace) -> list:

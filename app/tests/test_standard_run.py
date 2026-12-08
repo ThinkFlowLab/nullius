@@ -1075,6 +1075,8 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "progress.jsonl")) as f:
             self.assertTrue(any(json.loads(line).get("stage") == "refused" for line in f))
         self.assertTrue(os.path.isfile(os.path.join(run.run(b, o, model="m-1:nitro", name="routed", **kw), "result.json")))
+        for name in ("models/m-1", "tunedModels/mine"):        # Google's names: listed without the prefix, a tuned model never
+            run.Run(b, o, model=name, **kw).known_models()
         Echo.listed = None
         self.assertTrue(os.path.isfile(os.path.join(run.run(b, o, model="m-typo", name="no-list", **kw), "result.json")))
 
