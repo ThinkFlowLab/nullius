@@ -46,28 +46,28 @@
     "setting": "gemini-cu: vision_agents.GeminiComputerUseAgent, gemini-2.5-computer-use-preview-10-2025, GOOGLE_API_KEY",
     "values": "gemini-2.5-computer-use-preview-10-2025",
     "default": "gemini-2.5-computer-use-preview-10-2025",
-    "nullius": "not offered - Google's deprecations and models pages have gemini-2.5-computer-use-preview-10-2025 shut down on 2026-07-28, and OpenRouter no longer lists it; it also imports playwright, which pyproject.toml leaves out"
+    "nullius": "not offered - Google's deprecations and models pages have gemini-2.5-computer-use-preview-10-2025 shut down on 2026-07-28, and OpenRouter no longer lists it"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
     "setting": "claude-cu: vision_agents.ClaudeComputerUseAgent, claude-sonnet-4-6 with computer_20251124, ANTHROPIC_API_KEY",
     "values": "claude-sonnet-4-6",
     "default": "claude-sonnet-4-6",
-    "nullius": "not offered - not brought in yet: it imports playwright, which pyproject.toml leaves out and the upstream's machine setup installs (infra/setup/create_base_ami.sh)"
+    "nullius": "setup:original"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
     "setting": "kimi: vision_agents.KimiVisionAgent, kimi-k2.5 at https://api.moonshot.ai/v1, KIMI_API_KEY",
     "values": "kimi-k2.5",
     "default": "kimi-k2.5",
-    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change; it also imports playwright, which pyproject.toml leaves out; Moonshot lists kimi-k2.5 as deprecated and plans to retire its K2 series by the end of December 2026"
+    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change; Moonshot lists kimi-k2.5 as deprecated and plans to retire its K2 series by the end of December 2026"
   },
   {
     "entry": "evaluation/run_eval_parallel.py (AGENT_FACTORIES)",
     "setting": "qwen: vision_agents.Qwen35VLAgent, qwen3.5-plus at https://dashscope-intl.aliyuncs.com/compatible-mode/v1, DASHSCOPE_API_KEY",
     "values": "qwen3.5-plus",
     "default": "qwen3.5-plus",
-    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change; it also imports playwright, which pyproject.toml leaves out"
+    "nullius": "not offered - its client is given a fixed base URL, so its calls cannot reach the relay without a source change"
   },
   {
     "entry": "evaluation/run_eval_parallel.py",
@@ -88,7 +88,7 @@
     "setting": "--max-steps",
     "values": "a whole number",
     "default": "50",
-    "nullius": "not offered - evaluation/agents.py:204 passes it to Agent(), which browser-use 0.11.9 never reads, and :210 calls agent.run() without it: browser-use's own default of 500 applies"
+    "nullius": "not offered - evaluation/agents.py:204 passes it to Agent(), which browser-use 0.11.9 never reads, and :210 calls agent.run() without it: browser-use's own default of 500 applies; claude-cu's loop (evaluation/vision_agents.py:411) stops at it, the default 50"
   },
   {
     "entry": "evaluation/run_eval_parallel.py",
@@ -215,6 +215,13 @@
     "values": "Chrome flags",
     "default": "--disable-gpu --disable-software-rasterizer --disable-extensions --no-sandbox",
     "nullius": "fixed:the upstream's flags - as published"
+  },
+  {
+    "entry": "infra/setup/create_base_ami.sh",
+    "setting": "uv pip install playwright",
+    "values": "the playwright package",
+    "default": "the newest",
+    "nullius": "fixed:playwright 1.61.0, resolved beside the lock's pins - evaluation/vision_agents.py imports it for claude-cu, and pyproject.toml leaves it out (https://github.com/web-arena-x/webarena-infinity/pull/11 adds it, not merged); the release whose Chromium the driver installs"
   },
   {
     "entry": "setup.sh",

@@ -71,6 +71,36 @@
           }
         }
       }
+    },
+    "claude-cu": {
+      "key": "claude-cu",
+      "label": "Claude computer use",
+      "summary": "Anthropic's computer-use tool with Claude Sonnet 4.6, over Anthropic Messages. It sees screenshots of the page and clicks and types by position, up to 50 steps.",
+      "vendors": [
+        "anthropic"
+      ],
+      "models": [
+        "claude-sonnet-4-6"
+      ],
+      "model": {
+        "apis": [
+          "messages"
+        ]
+      },
+      "start": {
+        "driver": {
+          "agent": "claude-cu",
+          "script": "evaluation/run_eval_parallel.py",
+          "argv": [
+            "--model",
+            "claude-cu"
+          ],
+          "env": {
+            "ANTHROPIC_BASE_URL": "{base}",
+            "ANTHROPIC_API_KEY": "{key}"
+          }
+        }
+      }
     }
   }
 }

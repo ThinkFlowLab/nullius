@@ -23,15 +23,15 @@
       "project": ".",
       "locked": true,
       "virtual": true,
+      "pip": [
+        "playwright==1.61.0"
+      ],
       "commands": [
         [
           "env",
           "PLAYWRIGHT_BROWSERS_PATH={install}/browsers",
-          "uv",
-          "tool",
-          "run",
-          "--from",
-          "playwright==1.61.0",
+          "{install}/.venv/bin/python",
+          "-m",
           "playwright",
           "install",
           "chromium"
@@ -220,6 +220,7 @@
       "models": [
         "gpt-4o",
         "claude-sonnet-4-6-20250514",
+        "claude-sonnet-4-6",
         "gemini-3-flash-preview"
       ],
       "default": "gemini-3-flash-preview",
@@ -230,6 +231,7 @@
       "providers": {
         "openai": "",
         "openrouter": "",
+        "anthropic": "",
         "google": "",
         "custom": ""
       },
@@ -289,7 +291,14 @@
       "setups": [
         "original",
         "model"
-      ]
+      ],
+      "when": {
+        "agent": [
+          "gemini-flash",
+          "gpt",
+          "claude"
+        ]
+      }
     },
     "browser": {
       "label": "Browser",

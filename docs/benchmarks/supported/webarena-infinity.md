@@ -52,7 +52,7 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
-| `agent` | **`gemini-flash` (Browser Use with Gemini 3 Flash)**, `gpt` (Browser Use with GPT-4o), `claude` (Browser Use with Claude) | Which of the upstream's agents runs, each as published with its own model, prompts and actions. | `original`, `model` |
+| `agent` | **`gemini-flash` (Browser Use with Gemini 3 Flash)**, `gpt` (Browser Use with GPT-4o), `claude` (Browser Use with Claude), `claude-cu` (Claude computer use) | Which of the upstream's agents runs, each as published with its own model, prompts and actions. | `original`, `model` |
 | `browser` | **`chromium` (Headless Chromium)** | Where the agent's browser runs. | `original`, `model` |
 | `repetitions` | **`1`**, `3` | The most tries per task. Only a failed task is tried again; it passes if any try passes. | `original`, `model` |
 | `use_vision` | **`off` (Off)**, `on` (On) | Whether the agent also sees screenshots of the page. | `original`, `model` |
@@ -66,12 +66,12 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 - Pass or fail: each task's verifier reads the app's state after the agent. The score is the share passed.
 - A task gets 10 minutes, as the upstream sets it. A task that times out counts as failed.
 - The upstream's reported rates count a task passed when any of 3 tries passes; a task that timed out is not tried again. Set Tries per task to 3 to measure the same way.
-- The agent reads each page as text. With Screenshots on it also gets images of the page: choose a model that reads images.
+- A Browser Use agent reads each page as text. With Screenshots on it also gets images of the page: choose a model that reads images.
 - The GPT-4o agent runs on OpenAI or OpenRouter. The Claude agent needs OpenRouter or another provider that serves Anthropic Messages: on OpenAI its calls fail and its tasks count as failed.
 
 ## Upstream limitations
 
-- The upstream's step limit never reaches its agent: a task runs until 500 steps, its 10 minutes or the run's spend cap.
+- The upstream's step limit reaches only its computer-use agent, which stops at 50 steps: a Browser Use agent runs until 500 steps, its 10 minutes or the run's spend cap.
 - 12 tasks already pass before the agent acts. An agent that does nothing passes these: elation-patient-communication task_h4; figma-slides task_e19; handshake-career-exploration task_e15, task_h17, task_m4; superhuman-general task_e3, task_e8, task_h46, task_m9, task_m13, task_m14; xero-invoicing task_m20.
 - While a task runs, its app listens on every network interface and lets anyone who reaches it change its state, with no password: run it on a network you trust.
 - The Claude agent asks for claude-sonnet-4-6-20250514, an ID Anthropic does not serve: as published, its tasks fail. Nullius sends Claude Sonnet 4.6, the model the upstream's README names.
@@ -81,7 +81,6 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 ## Nullius limitations
 
 - The kimi and qwen agents, Kimi K2.5 and Qwen 3.5 Plus, two of the paper's three, do not run here: their addresses are fixed in the upstream's code, so Nullius cannot route their calls. Only Gemini 3 Flash's runs compare with the paper's.
-- The upstream's claude-cu agent is not brought in yet.
 
 ## Cite
 
