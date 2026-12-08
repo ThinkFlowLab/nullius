@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import List
+from typing import List, Optional
 
+from agentrepo import RepoCase
 from jobs import NO_LIMITS, SKILL, LoopCase, Result, Trial, adapter, load, run, trial, write_job, write_json
 
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
@@ -34,6 +35,20 @@ def canary_trials() -> List[Trial]:
     err.reward = None
     err.exception = ("VerifierError", f"the check failed:\n{MARKER} in the last line")
     return out + [err]
+
+
+def systemic_trials() -> List[Trial]:
+    """Four passes and three trials whose VerifierError shares one message with the marker: a systemic failure."""
+    out = [trial(f"p{i}__s", f"bench/p{i}", 1.0) for i in range(4)]
+    for i in range(3):
+        err = trial(f"e{i}__s", f"bench/e{i}", None)
+        err.exception = ("VerifierError", f"the check failed: expected {MARKER} got nothing")
+        out.append(err)
+    return out
+
+
+#: the verdict of a systemic failure with eval info hidden: its counts, without the message
+SYSTEMIC_HIDDEN = "systemic failure: 3/7 trials share one error"
 
 
 class Canary(LoopCase):
@@ -89,6 +104,80 @@ class Canary(LoopCase):
 
     def test_allowed_standard(self) -> None:
         self.check_allowed("standard")
+
+
+class SystemicFailure(LoopCase):
+    """A refusal of a systemic failure keeps its counts and leaves out the shared message with eval info hidden."""
+
+    def read_systemic(self, runner: str, eval_info: str) -> Result:
+        run_dir = write_job(self.jobs, "run", "alpha", runner, systemic_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_in(run_dir, None, eval_info)
+        self.assertEqual(r.code, 1, r.out + r.err)
+        return r
+
+    def check_read_hidden(self, runner: str) -> None:
+        r = self.read_systemic(runner, "hidden")
+        self.assertNotIn(MARKER, r.out + r.err)
+        self.assertIn(SYSTEMIC_HIDDEN, r.err)
+        self.assertIn("health.txt", r.err)
+        with open(self.round_file("input.json"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertNotIn(MARKER, text)
+        self.assertIn(SYSTEMIC_HIDDEN, load(self.round_file("input.json"))["reason"])
+
+    def test_read_hidden_harbor(self) -> None:
+        self.check_read_hidden("harbor")
+
+    def test_read_hidden_standard(self) -> None:
+        self.check_read_hidden("standard")
+
+    def test_read_allowed_keeps_the_message(self) -> None:
+        r = self.read_systemic("harbor", "allowed")
+        self.assertIn(MARKER, r.err)
+
+    def check_compare_hidden(self, runner: str) -> None:
+        run_dir = write_job(self.jobs, "run", "alpha", runner, canary_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_in(run_dir, None, "hidden")
+        self.assertEqual(r.code, 0, r.out + r.err)
+        new = write_job(self.jobs, "new", "alpha", runner, systemic_trials())
+        r = run(["compare", "--loop", self.loop, "--new", new, "--against", "run"])
+        self.assertEqual(r.code, 1, r.out + r.err)
+        self.assertNotIn(MARKER, r.out + r.err)
+        self.assertIn(SYSTEMIC_HIDDEN, r.err)
+        self.assertIn(f"health {new}", r.err)
+        self.assertNotIn("health.txt", r.err)
+
+    def test_compare_hidden_harbor(self) -> None:
+        self.check_compare_hidden("harbor")
+
+    def test_compare_hidden_standard(self) -> None:
+        self.check_compare_hidden("standard")
+
+
+class SystemicTrialRun(RepoCase):
+    """decide --stop 2 on a trial run with a systemic failure, in a round read with eval info hidden."""
+
+    def read(self, run_dir: str, baseline: Optional[str]) -> Result:
+        return self.read_in(run_dir, baseline, "hidden")
+
+    def test_decide_hidden_leaves_out_the_message(self) -> None:
+        self.start(self.commands(), ["run_tasks"])
+        self.candidate("good", self.repo.good, self.repo.test_ref, "outcome")
+        self.check("good")
+        run(["decide", "--loop", self.loop, "--stop", "1"])
+        r = run(["answer", "--loop", self.loop, "--stop", "1", "--keep", "good", "--text", "Keep good."])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        r = run(["select", "--loop", self.loop, "--ref", self.repo.good, "--canaries", "1", "--size", "guards",
+                 "--budget-usd", "0.5", "--text", "targets and guards"])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        job = write_job(self.jobs, "trial", "alpha", "harbor", systemic_trials())
+        r = run(["decide", "--loop", self.loop, "--stop", "2", "--trial-job", job, "--code-ref", self.repo.good])
+        self.assertEqual(r.code, 1, r.out + r.err)
+        self.assertNotIn(MARKER, r.out + r.err)
+        self.assertIn(SYSTEMIC_HIDDEN, r.err)
+        self.assertIn(f"health {job}", r.err)
 
 
 VERIFIER_FILE = {"file": "verifier/ctrf.json", "regex": "failed"}

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
@@ -17,6 +18,9 @@ from trials import read_trial, trial_dirs
 #: verdicts of `runs.py health` that make a run not analysable, matched by their opening words
 REFUSING = ("no trials ran", "every trial raised an exception", "systemic failure", "incomplete:",
             "the job never wrote a finish time")
+#: the part of a systemic-failure verdict before the message its trials share; every other refusing verdict holds
+#: counts, a job name or fixed words only
+SYSTEMIC_COUNTS = re.compile(r"^systemic failure: \d+/\d+ trials share one error")
 
 
 def git_in(cwd: str, args: List[str]) -> "subprocess.CompletedProcess[str]":
@@ -83,7 +87,7 @@ class Health:
 
 def health(label: str, spec: str, threshold: float, hidden: bool) -> Health:
     """The health of the one job `spec` names: the printed report, its agents, and the verdicts that refuse it.
-    With eval info `hidden` a refusal leaves out run-analysis's examples of exception messages."""
+    With eval info `hidden` a refusal leaves out every exception message of the trials."""
     path, job_name = split_spec(spec)
     text = f"# {label}: {spec}\n" + call_runs(["health", "--pass-threshold", str(threshold), path])
     report = json.loads(call_runs(["health", "--json", "--pass-threshold", str(threshold), path]))[0]
@@ -97,7 +101,13 @@ def health(label: str, spec: str, threshold: float, hidden: bool) -> Health:
     refused = []
     for v in verdicts:
         if v.startswith(REFUSING):
-            refused.append(f"{label}: {v}")
+            if hidden and v.startswith("systemic failure"):
+                counts = SYSTEMIC_COUNTS.match(v)
+                head = counts.group(0) if counts else "systemic failure"
+                refused.append(f"{label}: {head}; eval info is hidden, so its message is left out. A person reads it "
+                               f"with: python3 {runs_py()} health {path}")
+            else:
+                refused.append(f"{label}: {v}")
             refused += [] if hidden else [f"{label}: e.g. {example}"
                                           for message, example in (job.get("error_examples") or {}).items()
                                           if example and message in v]
