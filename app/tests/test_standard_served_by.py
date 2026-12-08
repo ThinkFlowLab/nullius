@@ -190,17 +190,18 @@ class TheRelay(WithUpstream):
         # OpenRouter's one field for both of its APIs; on and off where a model has no levels
         for path, level, want in (("/chat/completions", "high", {"effort": "high"}), ("/responses", "off", {"enabled": False}),
                                   ("/chat/completions", "on", {"enabled": True})):
-            req = {"model": "m", "reasoning_effort": "low", "reasoning": {"exclude": True, "max_tokens": 9}}
+            req = {"model": "m", "reasoning_effort": "low", "reasoning": {"exclude": True, "max_tokens": 9, "context": "all_turns"}}
             relay.think(req, path, level, routed=True)
-            self.assertEqual(req, {"model": "m", "reasoning": {"exclude": True, **want}})
+            self.assertEqual(req, {"model": "m", "reasoning": {"exclude": True, "context": "all_turns", **want}})
         req = {"model": "m", "thinking": {"type": "enabled", "budget_tokens": 2048}}
         relay.think(req, "/messages", "off", routed=False)
         self.assertEqual(req, {"model": "m", "thinking": {"type": "disabled"}})
         # elsewhere off sends no reasoning field, which a model with no levels refuses, "none" included; none sends "none"
         for path, level, want in (("/responses", "off", {}), ("/chat/completions", "off", {}),
-                                  ("/responses", "none", {"reasoning": {"summary": "auto", "effort": "none"}}),
+                                  # a level replaces the caller's alone: a client's API may refuse a call without the rest
+                                  ("/responses", "none", {"reasoning": {"summary": "auto", "context": "all_turns", "effort": "none"}}),
                                   ("/chat/completions", "none", {"reasoning_effort": "none"})):
-            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto"}}
+            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto", "context": "all_turns"}}
             relay.think(req, path, level, routed=False)
             self.assertEqual(req, {"model": "m", **want}, (path, level))
 

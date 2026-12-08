@@ -509,8 +509,9 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
     routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
     ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
-    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
-    does not offer is the provider's to refuse. A call of Gemini's own API is left as its caller asked."""
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. What else the
+    caller's ``reasoning`` says (a summary, the context a client's own API asks for) goes on as sent. A level the
+    model does not offer is the provider's to refuse. A call of Gemini's own API is left as its caller asked."""
     off, on = level in ("none", "off"), level == "on"
     route = path.split("?")[0]
     if route.endswith("/messages"):
@@ -529,13 +530,13 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     kept = req.get("reasoning") if isinstance(req.get("reasoning"), dict) else {}
     if routed:                                   # one field for both APIs, OpenRouter's
         req.pop("reasoning_effort", None)
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k in ("exclude", "summary")},
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k not in ("effort", "enabled", "max_tokens")},
                             **({"enabled": on} if level in ("on", "off") else {"effort": level})}
     elif level == "off":
         req.pop("reasoning", None)
         req.pop("reasoning_effort", None)
     elif route.endswith("/responses"):
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": level}
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k != "effort"}, "effort": level}
     else:
         req.pop("reasoning", None)
         req["reasoning_effort"] = level
