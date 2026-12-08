@@ -262,13 +262,16 @@ def _emit(doc) -> None:
 
 
 def _load(roots, newest_first=True) -> list | None:
-    """The jobs under *roots*, or None (said on stderr) when a root is missing.
+    """The jobs under *roots*, or None (said on stderr) when a root is missing;
+    one that cannot be searched is said and passed over, as Runs does.
     ``newest_first``: ``parse.load_all``'s."""
     missing = [r for r in roots if not os.path.isdir(r)]
     if missing:
         for r in missing:
             print(f"no such directory: {r}", file=sys.stderr)
         return None
+    for r in parse.unsearched(roots):
+        print(f"cannot search {r}: its runs are not listed", file=sys.stderr)
     return parse.load_all(roots, newest_first)
 
 
