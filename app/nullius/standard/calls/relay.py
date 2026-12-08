@@ -267,13 +267,19 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
     served. ``cache_write`` counts writes separately; ``cache_write_1h`` is
     their one-hour subset when reported. Anthropic's ``input_tokens`` excludes
     cache reads and writes, so both are added to input, once. Chat Completions
-    already includes both in ``prompt_tokens``."""
+    already includes both in ``prompt_tokens``. ``output`` counts every token
+    the model wrote, ``reasoning`` those of them it reasoned with: a provider
+    that counts reasoning apart from the completion (xAI) says so by its total,
+    and both are then the output."""
     if not isinstance(u, dict):
         return None
     inp = u.get("prompt_tokens", u.get("input_tokens")) or 0
     out = u.get("completion_tokens", u.get("output_tokens")) or 0
     det = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
     rdet = u.get("completion_tokens_details") or u.get("output_tokens_details") or {}
+    reasoning = (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0
+    if reasoning and u.get("total_tokens") == inp + out + reasoning:
+        out += reasoning
     cached = (det or {}).get("cached_tokens") or 0
     written = u.get("cache_creation_input_tokens") or 0
     if "cache_read_input_tokens" in u or "cache_creation_input_tokens" in u:
@@ -281,7 +287,7 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
         inp += cached + written
     else:
         written = (det or {}).get("cache_write_tokens") or 0
-    got = {"input": inp, "output": out, "cached": cached, "reasoning": (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0}
+    got = {"input": inp, "output": out, "cached": cached, "reasoning": reasoning}
     if written:
         got["cache_write"] = written
         hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
@@ -342,12 +348,21 @@ def _hollow(path: str, body: bytes) -> Optional[tuple]:
         return 502, "no reply"
     if not isinstance(got, dict):
         return 502, "no reply"
-    if read_reply(path, body, False):
+    try:
+        if read_reply(path, body, False):
+            return None
+    except Exception:                            # a reply's shape with a field of another type: passed on as it came
         return None
     code = got["error"].get("code") if isinstance(got.get("error"), dict) else None
     code = code if isinstance(code, int) and not isinstance(code, bool) and 400 <= code < 600 else None
     return ((code if code in (402, 429) else 502), "an error" + (f" {code}" if code else "")) if got.get("error") \
         else (502, "no reply")
+
+
+def stream_lines(body: bytes) -> List[str]:
+    """A stream's lines, cut where server-sent events end one (CR, LF, CRLF) and nowhere else: a JSON string may
+    hold U+2028, U+2029 or U+0085 unescaped, and an event cut there reads as nothing."""
+    return [raw.decode("utf-8", "replace") for raw in body.splitlines()]
 
 
 def read_reply(path: str, body: bytes, streamed: bool, reasoning: bool = False, whole: bool = False) -> dict:
@@ -387,7 +402,7 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         return {}
     text, calls, usage, args, thought = [], {}, None, {}, []
     told = None                                  # Messages: the usage of message_start, then message_delta's on it
-    for line in body.decode("utf-8", "replace").splitlines():
+    for line in stream_lines(body):
         if not line.startswith("data:"):
             continue
         data = line[5:].strip()
@@ -396,6 +411,8 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         try:
             ev = json.loads(data)
         except ValueError:
+            continue
+        if not isinstance(ev, dict):             # an event that is no object says nothing
             continue
         kind = ev.get("type")
         if kind == "message_start":
@@ -503,8 +520,9 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     ``output_config.effort`` and ``thinking`` (``on`` adaptive, ``off`` and ``none`` disabled); on an endpoint that
     routes (``routed``, OpenRouter's) Chat Completions' and Responses' ``reasoning`` (``effort``, or ``enabled`` for
     ``on`` and ``off``); elsewhere their ``reasoning_effort`` and ``reasoning.effort``, ``off`` removing both (a
-    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. A level the model
-    does not offer is the provider's to refuse. A call of Gemini's own API is left as its caller asked."""
+    model with no levels refuses either, ``none`` included) and ``on`` left as the caller asked. What else the
+    caller's ``reasoning`` says (a summary, the context a client's own API asks for) goes on as sent. A level the
+    model does not offer is the provider's to refuse. A call of Gemini's own API is left as its caller asked."""
     off, on = level in ("none", "off"), level == "on"
     route = path.split("?")[0]
     if route.endswith("/messages"):
@@ -523,13 +541,13 @@ def think(req: dict, path: str, level: str, routed: bool) -> None:
     kept = req.get("reasoning") if isinstance(req.get("reasoning"), dict) else {}
     if routed:                                   # one field for both APIs, OpenRouter's
         req.pop("reasoning_effort", None)
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k in ("exclude", "summary")},
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k not in ("effort", "enabled", "max_tokens")},
                             **({"enabled": on} if level in ("on", "off") else {"effort": level})}
     elif level == "off":
         req.pop("reasoning", None)
         req.pop("reasoning_effort", None)
     elif route.endswith("/responses"):
-        req["reasoning"] = {**{k: v for k, v in kept.items() if k == "summary"}, "effort": level}
+        req["reasoning"] = {**{k: v for k, v in kept.items() if k != "effort"}, "effort": level}
     else:
         req.pop("reasoning", None)
         req["reasoning_effort"] = level
@@ -658,7 +676,7 @@ def _facts(path: str, body: bytes, streamed: bool) -> dict:
         elif got.get("object") == "response" or "output" in got:
             end = _status(got)
     else:
-        for line in body.decode("utf-8", "replace").splitlines():
+        for line in stream_lines(body):
             if not line.startswith("data:"):
                 continue
             try:
@@ -847,7 +865,7 @@ class _Pool:
         self.host, self.port = u.hostname, u.port or (443 if self.https else 80)
         self.prefix = u.path.rstrip("/")
         self.idle: List[http.client.HTTPConnection] = []
-        self.taken = weakref.WeakSet()           # each connection handed out, for cut()
+        self.socks = weakref.WeakSet()           # each socket of a call, from before it connects to its reply's end, for cut()
         self.shut = False                        # cut(): a call cut off is never sent again
         self.lock = threading.Lock()
         self.opened = 0                          # connections made, for a test to count
@@ -858,15 +876,45 @@ class _Pool:
                 conn = self.idle.pop() if self.idle else None
             if conn is None:
                 break
-            if not select.select([conn.sock], [], [], 0)[0]:
-                return conn, True
+            try:
+                if not _readable(conn.sock):
+                    return conn, True
+            except Exception as e:               # a failure here is before anything was sent
+                conn.close()
+                e.unsent = True
+                raise
             conn.close()                         # readable while idle: the provider closed it
         kind = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
         conn = kind(self.host, self.port, timeout=self.timeout)
+        conn._create_connection = self._open
         with self.lock:
             self.opened += 1
-            self.taken.add(conn)
         return conn, False
+
+    def _watch(self, s):
+        """``s``, which ``cut()`` shuts: http.client has no socket while it connects, and hands
+        a reply that closes its connection the socket. Refused once cut: nothing goes out after it."""
+        with self.lock:
+            if self.shut:
+                raise ConnectionAbortedError("the relay stopped")
+            self.socks.add(s)
+
+    def _open(self, address, timeout, source_address=None):
+        """``socket.create_connection`` (the pool binds no ``source_address``), each socket watched before it connects."""
+        err = OSError("getaddrinfo returns an empty list")
+        for family, kind, proto, _, addr in socket.getaddrinfo(*address, 0, socket.SOCK_STREAM):
+            s = None
+            try:
+                s = socket.socket(family, kind, proto)
+                self._watch(s)
+                s.settimeout(timeout)
+                s.connect(addr)
+                return s
+            except OSError as e:
+                err = e
+                if s is not None:
+                    s.close()
+        raise err
 
     def give(self, conn, r):
         """Back to the pool when the reply was read whole and the provider
@@ -889,6 +937,7 @@ class _Pool:
                 if conn.sock is None:
                     try:
                         conn.connect()           # the address, the connection, TLS: a failure here is before anything was sent
+                        self._watch(conn.sock)   # TLS's own, made from the one _open watched
                     except Exception as e:
                         e.unsent = True
                         raise
@@ -912,10 +961,10 @@ class _Pool:
             c.close()
 
     def cut(self):
-        """Every open connection shut: a call still reading its reply ends cut off."""
+        """Every open connection shut: a call still connecting or reading its reply ends cut off."""
         with self.lock:
             self.shut = True
-            socks = [c.sock for c in self.taken if c.sock is not None]
+            socks = list(self.socks)
         for s in socks:
             try:
                 socket.socket.shutdown(s, socket.SHUT_RDWR)
@@ -1250,8 +1299,7 @@ class Relay:
             nonlocal booking, booked
             response = None
             if status == 200 and (response_path or rest.split("?")[0] == "/responses"):
-                chunks = [line[5:] for line in body.decode("utf-8", "replace").splitlines()
-                          if line.startswith("data:")] if streamed else [body]
+                chunks = [line[5:] for line in stream_lines(body) if line.startswith("data:")] if streamed else [body]
                 for chunk in chunks:
                     try:
                         candidate = json.loads(chunk)
@@ -1294,7 +1342,10 @@ class Relay:
                 if status == 200 and not retrieval and self.max_calls and agent_route(tag) and isinstance(req, dict) and req.get("model") and not _free(rest):
                     with self.lock:
                         self.answered[tag] = self.answered.get(tag, 0) + 1
-                rec["reply"] = read_reply(rest, body, streamed)
+                try:
+                    rec["reply"] = read_reply(rest, body, streamed)
+                except Exception:                # a field of a type no API gives: unread, the call recorded all the same
+                    rec["reply"] = {}
                 try:
                     rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), self.secrets).items()
                                          if k not in rec["reply"]})
@@ -1309,6 +1360,8 @@ class Relay:
                     rec["cost_usd"], rec["cost_from"] = cost, how
             if status != 200:
                 rec["error"] = cut_off or _clean(_said(status, body), self.secrets)
+                if status == 502 and pool.shut:
+                    rec["stopped"] = True        # cut off as its relay stopped (cut()): the relay's doing, never the endpoint's
                 code, wait = _code(body), _retry_after(back)
                 wait = _retry_delay(body) if wait is None and status == 429 else wait
                 if code:
@@ -1515,7 +1568,10 @@ class Relay:
                         relay.flying -= 1
                         relay.landed.notify_all()
 
-        self.server = ThreadingHTTPServer((host, port), Handler)
+        class Server(ThreadingHTTPServer):
+            request_queue_size = 128             # calls arriving at once wait to be accepted: past the default 5 they are reset
+
+        self.server = Server((host, port), Handler)
         self.server.daemon_threads = True
         # stop() waits for the serving loop's next look: at the default half-second that idled a worker
         # slot up to 0.5 s at the end of every unit
@@ -1557,12 +1613,20 @@ def _keyless(rest: str) -> str:
     return route + ("?" + "&".join(kept) if kept else "")
 
 
+def _readable(sock) -> bool:
+    """Whether a socket has something to read, or its other end closed, now. By poll: select.select refuses
+    a descriptor past 1023, which a busy local run's process holds."""
+    ready = select.poll()
+    ready.register(sock, select.POLLIN)
+    return bool(ready.poll(0))
+
+
 def _gone(h: Optional[BaseHTTPRequestHandler]) -> bool:
     """Whether a caller hung up while its call waited: its end of the connection reads closed."""
     if h is None:
         return False
     try:
-        return bool(select.select([h.connection], [], [], 0)[0]) and h.connection.recv(1, socket.MSG_PEEK) == b""
+        return _readable(h.connection) and h.connection.recv(1, socket.MSG_PEEK) == b""
     except (OSError, ValueError):
         return True
 
@@ -1622,7 +1686,8 @@ def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optio
     window is ``ContextWindowExceededError``, its own, whatever side call followed, and a side call's 200 does not
     recover the agent's own. Calls are taken in the order they began. A call
     the run's spending cap refused is the unit's wherever it falls: once one
-    is refused, every later one is."""
+    is refused, every later one is. One cut off as its relay stopped
+    (``stopped``), after the unit's end, is passed over."""
     cut = next((c for c in calls if c.get("refused") == "cap"), None)
     if cut:
         return ledgers.ERROR, cut.get("error") or ""
@@ -1632,7 +1697,7 @@ def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optio
     many = next((c for c in calls if c.get("refused") == "calls"), None)
     if many:                                     # its agent made the calls it was allowed: the agent's doing
         return CALLS_ERROR, many.get("error") or ""
-    calls = _begun(calls)
+    calls = _begun([c for c in calls if not c.get("stopped")])
     ok = [i for i, c in enumerate(calls) if c.get("status") == 200]
     after, side = max((i for i in ok if not (agent and calls[i].get("side"))), default=-1), max(ok, default=-1)
     calls = [c for i, c in enumerate(calls) if i > after and c.get("status") != 200 and not (c.get("side") and i < side)]

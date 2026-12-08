@@ -909,6 +909,15 @@
   const KWARG_TYPE = v => typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : typeof v === 'string' ? 'string' : 'JSON';
   const NAMED_KWARGS = ['model', 'api_key', 'base_url', 'agent_timeout_sec', 'mcp_servers'];   // validate's "use the named field" list
   function fromJob(like) {
+    // a job of the standard: what its own record rebuilds (recipe.py, like), read as a saved recipe is
+    if (like && like.recipe) {
+      const raw = like.recipe, said = [], gone = [...(like.lost || [])];
+      if (!standardBench({benchmark: raw.benchmark})) gone.unshift('benchmark ' + raw.benchmark + ' (not offered here)');
+      const made = fromJSON(raw, said);
+      if (raw.provider && made.provider !== raw.provider) gone.push('provider ' + raw.provider + ' (not set up here)');
+      return {recipe: made, notes: ['Opened from job “' + like.job + '”, as it recorded itself. Run gives it a new name.',
+        ...(gone.length ? ['Not carried: ' + gone.join('; ') + '.'] : []), ...said]};
+    }
     const L = (like && like.launch) || {}, r = create(), lost = [], notes = [];
     const recorded = (L.agents || []).filter(a => a && a.name);
     if (!recorded.length && like.agent) recorded.push({name: like.agent, model: '', kwargs: {}, env: {}, secret: []});
