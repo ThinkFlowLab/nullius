@@ -239,7 +239,7 @@ def key_header(provider: str, other: dict, env=os.environ) -> str:
     provider. Refused on a provider that serves none of them."""
     apis = (other.get("model") or {}).get("apis") or ["chat"]
     if providers.split(provider)[0] not in providers.offered(apis, env):
-        raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('key') or 'the agent'} speaks "
+        raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('agent') or other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
     return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
 
@@ -1257,7 +1257,7 @@ class Run:
                            {**extra, "NULLIUS_UPSTREAM": self.up or "", "NULLIUS_DATASET": self.data or "",
                             "NULLIUS_DATASET_ID": self.ds["id"], "PYTHONPATH": driver_path(), "PYTHONDONTWRITEBYTECODE": "1",
                             "NULLIUS_VERSION": str(self.bench.get("_version") or ""), "NULLIUS_PROVIDER": getattr(self, "provider", "") or "",
-                            **({container.CHECK_IMAGE: self.image, **container.check_env()} if self.image else {}),
+                            **({container.CHECK_IMAGE: self.image, **container.check_env(self.name)} if self.image else {}),
                             **option_env(getattr(self, "bench_options", {})), **self.question_env(), **data_env(), **self.file_env, **self.embeddings_env(), **self.driver_secrets(),
                             **limits.environment(getattr(self, "constraints", {}))})
             os.makedirs(env["HOME"], exist_ok=True)
@@ -1266,7 +1266,8 @@ class Run:
             cwd = os.path.join(self.job_dir, ".work", "driver")
             os.makedirs(cwd, exist_ok=True)
             cmd, env = limits.wrap(cmd, env, getattr(self, "scope_limits", {}))
-            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self.cancellation).start()
+            d = jsonl.Proc(cmd, cwd, env, os.path.join(self.job_dir, ".work", f"driver-{threading.get_ident()}.log"), stopped=self.cancellation,
+                           deadline=definitions.asks_deadline(self.bench)).start()
             self.local.driver = d
             self.drivers.append(d)
         return d
@@ -1320,7 +1321,7 @@ class Run:
                 driver.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
         try:
@@ -1331,7 +1332,7 @@ class Run:
                 driver.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
         everything = [str(u) for u in units]
@@ -1375,7 +1376,7 @@ class Run:
                 d.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             # the record a refusal in ready() leaves, which the runs list reads (execution's refused):
             # the job's folder with its progress.jsonl, the driver's working folders and logs taken out
@@ -1399,10 +1400,13 @@ class Run:
                **({"planned": len(units) * self.repeat} if start is not None else {}),
                **({"detail": self.cap_dropped} if self.cap_dropped else {}))
         # A fresh run reusing a name starts its own budget and try numbers. Keep the prior re-runs' evidence
-        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run.
+        # beside it, where their ledgers cannot be mistaken for an interrupted part of this new run, and the
+        # earlier run's feed and trials whole, which the job would read as this run's until it runs each again.
         work_dir = os.path.join(self.job_dir, ".work")
         earlier = [os.path.join(work_dir, n) for n in os.listdir(work_dir)
                    if n == "progress.json" or re.fullmatch(r"rerun-[1-9][0-9]*", n)]
+        earlier += [os.path.join(self.job_dir, n) for n in os.listdir(self.job_dir)
+                    if n == live_feed.FEED or re.search(r"__u\d{4,}(r\d+)?$", n)]
         retried = os.path.join(self.job_dir, "retried")
         if os.path.lexists(retried):
             earlier.append(retried)
@@ -1585,7 +1589,7 @@ class Run:
         except BaseException:
             self._stopped.set()
             self._halt.set()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
         finally:
@@ -1599,7 +1603,7 @@ class Run:
                 d.close()
             if self.bench_relay is not None:
                 self.bench_relay.stop()
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)          # whatever an interrupted unit left
             if getattr(self, "boat", None) is not None:
                 self.boat.close()
@@ -1840,7 +1844,7 @@ class Run:
                 with p.stage("driver", cached=install.ready(drv), start=f"installing {self.bench['key']}'s driver environment"):
                     install.driver_packages(self.bench)
         except (install.InstallFailed, container.Unavailable) as e:
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise BenchmarkRefused(f"could not install what the run needs: {e}")
         try:
@@ -1849,7 +1853,7 @@ class Run:
                 with p.stage("install", cached=install.ready(install.packages_dir(self.other, image=image)), agent=self.other.get("_ref") or self.other["key"]):
                     self.inst = install.packages(self.other, run_in=run_in, image=image)
         except (install.InstallFailed, container.Unavailable) as e:
-            if self.backend == "container" or self.relay_container:
+            if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise Refused(f"could not install what the run needs: {e}")
         # An own image has none of what the agent runs on: it is mounted in, fetched once on this machine.
@@ -1982,11 +1986,6 @@ class Run:
         trial = os.path.join(self.job_dir, self.trial_name(i, unit, r))
         name = os.path.basename(trial)
         ws, home = os.path.join(trial, "workspace"), os.path.join(trial, ".home")
-        earlier = os.path.join(trial, ".work", f"earlier.{time.time_ns()}")
-        for part in (os.path.join(".work", "relay"), "result.json", "verifier", "agent"):
-            if os.path.lexists(os.path.join(trial, part)):
-                os.makedirs(earlier, exist_ok=True)
-                os.replace(os.path.join(trial, part), os.path.join(earlier, os.path.basename(part)))
         os.makedirs(ws, exist_ok=True)
         # The workspace is a repository of its own: agents look up to the git root
         # for instructions (AGENTS.md, CLAUDE.md, their config) and, with jobs kept
@@ -2100,10 +2099,16 @@ class Run:
                 checking = (checking[0], time.time())
             except jsonl.Failed as e:
                 raise _Ended(_kind(e, "VerifierError"), str(e), retryable=not isinstance(e, jsonl.NoReply))
+            try:
+                job.reward(score)
+            except Exception:                    # noqa: BLE001 - a reward its trial cannot record is the driver's error, never the run's
+                said, score = score.get("reward"), None
+                raise _Ended("VerifierError", f"score: the reward is not a number: {json.dumps(said)[:200]}")
             finished = True
         except _Ended as e:
             exc = (e.kind, e.said)
             traj = traj or e.trajectory
+            image = image or e.image
             retry_ok, finished = e.retryable, True
         except Exception as e:                   # anything else is this unit's error, never the whole job's
             exc = (type(e).__name__, f"{type(e).__name__}: {e}\n" + "".join(traceback.format_exc().splitlines(True)[-6:]))
@@ -2777,9 +2782,9 @@ class Run:
         why = container.unusable()
         if why:
             raise _Ended("EnvironmentSetupError", f"not run: its own image needs docker, and {why}", retryable=False)
-        box = None
+        box = counted = None
         try:
-            image = self.own_image(spec)
+            image = counted = self.own_image(spec)
             if self.other["_kind"] == "agent" and self.other.get("prepare_image"):
                 image = self.prepare_agent_image(image, setup, os.path.dirname(home))
             cfg = container.image_config(image)
@@ -2804,9 +2809,12 @@ class Run:
         except (container.Unavailable, ValueError, OSError) as e:
             if box is not None:
                 box.stop()
-            raise _Ended("EnvironmentSetupError", f"the unit's own image: {e}")
-        except _Ended:
+            ended = _Ended("EnvironmentSetupError", f"the unit's own image: {e}")
+            ended.image = counted                # no box: its unit holds or releases the image by this
+            raise ended
+        except _Ended as e:
             box.stop()
+            e.image = counted
             raise
 
     def prepare_agent_image(self, image: str, setup: dict, trial: str) -> str:
@@ -2872,11 +2880,15 @@ class Run:
             self._envs.add(tag)
             self._image_users[tag] = self._image_users.get(tag, 0) + 1
         seconds = self.phase_limit("image", IMAGE_SECONDS)
-        if not first:
-            return container.own_image(self.bench, spec, root, work, timeout=seconds)
-        with self.progress.stage("environment", cached=container.present(tag),
-                                 start=("pulling " if spec.get("pull") else "building ") + tag, name=tag):
-            return container.own_image(self.bench, spec, root, work, timeout=seconds)
+        try:
+            if not first:
+                return container.own_image(self.bench, spec, root, work, timeout=seconds)
+            with self.progress.stage("environment", cached=container.present(tag),
+                                     start=("pulling " if spec.get("pull") else "building ") + tag, name=tag):
+                return container.own_image(self.bench, spec, root, work, timeout=seconds)
+        except BaseException:                    # not got: this unit is not one of its users
+            self.release_image(tag)
+            raise
 
     def in_box(self, box, step: dict, *, collect: bool, what: str, out: Optional[str] = None) -> dict:
         """A step (``verify``, ``solve``) run in the unit's container. For the
@@ -3209,7 +3221,7 @@ class Run:
         try:
             with open(log, "a") as err:
                 r = run_group(cmd, self.agent_limit(setup), stopped=self.cancellation, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=err, text=True)
+                              stderr=err, text=True, errors="replace")     # its answer: text, whatever bytes it printed
         except subprocess.TimeoutExpired:
             raise _Ended("AgentTimeoutError", f"the agent did not end in {int(self.agent_limit(setup))} s")
         if r.returncode != 0:
@@ -3306,8 +3318,9 @@ class Run:
 
 
 def _kind(e, otherwise):
-    """A driver's own EnvironmentSetupError, VerifierError, CancelledError or CauseUnknownError keeps its kind."""
-    m = re.match(r"\w+: (EnvironmentSetupError|VerifierError|CancelledError|CauseUnknownError): ", str(e))
+    """A driver's own EnvironmentSetupError, VerifierError, CancelledError or CauseUnknownError keeps its kind, and so
+    does its AgentTimeoutError or VerifierTimeoutError: work it ended at its deadline, never tried again (``retries``)."""
+    m = re.match(r"\w+: (EnvironmentSetupError|VerifierError|CancelledError|CauseUnknownError|AgentTimeoutError|VerifierTimeoutError): ", str(e))
     return m.group(1) if m else otherwise
 
 
@@ -3317,6 +3330,7 @@ class _Ended(Exception):
     def __init__(self, kind, said, trajectory=None, retryable=True):
         super().__init__(said)
         self.kind, self.said, self.trajectory, self.retryable = kind, said, trajectory, retryable
+        self.image = None                        # an own image counted for a unit whose box did not start
 
 
 def run(bench: dict, other: dict, **kw) -> str:

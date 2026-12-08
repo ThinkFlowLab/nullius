@@ -10,7 +10,7 @@
     const benchmark = typeof raw.benchmark === 'string' ? raw.benchmark : '';
     try { r = C.fromJSON(raw); } catch (e) { return {rows: [], benchmark, problems: [[C.STEP.runner, e.message]]}; }
     const out = C.isStandard(r) ? compiled || {review: [], errors: []} : {review: C.review(r), errors: C.validate(r).errors};
-    const blocked = C.providerBlocker(r);
+    const blocked = C.unsaidBlocker(r, out.errors);
     return {rows: out.review, benchmark, problems: [...out.errors.map(e => [e.step, e.message]), ...(blocked ? [[C.STEP.model, blocked]] : [])]};
   }
   // A step's cell: the values of its review rows, in order; with none (a recipe its check stopped early), the benchmark it names.

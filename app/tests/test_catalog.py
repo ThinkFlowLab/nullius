@@ -33,7 +33,7 @@ class Shipped(unittest.TestCase):
         self.assertEqual(titles, sorted(titles, key=catalog.sort_key))
         # what has a usable route is listed, whoever made it and whether or not it has run
         listed = {x.key for x in cat.listed_benchmarks}
-        self.assertEqual(sorted(listed), ["arc-agi-2", "browsecomp", "claw-eval", "clawmark", "gaia", "gpqa", "gsm8k", "healthagentbench", "humaneval", "locomo", "longmemeval", "medagentbench", "mypcbench", "open-telco", "osworld1", "osworld2", "past-bench", "pi-bench", "simpleqa", "swe-bench-multilingual", "swe-bench-pro", "swe-bench-verified", "tau3-bench", "terminal-bench", "terminal-bench-pro", "triggerbench", "vitabench"])
+        self.assertEqual(sorted(listed), ["arc-agi-2", "browsecomp", "claw-eval", "clawmark", "gaia", "gpqa", "gsm8k", "healthagentbench", "humaneval", "locomo", "longmemeval", "medagentbench", "mypcbench", "open-telco", "osworld1", "osworld2", "past-bench", "pi-bench", "simpleqa", "swe-bench-multilingual", "swe-bench-pro", "swe-bench-verified", "tau3-bench", "terminal-bench", "terminal-bench-pro", "triggerbench", "vitabench", "webvoyager"])
         self.assertEqual((cat.benchmark("longmemeval").origin, cat.benchmark("longmemeval").label), ("official", "Official"))
         self.assertEqual(cat.benchmark("tau3-bench").label, "Official")
         # τ³ files as "t3…", before "te…": a reader looking under T finds it

@@ -24,7 +24,7 @@
 .lc-verdict { margin-left: auto; color: var(--text); }
 .lc-verdict.open { color: var(--text-faint); }
 
-.launch-table { overflow-x: auto; }
+.launch-table { overflow-x: auto; container-type: inline-size; }
 .launch-agents { width: 100%; border-collapse: collapse; }
 .launch-agents th { text-align: left; font: 400 11.5px var(--sans); color: var(--text-dim); padding: 8px 12px 6px; border-top: 1px solid var(--border-soft);
   border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
@@ -73,13 +73,19 @@ dialog.std-how.launch-delete { width: min(520px, calc(100vw - 32px)); }
 .launch-delete label { display: block; margin: 4px 0; overflow-wrap: anywhere; }
 .launch-delete-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
-@media (max-width: 900px) { .launch-agents .lh-more { display: none; } }
-@media (max-width: 640px) {
+/* by the table's own width, which the rail narrows: the widest row, a state "not in this workspace", fits from 881 px with every column, from 713 px without Tokens, Cost and Time */
+@container (max-width: 880px) { .launch-agents .lh-more { display: none; } }
+@container (max-width: 712px) {
   .launch-agents .lh-state, .launch-agents .lh-mix { display: none; }
   .launch-agents .la-who { min-width: 170px; }
-  .launch-when, .lc-verdict { margin-left: 0; }
   .la-rate { min-width: 120px; grid-template-columns: 2.8em minmax(50px, 1fr); }
 }
+/* under 534 px those four no longer fit beside "Open to resume": Solved goes, and a name takes what is left */
+@container (max-width: 533px) {
+  .launch-agents .lh-solved { display: none; }
+  .launch-agents .la-who { min-width: 0; }
+}
+@media (max-width: 640px) { .launch-when, .lc-verdict { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .la-state i { animation: none !important; } }
 
 /* a task check's row: above the agents, set apart by a rule, its verdict where an agent has its rate */

@@ -4,12 +4,14 @@ with a way out to public addresses only.
 Docker checks require Docker and are skipped otherwise."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import runpy
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -346,6 +348,26 @@ class AgentInternet(unittest.TestCase):
         bridge.assert_called_once()
         policy.assert_called_once_with(["sh", "-c", container.PROXY_SUDOERS], 60, user="0")
 
+    def test_a_steps_proxy_on_the_units_network_is_not_the_agents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = container.Unit("test", "u0001", tmp, image="base", app="/app", base="https://provider", key="",
+                                  network_probe="https://example.org/", probe_now=False)
+            box = container.Box("test", "u0001", "img", workdir="/", network=unit.names["network"])
+            with mock.patch.object(container, "base_image", return_value="base"), mock.patch.object(container, "make_bridge"), \
+                    mock.patch.object(container, "_docker", return_value=subprocess.CompletedProcess([], 0, "", "")) as docker, \
+                    mock.patch.object(unit, "_wait"), mock.patch.object(container, "wait_listening"), \
+                    mock.patch.object(box, "run", return_value={"exit": 0, "output": "/etc/sudoers.d/nullius-egress-0123456789\n"}):
+                unit._online()
+                env = box.online()
+                box.offline()
+        calls = [c.args[0] for c in docker.call_args_list]
+        names = [a[a.index("--name") + 1] for a in calls if a[0] == "run"]
+        aliases = [a[a.index("--alias") + 1] for a in calls if a[:2] == ["network", "connect"]]
+        self.assertEqual(len(set(names)), 2, names)                 # two proxies, two names
+        self.assertEqual(len(set(aliases)), 2, aliases)             # and two addresses on the one network
+        self.assertNotIn(["rm", "-f", names[0]], calls)             # the step's clean-up leaves the agent's proxy
+        self.assertNotEqual(env["HTTPS_PROXY"], unit.network_env["HTTPS_PROXY"])
+
     def test_a_failed_proxy_policy_install_is_not_accepted(self):
         box = container.Box("test", "u0001", "img", workdir="/")
         with mock.patch.object(container, "base_image", return_value="base"), \
@@ -382,6 +404,18 @@ class Rule(unittest.TestCase):
             self.assertFalse(egress.public(no), no)
         for yes in ("1.1.1.1", "151.101.0.223", "2606:4700:4700::1111"):
             self.assertTrue(egress.public(yes), yes)
+
+    def test_this_machine_holds_the_address_it_goes_out_from(self):
+        held = [ipaddress.ip_network(a) for a in container.machine_addresses()]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(("192.0.2.1", 9))
+            except OSError:
+                self.skipTest("no route out")
+            out = ipaddress.ip_address(s.getsockname()[0])
+        self.assertTrue(any(out in n for n in held), (out, held))
+        if os.path.exists("/proc/net/if_inet6"):
+            self.assertIn(ipaddress.ip_network("::1/128"), held)
 
     def test_a_request_names_its_destination(self):
         self.assertEqual(egress.target(b"CONNECT pypi.org:443 HTTP/1.1\r\nHost: pypi.org:443")[:3], ("CONNECT", "pypi.org", 443))
@@ -460,6 +494,26 @@ class Refusals(unittest.TestCase):
             self.assertTrue(self.ask(raw).startswith(b"HTTP/1.1 403"), raw)
         self.assertEqual([e for e, _ in self.said], ["refused"] * 4)
         self.assertTrue(self.ask(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").startswith(b"HTTP/1.1 400"))
+
+    def test_this_machines_public_addresses_are_refused_by_the_proxy_the_run_starts(self):
+        """Global, yet a container on the bridge reaching one reaches this machine."""
+        held = ["127.0.0.0/8", "1.2.3.4/32", "5.6.7.0/24", "fe80::1/128", "2a01:4f8::1/128"]
+        with mock.patch.object(container, "machine_addresses", return_value=held):
+            argv = container.egress_argv("img", name="e", job="j")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        words = argv[argv.index(container.EGRESS_IN) + 1:]
+        words[words.index("--listen") + 1] = f"127.0.0.1:{port}"
+        proxy = subprocess.Popen([sys.executable, container.EGRESS, *words], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proxy.stdout.close)
+        self.addCleanup(proxy.wait, 10)
+        self.addCleanup(proxy.kill)
+        self.assertIn("listening", proxy.stdout.readline())
+        for to in ("1.2.3.4:22", "[::ffff:1.2.3.4]:22", "5.6.7.9:5432", "[2a01:4f8::1]:8765"):
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as c:
+                c.sendall(f"CONNECT {to} HTTP/1.1\r\n\r\n".encode())
+                self.assertTrue(c.recv(4096).startswith(b"HTTP/1.1 403"), to)
 
     def test_absolute_https_reaches_a_verified_tls_origin_at_the_checked_address(self):
         import ssl

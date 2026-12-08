@@ -449,6 +449,11 @@ def driver_install(bench: dict) -> dict:
             "install": (bench.get("driver") or {}).get("install") or {}, "upstream": bench.get("upstream") or {}}
 
 
+def asks_deadline(bench: dict) -> bool:
+    """Whether every start of the benchmark's driver sends each request its deadline (``driver.deadline``)."""
+    return bool((bench.get("driver") or {}).get("deadline"))
+
+
 def _install_block(d: dict, inst: dict) -> List[str]:
     bad = []
     for p in inst.get("npm") or []:
@@ -1543,7 +1548,7 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
     if family:
         return None, f"{mine['label']}'s code sends what {family} models refuse: {model} is one"
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
-    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": list(orig.get("apis") or ["chat"])}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
+    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": apis_of(bench, mine)}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
             "turn_seconds": orig.get("turn_seconds"), "upstream": {}, "_kind": "upstream", "_ref": which,
             "_here": bench.get("_here", "")}, ""
@@ -1553,9 +1558,17 @@ AGENTS_FILE = "agents.json"
 FROM = {"bundled": "Nullius", "yours": "Yours", "benchmark": "A benchmark's own"}
 
 
+def apis_of(bench: dict, agent: Optional[dict] = None) -> List[str]:
+    """What a run of ``bench``'s own code speaks, in its order of preference: ``agent``'s, one of its own
+    agents (``model.apis``), else the Original setup's, else chat. The builder and the run read it alike."""
+    orig = (bench.get("setups") or {}).get("original") or {}
+    return list(((agent or {}).get("model") or {}).get("apis") or orig.get("apis") or ["chat"])
+
+
 def _driver_agent(d: dict) -> List[str]:
     """An agent of a benchmark's ``agents.json``: ``start.driver``, what the benchmark's driver runs; the
-    models it is published with; no port, so no ``offers`` and no ``proven``; its benchmark in ``only_for``."""
+    models it is published with; what its code speaks (``model.apis``), left out its Original setup's; no
+    port, so no ``offers`` and no ``proven``; its benchmark in ``only_for``."""
     st, bad = d["start"], []
     if "acp" in st or "command" in st:
         bad.append("start: acp, command or driver, one of them")
@@ -1580,6 +1593,11 @@ def _driver_agent(d: dict) -> List[str]:
     if not isinstance(ms, list) or not ms or len(set(map(str, ms))) != len(ms) \
             or not all(isinstance(m, str) and _MODEL_NAME.match(m) for m in ms):
         bad.append("models: the models it is published with, each once, as its code names them")
+    m = d.get("model")
+    if "model" in d and (not isinstance(m, dict) or set(m) != {"apis"}):
+        bad.append("model: {apis}, what its code speaks - left out, its Original setup's")
+    elif "model" in d and (not isinstance(m["apis"], list) or not m["apis"] or any(a not in APIS for a in m["apis"])):
+        bad.append(f"model.apis: some of {APIS}")
     vs = d.get("vendors", [])
     if not isinstance(vs, list) or not all(isinstance(v, str) and _OPTION_VALUE.match(v) for v in vs):
         bad.append("vendors: the model vendors whose built-in tools it sends, as a provider names them (anthropic)")
@@ -1598,9 +1616,11 @@ def _own_entry(bench: dict, key: str, e: dict) -> dict:
 
 
 def own_agents(bench: dict) -> List[dict]:
-    """A benchmark's own agents (its ``agents.json``), each an agent definition named ``<benchmark>:<key>``."""
+    """A benchmark's own agents (its ``agents.json``), each an agent definition named ``<benchmark>:<key>``,
+    speaking (``model.apis``) what :func:`apis_of` says."""
     rows = bench.get("_agents")
-    return [_own_entry(bench, k, e) for k, e in rows.items() if isinstance(e, dict)] if isinstance(rows, dict) else []
+    own = [_own_entry(bench, k, e) for k, e in rows.items() if isinstance(e, dict)] if isinstance(rows, dict) else []
+    return [dict(a, model={"apis": apis_of(bench, a)}) for a in own]
 
 
 def benchmark_agents(benches: List[dict]) -> List[dict]:
@@ -1794,6 +1814,8 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad += _command("driver.list_command", drv["list_command"], {"here"})
             if "task_given" in drv and not isinstance(drv["task_given"], bool):
                 bad.append("driver.task_given: true or false - whether the driver is told when the agent is given its task")
+            if "deadline" in drv and not isinstance(drv["deadline"], bool):
+                bad.append("driver.deadline: true or false - whether each request is told when its reply stops being waited for")
         bad += _mcp_servers(d.get("mcp_servers"), isinstance(drv, dict) and "install" in drv)
         ds = d.get("datasets")
         if not isinstance(ds, list) or not ds:

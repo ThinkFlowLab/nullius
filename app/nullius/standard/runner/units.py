@@ -189,8 +189,8 @@ def missing_text(needs: List[dict]) -> str:
 class _ListingProc(jsonl.Proc):
     """A listing's driver with its supplied secrets removed before output is kept."""
 
-    def __init__(self, cmd, cwd, env, log, credentials):
-        super().__init__(cmd, cwd, env, log)
+    def __init__(self, cmd, cwd, env, log, credentials, **kw):
+        super().__init__(cmd, cwd, env, log, **kw)
         # each value as it is, as a JSON string holds it and as a URL holds it
         forms = {f for v in credentials.values() if v for f in (v, json.dumps(v)[1:-1],
                  json.dumps(v, ensure_ascii=False)[1:-1], quote(v, safe=""), quote_plus(v))}
@@ -217,7 +217,8 @@ class _ListingProc(jsonl.Proc):
             raise
         self._stderr = threading.Thread(target=self._log, daemon=True)
         self._stderr.start()
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
         return self
 
     def _log(self):
@@ -266,7 +267,8 @@ def _start(bench: dict, ds: dict, values: dict, work: str, licences=None) -> jso
                               **run.option_env(values), **run.data_env()})          # the Hugging Face mirror, as a run's
     try:
         args = (cmd, cwd, env, os.path.join(work, "driver.log"))
-        return (_ListingProc(*args, credentials) if credentials else jsonl.Proc(*args)).start()
+        told = {"deadline": definitions.asks_deadline(bench)}
+        return (_ListingProc(*args, credentials, **told) if credentials else jsonl.Proc(*args, **told)).start()
     except OSError as e:
         raise Refused(f"cannot start {bench['key']}'s driver for its listing: {e}")
 

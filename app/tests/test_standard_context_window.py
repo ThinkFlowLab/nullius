@@ -228,10 +228,11 @@ class Unit(unittest.TestCase):
         jobs = os.path.join(self.tmp, "jobs")
         record = os.path.join(jobs, "again", "a__u0000", ".work", "relay")
         os.makedirs(record)
-        os.makedirs(os.path.join(jobs, "again", "a__u0000", "verifier"))
-        os.makedirs(os.path.join(jobs, "again", "a__u0000", "agent"))
+        for part in ("verifier", "agent", "workspace", ".home"):
+            os.makedirs(os.path.join(jobs, "again", "a__u0000", part))
         for name, text in (("u0000.jsonl", json.dumps({"status": 429, "error": "slow down"}) + "\n"), (relay.STOP, "batch cap\n"),
-                           ("../../verifier/score.json", "{}"), ("../../result.json", "{}"), ("../../agent/old.txt", "")):
+                           ("../../verifier/score.json", "{}"), ("../../result.json", "{}"), ("../../agent/old.txt", ""),
+                           ("../../workspace/answer.txt", "42\n"), ("../../.home/memory.md", "")):
             with open(os.path.join(record, name), "w") as f:
                 f.write(text)
         seen = []
@@ -244,18 +245,19 @@ class Unit(unittest.TestCase):
 
         def unit_relay(r, tag, trial, *a, **k):
             with open(os.path.join(trial, ".work", "relay", relay.STOP)) as f:
-                seen.append((sorted(os.listdir(os.path.join(trial, ".work", "relay"))), f.read()))
+                seen.append((sorted(os.listdir(os.path.join(trial, ".work", "relay"))), f.read(),
+                             os.listdir(os.path.join(trial, "workspace")), os.listdir(os.path.join(trial, ".home"))))
             return Calls([AGENT_OK])
 
         with patch.object(run.Run, "phase", phase), patch.object(run.Run, "unit_relay", unit_relay):
             run.run(self.b, o, model="paper-1", provider="custom", jobs_root=jobs, name="again", say=lambda s: None,
                     env={"MODEL_API_URL": "http://127.0.0.1:9/v1", "MODEL_API_KEY": "k"})
-        self.assertEqual(seen, [([relay.STOP], "key cap\n")])
-        (earlier,) = [d for d in os.listdir(os.path.dirname(record)) if d.startswith("earlier.")]
-        earlier = os.path.join(os.path.dirname(record), earlier)
-        with open(os.path.join(earlier, "relay", relay.STOP)) as f:
+        self.assertEqual(seen, [([relay.STOP], "key cap\n", [".git"], [])])
+        work = os.path.join(jobs, "again", ".work")
+        (earlier,) = [os.path.join(work, d, "a__u0000") for d in os.listdir(work) if d.startswith("earlier-reruns.")]
+        with open(os.path.join(earlier, ".work", "relay", relay.STOP)) as f:
             self.assertEqual(f.read(), "batch cap\n")
-        for part in (("verifier", "score.json"), ("result.json",), ("agent", "old.txt")):
+        for part in (("verifier", "score.json"), ("result.json",), ("agent", "old.txt"), ("workspace", "answer.txt"), (".home", "memory.md")):
             self.assertTrue(os.path.isfile(os.path.join(earlier, *part)))
         self.assertFalse(os.path.exists(os.path.join(jobs, "again", "a__u0000", "verifier", "score.json")))
 
