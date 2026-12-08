@@ -149,5 +149,5 @@ of `trial.json` and `cheapest_option` of `result.json` hold such prices.
 | `<trial>/result.json` | task, trial name, reward (in either mode, for pass or fail), exception, agent phase, cost, agent name, unit id, and the standard's own count of model calls (`agent_result.n_model_calls`) where it holds one |
 | `<trial>/agent/trajectory.json` | model calls where `result.json` holds no count of them, and the largest reply; the page of `run-analysis` counts model calls from it always |
 | `<trial>/verifier/ctrf.json`, `test-stdout.txt`, `score.json` | the detail of a `verifier_failed` signature, with eval info allowed only |
-| any file a found class names | the found class's column |
+| any file a found class names; with eval info hidden, only files under the trial's `agent/` folder | the found class's column |
 | everything `runs.py` reads | `health`, `analyze` and `render` (`run-analysis/references/files.md`) |

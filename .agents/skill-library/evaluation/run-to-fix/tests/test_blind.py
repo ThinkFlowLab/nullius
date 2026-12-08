@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from typing import List, Optional
 
@@ -185,12 +186,22 @@ LINK_INTO_VERIFIER = {"file": "agent/link.json", "regex": "failed"}
 VERIFIER_RESULT_PATH = {"file": "result.json", "json_path": "verifier_result.rewards.reward", "value": 0.0}
 REGEX_ON_RESULT = {"file": "result.json", "regex": "reward"}
 REGEX_THROUGH_LINK_TO_RESULT = {"file": "agent/r.json", "regex": "reward"}
+ANY_REWARD_PATH = {"file": "result.json", "json_path": "*.rewards.reward", "value": 0.37}
+EXCEPTION_FILE = {"file": "exception.txt", "regex": MARKER}
+EXCEPTION_MESSAGE_PATH = {"file": "result.json", "json_path": "exception_info.exception_message",
+                          "value": f"the check failed:\n{MARKER} in the last line"}
+COST_PATH = {"file": "result.json", "json_path": "agent_result.cost_usd", "value": 0.01}
+VERIFIER_IN_CAPITALS = {"file": "Verifier/ctrf.json", "regex": "failed"}
+UP_FROM_AGENT = {"file": "agent/../verifier/ctrf.json", "regex": "failed"}
+#: the words of the refusal that name the rule a found class breaks with eval info hidden
+ONLY_AGENT = "With eval info hidden a found class reads only files under agent/"
 
 
 class FoundClassesOfTheCheck(LoopCase):
-    """A found class that reads the benchmark's check is refused with eval info hidden, before anything is written."""
+    """A found class that reads a file outside the trial's agent/ folder is refused with eval info hidden, before
+    anything is written."""
 
-    def found_round(self, rule: dict, eval_info: str) -> List[Result]:
+    def found_round(self, rule: dict, eval_info: str, agent_is_verifier: bool) -> List[Result]:
         trials = canary_trials()
         for t in trials:
             t.files["agent/notes.txt"] = "plain notes\n"
@@ -198,6 +209,10 @@ class FoundClassesOfTheCheck(LoopCase):
         for t in trials:
             os.symlink(os.path.join("..", "verifier", "ctrf.json"), os.path.join(run_dir, t.name, "agent", "link.json"))
             os.symlink(os.path.join("..", "result.json"), os.path.join(run_dir, t.name, "agent", "r.json"))
+        if agent_is_verifier:
+            agent = os.path.join(run_dir, "f__c", "agent")
+            shutil.rmtree(agent)
+            os.symlink("verifier", agent)
         self.set_adapter(adapter("alpha", NO_LIMITS, {}))
         r = self.read_in(run_dir, None, eval_info)
         self.assertEqual(r.code, 0, r.out + r.err)
@@ -206,16 +221,23 @@ class FoundClassesOfTheCheck(LoopCase):
         return [run(["classify", "--loop", self.loop]),
                 run(["compare", "--loop", self.loop, "--new", run_dir, "--against", "run"])]
 
-    def refused(self, rule: dict) -> None:
-        for r in self.found_round(rule, "hidden"):
-            self.assertNotEqual(r.code, 0, r.out)
-            self.assertIn("of_check", r.err)
-            self.assertIn("--eval-info allowed", r.err)
+    def nothing_written(self) -> None:
         for name in ("trials.csv", "groups.json", "agent-classes.json", "compare-metrics.json", "result.json"):
             self.assertFalse(os.path.exists(self.round_file(name)), name)
 
+    def refused_in(self, rule: dict, agent_is_verifier: bool) -> None:
+        for r in self.found_round(rule, "hidden", agent_is_verifier):
+            self.assertNotEqual(r.code, 0, r.out)
+            self.assertIn("of_check", r.err)
+            self.assertIn(ONLY_AGENT, r.err)
+            self.assertIn("--eval-info allowed", r.err)
+        self.nothing_written()
+
+    def refused(self, rule: dict) -> None:
+        self.refused_in(rule, False)
+
     def accepted(self, rule: dict) -> None:
-        for r in self.found_round(rule, "allowed"):
+        for r in self.found_round(rule, "allowed", False):
             self.assertEqual(r.code, 0, r.out + r.err)
 
     def test_a_verifier_file_is_refused_when_hidden(self) -> None:
@@ -248,8 +270,51 @@ class FoundClassesOfTheCheck(LoopCase):
     def test_a_regex_through_a_link_to_result_json_is_read_when_allowed(self) -> None:
         self.accepted(REGEX_THROUGH_LINK_TO_RESULT)
 
+    def test_any_key_to_the_rewards_is_refused_when_hidden(self) -> None:
+        self.refused(ANY_REWARD_PATH)
+
+    def test_any_key_to_the_rewards_is_read_when_allowed(self) -> None:
+        self.accepted(ANY_REWARD_PATH)
+
+    def test_exception_txt_is_refused_when_hidden(self) -> None:
+        self.refused(EXCEPTION_FILE)
+
+    def test_exception_txt_is_read_when_allowed(self) -> None:
+        self.accepted(EXCEPTION_FILE)
+
+    def test_an_exception_message_path_is_refused_when_hidden(self) -> None:
+        self.refused(EXCEPTION_MESSAGE_PATH)
+
+    def test_an_exception_message_path_is_read_when_allowed(self) -> None:
+        self.accepted(EXCEPTION_MESSAGE_PATH)
+
+    def test_the_cost_in_result_json_is_refused_when_hidden(self) -> None:
+        self.refused(COST_PATH)
+
+    def test_the_cost_in_result_json_is_read_when_allowed(self) -> None:
+        self.accepted(COST_PATH)
+
+    def test_verifier_in_capitals_is_refused_when_hidden(self) -> None:
+        self.refused(VERIFIER_IN_CAPITALS)
+
+    def test_verifier_in_capitals_is_read_when_allowed(self) -> None:
+        self.accepted(VERIFIER_IN_CAPITALS)
+
+    def test_a_way_up_from_agent_is_refused(self) -> None:
+        """`..` in a file is refused in either mode, by the rule that keeps a found class inside the trial folder."""
+        for eval_info in ("hidden", "allowed"):
+            for r in self.found_round(UP_FROM_AGENT, eval_info, False):
+                self.assertNotEqual(r.code, 0, r.out)
+                self.assertIn("of_check", r.err)
+            self.nothing_written()
+            self.tearDown()
+            self.setUp()
+
+    def test_an_agent_folder_that_links_to_verifier_is_refused_when_hidden(self) -> None:
+        self.refused_in({"file": "agent/ctrf.json", "regex": "failed"}, True)
+
     def test_a_rule_on_agent_files_runs_when_hidden(self) -> None:
-        for r in self.found_round({"file": "agent/notes.txt", "regex": "plain"}, "hidden"):
+        for r in self.found_round({"file": "agent/notes.txt", "regex": "plain"}, "hidden", False):
             self.assertEqual(r.code, 0, r.out + r.err)
 
 

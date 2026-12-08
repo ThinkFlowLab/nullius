@@ -72,32 +72,29 @@ def load_rules(loop_dir: str) -> List[Rule]:
     return rules
 
 
-def _reads_check(rule: Rule, trial_dirs: List[str]) -> str:
-    """What of the benchmark's check the rule reads, in words; empty when it reads none of it."""
-    if rule.json_path is not None and rule.json_path[0] == "verifier_result":
-        return "reads verifier_result, the check's rewards"
-    if rule.regex is not None and os.path.normpath(rule.file) == "result.json":
-        return "searches result.json, which holds the check's rewards, with a regex"
-    if re.split(r"[\\/]", os.path.normpath(rule.file))[0] == "verifier":
-        return f"reads {rule.file} in the verifier folder"
+#: the folder of a trial a found class may read with eval info hidden
+AGENT_FOLDER = "agent"
+
+
+def _outside_agent(rule: Rule, trial_dirs: List[str]) -> str:
+    """Why the rule reads a file outside the trial's agent folder, in words; empty when it reads none."""
+    if re.split(r"[\\/]", os.path.normpath(rule.file))[0] != AGENT_FOLDER:
+        return f"names {rule.file}, which is not under {AGENT_FOLDER}/"
     for trial_dir in trial_dirs:
-        resolved = os.path.realpath(os.path.join(trial_dir, rule.file))
-        verifier = os.path.realpath(os.path.join(trial_dir, "verifier"))
-        if resolved.startswith(verifier + os.sep):
-            return f"reads {rule.file}, which leads into the verifier folder of {trial_dir}"
-        if rule.regex is not None and resolved == os.path.realpath(os.path.join(trial_dir, "result.json")):
-            return f"searches {rule.file}, which leads to result.json of {trial_dir}, with a regex"
+        agent = os.path.join(os.path.realpath(trial_dir), AGENT_FOLDER)
+        if not os.path.realpath(os.path.join(trial_dir, rule.file)).startswith(agent + os.sep):
+            return f"names {rule.file}, which leads outside {agent}"
     return ""
 
 
 def refuse_check_readers(rules: List[Rule], trial_dirs: List[str]) -> None:
-    """Refuse a rule that reads the benchmark's check, for a round with eval info hidden."""
+    """Refuse a rule that reads a file outside the trial's agent folder, for a round with eval info hidden."""
     for rule in rules:
-        reason = _reads_check(rule, trial_dirs)
+        reason = _outside_agent(rule, trial_dirs)
         if reason:
-            raise RuleError(f"found-classes.json: rule {rule.id} {reason}, and this round's eval info is hidden. "
-                            "Write the rule on the agent's files, or, on the person's word, start a round with "
-                            "loop.py read --eval-info allowed")
+            raise RuleError(f"found-classes.json: rule {rule.id} {reason}. With eval info hidden a found class reads "
+                            f"only files under {AGENT_FOLDER}/ of each trial. Write the rule on such a file, or, on "
+                            "the person's word, start a round with loop.py read --eval-info allowed")
 
 
 def _walk(node: object, path: List[str]) -> List[object]:
