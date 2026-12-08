@@ -178,6 +178,22 @@ class MultiStepTrialTokens(unittest.TestCase):
         self.assertEqual(trial.n_output_tokens, 3)
         self.assertIsNone(trial.cost_usd)
 
+    def test_a_count_or_a_cost_that_is_no_number_is_absent_and_stops_no_reading(self):
+        """A file may hold anything: NaN and Infinity, which Python's json reads, a number no page can print, text."""
+        result = '{"task_name": "d/t", "trial_name": "t1", "agent_result": %s}'
+        for value in ("NaN", "Infinity", "1e999", "1" + "0" * 400, '"many"', "[1]"):
+            with self.subTest(value), tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, "result.json"), "w") as f:
+                    f.write(result % ('{"n_input_tokens": %s, "n_output_tokens": 3, "cost_usd": %s}' % (value, value)))
+                trial = parse.parse_trial("job", tmp)
+                self.assertEqual((trial.n_input_tokens, trial.n_output_tokens, trial.cost_usd), (0, 3, None))
+        with tempfile.TemporaryDirectory() as tmp:           # a result that is no object's, then one nested too deep to read
+            for text, read in ((result % '[{"n_input_tokens": 5}]', 0), ("[" * 100_000, None)):
+                with open(os.path.join(tmp, "result.json"), "w") as f:
+                    f.write(text)
+                trial = parse.parse_trial("job", tmp)
+                self.assertEqual(trial.n_input_tokens if trial else None, read)
+
 
 class TerminalBenchTrial(unittest.TestCase):
     """A terminal-bench trial has no report.json — its verifier leaves a CTRF
