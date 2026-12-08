@@ -839,6 +839,7 @@ class _Pool:
     callers' connections, so a pool per thread would rarely be reused.)"""
 
     KEEP = 16                                    # idle connections kept per provider; more are closed
+    IDLE = 60.0                                  # seconds a connection is kept idle: a NAT forgets a flow after minutes, then resets it
 
     def __init__(self, base: str, timeout: float = TIMEOUT):
         u = urllib.parse.urlsplit(base)
@@ -874,16 +875,21 @@ class _Pool:
         if r.isclosed() and not r.will_close:
             with self.lock:
                 if len(self.idle) < self.KEEP:
+                    conn.kept = time.monotonic()
                     self.idle.append(conn)
                     return
         conn.close()
 
     def send(self, method: str, path: str, body: Optional[bytes], headers: Dict[str, str]):
         """The connection and the provider's response, its headers read. A
-        kept connection found closed as the request is written is replaced
-        once; one that drops after the request went out whole is not, since
-        the provider may have read and billed it."""
+        kept connection idle past IDLE is closed unused; one found closed as
+        the request is written is replaced once; one that drops after the
+        request went out whole is not, since the provider may have read and
+        billed it."""
         conn, reused = self.take()
+        while reused and time.monotonic() - conn.kept > self.IDLE:     # the newest kept; those under it are older
+            conn.close()
+            conn, reused = self.take()
         while True:
             try:
                 if conn.sock is None:
@@ -894,8 +900,9 @@ class _Pool:
                         raise
                 try:
                     conn.request(method, self.prefix + path, body=body, headers=headers)
-                except _STALE:
-                    if not reused or self.shut:
+                except Exception as e:
+                    if not isinstance(e, _STALE) or not reused or self.shut:
+                        e.unsent = True          # not written whole: the provider cannot have answered it
                         raise
                     conn.close()
                     conn, reused = self.take(fresh=True)
