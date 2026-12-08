@@ -85,15 +85,11 @@ class TrialHead(unittest.TestCase):
                     html = panel(trial, traj)
                     self.assertIn(f'aria-label="Input {sent} tokens, {cached} from cache; output {output} tokens"', html)
                     self.assertNotIn("asks its model once", html)
-                    self.assertIn("Prompt growth", html)
-                    self.assertEqual("prompt growth is unavailable" in html, not bool(traj and traj.token_series))
+                    self.assertEqual("Prompt growth" in html, bool(traj and traj.token_series))      # no section with nothing in it
             native = panel(trial, None, [dict(step_id=1, sent=100, cached=20, new=80, completion=30)])
             self.assertIn('class="spark-col"', native)
-            self.assertNotIn('prompt growth is unavailable', native)
             empty = SimpleNamespace(n_input_tokens=0, n_cache_tokens=0, n_output_tokens=0)
-            html = panel(empty, None)
-            self.assertIn("Token usage not recorded", html)
-            self.assertNotIn('id="usage-mix"', html)
+            self.assertEqual(str(panel(empty, None)).strip(), "")                # nor a panel: a control calls no model
             empty.n_output_tokens = 12
             self.assertIn('id="usage-mix"', panel(empty, None))
 
