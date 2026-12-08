@@ -163,6 +163,31 @@ class Signatures(LoopCase):
         for i, (line, detail) in enumerate(lines.items()):
             self.assertTrue(rows[f"l{i}__a"]["signature"].endswith(detail), (line, rows[f"l{i}__a"]["signature"]))
 
+    def test_a_time_zone_after_the_timestamp_keeps_a_log_line_a_log_line(self) -> None:
+        shapes = {"2026-12-01 14:37:51.367 +00:00 | DEBUG    | made.env:reply:7 - Reply: Error: no such order": None,
+                  "2026-12-01T14:37:51.367Z | DEBUG | m:f:1 - Error: x": None,
+                  "2026-12-01 14:37:51 +0000 DEBUG Error: x": None,
+                  "2026-12-01 14:37:51.367-05:00 INFO Error budget left": None,
+                  "2026-12-01 14:37:51.367 +00:00 | ERROR    | made.env:reply:7 - Error: no such order":
+                      "| ERROR | made.env:reply:# - Error: no such order"}
+        logged = []
+        for i, line in enumerate(shapes):
+            t = trial(f"z{i}__a", f"bench/z{i}", 0.0)
+            t.verifier_text = line + "\nFAILED test_total - assert 3 == 4"
+            logged.append(t)
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", logged + [trial("p__a", "bench/p", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        self.classify_ok()
+        rows = self.by_trial()
+        for i, (line, detail) in enumerate(shapes.items()):
+            got = rows[f"z{i}__a"]["signature"]
+            with self.subTest(line=line):
+                if detail is None:
+                    self.assertEqual(got, "verifier_failed: FAILED test_total - assert # == #")
+                else:
+                    self.assertTrue(got.endswith(detail), got)
+
     def test_a_long_detail_ends_on_a_whole_word(self) -> None:
         words = " ".join(f"word{chr(97 + i % 26)}x" for i in range(50))
         self.assertGreater(len(words), 300)

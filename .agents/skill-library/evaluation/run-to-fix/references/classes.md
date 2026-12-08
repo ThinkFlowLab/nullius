@@ -44,7 +44,8 @@ A signature is the class plus a detail with numbers and long hexadecimal ids mas
 | the others | none |
 
 A log line below error level opens with `TRACE`, `DEBUG`, `INFO`, `SUCCESS` or `WARNING`, as `logging` writes it
-(`DEBUG:name:message`), or has it after a leading timestamp, between bars as loguru writes it or not. The same word
+(`DEBUG:name:message`), or has it after a leading timestamp, between bars as loguru writes it or not. The timestamp
+may end in a time zone (`Z`, `+00:00`, `-0500`), directly or after one space. The same word
 elsewhere in a line, as in `test_level[DEBUG] FAILED`, does not make a log line.
 
 With eval info hidden, an `exception` or `time_limit` detail of a type that starts with `Verifier` is the type alone,

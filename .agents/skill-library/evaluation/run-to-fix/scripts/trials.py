@@ -16,8 +16,10 @@ TIMEOUT_TYPE = "AgentTimeoutError"
 NUMBER = re.compile(r"\b[0-9a-f]{8,}\b|\d+(?:\.\d+)?")
 FAILING_LINE = re.compile(r"\b(FAIL(?:ED|URE)?|ERROR|Error|AssertionError|assert)\b")
 #: a log line below error level: the level at the start of the line (`DEBUG:name:message`), or after a leading
-#: timestamp, between bars as loguru writes it or not (`2026-01-02 03:04:05.678 | DEBUG    | module:f:12 - message`)
-LOW_LEVEL = re.compile(r"\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+(?:\|\s*)?)?"
+#: timestamp, between bars as loguru writes it or not (`2026-01-02 03:04:05.678 | DEBUG    | module:f:12 - message`);
+#: the timestamp may end in a time zone, `Z`, `+00:00` or `-0500`, directly or after one space
+LOW_LEVEL = re.compile(r"\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?: ?(?:Z|[+-]\d{2}:?\d{2}))?"
+                       r"\s+(?:\|\s*)?)?"
                        r"(?:TRACE|DEBUG|INFO|SUCCESS|WARNING)(?::|\s)")
 SCORE_TEXT_KEYS = ("reason", "error")
 #: the exception types of the benchmark's check, whose messages a round with eval info hidden does not read
