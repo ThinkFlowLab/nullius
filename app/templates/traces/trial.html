@@ -735,10 +735,10 @@
     const onPong = (e) => {
       if (e.source !== win || e.data !== 'PONG') return;
       clearInterval(ping); removeEventListener('message', onPong);
-      win.postMessage({perfetto: {buffer, title: perfettoBtn.dataset.title, fileName: perfettoBtn.dataset.title + '.json'}}, ORIGIN);
+      win.postMessage({perfetto: {buffer, title: perfettoBtn.dataset.title, fileName: perfettoBtn.dataset.title + '.perfetto-trace'}}, ORIGIN);
     };
     addEventListener('message', onPong);
-    setTimeout(() => { clearInterval(ping); removeEventListener('message', onPong); }, 30000);
+    setTimeout(() => { clearInterval(ping); removeEventListener('message', onPong); }, 120000);
   });
 
   const toggleAll = document.getElementById('wf-toggle-all');

@@ -884,6 +884,8 @@ button.seg:hover { filter: brightness(1.25); }
 }
 
 .wf-toolbar { display: flex; gap: .6rem; align-items: center; }
+#wf-toggle-all { white-space: nowrap; }
+.wf-toolbar > .muted { flex: 1; min-width: 0; }
 
 /* legend swatches reuse .chip's dot */
 .chip.k-llm_request::before { background: var(--span-llm); }

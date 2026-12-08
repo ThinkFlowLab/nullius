@@ -401,17 +401,17 @@ def _judgement_panel(job, trial, lane="decision"):
     return judge.panel(job, trial, lane)
 
 
-@app.route("/trial/<job_id>/<trial_name>/perfetto.json")
+@app.route("/trial/<job_id>/<trial_name>/trace.perfetto")
 def trace_perfetto(job_id, trial_name):
-    """The trace this view shows, filter and zoom applied, as Chrome trace events for Perfetto."""
+    """The trace this view shows, filter and zoom applied, in Perfetto's own format."""
     _, t = _trial_evidence(job_id, trial_name, tries=True)
     tr, _ = _requested_trace(t)
     if tr is None or tr.error or not tr.rows:
         abort(404)
-    response = jsonify(perfetto.events(tr))
+    response = app.response_class(perfetto.trace_bytes(tr), mimetype="application/octet-stream")
     response.headers["Cache-Control"] = "no-store"
     if request.args.get("download"):
-        name = f"{trial_name}.perfetto.json"
+        name = f"{trial_name}.perfetto-trace"
         response.headers["Content-Disposition"] = f"attachment; filename={quote_header_value(name)}"
     return response
 
