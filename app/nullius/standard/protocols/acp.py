@@ -90,6 +90,7 @@ def last_message(events: List[dict]) -> str:
     for e in events:
         u = e.get("update") or {}
         kind = u.get("sessionUpdate")
+        kind = kind if isinstance(kind, str) else None   # a list or an object would not hash below
         if kind == "agent_message_chunk":
             chunk_id = u.get("messageId")
             new_message = chunk_id != message_id if chunk_id and message_id else parted
@@ -97,7 +98,9 @@ def last_message(events: List[dict]) -> str:
                 parts, message_id = [], None
             message_id = chunk_id or message_id
             parted = False
-            parts.append(((u.get("content") or {}).get("text")) or "")
+            content = u.get("content")
+            text = content.get("text") if isinstance(content, dict) else None
+            parts.append(text if isinstance(text, str) else "")
         elif kind in _METADATA:
             parted = True
         elif kind not in _IN_MESSAGE:
@@ -191,13 +194,20 @@ class Client:
                 m = json.loads(raw)
             except ValueError:
                 continue                          # an agent's stray print is not protocol
+            if not isinstance(m, dict):
+                continue                          # nor one that is JSON but not an object
             if "method" in m and "id" in m:
                 threading.Thread(target=self._answer, args=(m,), daemon=True).start()
             elif "method" in m:
                 if m["method"] == "session/update":
-                    self.events.append({"t": time.time(), "update": (m.get("params") or {}).get("update") or {}})
-            elif m.get("id") in self.waiting:
-                self.waiting[m["id"]].put(m)
+                    params = m.get("params")
+                    update = params.get("update") if isinstance(params, dict) else None
+                    self.events.append({"t": time.time(), "update": update if isinstance(update, dict) else {}})
+            else:
+                i = m.get("id")                   # a list or an object does not hash; a request may drop its own meanwhile
+                q = None if isinstance(i, (list, dict)) else self.waiting.get(i)
+                if q is not None:
+                    q.put(m)
         self.ended.set()
         for q in list(self.waiting.values()):
             q.put(None)
@@ -230,9 +240,10 @@ class Client:
         if m is None:
             raise AgentFailed(f"{method}: the agent ended ({self.tail()})")
         if "error" in m:
-            e = m["error"] or {}
+            e = m["error"] if isinstance(m["error"], dict) else {"message": m["error"]}   # a string still says why
             raise AgentFailed(f"{method}: {e.get('message')} {json.dumps(e.get('data'))[:300] if e.get('data') else ''}".strip())
-        return m.get("result") or {}
+        result = m.get("result")
+        return result if isinstance(result, dict) else {}                               # a list or a string is no result
 
     def _answer(self, m: dict):
         method, params = m["method"], m.get("params") or {}
@@ -288,7 +299,9 @@ class Client:
             if "auth" not in str(e).lower() or not self.authenticate():
                 raise
             res = self.request("session/new", params, timeout=SESSION_SECONDS)
-        sid = res["sessionId"]
+        sid = res.get("sessionId")
+        if not sid or isinstance(sid, (list, dict)):                                     # a list or an object does not hash
+            raise AgentFailed(f"session/new: no session id in its reply: {json.dumps(res)[:200]}")
         self.roots[sid] = os.path.abspath(cwd)
         return sid
 
