@@ -147,6 +147,12 @@
     const m = $('.popm', d); m.style.left = m.style.right = '';
     if (d.open && m.getBoundingClientRect().right > innerWidth) Object.assign(m.style, {left: 'auto', right: '0'});
   }));
+  // a header card's rows that would open past the window's right edge move left by what is over, never past its left
+  $$('.run-identity-more').forEach(d => d.addEventListener('toggle', () => {
+    const m = $('.run-identity-details', d); m.style.left = '';
+    const over = d.open ? m.getBoundingClientRect().right - (innerWidth - 16) : 0;
+    if (over > 0) m.style.left = -Math.min(over, d.getBoundingClientRect().left - 16) + 'px';
+  }));
 
   // ---- Esc closes what is open, else clears the filters ----
   document.addEventListener('keydown', e => {

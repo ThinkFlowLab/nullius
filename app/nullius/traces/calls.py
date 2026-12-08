@@ -72,6 +72,8 @@ _ANSWER_ITEMS = {"function_call", "reasoning", "custom_tool_call", "local_shell_
 
 def _jsonl(path: str) -> List[dict]:
     out = []
+    if not os.path.isfile(path):                 # a pipe or a device in its place would hold the reader, or never end
+        return out
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for row in f:

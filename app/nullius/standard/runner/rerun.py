@@ -21,6 +21,8 @@ so: ``unfinished`` takes it too, since its run was interrupted, not judged.
 A job whose feed does not say what it planned has only its trials to run
 again. A merged job keeps no plan, its feed only its re-runs' lines: a trial
 a re-run of it was killed under is found by the try it kept in ``retried/``.
+A job whose run was killed before its end has no ``result.json``: it is read
+as its feed and its ledger tell it (:func:`killed`), its cap included.
 
 A job started on some of its plan (``run --start-with``) has the rest planned
 with no attempt: :func:`more` takes more of them, a number of them
@@ -31,10 +33,10 @@ The settings are the job's own, read from its ``config.json`` and never
 given again; the endpoint and the key come from the environment, as for a
 run. The benchmark and the agent must resolve to the versions the job ran.
 Refused before anything moves: no task named, an id the job does not hold, a
-job still running (no ``result.json`` yet, or a re-run of it under way), a
-merge of shards that differed (``merge --force``: a trial's settings may not
-be the config's), and a benchmark or an agent that resolves to another
-version now. A merged job is not refused for its hard links: a re-run renames
+job still running (its run or a re-run of it holds it), a ``result.json``
+that cannot be read, a merge of shards that differed (``merge --force``: a
+trial's settings may not be the config's), and a benchmark or an agent that
+resolves to another version now. A merged job is not refused for its hard links: a re-run renames
 a trial's folder and writes the new try into a new one, and no linked file is
 written.
 
@@ -324,6 +326,12 @@ def _ran_before_versions(bench: dict, root: Optional[str]) -> Optional[dict]:
     return definitions.get("benchmark", f"{bench['key']}@{v}", root) if v else None
 
 
+def _gone(kind: str, ref: str, root: Optional[str]) -> str:
+    """What became of an entry a job ran and the catalogue cannot give: its definition's errors, or that it is gone."""
+    why = definitions.refused(kind, ref, root) if kind in ("benchmark", "agent", "module") else []
+    return f"whose definition is refused now: {'; '.join(why)}" if why else "which the catalogue no longer holds"
+
+
 def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Optional[Callable[[str], None]] = None) -> tuple:
     """(benchmark, agent or other) a job ran, from today's catalogue; refused, naming the difference, when either
     is gone or resolves to another version than the job recorded (its config, its trials' ``agent_info``). A job
@@ -333,7 +341,7 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     ref = std.get("benchmark_ref") or std.get("benchmark") or ""
     bench = definitions.get("benchmark", ref, root) or next((k for k in definitions.kits() if k["key"] == ref), None)
     if bench is None:
-        raise run.Refused(f"the job ran the benchmark {ref}, which the catalogue no longer holds")
+        raise run.Refused(f"the job ran the benchmark {ref}, {_gone('benchmark', ref, root)}")
     ran = {k: std[k] for k in ("benchmark_version", "benchmark_ref") if std.get(k)}
     earlier = _ran_before_versions(bench, root) if not ran and job._version(bench) else None
     if earlier is not None:
@@ -361,7 +369,7 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
     else:
         other = definitions.get(kind, plugged, root)
     if other is None:
-        raise run.Refused(f"the job ran {plugged}, which the catalogue no longer holds")
+        raise run.Refused(f"the job ran {plugged}, {_gone(kind, plugged, root)}")
     recorded = sorted({str((r.get("agent_info") or {}).get("version") or "") for r in results})
     now = str((other.get("upstream") or {}).get("version") or "")
     if recorded and recorded != [now]:
@@ -406,6 +414,46 @@ def planned(job_dir: str) -> Optional[List[tuple]]:
     except OSError:
         return None
     return out or None
+
+
+def killed(job_dir: str) -> dict:
+    """What ``result.json`` would say of the job's run, killed before it wrote one (``job.write_result``), as its
+    feed tells it: its start, its ``job.start``; its end, its last line before a re-run's; the trials it planned
+    (:func:`planned`); the cap it said at its start, and whether a call did not fit it. What it spent is read from
+    its ledger (:func:`_spent`). The re-run that ends the job writes it."""
+    out, start, last = {"id": os.path.basename(job_dir)}, None, None
+    try:
+        with open(os.path.join(job_dir, live_feed.FEED), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict) or not isinstance(e.get("ts"), str):
+                    continue
+                if e.get("event") == "job.start":
+                    if start is not None:
+                        break                    # a re-run's, killed too: the run's own lines end before it
+                    start = e
+                last = e
+    except OSError:
+        pass
+    if start is None:
+        return out
+    plan = planned(job_dir)
+    out.update(started_at=start["ts"].replace("Z", "+00:00"), finished_at=last["ts"].replace("Z", "+00:00"),
+               **({"n_total_trials": len(plan)} if plan else {}))
+    cap = start.get("budget")
+    if isinstance(cap, dict):                    # said: the ledger is its own, not one an earlier run left
+        path = _ledger_path(job_dir, 0)
+        try:
+            closed = os.path.isfile(path) and ledgers.Ledger(path).state()["closed"]
+        except ledgers.Unavailable:
+            closed = False                       # its spend unknown: refused for that
+        out["budget"] = {"max_usd": cap.get("max_usd"), "spent_usd": None,
+                         "stopped": bool(closed) and cap.get("max_usd") is not None,
+                         **({"unit_max_usd": cap["unit_max_usd"]} if cap.get("unit_max_usd") is not None else {})}
+    return out
 
 
 def unfinished(job_dir: str, plan: Optional[List[tuple]] = None) -> Dict[str, dict]:
@@ -520,8 +568,9 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
     cfg, old = merge._read(os.path.join(job_dir, "config.json")), merge._read(os.path.join(job_dir, "result.json"))
     if cfg.get("runner") != "standard" or not isinstance(cfg.get("standard"), dict):
         raise run.Refused(f"{job_dir}: not a job of the Nullius standard (no config.json naming it)")
-    if not old:
-        raise run.Refused(f"{os.path.basename(job_dir)} is still running: a job is run again once it has ended")
+    if not old and os.path.lexists(os.path.join(job_dir, "result.json")):
+        raise run.Refused(f"{os.path.basename(job_dir)}: its result.json cannot be read")
+    old = old or killed(job_dir)                 # held here, so no run writes it: one killed before its end
     if os.path.islink(os.path.join(job_dir, "retried")):
         raise run.Refused("retried is a symbolic link: use a directory inside the job")
     std = cfg["standard"]

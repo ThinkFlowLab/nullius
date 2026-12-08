@@ -170,7 +170,11 @@ def _entry(root: Path, *, kit: bool = False) -> dict[str, tuple[bytes, int]]:
                 resources.update(_dataset_resources(d))
     while resources - files.keys():
         name = min(resources - files.keys())
-        files[name] = _read(root, name)
+        try:
+            files[name] = _read(root, name)
+        except (FileNotFoundError, NotADirectoryError):
+            resources.discard(name)   # named and not there: the entry travels without it
+            continue
         resources.update(_imports(root, name, files[name][0]))
     return files
 
