@@ -334,6 +334,36 @@ class FoundClassesOfTheCheck(LoopCase):
         for r in self.found_round({"file": "agent/notes.txt", "regex": "plain"}, "hidden", False):
             self.assertEqual(r.code, 0, r.out + r.err)
 
+    def compare_with_a_linked_new_run(self, eval_info: str) -> Result:
+        """`compare` of a clean run against a new run whose agent/notes.txt links into its verifier/ folder."""
+        trials = canary_trials()
+        for t in trials:
+            t.files["agent/notes.txt"] = "plain notes\n"
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", trials)
+        new_trials = canary_trials()
+        new = write_job(self.jobs, "new", "alpha", "harbor", new_trials)
+        for t in new_trials:
+            os.symlink(os.path.join("..", "verifier", "ctrf.json"), os.path.join(new, t.name, "agent", "notes.txt"))
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_in(run_dir, None, eval_info)
+        self.assertEqual(r.code, 0, r.out + r.err)
+        write_json(os.path.join(self.loop, "found-classes.json"),
+                   {"schema": "run-to-fix.found-classes/v1",
+                    "rules": [{"file": "agent/notes.txt", "regex": "plain", "id": "of_check", "meaning": "m"}]})
+        return run(["compare", "--loop", self.loop, "--new", new, "--against", "run"])
+
+    def test_a_link_only_the_new_run_holds_is_refused_when_hidden(self) -> None:
+        r = self.compare_with_a_linked_new_run("hidden")
+        self.assertEqual(r.code, 1, r.out + r.err)
+        self.assertIn("of_check", r.err)
+        self.assertIn(ONLY_AGENT, r.err)
+        for name in ("compare-metrics.json", "result.json"):
+            self.assertFalse(os.path.exists(self.round_file(name)), name)
+
+    def test_a_link_only_the_new_run_holds_is_read_when_allowed(self) -> None:
+        r = self.compare_with_a_linked_new_run("allowed")
+        self.assertEqual(r.code, 0, r.out + r.err)
+
 
 class Recorded(LoopCase):
     def test_read_records_the_default(self) -> None:
