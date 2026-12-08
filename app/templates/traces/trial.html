@@ -309,10 +309,10 @@
 
 <div class="trace-top">
 {# A share, not a timeline: where the uncovered time falls is unknown, since
-   the spans are stamped in the container and `wall_ns` on the host. Shown
-   only when the spans miss part of the run, never as "100%"; `wall_ns` is the
-   agent's own window, not the trial total. #}
-{% if trace.coverage_pct and trace.coverage_pct < 99.5 %}
+   the spans are stamped in the container and `wall_ns` on the host. Hidden
+   only when unknowable; `wall_ns` is the agent's own window, not the trial
+   total. #}
+{% if trace.coverage_pct %}
 <div class="panel">
   <dl class="pane-stats trace-coverage">
     <div><dt>Trace coverage</dt>
