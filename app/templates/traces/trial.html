@@ -577,12 +577,38 @@
   /* Every filter and zoom control is a link to this page with another query. Followed here, it puts in the
      Trace tab that URL renders and keeps the page around it: no reload, no jump. */
   const panel = document.getElementById('trial-trace');
+  let latest = 0, pending = null;
+  /* A click while a view is still coming carries a link built for the page on screen.
+     What it changes (labels, spans, chart kinds) is applied to the pending view
+     instead, so two quick clicks both count. */
+  function onPending(href) {
+    if (!pending) return href;
+    const here = new URL(location.href), next = new URL(href), base = new URL(pending);
+    const keys = ['hide', 'hide_span', 'chart_off'];
+    const rest = u => [...u.searchParams].filter(([k]) => !keys.includes(k)).sort().join('&');
+    if (rest(here) !== rest(next)) return href;
+    for (const key of keys) {
+      const was = new Set(here.searchParams.getAll(key)), now = new Set(next.searchParams.getAll(key));
+      const out = new Set(base.searchParams.getAll(key));
+      was.forEach(v => { if (!now.has(v)) out.delete(v); });
+      now.forEach(v => { if (!was.has(v)) out.add(v); });
+      base.searchParams.delete(key);
+      [...out].sort().forEach(v => base.searchParams.append(key, v));
+    }
+    return base.href;
+  }
   async function showView(url, push = true) {
+    const mine = ++latest;
+    pending = url;
+    panel.setAttribute('aria-busy', 'true');
     let fresh = null;
     try {
       const r = await nulliusFetch(url, {cache: 'no-store'});
       if (r.ok) fresh = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('trial-trace');
     } catch {}
+    if (mine !== latest) return;      // a later click owns the page now
+    pending = null;
+    panel.removeAttribute('aria-busy');
     if (!fresh) { location.href = url; return; }
     const y = scrollY;
     panel.replaceChildren(...fresh.childNodes);
@@ -595,7 +621,16 @@
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || a.target) return;
     if (a.pathname !== location.pathname || a.search === location.search) return;
     e.preventDefault();
-    showView(a.href);
+    // Answer the click now, before the filtered page arrives: the chip turns, and the
+    // rows that label filters fade out.
+    if (a.classList.contains('chip')) {
+      a.classList.toggle('off');
+      const href = a.getAttribute('href');
+      panel.querySelectorAll('.wf-row[data-label-filter]').forEach(r => {
+        if (r.getAttribute('data-label-filter') === href) r.classList.add('wf-leaving');
+      });
+    }
+    showView(onPending(a.href));
   });
   addEventListener('popstate', () => showView(location.href, false));
 

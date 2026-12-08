@@ -1344,6 +1344,11 @@ a.chip { text-decoration: none; }
 .facet-head .muted { margin-left: auto; }
 .facet-group .legend.facets { margin: 0; max-height: none; overflow: visible; }
 .facet-fold { display: contents; }
+/* A filter click, answered before the new view arrives. */
+#trial-trace .wf { transition: opacity .12s ease; }
+#trial-trace[aria-busy="true"] .wf { opacity: .6; }
+#trial-trace .wf-row.wf-leaving { opacity: .15; }
+@media (prefers-reduced-motion: reduce) { #trial-trace .wf { transition: none; } }
 .facet-fold:not([open])::details-content { display: none; }
 .facet-fold[open]::details-content { display: contents; }
 .facet-fold > summary { list-style: none; cursor: pointer; }
