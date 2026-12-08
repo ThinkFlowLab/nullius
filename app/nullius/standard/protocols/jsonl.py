@@ -75,7 +75,7 @@ class Proc:
         if on_sent is not None:
             on_sent()
         try:
-            line = wait_reply(self.lines, timeout, None if force else self.stopped)
+            line = wait_reply(self.lines, timeout, None if force else self.stopped, ended=lambda: self.p.poll() is not None)
         except queue.Empty:
             self.close()
             raise NoReply(f"{op}: no reply in {int(timeout)} s")

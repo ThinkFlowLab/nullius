@@ -1464,6 +1464,13 @@ class ProcTest(unittest.TestCase):
             q.request("x", timeout=1)
         q.close()
 
+    def test_a_program_that_ends_while_its_child_holds_its_stdout_is_reported_at_once(self):
+        code = "import os, subprocess, sys\nsys.stdin.readline()\nsubprocess.Popen(['sleep', '60'])\nos._exit(3)\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, "x: the program ended without replying"):
+            q.request("x", timeout=60)                  # not "no reply in 60 s"
+
     @unittest.skipUnless(os.path.isdir("/proc"), "finding what holds the pipe reads /proc")
     def test_closing_stops_a_child_in_a_session_of_its_own_that_holds_its_stdout(self):
         pid = os.path.join(self.tmp, "child.pid")

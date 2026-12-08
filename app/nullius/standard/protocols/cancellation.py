@@ -14,9 +14,10 @@ class Either:
         return any(e.is_set() for e in self.events)
 
 
-def reply(messages, timeout, stopped=None, cut=None):
+def reply(messages, timeout, stopped=None, cut=None, ended=None):
     """The next message within ``timeout`` seconds; ``queue.Empty`` past them, and as soon as ``cut`` is set: the
-    wait then ends as if its time had run out."""
+    wait then ends as if its time had run out. ``ended``, a check that the program has exited: then None, once what
+    it wrote is read - a process it started may hold its stdout open, so the reader never sees the end."""
     deadline = time.monotonic() + timeout
     while True:
         if stopped is not None and stopped.is_set():
@@ -24,8 +25,14 @@ def reply(messages, timeout, stopped=None, cut=None):
         remaining = deadline - time.monotonic()
         if remaining <= 0 or (cut is not None and cut.is_set()):
             raise queue.Empty
+        polled = stopped is not None or cut is not None or ended is not None
         try:
-            return messages.get(timeout=min(remaining, 0.1) if stopped is not None or cut is not None else remaining)
+            return messages.get(timeout=min(remaining, 0.1) if polled else remaining)
         except queue.Empty:
             if time.monotonic() >= deadline:
                 raise
+            if ended is not None and ended():
+                try:
+                    return messages.get(timeout=1)
+                except queue.Empty:
+                    return None
