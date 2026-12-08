@@ -110,8 +110,13 @@ class ClientTest(unittest.TestCase):
         self.assertIn("warning: Model metadata not found", [s.get("message") for s in steps if s["source"] == "system"])
 
     def test_a_line_not_in_the_protocols_shape_is_skipped(self):
+        from nullius.standard.runner import job
         sid = self.c.new_session(self.ws)
-        self.assertEqual(self.c.prompt(sid, "stray", timeout=20).text, "ok")
+        t = self.c.prompt(sid, "stray", timeout=20)
+        self.assertEqual(t.text, "ok")
+        steps = job.trajectory_from_events(t.events, [], {"key": "fake"}, "m", "s")["steps"]
+        self.assertEqual(steps[-1]["message"], "ok")
+        self.assertEqual([c["function_name"] for s in steps for c in s.get("tool_calls") or []], ["[2]"])
 
     def test_permission_is_granted_only_when_granting_was_asked_for(self):
         sid = self.c.new_session(self.ws)

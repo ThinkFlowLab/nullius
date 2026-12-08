@@ -83,6 +83,10 @@ def turn(mid, sid, text):
         send({"jsonrpc": "2.0", "method": "session/update", "params": [1]})
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": [1]}})
         for u in ({"sessionUpdate": "agent_message_chunk", "content": "hi"}, {"sessionUpdate": [1]},
+                  {"sessionUpdate": "tool_call", "toolCallId": [1], "title": [2]},
+                  {"sessionUpdate": "tool_call_update", "toolCallId": [1], "status": "completed"},
+                  {"sessionUpdate": "permission", "toolCall": [1]},
+                  {"sessionUpdate": "plan", "entries": 5}, {"sessionUpdate": "plan", "entries": [1]},
                   {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": 5}}):
             send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
         say(sid, "ok")
