@@ -154,6 +154,32 @@ class RunRoutes(unittest.TestCase):
         launch = next(a[-1] for a in self.calls if a[0] == "ssh" and "setsid nohup" in a[-1])
         self.assertIn("NULLIUS_HARBOR=harbor ", launch); self.assertIn("two", s.json["log"])
 
+    def test_a_job_left_on_its_host_is_copied_back_from_its_page(self):
+        """Every copy back after the part's end failed: the job page offers Copy back, which copies the job again."""
+        failing, answer = [True], execution.subprocess_run
+        def run(argv, timeout=600, stdin=None, stop=None):
+            if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls and failing[0]:
+                return 12, "rsync: connection unexpectedly closed\n"
+            return answer(argv, timeout, stdin, stop=stop)
+        self.stack.enter_context(patch.object(execution, "subprocess_run", run))
+        r = self.post({"name": "tau3-x3", "script": '"$NULLIUS_HARBOR" run', "where": "bench", "model": "openai/x", "jobs": [{"name": "tau3-x3"}]}); self.wait()
+        ex, headers = execution.EXECUTIONS[r.json["id"]], {"Origin": "http://localhost", "X-CSRF-Token": self.csrf}
+        self.assertEqual((ex.state, ex.unsynced), ("failed", "rsync: connection unexpectedly closed"), ex.lines)
+        page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
+        self.assertIn('<button type="button" class="btn sm" id="execution-copy-back">Copy back</button>', page.get_data(as_text=True))
+        failing[0] = False
+        self.assertEqual(self.client.post(f"/run/{ex.id}/copy-back", headers={**headers, "X-CSRF-Token": ""}).status_code, 403)
+        c = self.client.post(f"/run/{ex.id}/copy-back", headers=headers); self.addCleanup(c.close)
+        self.assertEqual(c.status_code, 200)
+        ex._copying.join(10)
+        s = self.client.get(f"/run/{ex.id}"); self.addCleanup(s.close)
+        self.assertEqual((s.json["state"], s.json["error"], s.json["unsynced"], s.json["copying"]), ("done", None, None, False), s.json["log"])
+        page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
+        self.assertIn('id="execution-copy-back" hidden>', page.get_data(as_text=True))
+        refused = self.client.post(f"/run/{ex.id}/copy-back", headers=headers); self.addCleanup(refused.close)
+        self.assertEqual((refused.status_code, refused.json["error"]), (409, "tau3-x3 left no job on a host: nothing to copy back"))
+        self.assertEqual(self.client.post("/run/nope/copy-back", headers=headers).status_code, 404)
+
     def test_what_is_refused(self):
         self.assertEqual(self.post({"name": "x", "script": "true", "where": "nobody@10.9.9.9"}).status_code, 400)          # not in Settings
         self.assertEqual(self.post({"name": "bad name", "script": "true", "where": "local"}).status_code, 400)
@@ -1585,6 +1611,22 @@ class RunDelete(unittest.TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn("s2 is running: stop it before you delete it", self.get(r.headers["Location"]).get_data(as_text=True))
         self.assertTrue((self.tmp / "runs" / "s1").is_dir())
+
+    def test_a_run_whose_host_has_not_answered_the_stop_goes_from_here_alone(self):
+        key = self.sharded()
+        s2 = next(e for e in execution.EXECUTIONS.values() if e.plan.name == "s2")
+        s2.state, s2.unanswered = "stopping", True
+        html = self.get("/runs?view=launch").get_data(as_text=True)
+        self.assertIn("<p><b>ubuntu@10.0.0.5</b> has not answered the Stop: s2 may still be running there, and its copy stays.</p>", html)
+        self.assertIn('value="ubuntu@10.0.0.4"', html); self.assertNotIn('value="ubuntu@10.0.0.5"', html)
+        self.assertIn(f"delete={key}", self.get("/job/L1-shard-2of3").get_data(as_text=True))
+        calls = []
+        with patch.object(execution, "subprocess_run", lambda argv, timeout: calls.append(argv[-2]) or (0, "")):
+            r = self.delete(key, hosts=["ubuntu@10.0.0.4", "ubuntu@10.0.0.5"])                # a stale form names it: still kept
+        self.assertEqual(calls, ["ubuntu@10.0.0.4"])
+        self.assertFalse((self.tmp / "runs" / "s2").exists()); self.assertTrue(s2.deleted)
+        self.assertIn('Deleted launch <span class="mono">L1</span>; ubuntu@10.0.0.5 has not answered the Stop: s2 may still be running there, and its copy stays.',
+                      self.get(r.headers["Location"]).get_data(as_text=True))
 
     def test_a_form_token_is_needed(self):
         self.assertEqual(self.delete(csrf="").status_code, 403)

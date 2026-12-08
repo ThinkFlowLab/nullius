@@ -10,10 +10,12 @@
 {% set fresh = cache.new if cache else [sent - cached, 0]|max %}
 {% set output = (series|sum(attribute='completion')) if series else ((traj.final_metrics.get('total_completion_tokens') if traj else none) or trial.n_output_tokens or 0) %}
 {% set reasoning = traj.total_reasoning_tokens if traj else none %}
+{% set counted = sent or output or series or reasoning is not none %}
+{% if counted or growth %}
 <div class="panel" id="task-usage">
   <h3 style="margin-top:0">Model usage</h3>
+  {% if counted %}
   <h4 class="usage-section-title">Tokens</h4>
-  {% if sent or output or series or reasoning is not none %}
   {% if sent or output %}<div class="mix-bar" id="usage-mix" role="img" aria-label="Input {{ sent }} tokens, {{ cached }} from cache; output {{ output }} tokens">
     {% if fresh %}<span class="mix-new" style="flex:{{ fresh }}" title="input (not cached): {{ fresh|tokens('control') }}"></span>{% endif %}
     {% if cached %}<span class="mix-cached" style="flex:{{ cached }}" title="cache: {{ cached|tokens('control') }}"></span>{% endif %}
@@ -28,9 +30,9 @@
     {% endif %}
     {% if reasoning is not none %}<span class="chip">reasoning <b>{{ reasoning|tokens('control') }}</b></span>{% endif %}
   </div>
-  {% else %}<p class="muted small">Token usage not recorded.</p>{% endif %}
-    <h4 class="usage-section-title usage-growth-title">Prompt growth</h4>
+  {% endif %}
     {% if growth %}
+    <h4 class="usage-section-title usage-growth-title">Prompt growth</h4>
     {% set max_sent = growth|map(attribute='sent')|max %}
     <div class="spark">
       {% for p in growth %}
@@ -60,7 +62,8 @@
     </div>
     <p class="muted small">One column per recorded model call; height shows input tokens, gray shows cached input.
       {%- if traj and traj.cache and traj.cache.convention == 'anthropic' %} Cache writes count on the step that paid for them.{%- endif %}</p>
-    {% else %}<p class="muted small">Per-call token usage was not recorded; prompt growth is unavailable.</p>{% endif %}
+    {% endif %}
 
 </div>
+{% endif %}
 {% endmacro %}
