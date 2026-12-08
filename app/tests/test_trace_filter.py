@@ -75,12 +75,14 @@ class Filters(unittest.TestCase):
 
     def test_a_category_turns_off_the_labels_of_the_others_and_back_on(self):
         spans = [span("agent", kind="agent", children=[span("model", kind="llm_request"),
-                                                        span("Bash"), span("Read")])]
+                                                        span("Bash"), span("Read")]),
+                 span("Output", kind="output")]
         facets = trace.inventory(spans)
         mine = trace.Filter.of(["Read"])
         only_llm = mine.showing("llm", facets)
-        # The bracket stays: hiding it would take the LLM call with it.
-        self.assertEqual(only_llm.names, ("Bash", "Read"))
+        # The bracket stays: hiding it would take the LLM call with it. An output,
+        # which holds no LLM call, goes like any other kind.
+        self.assertEqual(only_llm.names, ("Bash", "Output", "Read"))
         self.assertTrue(only_llm.shows("llm", facets))
         self.assertEqual(only_llm.showing("llm", facets).names, ())
 

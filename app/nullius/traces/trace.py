@@ -152,8 +152,12 @@ class Filter:
         return Filter.of(kept, self.span_ids, self.zoom, self.window)
 
     def _others(self, category: str, facets: list) -> set:
-        """The labels none of whose spans are *category*'s; a label that only brackets others is never one."""
-        return {f.name for f in facets if f.categories and category not in f.categories}
+        """The labels none of whose spans is or holds one of *category*'s.
+
+        A label that wraps such a call (a session, a turn) stays: turning it off
+        would take the call with it.
+        """
+        return {f.name for f in facets if category not in f.categories}
 
     def shows(self, category: str, facets: list) -> bool:
         """Is every label of another breakdown category turned off?"""
@@ -188,7 +192,7 @@ class Facet:
     name: str
     kind: str = ""              # the commonest kind under this label, for the swatch
     count: int = 0
-    categories: tuple = ()      # the breakdown categories its spans count toward
+    categories: tuple = ()      # the breakdown categories its spans or their children count toward
     hidden: bool = False
 
 
@@ -279,6 +283,22 @@ class Trace:
         return [q for q in ("measured", "inferred", "unknown") if q in seen]
 
 
+def _held_categories(spans: list, depth: int = 0, out: dict | None = None) -> dict:
+    """id(raw span) -> the breakdown categories of it and everything under it."""
+    out = {} if out is None else out
+    for raw in spans:
+        if not isinstance(raw, dict):
+            continue
+        children = (raw.get("children") or []) if depth < MAX_DEPTH else []
+        _held_categories(children, depth + 1, out)
+        mine = {category_of(raw)} - {None}
+        for child in children:
+            if isinstance(child, dict):
+                mine |= out.get(id(child), set())
+        out[id(raw)] = mine
+    return out
+
+
 def inventory(spans: list, filt: "Filter | None" = None) -> list:
     """Every distinct span label in the document, with how many spans carry it.
 
@@ -289,11 +309,11 @@ def inventory(spans: list, filt: "Filter | None" = None) -> list:
     counts: dict = {}
     kinds: dict = {}
     categories: dict = {}
+    held = _held_categories(spans)
     for raw in raw_spans_of(spans):
         name = raw_label(raw)
         counts[name] = counts.get(name, 0) + 1
-        if category := category_of(raw):
-            categories.setdefault(name, set()).add(category)
+        categories.setdefault(name, set()).update(held.get(id(raw), ()))
         seen = kinds.setdefault(name, {})
         kind = str(raw.get("kind") or "")
         seen[kind] = seen.get(kind, 0) + 1
