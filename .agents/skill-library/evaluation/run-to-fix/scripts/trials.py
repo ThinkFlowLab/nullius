@@ -15,8 +15,10 @@ CLASSES = ("pass", "time_limit", "exception", "no_score", "step_limit", "output_
 TIMEOUT_TYPE = "AgentTimeoutError"
 NUMBER = re.compile(r"\b[0-9a-f]{8,}\b|\d+(?:\.\d+)?")
 FAILING_LINE = re.compile(r"\b(FAIL(?:ED|URE)?|ERROR|Error|AssertionError|assert)\b")
-#: a log level below error; a line with one before its first failing word is a log line, not a failure
-LOW_LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO)\b")
+#: a log line below error level: the level at the start of the line (`DEBUG:name:message`), or after a leading
+#: timestamp, between bars as loguru writes it or not (`2026-01-02 03:04:05.678 | DEBUG    | module:f:12 - message`)
+LOW_LEVEL = re.compile(r"\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s+(?:\|\s*)?)?"
+                       r"(?:TRACE|DEBUG|INFO|SUCCESS|WARNING)(?::|\s)")
 SCORE_TEXT_KEYS = ("reason", "error")
 #: the exception types of the benchmark's check, whose messages a round with eval info hidden does not read
 VERIFIER_TYPE_PREFIX = "Verifier"
@@ -286,8 +288,7 @@ def _verifier_detail(trial_dir: str) -> str:
     if os.path.isfile(stdout):
         with open(stdout, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                failing = FAILING_LINE.search(line)
-                if failing and not LOW_LEVEL.search(line, 0, failing.start()):
+                if FAILING_LINE.search(line) and not LOW_LEVEL.match(line):
                     return line
     score = os.path.join(verifier, "score.json")
     if os.path.isfile(score):

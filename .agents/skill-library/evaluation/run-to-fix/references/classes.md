@@ -40,8 +40,12 @@ A signature is the class plus a detail with numbers and long hexadecimal ids mas
 |---|---|
 | `exception` | the exception type and the last line of its message, with each quoted string masked as well |
 | `time_limit` | the exception type and the last line of its message, when there is an exception |
-| `verifier_failed` | with eval info allowed: the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert and no log level `TRACE`, `DEBUG` or `INFO` before that word, else `reason` or `error` of `verifier/score.json`; empty when none of these exists. With eval info hidden: empty |
+| `verifier_failed` | with eval info allowed: the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert that is not a log line below error level, else `reason` or `error` of `verifier/score.json`; empty when none of these exists. With eval info hidden: empty |
 | the others | none |
+
+A log line below error level opens with `TRACE`, `DEBUG`, `INFO`, `SUCCESS` or `WARNING`, as `logging` writes it
+(`DEBUG:name:message`), or has it after a leading timestamp, between bars as loguru writes it or not. The same word
+elsewhere in a line, as in `test_level[DEBUG] FAILED`, does not make a log line.
 
 With eval info hidden, an `exception` or `time_limit` detail of a type that starts with `Verifier` is the type alone,
 and so is its `example`. `groups.json` and `result.json` record `eval_info`, so that a reader knows why a group has no

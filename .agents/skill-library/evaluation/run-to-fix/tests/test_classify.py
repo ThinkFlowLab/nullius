@@ -127,7 +127,9 @@ class Signatures(LoopCase):
     def test_a_log_line_below_error_level_is_not_a_failing_line(self) -> None:
         lines = ["2026-01-02 03:04:05.678 | DEBUG    | tau2.module:function:12 - Error in tool call, retrying",
                  "DEBUG:tau2.env:Error state reset", "2026-01-02 03:04:05 INFO Error budget left",
-                 "TRACE ERROR counters", "FAILED test_total - assert 3 == 4"]
+                 "TRACE ERROR counters", "2026-01-02 03:04:05.678 | WARNING  | tau2.x:f:1 - Error in tool call",
+                 "2026-01-02 03:04:05.678 | SUCCESS  | tau2.x:f:1 - Error in tool call",
+                 "WARNING:tau2.module:Error budget", "FAILED test_total - assert 3 == 4"]
         logged = []
         for i, line in enumerate(lines[:-1]):
             t = trial(f"l{i}__a", f"bench/l{i}", 0.0)
@@ -140,6 +142,23 @@ class Signatures(LoopCase):
         rows = self.by_trial()
         for i, line in enumerate(lines[:-1]):
             self.assertEqual(rows[f"l{i}__a"]["signature"], "verifier_failed: FAILED test_total - assert # == #", line)
+
+    def test_a_level_word_outside_a_logger_s_place_is_a_failing_line(self) -> None:
+        lines = {"tests/test_log.py::test_level[DEBUG] FAILED": "test_level[DEBUG] FAILED",
+                 "tests/test_log.py::test_level[INFO] FAILED - assert 1 == 2": "test_level[INFO] FAILED - assert # == #",
+                 "2026-01-02 03:04:05.678 | ERROR    | tau2.x:f:1 - boom": "| ERROR | tau#.x:f:# - boom"}
+        failing = []
+        for i, line in enumerate(lines):
+            t = trial(f"l{i}__a", f"bench/l{i}", 0.0)
+            t.verifier_text = line + "\nFAILED test_total - assert 3 == 4"
+            failing.append(t)
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", failing + [trial("p__a", "bench/p", 1.0)])
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        self.classify_ok()
+        rows = self.by_trial()
+        for i, (line, detail) in enumerate(lines.items()):
+            self.assertTrue(rows[f"l{i}__a"]["signature"].endswith(detail), (line, rows[f"l{i}__a"]["signature"]))
 
     def test_a_long_detail_ends_on_a_whole_word(self) -> None:
         words = " ".join(f"word{chr(97 + i % 26)}x" for i in range(50))
