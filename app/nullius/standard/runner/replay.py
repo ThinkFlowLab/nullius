@@ -248,7 +248,7 @@ def calls(job_dir: str, trial: str, rule: Optional[Callable[[dict], str]] = None
             continue
         rec = records.get(n) or {}
         usage = ((rec.get("reply") or {}).get("usage") or {}) if isinstance(rec.get("reply"), dict) else {}
-        row = {"n": n, "path": line.get("path"), "model": (line.get("sent") or {}).get("model") if isinstance(line.get("sent"), dict) else rec.get("model"),
+        row = {"n": n, "path": line.get("path"), "model": (line.get("sent") or {}).get("model") or rec.get("model") if isinstance(line.get("sent"), dict) else rec.get("model"),
                "status": (line.get("reply") or {}).get("status") if isinstance(line.get("reply"), dict) else None,
                "side": bool(rec.get("side")), "bytes": None, "whole": False, "why": None,
                "cost_usd": rec.get("cost_usd"), "input_tokens": usage.get("input"), "output_tokens": usage.get("output")}
@@ -752,6 +752,8 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     a dry run. Raises :class:`Refused` for a change that does not apply, a stored conversation, a provider that
     does not speak the recorded protocol, or a model with no price."""
     env = os.environ if env is None else env
+    if relay.named(src.path):
+        raise Refused("a call of Gemini's own API names its model in its path: replay does not send it")
     req, done = copy.deepcopy(src.request), []
     before = src.sent_sha256
     chosen = src.provider

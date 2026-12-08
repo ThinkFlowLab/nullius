@@ -52,7 +52,7 @@ If one of the recipe's providers failed its last [test in Settings](settings/mod
 
 ### Which providers
 
-A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
+A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, Google for one that speaks `gemini`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
@@ -67,6 +67,7 @@ A recipe of controls alone needs no key unless the benchmark uses a judge or emb
 | OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1`, fixed |
 | OpenAI | `OPENAI_API_KEY` | `https://api.openai.com/v1`, fixed |
 | Anthropic | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1`, fixed |
+| Google | `GOOGLE_API_KEY` | `https://generativelanguage.googleapis.com/v1beta`, fixed |
 | Custom | The provider's key, optional (placeholder `local` without it) | The provider's base URL, required |
 
 Renaming a custom endpoint keeps its recipes. A recipe without an `endpoint` uses the one at

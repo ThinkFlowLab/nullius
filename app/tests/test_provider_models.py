@@ -98,6 +98,20 @@ class Models(unittest.TestCase):
                 expected.append((base + '/models?output_modalities=decisions', 'Bearer synthetic-key', 12))
             self.assertEqual(seen, expected)
 
+    def test_googles_list_is_read_by_the_names_a_call_takes(self):
+        seen = []
+        def fetch(req, timeout):
+            seen.append((req.full_url, req.get_header('X-goog-api-key'), req.get_header('Authorization')))
+            return io.BytesIO(json.dumps({'models': [{'name': 'models/gemini-2.5-flash', 'displayName': 'Gemini 2.5 Flash'},
+                                                     {'name': 'models/embedding-1'}]}).encode())
+        self.assertEqual(providers.list_models('google', {'GOOGLE_API_KEY': 'synthetic-key'}, opener=fetch),
+                         [{'id': 'embedding-1', 'name': 'embedding-1'}, {'id': 'gemini-2.5-flash', 'name': 'Gemini 2.5 Flash'}])
+        self.assertEqual(seen, [('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', 'synthetic-key', None)])
+        # a page with more to follow is no list: a run is never refused for a model on a later page
+        paged = lambda req, timeout: io.BytesIO(json.dumps({'models': [{'name': 'models/gemini-a'}], 'nextPageToken': 'more'}).encode())
+        with self.assertRaisesRegex(ValueError, 'Model list unavailable'):
+            providers.list_models('google', {'GOOGLE_API_KEY': 'synthetic-key'}, opener=paged)
+
     def test_a_named_endpoint_is_asked_at_its_url_with_its_key(self):
         seen = []
         def fetch(req, timeout):

@@ -82,7 +82,7 @@ def start(body: dict):
 
 def credentials_for(provider, endpoint=None) -> dict:
     """Where a run's key and endpoint come from, as ``Plan`` fields, from the
-    provider's record: a recipe on a preset run provider (OpenAI, OpenRouter, Anthropic) is
+    provider's record: a recipe on a preset run provider (OpenAI, OpenRouter, Anthropic, Google) is
     sent to its own base, fixed, with its own key; one on a custom provider -
     or a provider this does not know - with that provider's base and key
     (``endpoint``, its id: none, MODEL_API_URL and MODEL_API_KEY), which such a
