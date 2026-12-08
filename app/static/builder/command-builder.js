@@ -514,11 +514,13 @@
   const roleLine = (rec, role, name, tip, model, who) => `<div class="std-role" data-role-line="${role}"><span class="ui-field-copy std-role-name"${tip ? ` title="${esc(tip)}"` : ''}>${esc(name)}</span>`
     + cell('Provider', roleProvider(rec, role, who)) + cell('Model', model) + cell('Reasoning', reasoningLine(rec, role))
     + cell(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role)) + '</div>';
-  // Show only a missing-provider blocker; configured credentials need no confirmation line.
+  // What Run waits for, said once here: a key not set, headed so, with its Settings link; a provider that cannot serve
+  // the recipe as an error, left to a standard recipe's compile (localErrors, recipe.py). A set key says nothing.
   const keyLine = rec => {
-    const blocked = C.providerBlocker(rec), at = name => button('Settings', `data-href="/settings#${name}"`, 'nb-inlinebutton');
-    if (blocked) return note('Not set in Settings', esc(blocked) + (C.blockedProvider(rec) ? ' ' + at(C.needsOf(C.blockedProvider(rec))) : ''));
-    return '';
+    const blocked = C.providerBlocker(rec, ''), p = C.blockedProvider(rec);
+    if (!blocked) return '';
+    if (C.unservedBlocker(rec)) return C.isStandard(rec) ? '' : `<p class="nb-error">${esc(blocked)}</p>`;
+    return note('Not set in Settings', esc(blocked) + (p ? ' ' + button('Settings', `data-href="/settings#${C.needsOf(p)}"`, 'nb-inlinebutton') : ''));
   };
   // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
   // ones that have not proved the ports it needs shown greyed, with the reasons - a model and a scope.
