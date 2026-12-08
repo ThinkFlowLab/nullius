@@ -36,25 +36,21 @@ class History(unittest.TestCase):
         self.assertEqual(forecast.past(jobs, "fakebench", "nobody"), [])
         self.assertIsNone(forecast.forecast([], model="m-1", row=ROW, dataset="all", count=10, whole=True))
 
-    def test_the_same_models_recorded_cost_comes_before_another_models_tokens(self):
-        f = forecast.forecast([trial("a", cost=3.0), trial("a", model="m-2")], model="m-1", row=ROW, dataset="all", units=["a"])
-        self.assertEqual((f["usd"], f["other"]), (3.0, False))
+    def test_another_models_trials_are_never_read(self):
+        other = trial("b", model="m-2", cost=99.0, seconds=6000)
+        f = forecast.forecast([trial("a", cost=3.0), other], model="m-1", row=ROW, dataset="all", units=["a", "b"])
+        self.assertEqual((f["own"], f["guessed"], f["usd"], f["seconds"]), (1, 1, 6.0, 120.0))   # b at a's, never m-2's
+        self.assertIsNone(forecast.forecast([other], model="m-1", row=ROW, dataset="all", units=["b"]))
 
-    def test_another_models_tokens_are_priced_at_the_chosen_models_rates(self):
-        f = forecast.forecast([trial("a", model="m-2", cost=99.0, tokens=(1_000_000, 400_000, 100_000))],
-                              model="m-1", row=ROW, dataset="all", units=["a"])
-        self.assertAlmostEqual(f["usd"], 0.6 + 0.2 + 1.0)          # fresh input, cached, output: never its 99
-        self.assertTrue(f["other"])
-
-    def test_the_same_models_tokens_priced_for_want_of_a_cost_are_not_another_models(self):
-        f = forecast.forecast([trial("a")], model="m-1", row=ROW, dataset="all", units=["a"])
-        self.assertEqual((f["usd"], f["other"]), (2.0, False))
+    def test_a_trial_with_no_recorded_cost_is_priced_by_its_tokens(self):
+        f = forecast.forecast([trial("a", tokens=(1_000_000, 400_000, 100_000))], model="m-1", row=ROW, dataset="all", units=["a"])
+        self.assertAlmostEqual(f["usd"], 0.6 + 0.2 + 1.0)          # fresh input, cached, output
         self.assertEqual(forecast.said(f)[1], "1 from their own history")
 
     def test_no_price_and_no_recorded_cost_forecasts_time_alone(self):
-        f = forecast.forecast([trial("a", model="m-2")], model="local", row=None, dataset="all", units=["a"])
+        f = forecast.forecast([trial("a")], model="m-1", row=None, dataset="all", units=["a"])
         self.assertEqual((f["usd"], f["seconds"]), (None, 60.0))
-        self.assertEqual(forecast.said(f), ("about 1 min for 1 task", "1 from their own history · other models' runs"))
+        self.assertEqual(forecast.said(f), ("about 1 min for 1 task", "1 from their own history"))
 
     def test_a_trial_with_no_cost_leaves_the_others_to_price_its_task(self):
         f = forecast.forecast([trial("a", cost=1.0), trial("b", cost=None)], model="m-1", row=None, dataset="all", units=["a", "b"])
@@ -73,7 +69,7 @@ class History(unittest.TestCase):
 
 class Words(unittest.TestCase):
     def test_amounts_and_times_under_their_unit_say_so(self):
-        f = {"tasks": 1, "own": 1, "guessed": 0, "attempts": 1, "usd": 0.00001, "seconds": 3.0, "other": False}
+        f = {"tasks": 1, "own": 1, "guessed": 0, "attempts": 1, "usd": 0.00001, "seconds": 3.0}
         self.assertEqual(forecast.said(f)[0], "about under $0.01 and under 1 min for 1 task")
         self.assertEqual(forecast.said(f, agent_only=True)[1], "1 from their own history · the agent's calls only")
 
@@ -141,6 +137,9 @@ class Review(unittest.TestCase):
 
     def test_an_original_setup_alone_is_forecast_on_the_whole_dataset(self):
         self.assertEqual(self.row(others=["original"])[2], "about $1,319.00 and 5 h 30 min for 1319 problems")
+
+    def test_a_model_this_agent_never_ran_has_no_row(self):
+        self.assertIsNone(self.row(limit=5, model="m-2"))
 
 
 class Command(unittest.TestCase):
