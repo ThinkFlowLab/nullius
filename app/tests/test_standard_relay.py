@@ -762,8 +762,10 @@ class CapTest(unittest.TestCase):
                 setattr(conn, step, mock.Mock(side_effect=error))
             return conn, False
 
-        for failing in (TimeoutError("timed out"), OSError(113, "No route to host"), ssl.SSLCertVerificationError("certificate verify failed")):
-            with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(connect=failing)):
+        for step, failing in (("connect", TimeoutError("timed out")), ("connect", OSError(113, "No route to host")),
+                              ("connect", ssl.SSLCertVerificationError("certificate verify failed")),
+                              ("send", ConnectionResetError(104, "Connection reset by peer"))):     # reset as it was written
+            with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(**{step: failing})):
                 self.assertEqual(self.post(r, "u1", body)[0], 502)
             got = led.state()
             self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"]), (0, 0.0, 0.0), failing)   # never sent: nothing kept
@@ -1143,6 +1145,10 @@ class PassThroughTest(unittest.TestCase):
             self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
         self.assertEqual(len(set(KeptAlive.peers)), 1)
         self.assertEqual(r.pool.opened, 1)
+        time.sleep(0.2)
+        with mock.patch.object(relay._Pool, "IDLE", 0.1):       # idle past it: a NAT may have forgotten the flow
+            self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
+        self.assertEqual((r.pool.opened, len(KeptAlive.seen)), (2, 5))
 
     def test_one_connection_carries_many_calls_past_descriptor_1023(self):
         _past_descriptor_1023(self)
