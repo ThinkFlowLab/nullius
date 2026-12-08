@@ -9,8 +9,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from nullius.runs import parse
 from nullius.standard.runner import job
-from nullius.traces import trace
+from nullius.traces import trace, trajectory
 from nullius.traces.spans import raw_spans_of
 
 T = 1_800_000_000.0
@@ -114,6 +115,16 @@ class OtherTrace(unittest.TestCase):
     def test_nothing_recorded_is_no_trace(self):
         self.assertIsNone(timeline(events=[]))
 
+    def test_a_trajectory_says_the_reasoning_tokens_its_calls_counted_and_none_when_they_counted_none(self):
+        quiet = call(3, 4, reply={"usage": {"input": 10, "output": 4, "cached": 2, "reasoning": 0}})
+        for written in (lambda calls: job.trajectory_from_events(list(EVENTS), calls, AGENT, "m", "j/u"),
+                        lambda calls: job.trajectory_from_exchanges([], calls, {"key": "mem0"}, "m", "j/u")):
+            for calls, said in (([call(1, 2), call(3, 4)], 2), ([quiet], None)):
+                with tempfile.NamedTemporaryFile("w", suffix=".json", dir=os.environ.get("TMPDIR")) as f:
+                    json.dump(written(calls), f)
+                    f.flush()
+                    self.assertEqual(trajectory.load(f.name).total_reasoning_tokens, said)
+
 
 class Written(unittest.TestCase):
     def write(self, other, trajectory):
@@ -137,13 +148,43 @@ class Written(unittest.TestCase):
                               exception=("UnitSpendingCapError", "its own spending cap"), calls=[call(1, 2), refused, failed], trajectory=None)
         self.assertEqual((res["agent_result"]["n_model_calls"], res["agent_result"]["n_input_tokens"]), (2, 10))
 
+    def test_a_trial_records_how_fast_its_model_answered_and_its_reader_and_its_trace_say_it(self):
+        calls = [call(1, 2, ttft=0.4, tpot=0.02, request_id="req-1"), call(3, 4, ttft=0.8, tpot=0.04, stall=0.3, pieces=7),
+                 call(5, 6, ttft=None, tpot=None)]
+        calls[0]["reply"].update(id="chatcmpl-1", timing={"queue": 0.001})
+        res, doc = self.trial(EVENTS, calls)
+        want = {"ttft": {"n": 2, "mean": 0.6, "p50": 0.6, "p99": 0.796}, "tpot": {"n": 2, "mean": 0.03, "p50": 0.03, "p99": 0.0398},
+                "stall": {"n": 1, "mean": 0.3, "p50": 0.3, "p99": 0.3}, "duration": {"n": 3, "mean": 1.0, "p50": 1.0, "p99": 1.0},
+                "unmeasured": 1}
+        self.assertEqual(res["agent_result"]["latency"], want)
+        self.assertEqual(parse.parse_trial("j", self.at).latency, want)
+        with open(os.path.join(self.at, "result.json")) as f:                 # a result holding what is no time: that measure is not read
+            odd = json.load(f)
+        odd["agent_result"]["latency"].update(ttft=dict(want["ttft"], mean=float("nan")), tpot=dict(want["tpot"], p99=float("inf")),
+                                              stall=dict(want["stall"], p50=-1))
+        with open(os.path.join(self.at, "result.json"), "w") as f:
+            json.dump(odd, f)
+        self.assertEqual(parse.parse_trial("j", self.at).latency, {"duration": want["duration"], "unmeasured": 1})
+        self.assertEqual(parse._latency({"ttft": want["ttft"], "duration": dict(want["duration"], n=10 ** 400)}),
+                         {"ttft": want["ttft"], "unmeasured": 0})           # nor a number beyond what a page prints
+        for n in (0, 2.5, 1e308):                                           # nor a summary of no call, or of no whole number of them
+            self.assertEqual(parse._latency({"ttft": dict(want["ttft"], n=n), "duration": want["duration"], "unmeasured": 0.5}),
+                             {"duration": want["duration"], "unmeasured": 0})
+        spans = [s for s in raw_spans_of(doc["spans"]) if s["kind"] == "llm_request"]
+        self.assertEqual([(s["attributes"].get("ttft"), s["attributes"].get("tpot")) for s in spans], [(0.4, 0.02), (0.8, 0.04), (None, None)])
+        # and the provider's names for a call, what its server took, its longest wait and its pieces
+        self.assertEqual({k: spans[0]["attributes"].get(k) for k in ("request_id", "reply_id", "server_queue")},
+                         {"request_id": "req-1", "reply_id": "chatcmpl-1", "server_queue": 0.001})
+        self.assertEqual((spans[1]["attributes"]["stall"], spans[1]["attributes"]["pieces"]), (0.3, 7))
+        self.assertNotIn("latency", self.trial(EVENTS, [call(1, 2)])[0]["agent_result"])      # calls that say neither: no block
+
     def scratch(self):
         d = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
         self.addCleanup(shutil.rmtree, d, True)
         return d
 
     def trial(self, events, calls, **kw):
-        d = self.scratch()
+        d = self.at = self.scratch()
         traj = job.trajectory_from_events(list(events), list(calls), AGENT, "m", "j/u") if events is not None else None
         res = job.write_trial(d, job="j", bench=BENCH, other=AGENT, model="m", unit="u", t0=T, t1=T + 40, produce=(T + 1, T + 30),
                               score=kw.pop("score", {"reward": 1.0}), exception=kw.pop("exception", None), calls=list(calls),

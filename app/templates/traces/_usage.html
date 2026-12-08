@@ -1,5 +1,18 @@
 {# One summary shape for every task. Trajectory accounting preserves cache conventions;
    recorded trial totals remain available when no per-call trajectory was saved. #}
+{#- How fast the model answered over a trial's calls, or a job's (`relay.latencies`): a row a measure, the whole call
+    first and what it holds indented under it, each over the calls that measured it. #}
+{% macro latency_table(lat, id) %}
+<div class="table-wrap"><table class="grid compact" id="{{ id }}">
+  <thead><tr><th></th><th class="num">Calls</th><th class="num">Mean</th><th class="num">p50</th><th class="num">p99</th></tr></thead>
+  <tbody>
+  {% for key, label, depth in LATENCY if lat[key] %}
+    <tr data-metric="{{ key }}"><td><span class="depth" style="--depth:{{ depth }}">{{ label }}</span></td><td class="num">{{ lat[key].n }}</td>{% for stat in ('mean', 'p50', 'p99') %}<td class="num">{{ lat[key][stat]|lasted }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
 {% macro usage_panel(trial, trajectory, growth=none) %}
 {% set traj = trajectory if trajectory and not trajectory.error else none %}
 {% set series = traj.token_series if traj else [] %}
@@ -11,7 +24,7 @@
 {% set output = (series|sum(attribute='completion')) if series else ((traj.final_metrics.get('total_completion_tokens') if traj else none) or trial.n_output_tokens or 0) %}
 {% set reasoning = traj.total_reasoning_tokens if traj else none %}
 {% set counted = sent or output or series or reasoning is not none %}
-{% if counted or growth %}
+{% if counted or growth or trial.latency %}
 <div class="panel" id="task-usage">
   <h3 style="margin-top:0">Model usage</h3>
   {% if counted %}
@@ -26,9 +39,14 @@
     <span class="chip sp-fresh-chip" title="Input tokens not served from cache">input <b>{{ fresh|tokens('control') }}</b></span>
     <span class="chip sp-cached-chip">cache <b>{{ cached|tokens('control') }}</b></span>
     <span class="chip mix-out-chip">output <b>{{ output|tokens('control') }}</b></span>
-    {% if sent %}<span class="usage-stat" title="Cache ÷ total input tokens">cache hit <b>{{ (cached / sent)|hitrate }}</b></span>{% endif %}
     {% endif %}
-    {% if reasoning is not none %}<span class="chip">reasoning <b>{{ reasoning|tokens('control') }}</b></span>{% endif %}
+    {#- counted among the output, so its chip shows the output's part of the bar #}
+    {% if reasoning is not none %}<span class="chip mix-out-chip">reasoning <b>{{ reasoning|tokens('control') }}</b></span>{% endif %}
+    {% if sent %}<span class="usage-stat" title="Cache ÷ total input tokens">cache hit <b>{{ (cached / sent)|hitrate }}</b></span>{% endif %}
+    {% if cache and cache.reported_diverges %}
+      <span class="usage-stat" title="{% if cache.convention == 'anthropic' %}The file's own cached ÷ prompt: this agent reports Anthropic-style usage, whose prompt_tokens excludes cache writes, so the ratio is ~100% by construction{% else %}The file's own cached ÷ prompt: its final_metrics disagree with the per-call series{% endif %}">
+        reported {{ cache.reported_hit|hitrate }}</span>
+    {% endif %}
   </div>
   {% endif %}
     {% if growth %}
@@ -37,32 +55,26 @@
     <div class="spark">
       {% for p in growth %}
         {% set h = (56 * p.sent / max_sent)|round(1) if max_sent else 0 %}
-        {% set ch = (56 * p.cached / max_sent)|round(1) if max_sent else 0 %}
+        {#- a call's new tokens show at 3px or more, taken from its cached part: the height stays the prompt's #}
+        {% set nh = [(56 * p.new / max_sent)|round(1), 3]|max if max_sent and p.new else 0 %}
         <span class="spark-col"
               title="step {{ p.step_id }} · input {{ p.sent|tokens('control') }} ({{ p.cached|tokens('control') }} cached, {{ p.new|tokens('control') }} new) · output {{ p.completion|tokens('control') }}">
-          <span class="sp-fresh" style="height:{{ [h - ch, 1]|max }}px"></span>
-          {% if ch >= 1 %}<span class="sp-cached" style="height:{{ ch }}px"></span>{% endif %}
+          {% if nh %}<span class="sp-fresh" style="height:{{ nh }}px"></span>{% endif %}
+          {% if h - nh >= 1 %}<span class="sp-cached" style="height:{{ (h - nh)|round(1) }}px"></span>{% endif %}
         </span>
       {% endfor %}
     </div>
     <div class="legend" style="margin:.6rem 0 0">
       <span class="chip sp-fresh-chip" title="Input tokens not served from cache">input</span>
       <span class="chip sp-cached-chip">cache</span>
-      {% if traj and traj.cache and traj.cache.hit is not none %}
-        <span class="usage-stat" title="Reads ÷ every input token, both usage conventions on the same ruler: {{ traj.cache.reads|tokens('control') }} read from cache, {{ traj.cache.new|tokens('control') }} new (cache writes + fresh)">
-          cache hit <b>{{ traj.cache.hit|hitrate }}</b></span>
-        {% if traj.cache.reported_diverges %}
-          <span class="usage-stat" title="{% if traj.cache.convention == 'anthropic' %}The file's own cached ÷ prompt: this agent reports Anthropic-style usage, whose prompt_tokens excludes cache writes, so the ratio is ~100% by construction{% else %}The file's own cached ÷ prompt: its final_metrics disagree with the per-call series{% endif %}">
-            reported {{ traj.cache.reported_hit|hitrate }}</span>
-        {% endif %}
-      {% endif %}
-      {% if traj and traj.total_reasoning_tokens is not none %}
-        <span class="chip" title="Summed from per-step metrics, or the trajectory's final metrics">reasoning <b>{{ traj.total_reasoning_tokens|tokens('control') }}</b></span>
-      {% endif %}
     </div>
     <p class="muted small">One column per recorded model call; height shows input tokens, gray shows cached input.
       {%- if traj and traj.cache and traj.cache.convention == 'anthropic' %} Cache writes count on the step that paid for them.{%- endif %}</p>
     {% endif %}
+  {% if trial.latency %}
+  <h4 class="usage-section-title usage-growth-title">Latency</h4>
+  {{ latency_table(trial.latency, 'usage-latency') }}
+  {% endif %}
 
 </div>
 {% endif %}

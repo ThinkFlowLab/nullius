@@ -12,7 +12,11 @@ byte for byte - and recorded once it is complete, one line per call in
 ``<record_dir>/<tag>.jsonl``: when it started and ended, the model, the status,
 the tokens, and an abridged request and reply. Four API shapes are read,
 Chat Completions, Responses, Anthropic's Messages and Gemini's own
-(``generateContent``), streamed or not. :func:`reply_facts` extracts ``served_by``, ``end`` and errors on successful HTTP responses. This leaves the caller's reply unchanged and affects only the cost of failed Responses. The
+(``generateContent``), streamed or not. An answered model call is timed as its
+reply arrives (:func:`latency`): ``ttfb``, the seconds to its headers, ``ttft``, to its first piece, ``tpot``, the
+seconds each later output token took, ``reasoning_time``, ``stall`` and ``pieces``; a reply not streamed arrives
+whole and says ``null`` for each, never 0. A call keeps the provider's names for it: ``request_id``, its reply
+header, and the reply's own ``id``. :func:`reply_facts` extracts ``served_by``, ``end`` and errors on successful HTTP responses. This leaves the caller's reply unchanged and affects only the cost of failed Responses. The
 cost is the provider's when it says it (OpenRouter's ``usage.cost``), else an
 estimate from ``prices`` when one is given for exactly that model (the
 user's price list, ``nullius.prices``), marked as an estimate. A Responses object answered 200 that failed (its ``end``) with no usage
@@ -72,6 +76,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import bisect
 import hashlib
 import http.client
 import json
@@ -473,6 +478,153 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
             "usage": _usage(told) if told is not None else usage, "reasoning": "".join(thought)}
 
 
+def _piece(ev: dict) -> Optional[str]:
+    """What an event of a streamed reply carries of the model's output: ``output`` (text, a tool call, a refusal),
+    ``reasoning``, ``hidden`` for reasoning that is announced without its text, or None for one that carries none:
+    a role, a usage, a ping, a signature, an empty block's start."""
+    kind = ev.get("type")
+    if kind == "content_block_delta":            # Messages
+        d = (ev.get("delta") or {}).get("type")
+        return None if d == "signature_delta" else "reasoning" if d == "thinking_delta" else "output"
+    if kind == "content_block_start":
+        b = ev.get("content_block") or {}
+        if b.get("type") in ("thinking", "redacted_thinking"):
+            return "reasoning" if b.get("thinking") else "hidden"
+        return "output" if b.get("type") in ("tool_use", "server_tool_use") or b.get("text") else None
+    if kind in ("response.output_item.added", "response.output_item.done"):     # Responses
+        if (ev.get("item") or {}).get("type") == "reasoning":
+            return "hidden"
+        return "output" if kind.endswith(".done") else None      # an item that came whole (a computer call) is output once done
+    if isinstance(kind, str) and kind.endswith(".delta"):
+        return "reasoning" if "reasoning" in kind else "output"
+    for ch in ev.get("choices") or []:           # Chat Completions, and /completions' text
+        d = ch.get("delta") if isinstance(ch, dict) else None
+        if isinstance(d, dict) and (d.get("content") or d.get("tool_calls") or d.get("function_call") or d.get("refusal")):
+            return "output"
+        if isinstance(d, dict) and _chat_reasoning(d):
+            return "reasoning"
+        if isinstance(ch, dict) and ch.get("text"):
+            return "output"
+    for c in ev.get("candidates") or []:         # Gemini's own: a part's text or tool call, a thought's text
+        parts = [p for p in (c.get("content") or {}).get("parts") or [] if isinstance(p, dict)] if isinstance(c, dict) else []
+        if any(p.get("functionCall") or (p.get("text") and not p.get("thought")) for p in parts):
+            return "output"
+        if any(p.get("text") for p in parts):
+            return "reasoning"
+    return None
+
+
+def _pieces(body: bytes, marks: List[tuple]) -> tuple:
+    """The pieces of a streamed reply, in order, each (when it arrived, ``output`` or ``reasoning``), and when the
+    reply first announced reasoning without its text (None when it never did). ``marks``: each read of the stream as
+    (the bytes read by its end, when it ended), so an event arrived with the read that brought the end of its line."""
+    ends = [end for end, _ in marks]
+    got, announced, at = [], None, 0
+    for line in body.splitlines(keepends=True):  # cut as :func:`stream_lines` cuts them
+        at += len(line)
+        if not line.startswith(b"data:"):
+            continue
+        try:
+            ev = json.loads(line[5:])
+        except ValueError:
+            continue
+        try:
+            kind = _piece(ev) if isinstance(ev, dict) else None
+        except (AttributeError, TypeError):      # an event of the wrong shape is no piece: the others are still timed
+            kind = None
+        if kind in ("output", "reasoning", "hidden"):
+            when = marks[min(bisect.bisect_left(ends, min(at, len(body))), len(marks) - 1)][1]
+            if kind != "hidden":
+                got.append((when, kind))
+            elif announced is None:
+                announced = when
+    return got, announced
+
+
+TIMED = ("ttfb", "ttft", "reasoning_time", "tpot", "stall", "pieces")
+
+
+def latency(t0: float, body: bytes, marks: List[tuple], usage: Optional[dict], headers: Optional[float] = None) -> dict:
+    """How fast a model's reply came, for its call record, in seconds from the relay sending the call on (``t0``: a
+    call that opens its connection includes that) unless said otherwise.
+    ``ttfb``: to the reply's headers (``headers``, when they came). ``ttft``: to the first piece of the
+    reply, reasoning included when the provider streams it. ``reasoning_time``: how long it reasoned before its first
+    piece of output: from its first piece of reasoning, or from the reply announcing reasoning it had yet to show (a
+    summary may start late), whichever came first. ``tpot``: what each output token took after the first: from there,
+    or from the first piece of a reply that did not reason first, to the last piece, over the reply's token count,
+    its reasoning tokens among them; or, for a reply that counts reasoning it gives no sign of, from its first piece
+    of output to the last, over the others. ``stall``: the longest wait between two pieces. ``pieces``: how many
+    pieces it came in. Each is None, never 0, for a reply that cannot say: all of them for one not streamed (no
+    ``marks``), which arrives whole; ``tpot`` for one that came in one piece or names no token count.
+    Nothing here can stop a reply reaching its caller."""
+    out = dict.fromkeys(TIMED)
+    try:
+        if marks and headers is not None:
+            out["ttfb"] = round(max(0.0, headers - t0), 6) or None
+        got, announced = _pieces(body, marks) if marks else ([], None)
+        if got:
+            times = [t for t, _ in got]
+            said = [t for t, kind in got if kind == "output"]
+            thought_at = min((t for t in (announced, next((t for t, kind in got if kind == "reasoning"), None)) if t is not None), default=None)
+            out["ttft"], out["pieces"] = round(max(0.0, times[0] - t0), 6) or None, len(got)
+            if len(times) > 1:
+                out["stall"] = round(max(b - a for a, b in zip(times, times[1:])), 6) or None
+            if thought_at is not None and said and said[0] > thought_at:
+                out["reasoning_time"] = round(said[0] - thought_at, 6) or None
+            tokens, thought = ((usage or {}).get(k) or 0 for k in ("output", "reasoning"))
+            first, last = min(times[0], times[0] if thought_at is None else thought_at), times[-1]
+            if thought and thought_at is None:           # reasoning it counts and gives no sign of: its output alone is timed
+                first, last, tokens = (said[0], said[-1], tokens - thought) if said else (0.0, 0.0, 0)
+            if tokens > 1 and last > first:
+                out["tpot"] = round((last - first) / (tokens - 1), 6) or None
+    except Exception:
+        pass
+    return out
+
+
+def _spread(values: List[float]) -> dict:
+    """How many values, their mean, and their 50th and 99th percentiles, each read between its two nearest values."""
+    v = sorted(values)
+
+    def at(q):
+        lo, part = divmod((len(v) - 1) * q, 1)
+        return v[int(lo)] + (v[min(int(lo) + 1, len(v) - 1)] - v[int(lo)]) * part
+    return {"n": len(v), "mean": round(sum(v) / len(v), 6), "p50": round(at(0.5), 6), "p99": round(at(0.99), 6)}
+
+
+# A trial's or a job's latency, in the order a call unfolds: its name there, and the call's own key (None: its duration).
+SPREADS = (("ttfb", "ttfb"), ("ttft", "ttft"), ("reasoning", "reasoning_time"), ("tpot", "tpot"), ("stall", "stall"),
+           ("duration", None))
+
+
+def measured(calls: List[dict]) -> dict:
+    """What the answered model calls among ``calls`` (those :func:`latency` timed, but one whose reply holds an error
+    though its status was a success: no answer, as ``job.served`` reads it) measured, in seconds: for each of
+    ``SPREADS`` the values of the calls that measured it, ``duration`` being the whole call, the one a reply not
+    streamed has; and ``unmeasured``, the answered calls with no ``ttft`` (not streamed, or a stream that brought no
+    piece). A value that is no time (not a number, not finite, below 0, beyond what a float holds exactly) is not
+    one a call measured."""
+    number = lambda x: type(x) in (int, float) and 0 <= x <= 2 ** 53
+    timed = [c for c in calls if isinstance(c, dict) and "ttft" in c
+             and not (isinstance(c.get("reply"), dict) and c["reply"].get("error"))]
+    return dict({name: [c[key] for c in timed if number(c.get(key))] if key else
+                 [round(c["t1"] - c["t0"], 6) for c in timed if number(c.get("t0")) and number(c.get("t1")) and c["t1"] >= c["t0"]]
+                 for name, key in SPREADS}, unmeasured=sum(1 for c in timed if c["ttft"] is None))
+
+
+def spreads(values: dict) -> dict:
+    """The latency that what calls :func:`measured` comes to: for each of ``SPREADS``, the calls that measured it
+    (``n``) and their ``mean``, ``p50`` and ``p99``; ``unmeasured`` said rather than counted as 0. {} when none
+    was timed."""
+    out = {name: _spread(values[name]) for name, _ in SPREADS if values.get(name)}
+    return dict(out, unmeasured=values.get("unmeasured", 0)) if out else {}
+
+
+def latencies(calls: List[dict]) -> dict:
+    """The latency of the answered model calls among ``calls``: :func:`spreads` of what they :func:`measured`."""
+    return spreads(measured(calls))
+
+
 # -- serving providers: the pin a run sets, and what a reply says of who served it --
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9._-]+)*")
 
@@ -669,19 +821,46 @@ def _status(resp) -> Optional[str]:
     return f"{resp['status']}: {why}" if why else resp["status"]
 
 
+_ID = re.compile(r"[!-~]{1,200}")
+# A server's own timing, where each says it: (the object, its field, the name here, the field's unit in seconds).
+# vLLM's per-request metrics, Groq's usage, Cerebras's time_info, llama.cpp's timings.
+_SERVER_TIMES = (("metrics", "queue_time_ms", "queue", .001), ("metrics", "time_to_first_token_ms", "ttft", .001),
+                 ("metrics", "generation_time_ms", "generation", .001), ("metrics", "mean_itl_ms", "itl", .001),
+                 ("usage", "queue_time", "queue", 1), ("usage", "prompt_time", "prompt", 1),
+                 ("usage", "completion_time", "completion", 1), ("usage", "total_time", "total", 1),
+                 ("time_info", "queue_time", "queue", 1), ("time_info", "prompt_time", "prompt", 1),
+                 ("time_info", "completion_time", "completion", 1), ("time_info", "total_time", "total", 1),
+                 ("timings", "prompt_ms", "prompt", .001), ("timings", "predicted_ms", "generation", .001))
+
+
+def _an_id(v) -> Optional[str]:
+    return v if isinstance(v, str) and _ID.fullmatch(v) else None
+
+
+def _server_times(obj) -> dict:
+    """What ``obj`` (a reply, or an event of one) says its server took, by ``_SERVER_TIMES``, in seconds."""
+    out = {}
+    for where, field, name, unit in _SERVER_TIMES:
+        v = obj[where].get(field) if isinstance(obj.get(where), dict) else None
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e9:
+            out[name] = round(v * unit, 6)
+    return out
+
+
 def _facts(path: str, body: bytes, streamed: bool) -> dict:
-    served, end, error, ends, errors = None, None, None, {}, {}
+    served, end, error, ends, errors, own, timing = None, None, None, {}, {}, None, {}
     if named(path):                              # Gemini: the first candidate's finishReason, else why the prompt was blocked
         for ch in _gemini_chunks(body, streamed):
             first = ch["candidates"][0] if isinstance(ch.get("candidates"), list) and ch["candidates"] else None
             blocked = _name(ch["promptFeedback"].get("blockReason")) if isinstance(ch.get("promptFeedback"), dict) else None
             end = _name(first.get("finishReason") if isinstance(first, dict) else None) or (blocked and f"blocked: {blocked}") or end
             error = error or _an_error(ch.get("error"))
+            own = own or _an_id(ch.get("responseId"))
     elif not streamed:
         got = json.loads(body)
         if not isinstance(got, dict):
             return {}
-        served, error = _provider(got), _an_error(got.get("error"))
+        served, error, own, timing = _provider(got), _an_error(got.get("error")), _an_id(got.get("id")), _server_times(got)
         _choices(got.get("choices"), ends, errors)
         if got.get("type") == "message":
             end = _name(got.get("stop_reason"))
@@ -700,6 +879,9 @@ def _facts(path: str, body: bytes, streamed: bool) -> dict:
             # the latest event that names one; routing facts that mark no single named endpoint leave none
             served = _provider(ev) if _routing_facts(ev) is not None else (_provider(ev) or served)
             kind = ev.get("type")
+            inner = ev.get("response") if isinstance(ev.get("response"), dict) else ev.get("message") if isinstance(ev.get("message"), dict) else {}
+            own = own or _an_id(ev.get("id")) or _an_id(inner.get("id"))          # a chunk's, a Responses object's, a message's
+            timing.update(_server_times(ev), **_server_times(inner))
             if kind == "error":                  # Messages' error event, or a Responses one
                 error = error or _an_error(ev.get("error")) or _an_error({k: v for k, v in ev.items() if k != "type"})
             elif isinstance(ev.get("error"), dict):     # an error chunk under a 200
@@ -716,16 +898,18 @@ def _facts(path: str, body: bytes, streamed: bool) -> dict:
     if error is None and errors:
         i = min(errors)
         error = dict(errors[i], choice=i)
-    return {k: v for k, v in (("served_by", served), ("end", end), ("error", error)) if v is not None}
+    return {k: v for k, v in (("served_by", served), ("end", end), ("error", error), ("id", own), ("timing", timing or None))
+            if v is not None}
 
 
 def reply_facts(path: str, body: bytes, streamed: bool) -> dict:
     """What a reply says besides what :func:`read_reply` reads, read apart from
     it: the serving provider that answered (``served_by``), how it ended
     (``end``: ``finish_reason``, ``stop_reason``, a Responses status or Gemini's
-    ``finishReason``; one per choice, by index, when there are several) and an error it holds though its
+    ``finishReason``; one per choice, by index, when there are several), an error it holds though its
     status was a success (``error``: code, type and message; a top-level one
-    whatever else the reply holds, else a choice's). A fact of the wrong type
+    whatever else the reply holds, else a choice's), its own ``id``, to find it in the provider's logs, and
+    ``timing``, what its server says it took, in seconds, each as that server defines it (``_SERVER_TIMES``). A fact of the wrong type
     is left out, and a reply that cannot be read gives none: nothing here can
     stop a reply reaching its caller."""
     try:
@@ -1283,6 +1467,8 @@ class Relay:
                 return
         t0 = time.time()
         conn, r, back, body = None, None, [], b""
+        marks: List[tuple] = []                  # a streamed reply's reads: (the bytes read by its end, when), for its latency
+        headers_at = None                        # when the reply's headers came
         cut = False                              # the reply was cut off: the call may have been billed
         sent_headers: Dict[str, str] = {}
         cut_off = None
@@ -1291,6 +1477,7 @@ class Relay:
             facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts, bool(gemini))
             conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
+            headers_at = time.time()
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
         except Exception as e:
             status, kind = 502, "application/json"
@@ -1345,6 +1532,9 @@ class Relay:
                    "model_asked": asked, "status": status,
                    "request": dict(_request_tail(req), sha256=_digest(req)) if isinstance(req, dict) else {},
                    "headers": sorted(k.lower() for k in forwarded(h.headers))}        # the names sent on, never a value
+            asked_as = r is not None and _an_id(r.getheader("x-request-id") or r.getheader("request-id"))
+            if asked_as:                         # the provider's own name for the call, to find it in its logs
+                rec["request_id"] = _clean(asked_as, self.secrets)
             if state is not None:
                 rec.update({k: state[k] for k in ("model", "model_asked")})
             if side or (state is not None and state["side"]):
@@ -1365,6 +1555,9 @@ class Relay:
                     rec["reply"] = read_reply(rest, body, streamed)
                 except Exception:                # a field of a type no API gives: unread, the call recorded all the same
                     rec["reply"] = {}
+                if status == 200 and h.command == "POST" and not retrieval and (
+                        COMPLETION.search(rest.split("?")[0]) or (gemini and gemini[1] == "streamGenerateContent")):
+                    rec.update(latency(t0, body, marks, rec["reply"].get("usage"), headers_at))
                 try:
                     rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), self.secrets).items()
                                          if k not in rec["reply"]})
@@ -1466,6 +1659,7 @@ class Relay:
                         whole = True
                         break
                     parts.append(chunk)
+                    marks.append(((marks[-1][0] if marks else 0) + len(chunk), time.time()))
                     try:
                         h.wfile.write(chunk)
                         h.wfile.flush()

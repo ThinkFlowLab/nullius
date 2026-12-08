@@ -115,6 +115,7 @@ def job_detail(job: parse.Job) -> dict:
     data["mean_score_planned"] = job.mean_score_planned
     data["score_summary"] = job.score_summary
     data["complement"] = job.complement
+    data["latency"] = by_call.latency(t.dir for t in job.trials)      # over every call of its trials, as its page's Latency
     for trial, raw in zip(job.trials, data["trials"]):
         raw["outcome_label"] = trial.outcome_label
         raw["ended_label"] = trial.ended_label
@@ -182,6 +183,14 @@ def _secs(value) -> str:
     return "—" if value is None else f"{value:.2f}s"
 
 
+def _latency_lines(latency: dict) -> list:
+    """A trial's or a job's latency as the pages' Latency table says it, under its name: a line a measure, indented
+    as its row is; none when no call was timed."""
+    rows = [f"    {'  ' * depth}{label}: {x['n']} call{'' if x['n'] == 1 else 's'} · mean {parse.lasted(x['mean'])} · "
+            f"p50 {parse.lasted(x['p50'])} · p99 {parse.lasted(x['p99'])}" for key, label, depth in parse.LATENCY if (x := latency.get(key))]
+    return ["  latency:", *rows] if rows else []
+
+
 def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     doc = trial_detail(job, trial)
     t, vocab = trial, doc["vocab"]
@@ -200,11 +209,14 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     if checks:
         print("  checks: " + " · ".join(checks))
     cost = "—" if t.cost_usd is None else f"${t.cost_usd:.4f}"
+    thought = (doc["trajectory"] or {}).get("total_reasoning_tokens")
     print(f"  usage: input {t.n_input_tokens} · cached {t.n_cache_tokens} · "
-          f"output {t.n_output_tokens} · cost {cost} (estimated)")
+          f"output {t.n_output_tokens}{'' if thought is None else f' (reasoning {thought})'} · cost {cost} (estimated)")
     print(f"  time: total {_secs(t.dur_total)} · env {_secs(t.dur_env)} · "
           f"setup {_secs(t.dur_agent_setup)} · agent {_secs(t.dur_agent)} · "
           f"verifier {_secs(t.dur_verifier)}")
+    for line in _latency_lines(t.latency):
+        print(line)
     print(f"  evidence: trajectory {'recorded' if t.has_trajectory else 'absent'} · "
           f"trace {'recorded' if t.has_trace else 'absent'} · "
           f"reward {'recorded' if t.reward is not None else 'absent'}")
@@ -362,6 +374,8 @@ def _show(args) -> int:
     bands = row["score_bands"]
     if bands:
         print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
+    for line in _latency_lines(by_call.latency(t.dir for t in job.trials)):
+        print(line)
     summary = job.score_summary
     if summary:
         print(f"  score over {summary['units']} complete units: mean {summary['mean']:.4f}, best of {summary['attempts']} {summary['best']:.4f}"

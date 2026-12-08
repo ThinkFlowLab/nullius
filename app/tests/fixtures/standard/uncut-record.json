@@ -31,7 +31,16 @@
     "n_cache_tokens": 0,
     "cost_usd": null,
     "cost_from": null,
-    "n_model_calls": 1
+    "n_model_calls": 1,
+    "latency": {
+      "duration": [
+        "mean",
+        "n",
+        "p50",
+        "p99"
+      ],
+      "unmeasured": 1
+    }
   },
   "standard": {
     "benchmark": "fakebench",

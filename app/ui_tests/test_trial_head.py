@@ -88,10 +88,30 @@ class TrialHead(unittest.TestCase):
                     self.assertEqual("Prompt growth" in html, bool(traj and traj.token_series))      # no section with nothing in it
             native = panel(trial, None, [dict(step_id=1, sent=100, cached=20, new=80, completion=30)])
             self.assertIn('class="spark-col"', native)
+            # a bar is as tall as its prompt: a call's new tokens keep 3px of it, and a call that sent none draws no such part
+            grown = panel(trial, None, [dict(step_id=i, sent=s, cached=c, new=s - c, completion=0)
+                                        for i, (s, c) in enumerate(((1000, 0), (1120, 1110), (1120, 1120)))])
+            self.assertEqual([re.findall(r'class="(sp-\w+)" style="height:([\d.]+)px"', col) for col in grown.split('class="spark-col"')[1:]],
+                             [[("sp-fresh", "50.0")], [("sp-fresh", "3"), ("sp-cached", "53.0")], [("sp-cached", "56.0")]])
             empty = SimpleNamespace(n_input_tokens=0, n_cache_tokens=0, n_output_tokens=0)
             self.assertEqual(str(panel(empty, None)).strip(), "")                # nor a panel: a control calls no model
             empty.n_output_tokens = 12
             self.assertIn('id="usage-mix"', panel(empty, None))
+            # latency: a row a measure over the calls that measured it, the whole call first and what it holds indented
+            # under it (TTFB inside TTFT); none measured, no table
+            self.assertNotIn('id="usage-latency"', html)
+            empty.latency = {"ttft": {"n": 6, "mean": 0.462074, "p50": 0.401347, "p99": 1.2}, "unmeasured": 2,
+                             "ttfb": {"n": 6, "mean": 0.2, "p50": 0.2, "p99": 0.2},
+                             "tpot": {"n": 5, "mean": 0.027787, "p50": 0.0005, "p99": 0.035064},
+                             "duration": {"n": 8, "mean": 75.0, "p50": 2.5, "p99": 130.0}}
+            table = panel(empty, None).partition('id="usage-latency"')[2].partition("</table>")[0]
+            self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
+                             ["Calls Mean p50 p99", "Duration 8 1.25m 2.50s 2.17m", "TTFT 6 462.07ms 401.35ms 1.20s",
+                              "TTFB 6 200.00ms 200.00ms 200.00ms", "TPOT 5 27.79ms 500µs 35.06ms"])
+            self.assertEqual(re.findall(r'--depth:(\d)">(\w+)<', table), [("0", "Duration"), ("1", "TTFT"), ("2", "TTFB"), ("1", "TPOT")])
+            empty.n_output_tokens = 0                                            # calls timed that counted no token: the table alone
+            self.assertIn('id="usage-latency"', panel(empty, None))
+            self.assertNotIn('Tokens', panel(empty, None))
 
     def test_a_value_the_trial_has_not_has_no_cell_and_no_dash(self):
         """No verifier record: no Reward. No trajectory: no Steps. No agent
@@ -339,6 +359,13 @@ class DurationTwins(unittest.TestCase):
         program = rule.group(0) + "process.stdout.write(JSON.stringify(" + json.dumps(self.VALUES) + ".map(secs)))"
         drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(drawn, [web.app.jinja_env.filters["secs"](v) for v in self.VALUES])
+
+    def test_a_calls_latency_reads_as_a_spans_duration_wherever_it_is_printed(self):
+        nsdur = web.app.jinja_env.filters["nsdur"]
+        values = (0.0000004, 0.0005, 0.0009996, 0.0012, 0.035064, 0.9999996, 1.2, 59.994, 59.996, 130)
+        drawn = [parse.lasted(v) for v in values]                 # the tables', the commands' and the conversation's text
+        self.assertEqual(drawn, [nsdur(round(v * 1e9)) for v in values])
+        self.assertEqual(drawn, ["400ns", "500µs", "1.00ms", "1.20ms", "35.06ms", "1.00s", "1.20s", "59.99s", "1.00m", "2.17m"])
 
 
 if __name__ == "__main__":

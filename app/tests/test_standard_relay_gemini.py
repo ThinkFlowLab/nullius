@@ -141,9 +141,14 @@ class GeminiTest(unittest.TestCase):
         self.assertEqual((rec["model"], rec["request"]["stream"], rec["reply"]["text"], rec["reply"]["end"]),
                          ("gemini-run", True, "hello", "STOP"))
         self.assertEqual(rec["reply"]["usage"], {"input": 10, "output": 2, "cached": 0, "reasoning": 0})
+        self.assertEqual((rec["pieces"], rec["ttft"] > 0, rec["ttfb"] > 0), (2, True, True))    # timed as any stream of events
         status, got = self.post(r, "u1", "/models/gemini-run:streamGenerateContent", ask())     # no alt=sse: a JSON array
         self.assertEqual((status, json.loads(got)), (200, CHUNKS))
-        self.assertEqual((r.calls("u1")[-1]["reply"]["text"], r.calls("u1")[-1]["reply"]["usage"]["output"]), ("hello", 2))
+        rec = r.calls("u1")[-1]
+        self.assertEqual((rec["reply"]["text"], rec["reply"]["usage"]["output"]), ("hello", 2))
+        self.assertEqual({k: rec[k] for k in relay.TIMED}, dict.fromkeys(relay.TIMED))          # an answer that came whole: none timed
+        self.post(r, "u1", "/models/gemini-run:countTokens", ask())
+        self.assertNotIn("ttft", r.calls("u1")[-1])                                             # a token count is no answer
 
     def test_googles_refusals_reach_the_caller_and_name_the_units_failure(self):
         r = self.relay()

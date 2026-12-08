@@ -1,6 +1,7 @@
 {% from 'runs/_live_board.html' import live_panel %}
 {% from 'runs/_execution.html' import execution_strip %}
 {% from 'traces/_attempts.html' import attempt_count %}
+{% from 'traces/_usage.html' import latency_table %}
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% block title %}{{ job.job_id }} · Nullius{% endblock %}
@@ -634,6 +635,12 @@
     {%- if job_cap %}
     <p class="small faint" id="reruns-cap">Spending cap for the whole run {{ job_cap.max_usd|cap }} · {% if job_cap.unknown %}spend unknown{% else %}{{ job_cap.spent_usd|cap }} spent{% endif %}</p>
     {%- endif %}
+  </details>
+  {% endif %}
+  {% if latency %}
+  <details id="latency" open>
+    <summary><span class="tw"></span>Latency<span class="end"></span></summary>
+    {{ latency_table(latency, 'job-latency') }}
   </details>
   {% endif %}
   {% if job.harbor_command %}

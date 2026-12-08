@@ -29,6 +29,7 @@ from datetime import datetime
 
 from nullius.compare import comparison, flags
 from nullius.runs import failure_analysis, parse
+from nullius.traces import calls as by_call
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 3
@@ -50,6 +51,18 @@ exit codes:
 With --json, stdout is exactly one JSON document; everything else goes to stderr.
 """
 
+# The latency a comparison reads off each column: (its key, the measure, the statistic) of ``calls.latency`` over
+# the calls of its cohort's trials, in the Latency table's order.
+LATENCY = tuple((f"{key}_{stat}", key, stat) for key, *_ in parse.LATENCY if key in ("duration", "ttft", "tpot")
+                for stat in ("p50", "p99"))
+
+
+def latency_of(job: parse.Job) -> dict:
+    """The column's latency by ``LATENCY``'s keys, in seconds: None where its calls measured none."""
+    pooled = by_call.latency(t.dir for t in job.trials)
+    return {name: (pooled.get(key) or {}).get(stat) for name, key, stat in LATENCY}
+
+
 # The totals the page's summary table reads off each column's Job, in its
 # order. Each is a Job property over the cohort's trials.
 TOTALS = (
@@ -67,6 +80,7 @@ TOTALS = (
     ("total_output_tokens", "Output tokens"),
     ("total_cost_usd", "Cost (estimated)"),
     ("duration_min", "Run wall time"),
+    *((name, f"{label} {stat}") for name, key, stat in LATENCY for k, label, _ in parse.LATENCY if k == key),
 )
 
 
@@ -101,6 +115,7 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "cache_ratio": _ratio(job.total_cache_tokens, job.total_input_tokens),
         "total_output_tokens": job.total_output_tokens,
         "total_cost_usd": job.total_cost_usd,
+        **latency_of(job),
     }
     if cohort == "whole":
         # A subset of parallel trials has no planned trial count, nor a truthful wall-clock interval.
@@ -159,6 +174,8 @@ def _cell(key: str, value) -> str:
         return f"{value:.2f}"
     if key == "duration_min":
         return f"{value:.0f}m"
+    if any(key == name for name, _, _ in LATENCY):
+        return parse.lasted(value)
     return str(value)
 
 
@@ -188,7 +205,8 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
         print("  note: a run records no dataset; its tasks cannot be matched by name alone")
     rows = [("Model", [c["model_label"] or "—" for c in columns])]
     for key, label in TOTALS:
-        if key not in columns[0]["totals"]:
+        if key not in columns[0]["totals"] or (any(key == name for name, _, _ in LATENCY)
+                                               and all(c["totals"][key] is None for c in columns)):
             continue
         if key == "mean_score":
             if all(c["totals"]["mean_score"] is None for c in columns):

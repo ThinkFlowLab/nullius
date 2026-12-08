@@ -151,12 +151,19 @@ class JobShow(Scratch):
         from dataclasses import asdict
         from tests.test_parse import IDENTITY, SCORED, SECRET as OPTION_SECRET, standard_job
         standard_job(self.tmp, "scored", [1.0, 0.5, 0.0, None], bench=SCORED)
+        for folder, firsts in (("t-0__u0000", (0.1, 0.2, 0.3)), ("t-1__u0001", (1.0,))):      # the calls two of its trials kept
+            os.makedirs(os.path.join(self.tmp, "scored", folder, "agent"), exist_ok=True)
+            with open(os.path.join(self.tmp, "scored", folder, "agent", "calls.jsonl"), "w") as f:
+                f.writelines(json.dumps({"status": 200, "t0": 5.0, "t1": 7.0, "ttft": first, "tpot": None}) + "\n" for first in firsts)
         out = self.sh("runs.cli", "show", self.tmp, "scored", "--json")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn(OPTION_SECRET, out.stdout + out.stderr)              # the option filed under a credential's name
         doc = json.loads(out.stdout)
         self.assertEqual(doc["identity"], dict(IDENTITY, served={"calls": {"DeepInfra": 4}, "unnamed": 0, "held": {"m-1": True}}))
         self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"]), (0.5, 0.375, {}))
+        # its latency is over every call of its trials (the middle of the four), never a mean of each trial's own
+        self.assertEqual(doc["latency"], {"ttft": {"n": 4, "mean": 0.4, "p50": 0.25, "p99": 0.979},
+                                          "duration": {"n": 4, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 0})
         # Every earlier field keeps the parsed value, including each trial's details.
         job = parse.load_all([self.tmp])[0]
         self.assertEqual(doc["score_summary"], job.score_summary)
@@ -167,10 +174,12 @@ class JobShow(Scratch):
             raw.update(outcome_label=trial.outcome_label, ended_label=trial.ended_label, is_infra=trial.is_infra,
                        is_regression=trial.is_regression, has_trace=trial.has_trace)
         before = json.loads(json.dumps(before, default=lambda value: value.isoformat()))
-        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement"}  # each checked above
+        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement", "latency"}  # each checked above
         self.assertEqual({k: v for k, v in doc.items() if k not in apart}, {k: v for k, v in before.items() if k not in apart})
-        self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n",
-                      self.sh("runs.cli", "show", self.tmp, "scored").stdout)
+        text = self.sh("runs.cli", "show", self.tmp, "scored").stdout
+        self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n", text)
+        self.assertIn("  latency:\n    Duration: 4 calls · mean 2.00s · p50 2.00s · p99 2.00s\n"          # the whole call, then what it holds
+                      "      TTFT: 4 calls · mean 400.00ms · p50 250.00ms · p99 979.00ms\n", text)
 
     def test_a_job_folder_of_several_agents_gives_its_views_as_its_page_does(self):
         job = os.path.join(self.tmp, "pair")
@@ -296,6 +305,15 @@ class TrialShow(Scratch):
         self.assertEqual(doc["trial"]["exception_message"], "401 for api_key=[REDACTED]")
         self.assertIsNone(doc["trajectory"])
         self.assertEqual(doc["steps"], [])
+
+    def test_the_usage_line_says_the_reasoning_tokens_its_trajectory_counts_among_the_output(self):
+        agent = os.path.join(errored_job(self.tmp), "task-a__x1", "agent")
+        os.makedirs(agent)
+        with open(os.path.join(agent, "trajectory.json"), "w", encoding="utf-8") as fh:
+            json.dump({"schema_version": "ATIF-v1.6", "steps": [{"step_id": 1, "source": "agent", "message": "ok"}],
+                       "final_metrics": {"extra": {"total_reasoning_tokens": 7}}}, fh)
+        out = self.sh("runs.cli", "show", self.tmp, "errored-job", "task-a__x1")
+        self.assertIn(" (reasoning 7) · cost", out.stdout)
 
     def test_a_credential_in_the_trajectory_is_redacted_on_the_way_out(self):
         # a synthetic trajectory whose message, tool name, target and
@@ -446,6 +464,24 @@ class CompareCounts(unittest.TestCase):
             compare_cli._print(view)
         self.assertRegex(out.getvalue(), r"(?m)^  Infra errors\s+0\s+0$")
         self.assertRegex(out.getvalue(), r"(?m)^  Broke tests\s+0\s+—$")
+
+    def test_the_latency_rows_are_over_the_calls_of_the_trials_compared(self):
+        from nullius.compare import comparison
+        from tests.test_comparison import job, selected, timed, trial
+        tmp = tempfile.mkdtemp(prefix="nullius-compare-latency-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        kept = lambda name, firsts: timed(os.path.join(tmp, name), firsts)
+        slow = job([trial("a", dir=kept("slow-a", (0.2, 0.4))), trial("b", dir=kept("slow-b", (3.0,)))], job_id="slow")
+        fast = job([trial("a", dir=kept("fast-a", (0.1,)))], job_id="fast")
+        whole, matched = (comparison.build(selected(slow, fast), cohort) for cohort in ("whole", "matched"))
+        p50 = lambda view: [c["totals"]["ttft_p50"] for c in compare_cli.document(view)["runs"]]
+        self.assertEqual((p50(whole), p50(matched)), ([0.4, 0.1], [0.3, 0.1]))      # task b's call leaves with its trial
+        out = io.StringIO()
+        with redirect_stdout(out):
+            compare_cli._print(matched)
+        self.assertRegex(out.getvalue(), r"(?m)^  TTFT p50\s+300\.00ms\s+100\.00ms$")
+        self.assertRegex(out.getvalue(), r"(?m)^  Duration p99\s+2\.00s\s+2\.00s$")
+        self.assertNotIn("TPOT", out.getvalue())                                      # no call measured it: no row
 
 
 if __name__ == "__main__":

@@ -724,18 +724,22 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.failed-chip::before { background: var(--bad); }
 
 /* Prompt-growth strip (trial view): one column per LLM call, height ∝ prompt
-   tokens. The cached part sits under the fresh part with a hairline gap, so a
-   flat cached band beneath a growing total — the caching defect's signature —
-   reads at a glance. Single series, so identity comes from the heading and
-   the two-chip legend, not a palette. */
-.spark { display: flex; align-items: flex-end; gap: 2px; height: 64px; margin-top: .4rem; }
+   tokens. The cached part sits under the fresh part, so a flat cached band
+   beneath a growing total — the caching defect's signature — reads at a
+   glance. Single series, so identity comes from the heading and the two-chip
+   legend, not a palette. A column answers the pointer over the strip's whole
+   height and its gap, so moving along the calls never drops out; columns
+   narrow and then touch, so a run of any length fits its panel. */
+.spark { display: flex; height: 64px; margin-top: .4rem; }
 .spark-col {
   display: flex; flex-direction: column; justify-content: flex-end;
-  flex: 0 1 10px; min-width: 3px; cursor: help;
+  flex: 0 1 12px; min-width: 0; cursor: help; transition: opacity .12s;
 }
-.spark-col:hover .sp-fresh { background: var(--accent-strong); }
-.sp-fresh { background: var(--accent); border-radius: 2px 2px 0 0; }
-.sp-cached { background: var(--text-faint); opacity: .5; margin-top: 2px; border-radius: 1px; }
+.spark:has(.spark-col:hover) .spark-col:not(:hover) { opacity: .35; }
+.spark-col > span { margin-right: clamp(0px, (100% - 5px) * 999, 2px); }   /* a gap while the column can afford one */
+.spark-col > :first-child { border-radius: 2px 2px 0 0; }
+.sp-fresh { background: var(--accent); }
+.sp-cached { background: var(--text-faint); opacity: .5; }
 .chip.sp-fresh-chip::before { background: var(--accent); }
 .chip.sp-cached-chip::before { background: var(--text-faint); }
 /* one call's tokens, when there is no growth to chart: from cache, new, written */
@@ -745,6 +749,19 @@ button.seg:hover { filter: brightness(1.25); }
 .mix-new { background: var(--accent); }
 .mix-out { background: var(--accent-strong); }
 .chip.mix-out-chip::before { background: var(--accent-strong); }
+/* A chip of either legend dims the parts it does not count in the bar above it, as the phase bar's chips do;
+   the cached part, dimmed at rest, is then fully lit. */
+.mix-bar > span, .spark-col > span { transition: opacity .12s; }
+.mix-bar:has(+ .legend .sp-fresh-chip:hover) > :not(.mix-new),
+.mix-bar:has(+ .legend .sp-cached-chip:hover) > :not(.mix-cached),
+.mix-bar:has(+ .legend .mix-out-chip:hover) > :not(.mix-out),
+.spark:has(+ .legend .sp-fresh-chip:hover) .sp-cached,
+.spark:has(+ .legend .sp-cached-chip:hover) .sp-fresh { opacity: .12; }
+.mix-bar:has(+ .legend .sp-cached-chip:hover) > .mix-cached,
+.spark:has(+ .legend .sp-cached-chip:hover) .sp-cached { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .mix-bar > span, .spark-col, .spark-col > span { transition: none; }
+}
 
 /* ---- agent trace waterfall ---- */
 /* Bars are placed on ONE global axis spanning the whole trace, never relative
@@ -789,6 +806,8 @@ button.seg:hover { filter: brightness(1.25); }
   display: flex; align-items: center; gap: .3rem; min-width: 0;
   padding-left: min(calc(var(--depth, 0) * 14px), 25%);
 }
+/* A table row's name, as deep as it sits inside the rows above it: the same step. */
+.depth { display: inline-block; padding-left: calc(var(--depth, 0) * 14px); }
 .wf-chev, .wf-chev-gap { width: 14px; flex: none; }
 .wf-chev {
   border: none; background: none; cursor: pointer; padding: 0;

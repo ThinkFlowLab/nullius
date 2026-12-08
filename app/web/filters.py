@@ -10,7 +10,7 @@ from flask import g, jsonify, render_template, request, url_for
 
 from nullius import providers
 from nullius.judge import client as judge_client
-from nullius.runs import classify
+from nullius.runs import classify, parse
 from nullius import workspace
 from nullius.standard.calls import ledger
 from nullius.standard.contract import ports, definitions
@@ -262,6 +262,12 @@ def _nsoff(value):
 def _provider(value):
     """A judge record's provider by its name in the registry (``local``, an old name, read as ``custom``)."""
     return providers.label(judge_client._choice(value))
+
+
+# The latency table's rows, a global so the macro that draws it reads them wherever it is imported, and its times
+# as the commands print them.
+app.jinja_env.globals["LATENCY"] = parse.LATENCY
+app.jinja_env.filters["lasted"] = parse.lasted
 
 
 @app.context_processor
