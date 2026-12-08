@@ -6,8 +6,8 @@ import os
 import sys
 from typing import Dict, List
 
-from jobs import (LIMITS, NO_LIMITS, LoopCase, Trial, adapter, load, run, trial, write, write_job, write_json,
-                  write_trial)
+from jobs import (LIMITS, NO_LIMITS, LoopCase, Result, Trial, adapter, load, run, trial, write, write_job,
+                  write_json, write_trial)
 
 FIVE = {"pass", "time_limit", "exception", "no_score", "verifier_failed"}
 SEVEN = FIVE | {"step_limit", "output_limit"}
@@ -543,15 +543,24 @@ class OutputLimitUnreadable(LoopCase):
 
 
 class CountsInsideAGroup(LoopCase):
-    def test_two_found_classes_split_a_group_three_to_one(self) -> None:
+    """A group of four failing trials beside a passing trial and a failing trial of another group that match the same
+    rules, classes and flags: a group counts its own trials only."""
+
+    def group_round(self, classes: Dict[str, List[str]]) -> Result:
         trials = []
         for i, mark in enumerate("aaab"):
             t = trial(f"g{i}__r", f"bench/g{i}", 0.0)
             t.files = {"agent/notes.txt": f"cause {mark}\n"}
             trials.append(t)
         trials += [trial(f"p{i}__r", f"bench/p{i}", 1.0) for i in range(4)]
-        run_dir = write_job(self.jobs, "run", "alpha", "harbor", trials)
-        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        trials[4].files = {"agent/notes.txt": "cause a\n"}
+        other = trial("x__r", "bench/x", None)
+        other.exception = ("ValueError", "boom")
+        other.files = {"agent/notes.txt": "cause a\n"}
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", trials + [other])
+        named = os.path.join(self.tmp, "classes.json")
+        write_json(named, {"trials": {t: {"classes": c, "flags": c} for t, c in classes.items()}})
+        self.set_adapter(adapter("alpha", NO_LIMITS, {"classes": f"test -d {{job_dir}} && cp {named} {{out_json}}"}))
         r = self.read_in(run_dir, None, "hidden")
         self.assertEqual(r.code, 0, r.out + r.err)
         write_json(os.path.join(self.loop, "found-classes.json"), {"schema": "run-to-fix.found-classes/v1", "rules": [
@@ -560,8 +569,23 @@ class CountsInsideAGroup(LoopCase):
             {"id": "z", "meaning": "No trial.", "file": "agent/notes.txt", "regex": "cause z"}]})
         r = run(["classify", "--loop", self.loop])
         self.assertEqual(r.code, 0, r.out + r.err)
-        (group,) = load(self.round_file("groups.json"))["groups"]
+        return r
+
+    def group(self) -> dict:
+        (group,) = [g for g in load(self.round_file("groups.json"))["groups"] if g["signature"] == "verifier_failed"]
         self.assertEqual(group["trials"], 4)
+        return group
+
+    def test_two_found_classes_split_a_group_three_to_one(self) -> None:
+        r = self.group_round({})
+        group = self.group()
         self.assertEqual({k: v for k, v in group["found_classes"].items() if v}, {"a": 3, "b": 1})
+        self.assertEqual(load(self.round_file("groups.json"))["found_classes"]["a"]["trials"], 5)
         self.assertEqual(group["agent_classes"], {"classes": {}, "flags": {}})
         self.assertIn("found: a 3, b 1\n", r.out)
+
+    def test_an_agent_class_counts_the_group_s_trials(self) -> None:
+        self.group_round({"g0__r": ["loops"], "p0__r": ["loops"], "x__r": ["loops"]})
+        self.assertEqual(self.group()["agent_classes"], {"classes": {"loops": 1}, "flags": {"loops": 1}})
+        agent = load(self.round_file("groups.json"))["agent_classes"]
+        self.assertEqual((agent["classes"], agent["flags"]), ({"loops": 3}, {"loops": 3}))
