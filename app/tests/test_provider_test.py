@@ -161,6 +161,9 @@ class Results(unittest.TestCase):
         url = "http://gem:8000/v1beta/models?pageSize=1000"
         got = providers.test("custom:GEM", gem, opener=Fake({url: google_400(url, "Key gem-plain-0123456789 is not enabled here.")}))
         self.assertEqual(got["error"], "HTTP 400: Key [REDACTED] is not enabled here.")
+        # quoted across the cut to 300 characters: cut out first
+        got = providers.test("custom:GEM", gem, opener=Fake({url: google_400(url, "x" * 270 + "Key gem-plain-0123456789")}))
+        self.assertNotIn("gem-plain", got["error"])
 
     def test_a_wrong_key_also_accepted_means_the_server_checks_none(self):
         got = self.run_one(200, wrong=200)

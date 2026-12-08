@@ -1150,6 +1150,57 @@ class OnHost(HostBase):
         launch = next(c for c, _ in self.calls if c[0] == "ssh" and "setsid nohup" in c[-1])
         self.assertIn("HF_ENDPOINT=https://hf-mirror.com;", launch[-1])
 
+    def test_the_copy_back_after_the_part_ended_is_made_again_and_a_job_left_on_the_host_is_said(self):
+        """The look that reads the part's exit code (the host's second) also copies the job back. One that fails is
+        made again at the next look; three in a row fail the run, and a Stop said meanwhile keeps it stopped: each
+        run says the job did not come back."""
+        said = "rsync: connection unexpectedly closed (0 bytes received so far) [Receiver]"
+        gone = f"the job did not come back from bench: {said}"
+        for fails, stop, made, end in ((2, False, [12, 12, 0], ("done", 0, None)), (9, False, [12, 12, 12], ("failed", 0, gone)),
+                                       (9, True, [12, 12], ("stopped", 130, gone))):
+            with self.subTest(fails=fails, stop=stop):
+                self.polls, after = 0, []
+                def answer(argv, timeout=0, stdin=None, fails=fails, stop=stop, after=after):
+                    if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls >= 2:     # a copy back, the part ended
+                        after.append(12 if len(after) < fails else 0)
+                        if stop and len(after) == 1:
+                            ex.stop()
+                        if after[-1]:
+                            return 12, said + "\n"
+                    return self.answer(argv, timeout, stdin)
+                ex = execution.Execution(self.plan, root=str(self.tmp / f"runs-{fails}-{stop}"), run=answer, key="k" * 20)
+                self.wait(ex.start())
+                self.assertEqual(after, made, ex.lines)
+                self.assertEqual((ex.state, ex.exit_code, ex.error), end, ex.lines)
+                self.assertEqual(ex.lines[-1][0], "✓" if end[0] == "done" else "✕", ex.lines)
+                if end[2]:                  # Copy back, after a restart: its record keeps why the job is still on the host
+                    rec, plan = execution.recorded(ex.dir)
+                    back = execution.Execution(execution.Plan.from_dict(plan), root=ex.root, run=self.answer, key="k" * 20, record=rec)
+                    back.copy_back()._copying.join(10)
+                    self.assertEqual((back.state, back.exit_code, back.error, back.unsynced), (end[0] if stop else "done", end[1], None, None), back.lines)
+                    self.assertEqual((back.lines[-1], "unsynced" in execution.recorded(ex.dir)[0]), ("✓ the job came back from bench", False))
+                    self.assertRaisesRegex(ValueError, "left no job on a host", back.copy_back)
+
+    def test_while_copy_back_copies_nothing_else_runs_in_its_folder(self):
+        """A second Copy back, one more part and a Delete wait for the copy to be over: each is refused meanwhile."""
+        failing, go = [True], threading.Event()
+        def answer(argv, timeout=0, stdin=None):
+            if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls >= 2:
+                if failing[0]:
+                    return 12, "rsync: connection unexpectedly closed (0 bytes received so far) [Receiver]\n"
+                go.wait(10)
+            return self.answer(argv, timeout, stdin)
+        ex = self.wait(execution.Execution(self.plan, root=str(self.tmp / "runs"), run=answer, key="k" * 20).start())
+        execution.EXECUTIONS[ex.id] = ex
+        self.assertEqual((ex.state, ex.exit_code), ("failed", 0), ex.lines)
+        failing[0] = False
+        ex.copy_back()
+        for refused in (ex.copy_back, lambda: ex.again({"id": "again-1", "label": "again", "script": "true"}),
+                        lambda: execution.deletable([ex.plan.name], ex.root), lambda: execution.delete([ex.plan.name], str(self.tmp / "ws"), ex.root)):
+            self.assertRaisesRegex(ValueError, "copying its job back", refused)
+        go.set(); ex._copying.join(10)
+        self.assertEqual((ex.state, ex.error, ex.copying), ("done", None, False), ex.lines)
+
     def test_no_tasks_nothing_sent(self):
         self.plan.tasks = ""
         ex = self.wait(execution.Execution(self.plan, root=str(self.tmp / "runs"), run=self.answer, key="k" * 20).start())

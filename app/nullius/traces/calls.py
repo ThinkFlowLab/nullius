@@ -43,6 +43,7 @@ import re
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from nullius import ondisk
 from nullius.redact import redact
 from nullius.standard.calls import exchanges, relay
 from nullius.traces import conversation, trajectory
@@ -72,12 +73,14 @@ _ANSWER_ITEMS = {"function_call", "reasoning", "custom_tool_call", "local_shell_
 
 def _jsonl(path: str) -> List[dict]:
     out = []
+    if not os.path.isfile(path):                 # a pipe or a device in its place would hold the reader, or never end
+        return out
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for row in f:
                 try:
-                    got = json.loads(row)
-                except ValueError:
+                    got = json.loads(row, **ondisk.NUMBERS)
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(got, dict):
                     out.append(got)

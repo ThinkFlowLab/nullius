@@ -54,6 +54,11 @@ class Snapshot(unittest.TestCase):
         _, here = self.build()
         self.assertTrue((Path(here) / "app/nullius/catalogue/benchmarks/sample/standard.json").is_file())
         self.assertFalse((Path(here) / "app/nullius/catalogue/agents/wip").exists())
+        # nor does an entry naming a file its folder lacks: it travels without it, so its own run says so there as here
+        self.write(self.catalogue / "agents/half/agent.json", {"key": "half", "start": {"command": ["python3", "{here}/run.py", "{here}/lib/x.py"]}})
+        self.write(self.catalogue / "agents/half/lib", "a file where a folder is named\n")
+        _, here = self.build()
+        self.assertEqual(sorted(p.name for p in (Path(here) / "app/nullius/catalogue/agents/half").iterdir()), ["agent.json"])
 
     def test_gitless_package_is_content_addressed_and_importable_elsewhere(self):
         self.bench(self.package / "catalogue")
@@ -293,6 +298,18 @@ class Snapshot(unittest.TestCase):
         self.write(Path(here) / "app/nullius/standard/cli.py", "print('changed outside the build')\n")
         with self.assertRaisesRegex(ValueError, "cache has changed"):
             self.build()
+
+    def test_a_snapshot_a_script_ran_from_is_reused_without_its_bytecode(self):
+        folder = self.bench(self.package / "catalogue")
+        self.write(folder / "driver.py", "import helper\n")
+        self.write(folder / "helper.py", "print('sample')\n")
+        key, here = self.build()
+        driver = Path(here) / "app/nullius/catalogue/benchmarks/sample/driver.py"
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        subprocess.run([sys.executable, str(driver)], env=env, check=True, capture_output=True)
+        self.assertTrue((driver.parent / "__pycache__").is_dir())
+        self.assertEqual(self.build(), (key, here))
+        self.assertFalse((driver.parent / "__pycache__").exists())
 
     def test_real_runtime_snapshot_loads_user_definition_from_an_unrelated_directory(self):
         source = payload.PACKAGE / "catalogue/agents/goose"

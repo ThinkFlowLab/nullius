@@ -1575,6 +1575,29 @@ class RunTest(unittest.TestCase):
             self.assertIn("score.judge.served_as: {provider",
                           " ".join(definitions.problems(dict(b, score=dict(b["score"], judge={"model": "j", "says": "x", "served_as": bad})), "benchmark")))
 
+    def test_a_container_run_holds_its_job_name_on_the_machine_and_clears_what_a_killed_run_left(self):
+        """Containers and their networks carry the job's name alone, whichever jobs folder holds the job: while a run
+        holds the name another is refused, and the holder first removes what a killed run under it left. A run on
+        local processes holds no name."""
+        from unittest import mock
+        from nullius.standard.backends import container
+        b, a = definitions.get("benchmark", "fakebench", ROOT), definitions.get("agent", "fake", ROOT)
+        make = lambda folder, **kw: run.Run(b, a, model="m", provider="custom", env={"MODEL_API_URL": "http://127.0.0.1:9/v1"},
+                                            jobs_root=os.path.join(self.tmp, folder), name="boxed", **kw)
+        with mock.patch.object(container, "unusable", return_value=None), mock.patch.object(container, "sweep") as sweep:
+            first, second = make("a", backend="container"), make("b", backend="container")
+            with first.name_held():
+                sweep.assert_called_once_with("boxed")
+                with self.assertRaisesRegex(run.Refused, "another run under the job name boxed is running"):
+                    second.start()
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "b")))     # refused before it writes
+                with make("c", unsandboxed=True).name_held():
+                    pass
+            with second.name_held():                                              # let go with the first
+                pass
+            self.assertEqual(sweep.call_count, 2)
+            self.assertFalse(os.path.exists(run.name_lock("boxed")))              # no file kept for it
+
     def test_the_container_backend_needs_no_yes_but_a_usable_engine(self):
         from unittest import mock
         from nullius.standard.backends import container

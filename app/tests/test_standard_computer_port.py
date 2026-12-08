@@ -600,7 +600,7 @@ class Upload(Port):
     def test_a_file_sent_once_for_a_run_reaches_the_next_units_desktop_by_its_sha256(self):
         run = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run, True)
-        content = os.urandom(3000)
+        content = b"\0" + os.urandom(2999)                       # a first byte of 0: a 0 written over it changes nothing
         digest = hashlib.sha256(content).hexdigest()
         c = self.start(held=cp.Held(run), given=False)          # the first unit sends the bytes
         self.assertIn("the run holds no file of that sha256", error(c.call("upload", path="tool.bin", sha256=digest)))
@@ -615,7 +615,7 @@ class Upload(Port):
             self.assertEqual(f.read(), content)
         self.assertEqual(second.desktop.kinds(), ["python", "upload"])                # the folder made, the upload
         with open(os.path.join(run, digest), "r+b") as f:       # a kept file that changed is not taken
-            f.write(b"\0")
+            f.write(bytes([content[0] ^ 1]))
         self.assertIn("the run holds no file of that sha256", error(c2.call("upload", path="t2.bin", sha256=digest)))
 
     def test_chunks_that_do_not_hash_to_the_sha256_given_are_not_kept(self):
