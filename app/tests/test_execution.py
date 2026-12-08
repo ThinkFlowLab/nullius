@@ -1286,6 +1286,11 @@ class StandardOnHost(HostBase):
         ex = self.run_it()
         self.assertEqual((ex.state, ex.exit_code), ("done", 0), ex.lines)
         self.assertEqual(execution.standard_payload.build.call_args.kwargs["sets"], [("fakebench", "dev"), ("fakebench", "other")])
+        # tasks of its job run again name their own units: a set deleted or renamed since never stops them
+        self.polls = 0
+        self.wait(ex.again({"id": "again-1", "label": "1 task again", "again": "std-shard-2of2", "trials": ["t1"],
+                            "script": "echo rerun"}, env={"OPENAI_API_KEY": "sk-again-key-00003"}))
+        self.assertEqual((ex.state, execution.standard_payload.build.call_args.kwargs["sets"]), ("done", []), ex.lines)
         self.plan.recipe = {}
         self.plan.name = "std-plain"
         self.run_it()
