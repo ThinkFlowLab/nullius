@@ -43,6 +43,10 @@ A signature is the class plus a detail with numbers and long hexadecimal ids mas
 | `verifier_failed` | with eval info allowed: the name of the first failed test in `verifier/ctrf.json`, else the first line of `verifier/test-stdout.txt` with FAIL, ERROR, Error or assert that is not a log line below error level, else `reason` or `error` of `verifier/score.json`; empty when none of these exists. With eval info hidden: empty |
 | the others | none |
 
+With eval info allowed, a `verifier_failed` detail read from `verifier/test-stdout.txt` is the first line that looks
+like a failure. That line need not say why the trial failed: on a conversational benchmark it can be the
+environment's reply to one tool call.
+
 A log line below error level opens with `TRACE`, `DEBUG`, `INFO`, `SUCCESS` or `WARNING`, as `logging` writes it
 (`DEBUG:name:message`), or has it after a leading timestamp, between bars as loguru writes it or not. The timestamp
 may end in a time zone (`Z`, `+00:00`, `-0500`), directly or after one space. The same word
