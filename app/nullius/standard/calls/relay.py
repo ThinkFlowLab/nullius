@@ -356,6 +356,12 @@ def _hollow(path: str, body: bytes) -> Optional[tuple]:
         else (502, "no reply")
 
 
+def stream_lines(body: bytes) -> List[str]:
+    """A stream's lines, cut where server-sent events end one (CR, LF, CRLF) and nowhere else: a JSON string may
+    hold U+2028, U+2029 or U+0085 unescaped, and an event cut there reads as nothing."""
+    return [raw.decode("utf-8", "replace") for raw in body.splitlines()]
+
+
 def read_reply(path: str, body: bytes, streamed: bool, reasoning: bool = False, whole: bool = False) -> dict:
     """What a reply said: its text, its tool calls, its usage; with
     ``reasoning``, also the reasoning text it gave (chat's ``reasoning`` or
@@ -393,7 +399,7 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         return {}
     text, calls, usage, args, thought = [], {}, None, {}, []
     told = None                                  # Messages: the usage of message_start, then message_delta's on it
-    for line in body.decode("utf-8", "replace").splitlines():
+    for line in stream_lines(body):
         if not line.startswith("data:"):
             continue
         data = line[5:].strip()
@@ -665,7 +671,7 @@ def _facts(path: str, body: bytes, streamed: bool) -> dict:
         elif got.get("object") == "response" or "output" in got:
             end = _status(got)
     else:
-        for line in body.decode("utf-8", "replace").splitlines():
+        for line in stream_lines(body):
             if not line.startswith("data:"):
                 continue
             try:
@@ -1288,8 +1294,7 @@ class Relay:
             nonlocal booking, booked
             response = None
             if status == 200 and (response_path or rest.split("?")[0] == "/responses"):
-                chunks = [line[5:] for line in body.decode("utf-8", "replace").splitlines()
-                          if line.startswith("data:")] if streamed else [body]
+                chunks = [line[5:] for line in stream_lines(body) if line.startswith("data:")] if streamed else [body]
                 for chunk in chunks:
                     try:
                         candidate = json.loads(chunk)
