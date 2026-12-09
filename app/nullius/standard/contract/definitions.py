@@ -1197,7 +1197,7 @@ def _dockerfile(w: str, text: str, files: List[str]) -> List[str]:
     build context), and no ``ADD``, which can fetch what nothing pins."""
     bad = []
     for line in dockerfile_lines(text):
-        word, _, rest = line.partition(" ")
+        word, rest = (line.split(None, 1) + [""])[:2]          # the instruction ends at any white space, a tab too
         word = word.upper()
         if word == "FROM":
             bad.append(f"{w}: no FROM - Nullius writes it: nullius/base:<hash>, or the environment's base")

@@ -186,7 +186,7 @@ def _doc(folder: Optional[str]) -> dict:
 def own_image(env: Optional[dict]) -> bool:
     """Whether a task's environment as :func:`save` takes it is its own image: an image, or a Dockerfile with its
     own ``FROM``. Only then does it take a working directory."""
-    return env is not None and ("image" in env or any(line.split(" ", 1)[0].upper() == "FROM"
+    return env is not None and ("image" in env or any(line.split(None, 1)[0].upper() == "FROM"
                                                       for line in definitions.dockerfile_lines(env.get("dockerfile") or "")))
 
 

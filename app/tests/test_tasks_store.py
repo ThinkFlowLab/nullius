@@ -129,6 +129,8 @@ class Store(Scratch):
                 store.save(KEY, task(name))
         with self.assertRaisesRegex(store.Refused, "workdir: with its own image"):
             store.save(KEY, task("img", environment={"image": "example.org/x@sha256:" + "0" * 64}))
+        with self.assertRaisesRegex(store.Refused, "workdir: with its own image"):       # FROM and a tab: its own image too
+            store.save(KEY, task("tab", environment={"dockerfile": "FROM\tdebian:12\nRUN true\n"}))
         self.assertFalse(os.path.exists(self.here))
 
     def test_a_link_or_a_special_file_in_a_data_folder_is_refused(self):
