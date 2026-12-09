@@ -9,7 +9,7 @@ import threading
 import unittest
 from unittest import mock
 
-from nullius import ondisk
+from nullius import identity, ondisk
 from nullius.judge import store
 
 
@@ -57,6 +57,25 @@ class OverlappingSaves(unittest.TestCase):
             self.assertFalse(done.wait(0.3), "the save did not wait for the lock")
         save.join(2)
         self.assertEqual(store.load(base, "job", "t1", "v1")["answers"], {"q": 1})
+
+    def test_a_save_waits_for_a_hold_of_the_profile_then_finds_its_job_gone(self):
+        base = tempfile.mkdtemp(prefix="nullius-judge-hold-")
+        self.addCleanup(shutil.rmtree, base, True)
+        job_dir, said = os.path.join(base, "jobs", "job"), []
+        os.makedirs(job_dir)
+
+        def save():
+            try:
+                store.save(base, "job", "t1", {"questions": "v1", "answers": {"q": 1}}, job_dir=job_dir)
+            except store.Gone as e:
+                said.append(str(e))
+        saving = threading.Thread(target=save)
+        with identity.held():                                                        # a Delete, about to move the job
+            saving.start(); saving.join(0.3)
+            self.assertTrue(saving.is_alive(), "the save did not wait for the profile's lock")
+            os.rmdir(job_dir)
+        saving.join(2)
+        self.assertEqual((said, os.path.exists(os.path.join(base, "judgements", "job"))), ([f"{job_dir} was deleted; its judgement is not kept."], False))
 
 
 if __name__ == "__main__":

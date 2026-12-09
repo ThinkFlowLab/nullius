@@ -4,10 +4,11 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
-from nullius import identity, paths
+from nullius import identity, ondisk, paths
 
 
 def put(folder, name, data):
@@ -79,6 +80,29 @@ class Profile(Case):
             os.umask(old)
         self.assertEqual(os.stat(os.path.join(root, identity.OWNER)).st_mode & 0o777, 0o600)
         identity.own(root, env)
+
+
+class Held(Case):
+    def test_a_nested_hold_is_had_at_once_and_another_thread_is_told_busy_until_the_outer_one_ends(self):
+        env, said = self.profile("a"), []
+
+        def other():
+            try:
+                with identity.held(time.monotonic(), env):
+                    said.append("had")
+            except ondisk.Busy as e:
+                said.append(str(e))
+
+        def ask():
+            asking = threading.Thread(target=other)
+            asking.start(); asking.join(10)
+        with identity.held(env=env):
+            with identity.held(time.monotonic(), env):         # this thread's own: no wait, though the deadline is past
+                ask()
+            ask()                                              # the inner hold's end left the outer one held
+        ask()
+        busy = "Nullius is busy with another change on this profile: try again in a moment"
+        self.assertEqual(said, [busy, busy, "had"])
 
 
 class Workspace(Case):

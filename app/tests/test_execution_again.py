@@ -239,6 +239,24 @@ class Here(Base):
             ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
         self.assertEqual((released, ex.state, os.path.exists(ex.dir), two.state), ([True], "done", False, "running"))
 
+    def test_a_stop_waits_for_a_hold_of_the_profile_and_is_never_told_busy(self):
+        gate = self.tmp / "go"
+        self.addCleanup(gate.write_text, "")
+        slow = execution.Plan(name="std-two", script="", runner="standard", model="m-1", key_var="OPENAI_API_KEY", url_var="",
+                              parts=[{"id": "slow", "label": "Slow", "script": f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"}])
+        ex = self.until(execution.Execution(slow, root=str(self.tmp / "runs"), key="sk-first-key-0001").start(), "running")
+        taken, release = threading.Event(), threading.Event()
+        def hold():                                                             # a Delete, between its look and its move
+            with execution.identity.held():
+                taken.set(); release.wait(10)
+        holder = threading.Thread(target=hold); holder.start(); self.addCleanup(release.set)
+        self.assertTrue(taken.wait(10))
+        with mock.patch.object(execution.ondisk, "deadline", lambda *a: 0.0):   # were Stop to ask for one, it is past
+            stop = threading.Thread(target=ex.stop); stop.start(); stop.join(0.3)
+            self.assertEqual((stop.is_alive(), ex.state), (True, "running"))
+            release.set(); stop.join(10)
+        self.assertEqual(self.wait(ex).state, "stopped", ex.lines)
+
     def test_a_rerun_that_found_its_run_before_the_delete_never_reaches_a_new_run_of_its_name(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
         execution.EXECUTIONS[ex.id] = ex
