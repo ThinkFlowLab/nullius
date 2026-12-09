@@ -195,6 +195,27 @@ class Store(Scratch):
             self.assertEqual(cli.main(["run", KEY, "goose", "--model", "m", "--unsandboxed"]), 2)
         self.assertIn("refused: The tasks layered and checked run in a container only", out.getvalue())
 
+    def test_a_suite_of_a_person_s_tasks_is_refused_for_what_the_tasks_it_lists_need_alone(self):
+        plain = store.save(KEY, task("plain"))["task"]["id"]
+        checked = store.save(KEY, task("checked", verifier={"command": "true"}))["task"]["id"]
+        for name, listed in (("texts", plain), ("commands", checked)):
+            folder = Path(self.cat, "suites", name)
+            folder.mkdir(parents=True)
+            (folder / "v.json").write_text(json.dumps({"tasks": [{"benchmark": KEY, "version": "1", "dataset": KEY, "task": listed}]}))
+            (folder / "suite.json").write_text(json.dumps({"schema": "nullius.suite/v1", "key": name, "label": name, "summary": "S",
+                                                           "default": "v", "versions": {"v": {"tasks": "v.json"}}}))
+        given = {"version": 1, "harness": "standard", "name": "s", "others": ["goose"], "provider": "openai", "model": "gpt-5-mini",
+                 "unsandboxed": True, "where": "local", "datasets": [f"{KEY}.{KEY}"]}
+        where = lambda suite: [e["message"] for e in recipe.compile(dict(given, benchmark=suite))["errors"] if e["step"] == recipe.STEP["where"]]
+        self.assertEqual(where("texts"), [])
+        self.assertEqual(where("commands"), store.refused(self.bench(), "local"))
+        for suite, code in (("texts", 0), ("commands", 3)):
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()), mock.patch.object(cli.settings, "load"), \
+                    mock.patch.object(cli.run, "run_and_report", return_value=("job", False)) as ran:
+                self.assertEqual(cli.main(["run", suite, "goose", "--model", "m", "--unsandboxed", "--jobs", self.tmp]), code, out.getvalue())
+            self.assertEqual(ran.call_count, 1 - code // 3, out.getvalue())
+
 
 class Command(Scratch):
     def cli(self, *args):

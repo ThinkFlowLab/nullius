@@ -596,7 +596,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             boat_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_size_problem: Optional[Callable[[str], Optional[str]]] = None,
             unpriced: Optional[Callable[[List[str]], List[str]]] = None,
-            endpoint_outside: Optional[Callable[[str], Optional[str]]] = None) -> dict:
+            endpoint_outside: Optional[Callable[[str], Optional[str]]] = None, only: Optional[set] = None) -> dict:
     """{errors, notes, review, jobs, confirm, script, parts, model}
     for one recipe; errors name the step
     that edits what is wrong. And ``shards``: one per machine of *Where*, each
@@ -633,6 +633,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     endpoint of a provider it calls (a choice, as ``providers.choice`` names
     one) is not on this machine or a private network - a reason is the Where
     step's error, since the run refuses it (``network_requirements.outside``).
+    ``only``: the units a suite lists for this run of a member (``_suite``), the only ones it takes.
 
     ``judge_provider``, ``simulator_provider``: a provider of that role's own,
     as the Model step names one (``providers.choice``), compiled into
@@ -1141,8 +1142,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("where", f"Choose a Boat size: {', '.join(boat.SIZES)}.")
         boat_size = boat.SIZE
     # a person's tasks (tasks.store): a layer, an own image and a command verifier need a container; data folders
-    # and an own image stay on this machine. The chosen tasks: a task set's, else all, which a start plans too
-    chosen = None if any(x["id"] not in set_of for x in dss) else {u for x in dss for u in set_of[x["id"]]["ids"]}
+    # and an own image stay on this machine. The chosen tasks: a suite's, a task set's, else all, which a start plans too
+    chosen = only if only is not None else None if any(x["id"] not in set_of for x in dss) else {u for x in dss for u in set_of[x["id"]]["ids"]}
     for why in task_store.refused(b, backend, targets != ["local"], chosen):
         add("where", why)
     # a benchmark whose units boot a VM of their own (OSWorld's guest): the VM starts on the machine the
@@ -1618,7 +1619,7 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
                        **({"bench_options": r["bench_options"]} if r["bench_options"] else {}), **(mine if r["who"] == who else {}),
                        # a judge's or simulator's fields, as the command passes them: to the members that call one alone
                        **{f"{role}_{k}": "" for role in ("judge", "simulator") if role not in r["roles"] for k in ("model", "provider")})
-            subs.append((who, compile(sub, d, **asks)))
+            subs.append((who, compile(sub, d, only=set(r["units"]), **asks)))
             member_of.append(label[r["member"]])
             for e in (e for e in subs[-1][1]["errors"] if e.get("field") != "limit"):
                 add(next(k for k, v in STEP.items() if v == e["step"]), e["message"])

@@ -811,7 +811,8 @@ def cmd_run(a):
         return 2
     if task_store.owns(b):                   # a person's tasks: what this backend cannot run, as the run builder says
         try:
-            chosen = task_set["units"] if task_set else run.units_file(a.units)["units"] if a.units is not None else None
+            chosen = task_set["units"] if task_set else run.units_file(a.units)["units"] if a.units is not None else \
+                (getattr(a, "suite_units", None) or {}).get("units")      # a suite's member: the tasks it lists
         except run.Refused:
             chosen = None                     # said by the run
         refused = task_store.refused(b, a.backend, ids=chosen)
