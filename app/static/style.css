@@ -70,7 +70,9 @@
      stacks kinds in arbitrary vertical order, so the palette has to survive
      ALL-PAIRS separation under dichromacy, not the adjacent-pair standard most
      palettes are validated against, and nothing past three categorical hues
-     clears that in both themes.
+     clears that in both themes. The one exception is --span-wait, the
+     simulated user's yellow, which the light theme cannot keep apart under
+     dichromacy (the owner's choice; the test exempts it there).
 
      reasoning and output are steps of the LLM blue rather than hues of their
      own. The structural kinds (session,
@@ -84,6 +86,7 @@
   --span-tool: #d95926;
   --span-subagent: #06b77f;
   --span-neutral: #8b95a5;
+  --span-wait: #f2cc4a;        /* the agent waiting on the simulated user */
 
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -150,6 +153,7 @@
   --span-tool: #e1602d;
   --span-subagent: #005c3e;
   --span-neutral: #69727f;
+  --span-wait: #9a7400;        /* below the dichromacy floor here: its name and place between turns carry it */
 }
 
 /* Optional dark surfaces; outcome, tool and trace colours retain their roles. */
@@ -803,7 +807,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-activity-chart rect.tt-llm { fill: var(--span-llm); }
 .wf-activity-chart rect.tt-tool { fill: var(--span-tool); }
 .wf-activity-chart rect.tt-reasoning { fill: var(--span-reasoning); }
-.wf-activity-chart rect.tt-idle { fill: var(--rate_limited); }
+.wf-activity-chart rect.tt-idle { fill: var(--span-wait); }
 .wf-row:hover { background: var(--surface-2); }
 .wf-row.selected { background: var(--accent-soft); }
 
@@ -849,7 +853,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-row.k-reasoning { --c: var(--span-reasoning); }
 .wf-row.k-output { --c: var(--span-output); }
 .wf-row.k-tool { --c: var(--span-tool); }
-.wf-row.k-simulated_user { --c: var(--rate_limited); }
+.wf-row.k-simulated_user { --c: var(--span-wait); }
 .wf-row.k-subagent { --c: var(--span-subagent); }
 /* A group brackets the call inside it and contributes no time of its own, so it
    takes the structural grey rather than the tool hue — otherwise the wrapper and
@@ -898,7 +902,7 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.k-output::before { background: var(--span-output); }
 .chip.k-tool::before { background: var(--span-tool); }
 .chip.k-subagent::before { background: var(--span-subagent); }
-.chip.k-simulated_user::before { background: var(--rate_limited); }
+.chip.k-simulated_user::before { background: var(--span-wait); }
 .chip.k-model_list::before,
 .chip.k-session::before,
 .chip.k-user_message::before,
@@ -916,7 +920,7 @@ button.seg:hover { filter: brightness(1.25); }
 .tt-llm { background: var(--span-llm); }
 .tt-tool { background: var(--span-tool); }
 .tt-reasoning { background: var(--span-reasoning); }
-.tt-idle { background: var(--rate_limited); }
+.tt-idle { background: var(--span-wait); }
 /* The categories are not expected to close, so the gap is named rather than
    left blank. Same hatch as .ph-other on the phase bar directly above it —
    both mean "time nothing accounted for", and two different-looking
@@ -930,7 +934,7 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.tt-llm::before { background: var(--span-llm); }
 .chip.tt-tool::before { background: var(--span-tool); }
 .chip.tt-reasoning::before { background: var(--span-reasoning); }
-.chip.tt-idle::before { background: var(--rate_limited); }
+.chip.tt-idle::before { background: var(--span-wait); }
 .chip.tt-unaccounted::before { background: var(--text-faint); }
 .chip.tt-llm, .chip.tt-tool, .chip.tt-reasoning,
 .chip.tt-idle, .chip.tt-unaccounted { color: var(--text-dim); }
@@ -1344,7 +1348,7 @@ a.chip { text-decoration: none; }
 .facet-group.k-output { --c: var(--span-output); }
 .facet-group.k-tool { --c: var(--span-tool); }
 .facet-group.k-subagent { --c: var(--span-subagent); }
-.facet-group.k-simulated_user { --c: var(--rate_limited); }
+.facet-group.k-simulated_user { --c: var(--span-wait); }
 .facet-head { display: flex; align-items: center; gap: .45rem; padding-top: .35rem; }
 .facet-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
 .facet-head a { color: var(--text); text-decoration: none; }
@@ -1444,7 +1448,7 @@ a.chip { text-decoration: none; }
 .chart .k-output { --c: var(--span-output); }
 .chart .k-tool { --c: var(--span-tool); }
 .chart .k-subagent { --c: var(--span-subagent); }
-.chart .k-simulated_user { --c: var(--rate_limited); }
+.chart .k-simulated_user { --c: var(--span-wait); }
 .chart .k-session, .chart .k-user_message, .chart .k-compaction, .chart .k-model_list,
 .chart .k-group { --c: var(--span-neutral); }
 /* A chip, hovered, fades the other kinds, as the time strip's chips do. */
