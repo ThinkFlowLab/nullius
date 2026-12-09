@@ -1012,6 +1012,17 @@ class RunIdentity(unittest.TestCase):
         totals = lambda j: (j.total_input_tokens, j.total_output_tokens, j.total_cost_usd, j.total_cost_all_tries_usd)
         self.assertEqual((totals(plain), totals(retried)), ((20, 4, 0.5, 0.5), (20, 4, 0.5, 0.75)))
 
+    def test_a_job_whose_only_trial_a_rerun_set_aside_keeps_its_agent_version_and_its_row(self):
+        from nullius.leaderboard import board
+        # a run names its agent with no version: the version and the row key come from what its tries record
+        d = standard_job(self.tmp, "again", [1.0], other=dict(AGENT, _ref="fake"))
+        before = parse.parse_job(d)
+        os.makedirs(os.path.join(d, "retried"))
+        os.rename(os.path.join(d, "t-0__u0000"), os.path.join(d, "retried", "t-0__u0000.try-1"))
+        during = parse.parse_job(d)
+        self.assertEqual((during.trials, during.agent_version, during.identity["agent_version"]), ([], "1.2", "1.2"))
+        self.assertEqual(board.row_identity(during), board.row_identity(before))
+
     def test_the_mean_over_the_tasks_planned_counts_a_task_with_no_score_as_0(self):
         scored = parse.parse_job(standard_job(self.tmp, "scored", [1.0, 0.5, 0.0, None], bench=SCORED))
         self.assertEqual((scored.mean_score, scored.mean_score_planned), (0.5, 0.375))
