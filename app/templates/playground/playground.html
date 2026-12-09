@@ -8,10 +8,10 @@
 
 {#- One value of a few, as the catalogue's pick cards (one choice): the field `name` the form sends, `options` its
     values and their labels, `on` the one chosen. playground.js keeps the field and the fields that depend on it. #}
-{% macro choice(name, label, options, on) %}
+{% macro choice(name, label, options, on, off=false) %}
 <div data-pg-choice="{{ name }}" role="group" aria-label="{{ label }}">
   <input type="hidden" name="{{ name }}" value="{{ on }}" form="pg-form">
-  {%- set items = [] %}{% for value, text in options.items() %}{% set _ = items.append({'label': text, 'pick': {'value': value, 'on': value == on, 'one': true}}) %}{% endfor %}
+  {%- set items = [] %}{% for value, text in options.items() %}{% set _ = items.append({'label': text, 'pick': {'value': value, 'on': value == on, 'one': true, 'disabled': off}}) %}{% endfor %}
   {{ grid([dict(key='label', label=label, card='title')], items) }}
 </div>
 {% endmacro %}
@@ -20,9 +20,13 @@
 {% set env = task.environment or {} %}
 {% set soft = 'dockerfile' if 'dockerfile' in env else 'image' if 'image' in env else 'base' %}
 {% set check = (task.verifier or {'none': ''}).keys()|first %}
+{#- away from the application host the form is there to read: every field disabled, nothing that writes #}
+{% set ro = '' if local else ' disabled' %}
+{% set at = url_for('playground', benchmark=key or none, _anchor=form) %}
 {% set actions %}
-  {% if was %}<a class="btn sm" href="{{ url_for('playground', benchmark=key) }}"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> New task</a>{% endif %}
-  {% if not new %}<a class="btn ghost sm" href="{{ url_for('playground', new='') }}">New benchmark</a>{% endif %}
+  {% if was and local %}<a class="btn sm" href="{{ at }}"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> New task</a>{% endif %}
+  {% if new %}<a class="btn ghost sm" href="{{ url_for('playground') }}">Cancel</a>
+  {% elif local %}<a class="btn ghost sm" href="{{ url_for('playground', new='') }}">New benchmark</a>{% endif %}
   {#- deleting asks first, in place #}
   {% if was and local %}<details class="bench-delete">
     <summary class="btn ghost sm danger">Delete</summary>
@@ -35,13 +39,12 @@
   </details>{% endif %}
 {% endset %}
 {{ page_head('Playground', actions=actions) }}
-{% if not local %}<div class="alert warn">Open this page on the application host to save tasks.</div>{% endif %}
 
 <section class="pg-section" aria-labelledby="pg-bench-h">
   <h2 id="pg-bench-h">Benchmark</h2>
   {% if new %}
   <div class="std-add-fields pg-fields">
-    <label for="pg-key">Key<input type="text" id="pg-key" name="benchmark" form="pg-form" value="{{ key }}" pattern="[a-z][a-z0-9\-]*" maxlength="40" required spellcheck="false" autocomplete="off"></label>
+    <label for="pg-key">Key<input type="text" id="pg-key" name="benchmark" form="pg-form" value="{{ key }}" pattern="[a-z][a-z0-9\-]*" maxlength="40" required spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"{{ ro }}></label>
   </div>
   <input type="hidden" name="new" value="" form="pg-form">
   {% elif benchmarks|length > 1 %}
@@ -61,41 +64,43 @@
                  dict(key='environment', label='Environment', card='tag', class='cat-tag'), dict(key='files', label='Files', card='stat', type='num'),
                  dict(key='id', label='Id', card='text', style='code'), dict(key='blocked', label='Warning', card='alert')] %}
   {% set items = [] %}
+  {#- what a task has beyond the defaults: a verifier, an environment of its own, data; nothing for none #}
   {% for t in tasks %}{% set v = (t.verifier or {'none': ''}).keys()|first %}{% set e = (t.environment or {'base': ''}).keys()|first %}
     {% set n = namespace(files=0) %}{% for d in t.data %}{% set n.files = n.files + (sizes.get(d) or {}).get('files', 0) %}{% endfor %}
-    {% set _ = items.append({'title': t.title or t.name, 'href': url_for('playground', benchmark=key, task=t.name),
-        'verifier': verifiers[v], 'environment': environments[e], 'files': n.files, 'hide': [] if t.data else ['files'],
+    {% set _ = items.append({'title': {'text': t.title or t.name, 'current': t.name == was}, 'href': url_for('playground', benchmark=key, task=t.name, _anchor=form),
+        'verifier': '' if v == 'none' else verifiers[v], 'environment': '' if e == 'base' else environments[e],
+        'files': n.files if t.data else '', 'hide': [] if t.data else ['files'],
         'id': t.id, 'blocked': blocked.get(t.id, ''), 'search': t.name ~ ' ' ~ t.title ~ ' ' ~ t.id}) %}
   {% endfor %}
   {{ cards('pg-tasks', cols, items, search='Name or id', sort=['title', 'files'], empty='No task matches.', noun='tasks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}
 </section>
 {% endif %}
 
-<form method="post" action="{{ url_for('playground_save') }}" id="pg-form" class="pg-section" aria-labelledby="pg-task-h">
+<form method="post" action="{{ url_for('playground_save', benchmark=key or none, task=was or none, new='' if new else none, _anchor=form) }}" id="{{ form }}" class="pg-section" aria-labelledby="pg-task-h"{{ ' data-pg-readonly' if not local }}>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if was %}<input type="hidden" name="was" value="{{ was }}">{% endif %}
   <h2 id="pg-task-h">{% if was %}Task <span class="mono">{{ was }}</span>{% else %}New task{% endif %}</h2>
   <div class="std-add-fields pg-fields">
-    <label for="pg-instruction" class="wide">Task instruction<textarea id="pg-instruction" name="instruction" rows="12" required>{{ task.instruction or '' }}</textarea></label>
-    {% if not was %}<label for="pg-name">Name<input type="text" id="pg-name" name="name" value="{{ task.name or '' }}" pattern="[a-z][a-z0-9\-]*" maxlength="30" required spellcheck="false" autocomplete="off"></label>{% endif %}
-    <label for="pg-title"{% if was %} class="wide"{% endif %}>Title<input type="text" id="pg-title" name="title" value="{{ task.title or '' }}" placeholder="{{ was }}" autocomplete="off"></label>
+    <label for="pg-instruction" class="wide">Task instruction<textarea id="pg-instruction" name="instruction" rows="12" required{{ ro }}>{{ task.instruction or '' }}</textarea></label>
+    {% if not was %}<label for="pg-name">Name<input type="text" id="pg-name" name="name" value="{{ task.name or '' }}" pattern="[a-z][a-z0-9\-]*" maxlength="30" required spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"{{ ro }}></label>{% endif %}
+    <label for="pg-title"{% if was %} class="wide"{% endif %}>Title<input type="text" id="pg-title" name="title" value="{{ task.title or '' }}" placeholder="{{ was }}" autocomplete="off"{{ ro }}></label>
   </div>
 
   <h3>Verifier</h3>
-  {{ choice('verifier', 'Verifier', verifiers, check) }}
+  {{ choice('verifier', 'Verifier', verifiers, check, not local) }}
   <div class="std-add-fields pg-fields">
-    <label for="pg-answer" class="wide" data-pg-when="verifier answer"{% if check != 'answer' %} hidden{% endif %}>Expected answer<input type="text" id="pg-answer" name="answer" value="{{ (task.verifier or {}).get('answer', '') }}" autocomplete="off"{% if check != 'answer' %} disabled{% endif %}></label>
-    <label for="pg-command" class="wide" data-pg-when="verifier command"{% if check != 'command' %} hidden{% endif %}>Command<input type="text" id="pg-command" name="command" class="mono" value="{{ (task.verifier or {}).get('command', '') }}" spellcheck="false" autocomplete="off"{% if check != 'command' %} disabled{% endif %}></label>
+    <label for="pg-answer" class="wide" data-pg-when="verifier answer"{% if check != 'answer' %} hidden{% endif %}>Expected answer<input type="text" id="pg-answer" name="answer" value="{{ (task.verifier or {}).get('answer', '') }}" autocomplete="off"{% if check != 'answer' or not local %} disabled{% endif %}></label>
+    <label for="pg-command" class="wide" data-pg-when="verifier command"{% if check != 'command' %} hidden{% endif %}>Command<input type="text" id="pg-command" name="command" class="mono" value="{{ (task.verifier or {}).get('command', '') }}" spellcheck="false" autocomplete="off"{% if check != 'command' or not local %} disabled{% endif %}></label>
   </div>
 
   <h3>Data folders</h3>
   <div id="pg-data">
-    {% for d in task.data %}{% set s = sizes.get(d) %}
+    {% for d, path in rows %}{% set s = sizes.get(d) %}
     <div class="std-add-fields pg-data-row" data-pg-row>
-      <input type="text" name="data_name" value="{{ d }}" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off">
-      <input type="text" name="data_path" value="{{ taken.get(d, '') }}" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off">
+      <input type="text" name="data_name" value="{{ d }}" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off"{{ ro }}>
+      <input type="text" name="data_path" value="{{ path }}" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off"{{ ro }}>
       <span class="muted small">{% if s %}{{ s.files }} files, {{ s.bytes }} bytes{% endif %}</span>
-      <button type="button" class="icon-btn" data-pg-remove aria-label="Remove {{ d }}" title="Remove"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+      {% if local %}<button type="button" class="icon-btn" data-pg-remove aria-label="Remove {{ d }}" title="Remove"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>{% endif %}
     </div>
     {% endfor %}
   </div>
@@ -108,20 +113,17 @@
     </div>
   </template>
   <datalist id="pg-dirs"></datalist>
-  <button type="button" class="btn ghost sm" id="pg-data-add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add a data folder</button>
+  {% if local %}<button type="button" class="btn ghost sm" id="pg-data-add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add a data folder</button>{% endif %}
 
   <h3>Environment</h3>
-  {{ choice('software', 'Environment', software, soft) }}
+  {{ choice('software', 'Environment', software, soft, not local) }}
   <div class="std-add-fields pg-fields">
-    <label for="pg-dockerfile" class="wide" data-pg-when="software dockerfile"{% if soft != 'dockerfile' %} hidden{% endif %}>Dockerfile<textarea id="pg-dockerfile" name="dockerfile" class="mono" rows="6" spellcheck="false"{% if soft != 'dockerfile' %} disabled{% endif %}>{{ env.get('dockerfile', '') }}</textarea></label>
-    <label for="pg-image" class="wide" data-pg-when="software image"{% if soft != 'image' %} hidden{% endif %}>Image<input type="text" id="pg-image" name="image" class="mono" value="{{ env.get('image', '') }}" placeholder="name@sha256:..." spellcheck="false" autocomplete="off"{% if soft != 'image' %} disabled{% endif %}></label>
-    <label for="pg-workdir" class="wide" data-pg-when="own"{% if not own %} hidden{% endif %}>Working directory<input type="text" id="pg-workdir" name="workdir" class="mono" value="{{ task.workdir or '' }}" placeholder="/work" spellcheck="false" autocomplete="off"{% if not own %} disabled{% endif %}></label>
+    <label for="pg-dockerfile" class="wide" data-pg-when="software dockerfile"{% if soft != 'dockerfile' %} hidden{% endif %}>Dockerfile<textarea id="pg-dockerfile" name="dockerfile" class="mono" rows="6" spellcheck="false"{% if soft != 'dockerfile' or not local %} disabled{% endif %}>{{ env.get('dockerfile', '') }}</textarea></label>
+    <label for="pg-image" class="wide" data-pg-when="software image"{% if soft != 'image' %} hidden{% endif %}>Image<input type="text" id="pg-image" name="image" class="mono" value="{{ env.get('image', '') }}" placeholder="name@sha256:..." spellcheck="false" autocomplete="off"{% if soft != 'image' or not local %} disabled{% endif %}></label>
+    <label for="pg-workdir" class="wide" data-pg-when="own"{% if not own %} hidden{% endif %}>Working directory<input type="text" id="pg-workdir" name="workdir" class="mono" value="{{ task.workdir or '' }}" placeholder="/work" spellcheck="false" autocomplete="off"{% if not own or not local %} disabled{% endif %}></label>
   </div>
 
-  <div class="pg-save">
-    {% if local %}<button type="submit" class="btn">Save</button>
-    {% else %}<button type="button" class="btn" aria-disabled="true" title="{{ why }}">Save</button>{% endif %}
-  </div>
+  {% if local %}<div class="pg-save"><button type="submit" class="btn">Save</button></div>{% endif %}
 </form>
 
 {#- The run stages (Agent, Model, Limits, Where, Review, Run) are mounted here by a later step. #}

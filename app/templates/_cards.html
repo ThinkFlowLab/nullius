@@ -9,7 +9,8 @@
     `attrs` are its button's own attributes, its `class` added to the button's, and a `delete` takes the same shape (a quiet
     trash button). Plus `href` (its title's link), or `pick` {value, on, disabled, one}: the card is a toggle, its title a
     button[data-pick][aria-pressed] that tables.js flips, sending `nullius-pick` {value, pressed} (a disabled one's
-    reason goes in its `alert`), and an enabled one's corner holds the check that marks it chosen; `one`, a single
+    reason goes in its `alert`), and an enabled one's corner holds the check that marks it chosen; a title's `current`
+    marks the item the page shows (aria-current), drawn as a chosen one; `one`, a single
     choice: choosing it lets the others go, choosing it again keeps it (a radio in a table); a title's `title` is the tooltip of its link or button;
     `id`, `search` (what the search reads), `keys`, `data` {name: value} (data-<name> attributes, on its row too), `unless` {field: other}: the item passes the field's filter
     whenever the other field's filter narrows and passes it, and `group`, the name of its group: when the items hold
@@ -73,7 +74,7 @@
   {%- set pick = r.item.get('pick') %}{% set t = r.item.get((cols|selectattr('card', 'equalto', 'title')|first).key) %}{% set t = t if t is mapping else {'text': t} %}
   {%- if c.key == '_pick' %}{% call cell(c, class='pick-col') %}<input type="{{ 'radio' if pick.one else 'checkbox' }}"{% if pick.one %} name="{{ id }}-pick"{% endif %} data-pick="{{ pick.value }}" aria-label="{{ t.text }}"{% if pick.on %} checked{% endif %}{% if pick.disabled %} disabled{% endif %}>{% endcall %}
   {%- else %}{% call cell(c, sort=by|trim) %}{% if c.card == 'title' %}{% set name = t.text %}<span class="row-name"{% if pick and t.title %} title="{{ t.title }}"{% endif %}>{% if icons %}{{ mark(icon, r.item.get(icon.key), name) }}{% endif %}
-      {%- if pick or not r.item.href %}{{ name }}{% else %}<a href="{{ r.item.href }}">{{ name }}</a>{% endif %}</span>
+      {%- if pick or not r.item.href %}{{ name }}{% else %}<a href="{{ r.item.href }}"{% if t.current %} aria-current="page"{% endif %}>{{ name }}</a>{% endif %}</span>
     {%- elif c.style == 'code' %}<code>{{ v }}</code>
     {%- else %}{% call(f, x) each(r.item, [c]) %}{{ pill(f, x) }} {% endcall %}{% endif %}{% endcall %}{% endif %}
 {%- endcall %}
@@ -99,7 +100,7 @@
     <div class="bench-card-title{{ ' ' ~ cls if cls }}">{% if icons %}{{ mark(icon, item.get(icon.key), name) }}{% endif -%}
       {%- set pick = item.get('pick') %}
       {%- set link %}{% if pick %}<button type="button" class="card-link" data-pick="{{ pick.value }}"{% if pick.one %} data-pick-one{% endif %} aria-pressed="{{ 'true' if pick.on else 'false' }}"{% if pick.disabled %} disabled{% endif %}{% if v.title %} title="{{ v.title }}"{% endif %}>{{ name }}</button>
-      {%- else %}<a class="card-link"{% if item.get('href') %} href="{{ item.get('href') }}"{% endif %}{% if v.title %} title="{{ v.title }}"{% endif %}>{{ name }}</a>{% endif %}{% endset %}
+      {%- else %}<a class="card-link"{% if item.get('href') %} href="{{ item.get('href') }}"{% endif %}{% if v.title %} title="{{ v.title }}"{% endif %}{% if v.current %} aria-current="page"{% endif %}>{{ name }}</a>{% endif %}{% endset %}
       {%- if v.after %}<span class="bench-card-name">{{ link }} {{ v.after }}</span>{% else %}{{ link }}{% endif %}
       {%- set corner %}{% if pick and not pick.disabled %}<span class="pick-check" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>{% endif %}{% call(f, v) each(item, by.check) %}<input type="checkbox" data-check value="{{ v.value }}" aria-label="{{ v.text }}">{% endcall %}
       {%- call(f, v) each(item, by.delete) %}<button type="button" class="icon-btn danger{{ ' ' ~ v.class if v.class }}"{% if v.title %} title="{{ v.title }}"{% endif %}{{ v.attrs|xmlattr if v.attrs }}><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>{% endcall %}{% endset %}

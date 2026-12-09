@@ -47,11 +47,11 @@ class Playground(unittest.TestCase):
         r = self.client.post(url, data=data, **kw); self.addCleanup(r.close)
         return r
 
-    def save(self, **over):
+    def save(self, url="/playground", **over):
         form = dict({"benchmark": KEY, "name": "notes", "title": "Read notes", "instruction": "Read the notes.\r\nSay done.",
                      "verifier": "command", "command": "test -f notes/a.txt", "data_name": ["notes"], "data_path": [str(self.notes)],
                      "software": "dockerfile", "dockerfile": "RUN true\r\n"}, **over)
-        return self.post("/playground/save", form)
+        return self.post(url, form)
 
     def show(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -63,7 +63,7 @@ class Playground(unittest.TestCase):
     def test_a_task_saved_on_the_page_is_the_one_the_command_shows(self):
         r = self.save()
         self.assertEqual(r.status_code, 302, r.get_data(as_text=True))
-        self.assertIn("/playground?benchmark=my-tasks&task=notes", r.headers["Location"])
+        self.assertIn("/playground?benchmark=my-tasks&task=notes#pg-form", r.headers["Location"])
         shown = json.loads(self.show("notes", "--json"))
         self.assertEqual({k: shown[k] for k in ("name", "title", "instruction", "verifier", "data", "workdir", "sizes")},
                          {"name": "notes", "title": "Read notes", "instruction": "Read the notes.\nSay done.",
@@ -74,6 +74,9 @@ class Playground(unittest.TestCase):
         page = self.get("/playground?benchmark=my-tasks&task=notes").get_data(as_text=True)
         self.assertIn(shown["id"], page)
         self.assertIn("2 files, 8 bytes", page)
+        self.assertIn('action="/playground?benchmark=my-tasks&amp;task=notes#pg-form"', page)
+        self.assertIn('aria-current="page">Read notes</a>', page)                   # the card of the task in the form
+        self.assertIn('action="/playground?new=#pg-form"', self.get("/playground?new=").get_data(as_text=True))
         layer = Path(self.tmp, "layer.Dockerfile"); layer.write_text("RUN true\n")
         out = io.StringIO()
         with redirect_stdout(out), patch.object(cli.settings, "load"):
@@ -99,9 +102,29 @@ class Playground(unittest.TestCase):
         r = self.save(software="image", image="nope", dockerfile="")
         self.assertEqual(r.status_code, 400)
         html = r.get_data(as_text=True)
-        self.assertIn("workdir: with its own image", html)
+        self.assertIn("Working directory: with its own image", html)              # in the form's words, a toast each
         self.assertIn("Read the notes.", html)
         self.assertEqual(store.benchmarks(), [])
+        # a path not from the host's root is refused, and two rows of one name come back as typed
+        r = self.save(data_name=["notes", "notes"], data_path=["relative/notes", str(self.notes)])
+        html = r.get_data(as_text=True)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Data folder notes: give the folder&#39;s whole path on the application host", html)
+        self.assertIn('value="relative/notes"', html)
+        self.assertIn(f'value="{self.notes}"', html)
+        # the refused page's own links are the Playground's, not the save's
+        self.assertEqual(self.save().status_code, 302)
+        r = self.save("/playground?benchmark=my-tasks", name="notes", data_path=[""])        # the form's action
+        self.assertIn('href="/playground?benchmark=my-tasks&amp;view=table"', r.get_data(as_text=True))
+        self.assertEqual(self.get("/playground?benchmark=my-tasks&view=table").status_code, 200)
+
+    def test_a_benchmark_or_a_task_not_there_opens_the_playground_and_says_so(self):
+        self.assertEqual(self.save().status_code, 302)
+        for url, said in (("/playground?benchmark=nope", "No tasks of yours named nope."),
+                          ("/playground?benchmark=my-tasks&task=nope", "My-tasks has no task nope.")):
+            r = self.get(url)
+            self.assertEqual(r.status_code, 404, url)
+            self.assertIn(said, r.get_data(as_text=True))
 
     def test_a_delete_removes_the_task_and_the_last_the_benchmark(self):
         self.assertEqual(self.save().status_code, 302)
@@ -122,14 +145,18 @@ class Playground(unittest.TestCase):
     def test_a_write_from_another_host_or_without_the_token_is_refused(self):
         token = self.token()
         form = {"benchmark": KEY, "name": "hello", "instruction": "Say hello", "verifier": "none", "software": "base", "csrf": token}
-        for url in ("/playground/save", "/playground/delete"):
+        for url in ("/playground", "/playground/delete"):
             r = self.client.post(url, data=form, environ_base={"REMOTE_ADDR": "10.0.0.2"}); self.addCleanup(r.close)
             self.assertEqual(r.status_code, 403, url)
             r = self.client.post(url, data={k: v for k, v in form.items() if k != "csrf"}); self.addCleanup(r.close)
             self.assertEqual(r.status_code, 403, url)
         self.assertEqual(store.benchmarks(), [])
-        html = self.get("/playground", environ_base={"REMOTE_ADDR": "10.0.0.2"}).get_data(as_text=True)
-        self.assertIn('aria-disabled="true" title="Tasks are saved from a browser on the application host only."', html)
+        self.assertEqual(self.save().status_code, 302)
+        html = self.get("/playground?benchmark=my-tasks&task=notes", environ_base={"REMOTE_ADDR": "10.0.0.2"}).get_data(as_text=True)
+        self.assertIn("Open this page on the application host to save tasks.", html)
+        for writes in ("New benchmark", "New task", "Add a data folder", ">Save<", "Yes, delete"):     # to read, nothing that writes
+            self.assertNotIn(writes, html)
+        self.assertIn('name="instruction" rows="12" required disabled', html)
 
 
 if __name__ == "__main__":

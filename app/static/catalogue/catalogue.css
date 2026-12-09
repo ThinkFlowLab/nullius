@@ -30,7 +30,8 @@ button.card-link:disabled { cursor: not-allowed; }
 .table-wrap .grid tbody tr:has([data-pick]:disabled) > td { color: var(--text-faint); }
 tr:has([data-pick]:disabled) .row-name > :first-child { opacity: .55; }
 tr:has([data-pick]:not(:disabled)) { cursor: pointer; }
-.bench-card:has(> .bench-card-title [data-pick][aria-pressed="true"]) { border-color: var(--accent); background: var(--accent-soft); }
+.bench-card:has(> .bench-card-title [data-pick][aria-pressed="true"]), .bench-card:has(> .bench-card-title .card-link[aria-current="page"]) { border-color: var(--accent); background: var(--accent-soft); }
+.bench-card-title .card-link { min-width: 0; overflow-wrap: anywhere; }   /* a name of no break point breaks rather than spills */
 /* inside a chosen card or a chosen row's cell, what is filled with --accent-soft (a category tag, a mark) or outlined with
    --border (a tag) stands out from that background as it does unchosen: a shade nearer the accent, the outline at 3:1 */
 :is(.bench-card:has(> .bench-card-title [data-pick][aria-pressed="true"]), .table-wrap .grid tbody tr:has([data-pick]:checked) > td) {
