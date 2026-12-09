@@ -783,7 +783,7 @@ button.seg:hover { filter: brightness(1.25); }
 
 .wf-row { min-height: 24px; position: relative; }
 .wf-activity { border-bottom: 1px solid var(--border-soft); padding: .2rem 0; }
-.wf-row.wf-turns { padding: .5rem 0 .15rem; }
+.wf-row.wf-turns { padding: .5rem 0 .45rem; border-bottom: 1px solid var(--border-soft); }
 .wf-row.wf-turns:hover { background: none; }
 .wf-turns-track { position: relative; height: 16px; }
 .wf-turn {
