@@ -1,0 +1,303 @@
+[
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "MODEL_NAME ($1)",
+    "values": "any model name the provider serves",
+    "default": "gpt-5-mini",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "MODEL_NAME, another model in the published models' place",
+    "values": "any chat model",
+    "default": "gpt-5-mini",
+    "nullius": "setup:model"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "DUMP_PATH ($2)",
+    "values": "a folder",
+    "default": "./parallel_debug_gpt5",
+    "nullius": "fixed:the unit's dumps folder - where Nullius reads the result"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "MODEL_PROVIDER ($3)",
+    "values": "unified, aihubmix, openrouter, qwen_official, kimi_official, deepseek_official, anthropic_official, openai_official, google_official, xai_official (utils/api_model/model_provider.py)",
+    "default": "unified",
+    "nullius": "fixed:unified - the README's provider; TOOLATHLON_OPENAI_BASE_URL is the unit's relay, so every provider of Nullius serves it"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "WORKERS ($4)",
+    "values": "an integer",
+    "default": "10",
+    "nullius": "fixed:1 - one task per unit; Nullius runs units in parallel"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "MAX_STEPS",
+    "values": "an integer",
+    "default": "100",
+    "nullius": "fixed:100 - the upstream's default"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "TIMEOUT",
+    "values": "seconds",
+    "default": "5400",
+    "nullius": "fixed:5400 - the upstream's default, passed to run_parallel.py"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "MAX_TOKENS",
+    "values": "an integer",
+    "default": "65536",
+    "nullius": "fixed:65536 - the upstream's default, in the run config"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "TAG",
+    "values": "full",
+    "default": "full",
+    "nullius": "fixed:quickstart - full makes run_single_containerized.sh copy Google OAuth files every task, which a machine without the Google account lacks; quickstart only tolerates their absence and prints the log in place"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "IMAGE_NAME ($5)",
+    "values": "an image",
+    "default": "lockon0927/toolathlon-task-image:1016beta",
+    "nullius": "fixed:the same image pinned by its digest - the tag can move"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "CONFIG_FILE_ARG ($6)",
+    "values": "a run config file",
+    "default": "generated",
+    "nullius": "fixed:generated as run_parallel.sh generates it"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "RUNNER ($7)",
+    "values": "containerized, decoupled",
+    "default": "containerized",
+    "nullius": "fixed:containerized - the upstream's default; decoupled runs the agent loop on the machine"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "RUNMODE ($8)",
+    "values": "normal, quickstart",
+    "default": "normal",
+    "nullius": "not offered - read only by the decoupled runner"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "AGENT_FRAMEWORK ($9)",
+    "values": "toolathlon_default, claude_agent_sdk",
+    "default": "toolathlon_default",
+    "nullius": "not offered - claude_agent_sdk runs only in the decoupled runner, its loop on the machine; the containerized runner always runs toolathlon_default"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "TASK_LIST (environment)",
+    "values": "a file of task names",
+    "default": "all of tasks/finalpool",
+    "nullius": "fixed:the unit's task"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "run config: global_task_config.max_turns",
+    "values": "an integer",
+    "default": "50",
+    "nullius": "fixed:50 - the upstream's default; read in multi-turn mode only"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "run config: user model (gpt-5 on openrouter), temperature 1.0, top_p 1.0, max_tokens 1024",
+    "values": "a model",
+    "default": "gpt-5",
+    "nullius": "not offered - the simulated user speaks only in multi-turn mode, which no runner enables"
+  },
+  {
+    "entry": "scripts/run_parallel.sh",
+    "setting": "run config: agent.tool.tool_choice, parallel_tool_calls, max_inner_turns",
+    "values": "auto, true, 2000",
+    "default": "auto, true, 2000",
+    "nullius": "fixed:auto, true, 2000 - the upstream's defaults"
+  },
+  {
+    "entry": "run_parallel.py",
+    "setting": "--tasks_folder",
+    "values": "finalpool",
+    "default": "required",
+    "nullius": "fixed:finalpool - the only task folder"
+  },
+  {
+    "entry": "run_parallel.py",
+    "setting": "--workers",
+    "values": "an integer",
+    "default": "100",
+    "nullius": "fixed:1"
+  },
+  {
+    "entry": "run_parallel.py",
+    "setting": "--timeout",
+    "values": "seconds",
+    "default": "1800",
+    "nullius": "fixed:5400 - as run_parallel.sh passes it"
+  },
+  {
+    "entry": "run_parallel.py",
+    "setting": "--runmode",
+    "values": "normal, quickstart",
+    "default": "normal",
+    "nullius": "not offered - read only by the decoupled runner"
+  },
+  {
+    "entry": "run_parallel.py",
+    "setting": "task_conflict.json conflict groups",
+    "values": "groups of tasks that may not run together",
+    "default": "as shipped",
+    "nullius": "fixed:as shipped - each unit is one task in its own copy"
+  },
+  {
+    "entry": "scripts/run_single_containerized.sh",
+    "setting": "TOOLATHLON_CONTAINERIZED_MODE",
+    "values": "phased, legacy",
+    "default": "phased",
+    "nullius": "fixed:phased - the upstream's default; legacy shows the evaluator's files to the agent"
+  },
+  {
+    "entry": "scripts/run_single_containerized.sh",
+    "setting": "TOOLATHLON_MODEL_PARAMS_FILE",
+    "values": "a JSON file of request parameters",
+    "default": "unset",
+    "nullius": "not offered - unset in the upstream's runs: the model's own defaults for temperature and top_p"
+  },
+  {
+    "entry": "scripts/run_single_containerized.sh",
+    "setting": "TOOLATHLON_PARENT_CAPTURES_RUN_LOG",
+    "values": "0, 1",
+    "default": "0",
+    "nullius": "fixed:0 - the upstream's default"
+  },
+  {
+    "entry": "scripts/run_single_containerized.sh",
+    "setting": "runmode ($2)",
+    "values": "normal, quickstart, any tag",
+    "default": "normal",
+    "nullius": "fixed:quickstart - see TAG"
+  },
+  {
+    "entry": "scripts/run_single_containerized.sh",
+    "setting": "maxstep ($6)",
+    "values": "an integer",
+    "default": "100",
+    "nullius": "fixed:100"
+  },
+  {
+    "entry": "scripts/run_single_containerized.sh",
+    "setting": "eval_config ($7)",
+    "values": "a run config file",
+    "default": "scripts/formal_run_v0.json",
+    "nullius": "fixed:run_parallel.sh's generated config - formal_run_v0.json is the quick example's, with 4096 tokens"
+  },
+  {
+    "entry": "scripts/run_single_decoupled.sh",
+    "setting": "agent_framework ($9)",
+    "values": "toolathlon_default, claude_agent_sdk",
+    "default": "toolathlon_default",
+    "nullius": "not offered - the decoupled runner is not imported"
+  },
+  {
+    "entry": "scripts/run_single_decoupled.sh",
+    "setting": "gateway_port ($10)",
+    "values": "a port",
+    "default": "free port",
+    "nullius": "not offered - the decoupled runner is not imported"
+  },
+  {
+    "entry": "scripts/run_single_decoupled.sh",
+    "setting": "TOOLATHLON_MAX_TURNS_PER_TASK",
+    "values": "an integer",
+    "default": "unset",
+    "nullius": "not offered - the decoupled runner is not imported"
+  },
+  {
+    "entry": "scripts/run_single_decoupled.sh",
+    "setting": "ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY, ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "values": "Anthropic endpoint",
+    "default": "unset",
+    "nullius": "not offered - the decoupled runner is not imported"
+  },
+  {
+    "entry": "main.py",
+    "setting": "--with_proxy",
+    "values": "flag",
+    "default": "off",
+    "nullius": "fixed:off - the upstream's runners do not pass it"
+  },
+  {
+    "entry": "main.py",
+    "setting": "--multi_turn_mode",
+    "values": "flag",
+    "default": "off",
+    "nullius": "fixed:off - single-turn, as the upstream's runners run it"
+  },
+  {
+    "entry": "main.py",
+    "setting": "--cn_mode",
+    "values": "flag",
+    "default": "off",
+    "nullius": "not offered - the Chinese prompts (docs/task_cn.md) are not in the upstream's runs"
+  },
+  {
+    "entry": "main.py",
+    "setting": "--allow_resume, --manual, --debug",
+    "values": "flags",
+    "default": "off",
+    "nullius": "fixed:as the runner passes them"
+  },
+  {
+    "entry": "configs/global_configs.py",
+    "setting": "podman_or_docker",
+    "values": "docker, podman",
+    "default": "docker",
+    "nullius": "option:runtime"
+  },
+  {
+    "entry": "configs/global_configs.py",
+    "setting": "aihubmix_key, openrouter_key, qwen_official_key, kimi_official_key, deepseek_official_key, anthropic_official_key, openai_official_key, google_official_key, xai_official_key",
+    "values": "keys",
+    "default": "xxx",
+    "nullius": "not offered - the unified provider through the relay replaces them"
+  },
+  {
+    "entry": "configs/global_configs.py",
+    "setting": "notion_preprocess_with_playwright",
+    "values": "true, false",
+    "default": "false",
+    "nullius": "not offered - Notion tasks need an account"
+  },
+  {
+    "entry": "configs/token_key_session.py",
+    "setting": "Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper and YouTube credentials",
+    "values": "accounts",
+    "default": "XX placeholders",
+    "nullius": "dataset:no-accounts - the tasks that read none of them; the others are not offered"
+  },
+  {
+    "entry": "configs/token_key_session.py",
+    "setting": "Canvas, Poste mail, WooCommerce and Kind addresses and tokens",
+    "values": "local apps",
+    "default": "the deployed containers'",
+    "nullius": "not offered - global_preparation/deploy_containers.sh is not run; tasks that need these apps are left out"
+  },
+  {
+    "entry": "configs/ports_config.yaml",
+    "setting": "instance_prefix, instance_suffix, port_mappings",
+    "values": "strings, ports",
+    "default": "alpha-, -inst-alpha, as shipped",
+    "nullius": "fixed:as shipped - read by the local apps' tasks only, and in container names"
+  }
+]

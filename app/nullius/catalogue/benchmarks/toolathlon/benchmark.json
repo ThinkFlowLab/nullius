@@ -1,0 +1,49 @@
+{
+  "key": "toolathlon",
+  "title": "Toolathlon",
+  "category": "Tool use",
+  "domain": "Long tasks across real applications (files, spreadsheets, documents, finance data, papers, the web) through their MCP servers.",
+  "scoring": "Task evaluators",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Pass or fail: each task's evaluator checks the files and answers the agent left. The score is the share passed.",
+    "A task gets 100 steps and 90 minutes, as the upstream sets them. A task that runs out of time counts as failed."
+  ],
+  "upstream_limitations": [
+    "The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust.",
+    "The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google."
+  ],
+  "limitations": [
+    "Only the 22 tasks that need no account are offered. The other 86 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.",
+    "Only the upstream's own agent runs the tasks: catalogue agents and the upstream's Claude Agent SDK loop are not offered."
+  ],
+  "datasets": [
+    {
+      "key": "no-accounts",
+      "title": "Tasks without accounts",
+      "tasks": 22,
+      "official": "https://github.com/hkust-nlp/Toolathlon",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own evaluator, in its container after the agent: passed or failed.",
+      "notes": "The Toolathlon-Verified tasks that need no account on a third-party service and no local app. MIT License."
+    }
+  ],
+  "citation": "@article{li2025toolathlon,\n      title={The Tool Decathlon: Benchmarking Language Agents for Diverse, Realistic, and Long-Horizon Task Execution}, \n      author={Junlong Li and Wenshuo Zhao and Jian Zhao and Weihao Zeng and Haoze Wu and Xiaochen Wang and Rui Ge and Yuxuan Cao and Yuzhen Huang and Wei Liu and Junteng Liu and Zhaochen Su and Yiyang Guo and Fan Zhou and Lueyang Zhang and Juan Michelini and Xingyao Wang and Xiang Yue and Shuyan Zhou and Graham Neubig and Junxian He},\n      year={2025},\n      eprint={2510.25726},\n      archivePrefix={arXiv},\n      primaryClass={cs.CL},\n      url={https://arxiv.org/abs/2510.25726}, \n}",
+  "citation_source": "https://github.com/hkust-nlp/Toolathlon#citing-us",
+  "task_count": 22,
+  "evidence": [
+    {
+      "label": "Failure",
+      "path": "failure"
+    },
+    {
+      "label": "Run status",
+      "path": "status"
+    }
+  ]
+}

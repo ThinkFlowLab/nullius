@@ -1,0 +1,17 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "toolathlon",
+  "versions": {
+    "": {
+      "proven": {
+        "no-accounts": {
+          "units": {
+            "units": 22,
+            "passed": "22 ids, the same twice, unique"
+          }
+        }
+      }
+    }
+  }
+}

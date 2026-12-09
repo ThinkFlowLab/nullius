@@ -1,0 +1,120 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "toolathlon",
+  "label": "Toolathlon",
+  "summary": "Each task is a long job across real applications through their MCP servers. The upstream's own agent works in the task's container; then the task's evaluator checks what it left.",
+  "family": "agent",
+  "needs": [],
+  "upstream": {
+    "repository": "https://github.com/hkust-nlp/Toolathlon",
+    "tested": "0a14f4ef43e77f9611ad95bcd88dc5df6fc15c34",
+    "tested_date": "2026-12-01",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py",
+      "lockon0927/toolathlon-task-image@sha256:4d04fe4e0a6fdb4946f51bb05120cb44a0eef980231c11252f93b62897afcb9f"
+    ],
+    "install": {
+      "python": "3.12",
+      "project": ".",
+      "locked": true,
+      "virtual": true,
+      "pip": [
+        "uv==0.13.1"
+      ]
+    },
+    "describe": true
+  },
+  "datasets": [
+    {
+      "id": "no-accounts",
+      "label": "Tasks without accounts",
+      "summary": "The tasks that need no account on a third-party service and no local app.",
+      "units": 22
+    }
+  ],
+  "units": {
+    "noun": "task",
+    "nouns": "tasks"
+  },
+  "score": {
+    "kind": "pass",
+    "says": "The task's own evaluator, run in its container after the agent: passed or failed (eval_res.json). The success rate is the share passed."
+  },
+  "limits": {
+    "turn_seconds": 5880
+  },
+  "setups": {
+    "original": {
+      "summary": "The upstream's own runner, run_parallel.py, as run_parallel.sh calls it: the task's container runs its preprocess, the upstream's agent loop (the OpenAI Agents SDK) with the task's MCP servers, then the task's evaluator.",
+      "reference_agent": "Toolathlon agent",
+      "models": [
+        "claude-opus-4-8",
+        "gpt-5.5",
+        "gemini-3.5-flash",
+        "glm-5.2",
+        "kimi-k2.7-code",
+        "deepseek-v4-pro",
+        "deepseek-v4-flash",
+        "gemini-3.1-pro-preview",
+        "claude-sonnet-5",
+        "kimi-k3"
+      ],
+      "default": "claude-opus-4-8",
+      "providers": {
+        "openrouter": "",
+        "openai": "",
+        "anthropic": "",
+        "google": "",
+        "custom": ""
+      },
+      "turn_seconds": 5880,
+      "comparable": false,
+      "paper": "the upstream's Toolathlon-Verified trajectories: Pass@1 over three runs of the 108 tasks"
+    },
+    "model": {
+      "summary": "The same agent with a model of your choice. Its prompts, tools and loop stay the upstream's; the relay sends your model.",
+      "runs_as": "claude-opus-4-8"
+    }
+  },
+  "options": {
+    "runtime": {
+      "label": "Container runtime",
+      "step": "where",
+      "summary": "What runs each task's container.",
+      "values": [
+        "docker"
+      ],
+      "names": {
+        "docker": "Docker"
+      },
+      "default": "docker",
+      "about": {
+        "docker": "the upstream's example configuration"
+      },
+      "setups": [
+        "original",
+        "model"
+      ],
+      "needs": {
+        "docker": {
+          "host": [
+            "docker"
+          ]
+        }
+      }
+    }
+  },
+  "host": {
+    "docker": {
+      "label": "Docker",
+      "summary": "Docker without sudo, and its socket at /var/run/docker.sock.",
+      "check": [
+        "docker"
+      ]
+    }
+  }
+}
