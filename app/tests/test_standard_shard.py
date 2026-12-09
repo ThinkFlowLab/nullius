@@ -408,6 +408,23 @@ class Merge(unittest.TestCase):
         with self.assertRaisesRegex(merge.Refused, "wheels: a 'bot-1-py3-none-any.whl aaaaaaaaaaaa', c 'bot-1-py3-none-any.whl cccccccccccc' "):
             merge.merge([a, c], os.path.join(self.tmp, "never"))
 
+    def test_shards_whose_definitions_differ_are_not_of_one_launch(self):
+        def ran(name, units, index, sha):
+            d = write_shard(self.tmp, name, units, index, 3)
+            if sha:
+                cfg = read(os.path.join(d, "config.json"))
+                cfg["standard"]["definitions"] = {"benchmark": sha * 64}
+                with open(os.path.join(d, "config.json"), "w") as f:
+                    json.dump(cfg, f)
+            return d
+        a, b, c = ran("a", self.split[1], 1, "a"), ran("b", self.split[2], 2, "a"), ran("c", self.split[3], 3, "c")
+        got = merge.merge([a, b], os.path.join(self.tmp, "out", "run"))
+        self.assertEqual(read(os.path.join(got["out"], "config.json"))["standard"]["definitions"], {"benchmark": "a" * 64})
+        with self.assertRaisesRegex(merge.Refused, "definitions: a 'benchmark aaaaaaaaaaaa', c 'benchmark cccccccccccc' "):
+            merge.merge([a, c], os.path.join(self.tmp, "never"))
+        old = ran("old", self.split[3], 3, None)      # from before definitions were recorded: unknown, not different
+        merge.merge([a, old], os.path.join(self.tmp, "out", "mixed"))
+
     def test_shards_of_two_task_sets_or_revisions_are_refused_unless_forced_and_the_merge_keeps_the_set(self):
         units = sorted(self.split[1] + self.split[2] + self.split[3])
         def of(name="dev", rev=1, id_="a" * 32, digest=None):

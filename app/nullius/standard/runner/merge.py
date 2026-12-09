@@ -22,7 +22,8 @@ merged job records the first shard's list. Shards of different task sets
 (``sets``), of different revisions of one, or of a set and none, are refused
 as the other differences are, unless ``force``; the merged job keeps the
 first shard's set. So are shards that installed different builds of a wheel of the agent's or Module's folder
-(``wheels``). Units no shard ran
+(``wheels``), or whose benchmark's or participant's definition folder differed (``definitions``; a shard that
+recorded none is not compared). Units no shard ran
 are not a refusal - a shard may be missing, or stopped early - and are said:
 the shards absent, and the units a shard planned and has no trial for. A
 trial whose record names another job, benchmark, version, control or agent
@@ -59,7 +60,8 @@ SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmar
         ("simulator", ("standard", "simulator")), ("simulator's provider", ("standard", "simulator_provider")),
         ("agent options", ("standard", "options")), ("time limits", ("standard", "timeouts")),
         ("most turns", ("standard", "max_turns")), ("most model calls", ("standard", "max_calls")),
-        ("repeat", ("standard", "repeat")), ("wheels", ("standard", "wheels")))
+        ("repeat", ("standard", "repeat")), ("wheels", ("standard", "wheels")),
+        ("definitions", ("standard", "definitions")))
 
 
 LISTED = 1000
@@ -110,6 +112,8 @@ def _shown(cfg: dict, path) -> object:
         return f"{name}@{revision} ({str(identity)[:8]}, {str(digest)[:12]})"
     if path == ("standard", "wheels") and isinstance(got, list):      # as a job's Wheel rows say them
         return ", ".join(f"{str(w.get('path')).rpartition('/')[2]} {str(w.get('sha256'))[:12]}" for w in got if isinstance(w, dict))
+    if path == ("standard", "definitions") and isinstance(got, dict):  # each side's folder, by its digest's start
+        return ", ".join(f"{side} {str(sha)[:12]}" for side, sha in sorted(got.items()))
     return got
 
 
@@ -200,9 +204,11 @@ def check(job_dirs: List[str], force: bool = False) -> dict:
                       + " (--force does not merge them)")
     differ = []
     for label, path in SAME:
-        seen = {json.dumps(_same(s["config"], path), sort_keys=True) for s in shards}      # a mapping by its content
+        # a shard from before definitions were recorded is unknown there, not different
+        some = [s for s in shards if path != ("standard", "definitions") or isinstance(_same(s["config"], path), dict)]
+        seen = {json.dumps(_same(s["config"], path), sort_keys=True) for s in some}      # a mapping by its content
         if len(seen) > 1:
-            differ.append(f"{label}: " + ", ".join(f"{s['name']} {_shown(s['config'], path)!r}" for s in shards))
+            differ.append(f"{label}: " + ", ".join(f"{s['name']} {_shown(s['config'], path)!r}" for s in some))
     if differ and not force:
         raise Refused("the shards are not of one launch - " + "; ".join(differ) + " (--force merges them anyway)")
     # every trial by its unit: two of one unit are never merged, force or not

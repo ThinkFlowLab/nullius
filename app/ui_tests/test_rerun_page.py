@@ -395,13 +395,14 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         top["reruns"] = [{"at": "2026-11-18T15:40:12+00:00", "finished_at": "2026-11-18T15:42:00+00:00", "trials": [trial_name(1), "t-3__u0003"],
                           "replaced": [{"trial": trial_name(1), "unit": "t-1", "try": 1, "was": {}, "now": {"reward": 1.0}}],
                           "begun": [{"trial": "t-3__u0003", "unit": "t-3", "now": {"reward": 0.0}}], "no_result": [trial_name(1)],
-                          "max_usd": None, "spent_usd": 0.0012}]
+                          "definitions_changed": ["benchmark", "participant"], "max_usd": None, "spent_usd": 0.0012}]
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
         html = self.page("/job/r1?view=results")
         self.assertEqual(text(html, r'<details id="reruns" open>.*?</details>'),
                          "Run later 1 2026-11-18 15:40Z t-1 no result → reward 1.0 try 1 t-3 first run → reward 0.0 "
-                         "2 tasks · $0.0012 spent")
+                         "2 tasks · $0.0012 spent · the benchmark's definition changed since the job ran"
+                         " · the participant's definition changed since the job ran")
 
     def capped(self, d, budget, reruns=None):
         top = json.loads((d / "result.json").read_text())

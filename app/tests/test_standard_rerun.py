@@ -24,7 +24,7 @@ from nullius import progress
 from nullius.harbor import feed
 from nullius.runs import classify, live, parse
 from nullius.standard.calls import ledger
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, proofs
 from nullius.standard.protocols import acp
 from nullius.standard.requirements import install
 from nullius.standard.runner import job, merge, pace as pacing, rerun, run
@@ -229,6 +229,27 @@ class RerunRecords(unittest.TestCase):
                              [{"path": "bot-1-py3-none-any.whl", "sha256": "b" * 64}])
             with mock.patch.object(rerun, "resolve", return_value=(self.bench, self.other)):      # its folder's file is not read here
                 self.assertEqual(len(rerun.rerun(str(built), ["good"], root=str(self.root), env={}, say=lambda s: None)["trials"]), 1)
+
+    def test_a_definition_edited_in_place_since_the_job_ran_runs_again_and_says_so(self):
+        path = self.job()
+        here = self.root / "benchmarks/fakebench"
+        self.assertEqual(set(json.loads((path / "config.json").read_text())["standard"]["definitions"]), {"benchmark"})
+
+        def again():
+            lines = []
+            got = rerun.rerun(str(path), ["good"], root=str(self.root), env={}, say=lines.append)
+            self.assertEqual(len(got["trials"]), 1)
+            return [x for x in lines if "definition changed" in x], got.get("definitions_changed")
+        (here / "proofs.json").write_text(json.dumps(proofs.document(dict(self.bench, proven={"units": {"passed": "2/2"}}), "benchmark")))  # a proof recorded
+        self.assertEqual(again(), ([], None))
+        with open(here / "driver.py", "a") as f:                           # the driver edited, its version the same
+            f.write("\nTIMEOUT = 30.0\n")
+        self.assertEqual(again(), (["the benchmark's definition changed since the job ran"], ["benchmark"]))
+        self.assertEqual(json.loads((path / "result.json").read_text())["reruns"][-1]["definitions_changed"], ["benchmark"])
+        cfg = json.loads((path / "config.json").read_text())
+        del cfg["standard"]["definitions"]                                 # a job recorded before the digest
+        (path / "config.json").write_text(json.dumps(cfg))
+        self.assertEqual(again(), ([], None))
 
     def test_stop_emits_cancellation_before_restoring_the_previous_try(self):
         path = self.job()
