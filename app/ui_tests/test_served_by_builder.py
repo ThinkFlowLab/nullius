@@ -108,10 +108,9 @@ class TheStep(unittest.TestCase):
 
 
 class TheRows(CompilerCase):
-    """command-builder.js's servedRows, run under Node with stand-ins for the page's elements: what each Served by row
+    """recipe/stages.js's servedRows, run under Node with stand-ins for the page's elements: what each Served by row
     shows after a change, drawn where it is, and the model its providers are listed for."""
-    BUILDER = Path(__file__).resolve().parents[1] / 'static' / 'builder' / 'command-builder.js'
-    SETUP = ('const {servedRows}=require(' + json.dumps(str(Path(__file__).resolve().parents[1] / 'static' / 'builder' / 'command-builder.js')) + ');'
+    SETUP = ('const {servedRows}=require(' + json.dumps(str(Path(__file__).resolve().parents[1] / 'static' / 'recipe' / 'stages.js')) + ');'
              'const b=C.standard().benchmarks.find(x=>x.judge)||C.standard().benchmarks[0];const r=C.createStandard(b.key);C.setChoice(r,"openrouter");'
              'r.model_choice="any";C.setModelOf(r,"model","gpt-4o");'
              'const label={hidden:false},input={dataset:{servedBy:"model"},placeholder:"",closest:()=>label},list={dataset:{},innerHTML:""},asked=[];'
@@ -397,11 +396,11 @@ if __name__ == '__main__':
 
 
 class TheReasoningHeading(CompilerCase):
-    """command-builder.js's reasoningSelects under Node: the Model step's Reasoning heading shows only once a line
+    """recipe/stages.js's reasoningSelects under Node: the Model step's Reasoning heading shows only once a line
     has a select, its model's levels read; with no model chosen it is empty."""
 
     def test_the_heading_waits_for_a_select(self):
-        out = self.js('const {reasoningSelects}=require(' + json.dumps(str(TheRows.BUILDER)) + ');'
+        out = self.js('const {reasoningSelects}=require(' + json.dumps(str(Path(__file__).resolve().parents[1] / 'static' / 'recipe' / 'stages.js')) + ');'
                       'const b=C.standard().benchmarks.find(x=>x.judge)||C.standard().benchmarks[0];const r=C.createStandard(b.key);C.setChoice(r,"openrouter");'
                       'const heading={textContent:"Reasoning"},root={querySelectorAll:()=>[],querySelector:s=>s==="[data-reasoning-head]"?heading:null};'
                       'const request=()=>Promise.resolve({json:()=>Promise.resolve({ok:true,levels:["low","high"],default:"low"})});'

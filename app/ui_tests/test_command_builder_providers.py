@@ -245,10 +245,11 @@ class ProviderFromSettings(CompilerCase):
         """The agent's list on the Model step, a Harbor recipe's and a standard one's: the providers set alone, one
         that cannot serve greyed; none set, no provider at all, only "Choose a provider", and the list disabled."""
         page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
-        line = lambda start: page[page.index(start):page.index('\n', page.index(start)) + 1]
-        block = lambda start: page[page.index(start):page.index('\n  };\n', page.index(start)) + 5]
-        draw = ('const {esc,select}=require(' + json.dumps(str(APP / 'static/recipe/parts.js')) + ');\n' + block('  const providerField = ')
-                + block('  const roleProvider = ') + line('  const modelInput = '))
+        stages = (APP / 'static/recipe/stages.js').read_text(encoding='utf-8')
+        line = lambda start, text: text[text.index(start):text.index('\n', text.index(start)) + 1]
+        block = lambda start, text: text[text.index(start):text.index('\n  };\n', text.index(start)) + 5]
+        draw = ('const {esc,select}=require(' + json.dumps(str(APP / 'static/recipe/parts.js')) + ');\n' + block('  const providerField = ', page)
+                + block('  const roleProvider = ', stages) + line('  const modelInput = ', stages))
         code = draw + ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;"
                        "const r=C.create();r.agents=['tau3-llm-agent'];" + PIN + "const h=r,s=C.createStandard('terminal-bench',k);"
                        "const opts=html=>[...html.matchAll(/<option value=\"([^\"]*)\"[^>]*?( disabled)?>/g)].map(m=>m[1]+(m[2]?'-':''));"
@@ -262,9 +263,7 @@ class ProviderFromSettings(CompilerCase):
         """The Model step's own line (keyLine): a provider that cannot serve a standard recipe is left to its compile,
         which says it once under Model; one that cannot serve a Harbor recipe is an error; "Not set in Settings" heads
         a key that is not set. None sends the person to the step they are on."""
-        page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
-        start = page.index('  const keyLine = ')
-        draw = 'const {esc,button,note}=require(' + json.dumps(str(APP / 'static/recipe/parts.js')) + ');\n' + page[start:page.index('\n  };\n', start) + 5]
+        draw = 'const {keyLine}=require(' + json.dumps(str(APP / 'static/recipe/stages.js')) + ')({C});\n'
         code = lambda edit: draw + ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;"
                                     "const r=C.createStandard('browsecomp');C.toggleParticipant(r,k);C.toggleParticipant(r,'original');"   # Claude Code alone
                                     "r.model='x';C.setChoice(r,'anthropic');" + edit

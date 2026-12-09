@@ -158,7 +158,7 @@ class AgentOptions(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node is required for builder options")
     def test_the_builder_places_the_option_with_selected_agents(self):
         stages = json.dumps(str(Path(__file__).resolve().parents[1] / "static/recipe/stages.js"))
-        program = """const C = {chosenOf: r => r.others, runsOf: r => r.others, ownAgentsOf: () => [], dsIds: () => ['all']};
+        program = """const C = {chosenOf: r => r.others, runsOf: r => r.others, ownAgentsOf: () => [], dsIds: () => ['all'], STEP: {}};
 const schema = {standardHere: {}};
 const {benchOptions} = require(""" + stages + """)({schema, C});
 const b = {options: {steps: {label: 'Steps', summary: 'Steps', values: ['10'], default: '10', datasets: [], setups: ['agent'], step: ''}}};

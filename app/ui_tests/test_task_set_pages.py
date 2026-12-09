@@ -924,7 +924,7 @@ class TheBenchmarksOwnSets(Case):
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
                    + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n"
                    + f"const {{controlChip,checkChip}}=require({json.dumps(str(folder.parent / 'recipe/stages.js'))})({{schema,C}});\n"
-                   + cut("  // a dataset's proofs as its card shows them", "  function compileRunner(") + body)
+                   + cut("  // a dataset's proofs as its card shows them", "  function customRows(") + body)
         return json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True, timeout=10).stdout)
 
     def test_the_builder_draws_all_of_it_the_benchmarks_own_sets_then_the_users(self):
@@ -1006,17 +1006,19 @@ class TheDatasetStep(BuilderCase):
         page = (folder / "command-builder.js").read_text()
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
-                   + cut("  function pickTasks(", "  function compileRunner(")
-                   + cut("  function compileRunner(", "  function customRows("))
+                   + cut("  function pickTasks(", "  function customRows(")
+                   + f"const NulliusStages=require({json.dumps(str(folder.parent / 'recipe/stages.js'))});\n")
         program += r"""
 const assert = require('node:assert/strict'), timers = [], notices = [];
 const rec = C.createStandard('fakebench'), r = () => rec;
-const S = {model: 3, dataset: 2}, REVIEW = 6, step = S.dataset;
-const unitsOf = () => ({noun: 'task', nouns: 'tasks'}), window = {nulliusNotify: text => notices.push(text)};
-let runnerKey = '', runnerOut, runnerTimer, runnerServed, result;
-const setTimeout = f => { timers.push(f); return timers.length; }, clearTimeout = () => {};
+const S = C.STEP, step = S.dataset;
+globalThis.window = {nulliusNotify: text => notices.push(text), NulliusServingProviders: Object.assign(() => null, {subscribe() {}})};
+let result;
+globalThis.setTimeout = f => { timers.push(f); return timers.length; }; globalThis.clearTimeout = () => {};
 const refreshPlan = () => {}, renderForm = () => {};
-const acceptCompile = (rec, served, out, key, current) => ({served, current: key === current && key === JSON.stringify(rec)});
+const stages = NulliusStages({schema, C, r, changed: what => ({form: renderForm, plan: refreshPlan})[what](), shown: i => i === step,
+  request: (...a) => nulliusFetch(...a)}), compileRunner = stages.compileRunner;
+Object.defineProperty(globalThis, 'runnerOut', {get: stages.runnerOut});
 let nulliusFetch = async (url, args) => {
   assert.equal(JSON.parse(args.body).recipe.limit, rec.limit);
   return {json: async () => result};
@@ -1097,7 +1099,7 @@ globalThis.nulliusTasks = (p, options) => { picked = options; };
         page = (folder / "command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
-                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  function taskSetChoice(", "  function compileRunner(")
+                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  function taskSetChoice(", "  function customRows(")
                    + "const r=C.createStandard('fakebench'),b=C.standardBench(r),x=b.datasets[0],u={noun:'task',nouns:'tasks'};"
                    + "r.datasets=[x.id];const one=taskSetChoice(r,b,x,u)+startChoice(r,b,x,u);"
                    + "r.datasets=[x.id,'more'];const two=taskSetChoice(r,b,x,u)+startChoice(r,b,x,u);"

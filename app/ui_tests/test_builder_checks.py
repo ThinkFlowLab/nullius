@@ -113,7 +113,7 @@ class Review(CompilerCase):
         self.assertEqual((every['Scope'], every['Where']), ('every task (375 in this dataset) · 1 concurrent', 'This machine'))
         # each row names the step that edits it - Runner first, Review last - and the page renders exactly these rows
         self.assertEqual(sorted({step for step, _, _ in out['rows']}), [0, 1, 2, 4, 5, 6, 7])         # no Setup row: Harbor has none
-        page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
+        page = (APP / 'static/recipe/stages.js').read_text(encoding='utf-8')
         self.assertIn(':C.review(rec);', page); self.assertIn('rows.map(', page)
 
     def test_a_missing_model_lists_the_same_steps_on_harbor_and_on_the_standard(self):

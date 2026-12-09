@@ -1,15 +1,129 @@
 /* The run builder's stages that another page can draw too, each the HTML of a recipe: Agent, with its grid, its
-   settings and its checks; Limits; Where, with what its machines are asked. One factory, NulliusStages({root, schema,
-   C, r, changed, shown, request}): the page's root, its schema, the recipe core and the recipe it holds (r());
-   `changed(what)` draws the page again ('form': the open stage, 'plan': the recipe checked again, 'page': both and the
-   page's own parts, 'place': as 'page', where the reader is), `shown(step)` says whether a stage is on screen,
-   `request` is nulliusFetch. It adds no listener: the page passes its events to on(event). One window global in a page
-   (NulliusStages), the same factory under Node, with memberChoices beside it. */
+   settings and its checks; Model, with its Served by and reasoning; Limits; Where, with what its machines are asked;
+   Review with the prerequisites and Run; and the compile they all read (refresh(), compiled()). One factory,
+   NulliusStages({root, schema, C, r, changed, shown, request}): the page's root, its schema, the recipe core and the
+   recipe it holds (r()); `changed(what)` asks the page for what a change needs ('form': the shown stages drawn again,
+   'plan': the recipe checked again, 'page': both and the page's own parts, 'place': as 'page', where the reader is,
+   'draft': the recipe kept), `shown(step)` says whether a stage is on screen, `request` is nulliusFetch. The machines
+   are asked when the page asks (checkPrereq). It adds no listener but the two on the document that hold a model's
+   commit until a press ends, once whatever the number of factories: the page passes its events to on(event). One
+   window global in a page (NulliusStages), the same factory under Node, with servedRows, reasoningSelects and
+   memberChoices beside it. */
 (function (global, stages) {
   if (typeof module === 'object' && module.exports) module.exports = stages(require('./parts.js'));
   else global.NulliusStages = stages(global.NulliusParts);
 })(typeof globalThis !== 'undefined' ? globalThis : this, parts => {
   'use strict';
+  // Served by: a row after each model field's, on OpenRouter alone: the serving providers that may answer that model,
+  // in order (recipe.py, served_by). Its picker is the Model row's (model-picker.js, list="nb-served"): typing filters
+  // the model's providers (POST /new-run/endpoints), a pick or a slug typed and Enter joins the list under it, each
+  // removable. Empty: any provider. What a row shows is C.servedRow's; `compiled()` is the server's last compile and
+  // the key of the recipe it was made for (C.servedKey).
+  // A role whose model is being typed has no row: `typing(role)`.
+  function servedRows({C, root, r, compiled, esc, button, providers, typing = () => false}) {
+    const NAME = {model: 'model', simulator: 'user simulator', judge: 'judge'};
+    // the model a Served by is for, as the step shows it: the field's, else the leaderboard's or the official one
+    const shown = (rec, role) => {
+      if (role === 'model') return rec.model || '';
+      const b = C.standardBench(rec) || {}, lb = rec.model_choice === 'leaderboard' ? C.leaderboard(rec) : null, paper = rec.model_choice === 'paper' || !!lb;
+      return (!paper && rec[role + '_model']) || lb && lb[role] || b[role] || '';
+    };
+    // the server's compile, while what decides the models it names has not changed since
+    const known = rec => { const c = compiled(); return c && c.out && c.key === C.servedKey(rec) ? c.out : null; };
+    providers.subscribe(model => {
+      // A late list for a previous model never draws its row. Shared models update every field still using it,
+      // including a list refreshed by opening the picker after the cache expires.
+      const current = r(), out = known(current);
+      if (C.servedRoles(current).some(role => C.servedModelOf(role, '', out) === model)) sync();
+    });
+    // A compile's models can still apply after a pin edit; the rest of its answer needs the whole recipe's key.
+    const acceptCompile = (rec, last, out, key, currentKey) => ({
+      current: key === currentKey,
+      served: C.servedKey(JSON.parse(key)) === C.servedKey(rec) ? C.servedCompiled(last, out, key) : last,
+    });
+    const row = (rec, role) => {
+      const out = known(rec), model = C.servedModelOf(role, '', out);
+      const entry = C.servedRoles(rec).includes(role) && model ? providers(model) : null;
+      return C.servedRow(rec, role, shown(rec, role), out, entry && entry.result);
+    };
+    const chips = (role, chosen) => chosen.map((slug, i) => `<span class="nb-agentchip std-served-pick"><span class="std-served-slug">${esc(slug) || '“”'}</span>`
+      + button('<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>', `data-served-remove="${i}" data-served-role="${role}" aria-label="Remove ${esc(slug)} from Served by, ${NAME[role]}"`, 'nb-remove') + '</span>').join('');
+    const field = (rec, role) => { if (!C.servedRoles(rec).includes(role)) return ''; const s = row(rec, role);
+      return `<span class="std-served" title="Tried in this order, and no other provider. Empty: any."${s.visible ? '' : ' hidden'}><input list="nb-served" aria-label="Served by, ${NAME[role]}" data-served-by="${role}" data-served-model="${esc(s.model)}" data-served-pending="${s.pending}" data-chosen="${esc(s.chosen.join(','))}" placeholder="${s.placeholder}" autocomplete="off" spellcheck="false">`
+        + `<span class="nb-chips std-served-list" data-served-list="${role}" data-of="${esc(JSON.stringify(s.chosen))}">${chips(role, s.chosen)}</span></span>`; };
+    // each Served by drawn again in place, as the recipe holds it now: its list, and the model its providers are listed
+    // for. The rest of the form stays as it is: the keyboard stays where it is, and an open menu stays open.
+    function sync() {
+      const rec = r();
+      root.querySelectorAll('input[data-served-by]').forEach(input => {
+        const role = input.dataset.servedBy, s = row(rec, role), list = root.querySelector(`[data-served-list="${role}"]`);
+        input.closest('.std-served').hidden = !C.servedRoles(rec).includes(role) || !s.visible || typing(role);
+        Object.assign(input.dataset, {servedModel: s.model, servedPending: String(s.pending), chosen: s.chosen.join(',')});
+        input.placeholder = s.placeholder;
+        if (list && list.dataset.of !== JSON.stringify(s.chosen)) { list.dataset.of = JSON.stringify(s.chosen); list.innerHTML = chips(role, s.chosen); }
+      });
+    }
+    return {field, sync, acceptCompile};
+  }
+  // Reasoning: a select on each model field's line, with the levels its model offers (POST /new-run/reasoning), asked
+  // when the model is chosen and kept only while the page is open. A model with none to choose says so, greyed. A field
+  // whose agent or benchmark sets its own reasoning in every job (the compile's own_reasoning) shows theirs, greyed.
+  function reasoningSelects({C, root, r, esc, request, csrf, compiled}) {
+    const FIELD = {model: 'model', simulator: 'simulator_model', judge: 'judge_model'};
+    const NAME = {model: 'model', simulator: 'user simulator', judge: 'judge'};
+    const asked = new Map();
+    const name = v => C.LEVEL_NAMES[v] || v;
+    // the model a field names, else the benchmark's official one
+    const modelOf = (rec, role) => String(rec[FIELD[role]] || (role === 'model' ? '' : (C.standardBench(rec) || {})[role]) || '').trim();
+    function levelsOf(rec, role) {
+      const provider = C.roleChoiceOf(rec, role), model = modelOf(rec, role), key = provider + '\n' + model;
+      if (!model) return null;
+      if (!asked.has(key)) {
+        const entry = {result: null};
+        asked.set(key, entry);
+        request('/new-run/reasoning', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf}, body: JSON.stringify({provider, model})})
+          .then(res => res.json()).catch(() => ({ok: false, levels: []}))
+          .then(result => { entry.result = result; sync(); });
+      }
+      return asked.get(key).result;
+    }
+    function select(rec, role) {
+      if (!C.reasoningRoles(rec).includes(role)) return '';
+      const label = `aria-label="Reasoning, ${NAME[role]}"`, own = ((compiled() || {}).own_reasoning || {})[role];
+      if (own && own.length) return `<select data-reasoning="${role}" ${label} title="Set by ${role === 'model' ? 'the agent' : 'the benchmark'}" disabled>`
+        + `<option>${esc(own.length === 1 ? name(own[0]) : 'Set by each agent')}</option></select>`;
+      const got = levelsOf(rec, role), levels = got && got.ok && Array.isArray(got.levels) ? got.levels : [];
+      if (got && got.ok && !levels.length) return `<select data-reasoning="${role}" ${label} disabled><option>No reasoning</option></select>`;   // the model has none to choose
+      if (!levels.length) return '';             // not known yet, or the list could not be read
+      // nothing chosen: the model's default, shown as a placeholder is, and any level may still be chosen
+      const set = (rec.reasoning || {})[role] || '', chosen = set || got.default || '';
+      const unset = v => !set && v === chosen ? ' data-placeholder' : '';
+      return `<select data-reasoning="${role}" ${label} data-default="${esc(got.default || '')}">` + (got.default ? '' : `<option value=""${unset('')}>Default</option>`)
+        + [...levels, ...(chosen && !levels.includes(chosen) ? [chosen] : [])].map(v => `<option value="${esc(v)}"${v === chosen ? ' selected' : ''}${unset(v)}>${esc(name(v))}${v === got.default ? ' (default)' : ''}</option>`).join('')
+        + '</select>';
+    }
+    const line = (rec, role) => `<span class="nb-reasoning" data-reasoning-of="${role}">${select(rec, role)}</span>`;
+    // the column's heading, only while a line has a select: empty means hidden
+    const head = rec => C.reasoningRoles(rec).some(role => select(rec, role)) ? 'Reasoning' : '';
+    // each select drawn again in place when what it shows has changed: its levels arrived, its model or its owner changed
+    function sync() {
+      const rec = r();
+      root.querySelectorAll('[data-reasoning-of]').forEach(span => {
+        const html = select(rec, span.dataset.reasoningOf);
+        if (span.drawn !== html) { span.drawn = html; span.innerHTML = html; }
+      });
+      const heading = root.querySelector('[data-reasoning-head]');
+      if (heading) heading.textContent = head(rec);
+    }
+    return {line, head, sync};
+  }
+  // A model picked, entered, or left in its field: the recipe takes it at once. What the page shows of it waits for a
+  // press to end, so a button pressed to leave the field does not move from under the pointer.
+  let pressing=false,afterPress=null;
+  if (globalThis.document) {   // a page's: once, however many factories it makes
+  document.addEventListener('pointerdown',()=>{pressing=true;},true);
+  for(const end of ['pointerup','pointercancel'])document.addEventListener(end,()=>{pressing=false;const show=afterPress;afterPress=null;if(show)setTimeout(show);},true);
+  }
   // Only an explicit member edit reconciles participants. A loaded partial recipe keeps its choices; a stale
   // response, a failed request, or an empty member selection never supplies a replacement eligibility list.
   function memberChoices({C, r}) {
@@ -41,7 +155,8 @@
   }
   return Object.assign(function NulliusStages(given) {
   const {root, schema, C, r, changed, shown, request} = given, $ = s => root.querySelector(s);
-  const {esc, button, words, tile, radioOf, icon, machineTile, field, fixed, note} = parts;
+  const {esc, button, words, tile, radioOf, icon, machineTile, atMost, field, fixed, note, prereqHead, fieldErrors} = parts;
+  const S = C.STEP, REVIEW = S.review;
   // what a unit is: the benchmark's, or a setup's own when only setups run (a conversation, where the paper batches its questions)
   const unitsOf = rec => { const b = C.standardBench(rec) || {}, runs = C.runsOf(rec), own = (b.setups || []).filter(x => runs.includes(x.key));
     return own.length && own.length === runs.length ? own[0].units : b.units || {noun: 'unit', nouns: 'units'}; };
@@ -493,6 +608,244 @@
       if(j.ok&&C.isStandard(r())&&optionNeeds(r()).host.length)hostReq(entry,'check');   // and what the chosen search needs of it
     }catch(e){out.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> '+esc(e);}
   }
+  // The standard's recipe as the server compiles it from the definitions (POST
+  // /new-run/runner). Nothing typed here is a command; Run sends the choices.
+  let runnerOut = null, runnerKey = '', runnerOutKey = '', runnerTimer, runnerServed = null;
+  let compiled;   // what the page checks: refreshPlan's
+  // Served by's rows (servedRows above), given the models the server last named and what decided them (C.servedCompiled),
+  // and the reasoning selects: each made when first used, so that making the factory asks nothing of the page
+  let servedMade, reasoningMade;
+  const served = () => servedMade || (servedMade = servedRows({C, root, r, esc, button, compiled: () => runnerServed, providers: window.NulliusServingProviders,
+    typing: role => !!root.querySelector(`[data-field="${role === 'model' ? role : role + '_model'}"][data-typing]`)}));
+  const reasoning = () => reasoningMade || (reasoningMade = reasoningSelects({C, root, r, esc, request, csrf: schema.csrf, compiled: () => runnerOut}));
+  const servedField = (rec, role) => served().field(rec, role), syncServed = () => served().sync(), acceptCompile = (...a) => served().acceptCompile(...a);
+  const reasoningLine = (rec, role) => reasoning().line(rec, role), reasoningHead = rec => reasoning().head(rec), syncReasoning = () => reasoning().sync();
+  // The standard's, a role's on its line, the same choices; the judge's and the user simulator's are Same as the
+  // agent, or another that serves chat.
+  const roleProvider = (rec, role, who) => {
+    const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
+    const kind = p => p.split(':')[0], set = C.available();
+    const have = set.filter(p => offered.includes(kind(p))), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
+    // the agent's line: one set that cannot serve it, greyed, with what it cannot serve
+    const refused = own ? [] : set.filter(p => !offered.includes(kind(p)));
+    // only those set. A recipe's own choice not among them shows as none chosen.
+    const shown = have.filter(p => !own || p !== agent);
+    const options = [...(own ? ['', ...shown] : shown).map(p => [p, p ? C.labelOf(p) : 'Same as ' + who.toLowerCase().replace('module', 'Module')]),
+      ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])];
+    const none = !options.some(([v, , off]) => v === current && !off) ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : '';
+    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}"${options.some(([, , off]) => !off) ? '' : ' disabled'}>${none}${options.map(([v, t, off]) => `<option value="${esc(v)}" ${v === current && !off ? 'selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  };
+  // A role's model field, listing its own provider's models (model-picker.js), or its fixed model like the paper.
+  // None while its provider is not one set in Settings, as its Provider list then shows none chosen.
+  const modelInput = (rec, role, key, value, placeholder, name) => !C.available().includes(C.roleChoiceOf(rec, role)) ? '' : `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
+  const fixedModel = (value, whose) => `<span class="nb-fixed">${esc(value)} (${whose})</span>`;
+  // One line of the Model step: the role, what it does on hover, its provider, model, reasoning and Served by. Each
+  // cell's own word shows where the lines stack (a phone), the heads above them elsewhere.
+  const cell = (word, html) => `<span class="nb-field std-role-cell"><small class="std-role-word">${word}</small>${html}</span>`;
+  const roleLine = (rec, role, name, tip, model, who) => `<div class="std-role" data-role-line="${role}"><span class="ui-field-copy std-role-name"${tip ? ` title="${esc(tip)}"` : ''}>${esc(name)}</span>`
+    + cell('Provider', roleProvider(rec, role, who)) + cell('Model', model) + cell('Reasoning', reasoningLine(rec, role))
+    + cell(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role)) + '</div>';
+  // What Run waits for, said once here: a key not set, headed so, with its Settings link; a provider that cannot serve
+  // the recipe as an error, left to a standard recipe's compile (localErrors, recipe.py). A set key says nothing.
+  const keyLine = rec => {
+    const blocked = C.providerBlocker(rec, ''), p = C.blockedProvider(rec);
+    if (!blocked) return '';
+    if (C.unservedBlocker(rec)) return C.isStandard(rec) ? '' : `<p class="nb-error">${esc(blocked)}</p>`;
+    // none set: Settings opens on its providers, to add any; else on the key this recipe waits for
+    const at = C.available().length ? C.needsOf(p) : 'providers';
+    return note('Not set in Settings', esc(blocked) + (p ? ' ' + button('Settings', `data-href="/settings#${at}"`, 'nb-inlinebutton') : ''));
+  };
+  function modelChoiceCards(rec) {
+    if ((C.standardBench(rec) || {}).suite) return '';     // each member keeps its own judge and user simulator
+    const hasPaper = C.paperOffered(rec), on = rec.model_choice || 'any';
+    return `<div class="nb-pick-grid std-optgrid" role="group" aria-label="Model choice">${tile({attr:'model-choice',key:'paper',title:'Like the paper',on:on==='paper',disabled:!hasPaper,why:'Paper models unavailable',note:hasPaper?'':'Paper models unavailable'})}`
+      + (C.leaderboard(rec) ? tile({attr:'model-choice',key:'leaderboard',title:'Like the leaderboard',on:on==='leaderboard'}) : '')
+      + `${tile({attr:'model-choice',key:'any',title:'Any of your choice',on:on==='any'})}</div>`;
+  }
+  // The standard's Model step: a line per role, each its provider, its model, its reasoning and its Served by; like the
+  // paper or the leaderboard, their models.
+  function standardModel(rec) {
+    const b = C.standardBench(rec);
+    if (C.standardKeyless(rec))
+      return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + note('No model needed', 'A control calls no model, and its run is handed no key at all.');
+    const lb = rec.model_choice === 'leaderboard' ? C.leaderboard(rec) : null, paper = rec.model_choice === 'paper' || !!lb;
+    // a line per role: the agent's model, the user simulator its conversations need, the judge that grades - each its
+    // official one unless named; like the paper, the official one; like the leaderboard, its own and the options it fixes
+    const who = 'Main model';
+    const lines = [roleLine(rec, 'model', who, '', modelInput(rec, 'model', 'model', rec.model, paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', who), who)];
+    if (b.simulator) lines.push(roleLine(rec, 'simulator', 'User simulator', (b.needs.includes('agent.conversation/v1') ? 'Plays the user in every conversation.' : 'Plays the desktop’s chat contacts.') + ' Empty: ' + b.label + "'s official one; another compares only with runs that used it.",
+      paper ? fixedModel(lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : modelInput(rec, 'simulator', 'simulator_model', rec.simulator_model || '', b.simulator + ' (official)', 'User simulator'), who));
+    if (b.judge) lines.push(roleLine(rec, 'judge', 'Judge', b.judge_retired ? 'Grades the answers.' : 'Grades the answers. Empty: ' + b.label + "'s official judge; another compares only with runs that used it.",
+      paper ? fixedModel(lb && lb.judge || C.judgeOf(rec), lb && lb.judge ? 'leaderboard' : 'official') : modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', b.judge_retired ? 'Search or enter a model ID' : C.judgeOf(rec) + ' (official)', 'Judge'), who));
+    // a judge beside the benchmark's score, never its own: run only when a model is named
+    if (b.experiment_judge && !paper) lines.push(roleLine(rec, 'judge', b.experiment_judge.label + ' (experiment)', 'A second score beside ' + b.label + "'s, never in its place. Empty: none. Its source used " + b.experiment_judge.model + '.',
+      modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', 'None', b.experiment_judge.label), who));
+    // the Model heading, only while a line shows a model
+    const modelHead = /list="nb-models"|class="nb-fixed"/.test(lines.join('')) ? 'Model' : '';
+    return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + modelChoiceCards(rec)
+      + `<div class="std-roles" role="group" aria-label="Models"><div class="std-roles-head" aria-hidden="true"><span></span><small>Provider</small><small>${modelHead}</small><small data-reasoning-head>${reasoningHead(rec)}</small><small>${C.servedRoles(rec).length ? 'Served by' : ''}</small></div>${lines.join('')}</div>`
+      + (lb ? Object.entries(lb.bench_options || {}).map(([k, v]) => fixed((b.options[k] || {}).label || k, ((b.options[k] || {}).names || {})[v] || v, 'leaderboard')).join('') : '')
+      + keyLine(rec);
+  }
+  // the tasks ticked that the plan no longer holds (a lower number, another option): unticked, said once
+  function dropStartTasks(rec, errors) {
+    let changed = false;
+    for (const e of errors || []) {
+      const chosen = (rec.start_with || {})[e.dataset];
+      if (!e.dropped || !Array.isArray(chosen)) continue;
+      const gone = chosen.filter(id => e.dropped.includes(id)), u = (C.standardBench(rec) || {}).units || {noun: 'unit', nouns: 'units'};
+      if (!gone.length) continue;
+      C.setStartWith(rec, e.dataset, chosen.filter(id => !e.dropped.includes(id)));
+      window.nulliusNotify?.(`Unticked ${gone.length} ${gone.length === 1 ? u.noun : u.nouns} no longer in the plan: ${gone.join(', ')}.`);
+      changed = true;
+    }
+    return changed;
+  }
+  function compileRunner() {
+    const rec = r(), key = JSON.stringify(rec);
+    if (key === runnerKey) return;
+    runnerKey = key;
+    if (Object.values(rec.start_with || {}).some(Array.isArray)) {
+      runnerOut = {errors: [{step: S.dataset, message: 'Checking the tasks ticked.'}], notes: [], review: []};
+      if (shown(REVIEW)) changed('form');
+    }
+    clearTimeout(runnerTimer);
+    runnerTimer = setTimeout(async () => {
+      let out;
+      try {
+        const res = await request('/new-run/runner', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': schema.csrf}, body: JSON.stringify({recipe: rec})});
+        out = await res.json();
+      } catch (e) { out = {errors: [{step: REVIEW, message: 'The recipe could not be compiled here: ' + e}], notes: [], review: []}; }
+      const accepted = acceptCompile(r(), runnerServed, out, key, runnerKey);
+      runnerServed = accepted.served;
+      if (shown(S.model)) syncServed();
+      if (!accepted.current) return;
+      const dropped = dropStartTasks(r(), out.errors);
+      runnerOut = out; runnerOutKey = key;
+      if (shown(S.model)) syncReasoning();
+      if (shown(REVIEW) || dropped && shown(S.dataset)) changed('form');
+      changed('plan');
+    }, 120);
+  }
+  // The Review step: a row per step with its errors under it, the notes, the prerequisites' place and the run panel. Harbor's
+  // rows are the core's.
+  function review(rec) {
+    const own=C.isStandard(rec);
+    // the standard's review names Where itself (recipe.py): its machines and its backend
+    const rows=own?[...((runnerOut&&runnerOut.review)||[]),...(C.isStandard(rec)?[]:[[S.where,'Where',C.whereLabel(rec)]])]:C.review(rec);
+    // a step's errors under its last row (refreshPlan); those of a step with no row, after them all
+    return '<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(([i,t,v],k)=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong></div>${button('Edit',`data-step="${i}"`)}</div>`+(rows.slice(k+1).some(([j])=>j===i)?'':`<div class="nb-errorlist" data-errors-of="${i}" hidden></div>`)).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div><div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
+  }
+  // The errors of the steps shown. The Model step says none over a model being typed, nor before one is chosen or its
+  // field left (or Review shown without it, the person gone past it).
+  let modelActed=false;
+  function localErrors() {
+    const rec=r(),el=document.activeElement,typing=root.contains(el)&&el.dataset.typing;
+    if(shown(REVIEW)&&!shown(S.model))modelActed=true;
+    // nor the last check's while the next is on its way
+    const quiet=shown(S.model)&&(typing||C.isStandard(rec)&&runnerKey!==runnerOutKey);
+    $('#nb-localerrors').textContent=fieldErrors($('#nb-form'),compiled.errors.filter(e=>shown(e.step)&&!(quiet&&e.step===S.model)&&!e.shown&&!(e.unset&&!modelActed)),esc).map(e=>e.message).join(' ');
+  }
+  function commitModel(el) {
+    if(document.activeElement===el&&!document.hasFocus())return;   // the window lost the focus, not the field: still being typed
+    const rec=r(),key=el.dataset.field,value=el.value.trim(),edited=value!==(rec[key]||'');
+    modelActed=true;delete el.dataset.typing;
+    if(edited){
+      if(rec.modelFormat!=='provider-id'){for(const k of ['model','userModel','evalModel'])if(typeof rec[k]==='string')rec[k]=C.bareModel(rec[k]);rec.modelFormat='provider-id';}
+      C.setModelOf(rec,key,value);changed('draft');   // the field's pin goes with its model
+    }
+    const show=()=>{syncServed();syncReasoning();changed('plan');};      // asks nothing of a recipe already checked
+    if(pressing)afterPress=show;
+    else queueMicrotask(show);
+  }
+  // The recipe checked again: by the server for the standard, by the core for Harbor; its errors said under the steps shown,
+  // and under Review's rows.
+  function refreshPlan() {
+    const rec=r();
+    if(C.isStandard(rec)){
+      compileRunner();
+      const out=runnerOut||{errors:[],notes:[]};
+      compiled={errors:out.errors||[],notes:out.notes||[]};
+    }else{compiled=C.compile(rec);}
+    localErrors();
+    const errors=$('#nb-errors');
+    if(errors){
+      const lists=[...root.querySelectorAll('[data-errors-of]'),errors],at=e=>lists.find(l=>l.dataset.errorsOf===String(e.step))||errors;
+      for(const list of lists){
+        const mine=compiled.errors.filter(e=>at(e)===list);
+        list.hidden=!mine.length;
+        list.innerHTML=mine.map(e=>button(esc(e.message),`data-step="${e.step}" ${e.field?`data-error-field="${esc(e.field)}" `:''}${e.step===S.agent&&!C.isStandard(rec)?`data-config-group="${esc(e.group||'')}"`:""}`,'')).join('');
+      }
+    }
+    if($('#nb-reviewnotes'))$('#nb-reviewnotes').innerHTML=compiled.notes.map(t=>`<p class="nb-note">${esc(t)}</p>`).join('');
+  }
+  // Running from here: the runner script is posted with the target; the page follows the log until the run ends.
+  const runPanel=()=>{
+    const rec=r(), where=C.isStandard(rec)&&rec.backend==='boat'?'Boat sandboxes':C.whereList(rec).map(w=>w==='local'?'this machine':C.machineLabel(w)).join(' + ');
+    if(!schema.local)return note('Run from the application host','Runs start from a browser on the machine Nullius runs on.');
+    // A provider not set in Settings: Run waits and says why. One that cannot serve a standard recipe its compile has
+    // said under Model (recipe.py): not said twice.
+    const blocked=C.unsaidBlocker(rec,runnerOut&&runnerOut.errors);
+    if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div><p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.blockedProvider(rec))+'"','nb-inlinebutton')}</p></div>`;
+    if(C.isStandard(rec)){
+      const out=runnerOut||{errors:[{message:'Compiling the recipe…'}]}, noun=C.isStandard(rec)?unitsOf(rec).noun:'item';
+      return `<div class="nb-runbox" id="nb-runbox">${(out.errors||[]).length?(runnerOut?[]:out.errors).map(e=>`<p class="nb-note">${esc(e.message)}</p>`).join(''):`<div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run"','nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(out.confirm?`<p class="nb-note nb-nolimit">${/^Run /.test(out.confirm)?`No ${esc(noun)} limit: `+esc(out.confirm.replace(/^Run /,'').replace(/\?$/,'')):esc(out.confirm.replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;
+    }
+    const plan=C.runnable(rec), listed=C.compile(rec).errors.map(e=>e.message);   // the red box's, not said twice
+    return `<div class="nb-runbox" id="nb-runbox">${plan.errors.length?plan.errors.filter(e=>!listed.includes(e)).map(e=>`<p class="nb-note">${esc(e)}</p>`).join(''):`<div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run"'+(C.validate(rec).errors.length?' disabled data-held':''),'nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(plan.confirm?`<p class="nb-note nb-nolimit">No task limit: ${esc(plan.confirm.replace(/^Run /,'').replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;
+  };
+  // Prerequisites: what the recipe needs of each machine it runs on, asked when Review opens and on Check again
+  // (/new-run/prerequisites, nullius/prerequisites.py). Run waits until every row is ready; the run asks again as it starts.
+  let prereq={sig:'',busy:false,out:null};
+  const prereqSig=rec=>JSON.stringify({...rec,name:'',title:''});
+  async function checkPrereq(force=false){
+    const rec=r(), sig=prereqSig(rec);
+    if(!force&&prereq.sig===sig)return;
+    prereq={sig,busy:true,out:null};drawPrereq();
+    let out;
+    try{const res=await request('/new-run/prerequisites',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':schema.csrf},body:JSON.stringify({recipe:rec,provider:C.choiceOf(rec)})});
+      out=res.ok?await res.json():{machines:[],ready:false,errors:['The machines could not be checked: HTTP '+res.status]};}
+    catch(e){out={machines:[],ready:false,errors:['The machines could not be checked: '+e]};}
+    if(prereq.sig!==sig)return;   // the recipe changed while it was asked: the newer check stands
+    prereq={sig,busy:false,out};drawPrereq();
+  }
+  function drawPrereq(){
+    const el=$('#nb-prereq'); if(!el)return;
+    const out=prereq.out, mark={ok:'<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>',missing:'<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>',install:'<svg class="ic" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg>'};
+    const rows=m=>m.rows.map(x=>`<li class="nb-prereq-${x.state}"><span class="nb-prereq-mark" aria-hidden="true">${mark[x.state]}</span><span><strong>${esc(x.label)}</strong>${x.detail?` <small>${esc(x.detail)}</small>`:''}${x.state==='missing'&&x.install.length?`<code class="nb-prereq-fix">${x.install.map(esc).join('<br>')}</code>`:''}</span></li>`).join('');
+    const head=prereqHead(out,prereq.busy,$('#nb-run'));
+    el.innerHTML=`<div class="nb-prereq-head"><h3>Prerequisites</h3>${head}${button('Check again','id="nb-prereq-again"'+(prereq.busy?' disabled':''),'nb-inlinebutton')}</div>`
+      +(out?(out.errors||[]).map(e=>`<p class="nb-note nb-error">${esc(e)}</p>`).join('')+(out.notes||[]).map(n=>`<p class="nb-notice">${esc(n)}</p>`).join('')
+        +out.machines.map(m=>`<div class="nb-prereq-machine">${out.machines.length>1?`<small>${esc(m.label)}</small>`:''}<ul>${rows(m)}</ul></div>`).join(''):'');
+    // a need some of a suite's members alone have (builder.py: members): each of them fails as it starts, said on its Review row
+    root.querySelectorAll('[data-prereq-member]').forEach(x=>x.remove());
+    for(const m of out?out.machines:[])for(const x of m.rows)for(const label of x.members||[]){
+      const at=[...root.querySelectorAll('.nb-reviewrow small')].find(s=>s.textContent===label);
+      if(at)at.parentNode.insertAdjacentHTML('beforeend',`<small class="nb-error" data-prereq-member>Fails as it starts${out.machines.length>1?' on '+esc(m.label):''}: ${esc(x.label)}, ${esc(x.detail)}</small>`);
+    }
+    // a recipe with errors asks no machine (builder.py): nothing to list, so no heading either
+    el.hidden=!prereq.busy&&!(out&&(out.machines.length||(out.errors||[]).length||(out.notes||[]).length));
+    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy)||!!memberEdits.pending();
+  }
+  const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};
+  async function startRun(){
+    // Each Run is a new job: the recipe's name plus the second, so a second press does not resume the first (Harbor refuses a job directory whose config differs and resumes one whose config matches).
+    const now=new Date(), pad=n=>String(n).padStart(2,'0'), stamp=pad(now.getMonth()+1)+pad(now.getDate())+'-'+pad(now.getHours())+pad(now.getMinutes())+pad(now.getSeconds());
+    const rec={...r(),name:r().name+'-'+stamp};
+    let body, ask;
+    if(C.providerBlocker(rec))return;   // the button is disabled then; /run refuses the same
+    if(!(prereq.out&&prereq.out.ready))return;   // Run waits for the prerequisites
+    // A runner of its own sends its choices only: /run compiles them again from the definition file.
+    if(C.isStandard(rec)){body={name:rec.name,where:rec.where,recipe:rec};ask=runnerOut&&runnerOut.confirm;}
+    else{const plan=C.runnable(rec); if(plan.errors.length)return; body={name:rec.name,script:plan.script,where:rec.where,tasks:plan.tasks,model:plan.model,jobs:plan.jobs,parts:plan.parts,recipe:rec}; ask=plan.confirm;}   // the recipe travels with the run
+    if(ask){if(!window.confirm(ask)){say('Not started.');return;}body.confirm=true;}   // the yes travels: /run asks the same question
+    const b=$('#nb-run'); b.disabled=true; say('starting…');
+    try{
+      const res=await request('/run',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':schema.csrf},body:JSON.stringify(body)});
+      const j=await res.json(); if(!j.ok){say((j.error||('HTTP '+res.status)),'nb-error');b.disabled=false;return;}
+      location.href=j.open||'/runs?view=launch';   // the Runs page, by launch: this launch's runs
+    }catch(e){say(e,'nb-error');b.disabled=false;}
+  }
   // The page's events on what these stages draw: true when one is taken (a click's, once its work is done).
   async function click(event) {
     const b=event.target.closest('button');if(!b)return false;const d=b.dataset;
@@ -500,6 +853,12 @@
     if(d.benchOpt!==undefined){const rec=r(),o=((C.standardBench(rec)||{}).options||{})[d.benchOpt]||{};rec.bench_options={...(rec.bench_options||{})};if(d.benchVal===o.default)delete rec.bench_options[d.benchOpt];else rec.bench_options[d.benchOpt]=d.benchVal;changed('form');changed('plan');return true;}
     if(d.hostreqCheck!==undefined){hostReq(d.hostreqCheck,'check',d.hostreqName);return true;}
     if(d.hostreqInstall!==undefined){hostReq(d.hostreqInstall,'install',d.hostreqName);return true;}
+    if(d.modelChoice){C.setModelChoice(r(),d.modelChoice);changed('form');changed('plan');return true;}
+    // a provider taken out of a Served by. Its row's label does not then focus the field (its menu would open); by
+    // key, the keyboard goes back to that field
+    if(d.servedRemove!==undefined){event.preventDefault();C.removeServed(r(),d.servedRole,d.servedRemove);syncServed();changed('plan');if(event.detail===0)root.querySelector(`input[data-served-by="${d.servedRole}"]`)?.focus();return true;}
+    if(b.id==='nb-run'){await startRun();return true;}
+    if(b.id==='nb-prereq-again'){checkPrereq(true);return true;}
     if(d.copyCode!==undefined){const t=b.closest('.std-code').querySelector('code').textContent;try{await navigator.clipboard.writeText(t);b.textContent='Copied';}catch{b.textContent='Select it';}setTimeout(()=>{b.textContent='Copy';},1500);return true;}
     // the standard's machines: each a toggle, one at least; several split the run into shards
     if(d.stdWhere){const rec=r(),list=C.whereList(rec),on=list.includes(d.stdWhere),next=on?list.filter(w=>w!==d.stdWhere):[...list,d.stdWhere];if(!next.length)return true;rec.where=next.length>1?next:next[0];}
@@ -525,7 +884,19 @@
   function on(event) {
     if (event.type === 'click') return click(event);
     if(event.type==='nullius-pick'){const k=event.detail.value;C.toggleParticipant(r(),k,participantWays(r(),C.standardOthers(r()).find(o=>o.key===k)||{}));changed('place');event.target.focus({preventScroll:true});return true;}   // an agent or Module picked or let go on the grid
+    // a provider picked in a Served by, or slugs typed there and Enter: they join its list, after the ones there
+    if(event.type==='nb-pick'){const role=event.target.dataset.servedBy;if(!role)return false;C.addServed(r(),role,event.detail);syncServed();changed('plan');return true;}
     const el = event.target, d = el.dataset;
+    if(event.type==='input'&&d.servedBy!==undefined)return true;   // what is typed in a Served by filters its menu: a pick, or Enter, adds it (nb-pick)
+    if(event.type==='input'&&d.providerModel){d.typing='true';syncServed();localErrors();return true;}   // what is typed in a model field filters its list: a pick, Enter or leaving the field sets it
+    // a number field left holding what is no number ("1e", "-") reads as empty to the page: a cap typed that way would be
+    // no cap, unsaid. It is said, and the field emptied, so that it shows what the recipe holds
+    if(event.type==='focusout'){
+      if(el.dataset.providerModel)commitModel(el);      // a change undone by hand since the focus fires no change event
+      if(el.type==='number'&&(el.dataset.field||el.dataset.stdMinutes||el.dataset.benchOptSelect)&&el.validity&&el.validity.badInput){el.value='';window.nulliusNotify?.(`${el.getAttribute('aria-label')}: enter a number.`,{error:true,key:'bad-number'});}
+      else if(el.dataset.field==='limit'&&el.value!==''&&atMost(el,Number(el.value))!==Number(el.value)){el.value=el.max;window.nulliusNotify?.(`${el.getAttribute('aria-label')}: at most ${el.max}, all of them.`,{key:'at-most'});}
+      return true;
+    }
     if(event.type==='input'&&d.stdMinutes){const rec=r(),t=Object.assign({},rec.timeouts);if(el.value===''||!(Number(el.value)>0))delete t[d.stdMinutes];else t[d.stdMinutes]=Number(el.value);if(Object.keys(t).length)rec.timeouts=t;else delete rec.timeouts;changed('plan');return true;}
     if (event.type === 'input') return d.stdUnsandboxed !== undefined;   // a box's value is no tick: its change sets the recipe
     if (event.type !== 'change') return false;
@@ -535,12 +906,18 @@
     else if(d.benchOptSelect!==undefined){const rec=r(),n=d.benchOptSelect,o=((C.standardBench(rec)||{}).options||{})[n]||{};rec.bench_options={...(rec.bench_options||{})};const v=el.value.trim();if(!v||v===o.default)delete rec.bench_options[n];else rec.bench_options[n]=v;
       if(el.tagName==='SELECT')changed('form');changed('plan');}
     else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default&&d.stdOption!=='way')delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];changed('plan');}
+    else if(d.providerModel)commitModel(el);
+    else if(d.reasoning!==undefined){C.setReasoning(r(),d.reasoning,el.value===(d.default||'')?'':el.value);changed('plan');}   // the default is no level: the provider's
     else return false;
     return true;
   }
-  // Forget what the machines answered (hostState) and the settings' open tab
-  const reset = () => { for (const k of Object.keys(hostState)) delete hostState[k]; setTab = ''; };
-  return {agent: standardAgent, limits: standardLimits, where: standardWhere, keepWhere, unitsOf, benchOptions, benchLimits,
-    controlChip, controlChips, checkChip, grid, placeGrids, membersChanged, membersPending: () => !!memberEdits.pending(), on, reset};
-  }, {memberChoices});
+  // Forget what the page held for its recipe: 'compile', the last compile (another recipe takes its place); 'start', that
+  // and whether the model was acted on (a new start); nothing named, also what the machines answered (hostState) and
+  // the settings' open tab
+  const reset = what => { runnerOut = null; runnerKey = ''; if (what === 'compile') return; modelActed = false; if (what === 'start') return;
+    for (const k of Object.keys(hostState)) delete hostState[k]; setTab = ''; };
+  return {agent: standardAgent, model: standardModel, limits: standardLimits, where: standardWhere, review, keepWhere, unitsOf, benchOptions, benchLimits,
+    controlChip, controlChips, checkChip, modelChoiceCards, keyLine, grid, placeGrids, refresh: refreshPlan, compileRunner,
+    runnerOut: () => runnerOut, compiled: () => compiled, checkPrereq, drawPrereq, membersChanged, membersPending: () => !!memberEdits.pending(), on, reset};
+  }, {servedRows, reasoningSelects, memberChoices});
 });

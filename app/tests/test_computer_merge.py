@@ -47,7 +47,7 @@ class MeetingPoints(unittest.TestCase):
         # OSWorld's PromptAgent, one of its own agents: run as its Original setup (command-builder-core.js, runsOf)
         program = ("const own = [{key: 'osworld1:prompt', agent: 'prompt'}], C = {chosenOf: r => r.others, datasetsOf: () => ['test_small'],"
                    "ownAgentsOf: () => own, ownChosen: r => own.filter(a => r.others.includes(a.key)),"
-                   "runsOf: r => r.others.map(k => own.some(a => a.key === k) ? 'original' : k)};"
+                   "runsOf: r => r.others.map(k => own.some(a => a.key === k) ? 'original' : k), STEP: {}};"
                    "const schema = {standardHere: {}};"
                    "const {benchOptions, benchLimits} = require(" + json.dumps(str(Path(__file__).resolve().parents[1] / "static/recipe/stages.js")) + ")({schema, C});"
                    + "\nconst b = " + json.dumps(bench) + ";"
