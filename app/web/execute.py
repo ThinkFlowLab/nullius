@@ -26,23 +26,29 @@ def run_start():
     the workspace its jobs go into, made under that name when there is none,
     in place of the open one (the API sends it; the builder does not). Same guards
     as every mutation: form token, same origin, and a loopback client -
-    running is writing to a machine."""
+    running is writing to a machine. A recipe of the standard is refused here
+    as the API refuses it (``review_problem``), ``confirm`` being the yes to its
+    question: a page is not trusted to have asked."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
-    return start(request.get_json(silent=True) or {})
+    return start(request.get_json(silent=True) or {}, review=True)
 
 
-def start(body: dict):
+def start(body: dict, review: bool = False):
     """``run_start`` past its guards: what the page posts, and what the API
-    posts once its token is checked (``web/api.py``)."""
+    posts once its token is checked (``web/api.py``). A recipe of the standard
+    posted with no ``name`` is named here (``stamped``). ``review``: what Review
+    asks of it is asked here, which the API has done by then."""
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
     into = body.get("workspace")
     if into is not None and (not isinstance(into, str) or not into or workspace.slug(into) != into):
         return jsonify(ok=False, error="A workspace's name is lowercase letters, digits and dashes."), 400
     into = into or ""
     if recipe.get("harness") == standard_recipe.HARNESS:
-        return _start_standard(recipe, into)
+        if not body.get("name"):
+            recipe = {**recipe, "name": stamped(recipe)}
+        return _start_standard(recipe, into, review, body.get("confirm"))
     where = str(body.get("where") or "local")
     host = None
     if where != "local":
@@ -158,10 +164,27 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
     return plans, ""
 
 
-def _start_standard(recipe: dict, into: str = ""):
+def stamped(recipe: dict) -> str:
+    """A new run's name: its recipe's name and the second, so a second Run is a run of its own."""
+    return f"{recipe.get('name') or ''}-{time.strftime('%m%d-%H%M%S')}"
+
+
+def review_problem(ready: bool, question: str, confirm) -> str:
+    """Why a recipe that compiles is not started, or "": a machine lacks a prerequisite, or the question
+    Review asks is not answered, only ``confirm`` true being a yes. The API's start and the page's Run
+    refuse it alike, with 409."""
+    if not ready:
+        return "A machine lacks what this recipe needs: see machines."
+    if question and confirm is not True:
+        return question + " Send \"confirm\": true to start it."
+    return ""
+
+
+def _start_standard(recipe: dict, into: str = "", review: bool = False, confirm=None):
     """The standard: compiled here from its definitions; on
     this machine, a host, or split over several - one run per machine, every
-    one checked before any starts. ``into``: the workspace its jobs go into (``begin``)."""
+    one checked before any starts. ``into``: the workspace its jobs go into (``begin``).
+    ``review``: its machines are asked first, and its question answered by ``confirm`` (``review_problem``)."""
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
     out = compiled(recipe)
@@ -174,6 +197,12 @@ def _start_standard(recipe: dict, into: str = ""):
     plans, problem = standard_plans(recipe, out, {h.entry for h in _hosts()})
     if problem:
         return jsonify(ok=False, error=problem), 400
+    if review:
+        from . import builder          # here: builder imports this module
+        machines = builder.prerequisites_of({"recipe": recipe}, out)
+        problem = review_problem(machines["ready"], out["confirm"], confirm)
+        if problem:
+            return jsonify(ok=False, error=problem, machines=machines["machines"]), 409
     if len(plans) == 1:
         return _start(plans[0], into)
     started, problem, status = begin(plans, into)

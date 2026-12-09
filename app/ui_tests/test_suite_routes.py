@@ -105,7 +105,7 @@ class SuiteRoutes(unittest.TestCase):
         self.assertEqual(rows["GSM8K · GSM8K test"], "2 tasks · OpenCode · DigitalMate 0.1.13 · Mem0 2.2.1 unsupported: GSM8K takes an agent, and Mem0 is a Module")
         self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")   # whoever runs the suite
         self.assertRegex(rows["τ³-bench · Banking knowledge"], r"^1 task · OpenCode · DigitalMate 0.1.13 unsupported: needs agent.tools/v1 .* · Mem0 2.2.1 unsupported: ")
-        r = self.post("/run", {"recipe": recipe})
+        r = self.post("/run", {"recipe": recipe, "name": recipe["name"], "confirm": True})      # named, its question answered yes, as Run sends it
         self.assertTrue(r.get_json()["ok"], r.get_json())
         [ex] = self.started                                                           # one run: a part each, one after the other
         self.assertEqual([p["id"] for p in ex.plan.parts], ["opencode", "digitalmate-0.1.13", "mem0-2.2.1"])
@@ -159,7 +159,7 @@ class SuiteRoutes(unittest.TestCase):
                 store.save(dict(selected, datasets=ids))
                 self.assertEqual(store.listing()[0]["recipe"]["datasets"], ids)
         with patch.dict(os.environ, {"HOSTS": "me@far"}), patch.object(prerequisites, "check_host", lambda *a, **k: []):
-            started = self.post("/run", {"recipe": selected}).get_json()
+            started = self.post("/run", {"recipe": selected, "confirm": True}).get_json()
         self.assertTrue(started["ok"], started)
         self.assertTrue(all(ex.plan.recipe["datasets"] == selected["datasets"] for ex in self.started))
         self.assertTrue(all("--member gsm8k.test" in ex.plan.parts[0]["script"] for ex in self.started))
@@ -329,7 +329,7 @@ const picks=()=>[...current.others], out={};
 
     def test_run_starts_one_run_of_the_suite_command_and_on_several_machines_the_same_command_with_its_shard(self):
         members = [m["id"] for m in suites.find("smoke")["members"]]
-        r = self.post("/run", {"recipe": CHECKS})
+        r = self.post("/run", {"recipe": CHECKS, "name": CHECKS["name"], "confirm": True})
         self.assertTrue(r.get_json()["ok"], r.get_json())
         [ex] = self.started
         self.assertEqual([p["id"] for p in ex.plan.parts], ["nop"])
@@ -337,7 +337,7 @@ const picks=()=>[...current.others], out={};
         self.assertEqual([(j["name"], j["launch"]) for j in ex.plan.jobs], [(f"smoke-checks__{m}", "smoke-checks") for m in members])
         self.started.clear(); execution.EXECUTIONS.clear()
         with patch.dict(os.environ, {"HOSTS": "me@far"}), patch.object(prerequisites, "check_host", lambda host, needs, setups=None, **kw: []):
-            r = self.post("/run", {"recipe": dict(CHECKS, where=["local", "me@far"])})
+            r = self.post("/run", {"recipe": dict(CHECKS, where=["local", "me@far"]), "name": CHECKS["name"], "confirm": True})
         self.assertTrue(r.get_json()["ok"], r.get_json())
         self.assertEqual([(ex.plan.name, ex.plan.host and ex.plan.host.entry) for ex in self.started],
                          [("smoke-checks-shard-1of2", None), ("smoke-checks-shard-2of2", "me@far")])
@@ -348,7 +348,7 @@ const picks=()=>[...current.others], out={};
     def test_a_judge_s_own_provider_runs_and_reaches_only_the_members_judged(self):
         recipe = dict(AGENT, judge_provider="openrouter", judge_model="openai/gpt-4.1-mini")
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-0123456789abcdef"}):
-            r = self.post("/run", {"recipe": recipe})
+            r = self.post("/run", {"recipe": recipe, "confirm": True})
         self.assertTrue(r.get_json()["ok"], r.get_json())
         [ex] = self.started
         self.assertIn("--judge-model openai/gpt-4.1-mini --judge-provider openrouter", ex.plan.parts[0]["script"])

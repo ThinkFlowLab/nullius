@@ -25,7 +25,6 @@ import importlib.metadata
 import json
 import logging
 import os
-import time
 from urllib.parse import quote
 
 from flask import Response, after_this_request, g, request
@@ -437,7 +436,7 @@ def _recipe_of(body: dict) -> dict:
         raise _Refused(400, "A run takes a recipe: {\"recipe\": {...}}, or a saved recipe's id or name.")
     if body.get("where"):                   # blank is not a machine: the recipe's own stay
         recipe = {**recipe, "where": body["where"]}
-    name = str(body.get("name") or "").strip() or f"{recipe.get('name') or ''}-{time.strftime('%m%d-%H%M%S')}"
+    name = str(body.get("name") or "").strip() or execute.stamped(recipe)
     return {**recipe, "name": name}
 
 
@@ -488,10 +487,9 @@ def api_run_start():
     post, doc = _checked(_recipe_of(body))
     if doc["errors"]:
         return _error(400, " ".join(doc["errors"]), **doc)
-    if not doc["ready"]:
-        return _error(409, "A machine lacks what this recipe needs: see machines.", **doc)
-    if doc["confirm"] and body.get("confirm") is not True:
-        return _error(409, doc["confirm"] + " Send \"confirm\": true to start it.", **doc)
+    problem = execute.review_problem(doc["ready"], doc["confirm"], body.get("confirm"))
+    if problem:
+        return _error(409, problem, **doc)
     if "workspace" in body:
         post["workspace"] = body["workspace"]
     started = execute.start(post)

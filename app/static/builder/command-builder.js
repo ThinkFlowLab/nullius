@@ -1490,7 +1490,7 @@
     // A runner of its own sends its choices only: /run compiles them again from the definition file.
     if(C.isStandard(rec)){body={name:rec.name,where:rec.where,recipe:rec};ask=runnerOut&&runnerOut.confirm;}
     else{const plan=C.runnable(rec); if(plan.errors.length)return; body={name:rec.name,script:plan.script,where:rec.where,tasks:plan.tasks,model:plan.model,jobs:plan.jobs,parts:plan.parts,recipe:rec}; ask=plan.confirm;}   // the recipe travels with the run
-    if(ask&&!window.confirm(ask)){say('Not started.');return;}
+    if(ask){if(!window.confirm(ask)){say('Not started.');return;}body.confirm=true;}   // the yes travels: /run asks the same question
     const b=$('#nb-run'); b.disabled=true; say('starting…');
     try{
       const res=await nulliusFetch('/run',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':schema.csrf},body:JSON.stringify(body)});

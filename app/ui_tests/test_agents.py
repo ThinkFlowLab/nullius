@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, patch
 
-from nullius import execution
+from nullius import execution, prerequisites
 from nullius.standard.contract import definitions
 from nullius.standard.runner import suites
 from .test_routes import web
@@ -505,6 +505,8 @@ class BuilderStandard(unittest.TestCase):
         self.stack.enter_context(patch.object(definitions, "load", fixture_load))
         self.stack.enter_context(patch.object(suites, "load", return_value=([], [])))          # a bundled suite's members are none of the fixture's
         self.stack.enter_context(patch.object(web.execute, "docker_problem", lambda: None))     # this machine's docker, said usable
+        for check in ("check_here", "check_host"):                                              # and each machine, said to lack nothing: /run asks them
+            self.stack.enter_context(patch.object(prerequisites, check, lambda *a, **k: []))
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.started = []
         def start(ex):
@@ -596,6 +598,26 @@ class BuilderStandard(unittest.TestCase):
             self.assertEqual(r.status_code, 400)
             self.assertIn(why, r.get_json()["error"])
         self.assertEqual(self.started, [])
+
+    def test_run_refuses_what_review_refuses_and_names_a_run_posted_without_a_name(self):
+        """What the page checks before Run, /run checks by itself, as the API's start does: a machine that lacks
+        a prerequisite, a question left unanswered, a run with no name."""
+        body = lambda **kw: {"name": "fake-0101-120000", "where": "local", "recipe": self.recipe(**kw)}
+        with patch.object(prerequisites, "check_here", lambda *a, **k: [prerequisites.row("git", "missing", "git is not on this machine's PATH")]):
+            r = self.post("/run", body())
+        self.assertEqual((r.status_code, r.get_json()["error"]), (409, "A machine lacks what this recipe needs: see machines."))
+        self.assertEqual([(m["where"], [x["state"] for x in m["rows"]]) for m in r.get_json()["machines"]], [("local", ["missing"])])
+        question = self.post("/new-run/runner", {"recipe": self.recipe(limit="")}).get_json()["confirm"]
+        self.assertTrue(question)                                                 # every unit is a decision: Review asks
+        for said in ({}, {"confirm": "true"}, {"confirm": 1}):                    # only true is a yes
+            r = self.post("/run", dict(body(limit=""), **said))
+            self.assertEqual((r.status_code, r.get_json()["error"]), (409, question + ' Send "confirm": true to start it.'))
+        self.assertEqual(self.started, [])
+        self.assertTrue(self.post("/run", dict(body(limit=""), confirm=True)).get_json()["ok"])
+        self.started.clear()
+        r = self.post("/run", {"where": "local", "recipe": self.recipe()})        # no name: the recipe's and the second
+        self.assertTrue(r.get_json()["ok"], r.get_json())
+        self.assertRegex(self.started[0].name, r"^fake-0101-120000-\d{4}-\d{6}$")
 
 
 class StandardPieces(unittest.TestCase):
