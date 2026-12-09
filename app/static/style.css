@@ -842,6 +842,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-row.k-reasoning { --c: var(--span-reasoning); }
 .wf-row.k-output { --c: var(--span-output); }
 .wf-row.k-tool { --c: var(--span-tool); }
+.wf-row.k-simulated_user { --c: var(--rate_limited); }
 .wf-row.k-subagent { --c: var(--span-subagent); }
 /* A group brackets the call inside it and contributes no time of its own, so it
    takes the structural grey rather than the tool hue — otherwise the wrapper and
@@ -890,6 +891,7 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.k-output::before { background: var(--span-output); }
 .chip.k-tool::before { background: var(--span-tool); }
 .chip.k-subagent::before { background: var(--span-subagent); }
+.chip.k-simulated_user::before { background: var(--rate_limited); }
 .chip.k-session::before,
 .chip.k-user_message::before,
 .chip.k-compaction::before,
@@ -1334,6 +1336,7 @@ a.chip { text-decoration: none; }
 .facet-group.k-output { --c: var(--span-output); }
 .facet-group.k-tool { --c: var(--span-tool); }
 .facet-group.k-subagent { --c: var(--span-subagent); }
+.facet-group.k-simulated_user { --c: var(--rate_limited); }
 .facet-head { display: flex; align-items: center; gap: .45rem; padding-top: .35rem; }
 .facet-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
 .facet-head a { color: var(--text); text-decoration: none; }
@@ -1433,6 +1436,7 @@ a.chip { text-decoration: none; }
 .chart .k-output { --c: var(--span-output); }
 .chart .k-tool { --c: var(--span-tool); }
 .chart .k-subagent { --c: var(--span-subagent); }
+.chart .k-simulated_user { --c: var(--rate_limited); }
 .chart .k-session, .chart .k-user_message, .chart .k-compaction,
 .chart .k-group { --c: var(--span-neutral); }
 
