@@ -554,7 +554,7 @@ class BoatRecipe(unittest.TestCase):
                          [recipe.STEP["where"]])
         # as many units at once as the account runs, unless the recipe says fewer; the run caps it (boat.slots)
         every = recipe.compile(a_recipe(backend="boat", concurrency=""), defs(), boat_unusable=lambda here=True: None)
-        self.assertIn(f"-j {recipe.MAX_CONCURRENT} ", every["script"])
+        self.assertIn(f"-j {recipe.BOAT_CONCURRENCY} ", every["script"])
         self.assertIn("as many at a time as Boat allows", next(r[2] for r in every["review"] if r[1] == "Scope"))
         fewer = recipe.compile(a_recipe(backend="boat", concurrency=3), defs(), boat_unusable=lambda here=True: None)
         self.assertIn("-j 3 ", fewer["script"])

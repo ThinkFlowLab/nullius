@@ -154,7 +154,7 @@ class Compile(unittest.TestCase):
         self.assertIn("Choose an agent", out["errors"][0]["message"])
 
     def test_each_problem_names_its_step(self):
-        out = recipe.compile(a_recipe(model="", provider="nowhere", where=["local", "local"], limit=0, concurrency=99, name="no spaces"), defs())
+        out = recipe.compile(a_recipe(model="", provider="nowhere", where=["local", "local"], limit=0, concurrency=-1, name="no spaces"), defs())
         steps = {e["step"] for e in out["errors"]}
         self.assertEqual(steps, {recipe.STEP["model"], recipe.STEP["where"], recipe.STEP["limits"]})
         self.assertEqual(recipe.compile(a_recipe(benchmark="nope"), defs())["errors"][0]["step"], recipe.STEP["benchmark"])
@@ -166,6 +166,24 @@ class Compile(unittest.TestCase):
         self.assertEqual(out["confirm"], "Run all 4 tasks of Fake bench with Fake agent?")
         self.assertIn("-j 1", out["script"])
         self.assertIn("1 at a time", [row[2] for row in out["review"] if row[1] == "Scope"][0])
+
+    def test_units_at_a_time_and_attempts_are_what_the_command_takes(self):
+        got = []
+        with patch.object(cli.settings, "load"), patch.object(recipe, "_all", defs), \
+                patch.object(cli, "cmd_run", lambda a: got.append((a.concurrency, a.repeat)) or 0):
+            for n in (2, 33, 1000):
+                out = recipe.compile(a_recipe(concurrency=n, repeat=n), defs())
+                self.assertEqual(out["errors"], [])
+                self.assertIn(f"-j {n} ", out["script"]); self.assertIn(f"--attempts {n}", out["script"])
+                self.assertEqual(recipe.proving("fakebench", stamp="2026-01-01__12-00-00", concurrency=n)["errors"], [])
+                cli.main(["run", "fakebench", "fake", "--model", "m", "--from-run", "-j", str(n), "--attempts", str(n)])
+            self.assertEqual(got, [(2, 2), (33, 33), (1000, 1000)])
+            for bad in ({"concurrency": -1}, {"repeat": -1}):
+                self.assertEqual([e["step"] for e in recipe.compile(a_recipe(**bad), defs())["errors"]], [recipe.STEP["limits"]])
+            self.assertTrue(recipe.proving("fakebench", stamp="2026-01-01__12-00-00", concurrency=-1)["errors"])
+            for flag in ("-j", "--attempts"):
+                with patch("sys.stderr"), self.assertRaises(SystemExit):
+                    cli.main(["run", "fakebench", "fake", "--model", "m", "--from-run", flag, "0"])
 
     def test_a_value_cannot_become_a_shell_word(self):
         out = recipe.compile(a_recipe(model="gpt;rm -rf ~"), defs())

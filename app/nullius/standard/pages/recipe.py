@@ -61,7 +61,8 @@ HARNESS = "standard"
 # The builder's runner card (command-builder-core.js, runners()): not a definition file, so builtin like Harbor's.
 RUNNER = {"key": HARNESS, "label": "Nullius", "builtin": True, "standard": True,
           "summary": "Any agent or Module that proved the ports a benchmark needs: ACP, MCP and the relay, on this machine."}
-MAX_CONCURRENT = 32
+# Units at a time on Boat when the recipe leaves it empty: the run lowers it to the VMs the account runs (boat.slots)
+BOAT_CONCURRENCY = 32
 BACKENDS = definitions.names.BACKENDS
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 # A pin's field, as the Review's Model row names it (served_by, --served-by)
@@ -825,9 +826,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if model_choice == "paper" and model in orig.get("models", []) and provider_ in orig.get("providers", {}):
         model = definitions.setup_model(orig, model, provider_)
     # each unit tried K times (the upstream's --num-trials: pass^k); the user simulator's and the judge's models
-    repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1, 32)
+    repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1)
     if repeat is None:
-        add("limits", "Attempts per unit: a whole number from 1 to 32.")
+        add("limits", "Attempts per unit: a whole number of at least 1.")
         repeat = 1
     if lb and repeat < lb.get("repeat", 1):
         add("limits", f"Like the leaderboard runs each {(b.get('units') or {}).get('noun', 'unit')} at least {lb['repeat']} times.")
@@ -946,9 +947,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             errors.append({"step": STEP["dataset"], "dataset": ds_id, "dropped": dropped,
                            "message": "Start with: tasks outside the current plan: " + ", ".join(dropped) + "."})
     # empty: one at a time; on Boat, as many as the account runs at once (the run caps it to that, boat.slots)
-    conc = _int(recipe.get("concurrency") or (MAX_CONCURRENT if backend == "boat" else 1), 1, MAX_CONCURRENT)
+    conc = _int(recipe.get("concurrency") or (BOAT_CONCURRENCY if backend == "boat" else 1), 1)
     if conc is None:
-        add("limits", f"Units at a time: a whole number from 1 to {MAX_CONCURRENT}.")
+        add("limits", "Units at a time: a whole number of at least 1.")
     targets, why_not = where_of(recipe.get("where", "local"))
     if why_not:
         add("where", why_not)
@@ -1510,8 +1511,8 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append("--units selects one dataset: name it (--dataset)")
     if limit not in ("", None) and _int(limit, 1) is None:
         errors.append(f"Number of {(b.get('units') or {}).get('nouns', 'units')}: a whole number of at least 1, or empty for all.")
-    if _int(concurrency, 1, MAX_CONCURRENT) is None:
-        errors.append(f"Units at a time: a whole number from 1 to {MAX_CONCURRENT}.")
+    if _int(concurrency, 1) is None:
+        errors.append("Units at a time: a whole number of at least 1.")
     if judged and provider not in PROVIDERS:
         errors.append("Choose the judge's provider: OpenRouter, OpenAI or an OpenAI-compatible endpoint.")
     elif judged and provider not in providers.offered(["chat"]):      # the judge speaks chat, as each control's run does

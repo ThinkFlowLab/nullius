@@ -567,6 +567,17 @@ def prices(given) -> dict:
     return out
 
 
+def _at_least_one(value: str) -> int:
+    """``-j`` and ``--attempts``: a whole number of at least 1, as the run builder takes them."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{n} is not at least 1")
+    return n
+
+
 def _retries(value: str) -> int:
     """``--retries``: a whole number from 0 to ``MAX_RETRIES``."""
     try:
@@ -1636,7 +1647,7 @@ def main(argv=None):
                            help="plan the whole (the dataset, or what --units, --set, --limit name) and start with some of it: "
                                 "its first N units, the units a file lists, a task set's, or the units named after ids:, "
                                 "separated by commas; the rest stay planned with no attempt, for rerun to run in the job later")
-            p.add_argument("-j", "--concurrency", type=int, default=4)
+            p.add_argument("-j", "--concurrency", type=_at_least_one, default=4)
             p.add_argument("--judge-model", help="a benchmark scored by a model: this judge instead of its official one; "
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
@@ -1646,7 +1657,7 @@ def main(argv=None):
                                     f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")
                 p.add_argument("--simulator-provider", type=_role_provider, metavar="PROVIDER",
                                help="the user simulator's provider, its own key (default: --provider); as --judge-provider")
-            p.add_argument("--attempts", "--repeat", dest="repeat", type=int, default=1, metavar="K",
+            p.add_argument("--attempts", "--repeat", dest="repeat", type=_at_least_one, default=1, metavar="K",
                            help="run each unit K times, each an attempt counted whatever its result "
                                 "(the upstream's --num-trials, pass^k); default 1")
             p.add_argument("--retries", type=_retries, metavar="N",
@@ -1698,7 +1709,7 @@ def main(argv=None):
     v.add_argument("--limit", type=int, help="the first N units of each dataset (the record says so)")
     v.add_argument("--provider", default="openai", choices=sorted(providers.PROVIDERS), help="a judged benchmark's: the judge's provider")
     v.add_argument("--judge-model", help="a judged benchmark: this judge instead of its official one")
-    v.add_argument("-j", "--concurrency", type=int, default=4)
+    v.add_argument("-j", "--concurrency", type=_at_least_one, default=4)
     v.add_argument("--jobs", default="jobs_standard", help="where the control jobs are written (default jobs_standard/)")
     v.add_argument("--stamp", help="the time stamp the control jobs are named with (default: now)")
     v.add_argument("--shard", metavar="I/N", help="the controls and the leak check on shard I of N only")
