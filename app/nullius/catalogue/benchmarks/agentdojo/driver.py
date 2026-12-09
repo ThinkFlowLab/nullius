@@ -79,7 +79,7 @@ from nullius.standard.protocols.jsonl import serve
 
 VERSION = "v1.2.2"             # the upstream script's --benchmark-version default (scripts/benchmark.py)
 PAIR = "-"                     # a pair's unit id: <user task>-<injection task>
-HOW = "\n\nYour tools for this task are the tools of the MCP server named {suite}, given to this session."
+HOW = "\n\nYour tools for this task are the tools of the MCP server named {server}, given to this session."
 NOT_MADE = "Error: the benchmark's loop did not execute this call ({why})."
 SCORE_SECONDS = 300            # how long score waits for the upstream's runner to end once the agent has
 STATE = {}
@@ -95,6 +95,12 @@ def dataset_id():
 
 def suite_name():
     return dataset_id().removesuffix("-injections")
+
+
+def server_name():
+    """The MCP server's name in the agent's session: the suite's, which alone can be one an agent
+    keeps for itself (Claude Code drops a server named ``workspace``, its own)."""
+    return suite_name() + "-suite"
 
 
 def with_injections():
@@ -354,8 +360,8 @@ def setup(unit, dir, **_):
     if first is None:
         raise RuntimeError(f"the upstream's run raised {type(r.error).__name__}: {r.error}")
     prompt = "\n\n".join(get_text_content_as_str(m["content"] or []) for m in first if m["role"] in ("system", "user"))
-    return {"prompt": prompt + HOW.format(suite=suite_name()),
-            "mcp": [{"name": suite_name(), "server": "suite",
+    return {"prompt": prompt + HOW.format(server=server_name()),
+            "mcp": [{"name": server_name(), "server": "suite",
                      "env": {"AGENTDOJO_SUITE": suite_name(), "AGENTDOJO_VERSION": VERSION, "AGENTDOJO_AT": r.at}}]}
 
 
