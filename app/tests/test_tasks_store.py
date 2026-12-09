@@ -194,6 +194,12 @@ class Store(Scratch):
                 mock.patch.object(cli.run, "run_and_report", side_effect=AssertionError("nothing runs")):
             self.assertEqual(cli.main(["run", KEY, "goose", "--model", "m", "--unsandboxed"]), 2)
         self.assertIn("refused: The tasks layered and checked run in a container only", out.getvalue())
+        # what the limit leaves out is not refused: plain and look, the first two, run on local processes
+        self.assertEqual((store.refused(b, "local", limit=2), where(where="local", limit=2)), ([], []))
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), mock.patch.object(cli.settings, "load"), \
+                mock.patch.object(cli.run, "run_and_report", return_value=("job", False)) as ran:
+            cli.main(["run", KEY, "goose", "--model", "m", "--unsandboxed", "--limit", "2", "--jobs", self.tmp])
+        self.assertEqual(ran.call_count, 1)
 
     def test_a_suite_of_a_person_s_tasks_is_refused_for_what_the_tasks_it_lists_need_alone(self):
         plain = store.save(KEY, task("plain"))["task"]["id"]

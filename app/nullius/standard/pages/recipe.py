@@ -1142,9 +1142,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("where", f"Choose a Boat size: {', '.join(boat.SIZES)}.")
         boat_size = boat.SIZE
     # a person's tasks (tasks.store): a layer, an own image and a command verifier need a container; data folders
-    # and an own image stay on this machine. The chosen tasks: a suite's, a task set's, else all, which a start plans too
+    # and an own image stay on this machine. The chosen tasks: a suite's, a task set's, else all, which a start plans
+    # too; the first of them the limit leaves, on one machine (several each take the limit of their own shard)
     chosen = only if only is not None else None if any(x["id"] not in set_of for x in dss) else {u for x in dss for u in set_of[x["id"]]["ids"]}
-    for why in task_store.refused(b, backend, targets != ["local"], chosen):
+    for why in task_store.refused(b, backend, targets != ["local"], chosen, limit=limit if isinstance(limit, int) and len(targets) == 1 else None):
         add("where", why)
     # a benchmark whose units boot a VM of their own (OSWorld's guest): the VM starts on the machine the
     # driver runs on, which a container cannot do, and on Boat inside a VM big enough to hold it

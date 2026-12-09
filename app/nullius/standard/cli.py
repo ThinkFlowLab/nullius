@@ -815,7 +815,7 @@ def cmd_run(a):
                 (getattr(a, "suite_units", None) or {}).get("units")      # a suite's member: the tasks it lists
         except run.Refused:
             chosen = None                     # said by the run
-        refused = task_store.refused(b, a.backend, ids=chosen)
+        refused = task_store.refused(b, a.backend, ids=chosen, limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
         for why in refused:
             print("refused:", why)
         if refused:

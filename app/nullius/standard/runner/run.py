@@ -1457,11 +1457,7 @@ class Run:
                            f"are not listed by {self.bench['label']}'s dataset {self.ds['id']} "
                            f"under the run's options ({given}): " + ", ".join(unknown[:5]) + (", ..." if len(unknown) > 5 else ""))
         # the list and the shard, then the limit; each unit keeps its place in the whole dataset (its trial's tag)
-        mine = shards.select(everything, *self.shard, by=self.shard_by) if self.shard else list(enumerate(everything))
-        if listed is not None:
-            wanted = set(listed)
-            mine = [(i, u) for i, u in mine if u in wanted]
-        mine = mine[: self.limit] if self.limit else mine
+        mine = shards.plan(everything, self.shard, self.shard_by, listed, self.limit)
         start = None
         if not why and self.start_with is not None:
             start, why = self.start_of_plan([u for _, u in mine])

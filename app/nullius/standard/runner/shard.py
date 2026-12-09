@@ -65,6 +65,17 @@ def select(units: List[str], index: int, n: int, by: str = "id") -> List[Tuple[i
     return [(i, u) for i, u in enumerate(units) if n == 1 or (i % n + 1 if by == "position" else of(u, n)) == index]
 
 
+def plan(units: List[str], shard: Optional[Tuple[int, int]] = None, by: str = "id", listed: Optional[List[str]] = None,
+         limit: Optional[int] = None) -> List[Tuple[int, str]]:
+    """The units a run takes, each with its place in the whole: the shard's (``shard`` (I, N)), those ``listed``
+    names (None: all), then the first ``limit``."""
+    mine = select(units, *shard, by=by) if shard else list(enumerate(units))
+    if listed is not None:
+        wanted = set(listed)
+        mine = [(i, u) for i, u in mine if u in wanted]
+    return mine[: limit] if limit else mine
+
+
 def launch_id(bench_word: str, other_word: str, model: str, day: Optional[str] = None) -> str:
     """The default launch id shards started separately agree on."""
     day = day or time.strftime("%Y-%m-%d", time.gmtime())

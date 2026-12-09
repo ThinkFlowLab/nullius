@@ -33,7 +33,7 @@ from nullius.catalogue import catalog, storage
 from nullius.standard.backends import container
 from nullius.standard.contract import definitions
 from nullius.standard.proofs import pins
-from nullius.standard.runner import payload
+from nullius.standard.runner import payload, shard as shards
 from nullius.standard.tasks import driver
 
 COMMAND = ["python3", "-m", "nullius.standard.tasks.driver"]
@@ -414,18 +414,20 @@ def _named(names: List[str]) -> str:
     return f"the tasks {', '.join(names[:-1])} and {names[-1]}"
 
 
-def refused(bench: dict, backend: str, elsewhere: bool = False, ids=None) -> List[str]:
-    """Why the tasks ``ids`` (None: every task) of a benchmark this store writes cannot run on ``backend``
-    (``local``, ``container``, ``boat``), on another machine when ``elsewhere``: one line each, saying what to do.
-    A layer, an own image and, on local processes, a command verifier need a container; data folders and an own
-    image stay on this machine. [] for any other benchmark, or tasks the run itself will refuse."""
+def refused(bench: dict, backend: str, elsewhere: bool = False, ids=None, limit: Optional[int] = None,
+            shard: Optional[tuple] = None, by: str = "id") -> List[str]:
+    """Why the tasks a run takes of a benchmark this store writes cannot run on ``backend`` (``local``,
+    ``container``, ``boat``), on another machine when ``elsewhere``: one line each, saying what to do. The tasks
+    taken: those of ``ids`` (None: every task), of the shard, then the first ``limit``, as the run plans them
+    (``shard.plan``). A layer, an own image and, on local processes, a command verifier need a container; data
+    folders and an own image stay on this machine. [] for any other benchmark, or tasks the run itself will refuse."""
     if not owns(bench):
         return []
     try:
         _, tasks = driver.read(os.path.join(bench["_here"], TASKS))
     except (OSError, ValueError, KeyError, TypeError):
         return []
-    chosen = [t for u, t in tasks.items() if ids is None or u in ids]
+    chosen = [tasks[u] for _, u in shards.plan(list(tasks), shard, by, None if ids is None else list(ids), limit)]
     kind = lambda t: next(iter(t.get("environment") or {}), "base")
     boxed = [t["name"] for t in chosen if backend != "container" and
              (kind(t) != "base" or backend == "local" and "command" in (t.get("verifier") or {}))]
