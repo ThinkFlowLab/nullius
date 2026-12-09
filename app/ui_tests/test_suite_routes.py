@@ -194,26 +194,26 @@ class SuiteRoutes(unittest.TestCase):
         schema = json.loads(re.search(r'<script id="nb-schema" type="application/json">(.*?)</script>', page, re.S)[1])
         grid = lambda ids: self.get("/new-run/agents?benchmark=smoke&members=" + json.dumps(ids)).get_data(as_text=True)
         every = [m["id"] for m in suites.find("smoke")["members"]]
-        folder = Path(__file__).resolve().parents[1] / "static" / "builder"
-        source = (folder / "command-builder.js").read_text()
+        folder = Path(__file__).resolve().parents[1] / "static"
+        source = (folder / "recipe" / "stages.js").read_text()
         cut = lambda start, end: source[source.index(start):source.index(end, source.index(start))]
-        handlers = [next(line.strip()[5:] for line in source.splitlines() if f"else if(d.{name})" in line)
+        handlers = [next(line.strip()[5:] for line in (folder / "builder" / "command-builder.js").read_text().splitlines() if f"else if(d.{name})" in line)
                     for name in ("stdMembers", "stdDataset")]
-        program = (f"const C=require({json.dumps(str(folder / 'command-builder-core.js'))})({json.dumps(schema)});"
-                   f"const {{memberChoices}}=require({json.dumps(str(folder / 'command-builder.js'))});"
+        program = (f"const C=require({json.dumps(str(folder / 'builder' / 'command-builder-core.js'))})({json.dumps(schema)});"
+                   f"const {{memberChoices}}=require({json.dumps(str(folder / 'recipe' / 'stages.js'))});"
                    f"const full={json.dumps(grid(every))}, narrow={json.dumps(grid(['gsm8k.test']))};" + r'''
-let current; const r=()=>current, memberEdits=memberChoices({C,r}), grids=[{}, {slot:'nb-agent-grid',view:'cards',url:rec=>JSON.stringify(rec.datasets)}];
-const requests=[], nulliusFetch=()=>new Promise(resolve=>requests.push(resolve)), slot={removeAttribute(){}};
-const $=()=>slot, placeGrid=()=>{}, renderForm=()=>{}, refreshPlan=()=>{}, status=()=>{};
+let current; const r=()=>current, memberEdits=memberChoices({C,r}), grids=[{slot:'nb-agent-grid',view:'cards',url:rec=>JSON.stringify(rec.datasets)}];
+const requests=[], request=()=>new Promise(resolve=>requests.push(resolve)), slot={removeAttribute(){}};
+const $=()=>slot, placeGrid=()=>{}, changed=()=>{}, window={};
 const document={createElement:()=>({querySelectorAll(){return [...this.innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m=>{
   const tag=this.innerHTML.slice(this.innerHTML.lastIndexOf('<article',m.index),m.index).split('>')[0];
   const ways=tag.match(/data-ways="([^"]+)"/);
   return {dataset:{pick:m[1]},closest:()=>ways?{dataset:{ways:ways[1].replace(/&#34;|&quot;/g,'"')}}:null};
 });}})};
-''' + cut("  const gridChoices =", "  grids.forEach(") + cut("  async function loadGrid(", "  function modelChoiceCards(")
+''' + cut("  const gridChoices =", "  const placeGrids =") + cut("  async function loadGrid(", "  function standardAgent(")
                    + "const handlers=" + json.dumps(handlers) + ";"
                    + r'''
-const click=d=>new Function('C','r','d','membersChanged',handlers[d.stdMembers?0:1])(C,r,d,membersChanged);
+const click=d=>new Function('C','r','d','stages',handlers[d.stdMembers?0:1])(C,r,d,{membersChanged});
 const fresh=()=>{current=C.createStandard('smoke');current.datasets=['gsm8k.test'];current.others=['digitalmate@0.1.13','opencode','nop','pi'];current.options={'digitalmate@0.1.13':{keep:'no'},opencode:{keep:'yes'},pi:{way:'acp'}};};
 const answer=async(index,html,ok=true)=>{requests[index]({ok,text:async()=>html});await new Promise(setImmediate);};
 const picks=()=>[...current.others], out={};
@@ -221,7 +221,7 @@ const picks=()=>[...current.others], out={};
   fresh();click({stdMembers:'all'});click({stdMembers:'none'});click({stdDataset:'gsm8k.test'});
   await answer(0,full);out.stale=picks();await answer(1,narrow);out.current=picks();
   fresh();click({stdMembers:'all'});await answer(2,full,false);out.failed=picks();
-  const g=grids[1];g.ref=g.url(current);loadGrid(g,g.ref);await answer(3,full);
+  const g=grids[0];g.ref=g.url(current);loadGrid(g,g.ref);await answer(3,full);
   out.repaired=picks();out.options=current.options;
   click({stdMembers:'none'});out.none=[current.datasets,picks(),requests.length];
   click({stdMembers:'all'});await answer(4,full);out.all=picks();

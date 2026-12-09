@@ -16,7 +16,7 @@ class DatasetCards(CompilerCase):
                    + "const S=C.STEP;let step=S.dataset;const controlChip=()=>'',checkChip=()=>'',benchOptions=()=>'',credentialWarnings=()=>'';\n"
                    + "const {esc,tile,radioOf,icon,machineTile}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n"
                    + "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({C});\n"
-                   + cut("  function standardForm(", "  function benchLimits(")
+                   + cut("  function standardForm(", "  function compileRunner(")
                    + "const r=C.createStandard(" + json.dumps(benchmark) + ");r.others=" + json.dumps(others) + ";"
                    + "process.stdout.write(JSON.stringify({html:standardForm(r),limits:unitsOf(r).nouns}));")
         return json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)

@@ -187,21 +187,16 @@ class StandardWhere(CompilerCase):
         self.assertEqual(read, [["registries"], ["Removed teleport, Licence servers: not an allowlist preset of HumanEval."]])
 
     def test_under_a_network_tier_an_agent_s_web_tools_are_shown_fixed(self):
-        """The Agent step's own options, standardForm cut from the page script and its other helpers stubbed: what the
-        run sets under a tier (no proxy holds a provider's own search) is no choice there."""
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
+        """The Agent step's own options, as recipe/stages.js draws them: what the run sets under a tier (no proxy holds
+        a provider's own search) is no choice there."""
         schema = dict(self.schema, standardHere={"networkAgentOptions": {"web_tools": "off"}})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                   + "const S=C.STEP;let step=S.agent;const benchOptions=()=>'',controlChips=()=>'',icon=()=>'',note=()=>'',tile=()=>'',"
-                     "participantWays=(rec,o)=>o.ways,settingsTabs=tabs=>tabs.map(t=>t[2]).join('');\n"
-                   + "const {esc,words,fixed}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
-                   + cut("  function standardForm(", "  function benchLimits(")
+                   + "const stages=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                    # the first agent that fits and has both settings, whichever the catalogue holds
                    + "const o=C.standardOthers(C.createStandard('humaneval')).find(o=>!o.why.length&&(o.options||{}).web_tools&&(o.options||{}).reasoning_effort);"
                      "const x=o.options.web_tools,out={said:[x.label,(x.names||{}).off||'off']};"
                      "for(const network of ['','model']){const r=C.createStandard('humaneval');r.others=[o.key];"
-                     "r.backend='container';if(network)r.network=network;out[network]=standardForm(r);}process.stdout.write(JSON.stringify(out));")
+                     "r.backend='container';if(network)r.network=network;out[network]=stages.agent(r);}process.stdout.write(JSON.stringify(out));")
         got = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         label, off = got["said"]
         self.assertIn('<select data-std-option="web_tools"', got[""])

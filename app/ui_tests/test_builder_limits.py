@@ -8,34 +8,32 @@ from ui_tests.builder_support import APP, CompilerCase
 
 class LimitsStep(CompilerCase):
     def form(self, key, edit=""):
-        """standardForm on the Limits step and what it calls, cut from the page script, run against the core, with
-        the recipe ``r`` made and changed by ``edit``: the program, to which a test adds what it asks."""
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
+        """The Limits step as recipe/stages.js draws it (``stages.limits``), run against the core, with the recipe ``r``
+        made and changed by ``edit``: the program, to which a test adds what it asks."""
         schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {}})
         return ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                + "const S=C.STEP,REVIEW=S.review;let step=S.limits;\n"
-                + "const {esc,button,words,field,fixed,note,radioOf}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
-                + cut("  function standardForm(", "  function compileRunner(")
+                + "const stages=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                 + "const r=C.createStandard(" + json.dumps(key) + ");" + edit)
 
     def draw(self, key, edit=""):
         """The Limits step's html (:meth:`form`)."""
-        program = self.form(key, edit) + "process.stdout.write(JSON.stringify(standardForm(r)));"
+        program = self.form(key, edit) + "process.stdout.write(JSON.stringify(stages.limits(r)));"
         return json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
 
     def click(self, key, edit, labels):
         """Each card of ``labels`` in turn, found by its name in the step drawn again and clicked through the page's
-        own click handler on the builder (its buttons' data attributes as their dataset): the recipe after each."""
+        own click handler on the builder (its buttons' data attributes as their dataset), which passes it to the stages
+        as the page does: the recipe after each."""
         page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
         start = page.index("  root.addEventListener('click',async event=>{")
         handler = page[start:page.index("\n  });\n", start) + len("\n  });\n")]
         program = (self.form(key, edit)
                    + "const chosen=r,root={listeners:{},addEventListener(kind,fn){this.listeners[kind]=fn;}};let drawn=0;\n"
-                   + "{const r=()=>chosen,renderForm=()=>{drawn++;},refreshPlan=()=>{};\n" + handler + "}\n"
-                   + "const press=async label=>{const card=[...standardForm(chosen).matchAll(/<button ([^>]*)><strong>([^<]*)<\\/strong>/g)].find(m=>m[2]===label);"
+                   + "{const r=()=>chosen,renderForm=()=>{drawn++;},refreshPlan=()=>{};\n"
+                   + "const stages=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C,r,changed:what=>({form:renderForm,plan:refreshPlan})[what]()});\n" + handler + "}\n"
+                   + "const press=async label=>{const card=[...stages.limits(chosen).matchAll(/<button ([^>]*)><strong>([^<]*)<\\/strong>/g)].find(m=>m[2]===label);"
                    + "const dataset={};for(const [,k,v] of card[1].matchAll(/data-([a-z-]+)=\"([^\"]*)\"/g))dataset[k.replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=v;"
-                   + "const b={id:'',dataset};await root.listeners.click({target:{closest:s=>s==='button'?b:null}});return JSON.parse(JSON.stringify(chosen));};\n"
+                   + "const b={id:'',dataset};await root.listeners.click({type:'click',target:{closest:s=>s==='button'?b:null}});return JSON.parse(JSON.stringify(chosen));};\n"
                    + "(async()=>{const out=[];for(const label of " + json.dumps(labels) + ")out.push(await press(label));"
                    + "process.stdout.write(JSON.stringify({recipes:out,drawn}));})();")
         return json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)

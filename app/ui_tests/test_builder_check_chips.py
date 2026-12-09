@@ -10,10 +10,8 @@ class CheckChips(CompilerCase):
     def chips(self, pick):
         """{benchmark: {control: [chip title, chip text, visible dataset name], $rows: stacked}} for every standard benchmark with several datasets, no suite (each member keeps its own);
         ``pick``, JavaScript choosing the dataset ids from ``b``."""
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         program = ("const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(" + json.dumps(self.schema) + ");\n"
-                   + "const {esc}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  const SOURCE_SAYS = ", "  const checkChip = ")
+                   + "const {controlChips}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({C});\n"
                    + "const out={};for(const b of C.standard().benchmarks.filter(b=>b.datasets.length>1&&!b.suite)){out[b.key]={};"
                    + "for(const o of b.controls||[])out[b.key][o.key]=[...controlChips(o,b," + pick + ").matchAll(/title=\"([^\"]*)\"><b>[^<]*<\\/b>(?:<em>([^<]*)<\\/em>)?<span[^>]*>(?:<svg[^>]*><use[^>]*\\/><\\/svg>)? *([^<]*)</g)].map(m=>[m[1],m[3],m[2]||null]);"
                    + "out[b.key].$rows=controlChips((b.controls||[])[0]||{key:'nop'},b," + pick + ").startsWith('<span class=\"std-ctls\">');}"

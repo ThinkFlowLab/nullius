@@ -31,8 +31,7 @@ SINKS = {
         ("templates/settings/settings.html", r"(?<!macro )\bact\([^,]+,\s*([^,]+),"),
         ("templates/settings/settings.html", r"(?<!macro )\bnever\(\s*([^,]+),")],
     ("static/builder/command-builder.js", "name"): [("static/builder/command-builder.js", r"\biconTile\(([^)]*)\)")],
-    ("static/recipe/parts.js", "name"): [("static/builder/command-builder.js", r"\bicon\(([^)]*)\)"),
-                                         ("static/recipe/parts.js", r"\bicon\(([^)]*)\)"),
+    ("static/recipe/parts.js", "name"): [("static/recipe/parts.js", r"\bicon\(([^)]*)\)"),
                                          ("static/recipe/stages.js", r"\bicon\(([^)]*)\)")],
 }
 

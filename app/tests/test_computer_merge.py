@@ -43,20 +43,14 @@ class MeetingPoints(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is required for builder options")
     def test_the_builder_shows_one_steps_field_for_scripts_agents_and_both(self):
-        source = (Path(__file__).resolve().parents[1] / "static/builder/command-builder.js").read_text()
-        functions = []
-        for name in ("benchLimits",):
-            start = source.index("  function " + name + "(")
-            end = source.index("\n  function ", start + 1)
-            functions.append(source[start:end])
         bench = recipe._bench_page(definitions.get("benchmark", "osworld1"))
         # OSWorld's PromptAgent, one of its own agents: run as its Original setup (command-builder-core.js, runsOf)
         program = ("const own = [{key: 'osworld1:prompt', agent: 'prompt'}], C = {chosenOf: r => r.others, datasetsOf: () => ['test_small'],"
                    "ownAgentsOf: () => own, ownChosen: r => own.filter(a => r.others.includes(a.key)),"
                    "runsOf: r => r.others.map(k => own.some(a => a.key === k) ? 'original' : k)};"
-                   "const schema = {standardHere: {}}, esc = x => x;"
-                   "const {benchOptions} = require(" + json.dumps(str(Path(__file__).resolve().parents[1] / "static/recipe/stages.js")) + ")({schema, C});"
-                   + "\n".join(functions) + "\nconst b = " + json.dumps(bench) + ";"
+                   "const schema = {standardHere: {}};"
+                   "const {benchOptions, benchLimits} = require(" + json.dumps(str(Path(__file__).resolve().parents[1] / "static/recipe/stages.js")) + ")({schema, C});"
+                   + "\nconst b = " + json.dumps(bench) + ";"
                    "process.stdout.write(JSON.stringify([['osworld1:prompt'], ['fake'], ['osworld1:prompt', 'fake']].map(others => {"
                    "const r = {others, bench_options: {}};"
                    "return ['yours', 'setup', 'shared'].map(s => benchOptions(r, b, s)).join('') + benchLimits(r, b);"
