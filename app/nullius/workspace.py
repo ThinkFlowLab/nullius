@@ -589,12 +589,18 @@ def finish(entry: str, was: str) -> list:
     """The judgements and analyses of the workspace moved from *was* to the ``.deleting`` entry
     *entry* kept (``_keep_judgements``), read from the entry, its paths in its old folder read in
     the entry. Safe to repeat: what went is not there to go again. What stays, one line: the entry
-    left whole, for the next start."""
+    left whole, for the next start. One whose workspace.json went with its files (``trash.remove``),
+    no judgement or analysis left in it, has nothing more to keep."""
     try:
         ws = _load(entry, os.path.basename(was))
     except (TypeError, ValueError):
         ws = None
     if ws is None:
+        from nullius.judge import store
+        from nullius.runs import failure_analysis
+        if not (os.path.lexists(os.path.join(entry, "workspace.json")) or any(os.path.lexists(os.path.join(entry, r)) for r in store.ROOTS.values())
+                or any(n.startswith(failure_analysis.FILE) for _, _, names in os.walk(os.path.join(entry, "imported")) for n in names)):
+            return []                                # its files were going already (``trash.remove``): nothing left to keep
         return [f"{entry} is left as it is: its workspace.json cannot be read"]
     there = lambda r: os.path.join(entry, os.path.relpath(r, was)) if _is_path(r) and _inside(r, was) else r
     if isinstance(ws.roots, list):

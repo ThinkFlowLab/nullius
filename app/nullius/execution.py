@@ -2841,7 +2841,7 @@ def _forget_judgements(uids: set, home: str, root: str, env: dict) -> list:
     for _ in range(2):
         try:
             kept, roots = _copies(home, root, uids, env)
-            with identity.held(ondisk.deadline(), env):
+            with identity.held(env=env):                  # waited for: the run went already, nothing is asked again
                 if _scanned(home, root) != roots:
                     continue
                 for d in judgements.job_dirs(judgements.home(), sorted(uids - kept)):
@@ -2912,7 +2912,7 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
     of every workspace (``_detach``) and of this process's runs; a rename that fails keeps
     that run whole under its name (``stays``). Then the judgements of its jobs no copy is
     left of (``_forget_judgements``), its copy on its host when that host's label is in
-    *copies*, and its files. Returns ``deletion``'s answer, with ``stays`` and ``kept``: one
+    *copies*, and its files, unless a workspace still lists it. Returns ``deletion``'s answer, with ``stays`` and ``kept``: one
     line per thing that stays. A step killed part way is finished at the next start
     (``sweep``). One stopping on a host that has not answered the Stop (``unanswered``) goes
     from this machine alone, said in ``kept``."""
@@ -2950,7 +2950,8 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
                 for ex in runs:                               # these alone: a launch of the name since is its own
                     if EXECUTIONS.get(ex.id) is ex:
                         del EXECUTIONS[ex.id]
-                gone["kept"] += _detach(r["dir"], home, {w["ws"].dir: w["judged"] for w in r["workspaces"]})
+                r["listed"] = _detach(r["dir"], home, {w["ws"].dir: w["judged"] for w in r["workspaces"]})
+                gone["kept"] += r["listed"]
         for r in went:
             if r["unanswered"]:
                 gone["kept"].append(f"{r['unanswered']} has not answered the Stop: {r['name']} may still be running there, and its copy stays")
@@ -2966,6 +2967,8 @@ def delete(names: List[str], home: str, root: Optional[str] = None, copies=(), r
         whys += _forget_judgements(uids, home, root, env)
         gone["kept"] += [f"Judgements kept because {why}" for why in dict.fromkeys(whys) if why]
         for r in went:
+            if r["listed"]:                               # its entry is what the next start takes it out by
+                continue
             try:
                 trash.remove(r["entry"])
             except OSError as e:
@@ -3018,7 +3021,7 @@ def _drop_decisions(root: str) -> None:
 
 def _finish(kind: str, entry: str, home: str, root: str, env: dict) -> list:
     """The cleanup of one ``.deleting`` entry, as its delete does it, then its files: what
-    stays, one line each. One whose intent cannot be read, of another profile or another
+    stays, one line each, the judgements kept as a delete keeps them among it. One whose intent cannot be read, of another profile or another
     folder, is left whole; one another process is cleaning, alone."""
     try:
         fd = trash.hold(entry)
@@ -3031,20 +3034,20 @@ def _finish(kind: str, entry: str, home: str, root: str, env: dict) -> list:
         if (said is None or said["profile"] != identity.profile(env) or os.path.dirname(said["path"]) != trash.root(kind, env)
                 or os.path.basename(said["path"]) != named[0]):
             return [f"{entry} is left as it is: what it was cannot be read"]
+        kept = []
         if kind == "workspace":
-            kept = workspace.finish(entry, said["path"])
-            if kept:
-                return kept
+            left = workspace.finish(entry, said["path"])
         else:
-            kept = []
+            left = []
             with identity.held(ondisk.deadline(), env):
                 if not os.path.lexists(said["path"]):        # else a run of its name since holds the roots
-                    kept += _detach(said["path"], home)
-            kept += [f"{entry} is kept for its judgements: {why}" for why in _forget_judgements(set(_uids(entry)), home, root, env)]
-            if kept:
-                return kept
+                    left = _detach(said["path"], home)
+            if not left:                                     # as its delete: they stay, said, and its files go
+                kept = [f"Judgements of {named[0]} kept because {why}" for why in _forget_judgements(set(_uids(entry)), home, root, env)]
+        if left:
+            return left
         trash.remove(entry)
-        return []
+        return kept
     except Exception as e:                                # never a start stopped by one entry
         return [f"{entry} stays: {getattr(e, 'strerror', None) or e}"]
     finally:

@@ -15,10 +15,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from nullius import execution, hosts, trash, workspace
+from nullius import execution, hosts, identity, trash, workspace
 from nullius.judge import store
 from nullius.runs import parse
 
@@ -486,6 +487,28 @@ class RunDelete(unittest.TestCase):
         self.assertEqual(execution.sweep(self.root, self.home), [])
         self.assertEqual(trash.entries("run", env), [])
 
+    @unittest.skipIf(os.geteuid() == 0, "root removes a read-only folder's files")
+    def test_a_workspace_s_files_that_cannot_go_wait_in_deleting_and_go_at_the_next_start(self):
+        os.chmod(self.b.jobs_dir, 0o555)
+        kept = []
+        self.assertTrue(workspace.delete(self.home, "b", kept))
+        [entry] = trash.entries("workspace", execution._env(os.path.realpath(self.root), self.home))
+        os.chmod(os.path.join(entry, "jobs"), 0o755)
+        self.assertEqual(kept, [f"the files of b stay in {entry}: Permission denied; Nullius removes them at its next start"])
+        self.assertFalse(os.path.exists(os.path.join(entry, "workspace.json")))          # gone with what could go
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertFalse(os.path.exists(entry))
+
+    def test_a_run_a_workspace_still_lists_waits_in_deleting_and_is_taken_out_at_the_next_start(self):
+        r1 = os.path.realpath(os.path.join(self.root, "r1"))
+        with patch.object(workspace, "forget", side_effect=PermissionError(13, "Permission denied")):
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertEqual(got["kept"][:2], [f"workspace {n} still lists {r1}: Permission denied; Nullius takes it out at its next start" for n in "ab"])
+        [entry] = trash.entries("run", execution._env(os.path.realpath(self.root), self.home))
+        self.assertTrue(os.path.isfile(os.path.join(entry, execution.RECORD)))            # what the next start finds it by
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertEqual((workspace.holding(self.home, r1), os.path.exists(entry)), ([], False))
+
 
 class Live(unittest.TestCase):
     """Delete refused while anything it covers is live, from what a process holds alone."""
@@ -564,6 +587,8 @@ points = {
     "files": (trash.shutil, "rmtree", after(shutil.rmtree)),            # its jobs gone, its records still there
     "ws-moved": (workspace, "finish", die),                             # a workspace in .deleting, its judgements in it
     "ws-kept": (workspace.shutil, "move", after(shutil.move)),          # one of its two judgement folders archived
+    "ws-files": (os, "unlink", lambda p, *a, unlink=os.unlink, **k:     # its files gone, workspace.json too, its intent left
+                 os._exit(9) if os.path.basename(str(p)) == trash.INTENT else unlink(p, *a, **k)),
 }
 with patch.object(store, "home", return_value=data), patch.object(*points[point]):
     if kind == "run":
@@ -625,6 +650,16 @@ class KilledDelete(unittest.TestCase):
         self.assertTrue(store.job_dirs(self.data, [uid]))                                 # a copy is in d
         self.assertEqual(self.entries("run"), [])
 
+    def test_a_run_killed_before_its_judgements_goes_though_a_workspace_root_is_missing(self):
+        uid = self.judged(self.jobs, "job-a")
+        away = os.path.join(self.tmp, "unplugged"); os.makedirs(away)
+        workspace.create(self.home, [away], label="d"); os.rmdir(away)
+        self.kill("run", "detached")
+        self.assertEqual(execution.sweep(self.root, self.home), [f"Judgements of r1 kept because {away}, a root of workspace d, cannot be found"])
+        self.assertTrue(store.job_dirs(self.data, [uid]))
+        self.assertEqual(self.entries("run"), [])                                         # its files do not wait for the root
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+
     def archived(self):
         kept = os.path.join(self.data, "judgements-of-deleted-workspaces")
         return sorted(os.path.relpath(os.path.join(d, f), os.path.join(kept, os.path.relpath(d, kept).split(os.sep)[0]))
@@ -633,7 +668,7 @@ class KilledDelete(unittest.TestCase):
     def test_a_workspace_killed_at_each_step_keeps_every_judgement(self):
         whole = sorted(os.path.relpath(os.path.join(d, f), self.b.dir) for r in store.ROOTS.values()
                        for d, _, fs in os.walk(os.path.join(self.b.dir, r)) for f in fs if f.endswith(".json"))
-        for point in ("ws-moved", "ws-kept"):
+        for point in ("ws-moved", "ws-kept", "ws-files"):
             with self.subTest(point=point):
                 if os.path.isdir(os.path.join(self.data, "judgements-of-deleted-workspaces")):
                     shutil.rmtree(os.path.join(self.data, "judgements-of-deleted-workspaces"))
@@ -694,6 +729,20 @@ class Copies(unittest.TestCase):
             got = execution.delete(["r1"], self.home, self.root)
         self.assertTrue(store.job_dirs(self.data, [uid]))
         self.assertEqual([k for k in got["kept"] if k.startswith("Judgements kept")], [])
+
+    def test_a_profile_held_longer_than_a_deadline_is_waited_for_and_they_go(self):
+        uid = self.judged(self.jobs, "job-a")
+        env, real, taken = execution._env(os.path.realpath(self.root), self.home), execution._copies, threading.Event()
+        def hold():                                                                      # as `nullius migrate --apply` does
+            with identity.held(env=env):
+                taken.set(); time.sleep(0.3)
+        def held_meanwhile(*a, **k):
+            found = real(*a, **k)
+            threading.Thread(target=hold).start(); self.assertTrue(taken.wait(10))
+            return found
+        with patch.object(execution, "_copies", held_meanwhile), patch.object(execution.ondisk, "deadline", lambda: time.monotonic() + 0.05):
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertEqual(([k for k in got["kept"] if k.startswith("Judgements kept")], store.job_dirs(self.data, [uid])), ([], []))
 
 
 class Leftovers(unittest.TestCase):
