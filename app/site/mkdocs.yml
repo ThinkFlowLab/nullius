@@ -114,6 +114,7 @@ nav:
           - Shard and merge: cli/shard-and-merge.md
           - Task sets: cli/task-sets.md
           - Run tasks again: cli/rerun.md
+          - Your tasks: cli/tasks.md
           - Pages from a shell: cli/pages.md
           - Exit codes and output: cli/exit-codes.md
       - Settings:

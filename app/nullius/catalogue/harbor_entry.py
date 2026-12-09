@@ -177,6 +177,8 @@ def problems(entry: dict, root: str | None = None, replacing: str = "", dataset:
         bad.append("key: the entry being edited must have a valid key")
     elif replacing and replacing != key and root is None and os.path.isdir(os.path.join(catalog.ROOT, catalog.BENCHMARKS, replacing)):
         bad.append("key: a bundled entry keeps its key; edit its user copy under the same key")
+    if entry.get("origin") == "custom":
+        bad.append("origin: official or experiment; custom is a person's own tasks (nullius standard task)")
     for field, label in (("title", "title"), ("category", "category"), ("domain", "domain"), ("scoring", "scoring")):
         if not entry.get(field):
             bad.append(f"{label}: needed")

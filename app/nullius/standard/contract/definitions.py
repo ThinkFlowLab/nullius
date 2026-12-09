@@ -1952,6 +1952,10 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _ports("needs", needs, d.get("family"))
         if needs == [] and "original" not in (d.get("setups") or {}):
             bad.append("needs: at least one port, or an original setup to run as")
+        why = d.get("needs_for")
+        if why is not None and not (isinstance(why, dict) and all(p in (needs or []) and isinstance(w, str) and w.strip()
+                                                                  for p, w in why.items())):
+            bad.append("needs_for: {a port it needs: what needs it, in words}")
         bad += _host(d)
         bad += _files(d)
         bad += _bench_options(d)

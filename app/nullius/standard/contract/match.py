@@ -43,9 +43,9 @@ def fit(bench: dict, other: dict) -> List[str]:
         return []
     if not bench.get("needs"):
         return [f"{bench['label']} runs only as its Original setup"]
-    offers = set(other.get("offers") or [])
-    return [f"needs {p} ({ports.PORTS.get(p, {}).get('summary', '')}), which {name} does not offer"
-            for p in bench.get("needs") or [] if p not in offers]
+    offers, needs_for = set(other.get("offers") or []), bench.get("needs_for") or {}
+    return [f"needs {p} ({ports.PORTS.get(p, {}).get('summary', '')})" + (f" for {needs_for[p]}" if p in needs_for else "")      # which of its units
+            + f", which {name} does not offer" for p in bench.get("needs") or [] if p not in offers]
 
 
 def ways(bench: dict, other: dict) -> List[str]:

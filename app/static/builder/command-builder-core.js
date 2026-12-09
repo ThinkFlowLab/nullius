@@ -66,9 +66,10 @@
   // a ref from before its version was renamed (recipe.py, _other_page: was) still names that version
   const renamed = k => ([...standard().agents, ...standard().modules].find(o => (o.was || []).includes(k)) || {key: k}).key;
   // Every unit of the benchmark needs a container while an agent or Module runs (recipe.py, needs_container): its
-  // recipe runs in one, never on local processes, where those units are recorded as not run.
-  const containerOnly = r => { const envs = Object.values((standardBench(r) || {}).environments || {});
-    return envs.length > 0 && !envs.some(e => e.local_ok) && standardOthers(r).some(o => chosenOf(r).includes(o.key) && !o.control && !o.setup); };
+  // recipe runs in one, never on local processes, where those units are recorded as not run. A person's own tasks
+  // (custom) say which of theirs need one, by name (tasks/store.py, refused).
+  const containerOnly = r => { const b = standardBench(r) || {}, envs = Object.values(b.environments || {});
+    return envs.length > 0 && !envs.some(e => e.local_ok) && b.origin !== 'custom' && standardOthers(r).some(o => chosenOf(r).includes(o.key) && !o.control && !o.setup); };
   const keepContainer = r => { if (containerOnly(r) && (r.backend || 'local') === 'local') r.backend = 'container'; return r; };
   // A participant ticked or unticked; the selected version's procedure is one of them, on by default and back when
   // none is left.

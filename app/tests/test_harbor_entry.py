@@ -126,6 +126,7 @@ class Entry(unittest.TestCase):
     def test_nothing_is_written_while_anything_is_wrong(self):
         self.assertIn("key: lowercase", h.problems(h.build(form(key="Code Bench")), self.root)[0])
         self.assertIn("exists already", h.problems(h.build(form(key="terminal-bench")), self.root)[0])
+        self.assertIn("origin: official or experiment", h.problems(h.build(form(origin="custom")), self.root)[0])
         said = h.problems(h.build(form(title="", verifier="", tasks="")), self.root)
         self.assertTrue(any(p.startswith("title") for p in said) and any(p.startswith("verifier") for p in said) and any(p.startswith("tasks") for p in said))
         clash = h.problems(h.build(form(dataset_key="terminal-bench")), self.root)            # a dataset key is unique across the catalogue

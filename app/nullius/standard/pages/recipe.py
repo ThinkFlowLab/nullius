@@ -55,6 +55,7 @@ from nullius.standard.requirements import hostreq, network_requirements
 from nullius.standard.runner import run, sets, suites
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
+from nullius.standard.tasks import store as task_store
 
 CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic, Google or a custom provider."
 HARNESS = "standard"
@@ -912,8 +913,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if why:
             add("model", why)
     agents_local = [p["o"]["label"] for p in picks if side == "agent" and not p["control"] and not p.get("setup") and backend == "local"]
-    # every unit needs a container (definitions.needs_container): said once, before the yes to running as you
-    container_only = backend == "local" and definitions.needs_container(b) and any(not p["control"] and not p.get("setup") for p in picks)
+    # every unit needs a container (definitions.needs_container): said once, before the yes to running as you.
+    # A person's tasks say which of theirs do (task_store.refused, below)
+    container_only = backend == "local" and definitions.needs_container(b) and not task_store.owns(b) \
+        and any(not p["control"] and not p.get("setup") for p in picks)
     if container_only:
         add("where", f"Every {(b.get('units') or {}).get('noun', 'unit')} of {b['label']} needs a container: choose Container.")
     elif agents_local and recipe.get("unsandboxed") is not True:
@@ -1137,6 +1140,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if backend == "boat" and boat_size not in boat.SIZES:
         add("where", f"Choose a Boat size: {', '.join(boat.SIZES)}.")
         boat_size = boat.SIZE
+    # a person's tasks (tasks.store): a layer, an own image and a command verifier need a container; data folders
+    # and an own image stay on this machine. The chosen tasks: a task set's, else all, which a start plans too
+    chosen = None if any(x["id"] not in set_of for x in dss) else {u for x in dss for u in set_of[x["id"]]["ids"]}
+    for why in task_store.refused(b, backend, targets != ["local"], chosen):
+        add("where", why)
     # a benchmark whose units boot a VM of their own (OSWorld's guest): the VM starts on the machine the
     # driver runs on, which a container cannot do, and on Boat inside a VM big enough to hold it
     if b and definitions.boots_vms(b) and backend == "container":
@@ -1494,7 +1502,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         notes.append(f"Each machine runs the units whose shard is its own, by their ids' hash: {of} jobs under one launch, "
                      f"{name}, put together by cli merge.")
     docker_only = [n for n, e in (b.get("environments") or {}).items() if not e.get("local_ok")]
-    if docker_only and not only_controls and backend in ("local", "boat") and not container_only:
+    if docker_only and not only_controls and backend in ("local", "boat") and not container_only and not task_store.owns(b):      # refused above
         notes.append(f"Units in {b['label']}'s environment{'s' if len(docker_only) > 1 else ''} {', '.join(docker_only)} "
                      f"need the container backend: on {'local processes' if backend == 'local' else 'Boat'} they are recorded as not run.")
     web_only = [n for n, e in (b.get("environments") or {}).items() if e.get("network") and e.get("local_ok")]

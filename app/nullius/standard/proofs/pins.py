@@ -42,6 +42,11 @@ def target(reference: str, tag: str | None = None) -> tuple:
     name, _, digest = reference.rpartition("@")
     if not DIGEST.fullmatch(digest):
         raise ValueError("expected an image pinned by sha256 digest")
+    return (*_where(name, tag), digest)
+
+
+def _where(name: str, tag: str | None = None) -> tuple:
+    """Registry, repository and tag of ``name[:tag]``: ``tag`` over the one it holds, else latest."""
     embedded = None
     if ":" in name.rsplit("/", 1)[-1]:
         name, embedded = name.rsplit(":", 1)
@@ -59,7 +64,14 @@ def target(reference: str, tag: str | None = None) -> tuple:
         registry = "registry-1.docker.io"
         if "/" not in repository:
             repository = "library/" + repository
-    return registry, repository, tag, digest
+    return registry, repository, tag
+
+
+def pinned(reference: str, open_=None) -> str:
+    """``name[:tag]`` as ``name@sha256:...``: the digest its registry gives the tag now. ValueError, HTTPError or
+    URLError when it cannot say."""
+    name = reference.rsplit(":", 1)[0] if ":" in reference.rsplit("/", 1)[-1] else reference
+    return f"{name}@{current(*_where(reference), open_=open_)}"
 
 
 class _NoRedirect(HTTPRedirectHandler):

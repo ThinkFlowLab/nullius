@@ -1,8 +1,8 @@
 """The driver of every Custom benchmark, a person's own tasks, shipped once so that no entry holds code:
 ``python3 -m nullius.standard.tasks.driver``.
 
-It reads ``$NULLIUS_DATASET``, the entry's ``tasks.json``, ``{"format": 1, "tasks": [TASK, ...]}``, and the
-files beside it. The tasks store writes it; a TASK is:
+It reads ``$NULLIUS_DATASET``, the entry's ``tasks.json``, ``{"format": 1, "tasks": [TASK, ...], "data": {NAME: {files,
+bytes}}}``, and the files beside it. The tasks store (:mod:`.store`) writes it; a TASK is:
 
 ``name``         the person's short name for it
 ``id``           the unit id, ``NAME-xxxxxxxx``: eight hex digits of :func:`digest`
