@@ -2195,6 +2195,7 @@ class Run:
                               # who served the unit: its agent's calls and its judge's and simulated user's routes
                               served_calls=calls + ([c for side in ("judge", "simulator") for c in rl.calls(f"{tag}-{side}")]
                                                     if rl is not None else []),
+                              simulator_calls=rl.calls(f"{tag}-simulator") if rl is not None else [],
                               image=(box.image if box is not None else getattr(rl, "unit_image", "")) or "")
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
         verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"

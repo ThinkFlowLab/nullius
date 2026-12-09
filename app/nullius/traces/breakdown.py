@@ -33,8 +33,9 @@ _UNACCOUNTED = ("unaccounted", "Unaccounted")
 # a filtered view. The structural kinds are absent on purpose: `session`,
 # `subagent` and `group` bracket their children, so charging them would claim the
 # children's work as their own, and `output` is text produced inside a call that
-# is already counted as `llm`.
-_KIND_CATEGORY = {"llm_request": "llm", "reasoning": "reasoning", "tool": "tool"}
+# is already counted as `llm`. While a model plays the benchmark's user
+# (`simulated_user`), the agent waits for its next message: idle.
+_KIND_CATEGORY = {"llm_request": "llm", "reasoning": "reasoning", "tool": "tool", "simulated_user": "idle"}
 
 # Priority for `partition`. A tool that only waits for a human beats real work,
 # and both beat the LLM call they happened inside of.

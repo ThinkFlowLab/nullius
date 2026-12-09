@@ -60,12 +60,7 @@
   <div class="charts">
     {% for c in charts.items %}
     <figure class="chart" id="chart-{{ c.key }}">
-      <figcaption><b>{{ c.title }}</b> <span class="muted small">{{ c.subtitle }}</span>
-        {% if c.head %}
-        <span class="ch-head"><span class="ch-value">{{ c.head.ns|nsround if c.head.ns is not none else c.head.text }}</span>
-          <span class="ch-unit">{{ c.head.unit }}{% if c.head.lo_ns is not none %} {{ c.head.lo_ns|nsround }}–{{ c.head.hi_ns|nsround }}{% endif %}</span></span>
-        {% endif %}
-      </figcaption>
+      <figcaption><b>{{ c.title }}</b></figcaption>
       <div class="chart-plot" role="group" aria-label="{{ c.title }}: {{ c.subtitle }}">
         <div class="ch-area">
           {# Stretched to the column (`none`): `non-scaling-stroke` keeps every line one weight

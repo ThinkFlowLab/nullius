@@ -100,6 +100,17 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual(doc["totals"]["wall_ns"], 10**9)
 
 
+    def test_the_simulated_users_calls_sit_between_turns_as_the_agent_waiting(self):
+        traj = job.trajectory_from_events(list(EVENTS), [call(0.5, 2.5)], AGENT, "m", "j/u")
+        doc = job.trace_from_run(traj, [call(0.5, 2.5)], AGENT, (T, T + 30), [call(12, 19, model="sim")])
+        user = next(c for c in doc["spans"][0]["children"] if c["kind"] == "simulated_user")
+        self.assertEqual((user["parent_span_id"], user["duration_ns"], user["attributes"]["model"]), ("session", 7 * 10**9, "sim"))
+        self.assertNotIn("tokens", user)                                       # the benchmark's, never the agent's
+        parsed = trace.parse(doc)
+        self.assertEqual(parsed.totals.idle_ns, 7 * 10**9)
+        self.assertEqual(parsed.totals.llm_ns, 2 * 10**9)
+
+
 class OtherTrace(unittest.TestCase):
     def test_a_modules_requests_are_tools_and_its_model_calls_are_not_turns(self):
         other = {"key": "mem0", "_kind": "module"}

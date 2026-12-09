@@ -222,7 +222,6 @@
    "bars",
    "columns",
    "form",
-   "head",
    "hidden_kinds",
    "key",
    "key_kinds",
@@ -262,13 +261,6 @@
    "share",
    "w",
    "x"
-  ],
-  "Headline": [
-   "hi_ns",
-   "lo_ns",
-   "ns",
-   "text",
-   "unit"
   ],
   "KindFacet": [
    "kind",

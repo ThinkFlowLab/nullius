@@ -13,10 +13,13 @@ a trial - holding:
   reply - with the model calls' tokens and cost from the relay;
 - ``agent/trace.json``: the same run as a timeline, ``harbor-trace-v1``: each
   model call as the relay timed it, each tool call as Nullius saw it start and
-  end, under the agent's turns. What the agent does inside is not seen;
+  end, under the agent's turns, and the simulated user's calls beside them.
+  What the agent does inside is not seen;
 - ``agent/calls.jsonl``: the relay's record of each model call, and
   ``agent/gateway.log``: one line per call with its status, where the runs
   pages count rate limits;
+- ``agent/simulator-calls.jsonl``: the same record of the calls of the model
+  that played the benchmark's user, when one did;
 - ``verifier/reward.txt`` and ``verifier/score.json``: the driver's verdict
   and its detail.
 """
@@ -323,11 +326,13 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
     return spans
 
 
-def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tuple) -> Optional[dict]:
+def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tuple,
+                   simulator_calls: List[dict] = ()) -> Optional[dict]:
     """``agent/trace.json``: the agent's window as one session, its turns in it
     (an agent's only: a Module's and a setup's user steps are the benchmark's
     own model calls), each holding the model calls and tool calls that began in
-    it. Nothing recorded, no trace: a control has none to show."""
+    it, and between them the simulated user's calls: the time the agent waited
+    for its next message. Nothing recorded, no trace: a control has none to show."""
     agent = other.get("_kind") == "agent"
     source = "acp" if agent else "driver"
     steps = trajectory.get("steps") or []
@@ -343,11 +348,15 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
             spans.extend(_step_spans(i + 1, st, source))
     if not spans and not turns:
         return None
+    # its tokens are the benchmark's, not the agent's: the breakdown would add them to the agent's
+    waits = [_span(f"user-{i + 1}", "simulated user", "simulated_user", "relay", start, _ns(c.get("t1")),
+                   attributes={k: c[k] for k in ("model", "status", "error") if c.get(k) not in (None, "")})
+             for i, c in enumerate(simulator_calls) if (start := _ns(c.get("t0"))) is not None]
     ends = lambda rows: [s["end_ns"] if "end_ns" in s else s["start_ns"] for s in rows]
-    first = min(s["start_ns"] for s in spans + turns)
+    first = min(s["start_ns"] for s in spans + turns + waits)
     begin, finish = produce if produce else (None, None)
     begin = min(_ns(begin) or first, first)
-    finish = max([_ns(finish) or 0] + ends(spans + turns))
+    finish = max([_ns(finish) or 0] + ends(spans + turns + waits))
     session = _span("session", str(other.get("key") or "agent"), "session", "nullius", begin, finish)
     for span in sorted(spans, key=lambda s: s["start_ns"]):
         holder = next((t for t in reversed(turns) if t["start_ns"] <= span["start_ns"]), session)
@@ -358,7 +367,9 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
         if turn["children"]:
             end = max(ends(turn["children"]))
             turn.update(end_ns=end, duration_ns=end - turn["start_ns"])
-    session["children"] = sorted(session["children"] + turns, key=lambda s: s["start_ns"])
+    for wait in waits:
+        wait["parent_span_id"] = "session"
+    session["children"] = sorted(session["children"] + turns + waits, key=lambda s: s["start_ns"])
     return {"schema_version": otel.SCHEMA, "producer": "app/nullius/standard/runner/job.py", "trial_name": trajectory.get("session_id") or "",
             "session_id": trajectory.get("session_id") or "", "agent": trajectory.get("agent") or {},
             "clock": {"source": "this machine's clock, as the relay and the ACP client saw each call",
@@ -400,6 +411,8 @@ def backfill_trace(trial_dir: str, write: bool = False) -> str:
     other = {"key": info.get("name"), "_kind": kind, "upstream": {"version": info.get("version")}}
     calls_at = os.path.join(agent_dir, "calls.jsonl")
     calls = _jsonl(calls_at) if os.path.isfile(calls_at) else []
+    simulated_at = os.path.join(agent_dir, "simulator-calls.jsonl")
+    simulated = _jsonl(simulated_at) if os.path.isfile(simulated_at) else []
     session = f"{res['standard'].get('job') or ''}/{res['standard'].get('unit') or ''}"
     events_at, kept_at = os.path.join(agent_dir, "acp.jsonl"), os.path.join(agent_dir, "trajectory.json")
     full = kind == "agent" and os.path.isfile(events_at)
@@ -412,7 +425,7 @@ def backfill_trace(trial_dir: str, write: bool = False) -> str:
         trajectory = {"session_id": session}
     window = res.get("agent_execution") or {}
     clock = lambda name: datetime.fromisoformat(window[name]).timestamp() if window.get(name) else None
-    timeline = trace_from_run(trajectory, calls, other, (clock("started_at"), clock("finished_at")))
+    timeline = trace_from_run(trajectory, calls, other, (clock("started_at"), clock("finished_at")), simulated)
     if timeline is None:
         return "empty"
     if write:
@@ -490,6 +503,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                 image: str = "", setup_end: Optional[float] = None, agent_ready: Optional[float] = None,
                 agent_unready: Optional[float] = None, checking: tuple = (None, None),
                 serving: Optional[Dict[str, List[str]]] = None, served_calls: Optional[List[dict]] = None,
+                simulator_calls: List[dict] = (),
                 retries: int = 0, retryable: bool = True, cut: Optional[str] = None) -> dict:
     """Write one unit's trial and return its result. ``serving``: the run's
     pin of serving providers by model; ``standard.served`` says who served
@@ -566,12 +580,14 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
         res["exception_info"] = {"exception_type": exception[0], "exception_message": exception[1][:2000],
                                  **({} if retryable else {"retryable": False})}
     _write(os.path.join(trial_dir, "agent", "calls.jsonl"), "".join(json.dumps(c) + "\n" for c in calls))
+    if simulator_calls:
+        _write(os.path.join(trial_dir, "agent", "simulator-calls.jsonl"), "".join(json.dumps(c) + "\n" for c in simulator_calls))
     _write(os.path.join(trial_dir, "agent", "gateway.log"),
            "".join(f"{iso(c.get('t0'))} {c.get('model')} status {c.get('status')} {c.get('error') or ''}\n" for c in calls))
     if trajectory is not None:
         _write(os.path.join(trial_dir, "agent", "trajectory.json"), json.dumps(trajectory, indent=1))
         try:
-            timeline = trace_from_run(trajectory, calls, other, produce)
+            timeline = trace_from_run(trajectory, calls, other, produce, simulator_calls)
             if timeline is not None:
                 _write(os.path.join(trial_dir, "agent", "trace.json"), json.dumps(timeline, indent=1))
         except Exception as e:

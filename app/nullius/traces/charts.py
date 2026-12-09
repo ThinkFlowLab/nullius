@@ -27,8 +27,7 @@ Two more things are load-bearing:
   charts cannot quietly describe fewer spans than the filter panel claims.
 * **A span that only wraps others is not a call**, so it is left out and counted
   the same way (:data:`_WRAPPERS`). A session's duration is the whole run: drawn,
-  it would be the heaviest bar and the slowest kind of every trace, and say so in
-  every headline.
+  it would be the heaviest bar and the slowest kind of every trace.
 
 Geometry is computed here, in SVG user units against :data:`BOX`, for the same
 reason :func:`waterfall.place` computes the waterfall's: the arithmetic runs on
@@ -36,13 +35,10 @@ nanosecond magnitudes that overflow a JS double, and staying in Python int/float
 keeps it exact. Values that need formatting leave as integer nanoseconds and get
 ``|nsdur`` in the template — this module emits numbers, not presentation.
 
-Each chart leads with the one number it is for (:class:`Headline`), computed from
-the same samples it draws: never a figure the plot could not show.
-
 The legend on a per-kind chart is a control, not a key. Clicking a kind drops it
 from *that* chart, and that chart's axes rescale to what is left. This is not
 :class:`trace.Filter`, which prunes spans out of the whole view — the waterfall,
-the breakdown strip and the saved file all follow that one and none of them
+the breakdown strip and the Perfetto export all follow that one and none of them
 follows this one; the spans are still in the trace, one chart is simply not
 drawing them. It lives in the query string all the same
 (``chart_off=<chart key>:<kind>``), for the reason the trace filter does: the
@@ -282,17 +278,6 @@ class Readout:
 
 
 @dataclass(frozen=True)
-class Headline:
-    """The chart's one number: a duration (``ns``) or a share (``text``), and what it is."""
-
-    unit: str = ""
-    ns: int | None = None
-    text: str = ""
-    lo_ns: int | None = None    # the bin it names, when it names one
-    hi_ns: int | None = None
-
-
-@dataclass(frozen=True)
 class Marker:
     """A reference line at a duration, named beside it."""
 
@@ -326,7 +311,6 @@ class Chart:
     columns: tuple = ()
     readouts: tuple = ()
     key_kinds: tuple = ()       # a key to the bars' colours, where the legend is not a control
-    head: Headline | None = None
     marker: Marker | None = None
 
     @property
@@ -605,12 +589,6 @@ def _readouts(series: tuple, edges: tuple, box: Box = BOX) -> tuple:
     return tuple(out)
 
 
-def _median(samples: tuple) -> int:
-    """The middle span's duration (the lower one of an even count): one a span really had."""
-    ordered = sorted(s.ns for s in samples)
-    return ordered[(len(ordered) - 1) // 2]
-
-
 def _half_time(samples: tuple) -> int:
     """The shortest duration such that spans no longer than it hold half the summed time."""
     half, held = sum(s.ns for s in samples) / 2, 0
@@ -619,16 +597,6 @@ def _half_time(samples: tuple) -> int:
         if held >= half:
             return ns
     return 0
-
-
-def _slowest_kind(samples: tuple) -> tuple:
-    """(kind, its median) for the kind whose middle span runs longest."""
-    grouped: dict = {}
-    for sample in samples:
-        grouped.setdefault(sample.kind, []).append(sample)
-    medians = {kind: _median(tuple(group)) for kind, group in grouped.items()}
-    kind = max(_kinds_present(samples), key=lambda k: medians[k])
-    return kind, medians[kind]
 
 
 def _steps(ordered: list, total: float, edges: tuple, box: Box = BOX) -> str:
@@ -796,7 +764,6 @@ def charts_of(samples: tuple, total: int, excluded: int,
     top_pct = _share_top(fullest_bin, summed)
     time_bars = histogram(samples, edges, weight="time", split=True, ceiling=summed * top_pct / 100)
     time_columns = _columns(time_bars, summed)
-    fullest = max(time_columns, key=lambda c: c.ns, default=None)
     half_ns = _half_time(samples)
 
     # Each per-kind chart carries its own legend state and its own bins.
@@ -810,19 +777,16 @@ def charts_of(samples: tuple, total: int, excluded: int,
 
     specs = dict(zip((s[0] for s in _SPECS), _SPECS))
     time_series, kind_series = cdf(samples, edges, weight="time"), cdf_by_kind(cdf_kinds, cdf_edges)
-    slowest = _slowest_kind(cdf_kinds) if cdf_kinds else None
     built = {
         "time-hist": Chart(
             form="histogram", bars=time_bars, xticks=xticks,
             yticks=_scaled_yticks(top_pct),
             columns=time_columns,
             key_kinds=_facets(samples, frozenset()),
-            head=Headline(text=fullest.share, unit="in spans of", lo_ns=fullest.lo_ns, hi_ns=fullest.hi_ns) if fullest else None,
         ),
         "time-cdf": Chart(
             form="cdf", series=time_series,
             xticks=xticks, yticks=shares, readouts=_readouts(time_series, edges),
-            head=Headline(ns=half_ns, unit="or shorter holds half the span time"),
             marker=Marker(at=_x(half_ns, edges), ns=half_ns, word="half"),
         ),
         # Ticks and gridlines come from the *drawn* samples, not the whole set. With nothing drawn there are no value labels either: a "0/1"
@@ -832,7 +796,6 @@ def charts_of(samples: tuple, total: int, excluded: int,
             yticks=_count_yticks(tallest) if hist_kinds else (),
             kinds=_facets(samples, hist_off),
             columns=_columns(kind_bars),
-            head=Headline(text=str(len(hist_kinds)), unit="call" if len(hist_kinds) == 1 else "calls") if hist_kinds else None,
             note=_kind_note(hist_off, hist_kinds),
         ),
         "kind-cdf": Chart(
@@ -840,7 +803,6 @@ def charts_of(samples: tuple, total: int, excluded: int,
             xticks=_xticks(cdf_edges), yticks=shares if cdf_kinds else (),
             kinds=_facets(samples, cdf_off),
             readouts=_readouts(kind_series, cdf_edges),
-            head=Headline(ns=slowest[1], unit=f"median {kind_name(slowest[0])}" + (", the slowest kind" if len(kind_series) > 1 else "")) if slowest else None,
             note=_kind_note(cdf_off, cdf_kinds),
         ),
     }
