@@ -341,8 +341,23 @@ def _call_span(n: int, c: dict) -> Optional[dict]:
     if str(c.get("path") or "").split("?", 1)[0].rstrip("/").endswith("models"):
         # the agent asking which models there are: no model answers it, and it is not LLM time
         return _span(f"llm-{n}", "list models", "model_list", "relay", start, end, attributes=attributes)
-    # named for its model: under the name ``llm_request`` the reader would call it by what it produced, as an agent's message reads
-    return _span(f"llm-{n}", str(c.get("model") or "model call"), "llm_request", "relay", start, end, tokens=tokens, content=content, attributes=attributes)
+    return _span(f"llm-{n}", "Model call", "llm_request", "relay", start, end, tokens=tokens, content=content, attributes=attributes)
+
+
+def _name_calls(spans: List[dict], steps: List[dict]) -> None:
+    """Each model call by what it produced: the tools it asked for, the agent's reply (its text is
+    a message the agent sent), or other (an answer the agent kept to itself, a session's title say).
+    Its model too, when the run asked more than one."""
+    said = [_text(st.get("message")) for st in steps if st.get("source") == "agent" and st.get("message")]
+    calls = [s for s in spans if s["kind"] == "llm_request"]
+    several = len({s["attributes"].get("model") for s in calls}) > 1
+    for s in calls:
+        tools = (s["attributes"].get("tool_calls") or "").split(", ")
+        text = (s.get("content") or {}).get("output") or ""
+        what = (", ".join(t.rsplit("__", 1)[-1].replace("_", " ") for t in tools if t) or
+                ("reply" if text.strip() and any(text.strip()[:80] in m for m in said) else "other"))
+        model = s["attributes"].get("model")
+        s["name"] = f"Model call: {what}" + (f" · {model}" if several and model else "")
 
 
 def _step_spans(n: int, st: dict, source: str) -> List[dict]:
@@ -380,6 +395,7 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
     source = "acp" if agent else "driver"
     steps = trajectory.get("steps") or []
     spans = [s for s in (_call_span(i + 1, c) for i, c in enumerate(calls)) if s is not None]
+    _name_calls(spans, steps)
     turns = []
     for i, st in enumerate(steps):
         if agent and st.get("source") == "user":

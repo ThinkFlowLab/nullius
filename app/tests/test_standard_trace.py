@@ -84,10 +84,20 @@ class AgentTrace(unittest.TestCase):
 
     def test_a_model_call_keeps_the_relays_clock_and_tokens(self):
         llm = self.turns[0]["children"][0]
-        self.assertEqual((llm["source"], trace.parse(self.doc).rows[2].span.label), ("relay", "m"))
+        self.assertEqual((llm["source"], trace.parse(self.doc).rows[2].span.label), ("relay", "Model call: bash"))
         self.assertEqual(llm["duration_ns"], 2 * 10**9)
         self.assertEqual(llm["tokens"], {"input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 2, "reasoning_tokens": 1})
         self.assertEqual(llm["attributes"]["tool_calls"], "bash")
+
+    def test_a_model_call_is_named_by_what_it_produced(self):
+        def llm(text="", tools="", model="m"):
+            return {"kind": "llm_request", "content": {"output": text}, "attributes": {"model": model, **({"tool_calls": tools} if tools else {})}}
+        spans = [llm(tools="airline__get_reservation_details"), llm("May I have your user ID?"), llm("Flight upgrade")]
+        job._name_calls(spans, [{"source": "agent", "message": "May I have your user ID? Thanks."}, {"source": "user", "message": "Flight upgrade"}])
+        self.assertEqual([s["name"] for s in spans], ["Model call: get reservation details", "Model call: reply", "Model call: other"])
+        two = [llm("a"), llm("b", model="n")]
+        job._name_calls(two, [])
+        self.assertEqual([s["name"] for s in two], ["Model call: other · m", "Model call: other · n"])
 
     def test_the_reader_draws_it_and_the_totals_add_up(self):
         parsed = trace.parse(self.doc)
