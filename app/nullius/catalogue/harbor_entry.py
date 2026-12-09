@@ -8,7 +8,7 @@ The Benchmarks page's *Add a Harbor benchmark* form uses two steps:
   the environment build, the agent and the verifier.
 - :func:`build` turns the form into a ``benchmark.json`` and :func:`save`
   writes it to ``benchmarks/<key>/``, after the catalogue's own checks
-  (:func:`catalog.validate`) pass on the catalogue with it added. An
+  (:func:`catalog.addable`) pass on the catalogue with it added. An
   existing folder is never written over.
 - An entry the form can show (:func:`not_editable`) is edited the same way:
   :func:`values_of` fills the form, :func:`merged` keeps whatever the form
@@ -24,7 +24,6 @@ import json
 import os
 import re
 import tomllib
-from dataclasses import replace
 from urllib import error, parse, request
 
 from nullius import ondisk
@@ -172,9 +171,8 @@ def problems(entry: dict, root: str | None = None, replacing: str = "", dataset:
     key = entry.get("key", "")
     if not KEY.fullmatch(key):
         bad.append("key: lowercase letters, digits and dashes, starting with a letter or digit")
-    elif key != replacing and any(os.path.lexists(os.path.join(base, catalog.BENCHMARKS, key))
-                                 for base in storage.roots(catalog.ROOT, root)):
-        bad.append(f"key: benchmarks/{key}/ exists already; an entry is never written over")
+    elif taken := catalog.taken(key, root, replacing):
+        bad.append(taken)
     if replacing and not KEY.fullmatch(replacing):
         bad.append("key: the entry being edited must have a valid key")
     elif replacing and replacing != key and root is None and os.path.isdir(os.path.join(catalog.ROOT, catalog.BENCHMARKS, replacing)):
@@ -190,21 +188,7 @@ def problems(entry: dict, root: str | None = None, replacing: str = "", dataset:
         bad.append("tasks: how many the dataset holds")
     if not d.get("verifier"):
         bad.append("verifier: how a task is scored, in a sentence")
-    if bad:
-        return bad
-    cat = catalog.load(root)
-    before = catalog.validate(cat)
-    if replacing:
-        cat = replace(cat, benchmarks=[b for b in cat.benchmarks if b.key != replacing],
-                      datasets=[x for x in cat.datasets if x.benchmark != replacing])
-    new_b = catalog._pick(catalog.Benchmark, {**entry, "datasets": [x.get("key") for x in entry["datasets"]]})
-    new_d = [catalog._pick(catalog.Dataset, {**x, "benchmark": key}) for x in entry["datasets"]]
-    added = replace(cat, benchmarks=cat.benchmarks + [new_b], datasets=cat.datasets + new_d)
-    collisions = {d.key for d in new_d} & {d.key for d in cat.datasets}
-    # A pre-existing collision must not permit a third entry to claim the
-    # same dataset merely because validate() already reported that key.
-    relevant = {f"dataset key {k!r} used twice: a dataset key is unique across the catalogue" for k in collisions}
-    return [p for p in catalog.validate(added) if p not in before or p in relevant]
+    return bad or catalog.addable(entry, root, replacing)
 
 
 def _write(path: str, entry: dict) -> None:

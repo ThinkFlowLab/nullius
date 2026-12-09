@@ -472,6 +472,36 @@ def validate(cat: Catalog) -> list:
     return bad
 
 
+def taken(key: str, root: str | None = None, replacing: str = "") -> str:
+    """Why ``key`` cannot be a new entry's, or "": a bundled or user folder has it. An entry is never written
+    over, and a user folder hides the bundled one of its name. ``replacing``: the key of the entry being edited."""
+    if key != replacing and any(os.path.lexists(os.path.join(base, BENCHMARKS, key)) for base in storage.roots(ROOT, root)):
+        return f"key: benchmarks/{key}/ exists already; an entry is never written over"
+    return ""
+
+
+def addable(entry: dict, root: str | None = None, replacing: str = "") -> list:
+    """What stops ``entry``, a ``benchmark.json``, from joining the catalogue: its key :func:`taken`, then the
+    catalogue's own checks run on the catalogue with it added - or, when ``replacing`` names the entry being
+    edited, with it in that one's place. [] when it may be written."""
+    key = entry.get("key", "")
+    if why := taken(key, root, replacing):
+        return [why]
+    cat = load(root)
+    before = validate(cat)
+    if replacing:
+        cat = replace(cat, benchmarks=[b for b in cat.benchmarks if b.key != replacing],
+                      datasets=[x for x in cat.datasets if x.benchmark != replacing])
+    new_b = _pick(Benchmark, {**entry, "datasets": [x.get("key") for x in entry["datasets"]]})
+    new_d = [_pick(Dataset, {**x, "benchmark": key}) for x in entry["datasets"]]
+    added = replace(cat, benchmarks=cat.benchmarks + [new_b], datasets=cat.datasets + new_d)
+    collisions = {d.key for d in new_d} & {d.key for d in cat.datasets}
+    # A pre-existing collision must not permit a third entry to claim the
+    # same dataset merely because validate() already reported that key.
+    relevant = {f"dataset key {k!r} used twice: a dataset key is unique across the catalogue" for k in collisions}
+    return [p for p in validate(added) if p not in before or p in relevant]
+
+
 def _versions(b: "Benchmark") -> list:
     """A ``versions`` block: by version, only what may differ, each list of strings,
     each dataset one of its own with fields that may differ."""
