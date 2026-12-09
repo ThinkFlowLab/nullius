@@ -25,12 +25,13 @@
     <span class="chip sp-cached-chip">cache <b>{{ cached|tokens('control') }}</b></span>
     <span class="chip mix-out-chip">output <b>{{ output|tokens('control') }}</b></span>
     {% if sent %}<span class="usage-stat" title="Cache ÷ total input tokens">cache hit <b>{{ (cached / sent)|hitrate }}</b></span>{% endif %}
+    {% if cache and cache.reported_diverges %}<span class="usage-stat" title="{% if cache.convention == 'anthropic' %}The file's own cached ÷ prompt: this agent reports Anthropic-style usage, whose prompt_tokens excludes cache writes, so the ratio is ~100% by construction{% else %}The file's own cached ÷ prompt: its final_metrics disagree with the per-call series{% endif %}">reported {{ cache.reported_hit|hitrate }}</span>{% endif %}
     {% endif %}
     {% if reasoning is not none %}<span class="chip">reasoning <b>{{ reasoning|tokens('control') }}</b></span>{% endif %}
   </div>
   {% else %}<p class="muted small">Token usage not recorded.</p>{% endif %}
-    <h4 class="usage-section-title usage-growth-title">Prompt growth</h4>
     {% if growth %}
+    <h4 class="usage-section-title usage-growth-title">Prompt growth</h4>
     {% set max_sent = growth|map(attribute='sent')|max %}
     <div class="spark">
       {% for p in growth %}
@@ -43,24 +44,7 @@
         </span>
       {% endfor %}
     </div>
-    <div class="legend" style="margin:.6rem 0 0">
-      <span class="chip sp-fresh-chip" title="Input tokens not served from cache">input</span>
-      <span class="chip sp-cached-chip">cache</span>
-      {% if traj and traj.cache and traj.cache.hit is not none %}
-        <span class="usage-stat" title="Reads ÷ every input token, both usage conventions on the same ruler: {{ traj.cache.reads|tokens('control') }} read from cache, {{ traj.cache.new|tokens('control') }} new (cache writes + fresh)">
-          cache hit <b>{{ traj.cache.hit|hitrate }}</b></span>
-        {% if traj.cache.reported_diverges %}
-          <span class="usage-stat" title="{% if traj.cache.convention == 'anthropic' %}The file's own cached ÷ prompt: this agent reports Anthropic-style usage, whose prompt_tokens excludes cache writes, so the ratio is ~100% by construction{% else %}The file's own cached ÷ prompt: its final_metrics disagree with the per-call series{% endif %}">
-            reported {{ traj.cache.reported_hit|hitrate }}</span>
-        {% endif %}
-      {% endif %}
-      {% if traj and traj.total_reasoning_tokens is not none %}
-        <span class="chip" title="Summed from per-step metrics, or the trajectory's final metrics">reasoning <b>{{ traj.total_reasoning_tokens|tokens('control') }}</b></span>
-      {% endif %}
-    </div>
-    <p class="muted small">One column per recorded model call; height shows input tokens, gray shows cached input.
-      {%- if traj and traj.cache and traj.cache.convention == 'anthropic' %} Cache writes count on the step that paid for them.{%- endif %}</p>
-    {% else %}<p class="muted small">Per-call token usage was not recorded; prompt growth is unavailable.</p>{% endif %}
+    {% endif %}
 
 </div>
 {% endmacro %}
