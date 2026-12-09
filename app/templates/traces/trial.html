@@ -475,7 +475,7 @@
     <div class="wf-dur">Duration</div>
   </div>
   {% set turns = trace.rows|selectattr('span.kind', 'equalto', 'user_message')|list %}
-  {% if turns %}
+  {% if turns|length > 1 %}
   <div class="wf-row wf-turns">
     <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Turns</span></div>
     <div class="wf-turns-track">
