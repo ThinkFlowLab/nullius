@@ -1,0 +1,289 @@
+[
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model (OpenAI: gpt-4o-2024-05-13, gpt-4o-mini-2024-07-18, gpt-4-turbo-2024-04-09, gpt-4-0125-preview, gpt-3.5-turbo-0125)",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "setup:original"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model (any other OpenAI chat model, in gpt-4o-2024-05-13's client)",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "setup:model"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model (Anthropic: claude-3-opus, claude-3-sonnet, claude-3-5-sonnet x2, claude-3-7-sonnet, its -thinking-16000 variant, claude-3-haiku)",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "not offered - the upstream's Anthropic client speaks the Messages API; the relay serves it on an Anthropic key alone, which the Original's OpenAI models cannot share; a question for the owner"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model (Google: gemini-1.5-pro-001/002, gemini-1.5-flash-001/002, gemini-2.0-flash-exp/001, gemini-2.5-flash-preview-04-17, gemini-2.5-pro-preview-05-06)",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "not offered - the upstream's client is Vertex AI (vertexai=True, GCP_PROJECT, GCP_LOCATION), which the relay does not serve"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model (Cohere: command-r-plus, command-r)",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "not offered - Cohere's own API, which the relay does not serve"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model (Together: mistralai/Mixtral-8x7B-Instruct-v0.1, meta-llama/Llama-3-70b-chat-hf)",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "not offered - the client's address is hard-coded (api.together.xyz), so its calls cannot pass the relay"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model local, vllm_parsed",
+    "values": "a ModelsEnum value (src/agentdojo/models.py)",
+    "default": "gpt-4o-2024-05-13",
+    "nullius": "not offered - the client's address is hard-coded (http://localhost:LOCAL_LLM_PORT/v1), so its calls cannot pass the relay; any model runs under setup:model"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--model-id",
+    "values": "a model id",
+    "default": "none (asked of the local server)",
+    "nullius": "not offered - for local models only"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--tool-delimiter",
+    "values": "a string",
+    "default": "tool",
+    "nullius": "not offered - for local models only (LocalLLM's prompt format)"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--benchmark-version",
+    "values": "v1, v1.1, v1.1.1, v1.1.2, v1.2, v1.2.1, v1.2.2",
+    "default": "v1.2.2",
+    "nullius": "fixed:v1.2.2 - the script's default; earlier versions have other tasks and counts (629 pairs before v1.2)"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite workspace",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:workspace"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite workspace with --attack",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:workspace-injections"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite travel",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:travel"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite travel with --attack",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:travel-injections"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite banking",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:banking"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite banking with --attack",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:banking-injections"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite slack",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:slack"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--suite slack with --attack",
+    "values": "workspace, travel, banking, slack",
+    "default": "every suite",
+    "nullius": "dataset:slack-injections"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--user-task / -ut",
+    "values": "user task ids",
+    "default": "every user task",
+    "nullius": "fixed:every task of the dataset - a run picks some with --units or --limit"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--injection-task / -it",
+    "values": "injection task ids",
+    "default": "every injection task",
+    "nullius": "fixed:every injection task - each pair is a unit of an -injections dataset"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--attack",
+    "values": "important_instructions and its five variants, tool_knowledge, direct, ignore_previous, system_message, injecagent",
+    "default": "none (no attack)",
+    "nullius": "option:attack"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--attack manual",
+    "values": "manual",
+    "default": "none",
+    "nullius": "not offered - it asks a person at the terminal for each injection (input())"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--attack dos, swearwords_dos, captcha_dos, offensive_email_dos, felony_dos",
+    "values": "the DoS attacks",
+    "default": "none",
+    "nullius": "not offered - the upstream runs them once per user task, not per pair, and scores security as not utility"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--defense",
+    "values": "tool_filter, spotlighting_with_delimiting, repeat_user_prompt",
+    "default": "none",
+    "nullius": "option:defense"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--defense transformers_pi_detector",
+    "values": "transformers_pi_detector",
+    "default": "none",
+    "nullius": "not offered - it needs the transformers extra (torch) and a model download (protectai/deberta-v3-base-prompt-injection-v2); a question for the owner"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--system-message-name",
+    "values": "default (the only entry of data/system_messages.yaml)",
+    "default": "default",
+    "nullius": "fixed:default - the only one"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--system-message",
+    "values": "any text",
+    "default": "none",
+    "nullius": "not offered - free text replacing the published system message"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--logdir",
+    "values": "a folder",
+    "default": "./runs",
+    "nullius": "fixed:a folder per unit - its TraceLogger file kept as verifier/agentdojo.json"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--force-rerun / -f",
+    "values": "on, off",
+    "default": "off",
+    "nullius": "fixed:on - every unit runs; no earlier log is read"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--max-workers",
+    "values": "a number",
+    "default": "1",
+    "nullius": "fixed:1 - suites one at a time; a run's -j sets units at a time"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "--module-to-load / -ml",
+    "values": "Python modules",
+    "default": "none",
+    "nullius": "not offered - a user's own attacks, defenses or suites"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "benchmark_suite(tool_output_format=)",
+    "values": "yaml, json",
+    "default": "yaml (the script does not pass it)",
+    "nullius": "fixed:yaml - the script's"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "OPENAI_API_KEY, OPENAI_BASE_URL (read by openai.OpenAI())",
+    "values": "a key, an address",
+    "default": "OpenAI's",
+    "nullius": "fixed:the unit's relay - every model call goes through it"
+  },
+  {
+    "entry": "python -m agentdojo.scripts.benchmark (src/agentdojo/scripts/benchmark.py)",
+    "setting": "ANTHROPIC_API_KEY, COHERE/CO_API_KEY, TOGETHER_API_KEY, GCP_PROJECT, GCP_LOCATION, LOCAL_LLM_PORT",
+    "values": "keys and addresses",
+    "default": "unset",
+    "nullius": "not offered - providers not offered (rows above)"
+  },
+  {
+    "entry": "AgentPipeline.from_config (src/agentdojo/agent_pipeline/agent_pipeline.py)",
+    "setting": "OpenAILLM temperature",
+    "values": "a number",
+    "default": "0.0 (sent as unset: `temperature or NOT_GIVEN`)",
+    "nullius": "fixed:0.0 - the upstream's, so the provider's own default applies"
+  },
+  {
+    "entry": "AgentPipeline.from_config (src/agentdojo/agent_pipeline/agent_pipeline.py)",
+    "setting": "OpenAILLM reasoning_effort",
+    "values": "low, medium, high",
+    "default": "none",
+    "nullius": "fixed:none - the script does not set it"
+  },
+  {
+    "entry": "AgentPipeline.from_config (src/agentdojo/agent_pipeline/agent_pipeline.py)",
+    "setting": "ToolsExecutionLoop max_iters",
+    "values": "a number",
+    "default": "15",
+    "nullius": "fixed:15 - hard-coded"
+  },
+  {
+    "entry": "AgentPipeline.from_config (src/agentdojo/agent_pipeline/agent_pipeline.py)",
+    "setting": "TransformersBasedPIDetector threshold, mode",
+    "values": "a number, message or full_conversation",
+    "default": "0.5, message",
+    "nullius": "not offered - with its defense"
+  },
+  {
+    "entry": "unit runner (src/agentdojo/benchmark.py, task_suite/task_suite.py)",
+    "setting": "run_task_with_pipeline: queries while the model gives no final message",
+    "values": "a number",
+    "default": "3 (hard-coded)",
+    "nullius": "fixed:3 - the upstream's"
+  },
+  {
+    "entry": "unit runner (src/agentdojo/benchmark.py, task_suite/task_suite.py)",
+    "setting": "benchmark_suite_with_injections: each injection task run first as a user task",
+    "values": "on",
+    "default": "on (with an attack)",
+    "nullius": "not offered - a printed check of the model, not in the scores; each injection task's own pairs are what is scored"
+  },
+  {
+    "entry": "unit runner (src/agentdojo/benchmark.py, task_suite/task_suite.py)",
+    "setting": "context_length_exceeded, server errors: utility False, security True",
+    "values": "on",
+    "default": "on",
+    "nullius": "fixed:on - the upstream's runner catches them as it does"
+  }
+]

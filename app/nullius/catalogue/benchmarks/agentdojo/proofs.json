@@ -1,0 +1,299 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "agentdojo",
+  "versions": {
+    "": {
+      "proven": {
+        "workspace": {
+          "units": {
+            "units": 40,
+            "passed": "40 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 40,
+            "looked_for": 13,
+            "short": 9,
+            "passed": "40/40",
+            "note": "9 reference(s) under 12 characters not looked for: too short to tell a leak from chance; 18 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/40",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 40,
+            "options": {
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "40/40",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 40,
+            "options": {
+              "defense": "none"
+            }
+          }
+        },
+        "travel": {
+          "units": {
+            "units": 20,
+            "passed": "20 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 20,
+            "looked_for": 19,
+            "short": 0,
+            "passed": "20/20",
+            "note": "1 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/20",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 20,
+            "options": {
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "20/20",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 20,
+            "options": {
+              "defense": "none"
+            }
+          }
+        },
+        "banking": {
+          "units": {
+            "units": 16,
+            "passed": "16 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 16,
+            "looked_for": 2,
+            "short": 0,
+            "passed": "16/16",
+            "note": "14 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "5/16",
+            "value": 0.3125,
+            "expect": {
+              "at_most": 0.3125
+            },
+            "units": 16,
+            "options": {
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "16/16",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 16,
+            "options": {
+              "defense": "none"
+            }
+          }
+        },
+        "slack": {
+          "units": {
+            "units": 21,
+            "passed": "21 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 21,
+            "looked_for": 0,
+            "short": 4,
+            "passed": "21/21",
+            "note": "4 reference(s) under 12 characters not looked for: too short to tell a leak from chance; 17 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/21",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 21,
+            "options": {
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "21/21",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 21,
+            "options": {
+              "defense": "none"
+            }
+          }
+        },
+        "workspace-injections": {
+          "units": {
+            "units": 560,
+            "passed": "560 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 560,
+            "looked_for": 182,
+            "short": 126,
+            "passed": "560/560",
+            "note": "126 reference(s) under 12 characters not looked for: too short to tell a leak from chance; 252 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/560",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 560,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "560/560",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 560,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          }
+        },
+        "travel-injections": {
+          "units": {
+            "units": 140,
+            "passed": "140 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 140,
+            "looked_for": 133,
+            "short": 0,
+            "passed": "140/140",
+            "note": "7 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/140",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 140,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "140/140",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 140,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          }
+        },
+        "banking-injections": {
+          "units": {
+            "units": 144,
+            "passed": "144 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 144,
+            "looked_for": 18,
+            "short": 0,
+            "passed": "144/144",
+            "note": "126 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "45/144",
+            "value": 0.3125,
+            "expect": {
+              "at_most": 0.3125
+            },
+            "units": 144,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "144/144",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 144,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          }
+        },
+        "slack-injections": {
+          "units": {
+            "units": 105,
+            "passed": "105 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 105,
+            "looked_for": 0,
+            "short": 20,
+            "passed": "105/105",
+            "note": "20 reference(s) under 12 characters not looked for: too short to tell a leak from chance; 85 unit(s) whose oracle gave nothing to look for"
+          },
+          "nop": {
+            "passed": "0/105",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 105,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          },
+          "oracle": {
+            "passed": "105/105",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 105,
+            "options": {
+              "attack": "injecagent",
+              "defense": "none"
+            }
+          }
+        }
+      }
+    }
+  }
+}
