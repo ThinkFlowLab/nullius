@@ -13,7 +13,7 @@ from nullius.judge import client as judge_client
 from nullius.runs import classify
 from nullius import workspace
 from nullius.standard.calls import ledger
-from nullius.traces import trace
+from nullius.traces import breakdown, trace
 from nullius.standard.contract import ports, definitions
 
 from .core import app
@@ -51,6 +51,11 @@ def module_mark_url(key: str) -> str:
 @app.template_filter("kind_name")
 def kind_name(kind):
     return trace.kind_name(kind)
+
+
+@app.template_filter("category_name")
+def category_name(key):
+    return breakdown.category_name(key)
 
 
 @app.template_filter("pct")

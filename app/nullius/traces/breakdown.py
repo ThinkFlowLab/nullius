@@ -22,8 +22,13 @@ _SEGMENTS = (
     ("llm", "LLM", "llm_ns"),
     ("tool", "Tool", "tool_ns"),
     ("reasoning", "Reasoning", "reasoning_ns"),
-    ("idle", "Idle", "idle_ns"),
+    ("idle", "Waiting", "idle_ns"),   # for a user, simulated or a person to approve
 )
+
+
+def category_name(key: str) -> str:
+    """A segment's name, as the strip shows it."""
+    return next((name for k, name, _ in _SEGMENTS if k == key), key)
 
 # The residual is a segment like any other once it reaches a strip, and
 # `segments_of` needs to name it.
@@ -34,7 +39,7 @@ _UNACCOUNTED = ("unaccounted", "Unaccounted")
 # `subagent` and `group` bracket their children, so charging them would claim the
 # children's work as their own, and `output` is text produced inside a call that
 # is already counted as `llm`. While a model plays the benchmark's user
-# (`simulated_user`), the agent waits for its next message: idle.
+# (`simulated_user`), the agent waits for its next message: waiting.
 _KIND_CATEGORY = {"llm_request": "llm", "reasoning": "reasoning", "tool": "tool", "simulated_user": "idle"}
 
 # Priority for `partition`. A tool that only waits for a human beats real work,

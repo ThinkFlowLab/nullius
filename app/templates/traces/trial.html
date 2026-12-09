@@ -465,7 +465,7 @@
          data-from="{{ trace.axis.start_ns - trace.extent.start_ns }}" data-span="{{ trace.axis.span_ns }}"><span class="wf-activity-sel" hidden></span><svg class="wf-activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
          aria-label="Calls running at once, at most {{ act.peak }}">
       {% for st in act.steps %}{% set y = namespace(v=100) %}
-      <g><title>{{ st.at_ns|nsoff }} · {% for k in act.categories if st.counts.get(k) %}{{ k }} {{ st.counts[k] }}{{ ' · ' if not loop.last }}{% endfor %}</title>
+      <g><title>{{ st.at_ns|nsoff }} · {% for k in act.categories if st.counts.get(k) %}{{ k|category_name }} {{ st.counts[k] }}{{ ' · ' if not loop.last }}{% endfor %}</title>
         {%- for k in act.categories if st.counts.get(k) %}{% set h = 100 * st.counts[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ '%.4f'|format(st.left_pct) }}" y="{{ '%.2f'|format(y.v) }}" width="{{ '%.4f'|format(st.width_pct) }}" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
       </g>{% endfor %}
     </svg></div>
