@@ -25,8 +25,8 @@ overlap, such as a full split beside difficulty subsets. It controls the
 benchmark headline only; every dataset keeps its own count.
 
 Every entry says where it comes from (``origin``): ``official``, the
-publisher's own benchmark, or ``experiment``, another source or someone's
-fixes. It is the origin of its default version and of every version on the
+publisher's own benchmark, ``experiment``, another source or someone's
+fixes, or ``custom``, a person's own tasks. It is the origin of its default version and of every version on the
 standard that does not say its own (``definitions.origin_of``).
 
 Routes: a benchmark reaches a run through a harness, and ``Benchmark.routes``
@@ -46,7 +46,7 @@ from nullius import NO_VALUE, paths
 from nullius.runs import parse
 from . import storage
 
-ORIGINS = ("official", "experiment")
+ORIGINS = ("official", "experiment", "custom")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BENCHMARKS = "benchmarks"
 ENTRY = "benchmark.json"
@@ -94,7 +94,7 @@ class Benchmark:
     #: agent_run, verify) as recorded from a real run; empty when no run has
     #: recorded them
     timeouts: dict = field(default_factory=dict)
-    #: the publisher's benchmark, or an experiment (ORIGINS)
+    #: the publisher's benchmark, an experiment, or a person's own tasks (ORIGINS)
     origin: str = "official"
     #: how it runs as published when Harbor runs it: the upstream's own agent, by
     #: the name Harbor registers it (``agent``), and why it is the published one
@@ -435,7 +435,7 @@ def validate(cat: Catalog) -> list:
             claimed.setdefault(s.strip().lower(), b.key)
     for b in cat.benchmarks:
         if b.origin not in ORIGINS:
-            bad.append(f"{b.key}: origin is official or experiment")
+            bad.append(f"{b.key}: origin is official, experiment or custom")
         if b.task_count is not None:
             if type(b.task_count) is not int or b.task_count < 1:
                 bad.append(f"{b.key}: task_count must be a positive integer")

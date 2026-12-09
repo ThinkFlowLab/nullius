@@ -566,7 +566,7 @@ An agent or a Module may keep several versions in its one file: an older release
 | `cli new version KEY VERSION` | Adds one from the default's block, nothing proven; a file without `versions` is turned into one first, proofs kept |
 | Proof per version | A version runs what its ports offer, before any `cli conform KEY@VERSION`. Kit scores are per version; without `versions`, a proof on another `upstream.version` does not count |
 | In jobs | In the job name (`…__codex-0.160.1`) and the trial's `agent_info` |
-| `upstream.origin` | `official` (default) or `experiment`, another source or someone's fixes; unsaid, a version with `upstream.fixes`, or another `repository` than the shared one, is an experiment, and a benchmark's takes its `benchmark.json` `origin` |
+| `upstream.origin` | `official` (default), `experiment`, another source or someone's fixes, or `custom`, a person's own tasks; unsaid, a version with `upstream.fixes`, or another `repository` than the shared one, is an experiment, and a benchmark's takes its `benchmark.json` `origin` |
 | `upstream.adapter` | `{package, version, license}` of the ACP adapter an agent without native ACP runs through; its ACP scores hold for that adapter version only |
 | `upstream.core` | Which core an adapter runs; pin it in `install` when the adapter names a range (codex-acp 2.2.2 pins `@openai/codex@0.160.1`) |
 | Schema | Stays `nullius.agent/v1` (`nullius.capability/v1`): a file without `versions` is one version |

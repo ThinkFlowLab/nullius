@@ -1855,7 +1855,7 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 .execution-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .execution-progress progress { flex: 1; max-width: 420px; height: 8px; accent-color: var(--accent); }
 
-/* Where an entry comes from: the official source (Official), or another source or someone's fixes (Experiment). */
+/* Where an entry comes from: the official source (Official), another source or someone's fixes (Experiment), a person's own tasks (Custom). */
 
 .origin-tag { display: inline-flex; align-items: center; font-size: .72rem; font-weight: 500; letter-spacing: .03em; padding: .12rem .55rem; border-radius: 5px; }
 
@@ -1863,7 +1863,7 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 
 .origin-tag.experiment { color: var(--origin-experiment, #b8741a); background: color-mix(in srgb, var(--origin-experiment, #b8741a) 16%, transparent); }
 
-.origin-tag.benchmark { color: var(--text-dim); background: color-mix(in srgb, var(--text-faint) 16%, transparent); }
+.origin-tag:is(.benchmark, .custom) { color: var(--text-dim); background: color-mix(in srgb, var(--text-faint) 16%, transparent); }
 
 /* A notice (flash) as a toast at the bottom right. */
 .toasts { position: fixed; inset: auto 16px 16px auto; margin: 0; padding: 0; border: 0; background: transparent; width: max-content; z-index: 60; display: flex; flex-direction: column; gap: 8px; max-width: min(440px, calc(100vw - 32px)); }

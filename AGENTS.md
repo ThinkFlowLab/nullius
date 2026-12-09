@@ -128,6 +128,8 @@ Add neither by default.
   **Official**, a tag, branch or commit of the official source, or **Experiment**,
   another source or someone's fixes; never a change of our driver. Bring an
   official version first.
+- **Custom** is a person's own tasks, in their user catalogue: never bundled, no
+  labels, paper or proof.
 - Definitions hold configuration. Proof runs write only `proofs.json`: a bundled
   entry's under `paths.proofs_dir()`, copying nothing. Read both through
   `contract/definitions.py`; never infer proven ports from raw JSON.

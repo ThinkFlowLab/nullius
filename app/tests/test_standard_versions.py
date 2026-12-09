@@ -398,7 +398,7 @@ class ForkVersion(unittest.TestCase):
         for upstream, said in (({"origin": "official"}, "official"), ({"fixes": ["one"]}, "experiment"), ({}, "experiment")):
             got = definitions.resolve(dict(self.bench({}, upstream), _origin="experiment"), "fork")      # else its entry's
             self.assertEqual(definitions.origin_of(got), said)
-        self.assertIn("upstream.origin: one of ('official', 'experiment')", definitions._upstream({"license": "MIT", "origin": "community"}))
+        self.assertIn("upstream.origin: one of ('official', 'experiment', 'custom')", definitions._upstream({"license": "MIT", "origin": "community"}))
         tagged = definitions.resolve(self.bench({"repository": self.upstream, "tag": "v1.0.0", "tested": self.published},
                                                 {"repository": self.fork, "tag": "fix-1", "tested": self.fixed}), "fork")
         self.assertEqual(tagged["upstream"]["tag"], "fix-1")

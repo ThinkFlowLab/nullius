@@ -4,13 +4,13 @@
   function optionLabel(target, option, compact = false) {
     target.textContent = (compact && option?.dataset.shortLabel) || option?.dataset.label || option?.textContent || 'Select…';
     const origin = option?.dataset.origin;
-    if (!['official', 'experiment'].includes(origin)) return;
+    if (!['official', 'experiment', 'custom'].includes(origin)) return;
     const label = document.createElement('span');
     label.className = 'ui-option-label';
     label.textContent = target.textContent;
     const tag = document.createElement('span');
     tag.className = 'origin-tag ' + origin;
-    tag.textContent = origin === 'experiment' ? 'Experiment' : 'Official';
+    tag.textContent = origin[0].toUpperCase() + origin.slice(1);
     label.append(' ', tag);
     target.replaceChildren(label);
   }

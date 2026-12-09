@@ -669,10 +669,11 @@ def _logo(values: dict):
 
 
 def _form(values, errors=(), status=200, editing=None):
-    """The add form, or the same form editing ``editing`` (an entry's key)."""
+    """The add form, or the same form editing ``editing`` (an entry's key). It never offers Custom: a person's
+    own tasks are not a Harbor entry."""
     cat = shared._catalog_cached()
     return render_template("catalogue/new.html", cat=cat, values=values, errors=list(errors), editing=editing, routable=_routable(),
-                           origins=catalog.ORIGINS, catalogue_dir=paths.catalogue_dir(),
+                           origins=[o for o in catalog.ORIGINS if o != "custom"], catalogue_dir=paths.catalogue_dir(),
                            writable=shared._local_client(), csrf=shared._csrf_token()), status
 
 

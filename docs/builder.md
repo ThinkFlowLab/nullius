@@ -22,7 +22,7 @@ Then [read its results](results.md).
 
 | Stage | Decides |
 | --- | --- |
-| Benchmark | A catalogue entry of either runner, and a version when it has several (`key@version`), labelled Official or Experiment. A [suite](#a-suite) is one too. |
+| Benchmark | A catalogue entry of either runner, and a version when it has several (`key@version`), labelled Official, Experiment or Custom. A [suite](#a-suite) is one too. |
 | Runner | **Nullius**, [the standard](standard.md#from-the-app), or **Harbor** with its pin ([Which Harbor](#which-harbor)). Only when both are supported. Default: Nullius |
 | Dataset | One or more; each dataset with each setup is a job of its own. Each runs all its tasks or one [task set](cli/task-sets.md), its benchmark's own lists (`subset_of`) included. **Start with**: all of it, or the tasks ticked, the rest left for the job's page ([`--start-with`](cli/run.md#plan-the-whole-start-with-some-of-it)). A benchmark option its datasets need is asked here, for the datasets it applies to. |
 | Setup | The selected version's default is **Model only**, its named reference agent, or **Benchmark pipeline**, on by default and shown separately from the agent or Module catalogue; agents, memory Modules and checks run beside it, a job each, and it comes back when nothing is left. The procedure's own settings (LoCoMo's retrieval) are in its tab while it runs. A benchmark with [agents of its own](standard.md#a-benchmarks-own-agents) (OSWorld's) lists them first; several may be chosen, a job each. |

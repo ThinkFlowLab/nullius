@@ -136,7 +136,7 @@ class Validation(unittest.TestCase):
             benchmarks=[catalog.Benchmark(key="x", title="X", origin="maybe", datasets=["d"])],
             datasets=[])
         bad = catalog.validate(cat)
-        self.assertIn("x: origin is official or experiment", bad)
+        self.assertIn("x: origin is official, experiment or custom", bad)
         self.assertTrue(any("dataset 'd'" in m for m in bad))
 
     def test_a_dataset_its_benchmark_does_not_list_is_named(self):
