@@ -189,8 +189,8 @@ def summary_rows(jobs, baseline=True):
         *group("Outcomes", [row("trials", "Trials", [len(j.trials) for j in jobs], unit=COUNT, values=[len(j.trials) for j in jobs])]),
         *group("Score", scored),
         *group("Outcomes", [
-            row("solved", "Solved", [NO_VALUE if j.scored_only else f"{j.n_resolved}/{len(j.trials) - j.n_not_checked}" for j in jobs],
-                [None if j.scored_only else j.n_resolved for j in jobs], "higher", unit=COUNT),
+            row("solved", "Solved", [NO_VALUE if j.scored_only or not j.has_verdict else f"{j.n_resolved}/{len(j.trials) - j.n_not_checked}" for j in jobs],
+                [None if j.scored_only or not j.has_verdict else j.n_resolved for j in jobs], "higher", unit=COUNT),
             row("raw_rate", "Raw rate", [filters._pct(j.raw_solve_rate) for j in jobs],
                 [j.raw_solve_rate for j in jobs], "higher", "Solved ÷ all trials", unit=POINTS),
             row("adjusted_rate", "Adjusted rate", [filters._pct(j.adjusted_solve_rate) for j in jobs],

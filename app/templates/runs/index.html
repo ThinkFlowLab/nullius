@@ -144,7 +144,7 @@
       <span class="header-spacer"></span>
       {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Recipe</a>{% endif %}
       {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare {{ g.compare|length }}</a>
-      {% elif g.agents %}<span class="faint" title="Two finished agents with a verdict are needed">Compare needs two finished agents</span>{% endif %}
+      {% elif g.agents %}<span class="faint">Compare needs two finished agents with a verdict</span>{% endif %}
       {#- a suite's launch that ended with members not begun: its command once more, which skips the members with a job #}
       {% if g.again %}<button type="button" class="btn ghost sm launch-again-btn" aria-haspopup="dialog">Run again</button>
       <template class="launch-again"><div class="std-how-head"><h2 id="launch-delete-h">Run {{ L.title }} again</h2></div>
@@ -244,7 +244,8 @@
       <td data-col="raw" data-sort="-1" class="align-right faint" title="{{ score_title }}">{{ NO_VALUE }}</td>
       <td data-col="adjusted" data-sort="{{ j.mean_score }}" class="align-right strong" title="{{ score_title }}">{{ '%.2f'|format(j.mean_score) }}{% if j.mean_score_planned is not none %} <small class="mean-planned faint">{{ '%.2f'|format(j.mean_score_planned) }} planned</small>{% endif %}</td>
       {% else %}
-      <td data-col="solved" data-sort="{{ j.n_resolved }}" class="align-right">{{ j.n_resolved|count }}</td>
+      {% if j.has_verdict %}<td data-col="solved" data-sort="{{ j.n_resolved }}" class="align-right">{{ j.n_resolved|count }}</td>
+      {% else %}<td data-col="solved" data-sort="-1" class="align-right faint" title="No trial in this run carries a verdict">{{ NO_VALUE }}</td>{% endif %}
       {# A run nothing scored (a standalone trajectory, a span export) has no
          rate, not a rate of zero: it shows absence and sorts below a measured 0%. #}
       <td data-col="raw" data-sort="{{ -1 if j.raw_solve_rate is none else j.raw_solve_rate }}" class="align-right faint"

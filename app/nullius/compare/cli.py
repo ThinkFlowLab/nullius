@@ -105,7 +105,7 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "score_by_group": job.score_by_group,
         "parts_by": job.parts_by,
         "scored_only": job.scored_only,
-        "n_resolved": job.n_resolved,
+        "n_resolved": job.n_resolved if job.has_verdict else None,     # no verdict: nothing solved or missed
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         "n_infra": job.n_infra,
