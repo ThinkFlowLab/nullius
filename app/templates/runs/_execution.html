@@ -7,7 +7,8 @@
 {# `refused`: why its run refused this job before writing it, when it did. The chip then says refused, as Runs does;
    `own` still decides whether the launch's state is said beside it. #}
 {# `deletable`: the key of this job's launch when the Runs page offers its Delete (web/runs._deletable). #}
-{% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none, refused=none) %}
+{# `stop`: false when the page draws `#execution-stop` itself (the job page, in its head, seen from every tab); this script still drives it. #}
+{% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none, refused=none, stop=true) %}
 {% set shown = own[0] if own else ex.state %}
 <section class="execution" id="execution" data-run="{{ url_for('run_status', run_id=ex.id) }}" data-job="{{ job_id or '' }}" data-stop="{{ url_for('run_stop', run_id=ex.id) }}" data-continue="{{ url_for('run_continue', run_id=ex.id) }}" data-copy-back="{{ url_for('run_copy_back', run_id=ex.id) }}"
          data-live="{{ 'yes' if ex.state in ('preparing', 'running', 'paused', 'stopping') else 'no' }}" data-waiting="{{ 'yes' if waiting else 'no' }}" data-csrf="{{ csrf }}" data-own="{{ own[0] if own else '' }}">
@@ -16,7 +17,7 @@
     <span class="small">on <strong>{{ ex.plan.host.label if ex.plan.host else 'this machine' }}</strong></span>
     {% if ex.error and (not own or ex.state == shown) %}<span class="small bad" id="execution-error">{{ ex.error }}</span>{% endif %}
     <span class="small muted" id="execution-run"{% if not own or ex.state == shown %} hidden{% endif %}>· the launch: {{ ex.state }}{% if ex.error %} · {{ ex.error }}{% endif %}</span>
-    {% if ex.state in ('preparing', 'running', 'paused') %}<button type="button" class="btn sm ghost" id="execution-stop">Stop</button>{% endif %}
+    {% if stop and ex.state in ('preparing', 'running', 'paused') %}<button type="button" class="btn sm ghost" id="execution-stop">Stop</button>{% endif %}
     {#- the job an ended run left on its host, copied here again (Execution.copy_back) #}
     {% if ex.plan.host %}<button type="button" class="btn sm" id="execution-copy-back"{% if not ex.unsynced or ex.state in ('preparing', 'running', 'paused', 'stopping') %} hidden{% endif %}{% if ex.copying %} disabled{% endif %}>Copy back</button>{% endif %}
     {#- a launch goes as one, from the Runs page: never this job alone #}

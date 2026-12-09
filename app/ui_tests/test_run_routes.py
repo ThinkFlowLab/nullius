@@ -614,6 +614,13 @@ class RunRoutes(unittest.TestCase):
             page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
         html = page.get_data(as_text=True)
         self.assertEqual(page.status_code, 200); self.assertIn('id="execution-stop"', html); self.assertIn(f'data-csrf="{self.csrf}"', html)
+        for view in ("live", "results", "logs"):                                                   # one Stop, in the head: seen from every tab
+            with self.subTest(view=view), patch.object(web.shared, "_jobs_for_request", return_value=[parse.parse_job(str(self.tmp / "runs" / "tau3-x3" / "jobs" / "tau3-x3"))]), \
+                    patch.object(web.runs, "_view_of", return_value=view):
+                page = self.client.get(f"/job/tau3-x3?view={view}"); self.addCleanup(page.close)
+                html = page.get_data(as_text=True)
+                self.assertEqual(html.count('id="execution-stop"'), 1)
+                self.assertLess(html.index('id="execution-stop"'), html.index('id="view-logs"'))
         ex = execution.EXECUTIONS[r.json["id"]]
         for _ in range(200):
             if ex.pid: break
@@ -621,6 +628,9 @@ class RunRoutes(unittest.TestCase):
         s = self.client.post(f"/run/{r.json['id']}/stop", headers={"Origin": "http://localhost", "X-CSRF-Token": self.csrf}); self.addCleanup(s.close)
         self.assertEqual(s.status_code, 200); self.assertEqual(s.json["state"], "stopping")       # said at once
         ex.thread.join(10); self.assertEqual((ex.state, ex.exit_code), ("stopped", 130))
+        with patch.object(web.shared, "_jobs_for_request", return_value=[parse.parse_job(str(self.tmp / "runs" / "tau3-x3" / "jobs" / "tau3-x3"))]):
+            page = self.client.get("/job/tau3-x3?view=results"); self.addCleanup(page.close)
+        self.assertNotIn('id="execution-stop"', page.get_data(as_text=True))                       # ended: no Stop on any tab
         self.assertEqual(self.client.post(f"/run/{r.json['id']}/stop", headers={"Origin": "http://localhost", "X-CSRF-Token": ""}).status_code, 403)
 
 
