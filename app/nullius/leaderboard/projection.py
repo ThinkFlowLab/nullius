@@ -26,7 +26,8 @@ members its agent does not fit (``unsupported``). Each row then holds ``suite``,
 whatever its axes or the other rows: both rates with the tasks it did not measure as misses, so every row shares one
 denominator, how many it fits (``supported``: every task but the unsupported ones), how many are unsupported, how
 many it fits but did not measure (``unmeasured``), and ``adjusted``, both rates over the tasks it fits, an unmeasured
-one a miss. A task of the row's own runs wins over a record. The board ranks it (``board``).
+one a miss. A task its benchmark did not check is in none of these, counted apart (``not_checked``, when there is one).
+A task of the row's own runs wins over a record. The board ranks it (``board``).
 
 Coverage is a row's evaluated tasks of an axis over the tasks the labels give it at the
 versions its own runs record, counted from the listings given; ``labelled`` is None, shown "?", when one of them is
@@ -315,12 +316,17 @@ def _base(unchecked, axes, cohort, defined, listings, labels, suite, unsupported
         if suite is None:
             return None
         got = [tasks[tid] for tid in every if tid in tasks and tasks[tid].resolved is not None]
-        no = {same(*raw, recorded=False) for raw in unsupported.get(key, ())} & every - {t.id for t in got}
+        # a task its benchmark did not check: in neither rate, never a miss, said apart (``not_checked``)
+        unchecked = {tid for tid in every if tid in tasks and tasks[tid].resolved is None
+                     and any(t.outcome == classify.NOT_CHECKED for t in tasks[tid].trials)}
+        no = {same(*raw, recorded=False) for raw in unsupported.get(key, ())} & every - {t.id for t in got} - unchecked
         over = lambda n: {"n": n, "resolved": sum(t.resolved for t in got) / n if n else None,
                           "mean_score": sum(t.score for t in got) / n if n else None}
-        n, fit = len(every), len(every) - len(no)
+        n = len(every) - len(unchecked)
+        fit = n - len(no)
         return {**over(n), "supported": fit, "unsupported": len(no), "unmeasured": fit - len(got), "adjusted": over(fit),
-                "benchmarks": [dict(benchmark=b, version=v) for b, v in sorted({tid[:2] for tid in no})]}
+                "benchmarks": [dict(benchmark=b, version=v) for b, v in sorted({tid[:2] for tid in no})],
+                **({"not_checked": len(unchecked)} if unchecked else {})}
     evaluated = {key: {tid for tid, t in tasks.items() if t.resolved is not None} for key, (tasks, _, _) in per_row.items()}
     # nothing asked: the rows a shown axis can score; one with other tasks only would leave no task shared
     cohort = (list(dict.fromkeys(cohort)) if cohort is not None else

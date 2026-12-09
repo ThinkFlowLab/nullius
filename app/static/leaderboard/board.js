@@ -535,7 +535,7 @@
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
     const named=v=>v?[`${v.axis} `,change(v.difference)]:[NONE];
     /* a suite's board: every task of the suite, the unsupported and unmeasured ones as misses, whatever the view or the axes */
-    if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${count(suiteOf.n)} tasks · ${count(suiteOf.supported)} supported · ${count(suiteOf.unsupported)} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${count(suiteOf.unmeasured)} unmeasured`]]);
+    if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${count(suiteOf.n)} tasks · ${count(suiteOf.supported)} supported · ${count(suiteOf.unsupported)} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${count(suiteOf.unmeasured)} unmeasured${suiteOf.not_checked?` · ${count(suiteOf.not_checked)} not checked`:''}`]]);
     if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
     if(suiteOf)lines.push(['Overall',[percent(total?.resolved)]]);
     if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?NONE:percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);

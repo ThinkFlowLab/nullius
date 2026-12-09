@@ -357,6 +357,8 @@ Default: the suite version run last; *None* (`none`), the whole board.
 - It says how many tasks are supported (every task but the Unsupported ones),
   Unsupported, and unmeasured (supported, no verdict: a setup error, a hidden
   run, for example).
+- A task its benchmark did not check is in no rate and no count above: said
+  apart, as not checked.
 - *Suite adjusted*: the rates over the supported tasks, an unmeasured one a miss.
 - A member the suite gives its own procedure is Unsupported for every agent:
   its result never counts toward that agent's row. A declared model, pipeline or

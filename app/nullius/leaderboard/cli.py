@@ -81,7 +81,8 @@ def _lines(result, row):
     if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
         yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{parse.count(own['n'])} tasks · {parse.count(own['supported'])} supported"
                f" · {parse.count(own['unsupported'])} unsupported" + (f": {', '.join(b['name'] + (f" ({b['why']})" if b.get('why') else '') for b in own['benchmarks'])}" if own["benchmarks"] else "")
-               + f" · {parse.count(own['unmeasured'])} unmeasured" + (f" · rank {row['rank']['capabilities']} of {result['ranked']['capabilities']}" if row["rank"]["capabilities"] else ""))
+               + f" · {parse.count(own['unmeasured'])} unmeasured" + (f" · {parse.count(own['not_checked'])} not checked" if own.get("not_checked") else "")
+               + (f" · rank {row['rank']['capabilities']} of {result['ranked']['capabilities']}" if row["rank"]["capabilities"] else ""))
         if own["supported"] < own["n"]:
             yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{parse.count(own['supported'])} supported"
     if not view:

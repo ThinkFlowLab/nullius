@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tests.test_leaderboard_labels import BENCH, GOOD, run
 from nullius.leaderboard import board, cli, labels, projection, weights
-from nullius.runs import parse
+from nullius.runs import classify, parse
 from nullius.standard.runner import job as records
 
 AGENTS = [{"key": key, "label": key.capitalize(), "company": "Maker", "_version": "1", "_default": "1"} for key in ("codex", "goose", "idle")]
@@ -341,6 +341,14 @@ class Unsupported(unittest.TestCase):
         self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 (needs a desktop) · 0 unmeasured · rank 1 of 2", lines)
         self.assertIn("  Suite adjusted: 100% · mean score 100% · 3 supported", lines)
         self.assertFalse(any("Suite adjusted" in line for line in cli._lines(got, rows["codex"])))
+
+    def test_a_task_its_benchmark_did_not_check_is_in_no_rate_or_count_of_the_suite_and_said_apart(self):
+        self.jobs[1] = self.desk({"x": "resolved", "y": classify.NOT_CHECKED})
+        got, rows = self.build(suite=self.SUITE)
+        self.assertEqual({k: rows["codex"]["suite"].get(k) for k in ("n", "resolved", "supported", "unsupported", "unmeasured", "not_checked")},
+                         {"n": 4, "resolved": .75, "supported": 4, "unsupported": 0, "unmeasured": 0, "not_checked": 1})
+        self.assertIn("  Suite: 75% · mean score 75% · 4 tasks · 4 supported · 0 unsupported · 0 unmeasured · 1 not checked · rank 1 of 2", list(cli._lines(got, rows["codex"])))
+        self.assertEqual(rows["goose"]["suite"], self.GOOSE)                      # none of its own: nothing said
 
     def test_an_unsupported_member_whose_pin_is_gone_is_named_by_its_benchmark(self):
         gone = dict(self.SUITE, members=[self.SUITE["members"][0], dict(self.SUITE["members"][1], version="d9")])
