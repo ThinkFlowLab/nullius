@@ -520,10 +520,8 @@
 {# Content is fetched for the selected normalised span only. A large trace
    must not inline every prompt/result into hidden DOM. #}
 {% if trace.has_spans %}
-<div class="panel wf-detail" id="wf-detail"
-     data-endpoint="{{ url_for('trace_span_data', job_id=job.job_id, trial_name=trial.trial_name) }}">
-  <p class="muted" style="margin:0">Select a span.</p>
-</div>
+<div class="panel wf-detail" id="wf-detail" hidden
+     data-endpoint="{{ url_for('trace_span_data', job_id=job.job_id, trial_name=trial.trial_name) }}"></div>
 {% endif %}
 {% endif %}
 {% if not trace %}<div class="panel"><h2>No trace recorded</h2><p class="muted">No trace was captured. A recorded trajectory may be available in Conversation; missing timings are not reconstructed.</p></div>{% endif %}
@@ -701,6 +699,12 @@
   };
 
   const detail = document.getElementById('wf-detail');
+  // Collapsing shortens the page; were the browser to pull the scroll up to fit,
+  // the row just clicked would jump. The page keeps at least its present bottom.
+  const holdPage = () => {
+    const root = document.documentElement;
+    root.style.minHeight = Math.max(parseFloat(root.style.minHeight) || 0, scrollY + innerHeight) + 'px';
+  };
 
 
   const select = (id, push) => {
@@ -737,6 +741,7 @@
     const chev = e.target.closest('.wf-chev');
     if (chev) {
       const row = chev.closest('.wf-row');
+      holdPage();
       setCollapsed(row, !row.classList.contains('collapsed'));
       applyVisibility();
       return;
@@ -774,6 +779,7 @@
   let allCollapsed = false;
   toggleAll.addEventListener('click', () => {
     allCollapsed = !allCollapsed;
+    holdPage();
     rows.forEach(r => { if (kids.has(r.dataset.span)) setCollapsed(r, allCollapsed); });
     applyVisibility();
     toggleAll.textContent = allCollapsed ? 'Expand all' : 'Collapse all';

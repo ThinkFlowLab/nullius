@@ -329,7 +329,7 @@
     selectSpan: async (host, id, section = null, chunk = 0) => {
       spanController?.abort(); spanController = new AbortController();
       const signal = spanController.signal;
-      host.setAttribute('aria-busy', 'true'); host.replaceChildren(el('p', 'muted', 'Loading selected span…'));
+      host.hidden = false; host.setAttribute('aria-busy', 'true'); host.replaceChildren(el('p', 'muted', 'Loading selected span…'));
       const url = new URL(host.dataset.endpoint, location.href);
       new URL(location.href).searchParams.forEach((value, key) => { if (['trace', 'hide', 'hide_span'].includes(key)) url.searchParams.append(key, value); });
       url.searchParams.set('span', id); if (section) url.searchParams.set('section', section); url.searchParams.set('chunk', chunk);
