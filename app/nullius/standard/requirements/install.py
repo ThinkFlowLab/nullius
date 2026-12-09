@@ -25,8 +25,9 @@ of their folder's digest. A driver's packages, and all packages on the local
 backend, are installed with this machine's ``npm`` and ``uv``. Git always runs
 on this machine.
 
-A folder is complete when its ``.installed`` marker is; a failed install
-leaves no marker and is tried again from scratch. Two runs installing the same
+A folder is complete when its ``.installed`` marker is and its ``.venv``, if any,
+still finds its Python; a failed install leaves no marker and is tried again
+from scratch. Two runs installing the same
 thing at once take turns (a lock file beside the folder): the second finds the
 first one's marker rather than removing its half-made folder. A dataset file is checked
 against its sha256 before a run reads it.
@@ -132,7 +133,7 @@ def packages(d: dict, home: str = HOME, run_in: Optional[Callable[..., List[str]
     inst = resolved(d)
     up = (d.get("upstream") or {}) if inst.get("project") else {}
     where = packages_dir(dict(d, install=inst), home, image)
-    if os.path.exists(os.path.join(where, MARK)):
+    if ready(where):
         return where
     with _locked(where):
         return _packages(inst, where, up, run_in, src, d.get("_here") or "")
@@ -177,8 +178,11 @@ def packages_dir(d: dict, home: str = HOME, image: Optional[str] = None) -> str:
 
 
 def ready(where: Optional[str]) -> bool:
-    """Whether an install folder is complete (its marker is there)."""
-    return bool(where) and os.path.exists(os.path.join(where, MARK))
+    """Whether an install folder is complete: its marker is there and, when it holds a ``.venv``, that
+    environment's Python still resolves (one made where that Python has since gone is installed again)."""
+    venv = os.path.join(where or "", ".venv")
+    return bool(where) and os.path.exists(os.path.join(where, MARK)) \
+        and (not os.path.isdir(venv) or os.path.exists(os.path.join(venv, "bin", "python")))
 
 
 HF = "hf"         # inside an install: the models prefetched from the hub (HF_HUB_CACHE at run time)
@@ -221,7 +225,7 @@ def remove_scratch(where: str) -> None:
 
 def _packages(inst: dict, where: str, up: Optional[dict] = None, run_in: Optional[Callable] = None,
               src: Optional[str] = None, here: str = "") -> str:
-    if os.path.exists(os.path.join(where, MARK)):
+    if ready(where):
         return where                                  # another run finished it while this one waited
     if os.path.isdir(where):
         shutil.rmtree(where)
