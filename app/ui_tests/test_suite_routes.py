@@ -1,8 +1,9 @@
-"""A suite on its pages and from the builder: a group of the Benchmarks page, its own page, the Agent step's grid by the
-members chosen, and a Run that starts an ordinary run per member and participant, queued, in the suite's own workspace.
+"""A suite on its pages and from the builder: a group of the Benchmarks page, its own page, Review of its members, and a
+Run that starts one run of the suite command for each participant, a shard of it on each machine.
 The suite is the fixture's (tests/fixtures/suites), a user entry here: none is bundled."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -14,13 +15,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from nullius import execution, prerequisites, workspace
+from nullius.standard import cli
+from nullius.standard.contract import definitions
+from nullius.standard.pages import recipe as recipe_
+from nullius.standard.runner import suites
 from .test_rerun_page import standard_job
 from .test_routes import web
 
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "suites"
 CHECKS = {"version": 1, "harness": "standard", "name": "smoke-checks", "benchmark": "smoke", "others": ["nop"], "provider": "openai",
-          "model": "", "where": "local", "datasets": ["gsm8k.test", "simpleqa.simpleqa"]}
+          "model": "", "where": "local"}
+AGENT = dict(CHECKS, name="smoke-agent", others=["opencode"], model="gpt-5-mini", unsandboxed=True, max_usd=1)
 
 
 class SuiteRoutes(unittest.TestCase):
@@ -33,6 +39,7 @@ class SuiteRoutes(unittest.TestCase):
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.stack.enter_context(patch.object(prerequisites, "docker_here", lambda fresh=False: None))
+        self.stack.enter_context(patch.object(web.execute, "unpriced", lambda models: []))
         self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "workspaces")))
         self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "job_roots": []}))
         self.started = []
@@ -51,10 +58,185 @@ class SuiteRoutes(unittest.TestCase):
         r = self.client.post(url, data=json.dumps(body), content_type="application/json", headers=self.headers)
         self.addCleanup(r.close); return r
 
-    def run_it(self, recipe=CHECKS):
-        """Review, then Run with what Review showed."""
-        digest = self.post("/new-run/runner", {"recipe": recipe}).get_json()["suite"]["digest"]
-        return self.post("/run", {"recipe": recipe, "reviewed": digest})
+    def review(self, recipe):
+        return {row[1]: row[2] for row in self.post("/new-run/runner", {"recipe": recipe}).get_json()["review"]}
+
+    def test_review_lists_every_member_who_runs_it_and_the_unsupported_ones(self):
+        out = self.post("/new-run/runner", {"recipe": AGENT}).get_json()
+        self.assertEqual(out["errors"], [])
+        rows = {row[1]: row[2] for row in out["review"]}
+        self.assertEqual(rows["Suite"], "Suite smoke test 2026-12 · 6 benchmarks · 7 tasks")
+        self.assertEqual(rows["GSM8K · GSM8K test"], "2 tasks · OpenCode")
+        self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")
+        self.assertRegex(rows["OSWorld1 · All tasks"], r"^1 task · unsupported: needs agent.computer/v1 \(.*\), which OpenCode does not offer$")
+        self.assertEqual(rows["Scope"], "6 tasks · 5 runs, one after the other · 1 at a time")
+        self.assertEqual(rows["Spending cap"], "$1.00 for each member")              # as the command takes --max-usd
+        # several machines: the cap is split between them first, as any run's
+        rows = self.review(dict(AGENT, where=["local", "me@far"]))
+        self.assertEqual(rows["Spending cap"], "$1.00 for each member · $0.50 on each of 2 machines")
+        # what one member's run would refuse is refused here
+        errors = self.post("/new-run/runner", {"recipe": dict(AGENT, unsandboxed=False)}).get_json()["errors"]
+        self.assertIn("OpenCode would run as you, not sandboxed", " ".join(e["message"] for e in errors))
+        errors = self.post("/new-run/runner", {"recipe": dict(AGENT, others=[])}).get_json()["errors"]
+        self.assertEqual([e["message"] for e in errors], ["Choose who runs Suite smoke test: an agent, a Module or a check."])
+
+    def test_a_need_some_members_alone_have_is_said_of_them_and_run_still_goes_for_the_others(self):
+        # the null control runs OSWorld1, whose VMs need docker; what every member needs still holds Run
+        real = shutil.which
+        with patch.object(prerequisites.shutil, "which", lambda n, *a, **k: None if n == "docker" else real(n, *a, **k)):
+            out = self.post("/new-run/prerequisites", {"recipe": dict(AGENT, others=["opencode", "nop"])}).get_json()
+        rows = {r["name"]: r for m in out["machines"] for r in m["rows"] if r["state"] == "missing"}
+        self.assertEqual((rows["setup:docker"]["members"], out["ready"]), (["OSWorld1 · All tasks"], True))
+        self.assertTrue(all(r.get("members") for r in rows.values()), rows)
+        self.assertFalse(prerequisites.ready([{"rows": [prerequisites.row("python3", "missing")]}]))
+
+    def test_run_with_two_agents_and_a_module_starts_the_suite_command_for_each_and_each_runs_the_members_it_fits(self):
+        recipe = dict(AGENT, name="trio", others=["opencode", "codex", "mem0@2.2.1"])
+        rows = self.review(recipe)
+        self.assertEqual(rows["GSM8K · GSM8K test"], "2 tasks · OpenCode · Codex 2.12.1 · Mem0 2.2.1 unsupported: GSM8K takes an agent, and Mem0 is a Module")
+        self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")   # whoever runs the suite
+        self.assertRegex(rows["τ³-bench · Banking knowledge"], r"^1 task · OpenCode · Codex 2.12.1 unsupported: needs agent.tools/v1 .* · Mem0 2.2.1 unsupported: ")
+        r = self.post("/run", {"recipe": recipe})
+        self.assertTrue(r.get_json()["ok"], r.get_json())
+        [ex] = self.started                                                           # one run: a part each, one after the other
+        self.assertEqual([p["id"] for p in ex.plan.parts], ["opencode", "codex-2.12.1", "mem0-2.2.1"])
+        for part, who, word in zip(ex.plan.parts, recipe["others"], ("opencode", "codex-2.12.1", "mem0-2.2.1")):
+            self.assertIn(f"exec nullius standard run smoke@2026-12 {who} --model gpt-5-mini --provider openai -j 1 --max-usd 1 --name trio-{word} ", part["script"])
+        agents = ["gsm8k.test", "humaneval.humaneval", "simpleqa.simpleqa", "longmemeval.longmemeval_oracle"]
+        ran = {"opencode": agents + ["tau3-bench.banking_knowledge"], "codex-2.12.1": agents, "mem0-2.2.1": ["longmemeval.longmemeval_oracle"]}
+        self.assertEqual([(j["name"], j["launch"]) for j in ex.plan.jobs], [(f"trio-{w}__{m}", f"trio-{w}") for w, members in ran.items() for m in members])
+        # what each does not run is its plan's, which its command records in each of its jobs
+        every, d = [m["id"] for m in suites.find("smoke")["members"]], recipe_._all()
+        for who, word in zip(recipe["others"], ran):
+            p = suites.plan(suites.find("smoke"), d, who, model="gpt-5-mini", provider="openai")
+            self.assertEqual(([x["member"] for x in p["unsupported"]], p["word"]), ([m for m in every if m not in ran[word]], word))
+
+    def test_what_the_command_refuses_of_a_recipe_is_refused_at_review_a_field_each(self):
+        out = self.post("/new-run/runner", {"recipe": dict(AGENT, start_with={"gsm8k.test": {"count": 1}}, task_sets={"gsm8k.test": "first"},
+                                                           bench_options={"mode": "x"}, datasets=["gsm8k.test"])}).get_json()
+        self.assertEqual([e["message"] for e in out["errors"]], [f"{flag}: a suite fixes each member's tasks and options."
+                                                                  for flag in ("--start-with", "--set", "--bench-option", "--dataset")])
+        every = [m["id"] for m in suites.find("smoke")["members"]]                    # as the builder writes them
+        out = self.post("/new-run/runner", {"recipe": dict(AGENT, limit="", start_with={}, task_sets={}, bench_options={}, datasets=every)}).get_json()
+        self.assertEqual(out["errors"], [])
+
+    def test_the_model_is_sent_as_the_provider_serves_it_and_one_it_cannot_list_is_refused_at_review(self):
+        recipe = dict(AGENT, provider="openrouter", model="gpt-5-mini")
+        out = recipe_.compile(recipe)
+        self.assertEqual(out["errors"], [])
+        self.assertIn("run smoke@2026-12 opencode --model openai/gpt-5-mini --provider openrouter ", out["shards"][0]["command"])
+        self.assertEqual(self.review(recipe)["Model"], "OpenRouter · openai/gpt-5-mini")
+        errors = self.post("/new-run/runner", {"recipe": dict(recipe, model="mystery-1")}).get_json()["errors"]
+        self.assertIn("OpenRouter lists no model mystery-1: enter it as OpenRouter lists it, maker/model.", [e["message"] for e in errors])
+
+    def test_a_task_limit_is_each_member_s(self):
+        self.assertEqual(self.review(dict(AGENT, limit=1))["Scope"], "5 tasks, the first 1 of each member · 5 runs, one after the other · 1 at a time")
+        self.assertIn(" --provider openai --limit 1 -j 1 ", recipe_.compile(dict(AGENT, limit=1))["shards"][0]["command"])
+
+    def test_a_reasoning_level_on_the_judge_s_model_is_in_the_command_which_keeps_it_from_the_members_without_a_judge(self):
+        recipe = dict(AGENT, judge_model="gpt-4.1-mini", reasoning={"judge": "high"})
+        self.assertEqual(self.post("/new-run/runner", {"recipe": recipe}).get_json()["errors"], [])
+        out = recipe_.compile(recipe)
+        self.assertIn("--judge-model gpt-4.1-mini --name smoke-agent --unsandboxed --reasoning gpt-4.1-mini=high --from-run", out["shards"][0]["command"])
+        a = argparse.Namespace(model="gpt-5-mini", judge_model="gpt-4.1-mini", simulator_model=None)
+        self.assertEqual([cli._for_member(["gpt-4.1-mini=high"], a, roles) for roles in ([], ["judge"])], [None, ["gpt-4.1-mini=high"]])
+
+    def test_the_command_s_options_are_the_recipe_s_as_a_benchmark_s_are_written(self):
+        out = recipe_.compile(AGENT)
+        self.assertEqual(out["confirm"], "Run 6 tasks of Suite smoke test 2026-12 with OpenCode?")
+        self.assertIn("run smoke@2026-12 opencode --model gpt-5-mini --provider openai -j 1 --max-usd 1 --name smoke-agent --unsandboxed --from-run",
+                      out["shards"][0]["command"])
+        out = recipe_.compile(dict(AGENT, where=["local", "me@far"], repeat=2, retries=1, max_usd_per_unit=0.5, timeouts={"score": 1.5}, max_calls=9,
+                                   exchanges="text", options={"opencode": {"reasoning_effort": "low"}}))
+        self.assertEqual(out["errors"], [])
+        self.assertIn("-j 1 --attempts 2 --retries 1 --max-usd 0.5 --max-usd-per-unit 0.5 --timeout score=90 --max-calls 9 --exchanges text "
+                      "--name smoke-agent --option reasoning_effort=low --unsandboxed --shard 2/2 --from-run", out["shards"][1]["command"])
+
+    def test_the_builder_offers_the_suite_its_members_as_datasets_and_its_agents_and_checks_to_run_it(self):
+        got = recipe_.choices()
+        page = next(b for b in got["benchmarks"] if b["key"] == "smoke")
+        self.assertEqual(([x["id"] for x in page["datasets"]], [v["version"] for v in page["versions"]]),
+                         ([m["id"] for m in suites.find("smoke")["members"]], ["2026-12"]))
+        # its judged members' official judges: the Model step offers a judge, as a judged benchmark's does
+        self.assertEqual((page["judged"], page["judge"], page["judge_retired"]), (True, "gpt-4.1-2025-04-14, gpt-4o-2024-08-06", False))
+        fits = got["fits"]["smoke"]
+        self.assertEqual((fits["opencode"], fits["nop"], fits["oracle"]), ([], [], []))
+        self.assertEqual([fits[m["_ref"]] for m in definitions.load("module")[0]], [[]])       # a Module too: the suite command fits it
+        # the saved recipes' benchmarks alone
+        self.assertNotIn("smoke", recipe_.choices(benchmark_keys={"gsm8k"})["fits"])
+        self.assertIn("smoke", [b["key"] for b in recipe_.choices(benchmark_keys={"smoke"})["benchmarks"]])
+
+    def test_the_agent_step_greys_an_agent_that_runs_no_member_and_says_the_members_another_does_not_fit(self):
+        card = lambda html, key: html[html.index(f'id="pick-{key}"'):].split("</article>")[0]
+        # one member runs its own procedure: that asks nothing of the agent, and its model is a later step's
+        html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
+        self.assertNotIn(" disabled", card(html, "opencode"))
+        self.assertRegex(card(html, "opencode"), r'title="OSWorld1 · All tasks: needs agent.computer/v1 [^"]*">Cannot run OSWorld1 · All tasks</div>')
+        self.assertNotIn("LongMemEval", card(html, "opencode"))
+        self.assertNotIn(" disabled", card(html, "mem0-2.2.1"))                       # the member it fits runs its own procedure, a model or not
+        self.assertIn("GSM8K takes an agent, and Mem0 is a Module", card(html, "mem0-2.2.1"))
+        self.assertNotIn("LongMemEval", card(html, "mem0-2.2.1"))
+        rows = self.review(dict(AGENT, others=["mem0@2.2.1"]))
+        self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")
+        for member in ("GSM8K · GSM8K test", "HumanEval", "SimpleQA", "OSWorld1 · All tasks", "τ³-bench · Banking knowledge"):
+            self.assertRegex(rows[member], r"^\d tasks? · unsupported: .* takes an agent, and Mem0 is a Module$")
+        self.assertNotIn(" disabled", card(html, "swe-agent"))                        # LongMemEval runs, whoever runs the suite
+        # without a procedure of its own, LongMemEval takes a Module: an agent that fits no other member runs nothing
+        own = self.tmp / "catalogue" / "suites" / "smoke" / "suite.json"
+        own.write_text(own.read_text().replace('"longmemeval": {"setup": "model"},', ""))
+        html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
+        self.assertIn(" disabled", card(html, "swe-agent"))
+        self.assertIn('data-f-fit="unfit', card(html, "swe-agent"))
+
+    def test_a_member_whose_pin_is_gone_is_named_by_its_benchmark_and_listed_among_those_an_agent_cannot_run(self):
+        tasks = self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json"
+        tasks.write_text(tasks.read_text().replace("3101c7d5072418e28b9008a6636bde82a006892c", "c" * 40))      # GSM8K's
+        html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
+        card = html[html.index('id="pick-opencode"'):].split("</article>")[0]
+        self.assertRegex(card, r'title="GSM8K: its pin is gone; OSWorld1 · All tasks: [^"]*">Cannot run GSM8K, OSWorld1 · All tasks</div>')
+        self.assertEqual(self.review(AGENT)["GSM8K"], "2 tasks · unsupported: its pin is gone")       # as Review says it
+        self.assertIn("GSM8K", [d["label"] for d in recipe_.suite_page(suites.find("smoke"), definitions.load("benchmark", every=True)[0])["datasets"]])
+
+    def test_run_starts_one_run_of_the_suite_command_and_on_several_machines_the_same_command_with_its_shard(self):
+        members = [m["id"] for m in suites.find("smoke")["members"]]
+        r = self.post("/run", {"recipe": CHECKS})
+        self.assertTrue(r.get_json()["ok"], r.get_json())
+        [ex] = self.started
+        self.assertEqual([p["id"] for p in ex.plan.parts], ["nop"])
+        self.assertIn("exec nullius standard run smoke@2026-12 nop --provider openai -j 1 --name smoke-checks --from-run", ex.plan.parts[0]["script"])
+        self.assertEqual([(j["name"], j["launch"]) for j in ex.plan.jobs], [(f"smoke-checks__{m}", "smoke-checks") for m in members])
+        self.started.clear(); execution.EXECUTIONS.clear()
+        with patch.dict(os.environ, {"HOSTS": "me@far"}), patch.object(prerequisites, "check_host", lambda host, needs, setups=None, **kw: []):
+            r = self.post("/run", {"recipe": dict(CHECKS, where=["local", "me@far"])})
+        self.assertTrue(r.get_json()["ok"], r.get_json())
+        self.assertEqual([(ex.plan.name, ex.plan.host and ex.plan.host.entry) for ex in self.started],
+                         [("smoke-checks-shard-1of2", None), ("smoke-checks-shard-2of2", "me@far")])
+        for i, ex in enumerate(self.started, 1):
+            self.assertIn(f"--name smoke-checks --shard {i}/2 --from-run", ex.plan.parts[0]["script"])
+            self.assertEqual([j["name"] for j in ex.plan.jobs], [f"smoke-checks__{m}__shard-{i}of2" for m in members])
+
+    def test_a_judge_s_own_provider_runs_and_reaches_only_the_members_judged(self):
+        recipe = dict(AGENT, judge_provider="openrouter", judge_model="openai/gpt-4.1-mini")
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-0123456789abcdef"}):
+            r = self.post("/run", {"recipe": recipe})
+        self.assertTrue(r.get_json()["ok"], r.get_json())
+        [ex] = self.started
+        self.assertIn("--judge-model openai/gpt-4.1-mini --judge-provider openrouter", ex.plan.parts[0]["script"])
+        # the command hands them to the member with a judge alone (suites.roles), as Review compiled each member
+        p = suites.plan(suites.find("smoke@2026-12"), recipe_._all(), "opencode", model="gpt-5-mini", provider="openai", judge_model="openai/gpt-4.1-mini")
+        self.assertEqual({r_["member"]: r_["roles"] for r_ in p["runs"] if r_["roles"]},
+                         {"simpleqa.simpleqa": ["judge"], "longmemeval.longmemeval_oracle": ["judge"],
+                          "tau3-bench.banking_knowledge": ["judge", "simulator"]})
+
+    def test_what_a_member_needs_of_a_machine_is_asked_at_review_of_every_machine(self):
+        recipe = dict(AGENT, where=["local", "me@far"])
+        probe = {"ok": True, "missing": ["srt", "bwrap"], "engine": "docker", "docker": True, "docker_ok": True, "hostname": "far", "uv": True}
+        with patch.dict(os.environ, {"HOSTS": "me@far"}), patch("shutil.which", lambda p: "/x/" + p), \
+                patch.object(prerequisites.hosts, "test", lambda host, programs=(): probe):
+            got = self.post("/new-run/prerequisites", {"recipe": recipe}).get_json()
+        self.assertTrue(got["ready"])                                    # one member's need: that member fails as it starts
+        far = {row["label"]: (row["state"], row["detail"], row.get("members")) for row in got["machines"][1]["rows"]}
+        self.assertEqual(far["Sandbox runtime"], ("missing", "srt, bwrap not on PATH", ["τ³-bench · Banking knowledge"]))
 
     def test_the_pages_list_the_suite_apart_and_its_members(self):
         page = self.get("/benchmarks").get_data(as_text=True)

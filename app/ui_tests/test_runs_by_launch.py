@@ -165,7 +165,8 @@ class RunsByLaunch(unittest.TestCase):
                     for name in ("kit-conversation", "kit-tools", "kit-computer"):
                         row = next(row for row in re.findall(r"<tr\b.*?</tr>", html, re.S)
                                    if f"{name}</small>" in row)
-                        expected = state if name == "kit-computer" else "finished"
+                        # an errored kit has ended while the next runs; once the process ends, its exit says how
+                        expected = state if name == "kit-computer" and state != "running" else "finished"
                         self.assertIn(f'class="la-state {expected}"', row)
                     self.assertEqual(ex.state, state)
 

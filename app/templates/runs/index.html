@@ -33,10 +33,9 @@
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
           {% if j and j.configuration_name %}<small class="mono">{{ j.model_label }}</small>{% endif %}
+          <small class="mono">{{ r.job_id }}</small>
           {%- if part == 'fold' %}
-          <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ r.note }}</span>{% endif %}</small>
-          {%- else %}
-          <small class="mono">{{ r.job_id }}</small>{% endif %}</div>{% if part == 'fold' %}</div>{% endif %}</td>
+          <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ r.note }}</span>{% endif %}</small>{% endif %}</div>{% if part == 'fold' %}</div>{% endif %}</td>
         {%- endif %}
         {%- if kind == 'control' %}
         <td class="lh-state"><span class="la-state {{ r.state|replace(' ', '-') }}"><i aria-hidden="true"></i>{{ r.state }}</span></td>

@@ -25,7 +25,7 @@ Each page's command, or why there is none.
 | Save, rename or delete a task set | `nullius standard set create`, `--questions FILE` for questions within conversations, `--from-job` for a job's; `set rename`, `set delete` |
 | A benchmark's *Prove it* | `nullius standard prove KEY [--units FILE]` ([Prove](prove.md)) |
 | *Prove its ports* | `nullius standard conform KEY` ([Conform](conform.md)) |
-| `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)) |
+| `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)); a suite, `nullius standard run SUITE@VERSION PARTICIPANT` per choice ([A suite](run.md#a-suite)) |
 | A job's *Run selected again*, *Run the rest*, *Run a set* | `nullius standard rerun JOB_DIR --unit ID`, `--unfinished`, `--set NAME` ([Run tasks again](rerun.md)) |
 | A host run's *Copy back*, on its job page | `nullius remote copy-back RUN` against a served Nullius |
 
