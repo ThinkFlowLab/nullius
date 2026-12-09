@@ -154,7 +154,7 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
         plans.append(execution.Plan(name=sh["name"], script=sh["script"], host=host, runner=standard_recipe.HARNESS,
                                     **credentials_for(*run_provider(recipe, out)), roles=roles_for(out), model=out["model"], jobs=sh["jobs"],
                                     parts=sh["parts"], recipe=recipe, docker=bool(out.get("docker")), keyless=bool(out.get("keyless")),
-                                    licences=dict(out.get("licences") or {}) if host else {}))
+                                    licences=(out.get("licences") or {}) if host else {}))
     return plans, ""
 
 

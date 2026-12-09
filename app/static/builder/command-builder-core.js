@@ -53,7 +53,7 @@
     // a benchmark with agents of its own runs them in its Original setup instead, first among the agents
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
     const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], proven: {}, options: {}, setup: true, why: []}));
-    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key) : standard().modules;
+    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key).concat(b.suite ? standard().modules : []) : standard().modules;
     return own.concat(rest.map(o => ({...o, why: why[o.key] || []})), setups, controls);
   }
   // the chosen ones of a benchmark's own agents, and what each choice runs as: its own agent, its Original setup
@@ -219,7 +219,7 @@
     if (was !== b) { delete r.task_sets; delete r.start_with; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
-    r.datasets = kept.length ? kept : [b.datasets[0].id];
+    r.datasets = b.suite ? b.datasets.map(d => d.id) : kept.length ? kept : [b.datasets[0].id];     // a suite: every member
     delete r.dataset;
     keepTaskSets(r);
     keepStartWith(r);

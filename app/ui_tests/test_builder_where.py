@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 import unittest
+from unittest import mock
 
 from ui_tests.builder_support import APP, CompilerCase
 
@@ -95,6 +96,15 @@ class StandardWhere(CompilerCase):
         self.assertIn("<h3>Docker for the tasks&#39; VMs</h3>", agent)               # the requirement under its label
         # a saved container recipe is brought back to the machine: a container cannot start the VMs
         self.assertNotIn("data-std-backend", self.draw(None)["osworld2 docker"])
+
+    def test_a_suite_asks_the_yes_to_running_as_you_only_when_an_agent_is_chosen_as_a_benchmark_does(self):
+        std = self.schema["standard"]
+        suite = dict(next(b for b in std["benchmarks"] if b["key"] == "gsm8k"), key="a-suite", suite=True)
+        pick = "if(r.benchmark==='a-suite')r.others=[C.standardOthers(r).find(o=>!o.setup&&!o.control&&o.kind==='%s').key];"
+        with mock.patch.dict(self.schema, standard=dict(std, benchmarks=std["benchmarks"] + [suite])):
+            agent, module = (self.draw(None, pick % kind, backends=("local",))["a-suite local"] for kind in ("agent", "module"))
+        self.assertIn("data-std-unsandboxed", agent)
+        self.assertNotIn("data-std-unsandboxed", module)                    # a Module alone: as a Module benchmark's run
 
     def test_a_machine_known_to_lack_a_requirement_is_refused_on_the_step_with_what_it_lacks(self):
         lacks = self.draw(None, host={"osworld1": {"docker": ["docker not on PATH"]}})["osworld1 local"]

@@ -1340,6 +1340,34 @@ class StandardOnHost(HostBase):
         self.assertEqual(secrets.unpack(line.split("=", 1)[1]), {"HF_TOKEN": b"hf-synthetic-not-real"})
         self.assertNotIn("hf-synthetic-not-real", "\n".join(ex.lines))
 
+    def test_a_suite_on_a_host_is_handed_every_member_s_licences(self):
+        # a run of the suite command runs each member, so the one line holds each member's, read from its own store
+        from nullius import secrets
+        from nullius.standard.contract import definitions
+        from nullius.standard.pages import recipe
+        benches = [definitions.get("benchmark", k) for k in ("pi-bench", "claw-eval")]
+        folder = self.tmp / "catalogue" / "suites" / "duo"; folder.mkdir(parents=True)
+        (folder / "2026-12.json").write_text(json.dumps({"tasks": [
+            {"benchmark": b["key"], "version": b["upstream"]["tested"], "dataset": b["datasets"][0]["id"], "task": "t1"} for b in benches]}))
+        (folder / "suite.json").write_text(json.dumps({"schema": "nullius.suite/v1", "key": "duo", "label": "Duo", "summary": "Two.",
+                                                       "default": "2026-12", "versions": {"2026-12": {"tasks": "2026-12.json"}}}))
+        with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": str(self.tmp / "catalogue")}):
+            out = recipe.compile({"version": 1, "harness": "standard", "name": "duo-nop", "benchmark": "duo", "others": ["nop"],
+                                  "provider": "openai", "model": "", "where": "local",
+                                  "datasets": [f"{b['key']}.{b['datasets'][0]['id']}" for b in benches]},
+                                 {"benchmark": benches, "agent": [], "module": []})
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([(x["benchmark"], x["names"]) for x in out["licences"]], [("pi-bench", ["BRAVE_SEARCH_API_KEY"]), ("claw-eval", ["SERP_DEV_KEY"])])
+        secrets.set("pi-bench", "BRAVE_SEARCH_API_KEY", "brave-synthetic-not-real")
+        secrets.set("claw-eval", "SERP_DEV_KEY", "serp-synthetic-not-real")
+        self.plan.licences = out["licences"]
+        ex = self.run_it()
+        self.assertEqual((ex.state, ex.exit_code), ("done", 0), ex.lines)
+        stdin = next(s for c, s in self.calls if c[0] == "ssh" and "setsid nohup" in c[-1])
+        line = next(l for l in stdin.splitlines() if l.startswith(secrets.HANDED + "="))
+        self.assertEqual(secrets.unpack(line.split("=", 1)[1]),
+                         {"BRAVE_SEARCH_API_KEY": b"brave-synthetic-not-real", "SERP_DEV_KEY": b"serp-synthetic-not-real"})
+
     def test_the_price_list_goes_with_the_run_even_empty_so_the_host_s_own_is_never_read(self):
         ex = self.run_it()
         sent = next(s for c, s in self.calls if c[0] == "ssh" and "cat > " in c[-1] and "/prices.json" in c[-1])

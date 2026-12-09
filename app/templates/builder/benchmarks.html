@@ -8,4 +8,7 @@
                dict(key='tasks', label='Tasks', card='stat', type='num'),
                dict(key='category', label='Category', card='tag', class='cat-tag', filter='dropdown'), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
                dict(key='runs', label='Runner', class='run-tag'), dict(key='domain', label='Domain', off=true)] %}
-{{ cards('nb-benchmarks', cols, items, search='Search benchmarks', choices=choices, sort=['title', 'tasks'], empty='No benchmark matches.', noun='benchmarks', layout=layout, default='cards') }}
+{% set sort = ['title', 'tasks'] %}
+{% call cards('nb-benchmarks', cols, items, search='Search benchmarks', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout=layout, default='cards') %}
+{% include 'catalogue/_benchmark_groups.html' %}
+{% endcall %}

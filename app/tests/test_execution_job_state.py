@@ -65,3 +65,34 @@ class SharedStep(unittest.TestCase):
         self.plan.runner = "standard"
         self.plan.jobs = [{"name": "kit-ok"}]
         self.assertEqual(self.ex.job_state("kit-ok")[0], "failed")
+
+
+class SuiteParts(unittest.TestCase):
+    """A suite run: a part per participant, each writing a job per member, one after the other; a part named by the
+    participant's word, its jobs' agent by its ref."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        parts = [{"id": w, "label": w, "script": "true"} for w in ("goose-1.53.0", "opencode")]
+        jobs = [{"name": f"s-{w}__{m}", "agent": ref, "part": w} for w, ref in (("goose-1.53.0", "goose@1.53.0"), ("opencode", "opencode"))
+                for m in ("done", "now", "next")]
+        self.ex = execution.Execution(execution.Plan(name="s", script="", runner="standard", parts=parts, jobs=jobs), root=self.temp.name)
+        self.ex.state, self.ex.launched = "running", "goose-1.53.0"
+        first = Path(self.ex.jobs) / "s-goose-1.53.0__done"
+        first.mkdir(parents=True)
+        job.write_result(str(first), "s-goose-1.53.0__done", 1, 2, [{}, {}], 2)
+        (Path(self.ex.jobs) / "s-goose-1.53.0__now").mkdir()
+        (Path(self.ex.jobs) / "s-goose-1.53.0__now" / "config.json").write_text("{}")
+
+    def test_each_member_of_the_part_under_way_says_its_own_state(self):
+        self.assertEqual(self.ex.job_state("s-goose-1.53.0__done")[0], "done")
+        self.assertEqual([self.ex.live_state(f"s-{w}__{m}") for w in ("goose-1.53.0", "opencode") for m in ("done", "now", "next")],
+                         ["finished", "running", "queued", "queued", "queued", "queued"])
+
+    def test_after_a_stop_a_finished_member_keeps_its_end_and_one_never_begun_was_not_run(self):
+        self.ex.state, self.ex.finished, self.ex.part = "stopped", 3, 1
+        self.ex.ends = {"goose-1.53.0": {"rc": 130, "at": 3}}
+        self.assertEqual(self.ex.job_state("s-goose-1.53.0__done")[0], "done")
+        self.assertEqual([self.ex.never_ran(f"s-{w}__{m}") for w in ("goose-1.53.0", "opencode") for m in ("done", "now", "next")],
+                         [False, False, True, True, True, True])

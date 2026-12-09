@@ -220,8 +220,9 @@ def _cut_short(r) -> str:
     return ""
 
 
-# A shard's job as a recipe names it (standard/pages/recipe.py): ``<launch>-shard-<I>of<N>``.
-_SHARD = re.compile(r"-shard-(\d+)of\d+$")
+# A shard's job as a recipe names it (standard/pages/recipe.py): ``<launch>-shard-<I>of<N>``; a suite member's,
+# ``<launch>__<member>__shard-<I>of<N>`` (standard/cli.py, _run_suite).
+_SHARD = re.compile(r"(?:-|__)shard-(\d+)of\d+$")
 # A participant's state is its shards' most telling: one still working, else the one that ended worst.
 _TELLING = ("running", "preparing", "stopping", "paused", "queued", "failed", "refused", "stopped", execution.NOT_RUN,
             "not in this workspace", "finished")
@@ -242,13 +243,17 @@ def _fold(rows, ended, owner, control=False) -> list:
     are the merged job's (``launches.fold``). Missing evidence is not a zero:
     ``not_run`` is the units no shard ran, beside the count, never in it."""
     def key(r):
-        # a written shard by the launch id its config records; one not written yet by the name its record gives it
+        # a written shard by the launch id its config records, with its benchmark and dataset (a suite's members share
+        # one launch); one not written yet by the name its record gives it
         if r["job"] is not None:
-            return (r.get("control"), r["job"].launch_id) if r["job"].launch_id else id(r)
+            j = r["job"]
+            return (r.get("control"), j.launch_id, j.identity.get("benchmark"), j.dataset) if j.launch_id else id(r)
         return (r.get("control"), _SHARD.sub("", r["job_id"])) if _SHARD.search(r["job_id"]) else id(r)
+    # a shard not written yet goes with the written ones named as it is
+    named = {(r.get("control"), _SHARD.sub("", r["job_id"])): key(r) for r in rows if r["job"] is not None}
     by = {}
     for r in rows:
-        by.setdefault(key(r), []).append(r)
+        by.setdefault(named.get(key(r), key(r)), []).append(r)
     out = []
     for k, group in by.items():
         written = [r["job"] for r in group if r["job"] is not None]
@@ -266,7 +271,8 @@ def _fold(rows, ended, owner, control=False) -> list:
         states = [r["state"] for r in group]
         state = _most_telling(states)
         bad = [s for s in dict.fromkeys(states) if s in _ENDED_SHORT]
-        fold = {"job": job, "job_id": k[1], "state": state, "shards": group, "control": k[0],
+        # named as its shards are, less the shard: a suite's members share k[1], their launch
+        fold = {"job": job, "job_id": _SHARD.sub("", group[0]["job_id"]) if _SHARD.search(group[0]["job_id"]) else k[1], "state": state, "shards": group, "control": k[0],
                 "note": ", ".join(f"{states.count(s)} of {len(group)} shards {s}" for s in bad),
                 "notes": check["notes"] if check else []}
         if job is not None:
