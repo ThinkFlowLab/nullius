@@ -55,7 +55,7 @@
 {% set sortable = cols|map(attribute='key')|list %}
 {% set _ = cols.append(dict(key='company', label='Company', table=false, menu=false)) %}
 {% set _ = cols.append(dict(key='status', label='Status', table=false, menu=false)) %}
-{% set filters = dict(agent=[],company=[],status=[('ranked','Ranked'),('not-ranked','Not ranked'),('no-run','No run')]) %}
+{% set filters = dict(agent=[],company=[],status=[('ranked','Ranked'),('not-ranked','Not ranked')] + ([('no-run','No run')] if board.never_run == 'show' else [])) %}
 {% for r in board.rows %}{% if (r.agent,r.name) not in filters.agent %}{% set _=filters.agent.append((r.agent,r.name)) %}{% endif %}{% if r.company and (r.company,r.company) not in filters.company %}{% set _=filters.company.append((r.company,r.company)) %}{% endif %}{% endfor %}
 {{ tables.controls('leaderboard-table', cols, search='Search by agent or company', columns=true, choices=filters, sort=sortable) }}
 <div class="table-wrap"><table class="grid sortable tools lb-table" id="leaderboard-table" data-table>
@@ -80,6 +80,8 @@
   <div class="std-how-head"><h2 id="lb-scoring-h">Scoring</h2><button type="button" class="std-how-x" id="lb-scoring-close" aria-label="Close" data-scoring-close><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="lb-scoring-row"><h3>Tasks</h3>
     <div class="seg-toggle" aria-label="Tasks">{% for value, text in [('shared', 'Shared'), ('every', 'Every task')] %}<button type="button" data-set="tasks" value="{{ value }}" aria-pressed="{{ 'true' if board.tasks == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
+  <div class="lb-scoring-row"><h3>Agents never run</h3>
+    <div class="seg-toggle" aria-label="Agents never run">{% for value, text in [('hide', 'Hide'), ('show', 'Show')] %}<button type="button" data-set="never_run" value="{{ value }}" aria-pressed="{{ 'true' if board.never_run == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
   <div class="lb-scoring-row"><h3>Measure</h3>
     <div class="seg-toggle" id="lb-measure" aria-label="Measure"><button type="button" data-measure="resolved" aria-pressed="true">Resolved</button><button type="button" data-measure="mean_score" aria-pressed="false">Mean score</button></div></div>
   <div class="lb-scoring-row"><h3>Unchecked labels</h3>

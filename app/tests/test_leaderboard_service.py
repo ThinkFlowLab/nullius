@@ -147,6 +147,13 @@ class RecordedRuns(unittest.TestCase):
         with patch.dict(os.environ, LEADERBOARD_UNCHECKED_LABELS="sometimes"):
             self.assertEqual(service.unchecked_default(), "omit")
 
+    def test_agents_never_run_are_rows_only_when_the_command_says(self):
+        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation")
+        hidden, shown = self.document(self.folder / "jobs"), self.document(self.folder / "jobs", "--never-run", "show")
+        self.assertEqual((hidden["never_run"], [r["has_runs"] for r in hidden["rows"]]), ("hide", [True]))
+        self.assertEqual((shown["never_run"], any(not r["has_runs"] for r in shown["rows"])), ("show", True))
+        self.assertEqual(self.command(self.folder / "jobs", "--never-run", "all").returncode, 2)
+
     def test_a_merged_run_still_replaces_its_own_shards_when_names_repeat(self):
         from dataclasses import replace
         here, there = (replace(job([trial("a")], job_id=n), dir=f"/{root}/{n}", merged_from=m)

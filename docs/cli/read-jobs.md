@@ -81,7 +81,7 @@ nullius leaderboard ./jobs --every-task --hide-axis Safety
 ```
 
 Supply the result roots of one workspace. This reads completed jobs; it never
-launches work. Without roots, catalogue rows have no recorded-run measurements. Exit 0 means
+launches work. Without roots, there is no row unless `--never-run show`. Exit 0 means
 the document was read; an invalid root exits 3, invalid arguments or an unknown row 2.
 
 | Option | Meaning |
@@ -90,6 +90,7 @@ the document was read; an invalid root exits 3, invalid arguments or an unknown 
 | `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
 | `--hide-axis AXIS` | Leave an axis out of the columns and Overall |
 | `--hide-version BENCHMARK@VERSION`, `--hide-run ID` | Leave a benchmark version or a run out |
+| `--never-run hide\|show` | A catalogue agent with no run here as a row, never ranked; hidden by default, as on the charts |
 | `--unchecked-labels omit\|include` | Count labels not checked at a run's version; the `LEADERBOARD_UNCHECKED_LABELS` setting by default |
 | `--function counts\|vector\|matrix` | The scoring function, saved in the profile; `counts` at first. `vector`: Overall weighs each axis. `matrix`: an axis weighs each benchmark, and Overall is the average of the axes |
 | `--weight BENCHMARK:AXIS=NUMBER` | Save one weight of the matrix, repeatable; no number is 1 again |

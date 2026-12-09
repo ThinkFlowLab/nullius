@@ -32,9 +32,14 @@ class Board(unittest.TestCase):
     def test_rows_rank_on_the_tasks_they_share_and_never_on_their_own(self):
         got, rows = build(self.jobs)
         self.assertEqual((got["tasks"], got["n"]["Safety"], got["n_overall"], len(got["cohort"])), ("shared", 1, {"capabilities": 2, "domains": 2}, 2))
-        self.assertEqual([(r["agent"], r["rank"]["capabilities"]) for r in got["rows"]], [("codex", 1), ("goose", 1), ("idle", None)])
+        self.assertEqual((got["never_run"], [(r["agent"], r["rank"]["capabilities"]) for r in got["rows"]]), ("hide", [("codex", 1), ("goose", 1)]))
         self.assertEqual((rows["codex"]["shared"]["axes"]["Safety"]["resolved"], rows["codex"]["every"]["axes"]["Safety"]["n"]), (1, 2))
+        # a catalogue agent never run is a row only when asked, and never ranked
+        shown, rows = build(self.jobs, never_run="show")
+        self.assertEqual([(r["agent"], r["rank"]["capabilities"]) for r in shown["rows"]], [("codex", 1), ("goose", 1), ("idle", None)])
         self.assertEqual((rows["idle"]["shared"], rows["idle"]["has_runs"], rows["idle"]["evaluated"]), (None, False, 0))
+        self.assertRaises(ValueError, build, self.jobs, never_run="all")
+        self.assertRaises(ValueError, board.check, self.jobs, AGENTS, never_run="all")
         # an axis no shared task holds has no rate: 0 tasks, never 0%
         self.assertEqual(rows["codex"]["shared"]["axes"]["Memory"], {"n": 0, "resolved": None, "mean_score": None, "benchmarks": []})
         self.assertEqual(build(self.jobs, tasks="every")[0]["tasks"], "every")
@@ -42,8 +47,8 @@ class Board(unittest.TestCase):
 
     def test_the_every_task_view_gives_no_rank_and_orders_evaluated_rows_first_then_by_name(self):
         jobs = [of("codex", "one", {"a": "agent_error"}), of("goose", "two", {"a": "resolved"})]
-        self.assertEqual([(r["agent"], r["rank"]["capabilities"]) for r in build(jobs)[0]["rows"]], [("goose", 1), ("codex", 2), ("idle", None)])
-        every = build(jobs, tasks="every")[0]
+        self.assertEqual([(r["agent"], r["rank"]["capabilities"]) for r in build(jobs, never_run="show")[0]["rows"]], [("goose", 1), ("codex", 2), ("idle", None)])
+        every = build(jobs, tasks="every", never_run="show")[0]
         self.assertEqual([(r["agent"], r["rank"]) for r in every["rows"]],
                          [(agent, {"capabilities": None, "domains": None}) for agent in ("codex", "goose", "idle")])
         self.assertEqual(every["rows"][1]["shared"]["overall"]["capabilities"]["resolved"], 1)      # the shared view is still held
@@ -53,7 +58,7 @@ class Board(unittest.TestCase):
         self.assertEqual((alone["n"]["Safety"], rows["codex"]["shared"]["axes"]["Safety"]["n"], rows["goose"]["shared"]), (2, 2, None))
         self.assertEqual((rows["codex"]["rank"], rows["goose"]["rank"]), ({"capabilities": 1, "domains": 1}, {"capabilities": None, "domains": None}))
         # a row with nothing evaluated leaves no shared task, and no rank
-        none, rows = build(self.jobs, rows=[r["key"] for r in alone["rows"]])
+        none, rows = build(self.jobs, rows=[r["key"] for r in build(self.jobs, never_run="show")[0]["rows"]], never_run="show")
         self.assertEqual((none["n_overall"], rows["codex"]["rank"]["capabilities"], rows["codex"]["shared"]["overall"]["capabilities"]["resolved"]),
                          ({"capabilities": 0, "domains": 0}, None, None))
         self.assertRaises(ValueError, build, self.jobs, rows=["nobody"])

@@ -73,8 +73,11 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual(sizes(html), ["5", "10", "25", "50", "All"])
         with web.app.test_request_context():
             self.assertEqual(sizes(str(web.app.jinja_env.get_template("_tables.html").module.pager("any"))), ["10", "25", "100", "All"])
-        self.assertIn("OpenAI", html)
-        self.assertIn(definitions.get("agent", "codex")["_version"], html)
+        # the catalogue's agents never run are rows only when asked
+        self.assertNotIn('data-f-company="OpenAI"', html)
+        shown = self.client.get("/leaderboard?never_run=show").get_data(as_text=True)
+        self.assertIn('data-f-company="OpenAI"', shown)
+        self.assertIn(definitions.get("agent", "codex")["_version"], shown)
         for gone in ("/scoring", "/api/scoring", "/api/leaderboard/comparison"):
             self.assertEqual(self.client.get(gone).status_code, 404, gone)
 
@@ -100,13 +103,13 @@ class LeaderboardRoutes(unittest.TestCase):
                              ({"hide_axis": "Retrieval"}, ["--hide-axis", "Retrieval"]),
                              ({"hide_run": "one", "hide_version": "tau3-bench@" + rows["codex"]["every"]["axes"]["Finance"]["benchmarks"][0]["version"]},
                               ["--hide-run", "one", "--hide-version", "tau3-bench@" + rows["codex"]["every"]["axes"]["Finance"]["benchmarks"][0]["version"]]),
-                             ({"unchecked": "include"}, ["--unchecked-labels", "include"])):
+                             ({"unchecked": "include"}, ["--unchecked-labels", "include"]), ({"never_run": "show"}, ["--never-run", "show"])):
             page = self.client.get("/api/leaderboard", query_string=query).get_json()
             output = io.StringIO()
             with patch.object(parse, "load_all", return_value=self.jobs), redirect_stdout(output):
                 self.assertEqual(cli.main(["leaderboard", self.folder, "--json", *words]), 0)
             command = json.loads(output.getvalue())
-            for part in ("rows", "tasks", "unchecked", "cohort", "axes", "n", "n_overall", "warnings", "versions", "selected"):
+            for part in ("rows", "tasks", "never_run", "unchecked", "cohort", "axes", "n", "n_overall", "warnings", "versions", "selected"):
                 self.assertEqual(command[part], page[part], (query, part))
         # the cohort is applied before scoring, and the address carries everything asked
         alone = self.client.get("/api/leaderboard", query_string={"row": key}).get_json()
@@ -117,7 +120,10 @@ class LeaderboardRoutes(unittest.TestCase):
         less = self.client.get("/api/leaderboard", query_string={"hide_axis": "Retrieval", "row": key}).get_json()
         overall = lambda doc: next(r for r in doc["rows"] if r["key"] == key)["shared"]["overall"]["capabilities"]
         self.assertEqual((overall(alone)["n"], overall(less)["n"]), (4, 0))
-        for query in ({"row": "nobody"}, {"tasks": "all"}, {"hide_axis": "Speed"}, {"unchecked": "sometimes"}):
+        # an agent never run is a row only when asked, as on the charts
+        self.assertEqual(({r["has_runs"] for r in document["rows"]}, document["never_run"]), ({True}, "hide"))
+        self.assertIn(False, {r["has_runs"] for r in self.client.get("/api/leaderboard?never_run=show").get_json()["rows"]})
+        for query in ({"row": "nobody"}, {"tasks": "all"}, {"hide_axis": "Speed"}, {"unchecked": "sometimes"}, {"never_run": "all"}):
             self.assertEqual(self.client.get("/api/leaderboard", query_string=query).status_code, 400, query)
             self.assertEqual(self.client.get("/leaderboard", query_string=query).status_code, 400, query)
         with patch.object(service.board, "build", wraps=service.board.build) as built, patch.object(service.metrics.CACHE, "complete", wraps=service.metrics.CACHE.complete) as read:
@@ -295,7 +301,7 @@ class LeaderboardRoutes(unittest.TestCase):
         # Scoring is one dialog, opened from the page's title: the view, the unchecked labels and the function
         html = self.client.get("/leaderboard").get_data(as_text=True)
         dialog = html[html.index('<dialog class="std-how lb-scoring" id="lb-scoring"'):html.index("</dialog>")]
-        for control in ('data-set="tasks"', 'data-set="unchecked"', 'data-function="counts"', 'data-function="vector"', 'data-function="matrix"',
+        for control in ('data-set="tasks"', 'data-set="never_run"', 'data-set="unchecked"', 'data-function="counts"', 'data-function="vector"', 'data-function="matrix"',
                         'data-weights-do="normalize"', 'data-weights-do="reset"', 'id="lb-weights"'):
             self.assertEqual((control in dialog, control in html.replace(dialog, "")), (True, False), control)
         self.assertIn(">Counts</button>", dialog)

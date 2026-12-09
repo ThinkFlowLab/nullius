@@ -130,7 +130,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.locator('#leaderboard-table-tools [data-search]').fill("Goose")
         expect(self.page.locator('tbody tr:visible')).to_have_count(1)
         self.page.locator('[data-tools-btn="filter"]').click()
-        self.page.locator('[data-filter-menu="status"] [data-value="no-run"]').uncheck()
+        self.page.locator('[data-filter-menu="status"] [data-value="not-ranked"]').uncheck()
         self.page.locator('#leaderboard-table-tools [data-clear]').click()
         self.page.wait_for_load_state("networkidle")
         expect(goose.locator('[data-col="rank"]')).to_have_text("2")
@@ -400,6 +400,14 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('[data-measure="mean_score"]')).to_have_attribute("aria-pressed", "true")
         expect(self.page.locator('[data-measure-name]').first).to_have_text("Mean score")
         expect(self.page.locator('[data-set="unchecked"][value="include"]')).to_have_attribute("aria-pressed", "true")
+        never = self.page.locator('#leaderboard-table tbody tr', has_text="DigitalMate")
+        expect(never).to_have_count(0)                                    # an agent never run is hidden, as on the charts
+        self.page.locator('#lb-scoring-open').click()
+        self.page.locator('[data-set="never_run"][value="show"]').click()
+        self.apply()
+        self.assertIn("never_run=show", self.page.url)
+        self.assertIn("hide_axis=Retrieval", self.page.url)
+        expect(never).to_have_count(1)
         self.page.locator('#lb-scoring-open').click()                     # Cancel drops a measure; Apply shows it alone
         self.page.locator('#lb-scoring [data-measure="resolved"]').click()
         self.page.locator('#lb-scoring [data-scoring-close]').first.click()
@@ -622,7 +630,7 @@ class LeaderboardBrowser(unittest.TestCase):
                 r.identity["backend"] = backend
             runs.append(r)
         self.jobs[:] = runs
-        self.open('/leaderboard')
+        self.open('/leaderboard?never_run=show')
         options = self.page.locator('[data-agent-select]').first.locator('option').all_inner_texts()
         self.assertEqual(len(options), len(set(options)))               # no two rows read the same
         self.assertEqual([o for o in options if o.startswith('Codex')], ['Codex gpt-a', 'Codex gpt-b', 'Codex gpt-a docker'])   # whatever differs
@@ -737,14 +745,14 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertFalse(self.errors)
 
     def test_an_agent_chosen_outside_the_table_brings_its_row_s_page(self):
-        agents = [r["agent"] for r in service.document([])["rows"]][:6]
+        agents = [r["agent"] for r in service.document([], never_run="show")["rows"]][:6]
         runs = [self.run_of(agent, passed, 10) for agent, passed in zip(agents, (10, 9, 8, 7, 6, 5))]
         self.jobs[:] = runs
         self.open('/leaderboard')
         self.choose('[data-pager="leaderboard-table"] [data-per]', 0)       # five rows a page: the sixth agent is on the second
         note = self.page.locator('[data-pager="leaderboard-table"] [data-note]')
         expect(note).to_have_text(re.compile(r'^1–5 of \d+$'))
-        total = int(note.inner_text().rsplit(' ', 1)[1])                   # every agent the board lists, not only those run
+        total = int(note.inner_text().rsplit(' ', 1)[1])                   # every agent the board lists
         sixth = self.page.locator('tbody tr[data-sort-group="0"]').nth(5)
         expect(sixth).to_be_hidden()
         key = sixth.get_attribute('data-key')
@@ -755,7 +763,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertFalse(self.errors)
 
     def test_medals_for_the_first_four_ranks_then_plain_numbers(self):
-        agents = [r["agent"] for r in service.document([])["rows"]][:6]
+        agents = [r["agent"] for r in service.document([], never_run="show")["rows"]][:6]
         runs = [self.run_of(agent, passed, 10) for agent, passed in zip(agents, (9, 9, 8, 7, 6, 5))]    # a tie for 1st, then 3, 4, 5, 6
         self.jobs[:] = runs
         self.open('/leaderboard')

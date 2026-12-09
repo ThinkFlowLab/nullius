@@ -320,6 +320,8 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 The Leaderboard reads one workspace's completed runs of catalogue agents.
 Controls, example agents, preparing or running jobs and standalone Module
 results do not count. Agent versions and execution setups are separate rows.
+A catalogue agent with no run here is a row only when *Agents never run* is
+*Show*, and is never ranked.
 
 **Labels.** A benchmark's `labels.json`, beside its definition, gives its tasks
 their axes: capabilities and domains. A rule labels the whole benchmark, one
@@ -394,7 +396,7 @@ Columns only show and hide: they change no score, N or rank.
   never listed) and pass^3.
 - **Selection.** Axes, benchmark versions and runs can be left out, in the
   *Scoring* dialog. The page's address carries the selection, the rows, the view, the family and measure
-  shown and the unchecked-labels mode.
+  shown, the unchecked-labels mode and whether agents never run are shown.
 
 Time and cost are means per attempt over the observed trials of the tasks
 counted, each with its own count. Steps and Tool calls load later from trajectories on the page; the
