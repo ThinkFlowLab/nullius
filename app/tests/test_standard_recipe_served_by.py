@@ -163,6 +163,16 @@ class TheRecipe(unittest.TestCase):
         self.assertIn(f"--served-by {sent}=openai", out["script"])
         self.assertEqual(recipe.compile(a_recipe(), defs())["served_models"]["model"], "openai/gpt-5-mini")
 
+    def test_a_bare_name_is_sent_with_its_maker_on_openrouter_and_one_without_a_known_maker_is_refused(self):
+        r = a_recipe(benchmark="gsm8k", dataset="test", other="opencode", model="gpt-4.1-mini")
+        self.assertIn(" --model openai/gpt-4.1-mini ", recipe.compile(r)["script"])
+        r = a_recipe(benchmark="simpleqa", dataset="simpleqa", other="opencode", judge_model="gpt-4.1-mini")
+        self.assertIn(" --judge-model openai/gpt-4.1-mini ", recipe.compile(r)["script"])
+        refused = "OpenRouter lists no model mystery-1: enter it as OpenRouter lists it, maker/model."
+        for field in ("model", "judge_model"):
+            with self.subTest(field=field):
+                self.assertIn(refused, [e["message"] for e in recipe.compile(dict(r, **{field: "mystery-1"}))["errors"]])
+
     def test_a_level_compiles_for_each_job_whose_agent_sets_none_of_its_own(self):
         d = defs(judged())
         out = recipe.compile(a_recipe(others=["fake", "nop"], reasoning={"model": "high", "judge": "low"}), d)
