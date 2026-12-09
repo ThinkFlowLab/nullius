@@ -139,13 +139,14 @@ class Client:
         return self.request("GET", "/compare", job=list(job_ids), matched=matched, workspace=workspace)
 
     def leaderboard(self, workspace: Optional[str] = None, *, rows=None, every_task: bool = False, hide_axes=(),
-                    hide_versions=(), hide_runs=(), unchecked_labels: Optional[str] = None) -> dict:
+                    hide_versions=(), hide_runs=(), unchecked_labels: Optional[str] = None, never_run: Optional[str] = None) -> dict:
         """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``rows``: the keys of the rows
         compared on shared tasks, every row by default, none when empty; ``every_task``: the view asked, never ranked; the rest
-        leaves an axis, a ``benchmark@version`` or a run out. ``steps`` and ``calls`` stay uncounted."""
+        leaves an axis, a ``benchmark@version`` or a run out; ``never_run`` ``show`` lists agents with no run too. ``steps``
+        and ``calls`` stay uncounted."""
         return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
                             hide_axis=list(hide_axes), hide_version=list(hide_versions),
-                            hide_run=list(hide_runs), unchecked=unchecked_labels)
+                            hide_run=list(hide_runs), unchecked=unchecked_labels, never_run=never_run)
 
     # judgements: reading one is free, asking is a paid model call for each trial
 
@@ -287,6 +288,7 @@ def main(argv=None) -> int:
     for flag, dest, value in (("hide-axis", "hide_axes", "AXIS"), ("hide-version", "hide_versions", "BENCHMARK@VERSION"), ("hide-run", "hide_runs", "ID")):
         p.add_argument(f"--{flag}", dest=dest, action="append", default=[], metavar=value)
     p.add_argument("--unchecked-labels", choices=("omit", "include"))
+    p.add_argument("--never-run", choices=("hide", "show"))
     p = sub.add_parser("judgements", help="a judge's records for a job")
     p.add_argument("job_id")
     p.add_argument("--lane", choices=("decision", "llm"), default="decision")
@@ -342,7 +344,7 @@ def main(argv=None) -> int:
                    "compare": lambda: nx.compare(*a.job_ids, matched=a.matched, workspace=a.workspace),
                    "leaderboard": lambda: nx.leaderboard(a.workspace, rows=a.rows, every_task=a.every_task, hide_axes=a.hide_axes,
                                                          hide_versions=a.hide_versions, hide_runs=a.hide_runs,
-                                                         unchecked_labels=a.unchecked_labels),
+                                                         unchecked_labels=a.unchecked_labels, never_run=a.never_run),
                    "judgements": lambda: nx.judgements(a.job_id, a.lane, a.workspace),
                    "judge": lambda: (nx.judge(a.job_id, a.trial, a.lane, a.workspace) if a.trial
                                      else nx.judge_job(a.job_id, a.lane, confirm=a.yes, workspace=a.workspace)),

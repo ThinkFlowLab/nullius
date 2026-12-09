@@ -96,8 +96,8 @@ class Calls(Case):
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
                 (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
                 (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], hide_versions=["gaia@v1"],
-                                             hide_runs=["old"], unchecked_labels="include"), "GET", "/leaderboard",
-                 "row=k1&row=k2&tasks=every&hide_axis=Safety&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
+                                             hide_runs=["old"], unchecked_labels="include", never_run="show"), "GET", "/leaderboard",
+                 "row=k1&row=k2&tasks=every&hide_axis=Safety&hide_version=gaia%40v1&hide_run=old&unchecked=include&never_run=show", None),
                 (lambda: self.nx.judgements("j"), "GET", "/jobs/j/judgements", "lane=decision", None),
                 (lambda: self.nx.judgement("j", "t", lane="llm"), "GET", "/jobs/j/trials/t/judgement", "lane=llm", None),
                 (lambda: self.nx.judge("j", "t"), "POST", "/jobs/j/trials/t/judge", "", {"lane": "decision"}),
@@ -271,8 +271,8 @@ class Remote(Case):
         self.assertEqual((json.loads(self.remote("leaderboard")[1]), self.last()["query"]), ({"rows": []}, ""))
         self.remote("leaderboard", "--workspace", "nightly")
         self.assertEqual(self.last()["query"], "workspace=nightly")
-        self.remote("leaderboard", "--row", "k1", "--every-task", "--hide-axis", "Safety", "--unchecked-labels", "include")
-        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_axis=Safety&unchecked=include")
+        self.remote("leaderboard", "--row", "k1", "--every-task", "--hide-axis", "Safety", "--unchecked-labels", "include", "--never-run", "show")
+        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_axis=Safety&unchecked=include&never_run=show")
 
     def test_the_flags_name_the_server_too(self):
         self.answer("GET", "", {"api": 1})
@@ -367,13 +367,13 @@ class McpTools(Case):
         self.answer("POST", "/runs/check", {"ready": True, "confirm": "Run all?"})
         self.call("check_run", {"recipe": "nightly", "where": "bench"})
         self.assertEqual(self.last()["body"], {"recipe": "nightly", "where": "bench"})
-        # the leaderboard: the agents that have a run here, not the whole catalogue
-        self.answer("GET", "/leaderboard", {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}, {"name": "Goose", "rank": None, "has_runs": False}]})
+        # the leaderboard as the server answers it: which agents are rows is the server's, as on the page
+        self.answer("GET", "/leaderboard", {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}]})
         got = self.call("get_leaderboard")["result"]
         self.assertEqual((got["isError"], json.loads(got["content"][0]["text"])), (False, {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}]}))
         # the same cohort and selection as the page and the command, applied by the server before it scores
-        self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include"})
-        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include")
+        self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include", "never_run": "show"})
+        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include&never_run=show")
         self.call("get_leaderboard", {"rows": []})
         self.assertEqual(self.last()["query"], "row=")
 
