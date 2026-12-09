@@ -452,7 +452,7 @@
   <div class="wf-row wf-turns">
     <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Turns</span></div>
     <div class="wf-turns-track">
-      {% for r in turns %}<span class="wf-turn" data-span="{{ r.span.span_id }}" style="--left:{{ r.left_pct }}%;--width:{{ r.width_pct }}%">{{ loop.index }}</span>{% endfor %}
+      {% for r in turns %}<span class="wf-turn small" data-span="{{ r.span.span_id }}" style="--left:{{ r.left_pct }}%;--width:{{ r.width_pct }}%">{{ loop.index }}</span>{% endfor %}
     </div>
     <div class="wf-dur"></div>
   </div>
