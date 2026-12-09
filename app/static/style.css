@@ -866,6 +866,8 @@ button.seg:hover { filter: brightness(1.25); }
 /* texture = timing quality. `outline` rather than `border` throughout: a border
    participates in layout and would widen a percentage-positioned bar. */
 .wf-row.q-measured .wf-bar { background: var(--c); }
+/* An open parent steps back behind its children; collapsed, it stands for them again. */
+.wf-row.q-measured:has(> .wf-gutter .wf-chev):not(.collapsed) .wf-bar { background: color-mix(in srgb, var(--c) 40%, var(--surface-2)); }
 .wf-row.q-inferred .wf-bar {
   background-color: color-mix(in srgb, var(--c) 22%, transparent);
   background-image: repeating-linear-gradient(45deg,
