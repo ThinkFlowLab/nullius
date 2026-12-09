@@ -21,7 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from nullius import execution, hosts, workspace, workspace_cli
+from nullius import execution, hosts, prerequisites, workspace, workspace_cli
 from nullius.runs import parse
 from .test_routes import web
 
@@ -82,6 +82,8 @@ class RunRoutes(unittest.TestCase):
             return 0, ""
         self.stack.enter_context(patch.object(execution, "subprocess_run", run))
         self.stack.enter_context(patch.object(execution, "docker_here", lambda sh, needs="": None))           # docker answers here, as the probe says it does there
+        for check in ("check_here", "check_host"):                       # each machine said to lack nothing: /run asks them
+            self.stack.enter_context(patch.object(prerequisites, check, lambda *a, **k: []))
         self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: self.adopted.extend(ex.jobs for ex in runs)))
         self.adopted = []
         self.client = web.app.test_client()
@@ -185,6 +187,15 @@ class RunRoutes(unittest.TestCase):
         self.assertEqual(self.post({"name": "bad name", "script": "true", "where": "local"}).status_code, 400)
         self.assertEqual(self.post({"name": "x", "script": "true"}, headers={"Origin": "http://localhost"}).status_code, 403)          # no token
         self.assertEqual(self.post({"name": "x", "script": "true"}, environ_base={"REMOTE_ADDR": "10.0.0.7"}).status_code, 403)       # not loopback
+        self.assertFalse((self.tmp / "runs" / "x").exists())
+
+    def test_a_harbor_run_whose_machine_lacks_what_it_needs_is_refused_and_nothing_starts(self):
+        """/run asks the machine again, as Review asked it (``execute.start``): one short is a 409 that names it."""
+        with patch.object(prerequisites, "check_here", lambda *a, **k: [prerequisites.row("docker", "missing", "docker does not answer")]):
+            r = self.post({"name": "x", "script": "true", "where": "local"})
+        self.assertEqual((r.status_code, r.json["ready"], r.json["error"]), (409, False, "A machine lacks what this recipe needs: see machines."))
+        self.assertEqual([(m["where"], [x["detail"] for x in m["rows"] if x["state"] == "missing"]) for m in r.json["machines"]], [("local", ["docker does not answer"])])
+        self.assertEqual(dict(execution.EXECUTIONS), {})
         self.assertFalse((self.tmp / "runs" / "x").exists())
 
     def test_a_name_still_running_or_used_before_is_refused_and_nothing_starts(self):
@@ -1308,6 +1319,8 @@ class ResumeIntoWorkspace(unittest.TestCase):
         self.stack.enter_context(patch.object(web.shared, "WS_HOME", self.home))
         self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
         self.stack.enter_context(patch.object(web.app, "run", lambda **kw: None))       # main() serves nothing
+        for check in ("check_here", "check_host"):                       # each machine said to lack nothing: /run asks them
+            self.stack.enter_context(patch.object(prerequisites, check, lambda *a, **k: []))
         roots = [self.tmp / "a", self.tmp / "b"]
         for r in roots:
             r.mkdir()

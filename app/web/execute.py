@@ -28,7 +28,8 @@ def run_start():
     as every mutation: form token, same origin, and a loopback client -
     running is writing to a machine. A recipe of the standard is checked here
     as the API checks it (``checked``, ``review_problem``), ``confirm`` being the
-    yes to its question: a page is not trusted to have asked."""
+    yes to its question: a page is not trusted to have asked. A Harbor recipe's
+    machine is asked again too; its question is the page's alone."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
@@ -76,6 +77,12 @@ def start(body: dict, review: bool = False):
     pin, problem = harbor_source.pin_of(recipe.get("harbor"))
     if problem:
         return jsonify(ok=False, error=problem), 400
+    # its machine asked again, as Review asked it; its question is the page's alone (command-builder-core.js, runnable)
+    if review:
+        from . import builder          # here: builder imports this module
+        asked = builder.prerequisites_of({"recipe": {**recipe, "where": where}})
+        if not asked["ready"]:
+            return jsonify(ok=False, error=review_problem(False, "", None), machines=asked["machines"], ready=False), 409
     # a local task folder as the server reads it, absolute: the check runs from here, the part from its run directory
     tasks = str(body.get("tasks") or "")
     tasks = os.path.abspath(os.path.expanduser(tasks)) if tasks else ""

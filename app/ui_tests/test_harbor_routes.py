@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib import error
 
-from nullius import execution, gitrefs
+from nullius import execution, gitrefs, prerequisites
 from nullius.harbor import source
 from tests import fake_harbor
 from .test_routes import web
@@ -41,6 +41,8 @@ class HarborRoutes(unittest.TestCase):
             return ex
         self.stack.enter_context(patch.object(execution.Execution, "start", start))
         self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
+        for check in ("check_here", "check_host"):                       # each machine said to lack nothing: /run asks them
+            self.stack.enter_context(patch.object(prerequisites, check, lambda *a, **k: []))
         self.client = web.app.test_client()
         r = self.client.get("/new-run"); self.addCleanup(r.close)
         with self.client.session_transaction() as s:
