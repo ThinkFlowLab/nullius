@@ -1,9 +1,14 @@
 """Percentage formatting and competition ranking."""
 from __future__ import annotations
+from decimal import ROUND_HALF_UP, Decimal
 
 
 def percent(value):
-    return f"{100 * value:.1f}".rstrip("0").rstrip(".") + "%" if value is not None else "—"
+    if value is None:
+        return "—"
+    # Match the page's toFixed(1), including binary-float values just off a tie.
+    rounded = Decimal(100 * value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{rounded:f}".rstrip("0").rstrip(".") + "%" if rounded else "0%"
 
 
 def level(value):
