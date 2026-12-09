@@ -354,8 +354,6 @@
     return select('Provider', 'provider', current, [...have.map(p => [p, C.labelOf(p)]),
       ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])], 'Choose a provider');
   };
-  // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
-  // ones that have not proved the ports it needs shown greyed, with the reasons - a model and a scope.
   // the first clause of a long description, for a line; the whole goes in its title
   // Only credentials needing attention belong in the builder. Without a dataset's default
   // environment, a credential may be needed; task setup decides. Shared requirements appear once.

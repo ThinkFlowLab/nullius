@@ -1098,7 +1098,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         turns = None
     limit = recipe.get("limit")
     if limit not in ("", None) and _int(limit, 1) is None:
-        # the noun of the field's own label (command-builder.js, unitsOf): Original's when it alone runs, an own agent counted as it
+        # the noun of the field's own label (recipe/stages.js, unitsOf): Original's when it alone runs, an own agent counted as it
         alone = refs and {"original" if ref == "original" or (":" in ref and definitions.own_agent(base, ref)) else ref for ref in refs} == {"original"}
         units = (((b.get("setups") or {}).get("original") or {}).get("units") if alone else None) or b.get("units") or {}
         add("limits", f"Number of {units.get('nouns', 'units')}: a whole number of at least 1, or empty for all.", field="limit")
@@ -1571,7 +1571,7 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     if not _NAME.match(name):
         add("limits", "The recipe's name may hold letters, digits, dots, dashes and underscores.")
     if recipe.get("limit") not in ("", None) and _int(recipe.get("limit"), 1) is None:
-        # in the suite's noun, at its field (command-builder.js, unitsOf): each member's own says it in its own
+        # in the suite's noun, at its field (recipe/stages.js, unitsOf): each member's own says it in its own
         add("limits", "Number of tasks: a whole number of at least 1, or empty for all.", field="limit")
     title = f"{s['label']} {s['version']}"
     rows = suites.groups(s, d["benchmark"])
