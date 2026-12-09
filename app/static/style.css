@@ -899,6 +899,7 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.k-tool::before { background: var(--span-tool); }
 .chip.k-subagent::before { background: var(--span-subagent); }
 .chip.k-simulated_user::before { background: var(--rate_limited); }
+.chip.k-model_list::before,
 .chip.k-session::before,
 .chip.k-user_message::before,
 .chip.k-compaction::before,
@@ -1444,8 +1445,22 @@ a.chip { text-decoration: none; }
 .chart .k-tool { --c: var(--span-tool); }
 .chart .k-subagent { --c: var(--span-subagent); }
 .chart .k-simulated_user { --c: var(--rate_limited); }
-.chart .k-session, .chart .k-user_message, .chart .k-compaction,
+.chart .k-session, .chart .k-user_message, .chart .k-compaction, .chart .k-model_list,
 .chart .k-group { --c: var(--span-neutral); }
+/* A chip, hovered, fades the other kinds, as the time strip's chips do. */
+.chart:has(.chart-legend .chip.k-llm_request:hover) :is(.ch-seg, .ch-line):not(.k-llm_request),
+.chart:has(.chart-legend .chip.k-reasoning:hover) :is(.ch-seg, .ch-line):not(.k-reasoning),
+.chart:has(.chart-legend .chip.k-output:hover) :is(.ch-seg, .ch-line):not(.k-output),
+.chart:has(.chart-legend .chip.k-tool:hover) :is(.ch-seg, .ch-line):not(.k-tool),
+.chart:has(.chart-legend .chip.k-subagent:hover) :is(.ch-seg, .ch-line):not(.k-subagent),
+.chart:has(.chart-legend .chip.k-simulated_user:hover) :is(.ch-seg, .ch-line):not(.k-simulated_user),
+.chart:has(.chart-legend .chip.k-model_list:hover) :is(.ch-seg, .ch-line):not(.k-model_list),
+.chart:has(.chart-legend .chip.k-session:hover) :is(.ch-seg, .ch-line):not(.k-session),
+.chart:has(.chart-legend .chip.k-user_message:hover) :is(.ch-seg, .ch-line):not(.k-user_message),
+.chart:has(.chart-legend .chip.k-compaction:hover) :is(.ch-seg, .ch-line):not(.k-compaction),
+.chart:has(.chart-legend .chip.k-group:hover) :is(.ch-seg, .ch-line):not(.k-group) {
+  opacity: .12;
+}
 
 /* Bars: each fills its bin, since the bins are one continuous axis and a bar is the
    range it stands on; rounded only at the data end, and split from the segment below
