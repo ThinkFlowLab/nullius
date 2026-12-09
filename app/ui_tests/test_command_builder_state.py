@@ -123,8 +123,8 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'const back=C.fromJSON(JSON.stringify(r));'
                       'const d=C.unpackDraft(C.packDraft({recipe:r,step:C.STEP.model,tab:"select"}),{});'
                       'process.stdout.write(JSON.stringify([[back.repeat,back.judge_model,back.simulator_model],'
-                      '[d.recipe.repeat,d.recipe.judge_model,d.recipe.simulator_model],C.fromJSON(JSON.stringify(Object.assign(r,{repeat:99}))).repeat]));')
-        self.assertEqual(out, [[3, "openai/gpt-5", "openai/gpt-4.1"], [3, "openai/gpt-5", "openai/gpt-4.1"], None])
+                      '[d.recipe.repeat,d.recipe.judge_model,d.recipe.simulator_model],C.fromJSON(JSON.stringify(Object.assign(r,{repeat:99}))).repeat,C.fromJSON(JSON.stringify(Object.assign(r,{repeat:0}))).repeat]));')
+        self.assertEqual(out, [[3, "openai/gpt-5", "openai/gpt-4.1"], [3, "openai/gpt-5", "openai/gpt-4.1"], 99, None])
         out = self.js('const r=C.createStandard("gsm8k");r.retries=2;'
                       'process.stdout.write(JSON.stringify([C.fromJSON(JSON.stringify(r)).retries,'
                       'C.fromJSON(JSON.stringify(Object.assign(r,{retries:10}))).retries,"retries" in C.createStandard("gsm8k")]));')
