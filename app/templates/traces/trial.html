@@ -783,7 +783,8 @@
   toggleAll.addEventListener('click', () => {
     allCollapsed = !allCollapsed;
     holdPage();
-    rows.forEach(r => { if (kids.has(r.dataset.span)) setCollapsed(r, allCollapsed); });
+    // The top row stays open: collapsed, it would leave one bar and nothing to compare.
+    rows.forEach(r => { if (kids.has(r.dataset.span)) setCollapsed(r, allCollapsed && byId.has(r.dataset.parent)); });
     applyVisibility();
     toggleAll.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
   });
