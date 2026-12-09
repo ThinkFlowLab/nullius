@@ -98,6 +98,12 @@ class Store(Scratch):
         self.assertEqual(list(got["changed"]), ["b"])
         self.assertNotEqual(got["changed"]["b"], b_id)
         self.assertEqual(self.doc()["data"]["notes"]["files"], 3)
+        # what the trial's copy keeps of the folder is in the id too: a file's executable bit, an empty folder
+        ids = [got["task"]["id"]]
+        for change in (lambda: os.chmod(Path(self.notes, "c.txt"), 0o755), lambda: os.mkdir(Path(self.notes, "empty"))):
+            change()
+            ids.append(store.save(KEY, task("a", data=["notes"]), {"notes": self.notes}, was="a")["task"]["id"])
+        self.assertEqual(len(set(ids)), 3, ids)
 
     def test_a_removed_task_takes_what_only_it_named_and_the_last_removes_the_benchmark(self):
         store.save(KEY, task("one", data=["notes"], environment={"dockerfile": "RUN true\n"}), {"notes": self.notes})

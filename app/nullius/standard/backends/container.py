@@ -1511,13 +1511,18 @@ def task_env_problems(env, reserved: Iterable[str] = ()) -> List[str]:
 
 def own_context(path: str) -> Dict[str, str]:
     """An own image's build context: every file of its folder, by its path
-    there, and its sha256."""
+    there, and its sha256, ``+x`` after it when it is executable; an empty
+    folder by its path and a ``/``. What a copy of it keeps: its modes, its
+    empty folders."""
     out = {}
     for d, dirs, files in os.walk(path):
         dirs.sort()
+        if d != path and not dirs and not files:
+            out[os.path.relpath(d, path) + "/"] = "folder"
         for f in sorted(files):
             p = os.path.join(d, f)
-            out[os.path.relpath(p, path)] = "link:" + os.readlink(p) if os.path.islink(p) else ondisk.sha256_of(p)
+            out[os.path.relpath(p, path)] = ("link:" + os.readlink(p) if os.path.islink(p) else
+                                             ondisk.sha256_of(p) + ("+x" if os.stat(p).st_mode & stat.S_IXUSR else ""))
     return out
 
 
