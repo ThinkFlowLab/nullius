@@ -718,7 +718,7 @@ A benchmark's folder holds `upstream-settings.json`: every setting of every eval
 | `values`, `default` | What it may be, what it is |
 | `nullius` | Exactly one of `option:<name>`, `setup:original` or `setup:model`, `dataset:<id>`, `fixed:<value> - <why>`, `not offered - <why>` |
 
-`cli check` refuses a benchmark without it, a row without a decision, and a decision naming an option, setup or dataset no version has. What each `original` runs is on its page under [Supported benchmarks](benchmarks/supported/README.md).
+A benchmark with no `upstream.repository` has none. `cli check` refuses any other without it, a row without a decision, and a decision naming an option, setup or dataset no version has. What each `original` runs is on its page under [Supported benchmarks](benchmarks/supported/README.md).
 
 ## Controls and proofs
 

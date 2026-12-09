@@ -41,7 +41,7 @@ packages = [
   "nullius.judge", "nullius.leaderboard", "nullius.recipes", "nullius.runs",
   "nullius.standard", "nullius.standard.backends", "nullius.standard.calls",
   "nullius.standard.contract", "nullius.standard.pages", "nullius.standard.proofs",
-  "nullius.standard.protocols", "nullius.standard.requirements", "nullius.standard.runner",
+  "nullius.standard.protocols", "nullius.standard.requirements", "nullius.standard.runner", "nullius.standard.tasks",
   "nullius.traces", "_nullius_app", "_nullius_app.web",
 ]
 

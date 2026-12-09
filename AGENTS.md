@@ -63,7 +63,7 @@ is: `grep -m1 '"""' app/nullius/*.py app/nullius/runs/*.py`.
 | `app/nullius/catalogue/` | A folder per entry under `benchmarks/`, `agents/`, `modules/`: its definition and code |
 | `app/nullius/recipes/`, `harbor/` | What the builder offers and saves; the Harbor a recipe pins |
 | `app/nullius/judge/` | Questions to a judge model |
-| `app/nullius/standard/` | The standard: `contract/`, `requirements/`, `protocols/`, `calls/`, `backends/`, `runner/`, `proofs/`, `pages/`, whose imports never loop, and the conformance `kits/` |
+| `app/nullius/standard/` | The standard: `contract/`, `requirements/`, `protocols/`, `calls/`, `backends/`, `runner/`, `proofs/`, `pages/`, `tasks/` (a person's own tasks), whose imports never loop, and the conformance `kits/` |
 | `app/web/` | One module per area; `core` is the application, `shared` what pages share. Write `shared.STATE`, so one patch reaches all |
 | `app/templates/`, `app/static/` | The interface, under the same names |
 | `app/tests/`, `app/ui_tests/` | Backend and route suites; fixtures are small and hand-made |

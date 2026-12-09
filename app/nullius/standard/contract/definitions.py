@@ -1616,8 +1616,9 @@ def settings_problems(versions: List[dict]) -> List[str]:
     ``fixed:<value> - <why>`` or ``not offered - <why>``; an option, setup or
     dataset named must be one some version of the benchmark has. ``versions``:
     the benchmark resolved at each of its versions. Missing, it is a problem:
-    a benchmark's settings are inventoried before it counts as imported."""
-    if not versions:
+    a benchmark's settings are inventoried before it counts as imported. A
+    benchmark with no upstream repository (a person's own tasks) has none."""
+    if not versions or not any((v.get("upstream") or {}).get("repository") for v in versions):
         return []
     here = versions[0].get("_here") or ""
     path = os.path.join(here, SETTINGS_FILE)

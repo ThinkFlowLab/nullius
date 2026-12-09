@@ -705,14 +705,14 @@ def check_env(job: str) -> dict:
             CHECK_ENGINE: json.dumps(["env", *xdg, *check_start(job)])}
 
 
-def check_argv(workdir: str, here: List[str], inside: List[str]) -> List[str]:
+def check_argv(workdir: str, here: List[str], inside: List[str], image: Optional[str] = None) -> List[str]:
     """With CHECK_IMAGE, run in a throwaway container with no network or
-    capabilities and only the workspace mounted. Otherwise return ``here``."""
-    image = os.environ.get(CHECK_IMAGE)
-    if not image:
+    capabilities and only the workspace mounted. Otherwise return ``here``.
+    ``image``: the unit's environment's, built on that base, in its place."""
+    if not os.environ.get(CHECK_IMAGE):
         return list(here)
     start = json.loads(os.environ[CHECK_ENGINE]) if os.environ.get(CHECK_ENGINE) else check_start()
-    return [*start, "-v", f"{workdir}:{workdir}:rw", "-w", workdir, image, *inside]
+    return [*start, "-v", f"{workdir}:{workdir}:rw", "-w", workdir, image or os.environ[CHECK_IMAGE], *inside]
 
 
 # where this machine gets its packages from, passed by name: a proxy's URL may hold its password
