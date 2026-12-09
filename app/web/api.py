@@ -30,7 +30,7 @@ from urllib.parse import quote
 from flask import Response, after_this_request, g, request
 from werkzeug.exceptions import HTTPException, NotFound
 
-from nullius import access, execution, providers
+from nullius import access, execution
 from nullius.catalogue import catalog
 from nullius.compare import cli as compare_cli, comparison
 from nullius.judge import client as judge_client, store as judge_store
@@ -45,7 +45,7 @@ from nullius.standard.runner import sets as task_sets
 from nullius import workspace, workspace_cli
 
 from .core import app
-from . import builder, execute, judge, runs, shared, traces, workspaces
+from . import execute, judge, runs, shared, traces, workspaces
 
 PREFIX = "/api/v1"
 app.logger.setLevel(logging.INFO)           # else the log drops what a token did (_logged)
@@ -440,33 +440,13 @@ def _recipe_of(body: dict) -> dict:
     return {**recipe, "name": name}
 
 
-def _compiled(recipe: dict) -> tuple:
-    """(what Run posts, the check's document without its machines, the compile) for one recipe of the standard.
-    A Harbor recipe is compiled by the builder's page, not here: it is started from the builder."""
+def _checked(recipe: dict) -> tuple:
+    """(what Run posts, the whole check: ``execute.checked``) for one recipe of the standard. A Harbor recipe
+    is compiled by the builder's page, not here: it is started from the builder."""
     if recipe.get("harness") != standard_recipe.HARNESS:
         raise _Refused(400, STANDARD_ONLY)
-    out = execute.compiled(recipe)
     post = {"name": recipe.get("name"), "where": recipe.get("where"), "recipe": recipe}
-    return post, {"errors": [e["message"] for e in out["errors"]], "notes": out["notes"], "review": out["review"],
-                  "jobs": out["jobs"], "confirm": out["confirm"] or ""}, out
-
-
-def _checked(recipe: dict) -> tuple:
-    """(what Run posts, the whole check): the compile, then what each machine has when the recipe compiles."""
-    post, doc, out = _compiled(recipe)
-    machines = {"machines": [], "ready": False, "errors": [], "notes": []}
-    provider, endpoint = recipe.get("provider"), recipe.get("endpoint")
-    if not doc["errors"]:
-        missing = execute.providers_problem(recipe, out)      # controls alone call no model
-        if missing:
-            doc["errors"].append(missing)
-    if not doc["errors"]:
-        choice = providers.choice(str(provider or ""), str(endpoint or ""))
-        machines = builder.prerequisites_of({"recipe": recipe, "provider": choice}, out)
-    doc["errors"] += machines.get("errors") or []
-    doc["notes"] += machines.get("notes") or []
-    doc.update(machines=machines["machines"], ready=bool(machines.get("ready")) and not doc["errors"])
-    return post, doc
+    return post, execute.checked(recipe)[0]
 
 
 @app.route(PREFIX + "/runs/check", methods=["POST"])

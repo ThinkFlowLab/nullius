@@ -312,8 +312,8 @@ def new_run_prerequisites():
 
 
 def prerequisites_of(body: dict, out=None) -> dict:
-    """``new_run_prerequisites`` past its guards, for the page, the API (``web/api.py``) and Run
-    (``web/execute.py``). ``out``: the recipe compiled already (``execute.compiled``), not compiled again."""
+    """``new_run_prerequisites`` past its guards, for the page and ``execute.checked`` (the API, Run).
+    ``out``: the recipe compiled already (``execute.compiled``), not compiled again."""
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
     if len(json.dumps(recipe)) > 200_000:
         abort(413)

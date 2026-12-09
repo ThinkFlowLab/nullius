@@ -26,9 +26,9 @@ def run_start():
     the workspace its jobs go into, made under that name when there is none,
     in place of the open one (the API sends it; the builder does not). Same guards
     as every mutation: form token, same origin, and a loopback client -
-    running is writing to a machine. A recipe of the standard is refused here
-    as the API refuses it (``review_problem``), ``confirm`` being the yes to its
-    question: a page is not trusted to have asked."""
+    running is writing to a machine. A recipe of the standard is checked here
+    as the API checks it (``checked``, ``review_problem``), ``confirm`` being the
+    yes to its question: a page is not trusted to have asked."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
@@ -181,28 +181,21 @@ def review_problem(ready: bool, question: str, confirm) -> str:
 
 
 def _start_standard(recipe: dict, into: str = "", review: bool = False, confirm=None):
-    """The standard: compiled here from its definitions; on
+    """The standard: compiled here from its definitions (``checked``); on
     this machine, a host, or split over several - one run per machine, every
     one checked before any starts. ``into``: the workspace its jobs go into (``begin``).
-    ``review``: its machines are asked first, and its question answered by ``confirm`` (``review_problem``)."""
+    ``review``: its machines are asked too, and its question answered by ``confirm`` (``review_problem``)."""
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
-    out = compiled(recipe)
-    if out["errors"]:
-        return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
-    # a run of controls calls no model: it is handed no key, so none need be set
-    missing = providers_problem(recipe, out)
-    if missing:
-        return jsonify(ok=False, error=missing), 400
+    doc, out = checked(recipe, machines=review)
+    if doc["errors"]:
+        return jsonify(ok=False, error=" ".join(doc["errors"])), 400
     plans, problem = standard_plans(recipe, out, {h.entry for h in _hosts()})
     if problem:
         return jsonify(ok=False, error=problem), 400
-    if review:
-        from . import builder          # here: builder imports this module
-        machines = builder.prerequisites_of({"recipe": recipe}, out)
-        problem = review_problem(machines["ready"], out["confirm"], confirm)
-        if problem:
-            return jsonify(ok=False, error=problem, machines=machines["machines"]), 409
+    problem = review and review_problem(doc["ready"], doc["confirm"], confirm)
+    if problem:
+        return jsonify(ok=False, error=problem, machines=doc["machines"]), 409
     if len(plans) == 1:
         return _start(plans[0], into)
     started, problem, status = begin(plans, into)
@@ -280,6 +273,28 @@ def compiled(recipe: dict) -> dict:
     says: its docker, Boat and its sizes, the price list, an endpoint an Offline run refuses."""
     return standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
                                    boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
+
+
+def checked(recipe: dict, machines: bool = True) -> tuple:
+    """(the check, the compile) of a recipe of the standard: what Review shows before Run, {errors, notes, review,
+    jobs, confirm, machines, ready}. The compile, then its providers' keys, then, when it compiles and ``machines``,
+    what each machine has (``builder.prerequisites_of``). For the API's check and start and the page's Run."""
+    from . import builder          # here: builder imports this module
+    out = compiled(recipe)
+    doc = {"errors": [e["message"] for e in out["errors"]], "notes": list(out["notes"]), "review": out["review"],
+           "jobs": out["jobs"], "confirm": out["confirm"] or ""}
+    asked = {"machines": [], "ready": False, "errors": [], "notes": []}
+    if not doc["errors"]:
+        missing = providers_problem(recipe, out)      # controls alone call no model
+        if missing:
+            doc["errors"].append(missing)
+    if not doc["errors"] and machines:
+        choice = providers.choice(str(recipe.get("provider") or ""), str(recipe.get("endpoint") or ""))
+        asked = builder.prerequisites_of({"recipe": recipe, "provider": choice}, out)
+    doc["errors"] += asked.get("errors") or []
+    doc["notes"] += asked.get("notes") or []
+    doc.update(machines=asked["machines"], ready=bool(asked.get("ready")) and not doc["errors"])
+    return doc, out
 
 
 def begin(plans: list, into: str = "") -> tuple:
