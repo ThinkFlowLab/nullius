@@ -779,6 +779,13 @@ button.seg:hover { filter: brightness(1.25); }
 
 .wf-row { min-height: 24px; position: relative; }
 .wf-activity { border-bottom: 1px solid var(--border-soft); padding: .2rem 0; }
+.wf-row.wf-turns:hover { background: none; }
+.wf-turns-track { position: relative; height: 18px; }
+.wf-turn {
+  position: absolute; top: 0; bottom: 0; left: var(--left); width: var(--width); min-width: 2px;
+  overflow: hidden; text-align: center; border-radius: 3px; cursor: pointer;
+  background: var(--span-neutral); color: var(--bg);
+}
 .wf-row.wf-activity:hover { background: none; }
 .wf-activity-track { position: relative; cursor: crosshair; }
 .wf-activity-chart { width: 100%; height: 40px; display: block; }
@@ -883,7 +890,7 @@ button.seg:hover { filter: brightness(1.25); }
   font-size: .8rem; white-space: nowrap;
 }
 
-.wf-toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; }
+.wf-toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; margin-bottom: .75rem; }
 
 /* legend swatches reuse .chip's dot */
 .chip.k-llm_request::before { background: var(--span-llm); }
