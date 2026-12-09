@@ -39,5 +39,7 @@
     (next ? next.querySelector('input') : add)?.focus();          // the keyboard stays in the rows
   });
   rows.addEventListener('input', e => { if (e.target.list) nulliusDirectories(e.target); });
-  if (location.hash === '#' + form.id && !readonly) form.querySelector('textarea:not(:disabled), input:not([type=hidden]):not(:disabled)')?.focus({preventScroll: true});
+  // after the browser's own move to the fragment, which leaves the focus on the body
+  if (location.hash === '#' + form.id && !readonly) addEventListener('load', () => setTimeout(() =>
+    form.querySelector('textarea:not(:disabled), input:not([type=hidden]):not(:disabled)')?.focus({preventScroll: true})));
 })();

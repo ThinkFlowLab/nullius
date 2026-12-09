@@ -1,5 +1,6 @@
 /* The Playground (templates/playground/playground.html): placement only, its parts are the shared ones. */
 .pg-section { margin: 0 0 28px; }
+#pg-form { scroll-margin-top: calc(var(--topbar-height) + 24px); }   /* landed on, below the top bar */
 .pg-fields { margin: 8px 0 16px; }
 .pg-data-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto; gap: 8px; align-items: center; margin: 0 0 8px; }
 .pg-save { display: flex; justify-content: flex-end; gap: 10px; margin: 16px 0 0; }
