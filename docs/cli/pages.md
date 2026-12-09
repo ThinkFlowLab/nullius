@@ -10,13 +10,14 @@ Each page's command, or why there is none.
 | `/job/<id>` | `nullius runs show <root> <id> [--json]` |
 | `/trial/<job>/<trial>` | `nullius runs show <root> <job> <trial> [--json]` |
 | A trial's Conversation, by call | `nullius runs show <root> <job> <trial> --calls` |
-| `/leaderboard?row=&tasks=&hide_axis=&hide_version=&hide_run=&unchecked=&never_run=`; `&measure=mean_score` and `&family=domains` show the other of the two numbers and of the two families the command prints | `nullius leaderboard <root>... [--row KEY]... [--every-task] [--hide-axis AXIS] [--hide-version BENCHMARK@VERSION] [--hide-run ID] [--never-run hide\|show] [--unchecked-labels omit\|include] [--json]`; its *Scoring* dialog holds `row` (*Agents*), `hide_axis`, `hide_version`, `hide_run`, `tasks`, `never_run` (*Agents never run*), `measure` and `unchecked`, and *Function*, a weight of the matrix or of the vector, *Normalize* and *Reset*: `--function counts\|vector\|matrix`, `--weight BENCHMARK:AXIS=NUMBER`, `--axis-weight AXIS=NUMBER`, `--normalize-weights`, `--reset-weights`, all saved by its *Apply* as by one command; `nullius remote leaderboard` against a served Nullius |
+| `/leaderboard?suite=&row=&tasks=&hide_axis=&hide_version=&hide_run=&unchecked=&never_run=`; `&measure=mean_score` and `&family=domains` show the other of the two numbers and of the two families the command prints | `nullius leaderboard <root>... [--suite KEY@VERSION] [--row KEY]... [--every-task] [--hide-axis AXIS] [--hide-version BENCHMARK@VERSION] [--hide-run ID] [--never-run hide\|show] [--unchecked-labels omit\|include] [--json]`; its *Scoring* dialog holds `suite`, `row` (*Agents*), `hide_axis`, `hide_version`, `hide_run`, `tasks`, `never_run` (*Agents never run*), `measure` and `unchecked`, and *Function*, a weight of the matrix or of the vector, *Normalize* and *Reset*: `--function counts\|vector\|matrix`, `--weight BENCHMARK:AXIS=NUMBER`, `--axis-weight AXIS=NUMBER`, `--normalize-weights`, `--reset-weights`, all saved by its *Apply* as by one command; `nullius remote leaderboard` against a served Nullius |
 | `/compare` | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]... [--json]` |
 | `/workspaces/open/<name>` | `nullius serve <root>...`, `WORKSPACE=<name>` |
 | `/workspaces` | `nullius workspace list [--home DIR] [--json]` |
 | Settings popup (`/settings` opens it) | User `settings.json`, or the environment; `nullius paths` locates the file |
 | Settings, API access | `nullius access create`, `list`, `revoke` |
-| `/benchmarks` | `nullius standard list` for standard entries; Harbor entries on the page |
+| `/benchmarks` | `nullius standard list` for standard entries and suites; Harbor entries on the page |
+| `/suites/<key>` | `nullius standard list`; its *Leaderboard*, `nullius leaderboard <root>... --suite KEY@VERSION` |
 | `/agents`, `/modules` | `nullius standard list` includes agents, Modules and their proven ports |
 | A benchmark's *Task sets* | `nullius standard set list KEY` ([Task sets](task-sets.md)) |
 | `/benchmarks/<key>/tasks/<dataset>` | `nullius standard units KEY --dataset D`; a set's, `set show KEY NAME` |

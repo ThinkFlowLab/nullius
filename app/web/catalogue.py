@@ -75,7 +75,7 @@ def suite_page(key):
               "datasets": ", ".join(said(d) for d in m["datasets"]), "tasks": {"text": m["tasks"], "value": m["tasks"]},
               "runs": "Unsupported" if all(d["gone"] for d in m["datasets"]) else "Its own procedure" if m["setup"] else "The participant"}
              for m in page["members"]]
-    return render_template("catalogue/suite.html", s=s, items=items)
+    return render_template("catalogue/suite.html", s=s, items=items, board=url_for("leaderboard", suite=f"{s['key']}@{s['version']}"))
 
 
 NEEDS_NOTHING = ("none", "Nothing")   # the Needs filter's value for a benchmark that needs nothing of a machine

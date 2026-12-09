@@ -12,8 +12,9 @@ from . import board, labels as labelling, service, weighting, weights
 
 def options(parser):
     """The Leaderboard's input contract as options, the page's query string by other names."""
+    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: its tasks alone, each row's Suite line over all of them; KEY is its default version")
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
-    parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked")
+    parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked; under --suite the Suite line still ranks the rows")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
     parser.add_argument("--hide-version", dest="hide_versions", action="append", default=[], metavar="BENCHMARK@VERSION", help="leave a benchmark version's runs out")
     parser.add_argument("--hide-run", dest="hide_runs", action="append", default=[], metavar="ID", help="leave a run out, so another may count")
@@ -41,7 +42,7 @@ def axis_weight(text):
 
 
 def chosen(args) -> dict:
-    return {name: getattr(args, name) for name in (*service.QUERY.values(), "tasks", "unchecked", "never_run")}
+    return {name: getattr(args, name) for name in ("suite", *service.QUERY.values(), "tasks", "unchecked", "never_run")}
 
 
 def _rates(cell):
@@ -61,11 +62,18 @@ def _lines(result, row):
     # a row outside the view still says why: a run that cannot score has its warning
     for warning in row["warnings"]:
         yield f"  Warning: {warning}"
+    own = row["suite"]
+    if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
+        yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{own['n']} tasks · {own['supported']} supported"
+               f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] for b in own['benchmarks'])}" if own["benchmarks"] else "")
+               + f" · {own['unmeasured']} unmeasured")
+        if own["supported"] < own["n"]:
+            yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{own['supported']} supported"
     if not view:
         return
     counted = lambda cell: f"{cell['n']} shared" if shared else f"{cell['n']} tasks, not comparable"
     for family in labelling.FAMILIES:
-        cell, rank = view["overall"][family], row["rank"][family]
+        cell, rank = view["overall"][family], None if result["suite"] else row["rank"][family]       # a suite's board ranks by its Suite line
         yield f"  {family.capitalize()} overall: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · rank {rank}" if rank else "")
     yield f"  pass^3: {_pass3(view['pass3'])}"
     for axis in result["axes"]:
@@ -83,7 +91,7 @@ def _lines(result, row):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nullius leaderboard", description=__doc__,
-        epilog="Exit 0: read; 2: usage, an unknown row or axis; 3: missing root. Rows are compared on the tasks they all evaluated; --json holds both views.")
+        epilog="Exit 0: read; 2: usage, an unknown suite, row or axis; 3: missing root. Rows are compared on the tasks they all evaluated; --json holds both views.")
     parser.add_argument("roots", nargs="*", help="result roots in one workspace; omit for none, or catalogue rows alone with --never-run show")
     options(parser)
     parser.add_argument("--function", choices=tuple(weighting.FUNCTIONS), help="the scoring function, saved in the profile, counts at first. counts: each task once; "
@@ -113,6 +121,8 @@ def main(argv=None):
     for line in filter(None, (result["notice"], *result["warnings"], result["empty"])):
         print(line)
     shared = result["tasks"] == "shared"
+    if result["suite"]:
+        print("Suite: " + next(s["name"] for s in result["suites"] if s["id"] == result["suite"]))
     print(("Shared tasks" if shared else "Every task (not comparable)") + f" · unchecked labels: {result['unchecked']}")
     matrix = result["weights"]
     print(" · ".join(filter(None, (f"Function: {matrix['name']}", matrix["note"]))))
@@ -134,7 +144,9 @@ def main(argv=None):
         print(f"{axis}: {result['about'][axis]['definition']}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
-        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(overall)}")
+        # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
+        lead = row["suite"]["resolved"] if row["suite"] else None if result["suite"] else overall
+        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0
