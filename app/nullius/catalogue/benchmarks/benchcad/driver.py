@@ -60,7 +60,7 @@ with contextlib.redirect_stdout(sys.stderr):        # stdout carries the replies
     from pipeline.agentic import SYSTEM_SUFFIX, _quadrants
     from pipeline.prompt import USER_PROMPT
     from pipeline.prompt import build as build_prompt
-    from nullius.standard.backends.container import CHECK_IMAGE, check_argv
+    from nullius.standard.backends.container import CHECK_IMAGE, check_argv, env_tag
 
 CONFIG = os.path.join(V2C, "configs", "prod.yaml")        # what benchcad.py, the README's command, runs
 with open(CONFIG) as f:
@@ -68,6 +68,14 @@ with open(CONFIG) as f:
 EXEC_TIMEOUT = GEN["exec_timeout"]
 CACHE = os.path.join(UPSTREAM, ".benchcad-data", SOURCE["revision"])
 SCORE = os.environ.get("NULLIUS_OPTION_SCORE", "iou")              # main.py's --score: iou (its default) or composite
+
+# The runner hands a driver's checks the run's base image, which has no CadQuery: a program is executed in the
+# unit's own image, the dataset's environment built on that base (env_tag, the tag the run built the unit's from).
+if os.environ.get(CHECK_IMAGE):
+    with open(os.path.join(HERE, "standard.json")) as f:
+        _DEF = json.load(f)
+    _ENV = next(d["environment"] for d in _DEF["datasets"] if d["id"] == os.environ["NULLIUS_DATASET_ID"])
+    os.environ[CHECK_IMAGE] = env_tag(dict(_DEF, _here=HERE), _ENV, os.environ[CHECK_IMAGE])
 
 # The agentic sandbox's prompt says how a round is spent: its run_python and submit tools. An agent brings its
 # own tools, and its answer is its last message, as a single-shot run's is. These two passages are the only

@@ -56,6 +56,7 @@ Mechanical parts from 106 industrial families, each to be rebuilt as a CadQuery 
 - Agents have one hour per part, not the upstream's 100 rounds.
 - Original runs single-shot, with OpenAI (gpt-*, o*) or Anthropic (claude-*) models. The upstream's agentic runner and its Gemini, xAI and OpenRouter adapters call fixed addresses the relay cannot serve.
 - CodeEdit, Vision-QA and Code-QA are not offered.
+- Original runs on the local backend only. Its container lacks the OpenGL libraries the upstream's renderer loads.
 
 ## Cite
 
