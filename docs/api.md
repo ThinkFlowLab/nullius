@@ -99,7 +99,7 @@ A run starts as Review starts it.
 | A machine lacks a prerequisite (409) | Met: `machines` lists each |
 | The recipe asks a question (409), such as the whole dataset | `confirm=True` |
 
-A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": "first-two"}`, a name the catalogue lists. It asks no question.
+A recipe's `task_sets` runs a task set in place of a dataset's tasks: `{"test": "first-two"}`, a name the catalogue lists. Its `units` runs the tasks named: `{"test": ["t1", "t7"]}`. Neither asks a question.
 
 - Build a recipe in the [run builder](builder.md), save it, start it by name.
 - Each start is a new run: the recipe's name and the second, or `name`.

@@ -1440,6 +1440,9 @@ class Run:
                     if self.suite:               # a suite's member runs the tasks its benchmark still has
                         self.say(why)
                         self.suite, why = dict(self.suite, missing=unknown, missing_line=why), ""
+                    else:
+                        why += (f": leave {'it' if len(unknown) == 1 else 'them'} out; nullius standard units {self.bench['key']} "
+                                f"--dataset {self.ds['id']} lists its {words['nouns']}")
                 elif self.task_set.get("version") and self.task_set["version"] != str(self.bench.get("_version") or ""):
                     # made at another version of the benchmark, whose list may hold other tasks
                     label = self.task_set.get("label") or self.task_set["name"]

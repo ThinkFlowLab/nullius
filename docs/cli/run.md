@@ -3,7 +3,7 @@
 One benchmark and one agent, Module, control or setup, into a job.
 
 ```bash title="Run"
-nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
+nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE|ids:ID,ID... | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
     [--unsandboxed | --backend container|boat] [--network offline|model|allowlist [--allow HOST[:PORT]]...] \
     [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
     [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
@@ -32,7 +32,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--provider` | `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`; `custom:ID` for a named endpoint. It must serve chat. A pin (`--served-by`) on a model both providers are asked is refused |
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
-| `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
+| `--units FILE\|ids:ID,ID...` | Only the units the file lists, or those named: [below](#a-list-of-units) |
 | `--set NAME` | Only the units of a [task set](task-sets.md), in its dataset |
 | `--start-with N\|FILE\|set:NAME\|ids:ID,ID...` | Plan the whole, start with some of it: [below](#plan-the-whole-start-with-some-of-it) |
 | `--unsandboxed` | An agent runs as you; else `--backend container` |
@@ -185,7 +185,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 
 ## A list of units
 
-`--units tasks.txt` runs only the units the file lists.
+`--units tasks.txt` runs only the units the file lists; `--units ids:HumanEval/0,HumanEval/12` the units named.
 
 For LoCoMo, units remain conversations. A [task set](task-sets.md) can select questions
 inside them: `--set NAME` keeps the full memory and asks and scores only those questions.
@@ -200,13 +200,14 @@ HumanEval/12
 | Rule | Detail |
 | --- | --- |
 | The file | One id a line, the spaces around it dropped; blank lines and lines that start with `#` are skipped |
-| Refused before any unit starts | An id the dataset does not hold, the ids named; an id listed twice; a file that lists none |
+| `ids:ID,ID,...` | Separated by commas, none empty, no space around one; the record's name is `--units` |
+| Refused before any unit starts | An id the dataset does not hold, the ids named; an id listed twice; a file that lists none. No job is written |
 | Order | The dataset's, whatever the file's; each unit keeps its place in the whole dataset (`HumanEval/12` is `u0012`) |
 | With `--limit N` | The first N of the listed units, in the dataset's order |
 | With `--shard I/N` | The listed units of that shard; `standard.shard.units_total` counts the listed units; `merge` compares the units each list holds and refuses shards whose lists differ, even with `--force` |
 | The record | `config.json`: `standard.units_file`, the file's name, its sha256 and its units |
 | Where it is read | On the machine the command runs on, from the directory it starts in |
-| The builder | A recipe has no field for a list |
+| A recipe | `units: {DATASET: [ID, ...]}` compiles to `--units ids:...` ([run builder](../builder.md)) |
 | A named list | A [task set](task-sets.md) keeps one, frozen: `--set NAME` |
 
 ## Plan the whole, start with some of it

@@ -268,22 +268,27 @@ class FromTheCommandLine(unittest.TestCase):
 
     def test_the_command_runs_the_listed_units_with_and_without_from_run(self):
         path = self.file("# a pair\nslow\ngood\n")
-        for extra in ([], ["--from-run"]):
-            with self.subTest(extra=extra):
-                code, out = self.cli("--units", path, "--name", "listed" + "".join(extra), *extra)
+        for given, extra in ((path, []), (path, ["--from-run"]), ("ids:slow,good", [])):
+            with self.subTest(given=given, extra=extra):
+                code, out = self.cli("--units", given, "--name", "listed" + "".join(extra) + given[:3], *extra)
                 self.assertEqual(code, 0, out)
                 job = out.strip().splitlines()[-1]
                 self.assertEqual(sorted(d for d in os.listdir(job) if "__u" in d), ["good__u0000", "slow__u0002"])
                 self.assertEqual(read(os.path.join(job, "config.json"))["standard"]["units_file"]["units"], ["slow", "good"])
 
     def test_a_list_the_run_cannot_take_is_refused_with_exit_2(self):
-        for text, said in (("good\ngood\n", "more than once"), ("# none\n", "lists no unit"), ("good\nnope\n", "nope")):
-            with self.subTest(text=text):
-                code, out = self.cli("--units", self.file(text))
+        for given, said in (("good\ngood\n", "more than once"), ("# none\n", "lists no unit"),
+                            ("good\nnope\n", "nope: leave it out; nullius standard units fakebench --dataset all lists"),
+                            ("ids:good,good", "--units ids: good given more than once"), ("ids:", "--units ids:ID,ID,...: ids separated"),
+                            ("ids:good, slow", "none empty or with a space around it"),
+                            ("ids:good,nope", "--units lists 1 task that Fake bench's dataset all does not hold: nope: leave it out")):
+            with self.subTest(given=given):
+                code, out = self.cli("--units", given if given.startswith("ids:") else self.file(given))
                 self.assertEqual(code, 2)
                 last = out.strip().splitlines()[-1]
                 self.assertTrue(last.startswith("refused:"), out)
                 self.assertIn(said, last)
+                self.assertEqual([f for _, _, fs in os.walk(self.jobs) for f in fs if f == "config.json"], [])   # no job is written
 
 
 if __name__ == "__main__":

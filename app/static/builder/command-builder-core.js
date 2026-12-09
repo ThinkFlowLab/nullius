@@ -227,7 +227,7 @@
     if (!b) return r;
     const was = standardBench(r), same = !!was && was.key === b.key;     // another version of it keeps the choices
     if (!same) { r.model_choice = 'any'; delete r.served_by; delete r.reasoning; }
-    if (was !== b) { delete r.task_sets; delete r.start_with; }
+    if (was !== b) { delete r.task_sets; delete r.start_with; delete r.units; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
     r.datasets = b.suite ? (same && (Array.isArray(r.datasets) || r.dataset) ? kept : b.datasets.map(d => d.id))
@@ -235,6 +235,7 @@
     delete r.dataset;
     keepTaskSets(r);
     keepStartWith(r);
+    keepUnits(r);
     const fitting = standardOthers(r).filter(o => !o.why.length);
     const keys = fitting.map(o => o.key), first = fitting.find(o => o.own) || fitting.find(o => o.setup && o.key === 'original')
       || fitting.find(o => !o.control && !o.setup);
@@ -262,9 +263,10 @@
   function swapDataset(r, was, now) {
     r.datasets = [...new Set(datasetsOf(r).map(id => id === was ? now : id))];
     delete r.dataset;
-    if (was !== now) { if (r.task_sets) delete r.task_sets[was]; if (r.start_with) delete r.start_with[was]; }
-    else if (r.task_sets) delete r.task_sets[now];
+    if (was !== now) { if (r.task_sets) delete r.task_sets[was]; if (r.start_with) delete r.start_with[was]; if (r.units) delete r.units[was]; }
+    else { if (r.task_sets) delete r.task_sets[now]; if (r.units) delete r.units[now]; }
     keepTaskSets(r);
+    keepUnits(r);
     return keepStartWith(r);
   }
   // A chosen dataset's task set, NAME, run in place of all its tasks (recipe.py: task_sets, {dataset: NAME});
@@ -274,11 +276,14 @@
     r.task_sets = {...(r.task_sets || {})};
     // tasks ticked to start with were ticked in the plan's list: another plan asks for them again
     const unticked = ids => ids.forEach(id => { if (Array.isArray((r.start_with || {})[id])) setStartWith(r, id, ''); });
-    if (!ref) { delete r.task_sets[dataset]; unticked([dataset]); return keepTaskSets(r); }
+    // a dataset's list of tasks (units) gives way to its set, or to all of it
+    const unlisted = ids => { ids.forEach(id => { if (r.units) delete r.units[id]; }); keepUnits(r); };
+    if (!ref) { delete r.task_sets[dataset]; unticked([dataset]); unlisted([dataset]); return keepTaskSets(r); }
     const b = standardBench(r), name = ref.split('@')[0];
     const set = b && b.datasets.flatMap(d => d.sets || []).find(s => s.name === name);
     const all = set && (set.datasets || []).length > 1 ? set.datasets.filter(id => b.datasets.some(d => d.id === id)) : [dataset];
     unticked(all);
+    unlisted(all);
     r.datasets = [...new Set([...datasetsOf(r), ...all])];
     delete r.dataset;
     for (const id of all) r.task_sets[id] = ref;
@@ -296,12 +301,21 @@
     r.start_with = {...(r.start_with || {})};
     if (Array.isArray(value)) r.start_with[dataset] = value.filter(v => typeof v === 'string' && v);
     else if (value) r.start_with[dataset] = String(value); else delete r.start_with[dataset];
+    if (dataset in r.start_with && r.units) { delete r.units[dataset]; keepUnits(r); }
     return keepStartWith(r);
   }
   function keepStartWith(r) {
     const on = datasetsOf(r), kept = Object.entries(r.start_with || {}).filter(([k, v]) => on.includes(k)
       && (typeof v === 'string' && v || Array.isArray(v) && v.every(i => typeof i === 'string')));
     if (kept.length) r.start_with = Object.fromEntries(kept); else delete r.start_with;
+    return r;
+  }
+  // A chosen dataset's own list of tasks (recipe.py: units, {dataset: [ID, ...]}), run alone in place of all its tasks.
+  // The Playground sets it; the builder keeps it, a task set or a start chosen for its dataset taking its place.
+  function keepUnits(r) {
+    const on = datasetsOf(r), kept = Object.entries(r.units || {}).filter(([k, v]) => on.includes(k)
+      && Array.isArray(v) && v.every(i => typeof i === 'string'));
+    if (kept.length) r.units = Object.fromEntries(kept); else delete r.units;
     return r;
   }
   // A saved standard recipe read back: known fields only, each of its type.
@@ -319,6 +333,7 @@
     }
     if (raw.task_sets && typeof raw.task_sets === 'object' && !Array.isArray(raw.task_sets)) { r.task_sets = {...raw.task_sets}; keepTaskSets(r); }
     if (raw.start_with && typeof raw.start_with === 'object' && !Array.isArray(raw.start_with)) { r.start_with = {...raw.start_with}; keepStartWith(r); }
+    if (raw.units && typeof raw.units === 'object' && !Array.isArray(raw.units)) { r.units = {...raw.units}; keepUnits(r); }
     const picked = Array.isArray(raw.others) ? raw.others.filter(k => typeof k === 'string') : typeof raw.other === 'string' && raw.other ? [raw.other] : null;
     if (picked) r.others = [...new Set(picked.map(renamed))];
     if (Array.isArray(raw.where) && raw.where.length && raw.where.every(w => typeof w === 'string')) r.where = raw.where.length > 1 ? [...raw.where] : raw.where[0];
@@ -1107,5 +1122,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,containerOnly,keepContainer,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,keepUnits,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,containerOnly,keepContainer,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

@@ -7,8 +7,8 @@
     PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
     PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE|ids:ID,ID...] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE|ids:ID,ID...] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli run SUITE[@VERSION] AGENT|MODULE|nop|oracle [--model M] [--launch ID] ...
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --shard I/N [--launch ID]
@@ -59,7 +59,7 @@ again by another rule (``standard/runner/study.py``). ``--shard I/N`` runs one
 shard of the dataset's units (``standard/runner/shard.py``: by the unit id's hash, then
 ``--limit``), the job recording its shard and its launch (``--launch``); ``--units FILE``
 runs only the units a file lists (``run.units_file``: one id a line), read on
-the machine the command runs on, ``--from-run`` or not; ``merge``
+the machine the command runs on, ``--from-run`` or not, and ``--units ids:A,B`` the units named there; ``merge``
 puts a launch's shard jobs together into one job (``standard/runner/merge.py``); ``rerun`` runs
 chosen tasks of an ended job again in that job, with its settings, each earlier
 try kept (``standard/runner/rerun.py``). ``run --start-with`` plans the whole and
@@ -806,16 +806,14 @@ def cmd_run(a):
             unreachable = str(e)
     try:
         start = start_with(b, a.start_with, dataset) if a.start_with is not None else None
+        # the units it runs alone: --units, or a suite's member's, the tasks it lists
+        listed = units_of(a.units) if a.units is not None else getattr(a, "suite_units", None)
     except (run.Refused, sets.Refused) as e:
         print("refused:", e)
         return 2
     if task_store.owns(b):                   # a person's tasks: what this backend cannot run, as the run builder says
-        try:
-            chosen = task_set["units"] if task_set else run.units_file(a.units)["units"] if a.units is not None else \
-                (getattr(a, "suite_units", None) or {}).get("units")      # a suite's member: the tasks it lists
-        except run.Refused:
-            chosen = None                     # said by the run
-        refused = task_store.refused(b, a.backend, ids=chosen, limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
+        refused = task_store.refused(b, a.backend, ids=task_set["units"] if task_set else (listed or {}).get("units"),
+                                     limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
         for why in refused:
             print("refused:", why)
         if refused:
@@ -832,8 +830,7 @@ def cmd_run(a):
                       constraints=given,
                       timeouts=timeouts(a.timeout), max_turns=a.max_turns, max_calls=a.max_calls,
                       exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
-                      **({"units_file": run.units_file(a.units)} if a.units is not None else
-                         {"units_file": a.suite_units} if getattr(a, "suite_units", None) else {}),
+                      **({"units_file": listed} if listed else {}),
                       **({"task_set": task_set} if task_set else {}),
                       **({"start_with": start} if start else {}),
                       **({"served_by": run.served_by(a.served_by, a.model or "")} if a.served_by else {}),
@@ -867,19 +864,33 @@ def start_with(bench: dict, value: str, dataset: str | None = None) -> dict:
             raise run.Refused(f"--start-with {value}: begin with one unit at least")
         return {"count": int(value)}
     if value.startswith("ids:"):
-        ids = value[4:].split(",")
-        if not value[4:] or any(not u or u != u.strip() or u.startswith("#") for u in ids):
-            raise run.Refused(f"--start-with ids:ID,ID,...: ids separated by commas, none empty or with a space around it")
-        twice = sorted({u for u in ids if ids.count(u) > 1})
-        if twice:
-            raise run.Refused(f"--start-with ids: {', '.join(twice)} given more than once")
-        return {"ids": ids}
+        return {"ids": _ids(value, "--start-with")}
     if value.startswith("set:"):
         return set_units(bench["key"], value[4:], dataset, "--start-with set:")
     try:
         return {"units_file": run.units_file(value)}
     except run.Refused as e:
         raise run.Refused(str(e).replace("--units", "--start-with", 1))
+
+
+def units_of(value: str) -> dict:
+    """``run --units``: the units a run takes alone, as ``run.Run``'s ``units_file``: ``ids:ID,ID,...`` the units named
+    there (the run builder's form; the run names them ``--units``), anything else a file of ids (``run.units_file``)."""
+    if not value.strip().startswith("ids:"):
+        return run.units_file(value)
+    ids = _ids(value.strip(), "--units")
+    return {"name": "--units", "sha256": hashlib.sha256("\n".join(ids).encode()).hexdigest(), "units": ids}
+
+
+def _ids(value: str, flag: str) -> list:
+    """The ids of ``ids:ID,ID,...`` given to ``flag``: separated by commas, none empty, with a space around it or twice."""
+    ids = value[4:].split(",")
+    if not value[4:] or any(not u or u != u.strip() or u.startswith("#") for u in ids):
+        raise run.Refused(f"{flag} ids:ID,ID,...: ids separated by commas, none empty or with a space around it")
+    twice = sorted({u for u in ids if ids.count(u) > 1})
+    if twice:
+        raise run.Refused(f"{flag} ids: {', '.join(twice)} given more than once")
+    return ids
 
 
 def set_units(benchmark: str, ref: str, dataset: str | None, flag: str) -> dict:
@@ -1890,9 +1901,10 @@ def main(argv=None):
                            help="run each check K times; a check passes when it passes in most of them (default 1)")
         else:
             p.add_argument("--dataset")
-            p.add_argument("--units", metavar="FILE",
-                           help="only the units this file lists, one id a line (# starts a comment): in the dataset's order, "
-                                "before --shard and --limit; the job's config records the file's name, sha256 and units")
+            p.add_argument("--units", metavar="FILE|ids:ID,ID...",
+                           help="only the units this file lists, one id a line (# starts a comment), or those named after ids:, "
+                                "separated by commas: in the dataset's order, before --shard and --limit; the job's config "
+                                "records the file's name (--units for ids:), sha256 and units")
             p.add_argument("--set", dest="task_set", metavar="NAME",
                            help="only the units of this task set (nullius standard set): its dataset is the run's, the "
                                 "options the run's own; the job's config records the set")

@@ -471,6 +471,17 @@ class TheBuilder(task_set_pages.BuilderCase):
                    "process.stdout.write(JSON.stringify({read,ticked,replanned}));")
         got = json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(got, {"read": {"all": ["good", "wrong"]}, "ticked": ["slow"], "replanned": True})
+        # a list of tasks (units), which the Playground sets: read back and kept with its dataset; a set or a start takes its place
+        program = (f"const C=require({json.dumps(str(core))})({json.dumps(schema)});\n"
+                   "const raw={version:1,harness:'standard',benchmark:'fakebench',datasets:['all'],others:['fake'],units:{all:['good','slow'],gone:['x'],bad:[1]}};\n"
+                   "const r=C.fromJSON(raw),read=JSON.parse(JSON.stringify(r.units));\n"
+                   "C.setTaskSet(r,'all','dev');const bySet=r.units===undefined;\n"
+                   "const w=C.fromJSON(raw);C.setStartWith(w,'all','');C.setTaskSet(w,'all','');const byAll=w.units===undefined;\n"
+                   "const s=C.fromJSON(raw);C.setStartWith(s,'all',['good']);const byStart=s.units===undefined;\n"
+                   "const t=C.fromJSON(raw);C.setStandardBenchmark(t,'fakememo');\n"
+                   "process.stdout.write(JSON.stringify({read,bySet,byAll,byStart,other:t.units===undefined}));")
+        got = json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
+        self.assertEqual(got, {"read": {"all": ["good", "slow"]}, "bySet": True, "byAll": True, "byStart": True, "other": True})
 
     def test_the_step_offers_all_of_it_and_specific_tasks_alone(self):
         node = shutil.which("node")

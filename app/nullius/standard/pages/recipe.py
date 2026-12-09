@@ -596,7 +596,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             boat_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_size_problem: Optional[Callable[[str], Optional[str]]] = None,
             unpriced: Optional[Callable[[List[str]], List[str]]] = None,
-            endpoint_outside: Optional[Callable[[str], Optional[str]]] = None, only: Optional[set] = None) -> dict:
+            endpoint_outside: Optional[Callable[[str], Optional[str]]] = None) -> dict:
     """{errors, notes, review, jobs, confirm, script, parts, model}
     for one recipe; errors name the step
     that edits what is wrong. And ``shards``: one per machine of *Where*, each
@@ -633,7 +633,6 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     endpoint of a provider it calls (a choice, as ``providers.choice`` names
     one) is not on this machine or a private network - a reason is the Where
     step's error, since the run refuses it (``network_requirements.outside``).
-    ``only``: the units a suite lists for this run of a member (``_suite``), the only ones it takes.
 
     ``judge_provider``, ``simulator_provider``: a provider of that role's own,
     as the Model step names one (``providers.choice``), compiled into
@@ -784,6 +783,27 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             continue
         start_of[ds_id] = {"value": f"set:{set_name}", "units": len(part),
                            "label": f"task set {sets.label_of(entry)}"}
+    # a chosen dataset's own list of tasks (``units``: {dataset: [ID, ...]}), run alone in place of all its tasks, as
+    # a task set's are, given inline: --units ids:A,B,...
+    units_of = {}                      # {dataset: [ID, ...]}
+    asked = recipe.get("units") or {}
+    if not isinstance(asked, dict) or not all(isinstance(k, str) and isinstance(v, list) and all(isinstance(i, str) for i in v)
+                                              for k, v in asked.items()):
+        add("dataset", "Units are a dataset with its tasks' ids each.")
+        asked = {}
+    for ds_id, given in asked.items():
+        ids = list(dict.fromkeys(given))
+        if ds_id not in {x["id"] for x in dss}:
+            add("dataset", f"The tasks listed for {ds_id} are of a dataset not chosen.")
+        elif ds_id in set_of or ds_id in start_of:
+            add("dataset", f"{ds_id}: a list of tasks, or {'a task set' if ds_id in set_of else 'a start on some of them'}, not both.")
+        elif not ids:
+            add("dataset", f"List at least one of {ds_id}'s tasks, or run all of them.")
+        elif any(not i or "," in i or i != i.strip() or i.startswith("#") for i in ids):
+            add("dataset", "An id holding a comma, starting with # or with a space around it cannot be listed in a recipe: give the "
+                           "tasks in a file (nullius standard run --units FILE).")
+        else:
+            units_of[ds_id] = ids
     side = "agent" if b["family"] == "agent" else "module"
     # A control the benchmark declares (nop, oracle) is a choice beside the agents or Modules: it runs
     # nothing as you and calls no model - a judged benchmark's judge only - so it asks for neither.
@@ -1142,9 +1162,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("where", f"Choose a Boat size: {', '.join(boat.SIZES)}.")
         boat_size = boat.SIZE
     # a person's tasks (tasks.store): a layer, an own image and a command verifier need a container; data folders
-    # and an own image stay on this machine. The chosen tasks: a suite's, a task set's, else all, which a start plans
+    # and an own image stay on this machine. The chosen tasks: a task set's or a list's, else all, which a start plans
     # too; the first of them the limit leaves, on one machine (several each take the limit of their own shard)
-    chosen = only if only is not None else None if any(x["id"] not in set_of for x in dss) else {u for x in dss for u in set_of[x["id"]]["ids"]}
+    chosen = None if any(x["id"] not in set_of and x["id"] not in units_of for x in dss) else \
+        {u for x in dss for u in (set_of[x["id"]]["ids"] if x["id"] in set_of else units_of[x["id"]])}
     for why in task_store.refused(b, backend, targets != ["local"], chosen, limit=limit if isinstance(limit, int) and len(targets) == 1 else None):
         add("where", why)
     # a benchmark whose units boot a VM of their own (OSWorld's guest): the VM starts on the machine the
@@ -1293,8 +1314,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     nouns = bench_nouns = (b.get("units") or {}).get("nouns", "units")   # a dataset's count is always the benchmark's
     if picks and all(p.get("setup") for p in picks):          # only setups: a unit is theirs (a conversation)
         nouns = picks[0]["o"]["units"]["nouns"]
-    each = [None if picks and all(p.get("setup") for p in picks) else (set_of[x["id"]]["units"] if x["id"] in set_of else x.get("units"))
-            for x in dss]   # a setup's count is not the dataset's; a task set's is its own
+    each = [None if picks and all(p.get("setup") for p in picks) else (set_of[x["id"]]["units"] if x["id"] in set_of else
+                                                                       len(units_of[x["id"]]) if x["id"] in units_of else x.get("units"))
+            for x in dss]   # a setup's count is not the dataset's; a task set's or a list's is its own
     total = sum(each) if all(each) else None
     n = sum(min(limit, t) for t in each) if isinstance(limit, int) and total else (limit or total)
     of = len(targets)
@@ -1326,6 +1348,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         m = p["model"] if p.get("setup") else model
         words = ["nullius", "standard", "run", definitions.ref_of(b), o["_ref"], *(["--model", m] if m else []), "--provider", provider,
                  "--dataset", d["id"], *(["--set", set_of[d["id"]]["name"]] if d["id"] in set_of else []),
+                 *(["--units", "ids:" + ",".join(units_of[d["id"]])] if d["id"] in units_of else []),
                  *(["--limit", str(limit)] if isinstance(limit, int) else []),
                  *(["--start-with", start_of[d["id"]]["value"]] if d["id"] in start_of else []), "-j", str(conc),
                  *[w for k, v in options_for_pick(d, p).items() for w in ("--bench-option", f"{k}={v}")],
@@ -1411,7 +1434,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      *([[STEP["dataset"], "Datasets" if many else "Dataset",
                       ", ".join(f"{x.get('label') or x['id']}" + (f" · task set {set_of[x['id']]['label']}"
                                                                    + ("" if x["id"] in start_of else f" · {set_of[x['id']]['units']} {bench_nouns}")
-                                                                   if x["id"] in set_of else f" · {x['units']} {bench_nouns}" if x.get("units") and x["id"] not in start_of else "")
+                                                                   if x["id"] in set_of
+                                                                   else f" · {', '.join(units_of[x['id']])} · {len(units_of[x['id']])} "
+                                                                        + (bench_nouns if len(units_of[x["id"]]) > 1 else (b.get("units") or {}).get("noun", "unit")) if x["id"] in units_of
+                                                                   else f" · {x['units']} {bench_nouns}" if x.get("units") and x["id"] not in start_of else "")
                                 # started on some of the plan: what runs first, and what stays for later
                                 + (f" · {first_words(x['id'])}" if x["id"] in start_of else "") for x in dss)]] if dss else []),
                      *[[STEP["limits" if (b.get("options") or {})[k].get("limit") else "dataset" if (b.get("options") or {})[k].get("step") else "agent"], (b.get("options") or {})[k].get("label") or k.replace("_", " ").capitalize(),
@@ -1514,8 +1540,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if any(p["control"] for p in picks) and any(definitions.own_image(e) for e in (b.get("environments") or {}).values()):
         notes.append(f"Each {(b.get('units') or {}).get('noun', 'unit')} of {b['label']} is its own image: the control "
                      "runs in it, so docker is needed where it runs, whatever the backend.")
-    # Run asks first before every task of the datasets; a task set or a start on some tasks is a choice of tasks made already
-    if not isinstance(limit, int) and not set_of and not start_of:
+    # Run asks first before every task of the datasets; a task set, a list or a start on some tasks is a choice of tasks made already
+    if not isinstance(limit, int) and not set_of and not start_of and not units_of:
         out["confirm"] = f"Run all {total or ''} {nouns} of {b['label']}{' (' + ', '.join(x.get('label') or x['id'] for x in dss) + ')' if many else ''} with {', '.join(p['o']['label'] for p in picks)}?".replace("  ", " ")
     if errors:                           # a setup a container cannot hold (above): no script, no jobs either
         return out
@@ -1541,7 +1567,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
 
 
 # what a suite's recipe leaves to each member: its tasks, its benchmark's options, who runs it
-_MEMBERS_OWN = ("dataset", "datasets", "task_sets", "start_with", "bench_options", "other", "others", "model_choice")
+_MEMBERS_OWN = ("dataset", "datasets", "task_sets", "start_with", "units", "bench_options", "other", "others", "model_choice")
 
 
 def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
@@ -1579,7 +1605,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     bench = {m["id"]: g["bench"] for g in rows for m in g["members"]}
     ids = [m["id"] for m in s["members"]]
     # Each selected member keeps the suite's tasks and benchmark options.
-    for flag, given in (("--start-with", recipe.get("start_with")), ("--set", recipe.get("task_sets")), ("--bench-option", recipe.get("bench_options"))):
+    for flag, given in (("--start-with", recipe.get("start_with")), ("--set", recipe.get("task_sets")), ("--units", recipe.get("units")),
+                        ("--bench-option", recipe.get("bench_options"))):
         for said in suites.fixed({flag: given}):
             add("dataset", f"{said}.")
     refs = chosen_of(recipe)
@@ -1614,13 +1641,13 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
         for r in p["runs"]:
             b = bench[r["member"]]
             setup = r["who"] in definitions.SETUPS
-            sub = dict(base, benchmark=definitions.ref_of(b), datasets=[r["dataset"]], model=r.get("model") or model,
+            sub = dict(base, benchmark=definitions.ref_of(b), datasets=[r["dataset"]], units={r["dataset"]: r["units"]}, model=r.get("model") or model,
                        others=["original" if setup else r["who"]],
                        model_choice="paper" if r["who"] == "original" and "model" in (b.get("setups") or {}) else "any",
                        **({"bench_options": r["bench_options"]} if r["bench_options"] else {}), **(mine if r["who"] == who else {}),
                        # a judge's or simulator's fields, as the command passes them: to the members that call one alone
                        **{f"{role}_{k}": "" for role in ("judge", "simulator") if role not in r["roles"] for k in ("model", "provider")})
-            subs.append((who, compile(sub, d, only=set(r["units"]), **asks)))
+            subs.append((who, compile(sub, d, **asks)))
             member_of.append(label[r["member"]])
             for e in (e for e in subs[-1][1]["errors"] if e.get("field") != "limit"):
                 add(next(k for k, v in STEP.items() if v == e["step"]), e["message"])

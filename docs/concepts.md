@@ -11,7 +11,7 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | Dataset | The tasks a benchmark offers; it may have several |
 | Task, unit | One problem of a dataset; the standard says unit |
 | Task limit | How many tasks a run takes; empty means every task |
-| List of units | The tasks a standard run takes by their ids, from a file ([`--units FILE`](cli/run.md#a-list-of-units)) |
+| List of units | The tasks a standard run takes by their ids, from a file or named ([`--units`](cli/run.md#a-list-of-units)); a recipe's `units` |
 | Task set | A named, frozen list of a dataset's units that a run can take ([`--set NAME`](cli/task-sets.md)) |
 | Verifier | The benchmark's own scoring: tests, an exact answer, a judge model |
 | Suite | A fixed selection of tasks from several benchmarks, each at its pin, run as an ordinary run per member ([A suite](cli/run.md#a-suite)) |

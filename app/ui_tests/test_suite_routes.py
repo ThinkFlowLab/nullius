@@ -124,9 +124,9 @@ class SuiteRoutes(unittest.TestCase):
 
     def test_what_the_command_refuses_of_a_recipe_is_refused_at_review_a_field_each(self):
         out = self.post("/new-run/runner", {"recipe": dict(AGENT, start_with={"gsm8k.test": {"count": 1}}, task_sets={"gsm8k.test": "first"},
-                                                           bench_options={"mode": "x"}, datasets=["gsm8k.test"])}).get_json()
+                                                           units={"gsm8k.test": ["a"]}, bench_options={"mode": "x"}, datasets=["gsm8k.test"])}).get_json()
         self.assertEqual([e["message"] for e in out["errors"]], [f"{flag}: a suite fixes each member's tasks and options."
-                                                                  for flag in ("--start-with", "--set", "--bench-option")])
+                                                                  for flag in ("--start-with", "--set", "--units", "--bench-option")])
         every = [m["id"] for m in suites.find("smoke")["members"]]                    # as the builder writes them
         out = self.post("/new-run/runner", {"recipe": dict(AGENT, limit="", start_with={}, task_sets={}, bench_options={}, datasets=every)}).get_json()
         self.assertEqual(out["errors"], [])
