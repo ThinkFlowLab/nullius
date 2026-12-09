@@ -352,7 +352,7 @@ def _definition(key: str, tasks: List[dict], sha: str) -> dict:
             **({"needs_for": {"agent.workspace/v1": _named(workspace)}} if workspace else {}),
             "upstream": {"version": "1", "license": "unknown"},
             "driver": {"command": COMMAND, "describe": True},
-            "datasets": [{"id": key, "path": TASKS, "sha256": sha, "units": len(tasks)}],
+            "datasets": [{"id": key, "label": label, "path": TASKS, "sha256": sha, "units": len(tasks)}],
             "units": {"noun": "task", "nouns": "tasks",
                       "categories": {"verifier": {"label": "Verifier", "names": VERIFIERS},
                                      "environment": {"label": "Environment", "names": ENVIRONMENTS}}},

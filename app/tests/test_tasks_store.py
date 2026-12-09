@@ -66,6 +66,7 @@ class Store(Scratch):
         b = self.bench()
         self.assertEqual(definitions.problems(b, "benchmark"), [])
         self.assertEqual((b["needs"], b["datasets"][0]["units"], b["driver"]["command"]), (["agent.task/v1"], 1, store.COMMAND))
+        self.assertEqual(b["datasets"][0]["label"], "My tasks")                    # read by name: Runs by launch, the builder
         self.assertEqual(catalog.load().benchmark(KEY).origin, "custom")
         self.assertEqual(catalog.validate(catalog.load()), [])
         self.assertEqual(definitions.settings_problems([b]), [])
