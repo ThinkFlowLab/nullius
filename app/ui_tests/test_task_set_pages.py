@@ -921,9 +921,8 @@ class TheBenchmarksOwnSets(Case):
         folder = Path(__file__).resolve().parents[1] / "static/builder"
         page = (folder / "command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
-        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
-                   + line("esc") + cut("  const SOURCE_SAYS =", "  // The yes to an agent") + cut("  const tile = t =>", "  // The grids drawn by the server")
+                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  const SOURCE_SAYS =", "  // The yes to an agent")
                    + cut("  // a dataset's proofs as its card shows them", "  function benchLimits(") + body)
         return json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True, timeout=10).stdout)
 
@@ -1007,7 +1006,7 @@ class TheDatasetStep(BuilderCase):
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
                    + cut("  function pickTasks(", "  function benchLimits(")
-                   + cut("  function compileRunner(", "  // the number of units"))
+                   + cut("  function compileRunner(", "  function customRows("))
         program += r"""
 const assert = require('node:assert/strict'), timers = [], notices = [];
 const rec = C.createStandard('fakebench'), r = () => rec;
@@ -1096,9 +1095,8 @@ globalThis.nulliusTasks = (p, options) => { picked = options; };
         folder = Path(__file__).resolve().parents[1] / "static/builder"
         page = (folder / "command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
-        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
-                   + line("esc") + cut("  const tile = t =>", "  // The grids drawn by the server") + cut("  function taskSetChoice(", "  function benchLimits(")
+                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  function taskSetChoice(", "  function benchLimits(")
                    + "const r=C.createStandard('fakebench'),b=C.standardBench(r),x=b.datasets[0],u={noun:'task',nouns:'tasks'};"
                    + "r.datasets=[x.id];const one=taskSetChoice(r,b,x,u)+startChoice(r,b,x,u);"
                    + "r.datasets=[x.id,'more'];const two=taskSetChoice(r,b,x,u)+startChoice(r,b,x,u);"

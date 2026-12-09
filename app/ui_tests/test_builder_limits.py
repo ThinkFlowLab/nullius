@@ -12,12 +12,11 @@ class LimitsStep(CompilerCase):
         the recipe ``r`` made and changed by ``edit``: the program, to which a test adds what it asks."""
         page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
-        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {}})
         return ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
                 + "const S=C.STEP,REVIEW=S.review;let step=S.limits;\n"
-                + line("esc") + line("button") + cut("  const unitsOf = ", "  // the first clause") + line("words")
-                + line("field") + line("fixed") + line("note") + line("radioOf") + cut("  function standardForm(", "  function compileRunner(")
+                + "const {esc,button,words,field,fixed,note,radioOf}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  const unitsOf = ", "  // the first clause")
+                + cut("  function standardForm(", "  function compileRunner(")
                 + "const r=C.createStandard(" + json.dumps(key) + ");" + edit)
 
     def draw(self, key, edit=""):
@@ -83,8 +82,7 @@ class LimitsStep(CompilerCase):
 
     def test_a_number_past_the_most_is_taken_as_the_most(self):
         page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        line = re.search(r"^  const atMost = .*$", page, re.M).group(0)
-        program = line + "\nconst f=m=>({max:m});process.stdout.write(JSON.stringify([atMost(f('39'),40),atMost(f('39'),39),atMost(f('39'),''),atMost(f(''),400)]));"
+        program = "const {atMost}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");" + "\nconst f=m=>({max:m});process.stdout.write(JSON.stringify([atMost(f('39'),40),atMost(f('39'),39),atMost(f('39'),''),atMost(f(''),400)]));"
         got = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(got, [39, 39, "", 400])
         self.assertIn("value=d.field==='limit'?atMost(el,typed):typed", page)           # what is typed in the field

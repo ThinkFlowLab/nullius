@@ -83,7 +83,7 @@ class ReviewSaysEachThingOnce(CompilerCase):
     that the machines alone hold: a Run held for a key or absent for errors says why itself."""
 
     def test_the_prerequisites_head_speaks_only_beside_a_run_the_machines_hold(self):
-        out = self.js('const {prereqHead}=require(' + json.dumps(str(APP / 'static/builder/command-builder.js')) + ');'
+        out = self.js('const {prereqHead}=require(' + json.dumps(str(APP / 'static/recipe/parts.js')) + ');'
                       'const run=held=>({hasAttribute:a=>a==="data-held"&&held}),ok={ready:true,machines:[{rows:[]}]},no={ready:false,machines:[{rows:[]}]};'
                       'process.stdout.write(JSON.stringify([prereqHead(ok,false,run(false)),prereqHead(no,false,run(false)),prereqHead(ok,false,run(true)),'
                       'prereqHead(no,false,run(true)),prereqHead({ready:false,machines:[],errors:[]},false,null),prereqHead(null,true,run(false)),prereqHead(null,false,run(false))]));')
@@ -247,8 +247,8 @@ class ProviderFromSettings(CompilerCase):
         page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
         line = lambda start: page[page.index(start):page.index('\n', page.index(start)) + 1]
         block = lambda start: page[page.index(start):page.index('\n  };\n', page.index(start)) + 5]
-        draw = (line('  const esc = ') + line('  const select = ') + block('  const providerField = ') + block('  const roleProvider = ')
-                + line('  const modelInput = '))
+        draw = ('const {esc,select}=require(' + json.dumps(str(APP / 'static/recipe/parts.js')) + ');\n' + block('  const providerField = ')
+                + block('  const roleProvider = ') + line('  const modelInput = '))
         code = draw + ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;"
                        "const r=C.create();r.agents=['tau3-llm-agent'];" + PIN + "const h=r,s=C.createStandard('terminal-bench',k);"
                        "const opts=html=>[...html.matchAll(/<option value=\"([^\"]*)\"[^>]*?( disabled)?>/g)].map(m=>m[1]+(m[2]?'-':''));"
@@ -263,9 +263,8 @@ class ProviderFromSettings(CompilerCase):
         which says it once under Model; one that cannot serve a Harbor recipe is an error; "Not set in Settings" heads
         a key that is not set. None sends the person to the step they are on."""
         page = (APP / 'static/builder/command-builder.js').read_text(encoding='utf-8')
-        line = lambda start: page[page.index(start):page.index('\n', page.index(start)) + 1]
         start = page.index('  const keyLine = ')
-        draw = line('  const esc = ') + line('  const button = ') + line('  const note = ') + page[start:page.index('\n  };\n', start) + 5]
+        draw = 'const {esc,button,note}=require(' + json.dumps(str(APP / 'static/recipe/parts.js')) + ');\n' + page[start:page.index('\n  };\n', start) + 5]
         code = lambda edit: draw + ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;"
                                     "const r=C.createStandard('browsecomp');C.toggleParticipant(r,k);C.toggleParticipant(r,'original');"   # Claude Code alone
                                     "r.model='x';C.setChoice(r,'anthropic');" + edit

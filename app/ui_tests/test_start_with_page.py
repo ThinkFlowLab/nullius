@@ -482,14 +482,13 @@ class TheBuilder(task_set_pages.BuilderCase):
         folder = Path(__file__).resolve().parents[1] / "static/builder"
         page = (folder / "command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
-        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
-                   + line("esc") + cut("  const tile = t =>", "  // The grids drawn by the server") + cut("  function startChoice(", "  // Specific tasks:")
+                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  function startChoice(", "  // Specific tasks:")
                    + "const r=C.createStandard('fakebench'),b=C.standardBench(r),x=b.datasets[0],u={noun:'task',nouns:'tasks'};"
                    + "const all=startChoice(r,b,x,u);C.setStartWith(r,x.id,['good','slow']);const ticked=startChoice(r,b,x,u);"
                    + "C.setStartWith(r,x.id,'2');const older=startChoice(r,b,x,u);"
                    # the step drawn again by the page's keepFocus, its buttons as stand-ins that match its selectors and take the focus
-                   + f"globalThis.CSS={{escape:s=>s}};const {{keepFocus}}=require({json.dumps(str(folder / 'command-builder.js'))});\n"
+                   + f"globalThis.CSS={{escape:s=>s}};const {{keepFocus}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n"
                    + r"""const draw=h=>[...h.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].map(([,a,t])=>({tagName:'BUTTON',id:'',
   name:(t.match(/<strong>(.*?)<\/strong>/)||[0,t.replace(/<[^>]*>|→/g,'').trim()])[1],attributes:[...a.matchAll(/ ([\w-]+)="([^"]*)"/g)].map(([,name,value])=>({name,value})),
   matches(s){return s.startsWith('BUTTON[')&&s.slice(7,-1).split('][').every(p=>this.attributes.some(a=>p===`${a.name}="${a.value}"`));},focus(){document.activeElement=this;}}));

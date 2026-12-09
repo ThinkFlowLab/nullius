@@ -1,6 +1,5 @@
 """The Agent step's Checks cards as the page draws them: each control's proof on every chosen dataset."""
 import json
-import re
 import subprocess
 import unittest
 
@@ -13,9 +12,8 @@ class CheckChips(CompilerCase):
         ``pick``, JavaScript choosing the dataset ids from ``b``."""
         page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
-        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         program = ("const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(" + json.dumps(self.schema) + ");\n"
-                   + line("esc") + cut("  const SOURCE_SAYS = ", "  const checkChip = ")
+                   + "const {esc}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  const SOURCE_SAYS = ", "  const checkChip = ")
                    + "const out={};for(const b of C.standard().benchmarks.filter(b=>b.datasets.length>1&&!b.suite)){out[b.key]={};"
                    + "for(const o of b.controls||[])out[b.key][o.key]=[...controlChips(o,b," + pick + ").matchAll(/title=\"([^\"]*)\"><b>[^<]*<\\/b>(?:<em>([^<]*)<\\/em>)?<span[^>]*>(?:<svg[^>]*><use[^>]*\\/><\\/svg>)? *([^<]*)</g)].map(m=>[m[1],m[3],m[2]||null]);"
                    + "out[b.key].$rows=controlChips((b.controls||[])[0]||{key:'nop'},b," + pick + ").startsWith('<span class=\"std-ctls\">');}"

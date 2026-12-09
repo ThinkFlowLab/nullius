@@ -13,7 +13,7 @@ PAGE = APP / "static/builder/command-builder.js"
 class LimitError(CompilerCase):
     def test_the_message_is_said_under_its_field_and_taken_away_when_valid(self):
         """A field's error goes into the field's own label, the field invalid and described by it; the step keeps the rest."""
-        program = ("const {fieldErrors}=require(" + json.dumps(str(PAGE)) + ");"
+        program = ("const {fieldErrors}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");"
                    "const esc=x=>String(x).replace(/</g,'&lt;');"
                    "const label={html:'',insertAdjacentHTML(_,h){this.html+=h;}};"
                    "const attrs={},input={setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],closest:s=>s==='.nb-field'?label:null};"

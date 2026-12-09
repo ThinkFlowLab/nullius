@@ -220,7 +220,7 @@ globalThis.CSS = {escape: s => s.replace(/"/g, '\\$&')};
 globalThis.document = {body, activeElement: body, addEventListener() {}, createElement: tag => el('', tag.toUpperCase()),
   querySelectorAll: s => s.startsWith('select') ? Object.values(boxes).flatMap(b => b.els).filter(e => e.tagName === 'SELECT') : []};
 globalThis.window = {addEventListener() {}}; globalThis.MutationObserver = class { observe() {} }; globalThis.requestAnimationFrame = () => {};
-const keepFocus = require(__PAGE__).keepFocus || ((box, draw) => draw());   // a page without it only draws
+const keepFocus = require(__PARTS__).keepFocus || ((box, draw) => draw());   // a page without it only draws
 const root = {addEventListener: (type, f) => { listeners[type] = f; }}, customRows = () => '', placeGrids = () => {}, html = '', tab = 'extra';
 __CONTROLS__
 const scan = () => listeners.frame();
@@ -253,7 +253,7 @@ __FAMILY__
   process.stdout.write(JSON.stringify(got));
 })();
 """
-        program = (program.replace("__PAGE__", json.dumps(str(PAGE))).replace("__CONTROLS__", controls).replace("__CHANGE__", change).replace("__FAMILY__", family)
+        program = (program.replace("__PARTS__", json.dumps(str(APP / "static/recipe/parts.js"))).replace("__CONTROLS__", controls).replace("__CHANGE__", change).replace("__FAMILY__", family)
                    .replace("__FORM__", form.group(0) if form else ""))
         out = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(out, ["oracle", "add", "field 2 5 backward", "small", "set l2 l2", "body", "outside",
@@ -278,7 +278,7 @@ __FAMILY__
         keys = re.search(r"^  root\.addEventListener\('keydown',event=>\{const on=event\.target\.closest\('\[role=radio\]'\).*$", page, re.M)
         program = r"""
 globalThis.CSS = {escape: s => s}; globalThis.document = {activeElement: null};
-const keepFocus = require(__PAGE__).keepFocus, got = [];
+const keepFocus = require(__PARTS__).keepFocus, got = [];
 let keydown = () => {}, off = [];
 const root = {addEventListener: (type, f) => { if (type === 'keydown') keydown = f; }};
 const form = {els: [], contains(e) { return this.els.includes(e); }, querySelector(s) { return this.els.find(e => s === `BUTTON[data-harbor-ref-kind="${e.name}"]`) || null; }};
@@ -297,7 +297,7 @@ off = ['tag']; from('branch', 'ArrowRight', 'ArrowLeft');
 off = ['branch', 'tag']; from('commit', 'ArrowRight');
 press('Enter'); press('ArrowLeft', {altKey: true}); field.focus(); press('ArrowRight');
 process.stdout.write(JSON.stringify(got));
-""".replace("__PAGE__", json.dumps(str(PAGE))).replace("__KEYS__", keys.group(0) if keys else "")
+""".replace("__PARTS__", json.dumps(str(APP / "static/recipe/parts.js"))).replace("__KEYS__", keys.group(0) if keys else "")
         out = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(out, ["chose tag", "ArrowRight: tag", "chose commit", "ArrowRight: commit", "chose branch", "ArrowRight: branch",
                                "chose commit", "ArrowLeft: commit", "chose tag", "ArrowUp: tag", "chose commit", "ArrowDown: commit",
