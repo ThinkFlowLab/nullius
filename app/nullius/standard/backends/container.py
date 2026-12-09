@@ -83,9 +83,13 @@ the agent needs that the image may not have is mounted read-only under
 ``/opt/nullius``: Node, unpacked once from the same pinned tarball the base
 image is built from (:func:`node_runtime`), and a standalone Python
 (:func:`python_runtime`); its install, its definition and its home are
-mounted at their own paths, as on the base. A runtime that cannot start in
+mounted at their own paths, as on the base, with the base image's CA bundle,
+named to the agent when the image has none (:func:`ca_bundle`); its home is
+handed to the image's user when that user cannot write it
+(:meth:`Box.hand_over`). A runtime that cannot start in
 the image - a glibc build in a musl one - is found before the agent starts
-(:meth:`Box.runtime_problem`), and the unit is not run.
+(:meth:`Box.runtime_problem`), and the unit is not run; so is an image with
+no shell.
 
 Everything a unit starts carries the label ``nullius.job=<job>`` and is
 removed when the unit ends, after an error or an interrupt too; :func:`sweep`
@@ -1407,6 +1411,11 @@ _PULL = re.compile(r"^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$")
 IMAGE_SPEC = ("build", "pull", "memory_mb", "cpus", "keep_entrypoint")
 KEEP_ALIVE = ["sh", "-c", "while :; do sleep 3600; done"]
 INIT = "/usr/sbin/docker-init"           # what --init mounts: docker's, not the unit's
+# Where TLS libraries look for a CA bundle (OpenSSL's and rustls' probes), the base image's first: an agent
+# whose image holds none of them is given the base image's (ca_bundle). The relay is plain HTTP, but goose
+# builds no client without one ("Provider not set").
+CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem",
+            "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem")
 
 # The box's processes, read from /proc with the shell's own builtins only - a
 # task's image may have no ps, no pkill, not even tr - and with no subshell,
@@ -1664,6 +1673,17 @@ def python_runtime() -> str:
     return found()[0]
 
 
+def ca_bundle() -> str:
+    """The base image's CA bundle, copied once into the runtimes folder:
+    mounted read-only, at its own path, for an agent in an own image."""
+    base = base_image()
+    where = os.path.join(runtimes_dir(), f"ca-certificates-{base.split(':')[-1]}.crt")
+    if not os.path.isfile(where):
+        os.makedirs(runtimes_dir(), exist_ok=True)
+        ondisk.write_whole(where, _docker(["run", "--rm", "--entrypoint", "cat", base, CA_FILES[0]], timeout=300).stdout)
+    return where
+
+
 def runtime_mounts(names: Iterable[str]) -> Dict[str, Tuple[str, str]]:
     """Each runtime an agent needs in an own image: name -> (its folder on
     this machine, where it is mounted inside)."""
@@ -1877,6 +1897,9 @@ class Box:
             if r["exit"] == 0 and len(pids) == 1 and pids[0].isdigit():
                 return pids[0]
             if time.time() > end:
+                state = _docker(["inspect", "-f", "{{.State.Running}} {{.State.ExitCode}}", self.name], check=False).stdout.split()
+                if state == ["false", "127"] and not self.keep_entrypoint:      # its init found no sh to start
+                    raise Unavailable("this task's image has no shell (sh), which keeps it running and starts the agent")
                 raise Unavailable("the container's keep-alive was not found: " + r["output"].strip()[-200:])
             time.sleep(0.2)
 
@@ -1958,6 +1981,26 @@ class Box:
         if musl["exit"] == 0 and musl["output"].strip():
             return f"the agent's runtime ({name}) needs glibc; this task's image is musl-based (Alpine, say)"
         return f"the agent's runtime ({name}) does not start in this task's image: " + r["output"].strip()[-200:]
+
+    def certificates(self) -> bool:
+        """Whether the image holds a CA bundle where TLS libraries look
+        (``CA_FILES``), or names its own in ``SSL_CERT_FILE``."""
+        r = self.run(["sh", "-c", 'for f in "$SSL_CERT_FILE" "$@"; do [ -s "$f" ] && exit 0; done; exit 1', "ca", *CA_FILES], 30)
+        return r["exit"] == 0
+
+    def hand_over(self, paths: Iterable[str]):
+        """The folders of this machine the agent writes (its home), given to
+        the image's own user when it cannot write them: an image whose
+        ``USER`` is not root. :meth:`give_back` returns them."""
+        paths = [p for p in paths if p]
+        if not (self.up and paths):
+            return
+        r = self.run(["sh", "-c", 'test -w "$1" || echo "$(id -u):$(id -g)"', "home", *paths], 30)
+        owner = r["output"].strip()
+        if r["exit"] == 0 and re.fullmatch(r"\d+:\d+", owner):
+            r = self.run(["chown", "-R", owner, *paths], 120, user="0")
+            if r["exit"] != 0:
+                raise Unavailable(f"the agent's home could not be given to the image's user ({owner}): " + r["output"].strip()[-200:])
 
     def diff(self, limit: int = 2000) -> str:
         """What changed in the box's file system since its image (``docker

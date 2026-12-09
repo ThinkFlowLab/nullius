@@ -29,7 +29,7 @@ nullius standard run my-tasks goose --model gpt-5-mini --backend container
 | `--dockerfile` | No `FROM`: a layer on the base image. Its own `FROM`: the task's own image, built from the Dockerfile alone. |
 | `--image` | The task's own image, `name@sha256:...`; a tag is asked of its registry and its digest saved, else refused. |
 | `--workdir` | With its own image, needed: where the agent starts, and where data lands as `DIR/NAME`. |
-| Its own image | Needs CA certificates (`ca-certificates`): goose without them stops with `Provider not set`. |
+| Its own image | Needs `sh` and glibc, else a setup error before the agent starts. No CA bundle: the agent gets the base image's. |
 | Agents | `agent.task/v1`; `agent.workspace/v1` too once a task has data, a command, a Dockerfile or an image. `fit` names those tasks. |
 | Where | A Dockerfile, an image, and on local processes a command, need `--backend container`. Data or an own image runs on this machine only: hosts and Boat are refused. Only the tasks a run takes count, after `--limit` and `--shard`. |
 

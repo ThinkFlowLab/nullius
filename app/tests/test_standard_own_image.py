@@ -247,6 +247,26 @@ class Runtime(unittest.TestCase):
         self.assertEqual(argv[-3:], [b.name, "node", "x"])
 
 
+    def test_a_home_the_images_user_cannot_write_is_handed_to_it_as_root(self):
+        for probe, chown in (("65534:65534\n", ["chown", "-R", "65534:65534", "/h", "/rw"]), ("", None)):
+            b = container.Box("job", "u0001", "img", workdir="/app")
+            b.up, calls = True, []
+
+            def run_in(cmd, seconds, user=None, env=None):
+                calls.append((cmd, user))
+                return {"exit": 0, "output": probe if len(calls) == 1 else "", "timed_out": False}
+            with self.subTest(probe=probe), mock.patch.object(b, "run", run_in):
+                b.hand_over(["/h", "/rw"])
+                self.assertEqual(calls[0][1], None)                   # asked as the image's own user
+                self.assertEqual(calls[1:], [(chown, "0")] if chown else [])
+
+    def test_an_image_with_no_shell_says_so(self):
+        b = container.Box("job", "u0001", "img", workdir="/app")
+        with mock.patch.object(b, "run", return_value={"exit": 1, "output": "is not running", "timed_out": False}), \
+                mock.patch.object(container, "_docker", return_value=mock.Mock(stdout="false 127\n")):
+            with self.assertRaisesRegex(container.Unavailable, r"^this task's image has no shell \(sh\)"):
+                b.keeper(timeout=0)
+
     def test_on_podman_the_agent_in_its_own_image_gets_its_home_by_value(self):
         self.enterContext(mock.patch.object(container, "DOCKER", "podman"))
         r = run.Run.__new__(run.Run)
@@ -328,8 +348,18 @@ class DockerRun(unittest.TestCase):
         self.assertIn("A /work/done.txt", changes)
         self.assertNotIn("/tests", changes)                    # taken before the check is copied in
         with open(os.path.join(where, ".home", "where.txt")) as f:       # its home, written as the image's user, is the user's again
-            self.assertTrue(f.read().startswith("home="))
+            said = f.read()
+        self.assertTrue(said.startswith("home="))
+        self.assertIn("\nca=" + container.ca_bundle() + "\n", said)     # ubuntu:24.04 has no CA bundle: the base image's
         self.assertEqual(os.stat(os.path.join(where, ".home", "where.txt")).st_uid, os.getuid())
+
+    def test_an_image_with_its_own_ca_bundle_keeps_it(self):
+        for image, has in ((container.base_tag(), True), ("docker.io/library/ubuntu:24.04", False)):
+            box = container.Box("nullius-test-ca", "u" + str(int(has)), image, workdir="/").start()
+            try:
+                self.assertEqual(box.certificates(), has, image)
+            finally:
+                box.stop()
 
     def test_the_controls_run_in_it_without_a_model(self):
         b = bench()

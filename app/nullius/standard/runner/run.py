@@ -2794,10 +2794,15 @@ class Run:
         (``to: agent``) are added to its environment - in a container passed by
         name, never on an argument list. In an own image (``box``), ``docker
         exec`` in the unit's container, the image's own ``PATH`` first - the
-        task's programs are the task's - then the install's and the runtimes'."""
+        task's programs are the task's - then the install's and the runtimes';
+        its home, its files written, handed to the image's user (``hand_over``)."""
         env = dict(env, **(getattr(rl, "unit_secrets", None) or {}))
         env.update(getattr(rl, "network_env", {}))
         if box is not None:
+            try:
+                box.hand_over([home, *getattr(rl, "unit_rw", [])])
+            except container.Unavailable as e:
+                raise _Ended("EnvironmentSetupError", f"the unit's own image: {e}", retryable=False)
             inside = {**box.env, **{k: v for k, v in env.items() if k not in container.HOST_ONLY},
                       **getattr(box, "agent_proxy", {})}
             path = ":".join(([box.env["PATH"]] if "PATH" in box.env else []) + [box.path]
@@ -2933,12 +2938,14 @@ class Run:
                 image = self.prepare_agent_image(image, setup, os.path.dirname(home))
             cfg = container.image_config(image)
             volumes = {container.within(self.up or self.bench["_here"], src): inside for src, inside in (setup.get("mount") or {}).items()}
-            mounted, runtimes = [], {}
+            mounted, runtimes, ca = [], {}, None
             if self.other["_kind"] == "agent":
-                # as on the base: the unit home, install, definition, and MCP files, and what it runs on, under /opt/nullius
+                # as on the base: the unit home, install, definition, and MCP files, the base image's CA bundle,
+                # and what it runs on, under /opt/nullius
+                ca = container.ca_bundle()
                 mounted = container.mounts([home, *getattr(rl, "unit_rw", [])],
                                            [self.inst, self.other.get("_here")],
-                                           getattr(rl, "unit_files", []))
+                                           [*getattr(rl, "unit_files", []), ca])
                 runtimes = self.runtimes
             box = container.Box(self.name, tag, image, workdir=setup.get("workdir") or cfg["workdir"], path=cfg["path"],
                                 network=rl.names["network"] if isinstance(rl, container.Unit) else None,
@@ -2949,6 +2956,8 @@ class Run:
                 why = box.runtime_problem(name)
                 if why:
                     raise _Ended("EnvironmentSetupError", "not run: " + why, retryable=False)
+            if ca and not box.certificates():    # none of its own: the base image's, for the agent alone
+                box.env.setdefault("SSL_CERT_FILE", ca)
             return box
         except (container.Unavailable, ValueError, OSError) as e:
             if box is not None:
