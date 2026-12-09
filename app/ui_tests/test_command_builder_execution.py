@@ -313,12 +313,12 @@ process.stdout.write(JSON.stringify(got));
         drop = re.search(r"^  const dropStartOverAsk=.*$", page, re.M)
         save = page[page.index("  async function save(){"):page.index("  root.addEventListener('submit'")]
         program = ('const C=require(' + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ')(' + json.dumps(self.schema) + ');'
-                   'let recipe=C.prefill({}),saved=[],savedId="",compiled={errors:[]};const r=()=>recipe,render=()=>{},renderSaved=()=>{},status=()=>{},recipeSlug=t=>t.toLowerCase();'
+                   'let recipe=C.prefill({}),saved=[],savedId="";const stages={compiled:()=>({errors:[]})};const r=()=>recipe,render=()=>{},renderSaved=()=>{},status=()=>{},recipeSlug=t=>t.toLowerCase();'
                    'const store={save:async c=>({id:"0123456789abcdef",recipe:c})};'
                    'const el=()=>({hidden:false,value:"Renamed",textContent:"",a:{"aria-expanded":"true"},setAttribute(k,v){this.a[k]=v;},close(){},focus(){}});'
                    'const els={"#nb-startover":el(),"#nb-startover-ask":el(),"#nb-recipe-title":el(),"#nb-save-dialog":el(),"#nb-save-message":el()},$=s=>els[s];\n'
                    + (drop.group(0) if drop else "") + "\n" + save + '\n'
-                   '(async()=>{await save();process.stdout.write(JSON.stringify([recipe.title,els["#nb-startover-ask"].hidden,els["#nb-startover"].a["aria-expanded"]]));})();')
+                   '(async()=>{await save();if(els["#nb-save-message"].textContent)throw Error(els["#nb-save-message"].textContent);process.stdout.write(JSON.stringify([recipe.title,els["#nb-startover-ask"].hidden,els["#nb-startover"].a["aria-expanded"]]));})();')
         out = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(out, ["Renamed", True, "false"])
 

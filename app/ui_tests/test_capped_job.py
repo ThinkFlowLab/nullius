@@ -276,7 +276,7 @@ class BuilderKeepsTheCap(CompilerCase):
         out = self.js('const r=C.fromJSON(JSON.stringify({...C.create("harbor"),max_usd:2}));' + CUSTOM_AGENT + PIN
                       + 'process.stdout.write(JSON.stringify(["max_usd" in r,/max.usd/i.test(JSON.stringify(C.compile(r)))]));')
         self.assertEqual(out, [False, False])
-        page = (APP / "static" / "recipe" / "stages.js").read_text(encoding="utf-8")
+        page = "".join((APP / "static" / f).read_text(encoding="utf-8") for f in ("builder/command-builder.js", "recipe/stages.js"))   # Harbor's Limits form, and the standard's
         self.assertEqual((page.count("'max_usd'"), page.count("'max_usd_per_unit'")), (1, 1))   # offered once each, on the standard's Limits step
         self.assertRegex(page, r"C\.standardKeyless\(rec\) \? '' : field\('[^']*', 'max_usd'")   # a run that calls no model is offered none
 

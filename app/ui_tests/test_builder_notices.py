@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-BUILDER_TEXT = [*sorted((APP / "static/builder").glob("*.js")), *sorted((APP / "templates/builder").glob("*.html"))]
+BUILDER_TEXT = [*sorted((APP / "static/builder").glob("*.js")), *sorted((APP / "static/recipe").glob("*.js")), *sorted((APP / "templates/builder").glob("*.html"))]
 
 
 class BuilderNotices(unittest.TestCase):
