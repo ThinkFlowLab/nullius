@@ -52,7 +52,7 @@ from nullius.standard.calls import exchanges, ledger, relay
 from nullius.standard.contract import definitions, match, ports
 from nullius.standard.proofs import prove
 from nullius.standard.requirements import hostreq, network_requirements
-from nullius.standard.runner import run, sets
+from nullius.standard.runner import run, sets, suites
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
 
@@ -253,6 +253,21 @@ def _bench_page(b: dict) -> dict:
                                         version_label=sets.version_label(b, s["version"]) if s["version"] else "")
                                    for s in task_sets if d["id"] in s["parts"]]}
                          for d in b["datasets"]]}
+
+
+def suite_page(s: dict, benches: List[dict]) -> dict:
+    """A suite as its page lists it: ``members``, its rows by benchmark (``setup``: the procedure a member that takes
+    no agent runs; ``gone``, a dataset's: why no run takes it, ``suites.groups``)."""
+    rows = suites.groups(s, benches)
+    # a member whose pin is gone is named by its benchmark at another version, its key only when the catalogue has none
+    named = lambda key: next((b["label"] for b in benches if b["key"] == key), key)
+    of = lambda g: g["bench"] or {"key": g["members"][0]["benchmark"], "label": named(g["members"][0]["benchmark"]), "datasets": []}
+    label_of = lambda g, m: next((x.get("label") or x["id"] for x in of(g)["datasets"] if x["id"] == m["dataset"]), m["dataset"])
+    return {"members": [{"key": of(g)["key"], "label": of(g)["label"], "setup": g["settings"].get("setup", ""),
+                         "pin": g["members"][0]["version"], "version": of(g).get("_version") or "",
+                         "datasets": [{"id": m["dataset"], "label": label_of(g, m), "tasks": len(m["units"]), "gone": g["gone"].get(m["id"], "")}
+                                      for m in g["members"]],
+                         "tasks": suites.tasks(s, g["members"])} for g in rows]}
 
 
 def protocol(o: dict) -> str:

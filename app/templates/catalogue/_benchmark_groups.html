@@ -1,0 +1,6 @@
+{#- The benchmark cards of a `cards` call, the suites in a group of their own: reads its cols, items, choices and sort. -#}
+{% from '_cards.html' import grid %}
+{%- set suites = items|selectattr('suite', 'defined')|list %}
+{% if suites %}<section data-group><h3>Suites</h3>{{ grid(cols, suites, every=items, choices=choices, sort=sort) }}</section>
+<section data-group><h3>Benchmarks</h3>{{ grid(cols, items|rejectattr('suite', 'defined')|list, every=items, choices=choices, sort=sort) }}</section>
+{% else %}{{ grid(cols, items, every=items, choices=choices, sort=sort) }}{% endif %}

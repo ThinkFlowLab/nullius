@@ -66,7 +66,7 @@
   {%- set pick = r.item.get('pick') %}{% set t = r.item.get((cols|selectattr('card', 'equalto', 'title')|first).key) %}{% set t = t if t is mapping else {'text': t} %}
   {%- if c.key == '_pick' %}{% call cell(c, class='pick-col') %}<input type="{{ 'radio' if pick.one else 'checkbox' }}"{% if pick.one %} name="{{ id }}-pick"{% endif %} data-pick="{{ pick.value }}" aria-label="{{ t.text }}"{% if pick.on %} checked{% endif %}{% if pick.disabled %} disabled{% endif %}>{% endcall %}
   {%- else %}{% call cell(c, sort=by|trim) %}{% if c.card == 'title' %}{% set name = t.text %}<span class="row-name"{% if pick and t.title %} title="{{ t.title }}"{% endif %}>{% if icons %}{{ mark(icon, r.item.get(icon.key), name) }}{% endif %}
-      {%- if pick %}{{ name }}{% else %}<a href="{{ r.item.href }}">{{ name }}</a>{% endif %}</span>
+      {%- if pick or not r.item.href %}{{ name }}{% else %}<a href="{{ r.item.href }}">{{ name }}</a>{% endif %}</span>
     {%- elif c.style == 'code' %}<code>{{ v }}</code>
     {%- else %}{% call(f, x) each(r.item, [c]) %}{{ pill(f, x) }} {% endcall %}{% endif %}{% endcall %}{% endif %}
 {%- endcall %}
