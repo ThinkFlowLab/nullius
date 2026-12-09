@@ -145,22 +145,27 @@ def flatten(roots: list, collapsed=frozenset(), extent: Extent | None = None) ->
     return rows, truncated
 
 
-ACTIVITY_COLUMNS = 240
+@dataclass(frozen=True)
+class Step:
+    """A stretch of the axis where the same calls were running."""
+
+    left_pct: float
+    width_pct: float
+    at_ns: int                  # its start, as an offset into the axis
+    counts: dict                # {category: calls running}
 
 
 @dataclass
 class Activity:
     """How many calls ran at once along the axis, by breakdown category.
 
-    Each column holds the time-weighted mean of concurrent spans of a category
-    over its slice of the axis, so a call shorter than a column counts for the
-    share of it that it ran. Spans that only bracket others (`category_of` is
-    None) are left out, as in the breakdown.
+    Steps start and end where calls do, so each edge lines up with the bars of
+    the rows below. Spans that only bracket others (`category_of` is None) are
+    left out, as in the breakdown.
     """
 
-    columns: list = field(default_factory=list)    # [{category: mean count}]
-    peak: float = 0.0                               # highest column total
-    peak_at: int = 0                                # its column, for the axis offset
+    steps: list = field(default_factory=list)      # [Step], stretches with nothing running left out
+    peak: int = 0                                   # most calls at once
     categories: tuple = ()                          # present, in the breakdown's order
 
 
@@ -203,26 +208,37 @@ def _nearest(spans: list, depth: int = 0):
             yield from _nearest(raw.get("children") or [], depth + 1)
 
 
-def activity(spans: list, extent: Extent, n: int = ACTIVITY_COLUMNS) -> Activity:
+def activity(spans: list, extent: Extent) -> Activity:
     """Concurrency over *extent*, from raw *spans* (the view's, filtered and zoomed)."""
-    width = extent.span_ns / n
-    columns = [dict() for _ in range(n)]
+    edges = []
     for category, start, end in _own(spans):
-        low = max(start, extent.start_ns) - extent.start_ns
-        high = min(end, extent.end_ns) - extent.start_ns
-        if high <= low:
+        low, high = max(start, extent.start_ns), min(end, extent.end_ns)
+        if high > low:
+            edges += [(low, category, 1), (high, category, -1)]
+    edges.sort(key=lambda e: e[0])
+    runs, counts = [], {}                           # [start, end, counts]
+    for i, (at, category, delta) in enumerate(edges):
+        counts[category] = counts.get(category, 0) + delta
+        nxt = edges[i + 1][0] if i + 1 < len(edges) else at
+        running = {k: v for k, v in counts.items() if v}
+        if nxt <= at or not running:
             continue
-        for i in range(int(low // width), min(int(high // width), n - 1) + 1):
-            share = (min(high, (i + 1) * width) - max(low, i * width)) / width
-            if share > 0:
-                columns[i][category] = columns[i].get(category, 0.0) + share
-    totals = [sum(c.values()) for c in columns]
-    peak = max(totals, default=0.0)
-    present = {k for c in columns for k in c}
+        if runs and runs[-1][1] == at and runs[-1][2] == running:
+            runs[-1][1] = nxt
+        else:
+            runs.append([at, nxt, running])
+    origin = extent.start_ns
+    steps = [Step(left_pct=_pct(a - origin, extent), width_pct=_pct(b - a, extent), at_ns=a - origin, counts=c)
+             for a, b, c in runs]
+    peak = max((sum(c.values()) for _, _, c in runs), default=0)
+    present = {k for st in steps for k in st.counts}
     # Drawn bottom-up in the breakdown's order of precedence reversed: LLM at the base.
     order = tuple(k for k in reversed(_PRIORITY) if k in present)
-    return Activity(columns=columns if peak else [], peak=peak,
-                    peak_at=totals.index(peak) if peak else 0, categories=order)
+    return Activity(steps=steps, peak=peak, categories=order)
+
+
+def _pct(ns: int, extent: Extent) -> float:
+    return ns / extent.span_ns * 100 if extent.span_ns else 0.0
 
 
 def in_window(roots: list, low: int, high: int) -> list:

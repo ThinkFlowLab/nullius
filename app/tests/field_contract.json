@@ -647,9 +647,8 @@
  "waterfall": {
   "Activity": [
    "categories",
-   "columns",
    "peak",
-   "peak_at"
+   "steps"
   ],
   "Extent": [
    "end_ns",
@@ -663,6 +662,12 @@
    "left_pct",
    "offset_ns",
    "span",
+   "width_pct"
+  ],
+  "Step": [
+   "at_ns",
+   "counts",
+   "left_pct",
    "width_pct"
   ],
   "Tick": [

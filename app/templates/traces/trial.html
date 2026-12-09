@@ -448,17 +448,16 @@
     <div class="wf-dur">Duration</div>
   </div>
   {% set act = trace.activity %}
-  {% if act.columns %}
-  {% set cw = trace.axis.span_ns / act.columns|length %}
+  {% if act.steps %}
   <div class="wf-row wf-activity">
     <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Active</span></div>
     <div class="wf-activity-track" data-window-url="{{ view_url(filt.unzoomed()) }}"
-         data-from="{{ trace.axis.start_ns - trace.extent.start_ns }}" data-span="{{ trace.axis.span_ns }}"><span class="wf-activity-sel" hidden></span><svg class="wf-activity-chart" viewBox="0 0 {{ act.columns|length }} 100" preserveAspectRatio="none" role="img"
-         aria-label="Calls running at once, at most {{ '%.1f'|format(act.peak) }}">
-      {% for c in act.columns %}{% if c %}{% set x = loop.index0 %}{% set y = namespace(v=100) %}
-      <g><title>{{ (x * cw)|int|nsoff }} · {% for k in act.categories if c.get(k) %}{{ k }} {{ '%.1f'|format(c[k]) }}{{ ' · ' if not loop.last }}{% endfor %}</title>
-        {%- for k in act.categories if c.get(k) %}{% set h = 100 * c[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ x }}" y="{{ '%.2f'|format(y.v) }}" width="1" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
-      </g>{% endif %}{% endfor %}
+         data-from="{{ trace.axis.start_ns - trace.extent.start_ns }}" data-span="{{ trace.axis.span_ns }}"><span class="wf-activity-sel" hidden></span><svg class="wf-activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
+         aria-label="Calls running at once, at most {{ act.peak }}">
+      {% for st in act.steps %}{% set y = namespace(v=100) %}
+      <g><title>{{ st.at_ns|nsoff }} · {% for k in act.categories if st.counts.get(k) %}{{ k }} {{ st.counts[k] }}{{ ' · ' if not loop.last }}{% endfor %}</title>
+        {%- for k in act.categories if st.counts.get(k) %}{% set h = 100 * st.counts[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ '%.4f'|format(st.left_pct) }}" y="{{ '%.2f'|format(y.v) }}" width="{{ '%.4f'|format(st.width_pct) }}" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
+      </g>{% endfor %}
     </svg></div>
     <div class="wf-dur"></div>
   </div>
@@ -785,10 +784,9 @@
   });
   wf.addEventListener('mouseleave', () => { tip.hidden = true; });
 
-  // The Active row points into the waterfall: a column on it marks the rows whose
-  // bar runs during that column, the calls it counts, and a click selects the
-  // first call among them. Read off the rows' own placement, so it is the
-  // server's arithmetic and nothing new.
+  // The Active row points into the waterfall: a moment on it marks the rows whose
+  // bar crosses it, and a click selects the first call among them. Read off the
+  // rows' own placement, so it is the server's arithmetic and nothing new.
   const track = document.querySelector('.wf-activity-track');
   if (track) {
     const placed = rows.map(r => {
@@ -800,10 +798,8 @@
     const mark = (e) => {
       const box = track.getBoundingClientRect();
       const pct = Math.min(100, Math.max(0, (e.clientX - box.left) / box.width * 100));
-      const n = track.querySelector('svg').viewBox.baseVal.width || 1;
-      const col = Math.min(n - 1, Math.floor(pct / 100 * n));
-      const lo = col / n * 100, hi = (col + 1) / n * 100;
-      at = placed.filter(([, a, b]) => a < hi && b >= lo).map(([r]) => r);
+      const px = 100 / box.width;   // one pixel, so a call too short to see is still found
+      at = placed.filter(([, a, b]) => a <= pct + px && b >= pct - px).map(([r]) => r);
       wf.style.setProperty('--at', pct + '%');
       track.style.setProperty('--at', pct + '%');
       wf.classList.add('wf-at'); track.classList.add('wf-at');
