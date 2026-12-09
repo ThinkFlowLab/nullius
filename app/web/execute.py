@@ -164,8 +164,7 @@ def _start_standard(recipe: dict, into: str = ""):
     one checked before any starts. ``into``: the workspace its jobs go into (``begin``)."""
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
-    out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
+    out = compiled(recipe)
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
@@ -245,6 +244,13 @@ def docker_problem():
     """Why docker cannot run containers on this machine, or None; kept for a
     minute (``prerequisites.docker_here``)."""
     return prerequisites.docker_here()
+
+
+def compiled(recipe: dict) -> dict:
+    """A recipe of the standard compiled from its definitions (``recipe.compile``) with what this machine
+    says: its docker, Boat and its sizes, the price list, an endpoint an Offline run refuses."""
+    return standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
+                                   boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
 
 
 def begin(plans: list, into: str = "") -> tuple:

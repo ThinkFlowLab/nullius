@@ -442,28 +442,28 @@ def _recipe_of(body: dict) -> dict:
 
 
 def _compiled(recipe: dict) -> tuple:
-    """(what Run posts, the check's document without its machines) for one recipe of the standard. A Harbor
-    recipe is compiled by the builder's page, not here: it is started from the builder."""
+    """(what Run posts, the check's document without its machines, the compile) for one recipe of the standard.
+    A Harbor recipe is compiled by the builder's page, not here: it is started from the builder."""
     if recipe.get("harness") != standard_recipe.HARNESS:
         raise _Refused(400, STANDARD_ONLY)
-    out = builder._standard_compile(recipe)
+    out = execute.compiled(recipe)
     post = {"name": recipe.get("name"), "where": recipe.get("where"), "recipe": recipe}
     return post, {"errors": [e["message"] for e in out["errors"]], "notes": out["notes"], "review": out["review"],
-                  "jobs": out["jobs"], "confirm": out["confirm"] or ""}
+                  "jobs": out["jobs"], "confirm": out["confirm"] or ""}, out
 
 
 def _checked(recipe: dict) -> tuple:
     """(what Run posts, the whole check): the compile, then what each machine has when the recipe compiles."""
-    post, doc = _compiled(recipe)
+    post, doc, out = _compiled(recipe)
     machines = {"machines": [], "ready": False, "errors": [], "notes": []}
     provider, endpoint = recipe.get("provider"), recipe.get("endpoint")
     if not doc["errors"]:
-        missing = execute.providers_problem(recipe, standard_recipe.compile(recipe))      # controls alone call no model
+        missing = execute.providers_problem(recipe, out)      # controls alone call no model
         if missing:
             doc["errors"].append(missing)
     if not doc["errors"]:
         choice = providers.choice(str(provider or ""), str(endpoint or ""))
-        machines = builder.prerequisites_of({"recipe": recipe, "provider": choice}).get_json()
+        machines = builder.prerequisites_of({"recipe": recipe, "provider": choice}, out)
     doc["errors"] += machines.get("errors") or []
     doc["notes"] += machines.get("notes") or []
     doc.update(machines=machines["machines"], ready=bool(machines.get("ready")) and not doc["errors"])

@@ -227,19 +227,17 @@ def recipes_page():
     return render_template("builder/recipes.html", recipes=items, compiled=compiled, builder_data=_builder_data(recipes=items))
 
 
-def _builder_data(*, recipes=None) -> dict:
-    """What the recipe core reads (command-builder-core.js): the vocabulary, this machine and Settings."""
-    keys = None if recipes is None else {str(x["recipe"].get("benchmark") or "").split("@", 1)[0]
-                                        for x in recipes if x["recipe"].get("harness") == standard_recipe.HARNESS}
+def _builder_data(*, recipes=None, benchmarks=None) -> dict:
+    """What the recipe core reads (command-builder-core.js): the vocabulary, this machine and Settings.
+    ``benchmarks``: the keys of the standard's benchmarks a page asks for, every one when None."""
+    keys = benchmarks if recipes is None else {str(x["recipe"].get("benchmark") or "").split("@", 1)[0]
+                                              for x in recipes if x["recipe"].get("harness") == standard_recipe.HARNESS}
     data = command_builder.payload(catalog.load(), shared._load_jobs(), standard_benchmarks=keys)
     # Execution sets these credential variables from Settings.
     data["credentialVars"] = {"key": "API_TOKEN", "url": "API_URL"}
     # Where a recipe can run: this machine, or the hosts named in Settings.
     # Their entries only - a key is a path, never read here.
-    try:
-        data["hosts"] = [{"entry": h.entry, "label": h.label} for h in hosts.parse_list(os.environ.get("HOSTS", ""))]
-    except ValueError:
-        data["hosts"] = []
+    data["hosts"] = [{"entry": h.entry, "label": h.label} for h in execute._hosts()]
     # The providers a run can start on, whose key (an OpenAI-compatible endpoint: its URL) is set in Settings, in the
     # order the Model step prefers them, a named endpoint as custom:<id>, with its name; and whether the endpoint at
     # MODEL_API_URL has a key of its own. Presence and names only.
@@ -295,9 +293,7 @@ def new_run_runner():
 
 
 def _standard_compile(recipe: dict) -> dict:
-    out = standard_recipe.compile(recipe, docker_unusable=execute.docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced,
-                                  endpoint_outside=execute.endpoint_outside)
+    out = execute.compiled(recipe)
     # served_models: each model field's model as the run sends it, which Served by lists the providers of;
     # own_reasoning: by field, what sets its reasoning in every job, which greys its select
     return {k: out[k] for k in ("errors", "notes", "review", "jobs", "confirm", "served_models", "own_reasoning")}
@@ -315,17 +311,18 @@ def new_run_prerequisites():
     return prerequisites_of(request.get_json(silent=True) or {})
 
 
-def prerequisites_of(body: dict):
-    """``new_run_prerequisites`` past its guards, for the page and the API (``web/api.py``)."""
+def prerequisites_of(body: dict, out=None) -> dict:
+    """``new_run_prerequisites`` past its guards, for the page and the API (``web/api.py``). ``out``: the
+    recipe compiled already (``execute.compiled``), not compiled again."""
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
     if len(json.dumps(recipe)) > 200_000:
         abort(413)
     setups, members = {}, {}
     standard = recipe.get("harness") == standard_recipe.HARNESS
     if standard:
-        out = standard_recipe.compile(recipe)
+        out = out or standard_recipe.compile(recipe)
         if out["errors"]:     # the recipe's own, listed once on Review: no machine is asked
-            return jsonify(machines=[], ready=False, errors=[])
+            return {"machines": [], "ready": False, "errors": []}
         wheres = [sh["where"] for sh in out["shards"]]
         needs = (["engine"] if out["docker"] else []) + (list(boat.PROGRAMS) if recipe.get("backend") == "boat" else [])
         # a suite: what each member's benchmark needs, of every machine; one some members alone need fails them as they
@@ -339,11 +336,11 @@ def prerequisites_of(body: dict):
         members = {k: list(dict.fromkeys(v)) for k, v in members.items() if set(v) != every}
         host_needs = needs + ["python3", "git"]
     elif recipe.get("harness", "harbor") != "harbor":
-        return jsonify(machines=[], ready=False, errors=[providers.GONE])
+        return {"machines": [], "ready": False, "errors": [providers.GONE]}
     else:
         pin, problem = harbor_source.pin_of(recipe.get("harbor"))
         if problem:
-            return jsonify(machines=[], ready=False, errors=[problem])
+            return {"machines": [], "ready": False, "errors": [problem]}
         wheres, needs = [str(recipe.get("where") or "local")], ["docker", "uv" if pin else "harbor"]
         host_needs = needs
     known = {h.entry: h for h in execute._hosts()}
@@ -370,7 +367,7 @@ def prerequisites_of(body: dict):
         last = tests.get(choice) if choice else None
         if isinstance(last, dict) and not last.get("ok"):
             notes.append(f"{providers.label(choice)} failed its last test in Settings: {providers.said(last)}")
-    return jsonify(machines=machines, ready=prerequisites.ready(machines), errors=[], notes=notes)
+    return {"machines": machines, "ready": prerequisites.ready(machines), "errors": [], "notes": notes}
 
 
 # The Harbor a recipe pins (nullius/harbor/source.py): PyPI's releases and a
