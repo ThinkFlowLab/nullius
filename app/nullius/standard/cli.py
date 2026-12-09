@@ -9,6 +9,7 @@
     PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
+    PYTHONPATH=app python3 -m nullius.standard.cli run SUITE[@VERSION] AGENT|MODULE|nop|oracle [--model M] [--launch ID] ...
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --shard I/N [--launch ID]
     PYTHONPATH=app python3 -m nullius.standard.cli merge JOB_DIR... -o OUT [--force]
@@ -44,7 +45,8 @@ version of an agent or a Module (``new version``: the default's pins, with
 the version replaced, and nothing proven); ``fit`` says, for one benchmark, what can run it and
 why the rest cannot; ``conform`` runs the kits and writes what passed into
 ``proofs.json`` - the port, and each skill of its kit shown or not (``--attempts K``:
-each check K times, held by a majority); ``run`` runs a benchmark into a job under ``--jobs`` (``jobs_standard/``);
+each check K times, held by a majority); ``run`` runs a benchmark into a job under ``--jobs`` (``jobs_standard/``),
+or a suite, a run of each member one after the other (``_run_suite``);
 ``fidelity`` drives an agent over
 ACP and through its own command, compares the requests its model was sent, and
 writes the verdict into ``proofs.json`` (``standard/proofs/fidelity.py``); ``replay`` sends one
@@ -92,6 +94,7 @@ provider's variable (``HF_TOKEN``) from the environment first.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -622,7 +625,93 @@ def _bench(key):
     return b
 
 
+# the options a suite refuses (``suites.FIXED``), by their name in the command's namespace
+_NOT_FOR_SUITE = (("dataset", "--dataset"), ("task_set", "--set"), ("units", "--units"), ("bench_option", "--bench-option"))
+
+
+def _for_member(given, a, roles):
+    """``--reasoning`` or ``--served-by`` as one member takes it: without the entries that name the model of a
+    judge or a simulator (``--judge-model``, ``--simulator-model``) the member does not call."""
+    called = {a.model} | {getattr(a, f"{r}_model") for r in roles}
+    gone = {getattr(a, f"{r}_model") for r in ("judge", "simulator") if r not in roles} - called
+    return [x for x in given or [] if "=" not in x or x.partition("=")[0] not in gone] or None
+
+
+def _run_suite(a, s) -> int:
+    """``run SUITE PARTICIPANT``: one ordinary ``run`` per member the participant runs (``suites.plan``), one after the
+    other, into ``--jobs``, with the command's options as typed (``--limit`` and ``--start-with`` are then each
+    member's, and an option a run refuses is refused by each) plus the member's dataset and tasks, its benchmark's
+    options in the suite, its job's name, the one launch id of the suite run (``--launch``, else ``--name``, else
+    the day's), and the suite's record in its config: the suite, its version, the member, the participant and its
+    model, and the members unsupported for it, which are said first. A task its benchmark no longer has is said and
+    recorded (``missing``), and the member's other tasks run. A member whose job's config.json is there is skipped
+    and said (``rerun --unfinished`` finishes one), one whose folder has none starts again into it; a folder that holds another run fails its member. A member that
+    fails never stops the next: exit 2 when refused before any member, 3 when a member failed, else 0."""
+    said = suites.fixed({flag: getattr(a, field) for field, flag in _NOT_FOR_SUITE})
+    if said:
+        print("refused:", said[0])
+        return 2
+    d = _all()[0]
+    try:
+        p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "")
+        if a.other not in definitions.CONTROLS and not a.model:
+            raise run.Refused("--model: the model the agent or the Module is run with")
+    except (run.Refused, suites.Refused) as e:
+        print("refused:", e)
+        return 2
+    runs, ref = p["runs"], f"{s['key']}@{s['version']}"
+    for x in p["unsupported"]:                   # said first: no run takes them
+        print(f"unsupported: {x['member']}: {x['why']}")
+    launch = a.launch or a.name or shard.launch_id(ref, p["word"], a.model or "")
+    part = _shard(a.shard)
+    record = {"key": s["key"], "version": s["version"], "participant": p["participant"], **({"model": a.model} if a.model else {}),
+              "unsupported": p["unsupported"]}
+    failed = []
+    handed = os.environ.pop(secrets.HANDED, None)      # a host's licences, every member's: each run takes its own (``licences``)
+    for i, r in enumerate(runs, 1):
+        if handed:
+            os.environ[secrets.HANDED] = handed
+        name = suites.job_name(launch, r["member"], part)
+        job_dir, mine = os.path.join(a.jobs, name), dict(record, member=r["member"])
+        try:
+            there = merge._read(os.path.join(job_dir, "config.json")) if os.path.isfile(os.path.join(job_dir, "config.json")) else None
+            said = ((there or {}).get("standard") or {}).get("suite") or {}
+            if there is not None and all(said.get(k) == mine.get(k) for k in ("key", "version", "member", "participant", "model")):
+                print(f"run {i} of {len(runs)}: {name}: its job is there, skipped (nullius standard rerun {job_dir} --unfinished finishes one)")
+                continue
+            if there == {}:
+                print(f"run {i} of {len(runs)}: refused: {job_dir}: its config.json cannot be read: move the folder aside or give another --name")
+                code = 2
+            elif there is not None:
+                by = p["participant"] + (f" with {a.model}" if a.model else "")
+                print(f"run {i} of {len(runs)}: refused: {job_dir} holds another run than {r['member']} of {ref} by {by}: give another --name")
+                code = 2
+            else:
+                print(f"run {i} of {len(runs)}: {name}", flush=True)
+                listed = {"name": ref, "sha256": hashlib.sha256("\n".join(r["units"]).encode()).hexdigest(), "units": r["units"]}
+                code = cmd_run(argparse.Namespace(**dict(vars(a), benchmark=r["benchmark"], other=r["who"], dataset=r["dataset"], model=r.get("model") or a.model,
+                                                         bench_option=[f"{k}={v}" for k, v in r["bench_options"].items()] or None,
+                                                         name=name, launch=launch, suite_record=mine, suite_units=listed,
+                                                         # a judge's or simulator's options reach the members that call one alone
+                                                         reasoning=_for_member(a.reasoning, a, r["roles"]),
+                                                         served_by=_for_member(a.served_by, a, r["roles"]),
+                                                         **{f"{role}_{k}": None for role in ("judge", "simulator")
+                                                            if role not in r["roles"] for k in ("model", "provider")})))
+        except OSError as e:                     # its job's folder: this member's alone, the next one still runs
+            print(f"refused: {name}: {e.strerror or e}" + (f": {e.filename}" if e.filename else ""))
+            code = 3
+        if code:
+            failed.append(name)
+    os.environ.pop(secrets.HANDED, None)
+    if failed:
+        print("failed:", ", ".join(failed))
+    return 3 if failed else 0
+
+
 def cmd_run(a):
+    s = suites.find(a.benchmark)
+    if s:
+        return _run_suite(a, s)
     b = _bench(a.benchmark)
     task_set, dataset, bench_options = None, a.dataset, options(a.bench_option)
     if a.task_set is not None:
@@ -684,13 +773,15 @@ def cmd_run(a):
         job, failed = run.run_and_report(b, other, model=a.model or "", provider=a.provider, dataset=dataset, limit=a.limit,
                       concurrency=a.concurrency, jobs_root=a.jobs, name=a.name, unsandboxed=a.unsandboxed, judge_model=a.judge_model, backend=a.backend,
                       boat_size=a.boat_size, relay_container=a.relay_container, simulator_model=a.simulator_model, options=options(a.option), shard=_shard(a.shard), launch=a.launch,
+                      suite=getattr(a, "suite_record", None),
                       shard_by=a.shard_by, licences=held, bench_options=bench_options, repeat=a.repeat, retries=a.retries,
                       remove_images=a.remove_images,
                       prices=prices(a.price), max_usd=a.max_usd, max_usd_per_unit=a.max_usd_per_unit, prices_unreachable=unreachable,
                       constraints=given,
                       timeouts=timeouts(a.timeout), max_turns=a.max_turns, max_calls=a.max_calls,
                       exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
-                      **({"units_file": run.units_file(a.units)} if a.units is not None else {}),
+                      **({"units_file": run.units_file(a.units)} if a.units is not None else
+                         {"units_file": a.suite_units} if getattr(a, "suite_units", None) else {}),
                       **({"task_set": task_set} if task_set else {}),
                       **({"start_with": start} if start else {}),
                       **({"served_by": run.served_by(a.served_by, a.model or "")} if a.served_by else {}),

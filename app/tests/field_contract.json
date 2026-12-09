@@ -436,6 +436,8 @@
    "start_with",
    "started_at",
    "state",
+   "suite",
+   "suite_missing",
    "task_set",
    "total_cache_tokens",
    "total_cost_all_tries_usd",

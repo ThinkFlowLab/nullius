@@ -808,7 +808,7 @@ class Run:
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
                  proving: bool = False, unsandboxed: bool = False, judge_model: Optional[str] = None,
                  backend: str = "local", options: Optional[dict] = None, shard: Optional[tuple] = None, shard_by: str = "id",
-                 launch: Optional[str] = None, repeat: int = 1, retries: Optional[int] = None,
+                 launch: Optional[str] = None, suite: Optional[dict] = None, repeat: int = 1, retries: Optional[int] = None,
                  retry_if: Optional[Callable[[dict], bool]] = None, simulator_model: Optional[str] = None,
                  licences: Optional[Licences] = None, bench_options: Optional[dict] = None, which=shutil.which,
                  remove_images: bool = False, prices: Optional[dict] = None, max_usd: Optional[float] = None,
@@ -836,6 +836,9 @@ class Run:
         ``shard``: (I, N), only the units of shard I of N (``shard``), before
         ``limit``, ``shard_by`` its units' id (by hash) or place (``shard.BY``); ``launch``: the id every
         shard of one launch records.
+        ``suite``: the suite run this run is a member of, kept in the job's
+        config (``job.write_config``). Its listed ids the dataset no longer
+        holds are said and kept there (``missing``, and the line said: ``missing_line``), never refused.
         ``units_file``: the units a file lists (:func:`units_file`): only
         those of the dataset run, in the dataset's order, before ``limit``;
         an id the dataset does not hold refuses the run before any unit
@@ -1225,6 +1228,7 @@ class Run:
         if shard_by not in shards.BY:
             raise Refused(f"--shard-by {shard_by!r}: one of {', '.join(shards.BY)}")
         self.shard_by = shard_by
+        self.suite = suite
         self.launch = launch or (shards.launch_id(definitions.job_word(bench), definitions.job_word(other), model)
                                  if self.shard else None)
         self.name = name or (f"{stamp}__{definitions.job_word(bench)}__{definitions.job_word(other)}"
@@ -1428,6 +1432,9 @@ class Run:
                 if self.units_file:
                     why = (f"{self.units_file['name']} lists {len(unknown)} {words['noun'] if len(unknown) == 1 else words['nouns']} "
                            f"that {self.bench['label']}'s dataset {self.ds['id']} does not hold: " + ", ".join(unknown))
+                    if self.suite:               # a suite's member runs the tasks its benchmark still has
+                        self.say(why)
+                        self.suite, why = dict(self.suite, missing=unknown, missing_line=why), ""
                 elif self.task_set.get("version") and self.task_set["version"] != str(self.bench.get("_version") or ""):
                     # made at another version of the benchmark, whose list may hold other tasks
                     label = self.task_set.get("label") or self.task_set["name"]
@@ -1504,7 +1511,7 @@ class Run:
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
                          boat_size=self.boat.size if getattr(self, "boat", None) is not None else "",
                          image=self.setup_driver.image if self.setup_driver else self.image,
-                         options=self.options, launch=self.launch or "", bench_options=self.bench_options,
+                         options=self.options, launch=self.launch or "", suite=self.suite, bench_options=self.bench_options,
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,
