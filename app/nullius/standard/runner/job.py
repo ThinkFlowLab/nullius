@@ -300,6 +300,9 @@ def _call_span(n: int, c: dict) -> Optional[dict]:
         attributes["tool_calls"] = ", ".join(named)
     last = ((c.get("request") or {}).get("last") or [{}])[-1]
     content = {"input": _text(last.get("content")) if isinstance(last, dict) else "", "output": _text(reply.get("text"))}
+    if str(c.get("path") or "").split("?", 1)[0].rstrip("/").endswith("models"):
+        # the agent asking which models there are: no model answers it, and it is not LLM time
+        return _span(f"llm-{n}", "list models", "model_list", "relay", start, end, attributes=attributes)
     # named for its model: under the name ``llm_request`` the reader would call it by what it produced, as an agent's message reads
     return _span(f"llm-{n}", str(c.get("model") or "model call"), "llm_request", "relay", start, end, tokens=tokens, content=content, attributes=attributes)
 

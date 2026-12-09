@@ -100,6 +100,12 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual(doc["totals"]["wall_ns"], 10**9)
 
 
+    def test_asking_for_the_model_list_is_not_an_llm_call(self):
+        doc = timeline(calls=[{"t0": T, "t1": T + 1, "path": "/models", "status": 200, "reply": {}}, call(0.5, 2.5)])
+        listing = next(s for s in raw_spans_of(doc["spans"]) if s["span_id"] == "llm-1")
+        self.assertEqual((listing["name"], listing["kind"]), ("list models", "model_list"))
+        self.assertEqual(trace.parse(doc).totals.llm_ns, 2 * 10**9)
+
     def test_the_simulated_users_calls_sit_between_turns_as_the_agent_waiting(self):
         traj = job.trajectory_from_events(list(EVENTS), [call(0.5, 2.5)], AGENT, "m", "j/u")
         doc = job.trace_from_run(traj, [call(0.5, 2.5)], AGENT, (T, T + 30), [call(12, 19, model="sim")])
