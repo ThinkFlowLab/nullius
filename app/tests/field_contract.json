@@ -394,6 +394,7 @@
    "is_preparing",
    "is_running",
    "job_id",
+   "kept_agent_version",
    "kind",
    "launch",
    "launch_id",
