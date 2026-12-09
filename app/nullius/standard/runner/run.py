@@ -83,7 +83,7 @@ from nullius.standard.calls import exchanges as exchange_store, ledger as ledger
 from nullius.standard.contract import definitions, match
 from nullius.standard.protocols import acp, jsonl
 from nullius.standard.requirements import hostreq, install, network_requirements
-from nullius.standard.runner import job, pace as pacing, sets, shard as shards
+from nullius.standard.runner import job, pace as pacing, payload, sets, shard as shards
 from nullius.standard.runner.retries import RETRIES, retryable
 
 # the totals a unit's end carries onto the live board, from its trial's agent_result
@@ -1513,7 +1513,8 @@ class Run:
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
-                         role_providers=self.role_providers, wheels=install.local_wheels(self.inst), network=self.network)
+                         role_providers=self.role_providers, wheels=install.local_wheels(self.inst), network=self.network,
+                         digests=payload.digests(self.bench, self.other))
         # the earlier result too, once write_config has read the job's identity from it (job_uuid): left, it would
         # stand for this run's until its end, and for good after a kill
         if earlier and os.path.lexists(result := os.path.join(self.job_dir, "result.json")):

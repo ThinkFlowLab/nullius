@@ -196,6 +196,30 @@ def _entry(root: Path, *, kit: bool = False) -> dict[str, tuple[bytes, int]]:
     return files
 
 
+def digest(d: dict) -> str:
+    """sha256 over what a loaded definition's folder (``_here``) sends with it (``_entry``), its proofs aside: the
+    files that decide a result, alike here and in a host's snapshot. "" for no folder, or one that cannot be read."""
+    if not d.get("_here"):
+        return ""
+    root = Path(d["_here"])
+    try:
+        files = _entry(root, kit=root.parent == Path(definitions.KITS))
+    except (OSError, ValueError):
+        return ""
+    manifest = {name: [hashlib.sha256(content).hexdigest(), mode] for name, (content, mode) in files.items()
+                if name != "proofs.json"}
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def digests(bench: dict, other: dict) -> dict:
+    """A run's ``standard.definitions``: the digest of its benchmark's folder, and of its participant's when that is
+    another folder (a control's and a setup's are the benchmark's)."""
+    out = {"benchmark": digest(bench)}
+    if os.path.realpath(other.get("_here") or "") != os.path.realpath(bench.get("_here") or ""):
+        out["participant"] = digest(other)
+    return {side: sha for side, sha in out.items() if sha}
+
+
 def _cached(destination: Path, marker: str, files: dict) -> bool:
     """Do not reuse or transfer a cache into which another file was written; Python's bytecode is removed."""
     if not destination.exists():

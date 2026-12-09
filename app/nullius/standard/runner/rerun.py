@@ -47,7 +47,9 @@ job's ``result.json`` is recomputed from its trials as a merged job's is
 (``merge.result_of``); its start and its end stay the first run's, and
 ``reruns`` lists each re-run: when, the reason, the trials, the results
 replaced, the tasks begun (``begun``), those that had no result
-(``no_result``), the cap, what it had left of it and its spend.
+(``no_result``), the cap, what it had left of it and its spend, and whose
+definition changed since the job ran (``definitions_changed``: ``benchmark``,
+``participant``; :func:`changed`), which is said and not refused.
 
 A job has one spending cap (:func:`budget`): the first run's, or the one a
 later run is given (``max_usd``), which holds from then on. A later run's
@@ -86,7 +88,7 @@ from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 from nullius.standard.contract import definitions
 from nullius.standard.requirements import install
-from nullius.standard.runner import job, merge, run
+from nullius.standard.runner import job, merge, payload, run
 
 LOCK = run.JOB_LOCK                          # an ordinary run and a re-run cannot overlap, even on name reuse
 _hold = run.hold_job
@@ -398,6 +400,16 @@ def same_wheels(std: dict, now: List[dict]) -> None:
                           f"and it is {str(built.get(name) or 'none')[:12]} now: start a new run to compare")
 
 
+def changed(std: dict, bench: dict, other: dict) -> List[str]:
+    """The sides, ``benchmark`` or ``participant``, whose folder's digest is not the one the job recorded
+    (``standard.definitions``, :func:`payload.digests`); none for a job that records none."""
+    had = std.get("definitions")
+    if not isinstance(had, dict):
+        return []
+    now = payload.digests(bench, other)
+    return [side for side in ("benchmark", "participant") if side in had and had[side] != now.get(side)]
+
+
 def planned(job_dir: str) -> Optional[List[tuple]]:
     """Each trial the job's run set out to run, (its name, its unit) in the run's order, as its live feed says
     before the first unit begins: the run's ``job.start`` names its units, then a ``trial.queued`` line names
@@ -621,6 +633,9 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
     if capped is not None and capped["closed"]:
         raise run.Refused(spent_out(capped))
     bench, other = resolve(cfg, list(trials.values()), root, say=say)
+    edited = changed(std, bench, other)      # run all the same: most such edits leave a score as it was
+    for side in edited:
+        say(f"the {side}'s definition changed since the job ran")
     if std.get("network") is not None and not isinstance(std["network"], dict):       # a task run again keeps the job's tier: never a guess of it
         raise run.Refused("the job's config.json records a network tier that does not read (standard.network): "
                           "correct it, or start the job anew")
@@ -671,7 +686,7 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
         say(f"unfinished: {counts[0]} no result, {counts[1]} spending cap, {counts[2]} stopped")
     with r.name_held():
         return _again(r, job_dir, old, cfg, trials, picked, work, first_try, reason, t0=time.time(), fresh=fresh,
-                      empty=empty, capped=capped)
+                      empty=empty, capped=capped, edited=edited)
 
 
 def _begin(r: "run.Run", name: str, iur: tuple, retry: int, work_unit) -> Optional[dict]:
@@ -694,8 +709,9 @@ def _begin(r: "run.Run", name: str, iur: tuple, retry: int, work_unit) -> Option
 
 def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, dict], picked: List[str], work: list,
            first_try: Dict[str, int], reason: str, t0: float, fresh: Optional[Dict[str, int]] = None,
-           empty: Optional[Dict[str, dict]] = None, capped: Optional[dict] = None) -> dict:
-    """The re-run itself, the job held (:func:`rerun`). ``capped``: the job's cap as this run has it (:func:`budget`)."""
+           empty: Optional[Dict[str, dict]] = None, capped: Optional[dict] = None, edited: Optional[List[str]] = None) -> dict:
+    """The re-run itself, the job held (:func:`rerun`). ``capped``: the job's cap as this run has it (:func:`budget`);
+    ``edited``: the sides whose definition changed since the job ran (:func:`changed`)."""
     fresh, empty = fresh or {}, empty or {}
     killed = [name for name in picked if name in empty and name not in fresh]
     r._tries = dict(first_try, **fresh)
@@ -836,6 +852,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         record.update({"at": job.iso(t0), "finished_at": job.iso(time.time()), "ledger_run": n, **({"reason": reason} if reason else {}),
                        "trials": list(picked), "replaced": replaced, **({"begun": begun} if fresh else {}),
                        **({"no_result": list(killed)} if killed else {}),
+                       **({"definitions_changed": list(edited)} if edited else {}),
                        **({"cumulative_replies": True} if r.ledger is not None else {}),
                        "max_usd": capped["max_usd"] if capped and r.max_usd is not None else r.max_usd,
                        **({"left_usd": r.max_usd} if capped and r.max_usd is not None else {}), "spent_usd": spent,
