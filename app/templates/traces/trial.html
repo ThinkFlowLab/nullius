@@ -112,10 +112,9 @@
   {% if traj and not traj.error and traj.calls %}
   <div class="panel" id="task-tools">
     <h3 style="margin-top:0">Tool calls</h3>
-    {# The strip is the calls' order, so it needs two; the chips add up a category's tools, so
-       they say something only when one category holds several, or there is no table. #}
-    {% set cats = traj.tools|map(attribute='category')|list if traj.name_freq else [] %}
-    {% if traj.calls|length > 1 %}
+    {# One call is its table row: the strip and the chips would only repeat it. #}
+    {% set several = traj.calls|length > 1 or not traj.name_freq %}
+    {% if several %}
     <div class="flow">
       {% for c in traj.calls %}
         <span class="flow-cell cat-{{ c.category }}{% if c.failure %} failed{% endif %}"
@@ -126,7 +125,7 @@
     {# Tool summary. Grouped by category, never by the agent's own tool names:
        OpenCode writes `bash`, Claude Code `Bash`, another agent a
        sentence, so a count by name compares nothing across agents. #}
-    {% if not cats or cats|unique|list|length < cats|length %}
+    {% if several %}
     <div class="legend tool-summary" style="margin:.6rem 0 0" aria-label="Tool calls by category">
       {% for cat, n in traj.category_freq.most_common() %}
         <span class="chip cat-{{ cat }}" data-category="{{ cat }}" data-count="{{ n }}"
