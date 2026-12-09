@@ -18,6 +18,7 @@ The page and ``nullius standard task`` call :func:`save`, :func:`delete`, :func:
 builder's compile and ``nullius standard run`` ask :func:`refused` what a choice of machine cannot run."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -33,7 +34,7 @@ from nullius.catalogue import catalog, storage
 from nullius.standard.backends import container
 from nullius.standard.contract import definitions
 from nullius.standard.proofs import pins
-from nullius.standard.runner import payload, shard as shards
+from nullius.standard.runner import payload, sets, shard as shards
 from nullius.standard.tasks import driver
 
 COMMAND = ["python3", "-m", "nullius.standard.tasks.driver"]
@@ -49,7 +50,12 @@ SOFTWARE = {"base": ENVIRONMENTS["base"], "dockerfile": "A Dockerfile", "image":
 
 
 class Refused(ValueError):
-    """The tasks cannot be written or read as asked; the message says why, one line a problem."""
+    """The tasks cannot be written or read as asked. ``lines``: one a problem, ``FIELD: what to do``, the field by
+    its name in the command (``name``, ``instruction``, ``data NAME``...); the message, the lines joined."""
+
+    def __init__(self, *lines: str):
+        super().__init__("; ".join(lines))
+        self.lines = list(lines)
 
 
 class NotFound(Refused):
@@ -81,8 +87,9 @@ def benchmarks() -> List[dict]:
     return out
 
 
-def _own(key: str) -> Optional[str]:
-    """The entry's folder when it is this store's, None when there is none; refused when another has the key."""
+def _own(key: str, reading: bool = False) -> Optional[str]:
+    """The entry's folder when it is this store's, None when there is none; refused when another has the key, not
+    found when ``reading``: none of the person's tasks."""
     if not definitions._KEY.fullmatch(key or ""):
         raise Refused("key: lower case letters, digits and dashes, starting with a letter, at most 40")
     folder = definitions.entry_dir("benchmark", key)
@@ -94,14 +101,16 @@ def _own(key: str) -> Optional[str]:
             mine = owns(json.load(f))
     except (OSError, ValueError, AttributeError):
         mine = False
+    if not mine and reading:
+        raise NotFound(f"no tasks of yours named {key}")
     if not mine:
-        raise Refused(catalog.taken(key) or f"key: benchmarks/{key}/ is another entry; an entry is never written over")
+        raise Refused(catalog.taken(key) or f"key: benchmarks/{key}/ is another entry, never written over: choose another key")
     return folder
 
 
 def read(key: str) -> dict:
     """The entry's ``tasks.json``: ``{format, tasks: [TASK...], data: {NAME: {files, bytes}}}``."""
-    folder = _own(key)
+    folder = _own(key, reading=True)
     if folder is None:
         raise NotFound(f"no tasks of yours named {key}")
     with open(os.path.join(folder, TASKS), encoding="utf-8") as f:
@@ -114,11 +123,14 @@ def form(key: str, name: str) -> dict:
     if task is None:
         raise NotFound(f"{key} has no task {name}")
     env = task.get("environment") or {}
-    folder = _own(key)
+    folder = _own(key, reading=True)
     if "dockerfile" in env or "build" in env:
         path = env["dockerfile"] if "dockerfile" in env else env["build"] + "/Dockerfile"
-        with open(os.path.join(folder, path), encoding="utf-8") as f:
-            env = {"dockerfile": f.read()}
+        try:
+            with open(container.within(folder, path), encoding="utf-8") as f:     # as the driver reads it: inside the entry
+                env = {"dockerfile": f.read()}
+        except ValueError as e:
+            raise Refused(f"{TASKS}: {e}")
     elif "pull" in env:
         env = {"image": env["pull"]}
     return {k: task.get(k) for k in ("name", "title", "instruction", "verifier", "data", "workdir")} | {"environment": env or None}
@@ -133,8 +145,9 @@ def save(key: str, task: dict, data: Optional[Dict[str, str]] = None, was: Optio
     a name not in it is one the benchmark has. ``{task, changed: {name: id}}``: the record saved, and the other
     tasks whose id changed with a data folder they share."""
     data = dict(data or {})
-    with definitions._lock(f"{catalog.BENCHMARKS}/{key}"):
+    with definitions._lock(f"{catalog.BENCHMARKS}/{key}"), _said():
         folder = _own(key)
+        _sweep(key)
         doc = _doc(folder)
         names = [t["name"] for t in doc["tasks"]]
         if was is None and task.get("name") in names:
@@ -145,7 +158,7 @@ def save(key: str, task: dict, data: Optional[Dict[str, str]] = None, was: Optio
             raise Refused("name: a task keeps its name")
         record, bad = _record(task, data)
         if bad:
-            raise Refused("; ".join(bad))
+            raise Refused(*bad)
         before = {t["name"]: t["id"] for t in doc["tasks"]}
         tasks = [record if t["name"] == record["name"] else t for t in doc["tasks"]] + ([] if was else [record])
         written = _write(key, folder, tasks, data, task.get("environment"), record["name"])
@@ -156,10 +169,11 @@ def save(key: str, task: dict, data: Optional[Dict[str, str]] = None, was: Optio
 
 def delete(key: str, name: str) -> dict:
     """Remove a task; the last one removes the benchmark. ``{removed: the folder, when it went}``."""
-    with definitions._lock(f"{catalog.BENCHMARKS}/{key}"):
-        folder = _own(key)
+    with definitions._lock(f"{catalog.BENCHMARKS}/{key}"), _said():
+        folder = _own(key, reading=True)
         if folder is None:
             raise NotFound(f"no tasks of yours named {key}")
+        _sweep(key)
         every = _doc(folder)["tasks"]
         tasks = [t for t in every if t["name"] != name]
         if len(tasks) == len(every):
@@ -169,8 +183,28 @@ def delete(key: str, name: str) -> dict:
             return {}
         gone = tempfile.mkdtemp(prefix=f".removed-{key}-", dir=os.path.dirname(folder))
         os.rename(folder, os.path.join(gone, key))                # out of the catalogue at once, then away
+        held = os.path.join(sets.root_dir(), sets.FOLDER, key)    # its task sets: of tasks no benchmark holds now
+        if os.path.isdir(held):
+            os.rename(held, os.path.join(gone, "sets"))
         shutil.rmtree(gone, ignore_errors=True)
         return {"removed": folder}
+
+
+@contextlib.contextmanager
+def _said():
+    """A file that could not be read or written, refused with its name: what the page and the command show."""
+    try:
+        yield
+    except OSError as e:
+        raise Refused(f"{e.filename}: {e.strerror}" if e.filename and e.strerror else str(e)) from e
+
+
+def _sweep(key: str) -> None:
+    """What a save or a delete of ``key`` stopped by a kill left: its staged and removed folders (the entry's lock
+    held, none of them is in use)."""
+    for n in os.listdir(_root()) if os.path.isdir(_root()) else []:
+        if re.fullmatch(rf"\.(tasks|removed)-{re.escape(key)}-[a-z0-9_]{{8}}", n):
+            shutil.rmtree(os.path.join(_root(), n), ignore_errors=True)
 
 
 def _doc(folder: Optional[str]) -> dict:
@@ -201,7 +235,7 @@ def _record(task: dict, data: dict) -> tuple:
     title = str(task.get("title") or "").strip()
     instruction = task.get("instruction")
     if not isinstance(instruction, str) or not instruction.strip():
-        bad.append("instruction: the task's text, what the agent is asked")
+        bad.append("instruction: write what the agent is asked")
     verifier = task.get("verifier") or None
     if verifier is not None and not (isinstance(verifier, dict) and len(verifier) == 1 and next(iter(verifier)) in ("answer", "command")
                                      and isinstance(next(iter(verifier.values())), str) and next(iter(verifier.values())).strip()):
@@ -233,8 +267,8 @@ def _record(task: dict, data: dict) -> tuple:
         if "@" not in ref:
             try:
                 ref = pins.pinned(ref)
-            except (ValueError, OSError, HTTPException) as e:
-                return record, [f"image: {ref} could not be read as a digest ({e}); give name@sha256:..."]
+            except (ValueError, OSError, HTTPException):
+                return record, [f"image: no digest found for {ref}; give name@sha256:..."]
         if not container._PULL.fullmatch(ref):
             return record, [f"image: {ref} is not pinned by digest; give name@sha256:<64 hex>"]
         record["environment"] = {"pull": ref}
@@ -271,7 +305,7 @@ def _write(key: str, folder: Optional[str], tasks: List[dict], data: dict, env: 
                 changed.append(path)
         missing = sorted({n for t in tasks for n in t["data"] if not os.path.isdir(os.path.join(stage, "files", "data", n))})
         if missing:
-            raise Refused("; ".join(f"data: {n} is not a folder of {key}; give it as {n}=PATH" for n in missing))
+            raise Refused(*(f"data {n}: not a folder of {key} yet; give its path" for n in missing))
         for t in tasks:
             t["id"] = driver.unit_id(t, stage)
         used = {n for t in tasks for n in t["data"]}
@@ -314,6 +348,8 @@ def _link(src: str, dst: str) -> None:
 def _take(name: str, path: str, dest: str, stage: str) -> dict:
     """Copy the folder ``path`` to ``dest``, following no link: a link or a special file in it is refused.
     ``{files, bytes}``."""
+    if not path.strip():
+        raise Refused(f"data {name}: give its path")
     src = os.path.abspath(os.path.expanduser(path))
     if os.path.islink(src) or not os.path.isdir(src):
         raise Refused(f"data {name}: {path} is not a folder")
@@ -321,7 +357,9 @@ def _take(name: str, path: str, dest: str, stage: str) -> dict:
         raise Refused(f"data {name}: {path} holds the catalogue itself; give a folder outside it")
     files = size = 0
     os.makedirs(dest)
-    for d, dirs, names in os.walk(src):
+    def unread(e: OSError):
+        raise Refused(f"data {name}: {os.path.relpath(e.filename, src)} cannot be read; give a folder you can read")
+    for d, dirs, names in os.walk(src, onerror=unread):
         rel = os.path.relpath(d, src)
         for n in sorted(dirs + names):
             p = os.path.join(d, n)
@@ -376,10 +414,15 @@ def _check(key: str, folder: Optional[str], stage: str) -> None:
         payload._entry(Path(stage))
     except (OSError, ValueError) as e:
         bad.append(f"a host run could not carry it: {e}")
-    with open(os.path.join(stage, catalog.ENTRY), encoding="utf-8") as f:
-        bad += catalog.addable(json.load(f), replacing=key if folder else "")
+    if any(k["key"] == key for k in definitions.kits()):               # `standard run KEY` would find one of the two
+        bad.append(f"key: {key} is a conformance kit's: choose another key")
+    elif any(x.key == key and x.benchmark != key for x in catalog.load().datasets):
+        bad.append(f"key: {key} is another benchmark's dataset: choose another key")
+    else:
+        with open(os.path.join(stage, catalog.ENTRY), encoding="utf-8") as f:
+            bad += catalog.addable(json.load(f), replacing=key if folder else "")
     if bad:
-        raise Refused("; ".join(bad))
+        raise Refused(*bad)
 
 
 def _prune(folder: str, tasks: List[dict]) -> None:

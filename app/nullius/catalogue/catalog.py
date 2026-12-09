@@ -476,7 +476,7 @@ def taken(key: str, root: str | None = None, replacing: str = "") -> str:
     """Why ``key`` cannot be a new entry's, or "": a bundled or user folder has it. An entry is never written
     over, and a user folder hides the bundled one of its name. ``replacing``: the key of the entry being edited."""
     if key != replacing and any(os.path.lexists(os.path.join(base, BENCHMARKS, key)) for base in storage.roots(ROOT, root)):
-        return f"key: benchmarks/{key}/ exists already; an entry is never written over"
+        return f"key: benchmarks/{key}/ exists already, never written over: choose another key"
     return ""
 
 

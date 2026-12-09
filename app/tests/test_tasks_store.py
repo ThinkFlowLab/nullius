@@ -152,6 +152,37 @@ class Store(Scratch):
         self.assertEqual(sorted(p.relative_to(self.here).as_posix() for p in Path(self.here).rglob("*")), before)
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.here))], [KEY])
 
+    def test_what_cannot_be_taken_in_or_read_is_refused_and_what_a_kill_left_goes(self):
+        store.save(KEY, task("keep"))
+        for given, words in (({"notes": ""}, "data notes: give its path"),):
+            with self.subTest(words), self.assertRaisesRegex(store.Refused, words):
+                store.save(KEY, task("look", data=["notes"]), given)
+        locked = Path(self.notes, "locked"); locked.mkdir(); locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        if not os.access(locked, os.R_OK):                                        # root reads it all the same
+            with self.assertRaisesRegex(store.Refused, "data notes: locked cannot be read"):
+                store.save(KEY, task("look", data=["notes"]), {"notes": self.notes})
+        for key, words in (("agent-task-v1", "a conformance kit's: choose another key"),):
+            with self.subTest(key), self.assertRaisesRegex(store.Refused, words):
+                store.save(key, task("x"))
+        # a Dockerfile tasks.json names outside the entry is not read
+        doc = self.doc()
+        doc["tasks"][0]["environment"] = {"dockerfile": "../../../given/notes/a.txt"}
+        Path(self.here, "tasks.json").write_text(json.dumps(doc))
+        with self.assertRaisesRegex(store.Refused, "tasks.json"):
+            store.form(KEY, "keep")
+        # a staging folder a kill left goes at the next save of its key; another key's stays
+        left = [Path(self.cat, "benchmarks", n) for n in (f".tasks-{KEY}-abcd1234", ".tasks-my-tasks-two-abcd1234")]
+        for p in left:
+            p.mkdir()
+        store.delete(KEY, "keep")
+        self.assertEqual([p.exists() for p in left], [False, True])
+        # the last task removed takes the benchmark's task sets with it
+        store.save(KEY, task("keep"))
+        Path(self.cat, "sets", KEY).mkdir(parents=True)
+        store.delete(KEY, "keep")
+        self.assertFalse(Path(self.cat, "sets", KEY).exists())
+
     def test_a_crash_between_the_writes_is_found_by_the_next_run(self):
         store.save(KEY, task("hello", verifier={"answer": "hello"}))
         write = ondisk.write_whole
@@ -160,7 +191,7 @@ class Store(Scratch):
             if path.endswith(os.sep + KEY + os.sep + "standard.json"):
                 raise OSError("the machine stopped")
             write(path, data, mode)
-        with mock.patch.object(store.ondisk, "write_whole", dies_at_the_definition), self.assertRaises(OSError):
+        with mock.patch.object(store.ondisk, "write_whole", dies_at_the_definition), self.assertRaises(store.Refused):
             store.save(KEY, task("hello", verifier={"answer": "goodbye"}), was="hello")
         b = self.bench()
         with self.assertRaisesRegex(install.InstallFailed, "sha256"):
@@ -265,6 +296,9 @@ class Command(Scratch):
         self.assertEqual(code, 0)
         self.assertIn("its last", out)
         self.assertEqual(self.cli("show", KEY)[0], 3)
+        bundled = next(iter(catalog.folders(catalog.ROOT)))                       # not one of yours: not found, as the page says
+        self.assertEqual(self.cli("show", bundled)[:2], (3, ""))
+        self.assertIn(f"no tasks of yours named {bundled}", self.cli("delete", bundled, "x")[2])
 
 
 if __name__ == "__main__":

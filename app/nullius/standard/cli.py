@@ -2048,8 +2048,8 @@ def main(argv=None):
         tp = ts.add_parser(verb, help=said, epilog=TASK_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
         tp.add_argument("benchmark", metavar="KEY", help="the benchmark, my-tasks for one")
         tp.add_argument("name", metavar="NAME", help="the task's short name: lower case letters, digits and dashes")
-        tp.add_argument("--title", help="what lists show (default: its name)")
         tp.add_argument("--instruction", metavar="TEXT|@FILE", required=verb == "add", help="the task's text, the agent's prompt")
+        tp.add_argument("--title", help="what lists show (default: its name)")
         tv = tp.add_mutually_exclusive_group()
         tv.add_argument("--answer", metavar="TEXT", help="the verifier: passes when the agent's final message is TEXT, spaces around it aside")
         tv.add_argument("--command", dest="check", metavar="TEXT",
