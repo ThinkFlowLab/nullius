@@ -71,6 +71,10 @@ def main(argv=None) -> None:
         back = execution.restore() if not args.debug or is_running_from_reloader() else []
     except execution.Followed as exc:
         sys.exit(f"nullius: {exc}")
+    if not args.debug or is_running_from_reloader():
+        # what a Delete killed part way left in .deleting, finished; never a reason not to start
+        for line in execution.sweep():
+            print(f"nullius: {line}", file=sys.stderr)
 
     values = args.paths or [
         p for p in os.environ.get("JOB_ROOTS", "").split(os.pathsep) if p

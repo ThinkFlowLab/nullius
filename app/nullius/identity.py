@@ -6,13 +6,48 @@ are made before the first claim; nothing here makes them.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import threading
 import uuid
 
-from nullius import paths
+from nullius import ondisk, paths
 
 OWNER = "._owner.json"
+
+
+_HOLDS = threading.local()                            # per thread: how deep it holds each profile's lock
+
+
+@contextlib.contextmanager
+def held(deadline=None, env=None):
+    """The profile's one lock (``paths.profile_lock``), held briefly by every change to runs,
+    workspaces and judgements. Taken again in a thread that holds it, it is had at once.
+    ``deadline``: as ``ondisk.locked``'s; ``ondisk.Busy`` says to try again."""
+    path = paths.profile_lock(env)
+    depth = getattr(_HOLDS, "depth", None)
+    if depth is None:
+        depth = _HOLDS.depth = {}
+    if depth.get(path):
+        depth[path] += 1
+        try:
+            yield
+        finally:
+            depth[path] -= 1
+        return
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    try:
+        lock = ondisk.locked(path, deadline)
+        lock.__enter__()
+    except ondisk.Busy:
+        raise ondisk.Busy("Nullius is busy with another change on this profile: try again in a moment") from None
+    depth[path] = 1
+    try:
+        yield
+    finally:
+        depth[path] = 0
+        lock.__exit__(None, None, None)
 
 
 class NotOwner(ValueError):

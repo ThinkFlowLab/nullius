@@ -78,6 +78,21 @@ class Migration(unittest.TestCase):
         held = settings.in_file(str(dest))
         self.assertEqual((held["HOSTS"], held["MODEL_API_URL"]), ("host-alias", "https://new.example/v1"))
 
+    def test_apply_takes_the_profile_lock_and_says_so_while_it_is_busy(self):
+        import time
+        from nullius import identity
+        taken, release = threading.Event(), threading.Event()
+        def hold():                                             # a web UI on this profile, in a change of its own
+            with identity.held():
+                taken.set(); release.wait(10)
+        holder = threading.Thread(target=hold); holder.start(); self.addCleanup(release.set)
+        self.assertTrue(taken.wait(10))
+        with patch.object(ondisk, "deadline", time.monotonic):
+            self.assertEqual(self.run_cli("--apply"), (1, "Migration stopped: Nullius is busy with another change on this profile: try again in a moment\n"))
+        self.assertFalse(Path(paths.settings_file()).exists())
+        release.set(); holder.join(10)
+        self.assertEqual(self.run_cli("--apply")[0], 0)
+
     def test_copying_files_holds_no_settings_lock(self):
         # the lock covers settings.json alone: a save made while workspace files are copied does not wait
         import threading

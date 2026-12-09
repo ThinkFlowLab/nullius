@@ -7,6 +7,7 @@ and redact on the way in.
 
 from __future__ import annotations
 
+import errno
 import functools
 import hashlib
 import json
@@ -1137,7 +1138,7 @@ def find_job_dirs(roots, strict=None) -> list[str]:
     one, that cannot be searched is passed over (`unsearched` names the root). `strict`: for a reader
     that must know every job (who owns a judgement), a test on a folder's name:
     OSError when a root, or a folder in one whose name passes, cannot be
-    searched (`uid.searched`), so a hidden job is never taken for none.
+    searched (`uid.searched`) or is not there, so a hidden job is never taken for none.
     """
     found: list[str] = []
     seen: set[str] = set()
@@ -1153,6 +1154,8 @@ def find_job_dirs(roots, strict=None) -> list[str]:
 
     for root in roots:
         if not os.path.isdir(root):
+            if strict:                    # gone since its reader listed it: its jobs are unknown, never none
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), root)
             continue
         if strict:
             try:
