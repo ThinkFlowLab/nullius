@@ -68,6 +68,22 @@ class SuiteRoutes(unittest.TestCase):
         self.assertRegex(text, r'data-search="[^"]*gsm8k')
         self.assertIn('href="/benchmarks/gsm8k"', text)                     # no version of its own: its page
 
+    def test_a_member_whose_pin_is_gone_is_said_on_the_suite_s_page_beside_the_others(self):
+        tasks = self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json"
+        tasks.write_text(tasks.read_text().replace("3101c7d5072418e28b9008a6636bde82a006892c", "c" * 40)      # GSM8K's
+                         .replace('"humaneval"', '"nosuchbench"', 1))                                     # one the catalogue lacks
+        text = self.get("/suites/smoke").get_data(as_text=True)
+        self.assertIn("test (its pin is gone)", text)
+        self.assertRegex(text, r'>GSM8K<')                                      # its benchmark's name, not its key
+        self.assertNotRegex(text, r'>gsm8k<')
+        self.assertIn(">desktop-env-v1.0.3<", text)                            # a version whole, a commit short
+        self.assertIn(">ccccccc<", text)
+        self.assertIn('href="/benchmarks/longmemeval"', text)
+        self.assertIn("humaneval (not a standard benchmark)", text)
+        self.assertNotIn('href="/benchmarks/nosuchbench"', text)                # no page to link to
+        self.assertNotIn('href="None"', text)
+        self.assertIn("The participant", text)
+
     def test_a_task_file_that_is_no_object_leaves_the_benchmarks_reachable(self):
         (self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json").write_text("[]")
         page = self.get("/benchmarks")

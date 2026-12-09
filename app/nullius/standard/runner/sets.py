@@ -509,35 +509,6 @@ def create(bench: dict, label: str, *, dataset: Optional[str] = None, units: Opt
         return entry
 
 
-def frozen(bench: dict, name: str, label: str, parts: dict, *, set_id: str, description: str = "", root: Optional[str] = None,
-           save: bool = True) -> dict:
-    """The set ``name`` of ``bench`` holding ``parts`` ({dataset: units}) under the id ``set_id``: what a suite makes of
-    its tasks (``suites.freeze``). Made when no set has the name, under the benchmark's lock (``_changing``), or reused
-    when the one there has this id and list. Refused where the name holds another id or list. ``save=False``: the
-    entry as it would be made, nothing written and no lock taken (a preview)."""
-    given = {_dataset(bench, d): _ids(ids, f"the set {name} of {d}") for d, ids in parts.items()}
-    entry = {"id": set_id, "name": check_name(name), "label": check_label(label), "description": description, "benchmark": bench["key"],
-             **({"version": version_of(bench)} if version_of(bench) else {}),
-             **({"datasets": list(given)} if len(given) > 1 else {"dataset": next(iter(given))})}
-    listed = given if len(given) > 1 else next(iter(given.values()))
-    path = path_of(bench["key"], name, root)
-
-    def there():
-        have = load(bench["key"], name, root)
-        if have["id"] != set_id or latest(have)["hash"] != _hash_of(entry, listed):
-            raise Refused(f"a task set {name!r} of {bench['key']} holds another list ({path}): rename or delete it")
-        return have
-    entry["revisions"] = [{"revision": 1, "date": _now(), "note": "", "parts" if len(given) > 1 else "units": listed,
-                           "hash": _hash_of(entry, listed)}]
-    if not save:
-        return there() if os.path.lexists(path) else entry
-    with _changing(bench["key"], root):
-        if os.path.lexists(path):
-            return there()
-        write(entry, root)
-    return entry
-
-
 def _file_of(benchmark: str, name: str, root: Optional[str]) -> str:
     """The entry's file as named in its folder (a link stays a link), refused when it leads out of the folder."""
     path_of(benchmark, name, root)

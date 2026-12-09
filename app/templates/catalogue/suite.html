@@ -15,11 +15,10 @@
   <nav class="std-versions" aria-label="Versions"><span>Versions</span>
     {% for v in s.versions %}<a href="{{ url_for('suite_page', key=s.key, v=v) }}"{% if v == s.version %} aria-current="page"{% endif %}><b>{{ v }}</b>{% if v == s.default %}<small>default</small>{% endif %}</a>{% endfor %}
   </nav>{% endif %}
-  {% if problem %}<p class="bench-blocked" role="note">{{ problem }}</p>{% endif %}
   <h2>Members <span class="muted small mono">{{ s.version }}</span></h2>
   {% set cols = [dict(key='title', label='Benchmark', card='title'), dict(key='pin', label='Pinned at', card='text', class='mono'),
                  dict(key='datasets', label='Datasets', card='text'), dict(key='tasks', label='Tasks', card='stat', type='num'),
-                 dict(key='runs', label='Run by', card='text'), dict(key='backend', label='Backend', card='text')] %}
+                 dict(key='runs', label='Run by', card='text')] %}
   {{ cards('suite-members', cols, items, search='Benchmark, dataset', sort=['title', 'tasks'], empty='No member matches.', noun='benchmarks', layout='table', default='table') }}
 </article>
 {% endblock %}

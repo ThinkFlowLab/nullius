@@ -23,8 +23,7 @@ PIN, OTHER_PIN = "a" * 40, "b" * 40
 TASKS = [{"benchmark": "fakebench", "version": PIN, "dataset": "all", "task": "good", "axes": ["ignored"]},
          {"benchmark": "fakebench", "version": PIN, "dataset": "all", "task": "wrong"},
          {"benchmark": "fakebench", "version": PIN, "dataset": "more", "task": "slow"},
-         {"benchmark": "fakememo", "version": OTHER_PIN, "dataset": "all", "task": "m1"},
-         {"benchmark": "fakememo", "version": OTHER_PIN, "dataset": "all", "task": None, "draw": "1 of 1"}]
+         {"benchmark": "fakememo", "version": OTHER_PIN, "dataset": "all", "task": "m1"}]
 
 
 class Scratch(unittest.TestCase):
@@ -60,20 +59,18 @@ class Scratch(unittest.TestCase):
 
 
 class TheEntry(Scratch):
-    def test_a_selection_file_is_its_members_and_a_task_without_an_id_is_left_out(self):
+    def test_a_selection_file_is_its_members(self):
         s = self.suite()
         self.assertEqual([(m["id"], m["version"], m["units"]) for m in s["members"]],
                          [("fakebench.all", PIN, ["good", "wrong"]), ("fakebench.more", PIN, ["slow"]), ("fakememo.all", OTHER_PIN, ["m1"])])
-        self.assertEqual((s["left_out"], suites.tasks(s), s["ref"], suites.workspace(s)), (1, 4, "demo", "suite-demo-2026-12"))
-
-    def test_another_list_is_another_hash_and_an_order_is_not(self):
-        first = self.suite()["hash"]
-        self.assertEqual(self.suite(list(reversed(TASKS)))["hash"], first)
-        self.assertNotEqual(self.suite(TASKS[1:])["hash"], first)
+        self.assertEqual((suites.tasks(s), s["ref"]), (4, "demo"))
 
     def test_a_bad_entry_is_left_out_and_said(self):
         self.suite([dict(TASKS[0]), dict(TASKS[1], version=OTHER_PIN)])
         self.assertEqual(suites.load(str(self.tmp / "catalogue")), ([], ["suite demo: version 2026-12: 2026-12.json: fakebench is pinned twice"]))
+        self.suite(TASKS + [dict(TASKS[3], task=None)])                   # a task has an id
+        self.assertEqual(suites.load(str(self.tmp / "catalogue")),
+                         ([], ["suite demo: version 2026-12: 2026-12.json: a task names its benchmark, version, dataset and id"]))
 
     def test_a_task_file_that_is_no_object_is_left_out_and_said(self):
         self.suite()
@@ -81,16 +78,23 @@ class TheEntry(Scratch):
             (self.tmp / "catalogue" / "suites" / "demo" / "2026-12.json").write_text(text)
             self.assertEqual(suites.load(str(self.tmp / "catalogue")), ([], ["suite demo: version 2026-12: 2026-12.json: no tasks"]), text)
 
-    def test_a_moved_pin_or_a_benchmark_outside_the_standard_is_refused(self):
+    def test_a_member_whose_pin_or_dataset_is_gone_or_whose_benchmark_is_not_the_standard_s_is_said_and_the_rest_stay(self):
         s = self.suite()
+        gone = lambda benches: {k: v for g in suites.groups(s, benches) for k, v in g["gone"].items()}
+        self.assertEqual(gone(self.defs["benchmark"]), {})
         moved = [dict(self.defs["benchmark"][0], upstream={"tested": "c" * 40}), self.defs["benchmark"][1]]
-        with self.assertRaisesRegex(suites.Refused, "a moved pin is another version of the suite"):
-            suites.groups(s, moved)
-        with self.assertRaisesRegex(suites.Refused, "has no definition of the standard"):      # a benchmark only Harbor runs
-            suites.groups(s, self.defs["benchmark"][:1])
+        self.assertEqual(gone(moved), {"fakebench.all": "its pin is gone", "fakebench.more": "its pin is gone"})
+        self.assertEqual(gone(self.defs["benchmark"][:1]), {"fakememo.all": "not a standard benchmark"})      # one only Harbor runs
+        fewer = [dict(self.defs["benchmark"][0], datasets=[{"id": "all", "units": 4}]), self.defs["benchmark"][1]]
+        self.assertEqual(gone(fewer), {"fakebench.more": "dataset gone"})
 
-    def test_what_a_version_fixes_for_a_benchmark_is_part_of_its_hash(self):
-        self.assertNotEqual(self.suite()["hash"], self.suite(settings={"fakebench": {"backend": "container"}})["hash"])
+    def test_a_version_is_any_key_a_benchmark_s_version_may_be(self):
+        self.suite()
+        entry = self.tmp / "catalogue" / "suites" / "demo" / "suite.json"
+        for key, bad in (("v2-rc.1", []), ("a@b", ["suite demo: version a@b: a version's key, as a benchmark's"])):
+            d = json.loads(entry.read_text())
+            entry.write_text(json.dumps(dict(d, default=key, versions={key: next(iter(d["versions"].values()))})))
+            self.assertEqual(([x["version"] for x in suites.load()[0]], suites.load()[1]), ([] if bad else [key], bad))
 
     def test_a_suite_named_as_a_benchmark_is_left_out_and_said(self):
         (self.tmp / "catalogue" / "benchmarks" / "demo").mkdir(parents=True)
@@ -104,44 +108,9 @@ class TheEntry(Scratch):
         shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "suites"), self.tmp / "catalogue" / "suites")
         found, bad = suites.load()
         self.assertEqual(([s["ref"] for s in found], bad), (["smoke"], []))
-        suites.groups(found[0], definitions.load("benchmark", every=True)[0])
+        self.assertFalse([g["gone"] for g in suites.groups(found[0], definitions.load("benchmark", every=True)[0]) if g["gone"]])
         with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": str(self.tmp / "none")}):
             self.assertEqual(suites.load(), ([], []))                     # none is bundled
-
-
-class TheSets(Scratch):
-    def test_each_benchmark_taken_gets_one_set_made_once_with_the_same_id(self):
-        s = self.suite()
-        made = suites.freeze(s, self.defs["benchmark"], ["fakebench.more"])
-        self.assertEqual(list(made), ["fakebench"])                       # no member of fakememo taken: no set of it
-        first = sets.load("fakebench", "demo-2026-12")
-        self.assertEqual((sets.parts(first), first["label"]), ({"all": ["good", "wrong"], "more": ["slow"]}, "Demo 2026-12"))
-        self.assertFalse(os.path.exists(sets.path_of("fakememo", "demo-2026-12")))
-        os.remove(sets.path_of("fakebench", "demo-2026-12"))
-        again = suites.freeze(s, self.defs["benchmark"])                  # made again, anywhere: the same set
-        self.assertEqual((again["fakebench"]["id"], sets.latest(again["fakebench"])["hash"]), (first["id"], sets.latest(first)["hash"]))
-        self.assertEqual(sets.parts(sets.load("fakememo", "demo-2026-12")), {"all": ["m1"]})
-
-    def test_the_same_settings_in_another_order_are_the_same_version_and_freeze_again(self):
-        one = self.suite(settings={"fakebench": {"backend": "container", "setup": "model"}, "fakememo": {"backend": "container"}})
-        first = suites.freeze(one, self.defs["benchmark"])
-        two = self.suite(settings={"fakememo": {"backend": "container"}, "fakebench": {"setup": "model", "backend": "container"}})
-        self.assertEqual(one["hash"], two["hash"])
-        again = suites.freeze(two, self.defs["benchmark"])
-        self.assertEqual({k: sets.latest(e)["hash"] for k, e in first.items()}, {k: sets.latest(e)["hash"] for k, e in again.items()})
-
-    def test_a_preview_writes_nothing_and_says_the_same_list(self):
-        s = self.suite()
-        seen = suites.freeze(s, self.defs["benchmark"], save=False)
-        self.assertFalse((self.tmp / "catalogue" / "sets").exists())
-        made = suites.freeze(s, self.defs["benchmark"])
-        self.assertEqual({k: (e["id"], sets.latest(e)["hash"]) for k, e in seen.items()}, {k: (e["id"], sets.latest(e)["hash"]) for k, e in made.items()})
-
-    def test_a_name_that_holds_another_list_is_refused_previewed_or_not(self):
-        sets.create(self.defs["benchmark"][0], "demo 2026-12", dataset="all", units=["good"])
-        for save in (False, True):
-            with self.assertRaisesRegex(suites.Refused, "holds another list"):
-                suites.freeze(self.suite(), self.defs["benchmark"], save=save)
 
 
 if __name__ == "__main__":

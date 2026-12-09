@@ -11,7 +11,7 @@ import threading
 import time
 
 from flask import abort, flash, jsonify, redirect, render_template, request, url_for
-from nullius import execution, paths, providers, secrets, settings
+from nullius import execution, gitrefs, paths, providers, secrets, settings
 from nullius.catalogue import catalog, citation, harbor_entry, sources, storage
 from nullius.standard.contract import definitions as standard_definitions
 from nullius.standard.pages import howto
@@ -66,16 +66,16 @@ def suite_page(key):
     s = suites.find(f"{key}@{request.args['v']}" if request.args.get("v") else key)
     if s is None or s["key"] != key:
         abort(404)
-    try:
-        page, problem = standard_recipe.suite_page(s, standard_definitions.load("benchmark", every=True)[0]), ""
-    except suites.Refused as e:
-        page, problem = None, str(e)
-    items = [{"title": m["label"], "href": url_for("benchmark_page", key=m["key"], v=m["version"] or None), "pin": m["pin"][:12],
+    page = standard_recipe.suite_page(s, standard_definitions.load("benchmark", every=True)[0])
+    said = lambda d: d["label"] + (f" ({d['gone']})" if d["gone"] else "")
+    listed = {b.key for b in shared._catalog_cached().listed_benchmarks}      # a member the catalogue lacks has no page
+    page_of = lambda m: url_for("benchmark_page", key=m["key"], v=m["version"] or None) if m["key"] in listed else None
+    items = [{"title": m["label"], "href": page_of(m), "pin": m["pin"][:7] if gitrefs.COMMIT.match(m["pin"]) else m["pin"],
               "search": " ".join([m["label"], m["key"], *(d["label"] for d in m["datasets"])]),
-              "datasets": ", ".join(d["label"] for d in m["datasets"]), "tasks": {"text": m["tasks"], "value": m["tasks"]},
-              "runs": "Its own procedure" if m["setup"] else "The agent",
-              "backend": m["backend"].capitalize()} for m in (page or {}).get("members") or []]
-    return render_template("catalogue/suite.html", s=s, items=items, problem=problem)
+              "datasets": ", ".join(said(d) for d in m["datasets"]), "tasks": {"text": m["tasks"], "value": m["tasks"]},
+              "runs": "Unsupported" if all(d["gone"] for d in m["datasets"]) else "Its own procedure" if m["setup"] else "The participant"}
+             for m in page["members"]]
+    return render_template("catalogue/suite.html", s=s, items=items)
 
 
 NEEDS_NOTHING = ("none", "Nothing")   # the Needs filter's value for a benchmark that needs nothing of a machine

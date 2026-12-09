@@ -35,10 +35,7 @@
                  dict(key='blocker', label='Blocker', card='alert')] %}
   {% set sort = ['title', 'tasks', 'datasets'] %}
   {% call cards('benchmarks', cols, items, search='Name, category, dataset', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') %}
-  {%- set suites = items|selectattr('suite', 'defined')|list %}
-  {% if suites %}<section data-group><h3>Suites</h3>{{ grid(cols, suites, every=items, choices=choices, sort=sort) }}</section>
-  <section data-group><h3>Benchmarks</h3>{{ grid(cols, items|rejectattr('suite', 'defined')|list, every=items, choices=choices, sort=sort) }}</section>
-  {% else %}{{ grid(cols, items, every=items, choices=choices, sort=sort) }}{% endif %}
+  {% include 'catalogue/_benchmark_groups.html' %}
   {% endcall %}
 </div>
 {% endblock %}

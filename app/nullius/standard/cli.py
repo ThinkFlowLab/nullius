@@ -253,8 +253,7 @@ def cmd_list(a):
     if found:
         print("suites:")
     for s in found:
-        print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks"
-              + (f" · {s['left_out']} without an id left out" if s["left_out"] else ""))
+        print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks")
     t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
