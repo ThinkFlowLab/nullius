@@ -65,6 +65,7 @@ class Vocabulary(unittest.TestCase):
         self.assertEqual((q["type"], q["state"], q["when"]), ("choice", "failure", "unknown"))
         self.assertEqual(sorted(q["criteria"]), sorted([l for l in classify.ORDER if l not in (classify.UNKNOWN, classify.SCORED, classify.NOT_CHECKED, classify.SPENDING_CAP, classify.CANCELLED)] + ["other"]))   # the classifier's labels, unknown itself, scored and not checked (only a benchmark's own word makes them) the spending cap and cancellation (recorded interruptions) excluded, an escape
         self.assertIn("likely_outcome", questions.for_trial(False, "unknown")); self.assertNotIn("failure_cause", questions.for_trial(True, "resolved"))
+        self.assertNotIn("failure_cause", questions.for_trial(False, "not_checked"))       # nobody checked it: it did not fail
         for outcome in ("resolved", "patch_failed_tests", "agent_error", None):
             self.assertNotIn("likely_outcome", questions.for_trial(outcome == "resolved", outcome), outcome)
         self.assertNotRegex(q["instructions"], r"how many|how long|count|date")

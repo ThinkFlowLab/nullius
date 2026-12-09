@@ -410,7 +410,7 @@ def job_summary(job) -> dict:
             "causes": sorted(causes.items(), key=lambda kv: -kv[1]), "n_cause": sum(causes.values()), "keyed": bool(key()),
             "flags": sorted(raised.items(), key=lambda kv: (-kv[1], kv[0])), "by_trial": by_trial,
             "truncation": store.truncation_report(d, uid, old=old) if judged else None,
-            "unresolved": sum(1 for t in job.trials if t.outcome != "resolved"),
+            "unresolved": sum(1 for t in job.trials if t.outcome not in ("resolved", "not_checked")),
             "flag_ids": flag_ids, "flag_labels": {q: Q.label_of(q) for q in flag_ids},
             "cause_labels": {c: Q.choice_label(c) for c in causes}, "lanes": board, "llm": _llm_count(d, job)}
 

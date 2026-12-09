@@ -27,6 +27,8 @@ comparison, no interpolating a score, boundary cases in the criteria, an
 explicit escape option where a list may not cover the input."""
 from __future__ import annotations
 
+from nullius.runs import classify
+
 VERSION = "judgement.questions.v2"
 EARLIER = ("judgement.questions.v1",)     # versions the store still reads, newest first
 
@@ -315,13 +317,13 @@ def floor_of(qid: str):
 
 def for_trial(resolved: bool, outcome: str = None) -> list:
     """The trial page's questions: those marked `when: unresolved` only when
-    the trial did not resolve, those marked `when: unknown` only when the
-    classifier could not place it (`outcome == "unknown"`; with no outcome
-    given they are left out)."""
+    the trial did not resolve and was checked (a Not checked trial did not
+    fail), those marked `when: unknown` only when the classifier could not
+    place it (`outcome == "unknown"`; with no outcome given they are left out)."""
     out = []
     for q in group_ids("trial"):
         when = QUESTIONS[q].get("when")
-        if when == "unresolved" and resolved:
+        if when == "unresolved" and (resolved or outcome == classify.NOT_CHECKED):
             continue
         if when == "unknown" and outcome != "unknown":
             continue
