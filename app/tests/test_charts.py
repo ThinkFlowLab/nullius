@@ -257,7 +257,6 @@ class Shape(unittest.TestCase):
         cs = charts.charts_for([])
         self.assertEqual(len(cs.items), 4)
         self.assertFalse(cs.has_spans)
-        self.assertEqual(cs.note, "")
 
     def test_the_axis_labels_at_the_ends_are_anchored_inward(self):
         # Centred, they hang outside the viewBox and clip into a wrong number.
@@ -454,10 +453,8 @@ class Wrappers(unittest.TestCase):
         self.assertEqual({k.kind for k in chart(self.cs, "kind-hist").kinds}, {"tool", "llm_request"})
         self.assertIn("LLM", chart(self.cs, "kind-cdf").head.unit)
 
-    def test_the_note_counts_them_apart_from_the_spans_with_no_duration(self):
-        self.assertEqual((self.cs.total, self.cs.excluded, self.cs.wrapped), (5, 1, 2))
-        self.assertIn("1 of 5 spans has no known duration", self.cs.note)
-        self.assertIn("2 of 5 only wrap others", self.cs.note)
+    def test_they_are_counted_apart_from_the_spans_with_no_duration(self):
+        self.assertEqual((self.cs.total, self.cs.plotted, self.cs.excluded), (5, 2, 1))
 
     def test_a_subagent_stays_a_call(self):
         self.assertEqual(built(span("s", 0, 10 * MS, kind="subagent")).plotted, 1)

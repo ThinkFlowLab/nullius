@@ -361,28 +361,6 @@ class Charts:
     def has_spans(self) -> bool:
         return bool(self.plotted)
 
-    @property
-    def wrapped(self) -> int:
-        """Spans left out because they only wrap others (:data:`_WRAPPERS`)."""
-        return self.total - self.plotted - self.excluded
-
-    @property
-    def note(self) -> str:
-        """What the charts leave out, in words, or "" when they leave out nothing."""
-        parts = []
-        if self.excluded:
-            one = self.excluded == 1
-            parts.append(
-                f"{self.excluded} of {self.total} spans "
-                f"{'has' if one else 'have'} no known duration and "
-                f"{'is' if one else 'are'} left out; a span with one known instant "
-                "is not a zero-length one."
-            )
-        if self.wrapped:
-            parts.append(f"{self.wrapped} of {self.total} only wrap{'s' if self.wrapped == 1 else ''} others and "
-                         f"{'is' if self.wrapped == 1 else 'are'} left out.")
-        return " ".join(parts)
-
 
 # The four charts, in grid order: the two time-weighted ones fill the first row,
 # the two per-kind ones the second. One definition of the order, the titles and

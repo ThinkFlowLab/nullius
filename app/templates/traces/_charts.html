@@ -154,11 +154,9 @@
     </figure>
     {% endfor %}
   </div>
-  <p class="muted small chart-foot">Call durations, not a timeline. Their sum ({{ charts.summed_ns|nsdur }}) is not wall time: calls overlap and leave gaps.
-    {% if charts.note %}{{ charts.note }}{% endif %}
-    {% if chart_filter.active %}
-    <a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
-    {% endif %}</p>
+  {% if chart_filter.active %}
+  <p class="muted small chart-foot"><a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a></p>
+  {% endif %}
   {% else %}
   <p class="muted" style="margin:0">
     {% if empty_note %}{{ empty_note }}

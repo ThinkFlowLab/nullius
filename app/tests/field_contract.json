@@ -248,12 +248,10 @@
    "excluded",
    "has_spans",
    "items",
-   "note",
    "plotted",
    "summed_ns",
    "total",
-   "viewbox",
-   "wrapped"
+   "viewbox"
   ],
   "Column": [
    "count",
