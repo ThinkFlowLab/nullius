@@ -1418,8 +1418,7 @@ class Run:
                 container.sweep(self.name)
             raise
         try:
-            units = self.driver().request("units", dataset=self.ds["id"], timeout=300,
-                                          **({"setup": self.other["key"]} if self.upstream else {}))["units"]
+            everything = self.listed()
         except BaseException:
             for driver in self.drivers:
                 driver.close()
@@ -1428,7 +1427,6 @@ class Run:
             if self.backend == "container" or self.relay_container or self.container_check:
                 container.sweep(self.name)
             raise
-        everything = [str(u) for u in units]
         listed = self.units_file["units"] if self.units_file else self.task_set["units"] if self.task_set else None
         why, unknown = "", []
         if listed is not None:
@@ -1621,6 +1619,11 @@ class Run:
         how = ({"count": given["count"]} if "count" in given else {"units_file": given["units_file"]} if given.get("units_file")
                else {"task_set": given["task_set"]} if given.get("task_set") else {})
         return dict(how, units=list(start))
+
+    def listed(self) -> List[str]:
+        """The units the driver lists of the run's dataset, in its order."""
+        return [str(u) for u in self.driver().request("units", dataset=self.ds["id"], timeout=300,
+                                                      **({"setup": self.other["key"]} if self.upstream else {}))["units"]]
 
     def run_units(self, work: list, write: Callable[[List[dict], Optional[dict]], None], first=None) -> tuple:
         """The units of ``work`` ((i, unit, r) each), as many at once as the

@@ -84,7 +84,7 @@ from typing import Callable, Dict, List, Optional
 
 from nullius import ondisk, progress
 from nullius.harbor import feed as live_feed
-from nullius.standard.backends import boat
+from nullius.standard.backends import boat, container
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
 from nullius.standard.contract import definitions
 from nullius.standard.requirements import install
@@ -753,6 +753,21 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     r.known_models()
     r.ready()                                # refused here, the job reads as it did: nothing has moved
     same_wheels(cfg["standard"], install.local_wheels(r.inst))      # as installed, should a file have changed since it was read
+    # a unit its dataset no longer lists (a person's task edited or removed since, its id another): its trial stays
+    gone = []
+    try:
+        gone = sorted({u for _, u, _ in work} - set(r.listed()))
+        if gone:
+            raise run.Refused(f"{', '.join(gone)}: not a {r.bench['units']['noun']} of {r.bench['label']} any more, "
+                              "so its result stays as it is: run the task as it is now in a new job")
+    except BaseException:
+        for d in r.drivers:
+            d.close()
+        if r.bench_relay is not None:
+            r.bench_relay.stop()
+        if r.backend == "container" or r.relay_container or r.container_check:
+            container.sweep(r.name)
+        raise
     p.emit("plan", stages="units")           # a later run of the job: its units said after the first's
     r.n_units = len(work)
     # Keep selections before execution. A killed run may leave no result for any of them.

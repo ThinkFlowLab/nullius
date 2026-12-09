@@ -653,6 +653,13 @@ class RerunTest(unittest.TestCase):
                     self.again(job_dir, ids)
                 self.assertIn(words, str(e.exception))
                 self.assertEqual(digest(job_dir), whole)
+        with self.subTest("a unit its dataset no longer lists"):       # a person's task edited since: another id
+            with mock.patch.object(run.Run, "listed", return_value=["another"]), self.assertRaises(run.Refused) as e:
+                self.again(job_dir, ["model"])
+            self.assertIn("model: not a task of Fake bench any more", str(e.exception))
+            after = digest(job_dir)
+            self.assertEqual([k for k in sorted({*whole, *after}) if whole.get(k) != after.get(k)], ["progress.jsonl"])  # its stages alone
+            whole = after
         with self.subTest("a recorded reasoning of the wrong shape"):
             path = Path(job_dir, "config.json")
             kept = path.read_bytes()
@@ -848,6 +855,7 @@ class BudgetAccounting(unittest.TestCase):
         self.agent = definitions.get("agent", "fake", ROOT)
         for method in ("ready", "known_models", "let_go"):
             self.enterContext(mock.patch.object(run.Run, method))
+        self.enterContext(mock.patch.object(run.Run, "listed", return_value=["model"]))
         self.enterContext(mock.patch.object(run.Run, "benchmark_calls", return_value=[]))
 
     def job(self, cap, cost, output, name="job"):
@@ -954,6 +962,7 @@ class BudgetAccounting(unittest.TestCase):
 
         with mock.patch.object(run.Run, "unit", kill_after_call), mock.patch.object(run.Run, "ready"), \
                 mock.patch.object(run.Run, "known_models"), mock.patch.object(run.Run, "let_go"), \
+                mock.patch.object(run.Run, "listed", return_value=["model"]), \
                 mock.patch.object(run.Run, "benchmark_calls", return_value=[]):
             rerun.rerun(path, ["model"], root=ROOT, say=lambda s: None,
                          env={"MODEL_API_URL": "http://127.0.0.1:1/v1", "MODEL_API_KEY": "fake"}, **kw)
