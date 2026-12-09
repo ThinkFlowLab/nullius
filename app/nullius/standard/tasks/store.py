@@ -385,7 +385,7 @@ def _definition(key: str, tasks: List[dict], sha: str) -> dict:
     if any(set(t["environment"] or {}) & {"build", "pull"} for t in tasks):
         envs[driver.OWN] = {"summary": "The task's own image.", "image": definitions.OWN_IMAGE}
     label = title(key)
-    return {"schema": "nullius.benchmark/v1", "key": key, "label": label, "summary": "A person's own tasks.",
+    return {"schema": "nullius.benchmark/v1", "key": key, "label": label, "summary": "Your own tasks.",
             "family": "agent", "needs": ["agent.task/v1"] + (["agent.workspace/v1"] if workspace else []),
             **({"needs_for": {"agent.workspace/v1": _named(workspace)}} if workspace else {}),
             "upstream": {"version": "1", "license": "unknown"},
@@ -401,7 +401,7 @@ def _definition(key: str, tasks: List[dict], sha: str) -> dict:
 
 def _card(key: str, n: int) -> dict:
     """``benchmark.json``: the catalogue's card, which says nothing it does not know."""
-    return {"key": key, "title": title(key), "category": "Custom", "domain": "A person's own tasks.",
+    return {"key": key, "title": title(key), "category": "Custom", "domain": "Your own tasks.",
             "scoring": "Each task's verifier", "harness": ["standard"], "origin": "custom",
             "datasets": [{"key": key, "title": title(key), "tasks": n, "source": "your own tasks"}], "task_count": n}
 

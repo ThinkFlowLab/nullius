@@ -112,6 +112,13 @@ class Playground(unittest.TestCase):
         self.assertEqual((r.status_code, store.benchmarks()), (302, []))
         self.assertEqual(self.post("/playground/delete", {"benchmark": KEY, "was": "other"}).status_code, 404)
 
+    def test_a_custom_benchmark_s_page_says_only_what_it_knows(self):
+        self.assertEqual(self.save().status_code, 302)
+        html = self.get(f"/benchmarks/{KEY}").get_data(as_text=True)
+        self.assertEqual(html.count(">Custom</span>"), 1)                      # its origin, not its category again
+        for said in ("fetches the repository", "Run control checks", ">Proofs<"):
+            self.assertNotIn(said, html)
+
     def test_a_write_from_another_host_or_without_the_token_is_refused(self):
         token = self.token()
         form = {"benchmark": KEY, "name": "hello", "instruction": "Say hello", "verifier": "none", "software": "base", "csrf": token}

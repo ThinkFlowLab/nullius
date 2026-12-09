@@ -9,7 +9,7 @@
 {% set ways = (['the Nullius standard'] if 'standard' in b.harness else []) + (['Harbor'] if 'harbor' in b.harness else []) %}{% set runs_with = ways|join(' or ') if ways else 'no harness here' %}
 <article class="bench-page" data-route-case="{{ b.route_case }}">
   {% set mark %}<svg class="bench-mark"><use href="{{ url_for('static', filename='catalogue/marks.svg') }}#bm-{{ b.key }}"/></svg>{% endset %}
-  {% set tags %}{% if b.category %}<span class="cat-tag">{{ b.category }}</span>{% endif %}{% for y in views %}<span class="origin-tag {{ y.origin }}{{ ' std-version' if y.version }}"{% if y.version %} data-version="{{ y.version }}"{% endif %}{% if not y.current %} hidden{% endif %}>{{ y.origin|capitalize }}</span>{% endfor %}{% endset %}
+  {% set tags %}{% if b.category and b.category|lower != b.origin %}<span class="cat-tag">{{ b.category }}</span>{% endif %}{% for y in views %}<span class="origin-tag {{ y.origin }}{{ ' std-version' if y.version }}"{% if y.version %} data-version="{{ y.version }}"{% endif %}{% if not y.current %} hidden{% endif %}>{{ y.origin|capitalize }}</span>{% endfor %}{% endset %}
   {% set actions %}
       {% if b.usable_routes %}<a class="btn sm" data-build-run href="{{ url_for('new_run', standard=std.ref if std else b.key) if 'standard' in b.harness else url_for('new_run', dataset=(b.datasets[0] if b.datasets else none)) }}">Build a run <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}
       {#- New task set opens the first whole dataset's tasks, whose page chooses another; saving is the application host's. -#}
@@ -167,6 +167,8 @@
         </details>
         {% endif %}
       {%- endmacro %}
+      {#- a person's own tasks have no controls and nothing to prove #}
+      {% if b.origin != 'custom' %}
       <section class="bench-section std-proofs" id="standard" aria-labelledby="standard-title">
         <h2 id="standard-title" title="Null and reference controls check each task’s environment and scorer; stability and leak checks check the tasks.">Proofs</h2>
         {% for x in views %}
@@ -175,6 +177,7 @@
         </div>
         {% endfor %}
       </section>
+      {% endif %}
       {% if std.options %}
       {#- Its own options (a search, a mode): each value, a line on it, what it needs; the machine setup some need. -#}
       <section class="bench-section std-benchopts" id="options" aria-labelledby="options-title">
@@ -239,7 +242,7 @@
                 <li>
                   <span class="run-tag rt-{{ r.way }}" title="Runs with {{ r.label }}">{{ r.label }}</span>
                   <span class="src-from">{{ r.from }}</span>
-                  {% if r.href %}<a class="mono" href="{{ r.href }}">{{ r.name }}</a>{% else %}<b class="mono">{{ r.name }}</b>{% endif %}
+                  {% if r.href %}<a class="mono" href="{{ r.href }}">{{ r.name }}</a>{% elif r.name %}<b class="mono">{{ r.name }}</b>{% endif %}
                   {% if r.pin %}<span class="src-pin mono">{{ r.pin }}</span>{% endif %}
                   <small class="src-by">{{ r.by }}{% if r.files %} · {% for f in r.files %}<span class="mono">{{ f.name }}</span>{% if f.size %} {{ f.size }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if r.files|selectattr('checked')|list|length == r.files|length %}, checked by sha256{% endif %}{% endif %}</small>
                 </li>

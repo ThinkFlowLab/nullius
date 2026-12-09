@@ -87,8 +87,10 @@ def _own(upstream: dict, defined: List[dict], who: str, source: Optional[tuple] 
     elif defined and all(urls) and len({u.group(1) for u in urls}) == 1:
         row = {"from": "Download", "name": urls[0].group(1), "href": urls[0].group(0), "pin": "",
                "by": f"{who} downloads it on the first run and keeps it"}
-    else:
+    elif upstream.get("repository"):
         row = dict(_repo(upstream), by=f"{who} fetches the repository at this commit on the first run and keeps it")
+    else:                                    # a person's own tasks: files of the user catalogue, fetched from nowhere
+        row = {"from": "Your catalogue", "name": "", "href": "", "pin": "", "by": "your own files"}
     row["files"] = _files(defined)
     return row
 
