@@ -1,0 +1,25 @@
+{
+  "repository": "BenchCAD/BenchCAD",
+  "revision": "5919f578ab09ec283603a082fab07c7639ab56eb",
+  "folder": "code_gen/data",
+  "files": {
+    "code_gen-00000-of-00018.parquet": "e5ec5483b22d53909d058b0024656c471bfe0080025905b65fe64466a884a43f",
+    "code_gen-00001-of-00018.parquet": "d19a35b82c40eeef6924c0ca66f2624819d9fb0c1ac2d621a9486805e7ca52d6",
+    "code_gen-00002-of-00018.parquet": "bc9a05e2db94e233cca48f1cc09e88bf4f9d8d949bfb9bd3dd96b20dbf297e76",
+    "code_gen-00003-of-00018.parquet": "9d97f8ff248a1c25d2f2319beece8caef36852295d733de3c5cc6a827ebffc7c",
+    "code_gen-00004-of-00018.parquet": "6b6dba61f030a2c7466a9723d33468834f74b29fec07159cd3f7a42af991d1f5",
+    "code_gen-00005-of-00018.parquet": "155514fa0946cabe375088850c864f76f40550c0d90dff4eff6a6861c710782a",
+    "code_gen-00006-of-00018.parquet": "045113b8bc8eca206c6ac165cdf4f71618ddb02c76dc834be0b4ce1e6a8bbab8",
+    "code_gen-00007-of-00018.parquet": "36213c603c72ba6ca924573e0d6f8f837c9ee3ce921d18f16f78652c69010647",
+    "code_gen-00008-of-00018.parquet": "88ea457d6e7ef57cd4a7d3e408e5cfcff9355c44960af617d0c2aa16a9bd1a58",
+    "code_gen-00009-of-00018.parquet": "979aca1abe7bf06f1c103f25c948468eb0396cf23fd996ed06bdd3b83d1e0d1b",
+    "code_gen-00010-of-00018.parquet": "0d7eb5e0e6e6c662ec2b64da4386e76d2309e489dc303d4e5818c444aa7fb551",
+    "code_gen-00011-of-00018.parquet": "b61bbaac172a9fc137ba7cc77fea5ebf1878ed926d223fd6b78524de3277bc77",
+    "code_gen-00012-of-00018.parquet": "4dbbf1eea097564b8f4428526aebaccc37eb0599c6f5fe7180fcab34815cab33",
+    "code_gen-00013-of-00018.parquet": "47282a45d463cdb4c615ab7e2a4d918e177f67e63f9c2c3f266153c43dbd7725",
+    "code_gen-00014-of-00018.parquet": "e61e5effcf515e6dcd44b6f80b359ee974aab23ac5d8425cecc3948c65bfbb79",
+    "code_gen-00015-of-00018.parquet": "5852cc88f0c05b3d84372b00501a5af594c79f958923a6b837fa08286c675e6e",
+    "code_gen-00016-of-00018.parquet": "6a292758b996d2e15bfa579b08df65a8f1862bb81b0912d340c545ca303857d3",
+    "code_gen-00017-of-00018.parquet": "8b1a15b5d94990de539fd08c28ecb330e10b071175be28408a2d52800878f363"
+  }
+}

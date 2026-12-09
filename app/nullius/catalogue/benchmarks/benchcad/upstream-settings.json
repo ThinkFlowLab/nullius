@@ -1,0 +1,233 @@
+[
+ {
+  "entry": "benchcad.py",
+  "setting": "--task",
+  "values": "all; vision2code; codeedit; qa",
+  "default": "all",
+  "nullius": "dataset:vision2code"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "--num",
+  "values": "all; N records per task",
+  "default": "5",
+  "nullius": "fixed:the run's units - Nullius selects units (--limit, a task set); 5 is the README's smoke run"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "--model",
+  "values": "one or more model names",
+  "default": "none (required)",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "--seed",
+  "values": "integer",
+  "default": "none",
+  "nullius": "fixed:the run's units - a random sample is a task set, not a seed"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "--score",
+  "values": "iou; composite",
+  "default": "iou",
+  "nullius": "option:score"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "--plot",
+  "values": "flag",
+  "default": "off",
+  "nullius": "not offered - a plot of results.jsonl, no run"
+ },
+ {
+  "entry": "Vision2Code/main.py",
+  "setting": "--config",
+  "values": "configs/test.yaml; configs/prod.yaml; configs/agentic.yaml; configs/hard_xai.yaml",
+  "default": "configs/test.yaml",
+  "nullius": "fixed:configs/prod.yaml - what benchcad.py, the README's command, passes"
+ },
+ {
+  "entry": "Vision2Code/main.py",
+  "setting": "--records",
+  "values": "record ids",
+  "default": "all",
+  "nullius": "fixed:the unit - one record per main.py call, the run's units"
+ },
+ {
+  "entry": "Vision2Code/main.py",
+  "setting": "--limit",
+  "values": "N",
+  "default": "none",
+  "nullius": "fixed:none - the run's units are chosen by Nullius"
+ },
+ {
+  "entry": "Vision2Code/main.py",
+  "setting": "--model",
+  "values": "model names",
+  "default": "the config's models",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "data_dir",
+  "values": "folder",
+  "default": "data",
+  "nullius": "fixed:data - the unit's folder, holding the record as the upstream's downloader writes it"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "out_dir",
+  "values": "folder",
+  "default": "results_prod",
+  "nullius": "fixed:results_prod - in the unit's folder"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "models",
+  "values": "model names",
+  "default": "gpt-4o",
+  "nullius": "setup:original"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "gen.max_tokens",
+  "values": "tokens",
+  "default": "16000",
+  "nullius": "fixed:16000 - prod.yaml's"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "gen.timeout",
+  "values": "seconds",
+  "default": "3600",
+  "nullius": "fixed:3600 - prod.yaml's"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "gen.exec_timeout",
+  "values": "seconds",
+  "default": "300",
+  "nullius": "fixed:300 - prod.yaml's, also the agent's score"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "concurrency.api_workers",
+  "values": "N",
+  "default": "1",
+  "nullius": "fixed:1 - one record per main.py call; Nullius runs units side by side"
+ },
+ {
+  "entry": "Vision2Code/configs/prod.yaml",
+  "setting": "concurrency.score_workers",
+  "values": "N",
+  "default": "2",
+  "nullius": "fixed:2 - prod.yaml's default; one record per call uses one"
+ },
+ {
+  "entry": "tools/download_codegen_bench.py",
+  "setting": "dataset revision",
+  "values": "a Hugging Face revision",
+  "default": "main (unpinned)",
+  "nullius": "fixed:5919f578ab09ec283603a082fab07c7639ab56eb - the dataset's revision when pinned, each shard's sha256 checked"
+ },
+ {
+  "entry": "tools/download_codegen_bench.py",
+  "setting": "--max-shards / --limit",
+  "values": "N",
+  "default": "all",
+  "nullius": "fixed:all - every shard; each record built when its unit first runs"
+ },
+ {
+  "entry": "Vision2Code/configs/agentic.yaml",
+  "setting": "agentic.enabled",
+  "values": "true; false",
+  "default": "false (prod.yaml)",
+  "nullius": "not offered - its multi-turn adapters (OpenRouter, xAI) call fixed addresses past the relay; agents take its place, in the same working directory"
+ },
+ {
+  "entry": "Vision2Code/configs/agentic.yaml",
+  "setting": "agentic.max_rounds",
+  "values": "N",
+  "default": "100",
+  "nullius": "not offered - agents are bounded by limits.turn_seconds (3600 s), not rounds"
+ },
+ {
+  "entry": "Vision2Code/configs/agentic.yaml",
+  "setting": "gen.timeout / gen.exec_timeout",
+  "values": "seconds",
+  "default": "900 / 300",
+  "nullius": "not offered - the agentic runner's"
+ },
+ {
+  "entry": "Vision2Code/configs/agentic.yaml",
+  "setting": "concurrency.api_workers / score_workers",
+  "values": "N",
+  "default": "16 / 2",
+  "nullius": "not offered - the agentic runner's"
+ },
+ {
+  "entry": "Vision2Code/configs/hard_xai.yaml",
+  "setting": "config",
+  "values": "a hard subset run with xAI",
+  "default": "n/a",
+  "nullius": "not offered - xAI's adapter calls a fixed address past the relay"
+ },
+ {
+  "entry": "Vision2Code/configs/test.yaml",
+  "setting": "data_dir",
+  "values": "test_data (about 4 records)",
+  "default": "test_data",
+  "nullius": "not offered - the upstream's smoke fixture"
+ },
+ {
+  "entry": "Vision2Code/pipeline/prompt.py",
+  "setting": "BENCH_VIEW_HINT",
+  "values": "full; anchor; perturb",
+  "default": "full",
+  "nullius": "fixed:full - the default prompt; anchor and perturb are ablations, perturb needs re-rendered targets that are not published"
+ },
+ {
+  "entry": "Vision2Code/pipeline/agentic.py",
+  "setting": "BENCH_NO_IMAGE_FEEDBACK",
+  "values": "set; unset",
+  "default": "unset",
+  "nullius": "not offered - an ablation of the agentic runner"
+ },
+ {
+  "entry": "benchcad_core/sandbox.py",
+  "setting": "BENCH_SANDBOX_IMAGE",
+  "values": "image tag",
+  "default": "benchcad-sandbox:amd64",
+  "nullius": "fixed:the cad environment - the sandbox Dockerfile's packages on Nullius's base image"
+ },
+ {
+  "entry": "benchcad_core/scoring/views.py",
+  "setting": "PARALLEL_SCALE",
+  "values": "float",
+  "default": "0.55",
+  "nullius": "fixed:0.55 - the canonical framing every published number uses"
+ },
+ {
+  "entry": "benchcad_core/models",
+  "setting": "model suffixes :reasoning= / :thinking=off",
+  "values": "effort levels",
+  "default": "none",
+  "nullius": "fixed:the model name as given - a suffix is part of the name the original setup passes to main.py"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "CodeEdit (--task codeedit)",
+  "values": "edit-bench, 748 records",
+  "default": "in --task all",
+  "nullius": "not offered - only Vision2Code is imported"
+ },
+ {
+  "entry": "benchcad.py",
+  "setting": "QA (--task qa)",
+  "values": "QA, 2,400 questions, mode img or code",
+  "default": "in --task all",
+  "nullius": "not offered - only Vision2Code is imported"
+ }
+]

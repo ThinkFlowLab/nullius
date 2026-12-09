@@ -1,0 +1,105 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "benchcad",
+  "label": "BenchCAD",
+  "summary": "Each unit is a mechanical part shown in four rendered views; the agent works in a folder with the views, the renderer that drew them and CadQuery, and its last message is a CadQuery program, scored by voxel IoU against the part.",
+  "family": "agent",
+  "needs": [
+    "agent.workspace/v1",
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/BenchCAD/BenchCAD-main",
+    "tested": "77fd16a80a4e5fc39964ee23b6cc3225beefac8f",
+    "tested_date": "2026-09-26",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "project": ".",
+      "locked": true,
+      "virtual": true
+    }
+  },
+  "environments": {
+    "cad": {
+      "summary": "The upstream sandbox's CadQuery, VTK and Python packages on the base image.",
+      "dockerfile": "env/cad.Dockerfile"
+    }
+  },
+  "datasets": [
+    {
+      "id": "vision2code",
+      "label": "Vision2Code",
+      "units": 17900,
+      "environment": "cad"
+    }
+  ],
+  "units": {
+    "noun": "part",
+    "nouns": "parts"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the answer is empty and the workspace is left as setup made it."
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The part's own CadQuery program from the dataset, the program its ground truth STEP is built from."
+    }
+  },
+  "score": {
+    "kind": "score",
+    "runs_code": true,
+    "says": "the first ```python block of the agent's last message (the upstream's extract_code), executed to STEP by its execute_cq_to_step (300 s, prod.yaml's exec_timeout), then its voxel IoU on a normalized 64-cube grid against the part's ground truth STEP; 0 when there is no program or it does not execute. The composite option scores the upstream's fused total instead. An Original unit scores the row its main.py writes"
+  },
+  "limits": {
+    "turn_seconds": 3600,
+    "setup_seconds": 1800
+  },
+  "setups": {
+    "original": {
+      "summary": "BenchCAD's own Vision2Code runner (main.py with configs/prod.yaml, what its one-click benchcad.py runs) on one part: its prompt with the four-view image, one call to the model, the program executed and scored by its own code.\n\nIts adapter is chosen by the model's name: gpt-* and o* models through OpenAI's Responses API, claude-* through Anthropic's Messages API.",
+      "providers": {
+        "openai": "",
+        "anthropic": "",
+        "custom": ""
+      },
+      "apis": [
+        "responses",
+        "messages"
+      ],
+      "turn_seconds": 3900,
+      "paper": "BenchCAD's leaderboard (LEADERBOARD.md): mean Vision2Code IoU per model, single-shot"
+    }
+  },
+  "options": {
+    "score": {
+      "label": "Score",
+      "summary": "What a part scores: the voxel IoU, or the upstream's fused total.",
+      "values": [
+        "iou",
+        "composite"
+      ],
+      "names": {
+        "iou": "IoU",
+        "composite": "Composite"
+      },
+      "about": {
+        "iou": "Voxel IoU against the part, the upstream's default and its leaderboard's.",
+        "composite": "0.60 IoU, 0.20 essential operations of the part's family, 0.10 feature F1, 0.05 Chamfer, 0.05 Hausdorff."
+      },
+      "default": "iou",
+      "setups": [
+        "original",
+        "yours"
+      ]
+    }
+  }
+}

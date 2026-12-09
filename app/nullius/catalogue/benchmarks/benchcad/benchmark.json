@@ -1,0 +1,58 @@
+{
+  "key": "benchcad",
+  "title": "BenchCAD",
+  "category": "Coding",
+  "domain": "Mechanical parts from 106 industrial families, each to be rebuilt as a CadQuery program from four rendered views.",
+  "scoring": "Mean voxel IoU",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "A part scores 0 when the last message holds no ```python block or the program does not execute.",
+    "The leaderboard's Vision2Code numbers are single-shot. An agent's scores compare with other agents' runs, not with it.",
+    "The first run downloads the dataset, about 750 MB, and builds each part's ground truth when the part is first run."
+  ],
+  "upstream_limitations": [
+    "The renders clip blocky parts: the upstream counts 34% of a 399-part sample extending past the frame in at least one view."
+  ],
+  "limitations": [
+    "Agents find the target as target.png in their folder. The upstream's agentic run also attaches it to its first message.",
+    "Agents have one hour per part, not the upstream's 100 rounds.",
+    "Original runs single-shot, with OpenAI (gpt-*, o*) or Anthropic (claude-*) models. The upstream's agentic runner and its Gemini, xAI and OpenRouter adapters call fixed addresses the relay cannot serve.",
+    "CodeEdit, Vision-QA and Code-QA are not offered."
+  ],
+  "datasets": [
+    {
+      "key": "vision2code",
+      "title": "Vision2Code",
+      "tasks": 17900,
+      "official": "https://huggingface.co/datasets/BenchCAD/BenchCAD",
+      "source": "Hugging Face",
+      "registry": "",
+      "hub": "",
+      "verifier": "The upstream's execute_cq_to_step and iou_step_vs_step: the program executed to STEP, its 64-cube voxel IoU against the part's ground truth.",
+      "notes": "17,900 parts, 106 families. Code MIT, data CC BY 4.0."
+    }
+  ],
+  "citation": "@misc{benchcad2026,\n  title  = {BenchCAD: A Comprehensive, Industry-Standard Benchmark for Programmatic CAD},\n  author = {{BenchCAD Authors}},\n  year   = {2026}\n}",
+  "citation_source": "https://github.com/BenchCAD/BenchCAD-main#citation",
+  "evidence": [
+    {
+      "label": "Status",
+      "path": "status"
+    },
+    {
+      "label": "IoU",
+      "path": "iou"
+    },
+    {
+      "label": "Error",
+      "path": "err"
+    },
+    {
+      "label": "Program",
+      "path": "code"
+    }
+  ]
+}
