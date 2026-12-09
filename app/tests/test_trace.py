@@ -481,16 +481,6 @@ class LargeTraces(unittest.TestCase):
 
 
 class Legend(unittest.TestCase):
-    def test_kinds_present_are_ordered_and_deduplicated(self):
-        self.assertEqual(
-            trace.load(RICH).kinds_present,
-            ["llm_request", "output", "tool", "session", "group"],
-        )
-
-    def test_unknown_kinds_still_appear(self):
-        tr = trace.parse(doc(span("a", kind="wat")))
-        self.assertEqual(tr.kinds_present, ["wat"])
-
     def test_qualities_present_are_in_confidence_order(self):
         self.assertEqual(trace.load(RICH).qualities_present, ["measured", "inferred"])
 

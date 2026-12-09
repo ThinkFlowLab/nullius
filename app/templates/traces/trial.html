@@ -496,12 +496,11 @@
   <p class="muted small">{{ trace.truncated }} more span{{ '' if trace.truncated == 1 else 's' }} {{ 'is' if trace.truncated == 1 else 'are' }} not shown: render limit reached.</p>
   {% endif %}
 
-  <div class="legend" style="margin:.7rem 0 .2rem">
-    {% for k in trace.kinds_present %}<span class="chip k-{{ k }}"{% if k == 'group' %} title="A group wraps its contents and adds no time. Hiding it hides its contents."{% endif %}>{{ k|kind_name }}</span>{% endfor %}
-  </div>
-  <div class="legend" style="margin:0">
+  {% if trace.qualities_present not in ([], ["measured"]) %}
+  <div class="legend" style="margin:.7rem 0 0">
     {% for q in trace.qualities_present %}<span class="chip q-{{ q }}">{{ q }}</span>{% endfor %}
   </div>
+  {% endif %}
   {%- else %}
   <h3 style="margin-top:0">Waterfall</h3>
   <p class="muted" style="margin:0">Every span is filtered out; nothing to draw.</p>

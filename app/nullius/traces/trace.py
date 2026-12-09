@@ -274,12 +274,6 @@ class Trace:
         return min(100.0, self.instrumented_ns / wall * 100)
 
     @property
-    def kinds_present(self) -> list:
-        seen = {r.span.kind for r in self.rows}
-        known = [k for k in KIND_ORDER if k in seen]
-        return known + sorted(seen - set(KIND_ORDER))
-
-    @property
     def qualities_present(self) -> list:
         seen = {r.span.timing_quality for r in self.rows}
         return [q for q in ("measured", "inferred", "unknown") if q in seen]
