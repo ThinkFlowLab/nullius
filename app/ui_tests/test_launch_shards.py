@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 from nullius import execution, hosts, workspace
 from nullius.runs import parse
-from nullius.standard.runner import merge
+from nullius.standard.runner import merge, suites
 from tests.test_standard_shard import BENCH, write_shard
 from .test_controls_apart import text_of
 from .test_routes import web
@@ -230,9 +230,12 @@ class LaunchShards(unittest.TestCase):
                                                                    "started": 1_760_000_000.0 + i, "finished": 1_760_010_000.0})
             ex.jobs = self.root
             execution.EXECUTIONS[ex.id] = ex
-        response = self.client.get("/runs")
+        with patch.object(suites, "find", side_effect=lambda ref: {"label": "Smoke suite"} if ref == "smoke@2026-12" else None):
+            response = self.client.get("/runs")
         self.addCleanup(response.close)
         [block] = re.findall(r'<section class="launch".*?</section>', response.get_data(as_text=True), re.S)
+        # headed by the suite, its two members' 8 tasks each counted once over both participants
+        self.assertEqual(text_of(re.search(r'<h2>(.*?)</h2>', block, re.S).group(1)), "Smoke suite 2026-12 · 16 tasks")
         classes = rows_of(block)
         self.assertEqual((sum("la-fold" in c for c in classes), sum("la-shard" in c for c in classes)), (4, 8))
         folds = re.findall(r'<tbody class="la-shards" id="([^"]+)"', block)
