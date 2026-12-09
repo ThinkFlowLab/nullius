@@ -1,7 +1,7 @@
 // Provider model IDs stay verbatim; browsing a catalogue never chooses a model.
 // The same picker serves a model's Served by (list="nb-served"): its rows are the providers of the model the field
 // names (data-served-model), and a field of several takes each pick, or a slug typed as is, into its list.
-// Outside the builder, data-model-picker on an input is the selector of its provider's select, in its form or judge card.
+// Outside the stages, data-model-picker on an input is the selector of its provider's select, in its form or judge card.
 (() => {
   // the rows a typed query keeps, by the tables' search (tables.js); the ones already chosen left out
   const matching = (items, query, chosen = []) => items.filter(m => !chosen.includes(m.id) && window.NulliusTable.matches(m.id + ' ' + m.name, query));
@@ -33,8 +33,9 @@
     : {url: option && 'live' in option.dataset ? '/settings/decision/models' : '/new-run/models',
        provider: (option?.value || '').replace(/^local(?=$|:)/, 'custom'), listed: (option?.dataset.models || '').split('|').filter(Boolean)};
   if (typeof module === 'object' && module.exports) { module.exports = {matching, entered, servingProviders, sourceOf}; return; }
-  const root = document.getElementById('nullius-builder');
-  const csrf = root ? JSON.parse(document.getElementById('nb-schema').textContent).csrf : document.querySelector('[name=csrf]')?.value;
+  // the page that draws the run's stages (recipe/stages.js): the builder, or the Playground where it mounts them
+  const root = document.querySelector('#nullius-builder, [data-pg-stages]'), schema = document.getElementById('nb-schema');
+  const csrf = schema ? JSON.parse(schema.textContent).csrf : document.querySelector('[name=csrf]')?.value;
   const providers = root && (window.NulliusServingProviders = servingProviders(nulliusFetch, csrf));
   const cache = new Map(); let active = null, serial = 0, choosing = false;
   const severalOf = input => input.dataset.pickerSeveral === 'true';

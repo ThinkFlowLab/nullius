@@ -614,7 +614,8 @@
   let runnerOut = null, runnerKey = '', runnerOutKey = '', runnerTimer, runnerServed = null;
   let compiled;   // what the page checks: refreshPlan's
   // Served by's rows (servedRows above), given the models the server last named and what decided them (C.servedCompiled),
-  // and the reasoning selects: each made when first used, so that making the factory asks nothing of the page
+  // and the reasoning selects: each made when first used, so that making the factory asks nothing of the page. Served
+  // by's providers are the picker's (model-picker.js, loaded first by a page that draws these stages)
   let servedMade, reasoningMade;
   const served = () => servedMade || (servedMade = servedRows({C, root, r, esc, button, compiled: () => runnerServed, providers: window.NulliusServingProviders,
     typing: role => !!root.querySelector(`[data-field="${role === 'model' ? role : role + '_model'}"][data-typing]`)}));
