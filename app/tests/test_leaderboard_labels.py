@@ -15,7 +15,7 @@ from nullius.runs import attempts
 BENCH = [{"key": "shop", "_version": v, "datasets": [{"id": "retail"}, {"id": "small", "subset_of": "retail"}],
           "units": {"noun": "task", "nouns": "tasks"}} for v in ("v1", "v2")]
 RULES = [{"axes": ["Execution"]},
-         {"dataset": "retail", "axes": ["Shopping", "Coding"]},
+         {"dataset": "retail", "axes": ["Shopping", "Software engineering"]},
          {"dataset": "retail", "checked": ["v1"], "tasks": ["a", "b"], "axes": ["Safety"]},
          {"dataset": "retail", "checked": ["v1"], "tasks": ["b"], "not": ["Execution"]}]
 GOOD = labels.check({"schema": 1, "labels": RULES}, BENCH)
@@ -65,7 +65,7 @@ class Reader(unittest.TestCase):
         back = labels.check({"schema": 1, "labels": RULES[::-1]}, BENCH)
         for unit in "abc":
             self.assertEqual(back.axes("v1", "retail", unit), GOOD.axes("v1", "retail", unit))
-        self.assertEqual(GOOD.axes("v1", "retail", "b"), {"Shopping", "Coding", "Safety"})
+        self.assertEqual(GOOD.axes("v1", "retail", "b"), {"Shopping", "Software engineering", "Safety"})
 
     def test_ids_that_may_not_ship_get_dataset_rules_only(self):
         closed = [dict(b, units=dict(b["units"], redistribute=False)) for b in BENCH]
@@ -149,7 +149,6 @@ class Reader(unittest.TestCase):
         rows = {cells[0]: cells for line in section.splitlines() if line.startswith("| ")
                 for cells in [[c.strip() for c in line.strip("|").split("|")]]}
         self.assertEqual([a for a in rows if a in labels.AXES], list(labels.AXES))
-        self.assertEqual({a for a in labels.AXES if rows[a][3] != "Shown"}, set(labels.HIDDEN))
         with open(os.path.join(root, "app", "nullius", "leaderboard", "definitions.json"), encoding="utf-8") as f:
             said = json.load(f)["axes"]
         self.assertEqual({a: rows[a][2] for a in labels.AXES}, {a: said[a]["definition"] for a in labels.AXES})

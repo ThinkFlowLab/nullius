@@ -679,6 +679,7 @@ class Off(WithUpstream):
             "headers": ["content-type", "user-agent"],
             "reply": {"text": "you said: pictures", "tool_calls": [],
                       "usage": {"input": 10, "output": 2, "cached": 0, "reasoning": 0}},
+            **dict.fromkeys(relay.TIMED),        # not streamed
         }
         self.assertEqual(normalized(a), expected)
         self.assertEqual(normalized(c), expected)

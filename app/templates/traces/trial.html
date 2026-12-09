@@ -155,6 +155,27 @@
     {% endif %}
   </div>
   {% endif %}
+  {# The run's network tier and the grants of this unit it narrowed; what the trial's proxies let through and
+     refused, by phase and destination. A trial with neither has no panel. #}
+  {% if trial.network_tier or traffic.rows or traffic.notes %}
+  <div class="panel" id="trial-network">
+    <h3 style="margin-top:0">Network</h3>
+    {% if trial.network_tier %}<table class="grid compact"><tbody>
+      <tr><td class="muted">Tier</td><td>{{ trial.network_tier }}</td></tr>
+      {% if trial.narrowed %}<tr><td class="muted">Narrowed</td><td>{{ trial.narrowed|join(', ') }}</td></tr>{% endif %}
+    </tbody></table>{% endif %}
+    {% if traffic.rows %}{% set unreachable = traffic.rows|selectattr('unreachable')|list %}
+    <div class="table-wrap"{% if trial.network_tier %} style="margin-top:.6rem"{% endif %}><table class="grid compact">
+      <thead><tr><th>Phase</th><th>Destination</th><th class="num">Allowed</th><th class="num">Refused</th>{% if unreachable %}<th class="num">Unreachable</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for r in traffic.rows %}
+        <tr><td>{{ r.phase }}</td><td class="mono">{{ r.host }}:{{ r.port }}</td><td class="num">{{ r.allowed or '—' }}</td><td class="num{{ ' bad' if r.refused }}">{{ r.refused or '—' }}</td>{% if unreachable %}<td class="num">{{ r.unreachable or '—' }}</td>{% endif %}</tr>
+      {% endfor %}
+      </tbody>
+    </table></div>{% endif %}
+    {% for note in traffic.notes %}<div class="small muted">{{ note }}</div>{% endfor %}
+  </div>
+  {% endif %}
 
 </div>
 {% from 'traces/_usage.html' import usage_panel %}
@@ -883,10 +904,14 @@
 
   if (location.hash.startsWith('#span=')) {
     const id = decodeURIComponent(location.hash.slice('#span='.length));
-    if (byId.has(id)) {
+    // Opening a span's ancestors needs the shared disclosure script, which loads after this one.
+    const open = () => {
+      if (!byId.has(id)) return;
       select(id, false);
       byId.get(id).scrollIntoView({ block: 'center' });
-    }
+    };
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', open, { once: true });
+    else open();
   }
   }
   bindWaterfall();

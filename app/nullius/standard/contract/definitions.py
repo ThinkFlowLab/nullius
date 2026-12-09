@@ -160,12 +160,13 @@ _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _HTTPS = re.compile(r"^https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_.%@+-]+)+$")
 _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")
+_WHEEL = re.compile(r"^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.+-]*\.whl\Z")     # relative; + as a local version has one
 _NPM = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
 _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
 FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
-APIS = ("chat", "responses", "messages")
+APIS = ("chat", "responses", "messages", "gemini")
 SCORES = ("pass", "score")
 # What may cut an agent's work on a unit short and still leave it scored, for a benchmark that says so
 # (``limits.scored_cuts``): the agent's time, the run's cap on its model calls, and the benchmark's own loop
@@ -422,7 +423,9 @@ def _install(d: dict, where: str = "install") -> List[str]:
     upstream as a Python project (``project``, a folder of the repository at
     ``upstream.tested``, with ``extras``), on a ``python`` of its own;
     ``wheels`` for a wheel served by URL only (a model package), each pinned by
-    its sha256 and resolved with ``pip``; ``indexes`` for packages served elsewhere (installed first, so the
+    its sha256, or, an agent's or a Module's, one in the definition's folder (``path``: a candidate built there,
+    the file itself and no link), each resolved with ``pip``;
+    ``indexes`` for packages served elsewhere (installed first, so the
     project's resolution keeps them; each a name, or a name pinned), and ``prefetch``, models fetched from
     the Hugging Face hub at install time so a run needs no network for them;
     ``locked``, the project's own lock file (``uv.lock``) installed as its
@@ -485,10 +488,22 @@ def _install_block(d: dict, inst: dict) -> List[str]:
         if not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not x.get("packages") \
                 or any(not _PKG.match(str(p)) for p in x.get("packages") or []):
             bad.append(f"install.indexes[{i}]: {{url: https, packages: [names]}}")
+    # a wheel of the folder is the candidate an agent or a Module is: its job records it. A driver's is pinned by its sha256
+    own, here = d.get("_kind") != "driver", d.get("_here")
     for i, x in enumerate(inst.get("wheels") or []):
-        if not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not str(x.get("url")).endswith(".whl") \
-                or not _SHA256.match(str(x.get("sha256", ""))):
-            bad.append(f"install.wheels[{i}]: {{url: https, a .whl, sha256: the file's}}")
+        if own and isinstance(x, dict) and set(x) == {"path"} and isinstance(x["path"], str) and _WHEEL.match(x["path"]):
+            parts = x["path"].split("/")
+            if here and not os.path.isfile(os.path.join(here, x["path"])):
+                bad.append(f"install.wheels[{i}]: {x['path']} is not in the definition's folder")
+            elif here and any(os.path.islink(os.path.join(here, *parts[:n + 1])) for n in range(len(parts))):
+                bad.append(f"install.wheels[{i}]: {x['path']} is a link: put the file itself in the definition's folder")
+        elif not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not str(x.get("url")).endswith(".whl") \
+                or not _SHA256.match(str(x.get("sha256", ""))) or "path" in x:
+            bad.append(f"install.wheels[{i}]: {{url: https, a .whl, sha256: the file's}}"
+                       + (", or {path: a .whl in the definition's folder}" if own else ""))
+    named = [str(x.get("path") or x.get("url")).rsplit("/", 1)[-1] for x in inst.get("wheels") or [] if isinstance(x, dict)]
+    for name in sorted({n for n in named if named.count(n) > 1}):
+        bad.append(f"install.wheels: {name} twice: the install keeps one file a name")
     for m in inst.get("prefetch") or []:
         if not _HF.match(str(m)):
             bad.append(f"install.prefetch: {m!r} is not a hub model id (owner/name)")
@@ -819,22 +834,24 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
     return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
 
 
-def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
+def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None, held: Optional[dict] = None) -> Tuple[dict, List[str]]:
     """:func:`options_of` for a run of ``bench``: an agent that has an option the benchmark sets for every
-    agent (``agent_options``, as its rules require) runs with that value; another value given is refused."""
+    agent (``agent_options``, as its rules require) runs with that value; another value given is refused.
+    ``held``: what the run itself sets the same way, by who sets it (``{"--network model": {"web_tools": "off"}}``)."""
     vals, bad = options_of(d, given)
     if d.get("_kind") != "agent":
         return vals, bad
     opts, given = d.get("options") or {}, given or {}
-    for n, v in (bench.get("agent_options") or {}).items():
-        if n not in opts:
-            continue                                     # it has no such setting: nothing of it to set
-        if given.get(n, v) != v:
-            bad.append(f"{bench.get('label') or bench.get('key')} runs every agent with {n}={v}, not {given[n]}")
-        why = option_problem(opts[n], v)
-        if why:
-            bad.append(f"option {n}: {why}, and {bench.get('label') or bench.get('key')} runs every agent with {n}={v}")
-        vals[n] = v
+    for who, fixed in ((bench.get("label") or bench.get("key"), bench.get("agent_options") or {}), *(held or {}).items()):
+        for n, v in fixed.items():
+            if n not in opts:
+                continue                                     # it has no such setting: nothing of it to set
+            if given.get(n, v) != v:
+                bad.append(f"{who} runs every agent with {n}={v}, not {given[n]}")
+            why = option_problem(opts[n], v)
+            if why:
+                bad.append(f"option {n}: {why}, and {who} runs every agent with {n}={v}")
+            vals[n] = v
     return vals, bad
 
 
@@ -1406,8 +1423,8 @@ def _setups(s) -> List[str]:
                         for p, n in v.items())) for m, v in sa.items()):
                 bad.append(f"{w}.served_as: {{one of its models: a name, or {{provider: exact served name}}}}")
             pv = x.get("providers")
-            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "custom") and isinstance(v, str) for p, v in pv.items()):
-                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|custom: the prefix its models' names carry there}}")
+            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "google", "custom") and isinstance(v, str) for p, v in pv.items()):
+                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|google|custom: the prefix its models' names carry there}}")
             ap = x.get("apis", ["chat"])
             if not isinstance(ap, list) or not ap or any(a not in APIS for a in ap):
                 bad.append(f"{w}.apis: some of {APIS}, what its code speaks (default chat)")
@@ -2204,6 +2221,12 @@ def _load(kind: str, root: Optional[str], every: bool) -> Tuple[List[dict], List
         if d:
             out += [resolve(d, v) for v in versions(d)] if every else [resolve(d)]
     return out, bad
+
+
+def refused(kind: str, ref: str, root: Optional[str] = None) -> List[str]:
+    """Why the entry ``ref`` names is left out: :func:`load`'s errors about it. [] when it is not there, or loads."""
+    start = f"{said(kind)} {split(ref)[0]}: "
+    return [why for why in load(kind, root, every=True)[1] if why.startswith(start)]
 
 
 def get(kind: str, ref: str, root: Optional[str] = None) -> Optional[dict]:

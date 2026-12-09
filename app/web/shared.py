@@ -14,7 +14,7 @@ from nullius.runs import parse
 from nullius import execution
 from nullius.catalogue import catalog
 from nullius import workspace
-from nullius import settings, paths, ondisk
+from nullius import identity, settings, paths
 from nullius.redact import redact
 
 from .core import app
@@ -221,7 +221,7 @@ def adopt_runs(runs, into="", *, persist=True, added=None):
     roots = [ex.jobs for ex in runs]
     if into:
         os.makedirs(WS_HOME, exist_ok=True)
-        with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
+        with identity.held():
             if workspace.load(WS_HOME, into, strict=True) is None:
                 workspace.create(WS_HOME, [], into, opened=False, exact=True)
             ws = adopt_roots(roots, into=into, added=added)

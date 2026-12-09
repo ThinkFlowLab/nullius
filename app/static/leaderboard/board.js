@@ -424,22 +424,21 @@
   nearest(document.getElementById('lb-scatter'));
   let drawnWidth=0;new ResizeObserver(()=>{const W=plotWidth();if(W!==drawnWidth&&drawnWidth){drawnWidth=W;drawScatter();}else drawnWidth=W;}).observe(scatterBox);
 
-  /* strips: every agent's dot on one line per axis; the chosen one larger, the average a dashed tick, the compared one a diamond */
+  /* strips: every agent's dot on one line per axis; the chosen one larger, the compared one a diamond */
   function strips(group) {
     const container=document.querySelector(`[data-chart="strips-${group}"]`), current=row(selected); if(!current) return;
-    const other=!!row(versus);
+    const other=shared||!!row(versus);
     data[group].forEach((name,i)=>{
       let line=container.children[i];
       if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
       const track=line.children[1], keep=new Map([...track.children].map(n=>[n.dataset.node,n])), want=[];
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
       /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
-      const average=shared?fieldAverage(name):null, mine=value(current,name);
-      if(average!=null)put('average','u','',average*100,{title:`Average ${whole(average)}`});
+      const mine=value(current,name);
       if(shared)data.rows.filter(r=>value(r,name)!=null&&r.key!==selected&&shown(r)).forEach(r=>put('r:'+r.key,'i','',value(r,name)*100,{role:'button',tabindex:'0','data-select':r.key,'aria-label':`${label(r)} ${whole(value(r,name))}`,title:`${label(r)} ${whole(value(r,name))}`}));
       if(mine!=null)put('r:'+selected,'i','lb-me',mine*100,{role:'button',tabindex:'0','data-select':selected,'aria-label':`${label(current)} ${whole(mine)}`,title:`${label(current)} ${whole(mine)}`});
       const versusScore=compared(name);
-      if(other&&versusScore!=null)put('versus','em','',versusScore*100,{title:`${comparedName()} ${whole(versusScore)}`});
+      if(other&&versusScore!=null)put('versus','em','',versusScore*100,{title:`${comparedName()||'Average'} ${whole(versusScore)}`});
       keep.forEach(n=>n.remove());want.forEach(n=>track.append(n));
       const said=line.children[2];said.replaceChildren(document.createTextNode(whole(mine)));
       if(other&&versusScore!=null)said.append(element('small',whole(versusScore)));
@@ -491,14 +490,12 @@
     });
   }
   function swatches() {
-    const agent=!!row(versus);
     document.querySelectorAll('.lb-swatch').forEach(s=>{
-      const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?(agent||line?'var(--series-2)':'var(--text-dim)'):'var(--accent)';
+      const second=s.dataset.swatch==='1', line=s.closest('#leaderboard-radars'), color=second?'var(--series-2)':'var(--accent)';
       s.replaceChildren();
       if(line){s.append(svg('line',{x1:1,x2:21,y1:7,y2:7,stroke:color,'stroke-width':2,'stroke-dasharray':second?'4 3':''}));if(!second)s.append(svg('circle',{cx:11,cy:7,r:4,fill:color}));}
       else if(!second)s.append(svg('circle',{cx:11,cy:7,r:6,fill:color}));
-      else if(agent)s.append(svg('path',{d:'M11 0l7 7-7 7-7-7z',fill:color}));
-      else s.append(svg('line',{x1:11,x2:11,y1:0,y2:14,stroke:color,'stroke-width':1.5,'stroke-dasharray':'3 2'}));
+      else s.append(svg('path',{d:'M11 0l7 7-7 7-7-7z',fill:color}));
     });
   }
   function card() {
@@ -599,7 +596,7 @@
   const state=d=>JSON.stringify([d.function,d.cells,d.vector,d.unused.map(u=>u.weight)]);
   let draft=fresh();
   /* the board the draft names: only the groups of boxes changed are rewritten, so the agents counted stay unnamed
-     until Agents itself is changed. An axis hidden unless asked is named when ticked; anything else when not; the
+     until Agents itself is changed. An axis, version or run is named when not ticked; the
      agents counted are named when not all of them, an empty `row=` when none */
   function asked(){
     const q=address();
@@ -608,7 +605,7 @@
       const all=boxes().filter(b=>b.dataset.choose===name), on=all.filter(b=>b.checked);
       q.delete(name);
       if(name==='row'){if(on.length<all.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
-      else all.filter(b=>b.checked===(name==='show_axis')).forEach(b=>q.append(name,b.value));
+      else all.filter(b=>!b.checked).forEach(b=>q.append(name,b.value));
     });
     return q;
   }

@@ -1,0 +1,431 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "webarena-infinity",
+  "versions": {
+    "": {
+      "proven": {
+        "all-apps": {
+          "units": {
+            "units": 1620,
+            "passed": "1620 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 1620,
+            "looked_for": 3240,
+            "short": 0,
+            "passed": "1620/1620"
+          },
+          "nop": {
+            "passed": "12/1620",
+            "value": 0.0074,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 1620
+          },
+          "oracle": {
+            "passed": "1620/1620",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 1620
+          }
+        },
+        "paper-apps": {
+          "units": {
+            "units": 1260,
+            "passed": "1260 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 1260,
+            "looked_for": 2520,
+            "short": 0,
+            "passed": "1260/1260"
+          },
+          "nop": {
+            "passed": "10/1260",
+            "value": 0.0079,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 1260
+          },
+          "oracle": {
+            "passed": "1260/1260",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 1260
+          }
+        },
+        "elation-clinical-records": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "0/120",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "elation-patient-communication": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "1/120",
+            "value": 0.0083,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "elation-prescriptions": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "0/120",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "figma-slides": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "1/120",
+            "value": 0.0083,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "figma-text-and-typography": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "0/120",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "gitlab-plan-and-track": {
+          "units": {
+            "units": 140,
+            "passed": "140 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 140,
+            "looked_for": 280,
+            "short": 0,
+            "passed": "140/140"
+          },
+          "nop": {
+            "passed": "0/140",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 140
+          },
+          "oracle": {
+            "passed": "140/140",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 140
+          }
+        },
+        "gmail": {
+          "units": {
+            "units": 60,
+            "passed": "60 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 60,
+            "looked_for": 120,
+            "short": 0,
+            "passed": "60/60"
+          },
+          "nop": {
+            "passed": "0/60",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 60
+          },
+          "oracle": {
+            "passed": "60/60",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 60
+          }
+        },
+        "gmail-accounts-and-contacts": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "0/120",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "handshake-career-exploration": {
+          "units": {
+            "units": 200,
+            "passed": "200 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 200,
+            "looked_for": 400,
+            "short": 0,
+            "passed": "200/200"
+          },
+          "nop": {
+            "passed": "3/200",
+            "value": 0.015,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 200
+          },
+          "oracle": {
+            "passed": "200/200",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 200
+          }
+        },
+        "linear-account-settings": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "0/120",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "paypal-my-wallet": {
+          "units": {
+            "units": 140,
+            "passed": "140 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 140,
+            "looked_for": 280,
+            "short": 0,
+            "passed": "140/140"
+          },
+          "nop": {
+            "passed": "0/140",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 140
+          },
+          "oracle": {
+            "passed": "140/140",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 140
+          }
+        },
+        "superhuman-general": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "6/120",
+            "value": 0.05,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        },
+        "xero-invoicing": {
+          "units": {
+            "units": 120,
+            "passed": "120 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 120,
+            "looked_for": 240,
+            "short": 0,
+            "passed": "120/120"
+          },
+          "nop": {
+            "passed": "1/120",
+            "value": 0.0083,
+            "expect": {
+              "at_most": 0.05
+            },
+            "units": 120
+          },
+          "oracle": {
+            "passed": "120/120",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 120
+          }
+        }
+      }
+    }
+  }
+}

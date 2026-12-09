@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from nullius import ondisk
-from nullius.standard.calls import ledger
+from nullius.standard.calls import ledger, relay
 from nullius.standard.contract import definitions
 from nullius.traces import otel
 from nullius.traces.breakdown import breakdown
@@ -66,12 +66,53 @@ def _text(content) -> str:
 
 def _usage_total(calls: List[dict]) -> dict:
     ok = [c for c in calls if c.get("status") == 200 or c.get("reply")]
-    u = lambda k: sum(((c.get("reply") or {}).get("usage") or {}).get(k) or 0 for c in ok)
-    costs = [c["cost_usd"] for c in ok if isinstance(c.get("cost_usd"), (int, float)) and c.get("cost_from") != "failed"]
+    # What a provider says is not always a number: a count is a whole number, a cost an amount, each from 0 to what
+    # a float holds exactly. NaN, an infinity, a string and a number of 400 digits are none, and add nothing.
+    some = lambda v, kinds: type(v) in kinds and 0 <= v <= 2 ** 53
+    u = lambda k: sum(n for c in ok if some(n := ((c.get("reply") or {}).get("usage") or {}).get(k), (int,)))
+    costs = [c["cost_usd"] for c in ok if some(c.get("cost_usd"), (int, float)) and c.get("cost_from") != "failed"]
     return {"input": u("input"), "output": u("output"), "cached": u("cached"), "reasoning": u("reasoning"),
             "cost": sum(costs) if costs else None,
             "cost_from": "estimate" if any(c.get("cost_from") == "estimate" for c in ok) else ("provider" if costs else None),
             "n_calls": sum(1 for c in calls if not c.get("refused"))}       # a call its cap refused was never sent
+
+
+#: who calls a model for a unit: its agent or Module, on the unit's own route; the side models among those calls
+#: (``side`` in a call's record); then each role with a route of its own (``relay.ROLES``)
+ROLES = ("agent", "side", *relay.ROLES)
+
+
+def by_role(calls: List[dict], role_calls: Optional[Dict[str, List[dict]]] = None,
+            role_models: Optional[Dict[str, Optional[str]]] = None) -> dict:
+    """A unit's model usage by who called (``ROLES``): ``calls``, its own route's; ``role_calls``, by role, those
+    of that role's route, the role's being the ones sent as its model (``role_models``): a call the route got
+    before the run gave it that model went to the agent's provider, and is no role's. Each role's: ``calls``, the model calls its provider answered, as ``served`` reads one (a
+    listing of models and a token count are none; nor is a background call read again, whose tokens and cost are
+    its call's); their ``input``, ``output`` and ``cached`` tokens; ``cost_usd`` and ``cost_from``, as
+    ``agent_result`` says the agent's; ``latency`` when any was timed (``relay.latencies``). ``agent`` holds its
+    side models' calls too, as ``agent_result`` does. A role no provider answered is left out."""
+    by = {"agent": calls, "side": [c for c in calls if c.get("side")],
+          **{role: [c for c in said or [] if c.get("model") == (role_models or {}).get(role)] for role, said in (role_calls or {}).items()}}
+    out = {}
+    for role in ROLES:
+        mine = [c for c in by.get(role) or [] if c.get("model") and not relay._free(str(c.get("path") or ""))]
+        tot = _usage_total(mine)
+        answered = sum(1 for c in mine if c.get("status") == 200 and not (c.get("reply") or {}).get("error")
+                       and not relay.RESPONSE.fullmatch(str(c.get("path") or "").split("?")[0]))
+        if answered:
+            out[role] = {"calls": answered, "input": tot["input"], "output": tot["output"], "cached": tot["cached"],
+                         "cost_usd": tot["cost"], "cost_from": tot["cost_from"],
+                         **({"latency": timed} if (timed := relay.latencies(mine)) else {})}
+    return out
+
+
+def _final_metrics(calls: List[dict], steps: List[dict]) -> dict:
+    """A trajectory's totals, from the relay's calls. The reasoning tokens among the output, when the calls counted
+    any, go in ``extra``: ATIF names no such total."""
+    tot = _usage_total(calls)
+    return {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"], "total_cached_tokens": tot["cached"],
+            "total_cost_usd": tot["cost"], "total_steps": len(steps),
+            **({"extra": {"total_reasoning_tokens": tot["reasoning"]}} if tot["reasoning"] else {})}
 
 
 def _tool_clock(extra: dict, status: Optional[str], t: Optional[float]):
@@ -150,12 +191,9 @@ def trajectory_from_events(events: List[dict], calls: List[dict], agent: dict, m
             entries = u.get("entries") if isinstance(u.get("entries"), list) else []
             add("agent", t, message="plan:\n" + "\n".join(f"- [{x.get('status')}] {x.get('content')}" for x in entries if isinstance(x, dict)),
                 model_name=model)
-    tot = _usage_total(calls)
     return {"schema_version": "ATIF-v1.6", "session_id": session,
             "agent": {"name": agent.get("key"), "version": str((agent.get("upstream") or {}).get("version") or ""), "model_name": model},
-            "steps": steps,
-            "final_metrics": {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"],
-                              "total_cached_tokens": tot["cached"], "total_cost_usd": tot["cost"], "total_steps": len(steps)}}
+            "steps": steps, "final_metrics": _final_metrics(calls, steps)}
 
 
 REPLY_CHARS = 100_000      # a Module's reply in its trajectory: its memory and its trace, one request's
@@ -189,12 +227,9 @@ def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: 
             if isinstance(c.get("cost_usd"), (int, float)):
                 st["metrics"]["cost_usd"] = c["cost_usd"]
         steps.append(st)
-    tot = _usage_total(calls)
     return {"schema_version": "ATIF-v1.6", "session_id": session,
             "agent": {"name": module.get("key"), "version": "", "model_name": model},
-            "steps": steps,
-            "final_metrics": {"total_prompt_tokens": tot["input"], "total_completion_tokens": tot["output"],
-                              "total_cached_tokens": tot["cached"], "total_cost_usd": tot["cost"], "total_steps": len(steps)}}
+            "steps": steps, "final_metrics": _final_metrics(calls, steps)}
 
 
 def _arguments(said) -> dict:
@@ -294,7 +329,10 @@ def _call_span(n: int, c: dict) -> Optional[dict]:
     usage = reply.get("usage") or {}
     tokens = {name: usage[k] for k, name in (("input", "input_tokens"), ("output", "output_tokens"), ("cached", "cache_read_tokens"),
                                              ("cache_write", "cache_write_tokens"), ("reasoning", "reasoning_tokens")) if usage.get(k)}
-    attributes = {k: c[k] for k in ("model", "model_asked", "path", "status", "error", "cost_usd", "cost_from") if c.get(k) not in (None, "")}
+    attributes = {k: c[k] for k in ("model", "model_asked", "path", "status", "error", "cost_usd", "cost_from", "request_id", *relay.TIMED)
+                  if c.get(k) not in (None, "")}
+    attributes.update({"reply_id": reply["id"]} if reply.get("id") else {},
+                      **{f"server_{k}": v for k, v in (reply.get("timing") or {}).items()})
     named = [str(x.get("name")) for x in reply.get("tool_calls") or [] if isinstance(x, dict) and x.get("name")]
     if named:
         attributes["tool_calls"] = ", ".join(named)
@@ -505,13 +543,16 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                 trajectory: Optional[dict], extra_logs: Optional[dict] = None, environment: str = "",
                 image: str = "", setup_end: Optional[float] = None, agent_ready: Optional[float] = None,
                 agent_unready: Optional[float] = None, checking: tuple = (None, None),
-                serving: Optional[Dict[str, List[str]]] = None, served_calls: Optional[List[dict]] = None,
-                simulator_calls: List[dict] = (),
-                retries: int = 0, retryable: bool = True, cut: Optional[str] = None) -> dict:
-    """Write one unit's trial and return its result. ``serving``: the run's
-    pin of serving providers by model; ``standard.served`` says who served
-    ``served_calls`` (the unit's calls on every route of its relay: its
-    agent's, its judge's, its simulated user's; ``calls`` when not given) and
+                serving: Optional[Dict[str, List[str]]] = None, role_calls: Optional[Dict[str, List[dict]]] = None,
+                role_models: Optional[Dict[str, Optional[str]]] = None, retries: int = 0, retryable: bool = True, cut: Optional[str] = None,
+                network: Optional[dict] = None) -> dict:
+    """Write one unit's trial and return its result. ``role_calls``: by role
+    (``relay.ROLES``), the unit's calls on that role's route of its relay: its
+    judge's, its simulated user's; ``role_models``, the model the run gave
+    each. ``standard.roles`` says what the answered
+    calls of each came to, and of its agent's (:func:`by_role`). ``serving``:
+    the run's pin of serving providers by model; ``standard.served`` says who
+    served the unit's calls on every route and
     whether the pin held (:func:`served`). ``environment``: the
     benchmark's environment the unit asked for (none: the base image), and
     ``image``, the one it ran in on the container backend - names only.
@@ -526,7 +567,9 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
     whatever its name (``retries``), which its record then says. ``cut``:
     what cut the agent's work short before the unit was scored, for a
     benchmark that scores that cut (``time``, ``calls`` or ``end``), which
-    its record says as ``standard.cut``; a unit no limit cut has none."""
+    its record says as ``standard.cut``; a unit no limit cut has none.
+    ``network``: the run's network tier and the grants of this unit it narrowed
+    (``run.Run.narrowed``), which its record says as ``standard.network``; a run with no tier has none."""
     os.makedirs(os.path.join(trial_dir, "agent"), exist_ok=True)
     os.makedirs(os.path.join(trial_dir, "verifier"), exist_ok=True)
     if produce and produce[0] and agent_ready:   # its run starts once it is set up: the trace's window too
@@ -534,6 +577,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
     elif agent_unready:                          # it never got a session: no run to time
         produce = (None, None)
     tot = _usage_total(calls)
+    every = calls + [c for role in relay.ROLES for c in (role_calls or {}).get(role) or []]
     # the pages read a task's name after its last slash: a unit's own slashes
     # (a unit id like "set/12") would leave only its last part
     res = {"task_name": f"{bench['key']}/{unit.replace('/', '-')}","trial_name": os.path.basename(trial_dir), "source": bench["key"],
@@ -546,12 +590,15 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
            "agent_execution": {"started_at": iso(produce[0]), "finished_at": iso(produce[1])} if produce and produce[0] else None,
            "verifier": {"started_at": iso(checking[0]), "finished_at": iso(checking[1])} if checking and checking[0] and checking[1] else None,
            "agent_result": {"n_input_tokens": tot["input"], "n_output_tokens": tot["output"], "n_cache_tokens": tot["cached"],
-                            "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"]},
+                            "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"],
+                            **({"latency": timed} if (timed := relay.latencies(calls)) else {})},
            "standard": {"benchmark": bench["key"], "family": definitions.names.wire(bench["family"]), "needs": bench["needs"], "unit": unit,
                         "plugged": other.get("_ref") or other["key"], "job": job, **_version(bench), **_control(other), **_setup(other),
                         **({"environment": environment} if environment else {}), **({"image": image} if image else {}),
-                        **({"served": who} if (who := served(calls if served_calls is None else served_calls, serving)) else {}),
-                        **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {})}}
+                        **({"served": who} if (who := served(every, serving)) else {}),
+                        **({"roles": roles} if (roles := by_role(calls, role_calls, role_models)) else {}),
+                        **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {}),
+                        **({"network": network} if network else {})}}
     if score is not None:
         value = reward(score)
         # a pass benchmark leaves a reward, as a verifier does; a score
@@ -583,6 +630,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
         res["exception_info"] = {"exception_type": exception[0], "exception_message": exception[1][:2000],
                                  **({} if retryable else {"retryable": False})}
     _write(os.path.join(trial_dir, "agent", "calls.jsonl"), "".join(json.dumps(c) + "\n" for c in calls))
+    simulator_calls = (role_calls or {}).get("simulator") or []
     if simulator_calls:
         _write(os.path.join(trial_dir, "agent", "simulator-calls.jsonl"), "".join(json.dumps(c) + "\n" for c in simulator_calls))
     _write(os.path.join(trial_dir, "agent", "gateway.log"),
@@ -641,7 +689,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
                  max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
                  exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None,
-                 role_providers: Optional[Dict[str, str]] = None):
+                 role_providers: Optional[Dict[str, str]] = None, wheels: Optional[List[dict]] = None,
+                 network: Optional[dict] = None, digests: Optional[Dict[str, str]] = None):
     """``unsandboxed`` is true for an agent on the local backend only: in a
     container (``backend``, ``image``) it is not. ``standard.options`` holds
     every option's value, the defaults included, so two runs read side by side
@@ -674,6 +723,12 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     every run that gives them.
     ``role_providers``: by role, the provider its calls went to when not
     ``provider`` (``judge_provider``, ``simulator_provider``), said only then.
+    ``wheels``: each wheel of its definition's folder the agent or Module was installed with, its path there and
+    its sha256 (``install.local_wheels``), said only for a run that installed one.
+    ``digests``: the digest of the benchmark's folder and of the participant's (``payload.digests``), as
+    ``definitions``.
+    ``network``: the run's network tier and, for an allowlist, its entries (``network_requirements.tier``),
+    said only for a run that set one.
     ``uuid``: the job's identity, made once; a run resumed into the same
     folder keeps the one already written when it is the same job (``job_uuid``)."""
     uid = job_uuid(job_dir, benchmark=bench["key"], plugged=other.get("_ref") or other["key"], model=model,
@@ -685,6 +740,9 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"image": image} if image else {}), **({"boat_size": boat_size} if boat_size else {}),
                                 **({"judge": judge} if judge else {}),
                                 **{f"{r}_provider": p for r, p in sorted((role_providers or {}).items())},
+                                **({"wheels": wheels} if wheels else {}),
+                                **({"definitions": digests} if digests else {}),
+                                **({"network": network} if network else {}),
                                 **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
                                 **({"launch": launch} if launch else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),

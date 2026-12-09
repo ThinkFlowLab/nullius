@@ -1,5 +1,6 @@
 """WebVoyager's driver: a stopped or timed-out runner leaves no process of its group, run.py gets no key of this
-machine, a judge out of time is the judge's failure, and a run.py that never reached its first step is no score.
+machine, a Chrome that starts only without its sandbox is started so, a judge out of time is the judge's failure,
+and a run.py that never reached its first step is no score.
 A fake upstream (run.py, prompts.py, evaluation/auto_eval.py) stands in for MinorJerry/WebVoyager."""
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import importlib.util
 import json
 import os
 import signal
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -88,6 +90,30 @@ class Answer(Case):
         for name, value in keys.items():
             self.assertNotIn(name, seen["env"])
             self.assertNotIn(value, json.dumps(seen))
+
+    def test_a_chrome_that_starts_only_without_its_sandbox_is_started_so(self):
+        # Ubuntu 23.10+ gives a Chrome in a user's folder no sandbox: it stops at once, saying to use --no-sandbox
+        chrome = os.path.join(self.selenium, "chrome", "linux64", "119.0.6045.105", "chrome")
+        os.makedirs(os.path.dirname(chrome))
+        said = os.path.join(self.tmp, "chrome-args")
+        self.run_py([{"role": "system", "content": "s"}, {"role": "user", "content": "u"},
+                     {"role": "assistant", "content": "Action: ANSWER; 42"}])
+        for blocked in (True, False):
+            with open(chrome, "w") as f:
+                f.write(f'#!/bin/sh\necho "$@" >> {said}\n'
+                        + ('case " $* " in *" --no-sandbox "*) exit 0;; esac\n'
+                           'echo "No usable sandbox! ... you can try using --no-sandbox." >&2\nexit 134\n' if blocked else ""))
+            os.chmod(chrome, 0o755)
+            self.driver._sandboxless.cache_clear()
+            self.answer()
+            with open(os.path.join(self.tmp, "seen.json")) as f:
+                env = json.load(f)["env"]
+            if blocked:
+                subprocess.run([env["SE_BROWSER_PATH"], "--version"], check=True)
+                with open(said) as f:
+                    self.assertEqual(f.read().splitlines()[-1], "--no-sandbox --version")
+            else:
+                self.assertNotIn("SE_BROWSER_PATH", env)
 
     def test_a_run_py_that_never_reached_its_first_step_is_no_score(self):
         self.run_py([{"role": "system", "content": "s"}],

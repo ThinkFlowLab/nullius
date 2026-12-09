@@ -51,10 +51,11 @@ TOOLS = {
                         "(`shared`); `every` holds each row's own tasks, not comparable. `rows` is applied before scoring.",
                         {"rows": dict(_LIST, description="row keys to compare; default: every row with an evaluated task"),
                          "every_task": dict(_B, description="ask the every-task view: never ranked"),
-                         "hide_axes": _LIST, "show_axes": dict(_LIST, description="axes hidden by default"),
+                         "hide_axes": _LIST,
                          "hide_versions": dict(_LIST, description="benchmark@version"), "hide_runs": _LIST,
-                         "unchecked_labels": dict(_S, enum=["omit", "include"])}, [],
-                        lambda nx, a: _ranked(nx.leaderboard(**{k: v for k, v in a.items() if v is not None}))),
+                         "unchecked_labels": dict(_S, enum=["omit", "include"]),
+                         "never_run": dict(_S, enum=["hide", "show"], description="the catalogue's agents with no run here; default: hide")}, [],
+                        lambda nx, a: nx.leaderboard(**{k: v for k, v in a.items() if v is not None})),
     "get_judgements": ("A judge model's stored answers about a job's trials (lane: decision or llm). Free to read.",
                        {**_JOB, "lane": _S}, ["job_id"], lambda nx, a: nx.judgements(a["job_id"], a.get("lane") or "decision")),
     "judge_trial": ("Ask a judge model about one trial. A paid model call: ask only when the person wants it.",
@@ -71,11 +72,6 @@ TOOLS = {
                 lambda nx, a: nx.run(a["run_id"], a.get("since") or 0)),
     "stop_run": ("Stop a run.", _RUN, ["run_id"], lambda nx, a: nx.stop(a["run_id"])),
 }
-
-
-def _ranked(board: dict) -> dict:
-    """The leaderboard without the catalogue's agents that have no run here: most of the document, and nothing to rank."""
-    return {**board, "rows": [r for r in board.get("rows") or [] if r.get("has_runs")]}
 
 
 def listed() -> list:

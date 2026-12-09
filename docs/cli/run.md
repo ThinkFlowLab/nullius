@@ -4,7 +4,8 @@ One benchmark and one agent, Module, control or setup, into a job.
 
 ```bash title="Run"
 nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
-    [--unsandboxed | --backend container|boat] [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
+    [--unsandboxed | --backend container|boat] [--network offline|model|allowlist [--allow HOST[:PORT]]...] \
+    [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
     [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
     [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
@@ -27,7 +28,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `<benchmark>` | `KEY` or `KEY@VERSION`; a fork is a version |
 | `<other>` | `KEY` or `KEY@VERSION`; `nop` or `oracle`; `original` or `model` |
 | `--model` | None for a control; `original` defaults to the paper's first |
-| `--provider` | `anthropic`, `custom`, `openai` or `openrouter` |
+| `--provider` | `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`; `custom:ID` for a named endpoint. It must serve chat. A pin (`--served-by`) on a model both providers are asked is refused |
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
 | `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
@@ -36,6 +37,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--unsandboxed` | An agent runs as you; else `--backend container` |
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
+| `--network TIER`, `--allow HOST[:PORT]` | On `container`, narrow the network the benchmark grants a unit: [below](#a-network-tier) |
 | `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
 | `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
@@ -60,6 +62,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | --- | --- |
 | The pair must fit | Else refused, naming the missing port |
 | The model | Refused when its provider's model list lacks it |
+| A key its provider refuses | Said before the first unit, the agent's or a role's own; the run goes on, since a key may call models and not list them |
 | Keys | Environment, then user `settings.json`; the agent never gets one |
 | A data provider's token | `HF_TOKEN` from the environment, then Settings → Data providers, for a benchmark that declares Hugging Face; only its driver gets it. Not with `--from-run` |
 | A control | No `--model`, no `--unsandboxed`; only a judge is called |
@@ -80,6 +83,36 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 | `score` | The benchmark's `limits.score_seconds`, else 600 s: the driver's `score` | Verifier error |
 
 `--max-turns N` caps a conversation's agent turns over `limits.turns` (default 20); the conversation is scored as it stands. `config.json` records what was forced under `standard.timeouts` and `standard.max_turns`.
+
+## A network tier
+
+A benchmark grants a unit's containers a network beyond the model route. `--network` narrows it for one run, on `--backend container`. It grants nothing more.
+
+| `--network` | A unit reaches |
+| --- | --- |
+| `offline` | The relay. Each provider's endpoint must be on this machine or a private network |
+| `model` | The relay |
+| `allowlist` | The relay, and what `--allow` lists where the benchmark grants a way out |
+
+| `--allow` (repeatable) | Lets through |
+| --- | --- |
+| `HOST`, `HOST:PORT` | A host by name, on ports 80 and 443 or the one given. Still a public address only |
+| `*.DOMAIN` | A domain's subdomains |
+| `registries` | PyPI, npm, Yarn, crates.io, Go, Maven Central, RubyGems, Debian, Ubuntu, Alpine, Anaconda |
+| `licences` | The licence servers the benchmark declares |
+
+| Rule | Detail |
+| --- | --- |
+| What it narrows | A licence server, a preparation's network, an agent's public web, a task's internet, the check's network |
+| What it leaves | The benchmark's driver and its servers on the machine, installs, image pulls |
+| An agent's web tools | Off (`web_tools=off`) where the agent has the option; another value is refused. A search its provider runs is on no network of the unit's |
+| Refused before any unit | Local processes, Boat, an Original setup, a benchmark's own agent, a benchmark whose units boot VMs: their network is not held |
+| A listed host | Stands for its address: over HTTPS, another site the same address serves (a shared CDN) is reached too |
+| `offline` with a public endpoint | Refused, naming the provider |
+| Public web | The benchmark's probe is not asked |
+| The record | The job's `standard.network`; each trial's `standard.network.narrowed`. Each request a proxy let through or refused is in the trial's `egress.log` files; its page and `runs show` count them by destination, 100 destinations at most; a proxy says its first 2000 refusals |
+| A direct connection | Has no route, and leaves no line |
+| A task run again | Keeps the job's tier |
 
 ## A cap on model calls
 
@@ -223,7 +256,7 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 | A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
 | What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
 | An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
-| Refused before any unit | A model the run does not call; a model named twice; an unknown level |
+| Refused before any unit | A model the run does not call; a model named twice; an unknown level; the agent's model in [Gemini's own API](../settings/model-providers.md#gemini), whose calls go as the agent sends them |
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |
 | The builder | *Model* step, a select on each model field's line, with the levels that model offers: OpenRouter's public model list, asked with no key. Greyed when the agent or the benchmark sets it, or the model has none (No reasoning). The recipe's `reasoning`, by field |
 

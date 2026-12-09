@@ -8,9 +8,9 @@ from pathlib import Path
 
 from flask import g, jsonify, render_template, request, url_for
 
-from nullius import providers
+from nullius import ondisk, providers
 from nullius.judge import client as judge_client
-from nullius.runs import classify
+from nullius.runs import classify, parse
 from nullius import workspace
 from nullius.standard.calls import ledger
 from nullius.traces import breakdown, trace
@@ -61,6 +61,19 @@ def category_name(key):
 @app.template_filter("pct")
 def _pct(value):
     return "—" if value is None else f"{value * 100:.0f}%"
+
+
+@app.template_filter("score")
+def _score(value):
+    """Two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)."""
+    if not 0 < value < 1:
+        return f"{value or 0:.2f}"
+    for digits in range(2, 101):
+        text = f"{value:.{digits}f}"
+        if 0 < float(text) < 1:
+            return text
+    # Beyond toFixed's precision limit, keep the round-trip value in scientific notation.
+    return re.sub(r"e([+-])0+", r"e\1", str(value))
 
 
 @app.template_filter("runtime")
@@ -214,11 +227,12 @@ def _nsdur(value):
     """
     if value is None:
         return "—"
+    # A unit hands over where its own figure would round to a thousand: "1.00ms", never "1000µs".
     if value < 1_000:
         return f"{value}ns"
-    if value < 1_000_000:
+    if value < 999_500:
         return f"{value / 1_000:.0f}µs"
-    if value < 1_000_000_000:
+    if value < 999_995_000:
         return f"{value / 1_000_000:.2f}ms"
     if value < 59_995_000_000:
         return f"{value / 1_000_000_000:.2f}s"
@@ -249,6 +263,12 @@ def _provider(value):
     return providers.label(judge_client._choice(value))
 
 
+# The latency table's rows, a global so the macro that draws it reads them wherever it is imported, and its times
+# as the commands print them.
+app.jinja_env.globals["LATENCY"] = parse.LATENCY
+app.jinja_env.filters["lasted"] = parse.lasted
+
+
 @app.context_processor
 def _inject():
     return {
@@ -260,6 +280,8 @@ def _inject():
         "DESCRIPTIONS": classify.DESCRIPTIONS,
         "INFRA": classify.INFRA_OUTCOMES,
         "ORDER": classify.ORDER,
+        "BANDS": classify.BANDS,
+        "BAND_LABELS": classify.BAND_LABELS,
         "workspace": shared.STATE["workspace"],
         "record_workspace": None if g.get("error_page") else shared._record_workspace(),
         # For the rail's switcher: the most recent few, and a stable hue per
@@ -296,3 +318,9 @@ def _not_found(_):
 @app.errorhandler(500)
 def _server_error(_):
     return _error_page("Server error", 500)
+
+
+@app.errorhandler(ondisk.Busy)
+def _busy(e):
+    """The profile's lock not had in time (``identity.held``): the page says to try again."""
+    return _error_page(str(e), 503)

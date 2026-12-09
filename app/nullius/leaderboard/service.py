@@ -15,7 +15,7 @@ from nullius.standard.runner import units
 from . import board, labels as labelling, metrics, weighting
 
 # a query string's names for ``board.build``'s lists, each repeated
-QUERY = {"row": "rows", "hide_axis": "hide_axes", "show_axis": "show_axes", "hide_version": "hide_versions", "hide_run": "hide_runs"}
+QUERY = {"row": "rows", "hide_axis": "hide_axes", "hide_version": "hide_versions", "hide_run": "hide_runs"}
 NOTICE = "Saved Scoring weights are no longer used. scoring.json is kept where it is."
 
 
@@ -25,10 +25,11 @@ def catalogue():
 
 def selection(args) -> dict:
     """``board.build``'s inputs from a query string, the page's and the API's: ``?row=KEY&tasks=every&hide_axis=A&
-    show_axis=A&hide_version=BENCHMARK@VERSION&hide_run=ID&unchecked=include``. No ``row`` is every row; an empty
+    hide_version=BENCHMARK@VERSION&hide_run=ID&unchecked=include&never_run=show``. No ``row`` is every row; an empty
     ``row=`` alone is none."""
     chosen = {name: [v for v in dict.fromkeys(args.getlist(key)) if v] for key, name in QUERY.items()}
-    return dict(chosen, rows=chosen["rows"] if "row" in args else None, tasks=args.get("tasks") or "shared", unchecked=args.get("unchecked") or None)
+    return dict(chosen, rows=chosen["rows"] if "row" in args else None, tasks=args.get("tasks") or "shared", unchecked=args.get("unchecked") or None,
+                never_run=args.get("never_run") or "hide")
 
 
 def unchecked_default() -> str:

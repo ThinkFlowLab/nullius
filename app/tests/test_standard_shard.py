@@ -394,6 +394,37 @@ class Merge(unittest.TestCase):
         got = merge.merge([a, b], os.path.join(self.tmp, "out"))
         self.assertNotIn("merged_despite", read(os.path.join(got["out"], "config.json"))["standard"])
 
+    def test_shards_that_installed_different_builds_of_a_wheel_are_not_of_one_launch(self):
+        def built(name, units, index, sha):
+            d = write_shard(self.tmp, name, units, index, 3)
+            cfg = read(os.path.join(d, "config.json"))
+            cfg["standard"]["wheels"] = [{"path": "dist/bot-1-py3-none-any.whl", "sha256": sha * 64}]
+            with open(os.path.join(d, "config.json"), "w") as f:
+                json.dump(cfg, f)
+            return d
+        a, b, c = built("a", self.split[1], 1, "a"), built("b", self.split[2], 2, "a"), built("c", self.split[3], 3, "c")
+        got = merge.merge([a, b], os.path.join(self.tmp, "out", "run"))
+        self.assertEqual(read(os.path.join(got["out"], "config.json"))["standard"]["wheels"][0]["sha256"], "a" * 64)
+        with self.assertRaisesRegex(merge.Refused, "wheels: a 'bot-1-py3-none-any.whl aaaaaaaaaaaa', c 'bot-1-py3-none-any.whl cccccccccccc' "):
+            merge.merge([a, c], os.path.join(self.tmp, "never"))
+
+    def test_shards_whose_definitions_differ_are_not_of_one_launch(self):
+        def ran(name, units, index, sha):
+            d = write_shard(self.tmp, name, units, index, 3)
+            if sha:
+                cfg = read(os.path.join(d, "config.json"))
+                cfg["standard"]["definitions"] = {"benchmark": sha * 64}
+                with open(os.path.join(d, "config.json"), "w") as f:
+                    json.dump(cfg, f)
+            return d
+        a, b, c = ran("a", self.split[1], 1, "a"), ran("b", self.split[2], 2, "a"), ran("c", self.split[3], 3, "c")
+        got = merge.merge([a, b], os.path.join(self.tmp, "out", "run"))
+        self.assertEqual(read(os.path.join(got["out"], "config.json"))["standard"]["definitions"], {"benchmark": "a" * 64})
+        with self.assertRaisesRegex(merge.Refused, "definitions: a 'benchmark aaaaaaaaaaaa', c 'benchmark cccccccccccc' "):
+            merge.merge([a, c], os.path.join(self.tmp, "never"))
+        old = ran("old", self.split[3], 3, None)      # from before definitions were recorded: unknown, not different
+        merge.merge([a, old], os.path.join(self.tmp, "out", "mixed"))
+
     def test_shards_of_two_task_sets_or_revisions_are_refused_unless_forced_and_the_merge_keeps_the_set(self):
         units = sorted(self.split[1] + self.split[2] + self.split[3])
         def of(name="dev", rev=1, id_="a" * 32, digest=None):
@@ -427,6 +458,9 @@ class Merge(unittest.TestCase):
         c = write_shard(self.tmp, "c", self.split[3], 3, 3)
         with self.assertRaisesRegex(merge.Refused, "backend"):
             merge.merge([a, c], os.path.join(self.tmp, "never"))
+        narrowed = write_shard(self.tmp, "d", self.split[3], 3, 3, backend="container", network={"tier": "model"})
+        with self.assertRaisesRegex(merge.Refused, "network tier: a None, d {'tier': 'model'}"):     # one held to a tier, one not
+            merge.merge([a, narrowed], os.path.join(self.tmp, "never"))
 
     def test_a_unit_run_twice_is_refused_and_named(self):
         a = write_shard(self.tmp, "a", self.split[1], 1, 3)
@@ -519,8 +553,8 @@ class Fold(unittest.TestCase):
 
     def test_a_fold_is_read_again_only_when_the_workspace_parses_a_shard_again(self):
         dirs = [write_shard(self.tmp, f"c{i}", self.split[i], i, 3) for i in (1, 2)]
-        ws = workspace.Workspace("w", "W", [self.tmp], "2026-01-01", "2026-01-01", os.path.join(self.tmp, "ws"), [self.tmp])
-        os.mkdir(ws.dir)
+        ws = workspace.Workspace("w", "W", [self.tmp], "2026-01-01", "2026-01-01", os.path.join(self.tmp, "ws"), [self.tmp], uid="u1")
+        workspace.save(ws)                                  # a workspace whose record says who it is: its cache is kept
         with patch.object(merge, "check", wraps=merge.check) as check:
             first = launches.fold([workspace.load_job(ws, d)[0] for d in dirs])
             self.assertEqual(launches.fold([workspace.load_job(ws, d)[0] for d in dirs]), first)

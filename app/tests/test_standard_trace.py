@@ -6,11 +6,13 @@ import json
 import os
 import shutil
 import tempfile
+import types
 import unittest
 from unittest import mock
 
+from nullius.runs import parse
 from nullius.standard.runner import job
-from nullius.traces import trace
+from nullius.traces import trace, trajectory
 from nullius.traces.spans import raw_spans_of
 
 T = 1_800_000_000.0
@@ -131,6 +133,16 @@ class OtherTrace(unittest.TestCase):
     def test_nothing_recorded_is_no_trace(self):
         self.assertIsNone(timeline(events=[]))
 
+    def test_a_trajectory_says_the_reasoning_tokens_its_calls_counted_and_none_when_they_counted_none(self):
+        quiet = call(3, 4, reply={"usage": {"input": 10, "output": 4, "cached": 2, "reasoning": 0}})
+        for written in (lambda calls: job.trajectory_from_events(list(EVENTS), calls, AGENT, "m", "j/u"),
+                        lambda calls: job.trajectory_from_exchanges([], calls, {"key": "mem0"}, "m", "j/u")):
+            for calls, said in (([call(1, 2), call(3, 4)], 2), ([quiet], None)):
+                with tempfile.NamedTemporaryFile("w", suffix=".json", dir=os.environ.get("TMPDIR")) as f:
+                    json.dump(written(calls), f)
+                    f.flush()
+                    self.assertEqual(trajectory.load(f.name).total_reasoning_tokens, said)
+
 
 class Written(unittest.TestCase):
     def write(self, other, trajectory):
@@ -154,13 +166,99 @@ class Written(unittest.TestCase):
                               exception=("UnitSpendingCapError", "its own spending cap"), calls=[call(1, 2), refused, failed], trajectory=None)
         self.assertEqual((res["agent_result"]["n_model_calls"], res["agent_result"]["n_input_tokens"]), (2, 10))
 
+    def test_a_trial_records_how_fast_its_model_answered_and_its_reader_and_its_trace_say_it(self):
+        calls = [call(1, 2, ttft=0.4, tpot=0.02, request_id="req-1"), call(3, 4, ttft=0.8, tpot=0.04, stall=0.3, pieces=7),
+                 call(5, 6, ttft=None, tpot=None)]
+        calls[0]["reply"].update(id="chatcmpl-1", timing={"queue": 0.001})
+        res, doc = self.trial(EVENTS, calls)
+        want = {"ttft": {"n": 2, "mean": 0.6, "p50": 0.6, "p99": 0.796}, "tpot": {"n": 2, "mean": 0.03, "p50": 0.03, "p99": 0.0398},
+                "stall": {"n": 1, "mean": 0.3, "p50": 0.3, "p99": 0.3}, "duration": {"n": 3, "mean": 1.0, "p50": 1.0, "p99": 1.0},
+                "unmeasured": 1}
+        self.assertEqual(res["agent_result"]["latency"], want)
+        self.assertEqual(parse.parse_trial("j", self.at).latency, want)
+        with open(os.path.join(self.at, "result.json")) as f:                 # a result holding what is no time: that measure is not read
+            odd = json.load(f)
+        odd["agent_result"]["latency"].update(ttft=dict(want["ttft"], mean=float("nan")), tpot=dict(want["tpot"], p99=float("inf")),
+                                              stall=dict(want["stall"], p50=-1))
+        with open(os.path.join(self.at, "result.json"), "w") as f:
+            json.dump(odd, f)
+        self.assertEqual(parse.parse_trial("j", self.at).latency, {"duration": want["duration"], "unmeasured": 1})
+        self.assertEqual(parse._latency({"ttft": want["ttft"], "duration": dict(want["duration"], n=10 ** 400)}),
+                         {"ttft": want["ttft"], "unmeasured": 0})           # nor a number beyond what a page prints
+        for n in (0, 2.5, 1e308):                                           # nor a summary of no call, or of no whole number of them
+            self.assertEqual(parse._latency({"ttft": dict(want["ttft"], n=n), "duration": want["duration"], "unmeasured": 0.5}),
+                             {"duration": want["duration"], "unmeasured": 0})
+        spans = [s for s in raw_spans_of(doc["spans"]) if s["kind"] == "llm_request"]
+        self.assertEqual([(s["attributes"].get("ttft"), s["attributes"].get("tpot")) for s in spans], [(0.4, 0.02), (0.8, 0.04), (None, None)])
+        # and the provider's names for a call, what its server took, its longest wait and its pieces
+        self.assertEqual({k: spans[0]["attributes"].get(k) for k in ("request_id", "reply_id", "server_queue")},
+                         {"request_id": "req-1", "reply_id": "chatcmpl-1", "server_queue": 0.001})
+        self.assertEqual((spans[1]["attributes"]["stall"], spans[1]["attributes"]["pieces"]), (0.3, 7))
+        self.assertNotIn("latency", self.trial(EVENTS, [call(1, 2)])[0]["agent_result"])      # calls that say neither: no block
+
+    def test_a_trial_records_its_usage_by_who_called_and_its_reader_adds_trials_up(self):
+        """The agent's route: two calls, a side model's, a listing of models, a call its provider failed. The judge's:
+        one call, not streamed. The simulated user's: no call answered."""
+        paid = lambda usd, source="estimate", **more: call(more.pop("t0"), more.pop("t1"), cost_usd=usd, cost_from=source, **more)
+        agent = [paid(0.01, t0=1, t1=2, ttft=0.4), paid(0.03, t0=3, t1=4, ttft=0.2), paid(0.001, t0=5, t1=5.5, side=True, path="embeddings"),
+                 dict(call(6, 6.1, path="models"), model=None), call(7, 8, status=500, reply=None)]
+        routes = {"judge": [paid(0.05, "provider", t0=9, t1=12, ttft=None)], "simulator": [call(13, 14, status=429, reply=None)]}
+        res, _ = self.trial(EVENTS, agent, role_calls=routes, role_models=dict.fromkeys(routes, "m"))
+        said = res["standard"]["roles"]
+        self.assertEqual(list(said), ["agent", "side", "judge"])
+        counts = lambda r: {k: v for k, v in r.items() if k not in ("cost_usd", "latency")}
+        self.assertEqual(counts(said["agent"]), {"calls": 3, "input": 30, "output": 12, "cached": 6, "cost_from": "estimate"})
+        self.assertEqual(counts(said["side"]), {"calls": 1, "input": 10, "output": 4, "cached": 2, "cost_from": "estimate"})
+        self.assertEqual(said["judge"], {"calls": 1, "input": 10, "output": 4, "cached": 2, "cost_usd": 0.05, "cost_from": "provider",
+                                         "latency": {"duration": {"n": 1, "mean": 3.0, "p50": 3.0, "p99": 3.0}, "unmeasured": 1}})
+        self.assertEqual(said["agent"]["latency"], res["agent_result"]["latency"])
+        self.assertEqual(res["agent_result"]["n_model_calls"], 5)             # every request of its route, as before
+        trial = parse.parse_trial("j", self.at)
+        rows = [{k: r[k] for k in ("key", "label", "depth", "calls", "input", "output", "ttft", "duration")} for r in trial.by_role]
+        self.assertEqual(rows, [
+            {"key": "agent", "label": "Agent", "depth": 0, "calls": 3, "input": 30, "output": 12, "ttft": 0.3, "duration": 1.0},
+            {"key": "side", "label": "Side models", "depth": 1, "calls": 1, "input": 10, "output": 4, "ttft": None, "duration": None},
+            {"key": "judge", "label": "Judge", "depth": 0, "calls": 1, "input": 10, "output": 4, "ttft": None, "duration": 3.0}])
+        both = parse.by_role([trial, trial])                                  # a job's: added up, each mean over its calls
+        self.assertEqual([(r["calls"], r["input"], round(r["cost_usd"], 6), r["duration"]) for r in both],
+                         [(6, 60, 0.082, 1.0), (2, 20, 0.002, None), (2, 20, 0.1, 3.0)])
+        # trials of two calls and of one: the mean over the three calls, not over the two trials (0.275), to the microsecond
+        timed = lambda n, mean: types.SimpleNamespace(roles=parse._roles({"judge": {"calls": n, "latency": {
+            "ttft": {"n": n, "mean": mean, "p50": mean, "p99": mean}}}}))
+        self.assertEqual(parse.by_role([timed(2, 0.3), timed(1, 0.25)])[0]["ttft"], 0.283333)
+        alone, _ = self.trial(EVENTS, agent[:2])
+        self.assertEqual(list(alone["standard"]["roles"]), ["agent"])
+        self.assertEqual(parse.parse_trial("j", self.at).by_role, [])         # its agent alone called: the trial's own usage
+        self.assertNotIn("roles", self.trial(EVENTS, [])[0]["standard"])      # no call answered: no record
+        # a background call read again is no other call, and brings its call's tokens and cost; a 200 holding an error is no answer
+        unsaid = {"text": ""}
+        polled = [dict(call(1, 2, path="/responses"), reply=unsaid), *(dict(call(2 + i, 2.1 + i, path="/responses/resp_1"), reply=unsaid) for i in range(3)),
+                  paid(0.02, "provider", t0=6, t1=6.1, path="/responses/resp_1?include=usage"), dict(call(7, 8), reply={"error": {"code": 502}})]
+        got = job.by_role([], {"judge": polled}, {"judge": "m"})["judge"]
+        self.assertEqual((got["calls"], got["input"], got["cost_usd"]), (1, 10, 0.02))
+        # a cost that is no amount is none to its reader
+        self.assertIsNone(parse._roles({"judge": dict(got, cost_usd=float("inf"))})["judge"]["cost_usd"])
+        # what a role's provider says is not always a number: the record adds up the counts and costs that are some
+        said = lambda usd=None, **usage: dict(call(1, 2), reply={"usage": usage}, cost_usd=usd, cost_from="provider")
+        odd = [said(float("nan"), input="38", output=-3, cached=float("inf")), said(True, input=7, output=True, cached=10 ** 400),
+               said(10 ** 400, input=3.5, output=None), said(0.01, input=5, output=2, cached=1)]
+        got = job.by_role([], {"judge": odd}, {"judge": "m"})["judge"]
+        self.assertEqual({k: got[k] for k in ("calls", "input", "output", "cached", "cost_usd")},
+                         {"calls": 4, "input": 12, "output": 2, "cached": 1, "cost_usd": 0.01})
+        # and a number beyond what a page prints is none to the reader, which raises on none
+        huge = parse._roles({"judge": dict(got, input=10 ** 400, cost_usd=10 ** 400,
+                                           latency={"duration": {"n": 10 ** 400, "mean": 1e300, "p50": 1, "p99": 1}})})["judge"]
+        self.assertEqual((huge["input"], huge["cost_usd"], huge["latency"]), (0, None, {}))
+        none = parse._roles({"judge": dict(got, calls="3", input=-1, output=3.5, cached=True)})["judge"]      # a count that is no count is 0
+        self.assertEqual([none[k] for k in ("calls", "input", "output", "cached")], [0, 0, 0, 0])
+
     def scratch(self):
         d = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
         self.addCleanup(shutil.rmtree, d, True)
         return d
 
     def trial(self, events, calls, **kw):
-        d = self.scratch()
+        d = self.at = self.scratch()
         traj = job.trajectory_from_events(list(events), list(calls), AGENT, "m", "j/u") if events is not None else None
         res = job.write_trial(d, job="j", bench=BENCH, other=AGENT, model="m", unit="u", t0=T, t1=T + 40, produce=(T + 1, T + 30),
                               score=kw.pop("score", {"reward": 1.0}), exception=kw.pop("exception", None), calls=list(calls),

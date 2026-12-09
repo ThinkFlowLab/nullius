@@ -85,17 +85,87 @@ class TrialHead(unittest.TestCase):
                     html = panel(trial, traj)
                     self.assertIn(f'aria-label="Input {sent} tokens, {cached} from cache; output {output} tokens"', html)
                     self.assertNotIn("asks its model once", html)
-                    self.assertIn("Prompt growth", html)
-                    self.assertEqual("prompt growth is unavailable" in html, not bool(traj and traj.token_series))
+                    self.assertEqual("Prompt growth" in html, bool(traj and traj.token_series))      # no section with nothing in it
             native = panel(trial, None, [dict(step_id=1, sent=100, cached=20, new=80, completion=30)])
             self.assertIn('class="spark-col"', native)
-            self.assertNotIn('prompt growth is unavailable', native)
+            # a bar is as tall as its prompt: a call's new tokens keep 3px of it, and a call that sent none draws no such part
+            grown = panel(trial, None, [dict(step_id=i, sent=s, cached=c, new=s - c, completion=0)
+                                        for i, (s, c) in enumerate(((1000, 0), (1120, 1110), (1120, 1120)))])
+            self.assertEqual([re.findall(r'class="(sp-\w+)" style="height:([\d.]+)px"', col) for col in grown.split('class="spark-col"')[1:]],
+                             [[("sp-fresh", "50.0")], [("sp-fresh", "3"), ("sp-cached", "53.0")], [("sp-cached", "56.0")]])
             empty = SimpleNamespace(n_input_tokens=0, n_cache_tokens=0, n_output_tokens=0)
-            html = panel(empty, None)
-            self.assertIn("Token usage not recorded", html)
-            self.assertNotIn('id="usage-mix"', html)
+            self.assertEqual(str(panel(empty, None)).strip(), "")                # nor a panel: a control calls no model
             empty.n_output_tokens = 12
             self.assertIn('id="usage-mix"', panel(empty, None))
+            # latency: a row a measure over the calls that measured it, the whole call first and what it holds indented
+            # under it (TTFB inside TTFT); none measured, no table
+            self.assertNotIn('id="usage-latency"', html)
+            empty.latency = {"ttft": {"n": 6, "mean": 0.462074, "p50": 0.401347, "p99": 1.2}, "unmeasured": 2,
+                             "ttfb": {"n": 6, "mean": 0.2, "p50": 0.2, "p99": 0.2},
+                             "tpot": {"n": 5, "mean": 0.027787, "p50": 0.0005, "p99": 0.035064},
+                             "duration": {"n": 8, "mean": 75.0, "p50": 2.5, "p99": 130.0}}
+            table = panel(empty, None).partition('id="usage-latency"')[2].partition("</table>")[0]
+            self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
+                             ["Calls Mean p50 p99", "Duration 8 1.25m 2.50s 2.17m", "TTFT 6 462.07ms 401.35ms 1.20s",
+                              "TTFB 6 200.00ms 200.00ms 200.00ms", "TPOT 5 27.79ms 500µs 35.06ms"])
+            self.assertEqual(re.findall(r'--depth:(\d)">(\w+)<', table), [("0", "Duration"), ("1", "TTFT"), ("2", "TTFB"), ("1", "TPOT")])
+            empty.n_output_tokens = 0                                            # calls timed that counted no token: the table alone
+            self.assertIn('id="usage-latency"', panel(empty, None))
+            self.assertNotIn('Tokens', panel(empty, None))
+            # by role: a row a role that called, the side models under their agent; a measure no call took has a dash;
+            # its agent alone, no table
+            self.assertNotIn('id="usage-roles"', panel(empty, None))
+            row = lambda key, label, depth, **said: dict(key=key, label=label, depth=depth, **said)
+            empty.by_role = [row("agent", "Agent", 0, calls=12, input=3400, output=900, cost_usd=0.1234, ttft=0.34, duration=2.1),
+                             row("side", "Side models", 1, calls=2, input=600, output=0, cost_usd=None, ttft=None, duration=None),
+                             row("judge", "Judge", 0, calls=1, input=200, output=30, cost_usd=0.004, ttft=None, duration=1.2)]
+            table = panel(empty, None).partition('id="usage-roles"')[2].partition("</table>")[0]
+            self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
+                             ["Calls Input Output Cost Mean TTFT Mean duration", "Agent 12 3.4k 900 $0.12 340.00ms 2.10s",
+                              "Side models 2 600 0 — — —", "Judge 1 200 30 $0.0040 — 1.20s"])
+            self.assertEqual(re.findall(r'--depth:(\d)">([\w ]+)<', table), [("0", "Agent"), ("1", "Side models"), ("0", "Judge")])
+            del empty.latency                                                    # a control a judge scored: the roles alone
+            self.assertIn('id="usage-roles"', panel(empty, None))
+
+    def test_a_trial_held_to_a_network_tier_lists_what_its_proxies_let_through_and_refused(self):
+        """Its Network panel: the tier, what it narrowed, a row a destination with those let through first, and a
+        line when its logs hold more. The job page says the tier; a run with none has no panel."""
+        from tests.test_parse import standard_job
+        path = standard_job(self.tmp.name, "narrow", [1.0, 0.0], backend="container", network={"tier": "allowlist", "allow": ["registries"]},
+                            narrowed={"tier": "allowlist", "narrowed": ["web"]})
+        said = lambda event, host: json.dumps({"event": event, "host": host, "port": 443}) + "\n"
+        os.makedirs(os.path.join(path, "t-0__u0000", ".work", "relay"))
+        with open(os.path.join(path, "t-0__u0000", ".work", "relay", "egress.log"), "w") as f:
+            f.write(said("refused", "example.com") * 2 + said("allowed", "pypi.org") + json.dumps({"event": "quiet", "refused": 2000}) + "\n")
+        jobs = [parse.parse_job(path), write_job(self.tmp.name, "tb-plain", "my-agent", {"good": 1})]
+        with patch.object(web.shared, "_jobs_for_request", return_value=jobs):
+            pages = [self.client.get(url) for url in ("/trial/narrow/t-0__u0000", "/trial/narrow/t-1__u0001", "/job/narrow", "/trial/tb-plain/good__x")]
+        for page in pages:
+            self.addCleanup(page.close)
+        self.assertEqual([page.status_code for page in pages], [200] * 4)
+        logged, quiet, whole, plain = (page.get_data(as_text=True) for page in pages)
+        panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
+        rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
+        self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
+                                               "Agent pypi.org:443 1 —", "Agent example.com:443 — 2"])
+        self.assertIn("Later refusals were not recorded", panel(logged))
+        self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
+        self.assertNotIn("recorded", panel(quiet))
+        # a record that lands after its job was read is shown, and a line with no row to stand under is still said
+        os.makedirs(os.path.join(path, "t-1__u0001", "verifier"), exist_ok=True)
+        with open(os.path.join(path, "t-1__u0001", "verifier", "egress.log"), "w") as f:
+            f.write(said("allowed", "late.example"))
+        with open(os.path.join(path, "t-0__u0000", ".work", "relay", "egress.log"), "w") as f:
+            f.write(json.dumps({"event": "lost"}) + "\n")
+        with patch.object(web.shared, "_jobs_for_request", return_value=jobs):
+            later = [self.client.get(url) for url in ("/trial/narrow/t-1__u0001", "/trial/narrow/t-0__u0000")]
+        for page in later:
+            self.addCleanup(page.close)
+        late, lost = (panel(page.get_data(as_text=True)) for page in later)
+        self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
+        self.assertEqual((rows(lost), "Agent: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
+        self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
+        self.assertNotIn('id="trial-network"', plain)
 
     def test_a_value_the_trial_has_not_has_no_cell_and_no_dash(self):
         """No verifier record: no Reward. No trajectory: no Steps. No agent
@@ -328,6 +398,11 @@ class DurationTwins(unittest.TestCase):
             self.assertEqual(nsdur(int(v * 10**9)), secs(v), v)
         self.assertEqual(secs(754.3), "12.57m")
 
+    def test_a_span_changes_unit_where_its_figure_would_round_to_a_thousand(self):
+        nsdur = web.app.jinja_env.filters["nsdur"]
+        self.assertEqual([nsdur(v) for v in (999, 999_499, 999_500, 999_600, 999_994_999, 999_995_000, 999_999_600)],
+                         ["999ns", "999µs", "1.00ms", "1.00ms", "999.99ms", "1.00s", "1.00s"])
+
     def test_the_run_pages_script_draws_a_stages_time_as_the_template_does(self):
         node = shutil.which("node")
         if not node:
@@ -338,6 +413,13 @@ class DurationTwins(unittest.TestCase):
         program = rule.group(0) + "process.stdout.write(JSON.stringify(" + json.dumps(self.VALUES) + ".map(secs)))"
         drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(drawn, [web.app.jinja_env.filters["secs"](v) for v in self.VALUES])
+
+    def test_a_calls_latency_reads_as_a_spans_duration_wherever_it_is_printed(self):
+        nsdur = web.app.jinja_env.filters["nsdur"]
+        values = (0.0000004, 0.0005, 0.0009996, 0.0012, 0.035064, 0.9999996, 1.2, 59.994, 59.996, 130)
+        drawn = [parse.lasted(v) for v in values]                 # the tables', the commands' and the conversation's text
+        self.assertEqual(drawn, [nsdur(round(v * 1e9)) for v in values])
+        self.assertEqual(drawn, ["400ns", "500µs", "1.00ms", "1.20ms", "35.06ms", "1.00s", "1.20s", "59.99s", "1.00m", "2.17m"])
 
 
 if __name__ == "__main__":

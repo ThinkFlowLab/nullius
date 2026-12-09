@@ -7,7 +7,7 @@
     PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
     PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container | --backend boat [--boat-size SIZE]]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --shard I/N [--launch ID]
@@ -111,7 +111,8 @@ from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, relay
 from nullius.standard.contract import definitions, match, ports, proofs
 from nullius.standard.proofs import conform, fidelity, pins, prove
-from nullius.standard.runner import job, merge, rerun, run, sets, shard
+from nullius.standard.requirements import network_requirements
+from nullius.standard.runner import job, merge, rerun, run, sets, shard, suites
 from nullius.standard.runner import units as unit_list
 
 ENV_FILE = paths.settings_file()
@@ -128,7 +129,9 @@ def _all():
 def _other(key):
     o = definitions.get("agent", key) or definitions.get("module", key)
     if not o:
-        sys.exit(f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'module') for d in definitions.load(k, every=True)[0]]}")
+        why = definitions.refused("agent", key) + definitions.refused("module", key)      # there, its definition refused
+        sys.exit("; ".join(why) if why else
+                 f"no agent or Module {key!r}: {[d['_ref'] for k in ('agent', 'module') for d in definitions.load(k, every=True)[0]]}")
     return o
 
 
@@ -245,6 +248,12 @@ def cmd_list(a):
                 print(f"  {'':<18}   and the skills " + "; ".join(f"{', '.join(s)} of {p}" for p, s in d["needs_skills"].items()))
             for note in ([] if kind == "benchmark" else older(d) + skills(d)):
                 print(f"  {'':<18}   {note}")
+    found, bad_suites = suites.load()
+    bad += bad_suites
+    if found:
+        print("suites:")
+    for s in found:
+        print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks")
     t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
@@ -564,6 +573,17 @@ def prices(given) -> dict:
     return out
 
 
+def _at_least_one(value: str) -> int:
+    """``-j`` and ``--attempts``: a whole number of at least 1, as the run builder takes them."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{n} is not at least 1")
+    return n
+
+
 def _retries(value: str) -> int:
     """``--retries``: a whole number from 0 to ``MAX_RETRIES``."""
     try:
@@ -598,7 +618,7 @@ def _bench(key):
     """A benchmark of the catalogue, or a conformance kit by its key."""
     b = definitions.get("benchmark", key) or next((k for k in definitions.kits() if k["key"] == key), None)
     if not b:
-        sys.exit(f"no benchmark {key!r}")
+        sys.exit("; ".join(definitions.refused("benchmark", key)) or f"no benchmark {key!r}")
     return b
 
 
@@ -635,7 +655,16 @@ def cmd_run(a):
     if why:
         print("refused: constraints:", why)
         return 2
+    try:
+        network = network_requirements.tier(a.network, a.allow)
+    except ValueError as e:
+        print("refused:", e)
+        return 2
     if a.backend == "boat" and definitions.boots_vms(b):
+        if network:
+            print(f"refused: --network {a.network}: a whole-task Boat VM is not on a network Nullius holds: "
+                  "run it with --backend container")
+            return 2
         return _boat_units(a, b, other)
     # a cap counts each call at its model's price: the public list fetched first (Settings, Model prices); a machine
     # that cannot reach it runs uncapped where a model has no price, and says so (run.Run)
@@ -668,6 +697,7 @@ def cmd_run(a):
                       **({"reasoning": run.reasoning(a.reasoning, a.model or "")} if a.reasoning else {}),
                       judge_provider=a.judge_provider, simulator_provider=a.simulator_provider,
                       role_env=role_env({"judge": a.judge_provider, "simulator": a.simulator_provider}, a.from_run),
+                      network=network,
                       **({"env": run_env(a.provider)} if a.from_run else {}))
     except run.Refused as e:
         print("refused:", e)
@@ -1587,6 +1617,15 @@ def main(argv=None):
                            help="run the relay in a separate container while task processes run on this host")
             p.add_argument("--boat-size", default=boat.SIZE, choices=list(boat.SIZES),
                            help="on the boat backend, its VMs' machine type (default small: 2 vCPU, 4 GB)")
+            p.add_argument("--network", choices=list(network_requirements.TIERS),
+                           help="on the container backend, narrow what the benchmark grants a unit beyond the model route: "
+                                "offline (nothing, and the model on this machine or a private network), model (nothing), "
+                                "allowlist (what --allow lists), an agent's web tools off; the job records it, each trial "
+                                "what it narrowed")
+            p.add_argument("--allow", action="append", metavar="HOST[:PORT]",
+                           help="with --network allowlist, a destination the units' proxies let through (repeatable): a host "
+                                "(its ports 80 and 443, or the one given), *.DOMAIN for a domain's subdomains, or a preset: "
+                                "registries (the package registries), licences (the benchmark's licence servers)")
         p.add_argument("--from-run", action="store_true",
                        help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
         p.add_argument("--option", action="append", metavar="NAME=VALUE",
@@ -1614,7 +1653,7 @@ def main(argv=None):
                            help="plan the whole (the dataset, or what --units, --set, --limit name) and start with some of it: "
                                 "its first N units, the units a file lists, a task set's, or the units named after ids:, "
                                 "separated by commas; the rest stay planned with no attempt, for rerun to run in the job later")
-            p.add_argument("-j", "--concurrency", type=int, default=4)
+            p.add_argument("-j", "--concurrency", type=_at_least_one, default=4)
             p.add_argument("--judge-model", help="a benchmark scored by a model: this judge instead of its official one; "
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
@@ -1624,7 +1663,7 @@ def main(argv=None):
                                     f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")
                 p.add_argument("--simulator-provider", type=_role_provider, metavar="PROVIDER",
                                help="the user simulator's provider, its own key (default: --provider); as --judge-provider")
-            p.add_argument("--attempts", "--repeat", dest="repeat", type=int, default=1, metavar="K",
+            p.add_argument("--attempts", "--repeat", dest="repeat", type=_at_least_one, default=1, metavar="K",
                            help="run each unit K times, each an attempt counted whatever its result "
                                 "(the upstream's --num-trials, pass^k); default 1")
             p.add_argument("--retries", type=_retries, metavar="N",
@@ -1676,7 +1715,7 @@ def main(argv=None):
     v.add_argument("--limit", type=int, help="the first N units of each dataset (the record says so)")
     v.add_argument("--provider", default="openai", choices=sorted(providers.PROVIDERS), help="a judged benchmark's: the judge's provider")
     v.add_argument("--judge-model", help="a judged benchmark: this judge instead of its official one")
-    v.add_argument("-j", "--concurrency", type=int, default=4)
+    v.add_argument("-j", "--concurrency", type=_at_least_one, default=4)
     v.add_argument("--jobs", default="jobs_standard", help="where the control jobs are written (default jobs_standard/)")
     v.add_argument("--stamp", help="the time stamp the control jobs are named with (default: now)")
     v.add_argument("--shard", metavar="I/N", help="the controls and the leak check on shard I of N only")

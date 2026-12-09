@@ -428,6 +428,7 @@ class LiveBoard(unittest.TestCase):
             board = live.get_json()
             self.assertEqual((board["state"], board["counts"]["scored"], board["counts"]["resolved"]), ("finished", 2, 0))
             self.assertEqual([(t["trial"], t["outcome"], t["score"], t["parts"]) for t in board["trials"]], [("t1", "scored", 0.5, 2), ("t2", "scored", 1.0, 1)])
+            self.assertEqual([t["band"] for t in board["trials"]], ["partial", "full"])           # the classifier's band, beside the score
 
     def test_job_page_opens_on_live_while_running_and_on_results_after(self):
         running = self.client.get("/job/running-run"); self.addCleanup(running.close)
@@ -543,6 +544,62 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         opened = self.render(s, selected=running[0]["trial"])
         self.assertIn('href="/trial/demo-x3/', opened["drawer"])                          # the drawer links to its trial
         self.assertIn(escape(running[0]["task"].split("__")[-1]), opened["drawer"])
+
+    def test_renderer_draws_a_scored_trial_by_its_band(self):
+        """A full, two partial and a zero score, a score missing, an infra error and one trial running, folded from a
+        feed, then drawn: a chip, a colour and a form per band, the full count beside the mean, and a Score column."""
+        at = lambda n: f"2026-09-12T18:00:{n:02d}Z"
+        line = lambda n, event, trial=None, **d: json.dumps({"ts": at(n), "seq": n, "job": "j", "trial": trial, "event": event, **d})
+        feed = [line(1, "job.start", n_total=7, n_concurrent=7)] + [line(2 + i, "trial.phase", f"u{i}", phase="agent_run") for i in range(7)]
+        feed += [line(10, "trial.end", "u0", outcome="scored", score=1.0), line(11, "trial.end", "u1", outcome="scored", score=0.94),
+                 line(12, "trial.end", "u2", outcome="scored", score=0.0), line(13, "trial.end", "u3", outcome="infra_error"),
+                 line(14, "trial.end", "u5", outcome="scored", score=0.996), line(15, "trial.end", "u6", outcome="scored")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "events.jsonl")
+            path.write_text("\n".join(feed) + "\n")
+            s = live.load(path).snapshot()
+        out = self.render(s)
+        self.assertEqual(visible(out["legend"]), "Full score 1 Partial score 2 Zero score 1 Scored 1 Infra error 1")   # the score missing keeps its outcome
+        self.assertEqual(re.findall(r'<span class="([^"]+)" style="flex', out["mixbar"]),
+                         ["lbo-scored sb-full", "lbo-scored sb-partial", "lbo-scored sb-zero", "lbo-scored", "lbo-infra_error"])
+        self.assertIn('class="lb-tile done lbo-scored sb-full" data-trial="u0"', out["tiles"])
+        self.assertIn('class="lb-tile done lbo-scored sb-partial" data-trial="u1" style="--fill:94%"', out["tiles"])
+        self.assertIn('class="lb-tile done lbo-scored sb-zero" data-trial="u2"', out["tiles"])
+        self.assertIn('class="lb-tile done lbo-scored" data-trial="u6"', out["tiles"])
+        self.assertIn('title="u1: Partial score 0.94"', out["tiles"]); self.assertIn('title="u2: Zero score"', out["tiles"])
+        self.assertIn('title="u5: Partial score 0.996"', out["tiles"])                              # never 1.00 below the full score
+        self.assertIn("Mean score so far 0.73 Full score so far 1 /5", visible(out["stats"]))
+        self.assertIn('<th class="num">Score</th>', out["flight"])
+        self.assertIn('<td class="num">1.00</td>', out["flight"]); self.assertIn('<td class="num">0.94</td>', out["flight"])
+        self.assertIn('<td class="num">0.996</td>', out["flight"])
+        self.assertIn('<span class="lb-outcome lbo-scored sb-zero"><i></i>Scored</span>', out["flight"])   # the word stays, the dot is the band's
+        self.assertIn("Score 0.996", visible(self.render(s, selected="u5")["drawer"]))
+        zero = self.render(s, filter="scored-zero")
+        lit = re.findall(r'class="lb-tile [^"]*?(?<! dim)" data-trial="([^"]+)"', zero["tiles"])
+        self.assertEqual(lit, ["u2"])                                                            # the filter keeps the zeros alone
+        self.assertEqual(re.findall(r'<tr class="lb-row (?:lb-ended)?" data-trial="([^"]+)"', zero["flight"]), ["u2"])
+        # a scored snapshot without bands (one score off the scale, or an older server): one chip, as before
+        plain = self.render(dict(s, trials=[{k: v for k, v in t.items() if k != "band"} for t in s["trials"]]))
+        self.assertEqual(visible(plain["legend"]), "Scored 5 Infra error 1")
+        self.assertNotIn("Full score", visible(plain["stats"])); self.assertNotIn("sb-", plain["tiles"] + plain["flight"])
+
+    def test_renderer_score_text_agrees_with_the_template_filter_at_the_endpoints(self):
+        s = json.loads((FIXTURE / "expected.json").read_text())
+        score = web.app.jinja_env.filters["score"]
+        for value, expected in ((0, "0.00"), (-0.0, "0.00"), (1, "1.00"), (.5, "0.50"),
+                                (.996, "0.996"), (.9999999, "0.9999999"),
+                                (.9999999999999999, "0.9999999999999999"),
+                                (.004, "0.004"), (1e-9, "0.000000001"),
+                                (1e-100, "0." + "0" * 99 + "1"), (1e-101, "1e-101"), (5e-324, "5e-324")):
+            with self.subTest(value=value):
+                trial = dict(s["trials"][0], state="done", outcome="scored", score=value,
+                             band="zero" if value == 0 else "full" if value == 1 else "partial")
+                out = self.render(dict(s, trials=[trial]), selected=trial["trial"])
+                self.assertIn(f'<td class="num">{expected}</td>', out["flight"])
+                self.assertIn(f"Score {expected}", visible(out["drawer"]))
+                if 0 < value < 1:
+                    self.assertIn(f"Partial score {expected}", out["tiles"])
+                self.assertEqual(score(value), expected)
 
     def test_renderer_says_a_spending_cap_as_the_job_page_does(self):
         """One amount, one reading: the cap on the board is what ledger.usd gives, under a cent too."""

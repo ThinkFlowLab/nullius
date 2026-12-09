@@ -5,6 +5,7 @@ re-run recorded. No key, no network: the provider is a local fake endpoint."""
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ from nullius import progress
 from nullius.harbor import feed
 from nullius.runs import classify, live, parse
 from nullius.standard.calls import ledger
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, proofs
 from nullius.standard.protocols import acp
 from nullius.standard.requirements import install
 from nullius.standard.runner import job, merge, pace as pacing, rerun, run
@@ -52,6 +53,17 @@ def said(text):
             out = real(client, sid, want, timeout=timeout)
         return out
     return mock.patch.object(acp.Client, "prompt", prompt)
+
+
+class ProbeAndStart(unittest.TestCase):
+    def test_a_start_inside_the_pages_probe_waits_it_out(self):
+        # the page's probe (rerun.running) takes the job's lock for an instant: a run starting then is not refused
+        job_dir = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(job_dir, ".work"))
+        probe = open(os.path.join(job_dir, ".work", run.JOB_LOCK), "a")
+        fcntl.flock(probe, fcntl.LOCK_EX)
+        threading.Timer(0.02, probe.close).start()
+        run.hold_job(job_dir).close()
 
 
 class RerunRecords(unittest.TestCase):
@@ -161,23 +173,83 @@ class RerunRecords(unittest.TestCase):
             return Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp), name=name,
                                 concurrency=1, env={}, say=lambda s: None, **dict(dict(units_file=UNITS), **kw)))
 
-        def stop(r, *a):                                                      # a Stop in the first unit: no other is reached
-            r._stopped.set()
+        real, held = run.Run.control_answer, []
+
+        def first(r, *a):                                     # the job as this run holds it, and as a kill would leave it
+            held.append(os.path.lexists(os.path.join(r.job_dir, "result.json")))
+            if r.name != "stopped":
+                return real(r, *a)
+            r._stopped.set()                                                  # a Stop in the first unit: no other is reached
             raise OSError("stopped")
         for name, kw in (("fewer", {"units_file": dict(UNITS, units=["good"])}), ("started", {"start_with": {"count": 1}}),
                          ("stopped", {})):
             with self.subTest(name):
                 earlier = merge._trials(str(job(name)))                       # good, wrong, model
-                with mock.patch.object(run.Run, "control_answer", stop) if name == "stopped" else contextlib.nullcontext():
+                cfg = json.loads((self.tmp / name / "config.json").read_text())
+                del cfg["standard"]["uuid"]                                   # a job from before jobs declared one
+                (self.tmp / name / "config.json").write_text(json.dumps(cfg))
+                uid = parse.parse_job(str(self.tmp / name)).uid
+                held.clear()
+                with mock.patch.object(run.Run, "control_answer", first):
                     path = job(name, **kw)
+                self.assertEqual(held, [False])                               # no earlier result stands for this run's
+                self.assertEqual(parse.parse_job(str(path)).uid, uid)
                 self.assertEqual([t.trial_name for t in parse.parse_job(str(path)).trials], ["good__u0000"])
-                (kept,) = path.glob(".work/earlier-reruns.*")                # the earlier run's trials, and its feed
+                (kept,) = path.glob(".work/earlier-reruns.*")                # the earlier run's trials, its feed, its result
                 self.assertEqual(merge._trials(str(kept)), earlier)
+                self.assertEqual(json.loads((kept / "result.json").read_text())["n_total_trials"], len(earlier))
                 plan = [n for n, _ in rerun.planned(str(path))]
                 self.assertEqual(sorted(rerun.unfinished(str(path))), sorted(n for n in plan if n != "good__u0000"))
                 rerun.rerun(str(path), ["good"], root=str(self.root), env={}, say=lambda s: None)
                 res = json.loads((path / "result.json").read_text())
                 self.assertEqual((res["n_total_trials"], res["stats"]["n_completed_trials"]), (len(plan), 1))
+
+    def test_a_wheel_built_again_as_the_run_starts_is_refused_before_any_trial_moves(self):
+        path = self.job()
+        before = digest(path)
+        ready = run.Run.ready
+
+        def installs_another_build(r):          # the file changed between the job being read and the install
+            ready(r)
+            r.inst = str(self.tmp / "install")
+            os.makedirs(r.inst, exist_ok=True)
+            with open(os.path.join(r.inst, install.MARK), "w") as f:
+                json.dump({"wheels": [{"path": "bot-1-py3-none-any.whl", "sha256": "b" * 64}]}, f)
+
+        with mock.patch.object(run.Run, "ready", installs_another_build), self.assertRaisesRegex(
+                run.Refused, "with the wheel bot-1-py3-none-any.whl at sha256 none, and it is bbbbbbbbbbbb now"):
+            rerun.rerun(str(path), ["good"], root=str(self.root), env={}, say=lambda s: None)
+        after = digest(path)
+        self.assertEqual([k for k in sorted({*before, *after}) if before.get(k) != after.get(k)], ["progress.jsonl"])     # its stages alone
+        # a run's own job names the build it installed, and a run again in it with that build is taken
+        with mock.patch.object(run.Run, "ready", installs_another_build):
+            built = Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp), name="built",
+                                 units_file=dict(UNITS, units=["good"]), env={}, say=lambda s: None))
+            self.assertEqual(json.loads((built / "config.json").read_text())["standard"]["wheels"],
+                             [{"path": "bot-1-py3-none-any.whl", "sha256": "b" * 64}])
+            with mock.patch.object(rerun, "resolve", return_value=(self.bench, self.other)):      # its folder's file is not read here
+                self.assertEqual(len(rerun.rerun(str(built), ["good"], root=str(self.root), env={}, say=lambda s: None)["trials"]), 1)
+
+    def test_a_definition_edited_in_place_since_the_job_ran_runs_again_and_says_so(self):
+        path = self.job()
+        here = self.root / "benchmarks/fakebench"
+        self.assertEqual(set(json.loads((path / "config.json").read_text())["standard"]["definitions"]), {"benchmark"})
+
+        def again():
+            lines = []
+            got = rerun.rerun(str(path), ["good"], root=str(self.root), env={}, say=lines.append)
+            self.assertEqual(len(got["trials"]), 1)
+            return [x for x in lines if "definition changed" in x], got.get("definitions_changed")
+        (here / "proofs.json").write_text(json.dumps(proofs.document(dict(self.bench, proven={"units": {"passed": "2/2"}}), "benchmark")))  # a proof recorded
+        self.assertEqual(again(), ([], None))
+        with open(here / "driver.py", "a") as f:                           # the driver edited, its version the same
+            f.write("\nTIMEOUT = 30.0\n")
+        self.assertEqual(again(), (["the benchmark's definition changed since the job ran"], ["benchmark"]))
+        self.assertEqual(json.loads((path / "result.json").read_text())["reruns"][-1]["definitions_changed"], ["benchmark"])
+        cfg = json.loads((path / "config.json").read_text())
+        del cfg["standard"]["definitions"]                                 # a job recorded before the digest
+        (path / "config.json").write_text(json.dumps(cfg))
+        self.assertEqual(again(), ([], None))
 
     def test_stop_emits_cancellation_before_restoring_the_previous_try(self):
         path = self.job()
@@ -605,12 +677,23 @@ class RerunTest(unittest.TestCase):
                 self.assertEqual(digest(job_dir), whole)
             finally:
                 held.close()
-        with self.subTest("a job that has not ended"):
+        with self.subTest("a run under way, no result yet"):
             os.rename(os.path.join(job_dir, "result.json"), os.path.join(self.tmp, "result.json"))
+            held = rerun._hold(job_dir)                                      # as its run holds it (run.Run.start)
+            try:
+                whole = digest(job_dir)
+                with self.assertRaises(run.Refused) as e:
+                    self.again(job_dir, ["model"])
+                self.assertIn("another run under the job name job is running", str(e.exception))
+                self.assertEqual(digest(job_dir), whole)
+            finally:
+                held.close()
+        with self.subTest("a result that cannot be read"):
+            Path(job_dir, "result.json").write_text("{")
             whole = digest(job_dir)
             with self.assertRaises(run.Refused) as e:
                 self.again(job_dir, ["model"])
-            self.assertIn("is still running", str(e.exception))
+            self.assertEqual(str(e.exception), "job: its result.json cannot be read")
             self.assertEqual(digest(job_dir), whole)
 
     def test_a_merged_job_reruns_in_place_and_leaves_its_shards_as_they_were(self):
@@ -1225,6 +1308,30 @@ class NoVersion(unittest.TestCase):
                                            "its versions (desktop-env-v1.0.3, 044bc33) the job ran: start a new run to compare")
 
 
+class RebuiltWheel(unittest.TestCase):
+    """A job names the wheel of its agent's folder it installed: built again, the agent is another job's."""
+
+    def test_a_job_is_not_run_again_once_its_agents_wheel_was_built_again(self):
+        here = tempfile.mkdtemp(prefix="nullius-wheel-")
+        self.addCleanup(shutil.rmtree, here, True)
+        agent = {"key": "bot", "_kind": "agent", "_here": here, "install": {"wheels": [{"path": "bot-1-py3-none-any.whl"}]}}
+
+        def build(body):
+            with open(os.path.join(here, "bot-1-py3-none-any.whl"), "wb") as f:
+                f.write(body)
+            return rerun.install.resolved(agent)["wheels"]
+        std = {"benchmark": "toy", "plugged": "bot", "kind": "agent", "wheels": build(b"PK one")}
+        with mock.patch.object(rerun.definitions, "get", lambda kind, ref, root=None: {"key": "toy"} if kind == "benchmark" else agent):
+            self.assertIs(rerun.resolve({"standard": std}, [])[1], agent)
+            now = build(b"PK two")[0]["sha256"]
+            with self.assertRaises(run.Refused) as e:
+                rerun.resolve({"standard": std}, [])
+            with self.assertRaisesRegex(run.Refused, "with the wheel bot-1-py3-none-any.whl at sha256"):
+                rerun.resolve({"standard": dict(std, wheels=[{"sha256": "0" * 64}, *std["wheels"]])}, [])   # an entry naming no file is none
+        self.assertEqual(str(e.exception), f"the job ran bot with the wheel bot-1-py3-none-any.whl at sha256 "
+                                           f"{std['wheels'][0]['sha256'][:12]}, and it is {now[:12]} now: start a new run to compare")
+
+
 class OwnAgent(unittest.TestCase):
     """A later run of a job of one of a benchmark's own agents runs that agent again, named as its job names it."""
 
@@ -1342,6 +1449,33 @@ class FinishTest(unittest.TestCase):
         self.assertEqual((got["trials"], said_lines), ([], ["nothing to run: every task five planned has a result"]))
         self.assertEqual(digest(job_dir), whole)
 
+    def test_a_job_its_run_was_killed_in_is_finished_under_the_cap_it_had(self):
+        """A run killed before its end writes no result.json and no job.end, and the unit it ran has no result: the
+        job is taken as it was left, under the cap its run said, as a finished job is."""
+        job_dir, root = self.capped()
+        os.remove(os.path.join(job_dir, "result.json"))
+        os.remove(os.path.join(job_dir, "t1__u0001", "result.json"))
+        feed = Path(job_dir, "events.jsonl")
+        lines = feed.read_text().splitlines(keepends=True)
+        lines = lines[:[json.loads(x)["event"] for x in lines].index("job.end")]
+        feed.write_text("".join(lines))
+        whole = digest(job_dir)
+        with self.assertRaises(run.Refused) as e:
+            rerun.rerun(job_dir, [], every_unfinished=True, env=self.env, say=lambda s: None, root=root)
+        self.assertEqual(str(e.exception), "the job's spending cap of 0.00008 USD is spent (0.00006 spent, and a call did not "
+                                           "fit what was left): raise it with --max-usd USD")
+        self.assertEqual(digest(job_dir), whole)
+        got = rerun.rerun(job_dir, [], every_unfinished=True, env=self.env, say=lambda s: None, root=root, max_usd=0.001)
+        self.assertEqual((got["trials"], got["no_result"]), ([f"t{i}__u{i:04d}" for i in range(1, 5)], ["t1__u0001"]))
+        res = self.read(job_dir, "result.json")
+        self.assertEqual((res["id"], res["n_total_trials"], res["standard"]["passed"], res["stats"]["n_cancelled_trials"]),
+                         ("five", 5, 5, 0))
+        self.assertEqual((res["started_at"], res["finished_at"]),                  # its feed's first line, and its last
+                         tuple(json.loads(lines[k])["ts"].replace("Z", "+00:00") for k in (0, -1)))
+        self.assertEqual([(c["max_usd"], c["was"]) for c in res["budget"]["changes"]], [(0.001, 0.00008)])
+        self.assertAlmostEqual(res["budget"]["spent_total_usd"], 2 * 0.00003 + 4 * 0.00003)
+        self.assertEqual(rerun.unfinished(job_dir), {})
+
     def test_a_capped_rerun_whose_ledger_stays_unreadable_says_so_and_fails(self):
         job_dir, root = self.capped()
         lines = []
@@ -1440,11 +1574,15 @@ class FinishTest(unittest.TestCase):
             self.assertEqual(digest(job_dir), whole)
         with self.subTest("a job still running"):
             os.rename(os.path.join(job_dir, "result.json"), os.path.join(self.tmp, "result.json"))
-            whole = digest(job_dir)
-            with self.assertRaises(run.Refused) as e:
-                rerun.rerun(job_dir, [], every_unfinished=True, env=self.env, say=lambda s: None, root=root)
-            self.assertIn("is still running", str(e.exception))
-            self.assertEqual(digest(job_dir), whole)
+            held = rerun._hold(job_dir)
+            try:
+                whole = digest(job_dir)
+                with self.assertRaises(run.Refused) as e:
+                    rerun.rerun(job_dir, [], every_unfinished=True, env=self.env, say=lambda s: None, root=root)
+                self.assertIn("another run under the job name five is running", str(e.exception))
+                self.assertEqual(digest(job_dir), whole)
+            finally:
+                held.close()
             os.rename(os.path.join(self.tmp, "result.json"), os.path.join(job_dir, "result.json"))
         with self.subTest("a job whose feed does not say what it planned"):
             os.rename(os.path.join(job_dir, "events.jsonl"), os.path.join(self.tmp, "events.jsonl"))

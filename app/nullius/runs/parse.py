@@ -7,6 +7,7 @@ and redact on the way in.
 
 from __future__ import annotations
 
+import errno
 import functools
 import hashlib
 import json
@@ -19,17 +20,20 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import NamedTuple
 
+from nullius import ondisk
+from nullius.runs import artifacts
 from nullius.runs import verifier
 from nullius.runs import classify
 from nullius.runs import uid as job_uid
 from nullius.redact import redact
+from nullius.standard.requirements import network_requirements
 
 DEFAULT_TRACE_NAME = "trace.json"
 
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "35"
+SCHEMA = "39"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -97,6 +101,9 @@ def _reruns(res: dict) -> list:
                     **({"begun": [{"trial": str(x.get("trial") or ""), "unit": str(x.get("unit") or ""), "now": said(x.get("now"))}
                                   for x in begun]} if begun else {}),
                     **({"no_result": empty} if empty else {}),
+                    # whose definition changed since the job ran (``rerun.changed``): said, not refused
+                    "definitions_changed": [s for s in r.get("definitions_changed") or [] if s in ("benchmark", "participant")]
+                    if isinstance(r.get("definitions_changed"), list) else [],
                     # its trials' costs, kept when its ledger could not be read at its end, are not what it spent
                     "max_usd": num(r.get("max_usd")), "spent_usd": None if r.get("spent_from") == "trials" else num(r.get("spent_usd")),
                     "unsettled_usd": num(r.get("unsettled_usd")),
@@ -135,8 +142,8 @@ def _read_score(trial_dir: str):
             if not stat.S_ISREG(info.st_mode) or info.st_size > SCORE_BYTES:
                 return None
             raw = os.read(fd, SCORE_BYTES + 1)
-        return json.loads(raw) if 0 < len(raw) <= SCORE_BYTES else None
-    except (OSError, ValueError):
+        return json.loads(raw, **ondisk.NUMBERS) if 0 < len(raw) <= SCORE_BYTES else None
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -244,6 +251,8 @@ def count_rate_limits(path: str) -> int | None:
     (a control, an imported run, the direct transport) cannot be said to have
     hit no limits, only that nothing recorded it. Bounded by GATEWAY_SCAN_BYTES.
     """
+    if not os.path.isfile(path):                 # no log; a pipe in its place would hold the reader for a writer
+        return None
     try:
         handle = open(path, "rb")
     except OSError:
@@ -266,6 +275,154 @@ def _complement(ver_res) -> dict:
             and type(c.get("n")) is int and c["n"] > 0):
         return {"label": c["label"], "score": float(c["score"]), "n": c["n"], **({"why": c["why"]} if isinstance(c.get("why"), str) else {})}
     return {}
+
+
+# A trial's or a job's latency as pages and commands name it: the whole call, then what happens inside it, and how
+# deep each sits there. A measure is inside the nearest one before it that is less deep: TTFB is part of TTFT.
+LATENCY = (("duration", "Duration", 0), ("ttft", "TTFT", 1), ("ttfb", "TTFB", 2), ("reasoning", "Reasoning", 1),
+           ("tpot", "TPOT", 1), ("stall", "Longest stall", 1))
+
+
+def lasted(seconds: float) -> str:
+    """A latency as pages and commands print it: by its own magnitude, as a span's duration reads (the `nsdur` filter)."""
+    ns = round(seconds * 1e9)
+    return (f"{ns}ns" if ns < 1e3 else f"{ns / 1e3:.0f}µs" if ns < 999_500 else f"{ns / 1e6:.2f}ms" if ns < 999_995_000
+            else f"{ns / 1e9:.2f}s" if ns < 59.995e9 else f"{ns / 60e9:.2f}m")
+
+
+def _latency(said) -> dict:
+    """A trial's recorded latency (`Trial.latency`), kept only as far as it reads: a statistic that is no time (not
+    a number, not finite, below 0, beyond what a float holds exactly), or one over no whole number of calls, drops its
+    metric, so a page never prints one."""
+    number = lambda x: type(x) in (int, float) and 0 <= x <= 2 ** 53
+    if not isinstance(said, dict):
+        return {}
+    out = {k: {name: said[k][name] for name in ("n", "mean", "p50", "p99")} for k, *_ in LATENCY
+           if isinstance(said.get(k), dict) and all(number(said[k].get(name)) for name in ("n", "mean", "p50", "p99"))
+           and type(said[k]["n"]) is int and said[k]["n"] >= 1}
+    unmeasured = said.get("unmeasured")
+    return dict(out, unmeasured=unmeasured if type(unmeasured) is int and number(unmeasured) else 0) if out else {}
+
+
+# Who calls a model for a standard trial, as pages and commands name each, in their order, and how deep it sits:
+# the side models' calls are among their agent's.
+ROLES = (("agent", "Agent", 0), ("side", "Side models", 1), ("judge", "Judge", 0), ("simulator", "User simulator", 0))
+
+
+def _roles(said) -> dict:
+    """A trial's model usage by role (`Trial.roles`) as its result records it (`standard.roles`), read leniently:
+    a count that is no count is 0, a cost that is no amount is none: neither is below 0 nor beyond what a float
+    holds exactly, so a page prints and adds up whatever is kept."""
+    count = lambda v: v if type(v) is int and 0 <= v <= 2 ** 53 else 0
+    out = {}
+    for role, *_ in ROLES:
+        r = said.get(role) if isinstance(said, dict) else None
+        if isinstance(r, dict):
+            cost = r.get("cost_usd")
+            out[role] = {**{k: count(r.get(k)) for k in ("calls", "input", "output", "cached")},
+                         "cost_usd": float(cost) if type(cost) in (int, float) and 0 <= cost <= 2 ** 53 else None,
+                         "latency": _latency(r.get("latency"))}
+    return out
+
+
+def by_role(trials) -> list:
+    """Model usage by who called, over ``trials``: a row for each of ``ROLES`` that called in any, with its ``key``,
+    ``label`` and ``depth`` there; its ``calls`` and its ``input``, ``output`` and ``cached`` tokens, added up; its
+    ``cost_usd``, None when no trial records one for it; ``ttft`` and ``duration``, each the mean in seconds over
+    its calls that measured it, to the microsecond as a Latency row's, None where none did. [] unless a role
+    besides the agent called: an agent's alone is the trial's own usage."""
+    rows = []
+    for key, label, depth in ROLES:
+        said = [t.roles[key] for t in trials if key in t.roles]
+        if not said:
+            continue
+        costs = [r["cost_usd"] for r in said if r["cost_usd"] is not None]
+        row = {"key": key, "label": label, "depth": depth, "cost_usd": sum(costs) if costs else None,
+               **{k: sum(r[k] for r in said) for k in ("calls", "input", "output", "cached")}}
+        for name in ("ttft", "duration"):
+            timed = [r["latency"][name] for r in said if name in r["latency"]]
+            n = sum(x["n"] for x in timed)
+            row[name] = round(sum(x["n"] * x["mean"] for x in timed) / n, 6) if n else None
+        rows.append(row)
+    return rows if any(r["key"] != "agent" for r in rows) else []
+
+
+# Where a standard trial keeps what each of its proxies let through and refused, a JSON line a request, with
+# the phase each served: the task's and the agent's own preparation, the agent's public web and its task's
+# internet, the check.
+EGRESS_LOGS = (("Preparation", os.path.join("setup", "egress.log")), ("Preparation", os.path.join("agent", "prepare-egress.log")),
+               ("Agent", os.path.join(".work", "relay", "egress.log")), ("Agent", os.path.join("agent", "egress.log")),
+               ("Check", os.path.join("verifier", "capture", "egress.log")), ("Check", os.path.join("verifier", "in-place", "egress.log")),
+               ("Check", os.path.join("verifier", "egress.log")))
+EGRESS_BYTES = 16 * 1024 * 1024         # of one log
+EGRESS_LINE = 4096                      # a proxy's line is a few hundred bytes: a longer one is not its own
+EGRESS_ROWS = 100
+_DESTINATION = re.compile(r"[A-Za-z0-9._:-]{1,253}")       # a name or an address, as the proxy takes one (``egress.HOST``)
+
+
+def _network(said) -> dict:
+    """A run's network tier as a job's config or a trial's result records it (``standard.network``), read leniently:
+    ``tier``, an allowlist's ``allow`` and a trial's ``narrowed`` grants, each a list of words. {} when it records none."""
+    if not isinstance(said, dict) or not isinstance(said.get("tier"), str) or not said["tier"]:
+        return {}
+    words = lambda key: [redact(x) for x in said[key] if isinstance(x, str)] if isinstance(said.get(key), list) else []
+    return {"tier": redact(said["tier"]), **{key: words(key) for key in ("allow", "narrowed") if words(key)}}
+
+
+def narrowed_in(trials) -> dict:
+    """By grant a run's network tier narrowed (its record's name, in a unit's order), in how many of ``trials``."""
+    met = [g for t in trials for g in t.network.get("narrowed") or []]
+    return {g: met.count(g) for g in network_requirements.GRANTS if g in met}
+
+
+def traffic(job, trial) -> dict:
+    """What a standard trial's proxies let through and refused (``EGRESS_LOGS``), read when the trial is shown and
+    never with its job: a job of thousands has thousands of logs, and one may land after its trial.
+
+    ``rows``: one for each phase and destination, ``{phase, host, port, allowed, refused, unreachable}``, a name in
+    lower case without its last dot, one that did not resolve counted unreachable; those let through first, then
+    the most asked, ``EGRESS_ROWS`` at most. ``notes``: what the rows leave out, a sentence each, as the page and
+    the command say it: rows or a log's end past ``EGRESS_BYTES``, the refusals a proxy stopped saying (``quiet``),
+    a proxy whose record was not kept (a ``lost`` line, or a log none of whose lines is a proxy's).
+
+    A line that does not read is skipped; a link, a pipe or a folder in a log's place is not opened."""
+    rows, more, quiet, lost = {}, False, False, []
+    for phase, name in EGRESS_LOGS if job.runner else ():
+        try:
+            f = os.fdopen(artifacts._open_under(trial.dir, name.replace(os.sep, "/"), os.O_RDONLY | os.O_NONBLOCK), "rb")
+        except OSError:
+            continue
+        with f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                continue
+            read, kept = 0, False
+            while line := f.readline(EGRESS_LINE):
+                read += len(line)
+                if read > EGRESS_BYTES:
+                    more = True
+                    break
+                try:
+                    said = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                event = said.get("event") if isinstance(said, dict) else None
+                if not isinstance(event, str) or event == "lost":
+                    continue
+                kept, quiet = True, quiet or event == "quiet"
+                host, port = said.get("host"), said.get("port")
+                if event not in ("allowed", "refused", "unreachable") or not isinstance(host, str) or not _DESTINATION.fullmatch(host) \
+                        or not host.strip(".") or type(port) is not int or not 0 < port < 65536:
+                    continue
+                key = (phase, host.lower().rstrip("."), port)
+                if key not in rows:
+                    rows[key] = {"phase": phase, "host": redact(key[1]), "port": port, "allowed": 0, "refused": 0, "unreachable": 0}
+                rows[key]["unreachable" if event == "refused" and said.get("addresses") == [] else event] += 1
+            if read and not kept and phase not in lost:
+                lost.append(phase)
+    order = sorted(rows.values(), key=lambda r: (not r["allowed"], -(r["allowed"] + r["refused"] + r["unreachable"])))
+    notes = [f"{phase}: the proxy's record was not kept" for phase in lost]
+    return {"rows": order[:EGRESS_ROWS], "notes": notes + ["Later refusals were not recorded"] * quiet
+            + ["More in the trial's egress.log files"] * (more or len(order) > EGRESS_ROWS)}
 
 
 def _iso(ts: str | None):
@@ -379,6 +536,18 @@ class Trial:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     phases: dict = field(default_factory=dict)
+    # How fast its model answered, over its calls (`agent_result.latency`, a standard trial's): each of `LATENCY`
+    # as {n, mean, p50, p99} in seconds over the calls that measured it, and `unmeasured`, the answered calls
+    # with no `ttft`. {} when the trial records none.
+    latency: dict = field(default_factory=dict)
+    # Its model usage by who called (`standard.roles` of a standard trial), by `ROLES` key: `calls`, `input`, `output`
+    # and `cached` tokens, `cost_usd` (None when not recorded) and `latency` as above. A role that made no call
+    # has no entry; {} when the trial records none.
+    roles: dict = field(default_factory=dict)
+    # The run's network tier and the grants of this unit it narrowed (`standard.network` of a standard trial:
+    # `tier`, `narrowed`); {} for a run with no tier. What its proxies let through and refused is read when the
+    # trial is shown (`traffic`).
+    network: dict = field(default_factory=dict)
     # What ended the agent's work on a standard trial (`_ended_by`): `agent`,
     # `done`, `fail`, `steps`, `time`, `calls` or `end`, or the benchmark's own
     # word for it; "" when it says none.
@@ -397,6 +566,21 @@ class Trial:
     @property
     def ended_label(self) -> str:
         return ENDED_LABELS.get(self.ended_by, self.ended_by)
+
+    @property
+    def network_tier(self) -> str:
+        """The run's network tier as a page names it; "" for a run with none."""
+        return network_requirements.named(self.network)
+
+    @property
+    def narrowed(self) -> list:
+        """The grants of its unit the run's network tier narrowed, as a page names each."""
+        return [network_requirements.GRANTS[g] for g in self.network.get("narrowed") or [] if g in network_requirements.GRANTS]
+
+    @property
+    def by_role(self) -> list:
+        """Its model usage by who called, a row a role (`by_role`); [] when its agent alone called."""
+        return by_role([self])
 
     @property
     def ended_tag(self) -> str:
@@ -443,6 +627,11 @@ class Trial:
     @property
     def outcome_label(self) -> str:
         return classify.LABELS.get(self.outcome, self.outcome)
+
+    @property
+    def score_band(self) -> str | None:
+        """A scored trial's band (``classify.score_band``); None for every other outcome."""
+        return classify.score_band(self.score) if self.outcome == classify.SCORED else None
 
     @property
     def vocab(self):
@@ -610,6 +799,21 @@ class Job:
         return (self.n_running_trials + self.n_pending_trials) > 0
 
     @property
+    def network_tier(self) -> str:
+        """The run's network tier as a page names it, an allowlist with its entries; "" for a run with none."""
+        return network_requirements.named(self.identity.get("network"))
+
+    @property
+    def narrowed(self) -> list:
+        """Each grant the run's network tier narrowed, as a page and the command say it, with how many of its trials."""
+        return [f"{network_requirements.GRANTS[g]} ({n} trial{'' if n == 1 else 's'})" for g, n in narrowed_in(self.trials).items()]
+
+    @property
+    def by_role(self) -> list:
+        """Its trials' model usage by who called, a row a role (`by_role`); [] when their agents alone called."""
+        return by_role(self.trials)
+
+    @property
     def harbor_label(self) -> str:
         """The recorded Harbor: version, and `editable` when the lock says the
         checkout was — a development Harbor, not a release; empty when unrecorded."""
@@ -695,6 +899,13 @@ class Job:
         is the number a paper that scores questions reports."""
         scored = [(t.score, t.n_parts or 1) for t in self.trials if t.score is not None]
         return sum(s * n for s, n in scored) / sum(n for _, n in scored) if scored else None
+
+    @property
+    def score_bands(self):
+        """The scored trials by band (``classify.score_bands``): None when none has a score, or any trial's is off the scale."""
+        if any(t.score is not None and classify.score_band(t.score) is None for t in self.trials):
+            return None
+        return classify.score_bands([t.score for t in self.trials if t.outcome == classify.SCORED])
 
     @property
     def score_summary(self):
@@ -921,10 +1132,11 @@ def find_job_dirs(roots, strict=None) -> list[str]:
     """Return every job directory found under the given root paths.
 
     A root may itself be a job dir, or a parent containing job dirs (one level
-    down). Duplicates are dropped in first-seen order. `strict`: for a reader
+    down). Duplicates are dropped in first-seen order. A root, or a folder in
+    one, that cannot be searched is passed over (`unsearched` names the root). `strict`: for a reader
     that must know every job (who owns a judgement), a test on a folder's name:
     OSError when a root, or a folder in one whose name passes, cannot be
-    searched (`uid.searched`), so a hidden job is never taken for none.
+    searched (`uid.searched`) or is not there, so a hidden job is never taken for none.
     """
     found: list[str] = []
     seen: set[str] = set()
@@ -940,21 +1152,47 @@ def find_job_dirs(roots, strict=None) -> list[str]:
 
     for root in roots:
         if not os.path.isdir(root):
+            if strict:                    # gone since its reader listed it: its jobs are unknown, never none
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), root)
             continue
         if strict:
             try:
                 os.stat(os.path.join(root, "result.json"))
             except FileNotFoundError:
                 pass
-        if looks_like_job_dir(root):
-            add(root)
-        for name in sorted(os.listdir(root)):
+        try:
+            if looks_like_job_dir(root):
+                add(root)
+            names = sorted(os.listdir(root))
+        except OSError:
+            if strict:
+                raise
+            continue
+        for name in names:
             p = os.path.join(root, name)
             if strict and strict(name):
                 job_uid.searched(p)
-            if os.path.isdir(p) and looks_like_job_dir(p):
-                add(p)
+            try:
+                if os.path.isdir(p) and looks_like_job_dir(p):
+                    add(p)
+            except OSError:
+                if strict:
+                    raise
     return found
+
+
+def listable(folder: str) -> bool:
+    """Whether *folder* can be listed: a folder without permission exists but hides its jobs."""
+    try:
+        with os.scandir(folder):
+            return True
+    except OSError:
+        return False
+
+
+def unsearched(roots) -> list:
+    """Those of *roots* that are folders ``find_job_dirs`` cannot search (another user's, say): their jobs are unknown."""
+    return [r for r in roots if os.path.isdir(r) and not listable(r)]
 
 
 def _token_totals(res: dict) -> dict:
@@ -975,10 +1213,13 @@ def _token_totals(res: dict) -> dict:
             if isinstance(sr, dict) and sr.get("agent_result")
         ]
     totals = {"n_input_tokens": 0, "n_output_tokens": 0, "n_cache_tokens": 0, "cost_usd": None}
+    number = lambda v: type(v) in (int, float) and v >= 0          # a file may hold anything: a count is a number
     for ctx in contexts:
+        if not isinstance(ctx, dict):
+            continue
         for key in ("n_input_tokens", "n_output_tokens", "n_cache_tokens"):
-            totals[key] += ctx.get(key) or 0
-        if ctx.get("cost_usd") is not None:
+            totals[key] += ctx[key] if number(ctx.get(key)) else 0
+        if number(ctx.get("cost_usd")):
             totals["cost_usd"] = (totals["cost_usd"] or 0.0) + ctx["cost_usd"]
     return totals
 
@@ -1087,6 +1328,9 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         finished_at=_iso(res.get("finished_at")),
         phases=phases,
         ended_by=_ended_by(res, trial_dir),
+        latency=_latency(said.get("latency") if isinstance(said := res.get("agent_result"), dict) else None),
+        roles=_roles(res["standard"].get("roles")) if isinstance(res.get("standard"), dict) else {},
+        network=_network(res["standard"].get("network")) if isinstance(res.get("standard"), dict) else {},
         unit=unit if isinstance(std := res.get("standard"), dict) and isinstance(unit := std.get("unit"), str) and unit else None,
         benchmark=b if isinstance(std, dict) and isinstance(b := std.get("benchmark"), str) and redact(b) == b else "",
         benchmark_version=v if isinstance(std, dict) and isinstance(v := std.get("benchmark_version"), str) and redact(v) == v else "",
@@ -1307,7 +1551,9 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     """What tells a Nullius standard run from another, from its ``config.json``
     (``cfg``) and its ``result.json`` (``res``): the benchmark, its version and
     options; the agent as the run named it, the version its trials report
-    (``agent_version``) and its options, defaults included; the backend its units ran on; the model; the
+    (``agent_version``) and its options, defaults included, and each wheel of its definition's folder it was
+    installed with (``wheels``: its path there and its sha256); the backend its units ran on and the network
+    tier it held them to (``network``: ``tier``, an allowlist's ``allow``); the model; the
     provider, and a judge's or user simulator's own (``role_providers``); the serving providers pinned by model (``served_by``) and who
     served (``served``); and the limits in force: time limits by phase, turns,
     model calls, attempts of each unit, retries, units at a time, and the
@@ -1332,6 +1578,11 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     asks = out["model"] or std.get("judge") or std.get("simulator") or std.get("kind") != "control"
     out["provider"] = word(std.get("provider")) if asks else ""
     out["role_providers"] = {r: word(std[r + "_provider"]) for r in ("judge", "simulator") if isinstance(std.get(r + "_provider"), str)}
+    out["network"] = _network(std.get("network"))
+    out["wheels"] = [{"path": word(x["path"]), "sha256": word(x["sha256"])}       # a file's name and its digest, or no row
+                     for x in (std.get("wheels") if isinstance(std.get("wheels"), list) else [])
+                     if isinstance(x, dict) and isinstance(x.get("path"), str) and x["path"].rpartition("/")[2]
+                     and isinstance(x.get("sha256"), str) and x["sha256"]]
     pins = std.get("served_by") if isinstance(std.get("served_by"), dict) else {}
     out["served_by"] = {redact(str(m)): [word(s) for s in slugs if isinstance(s, str)]
                         for m, slugs in pins.items() if isinstance(slugs, list) and slugs}
@@ -1347,7 +1598,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
               "retries": retries if type(retries) is int and retries >= 0 else None, "concurrency": whole(cfg.get("n_concurrent_trials")),
               "max_usd": budget.get("max_usd"), "unit_max_usd": budget.get("unit_max_usd")}
     out["limits"] = {k: v for k, v in limits.items() if v is not None and v != {}}
-    return {k: v for k, v in out.items() if v not in ("", {})}
+    return {k: v for k, v in out.items() if v not in ("", {}, [])}
 
 
 def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:

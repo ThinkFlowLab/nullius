@@ -1075,6 +1075,8 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "progress.jsonl")) as f:
             self.assertTrue(any(json.loads(line).get("stage") == "refused" for line in f))
         self.assertTrue(os.path.isfile(os.path.join(run.run(b, o, model="m-1:nitro", name="routed", **kw), "result.json")))
+        for name in ("models/m-1", "tunedModels/mine"):        # Google's names: listed without the prefix, a tuned model never
+            run.Run(b, o, model=name, **kw).known_models()
         Echo.listed = None
         self.assertTrue(os.path.isfile(os.path.join(run.run(b, o, model="m-typo", name="no-list", **kw), "result.json")))
 
@@ -1412,6 +1414,12 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(job_dir, "config.json")) as f:
             std = json.load(f)["standard"]
         self.assertEqual((std["timeouts"], std["max_turns"]), ({"agent": 2.0, "score": 30.0}, 50))
+        # its last allowed turn done in time, the user's reply after it is past the agent's limit
+        job_dir = run.run(b, definitions.get("agent", "fake", ROOT), model="m-1", provider="custom", jobs_root=self.tmp,
+                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, proving=True, limit=1,
+                          timeouts={"agent": 0.5, "score": 30}, max_turns=1)
+        by_unit, _ = self.outcomes(job_dir)
+        self.assertEqual((by_unit["a"].exception_type, by_unit["a"].reward), ("", 1.0))
         for bad in ({"agent": 0}, {"agent": run.MAX_TIMEOUT_SECONDS + 1}, {"lunch": 5}, {"agent": True}, {"agent": "x"}):
             with self.assertRaises(run.Refused, msg=bad):
                 run.forced_timeouts(bad)
@@ -1566,6 +1574,29 @@ class RunTest(unittest.TestCase):
         for bad in ({"nowhere": "x/y"}, {"openrouter": "a user"}, {}):
             self.assertIn("score.judge.served_as: {provider",
                           " ".join(definitions.problems(dict(b, score=dict(b["score"], judge={"model": "j", "says": "x", "served_as": bad})), "benchmark")))
+
+    def test_a_container_run_holds_its_job_name_on_the_machine_and_clears_what_a_killed_run_left(self):
+        """Containers and their networks carry the job's name alone, whichever jobs folder holds the job: while a run
+        holds the name another is refused, and the holder first removes what a killed run under it left. A run on
+        local processes holds no name."""
+        from unittest import mock
+        from nullius.standard.backends import container
+        b, a = definitions.get("benchmark", "fakebench", ROOT), definitions.get("agent", "fake", ROOT)
+        make = lambda folder, **kw: run.Run(b, a, model="m", provider="custom", env={"MODEL_API_URL": "http://127.0.0.1:9/v1"},
+                                            jobs_root=os.path.join(self.tmp, folder), name="boxed", **kw)
+        with mock.patch.object(container, "unusable", return_value=None), mock.patch.object(container, "sweep") as sweep:
+            first, second = make("a", backend="container"), make("b", backend="container")
+            with first.name_held():
+                sweep.assert_called_once_with("boxed")
+                with self.assertRaisesRegex(run.Refused, "another run under the job name boxed is running"):
+                    second.start()
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "b")))     # refused before it writes
+                with make("c", unsandboxed=True).name_held():
+                    pass
+            with second.name_held():                                              # let go with the first
+                pass
+            self.assertEqual(sweep.call_count, 2)
+            self.assertFalse(os.path.exists(run.name_lock("boxed")))              # no file kept for it
 
     def test_the_container_backend_needs_no_yes_but_a_usable_engine(self):
         from unittest import mock

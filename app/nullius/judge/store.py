@@ -24,6 +24,7 @@ and falls back to the earlier ones the vocabulary still names
 (``questions.EARLIER``), newest first, so an earlier judgement is still shown, and a write always lands under the version the record names."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -32,7 +33,7 @@ import shutil
 from types import SimpleNamespace
 from typing import Optional
 
-from nullius import ondisk, paths
+from nullius import identity, ondisk, paths
 
 from . import client, questions as Q
 
@@ -63,10 +64,13 @@ def _root(base: str, lane: str) -> str:
     return os.path.join(base, "judgements-tasks" if lane == TASKS else ROOTS.get(lane, "judgements"))
 
 
+@contextlib.contextmanager
 def _locked(path: str):
     """One save at a time to a judgement file, across threads and processes: a save reads, merges and writes it whole.
-    A delete of the folder takes it too (`remove`)."""
-    return ondisk.locked(os.path.join(os.path.dirname(path), ".lock"))
+    A delete of the folder takes it too (`remove`). Under the profile lock, held briefly: a Delete sees the save made,
+    or the save sees its job gone (`_still`)."""
+    with identity.held(), ondisk.locked(os.path.join(os.path.dirname(path), ".lock")):
+        yield
 
 
 class Gone(client.JudgeError, ValueError):
@@ -94,7 +98,7 @@ def _still(path: str, job_dir: Optional[str]) -> None:
 def remove(folder: str) -> None:
     """A job's judgement folder deleted, under the lock its saves take, so none writes into it meanwhile."""
     if os.path.isdir(folder):
-        with ondisk.locked(os.path.join(folder, ".lock")):
+        with _locked(os.path.join(folder, ".lock")):
             shutil.rmtree(folder, ignore_errors=True)
 
 

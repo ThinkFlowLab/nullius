@@ -40,10 +40,16 @@ import json
 import math
 import os
 import re
+import stat
+import threading
+from array import array
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from nullius import ondisk
 from nullius.redact import redact
+from nullius.runs import artifacts, parse
 from nullius.standard.calls import exchanges, relay
 from nullius.traces import conversation, trajectory
 
@@ -58,7 +64,11 @@ _SHA = re.compile(r"[0-9a-f]{64}")
 _TRY = re.compile(r"\.try-[0-9]+$")
 _IDS = ("tool_call_id", "tool_use_id", "call_id")
 # what a part says besides its text: not shown as text
-_NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS}
+_NOT_TEXT = {"type", "role", "id", "name", "signature", "detail", "media_type", "cache_control", "status", *_IDS,
+             "mimeType", "thoughtSignature", "mime_type", "thought_signature"}
+_OBJECTS = ("args", "response")                 # Gemini's function call and its result: objects, shown whole
+_SAID = ("messages", "input", "contents")       # the fields that hold the conversation, by API
+_SYSTEM = ("system", "instructions", "systemInstruction", "system_instruction")    # the system text, by API
 _LABEL = {"system": "System text", "tools": "Tools", "user": "User message", "tool result": "Tool result",
           "answer": "Assistant message", "other": "Part"}
 # Responses items that are the model's own output sent back
@@ -68,12 +78,14 @@ _ANSWER_ITEMS = {"function_call", "reasoning", "custom_tool_call", "local_shell_
 
 def _jsonl(path: str) -> List[dict]:
     out = []
+    if not os.path.isfile(path):                 # a pipe or a device in its place would hold the reader, or never end
+        return out
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for row in f:
                 try:
-                    got = json.loads(row)
-                except ValueError:
+                    got = json.loads(row, **ondisk.NUMBERS)
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(got, dict):
                     out.append(got)
@@ -91,6 +103,18 @@ def _iso(t) -> Optional[str]:
 
 def _number(v) -> Optional[float]:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _measure(key: str, v):
+    """What the relay timed of a call (``relay.TIMED``), as its record keeps it: seconds, or how many pieces; None
+    for a value that is none of these (not a number, below 0, beyond what a float holds exactly)."""
+    return v if type(v) in ((int,) if key == "pieces" else (int, float)) and 0 <= v <= 2 ** 53 else None
+
+
+def _timing(said) -> Optional[dict]:
+    """What a call's server says it took (``reply.timing``), each a time as ``_measure`` reads one; None when it
+    says none."""
+    return {k: x for k, x in said.items() if isinstance(k, str) and _measure(k, x) is not None} or None if isinstance(said, dict) else None
 
 
 def store_folder(trial_dir: str) -> str:
@@ -131,6 +155,101 @@ def recorded(trial_dir: str) -> int:
     """How many calls the trial's call record holds: 0 when it has none (a Harbor or imported trial, a control)."""
     folder = store_folder(trial_dir)
     return len(_record(trial_dir, route_tag(trial_dir, exchanges.tags(folder))))
+
+
+#: a call's record is a line of a few KB, its request and reply abridged: a longer one is not a call's
+CALL_LINE = 1024 * 1024
+#: what is kept across views: the numbers of the records read (eight bytes each; a record counts for 64 at least),
+#: so a job holding more is read again in part at each view it is new to; and the latency of the jobs or cohorts last asked
+KEEP_VALUES, KEEP_POOLED = 8_000_000, 64
+_KEPT: "OrderedDict[str, tuple]" = OrderedDict()   # a trial's record -> (its stamp, a row of numbers a measure, unmeasured)
+_POOLED: "OrderedDict[bytes, dict]" = OrderedDict()
+_HELD, _HOLDS = threading.Lock(), [0]
+_weight = lambda kept: 64 + sum(len(row) for row in kept[1])
+
+
+def _opened(trial_dir: str):
+    """A trial's call record, open, with its stamp (the file's size and time), or None with none to read: only a
+    regular file under the trial's folder is, no link followed, so a pipe or a device in its place stops no reader."""
+    try:
+        f = os.fdopen(artifacts._open_under(trial_dir, CALLS.replace(os.sep, "/"), os.O_RDONLY | os.O_NONBLOCK), "rb")
+    except OSError:
+        return None
+    at = os.fstat(f.fileno())
+    if not stat.S_ISREG(at.st_mode):
+        f.close()
+        return None
+    return f, (at.st_size, at.st_mtime_ns)
+
+
+def _timed(trial_dir: str) -> Optional[tuple]:
+    """What a trial's call record's answered model calls measured (``relay.measured``): its stamp, a row of numbers
+    a measure, and how many measured no ``ttft``. Read a line at a time, and kept by its stamp until ``KEEP_VALUES``
+    numbers are, the least lately asked first out."""
+    key, opened = os.path.join(trial_dir, CALLS), _opened(trial_dir)
+    if opened is None:
+        return None
+    f, stamp = opened
+    with f:
+        with _HELD:
+            kept = _KEPT.get(key)
+            if kept is not None and kept[0] == stamp:
+                _KEPT.move_to_end(key)
+                return kept
+        rows, unmeasured, some = [array("d") for _ in relay.SPREADS], 0, []
+        while True:
+            line = f.readline(CALL_LINE)
+            if line:
+                try:
+                    some.append(json.loads(line.decode("utf-8", "replace")))
+                except (ValueError, RecursionError):
+                    pass
+            if some and (not line or len(some) == 1024):
+                got = relay.measured(some)
+                for row, (name, _) in zip(rows, relay.SPREADS):
+                    row.extend(got[name])
+                unmeasured += got["unmeasured"]
+                some = []
+            if not line:
+                break
+    kept = (stamp, rows, unmeasured)
+    with _HELD:
+        _HOLDS[0] += _weight(kept) - (_weight(_KEPT[key]) if key in _KEPT else 0)
+        _KEPT[key] = kept
+        _KEPT.move_to_end(key)
+        while _HOLDS[0] > KEEP_VALUES and len(_KEPT) > 1:
+            _HOLDS[0] -= _weight(_KEPT.popitem(last=False)[1])
+    return kept
+
+
+def latency(trial_dirs) -> dict:
+    """A job's latency, or a cohort's: ``relay.spreads`` over every call its trials recorded, since the
+    percentiles of trials do not add up. {} when none timed a call. Kept while every record is as it was read:
+    a view then opens each to see its stamp, and reads none."""
+    stamped = []
+    for trial_dir in trial_dirs:
+        opened = _opened(trial_dir)
+        if opened is not None:
+            opened[0].close()
+            stamped.append((trial_dir, opened[1]))
+    key = hashlib.sha256(repr(stamped).encode("utf-8", "surrogatepass")).digest()
+    with _HELD:
+        pooled = _POOLED.get(key)
+        if pooled is not None:
+            _POOLED.move_to_end(key)
+    if pooled is None:
+        values = dict({name: array("d") for name, _ in relay.SPREADS}, unmeasured=0)
+        for trial_dir, _ in stamped:
+            _, rows, unmeasured = _timed(trial_dir) or (None, (), 0)
+            for (name, _), row in zip(relay.SPREADS, rows):
+                values[name].extend(row)
+            values["unmeasured"] += unmeasured
+        pooled = relay.spreads(values)
+        with _HELD:
+            _POOLED[key] = pooled
+            while len(_POOLED) > KEEP_POOLED:
+                _POOLED.popitem(last=False)
+    return {name: dict(v) if isinstance(v, dict) else v for name, v in pooled.items()}
 
 
 def prompt_series(trial_dir: str) -> list[dict]:
@@ -228,16 +347,18 @@ def _walk(v, texts: List[str], pictures: List[dict], check, media=None) -> None:
             pictures.append(check(v))
             texts.append(f"[picture {str(v.get('blob'))[:12]}]")
             return
-        media = v.get("media_type") if v.get("type") == "base64" and isinstance(v.get("media_type"), str) else None
+        media = exchanges._media(v)
         for k, x in v.items():
-            if k not in _NOT_TEXT:
+            if k in _OBJECTS and isinstance(x, dict):
+                texts.append(json.dumps(x, ensure_ascii=False))
+            elif k not in _NOT_TEXT:
                 _walk(x, texts, pictures, check, media if k == "data" else None)
 
 
 def _kind(field: str, part) -> str:
     if field == "tools":
         return "tools"
-    if field in ("system", "instructions"):
+    if field in _SYSTEM:
         return "system"
     if isinstance(part, str):
         return "user"
@@ -248,33 +369,32 @@ def _kind(field: str, part) -> str:
         return "system"
     if role == "tool" or (isinstance(typ, str) and typ.endswith("_output")):
         return "tool result"
-    if role == "assistant" or typ in _ANSWER_ITEMS:
+    if role in ("assistant", "model") or typ in _ANSWER_ITEMS:      # model: Gemini's
         return "answer"
     if role == "user":
-        c = part.get("content")
-        if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+        c = part.get("content") or part.get("parts")
+        if isinstance(c, list) and any(isinstance(b, dict) and (b.get("type") == "tool_result" or "functionResponse" in b
+                                                                or "function_response" in b) for b in c):
             return "tool result"
         return "user"
     return "other"
 
 
-def _tool_name(part) -> str:
+def _tool_names(part) -> List[str]:
+    """A tool's name; Gemini's tool, its functions' names, else what it is (``googleSearch``)."""
     if not isinstance(part, dict):
-        return ""
+        return []
+    declared = part.get("functionDeclarations") or part.get("function_declarations")
+    if isinstance(declared, list):
+        return [str(d["name"]) for d in declared if isinstance(d, dict) and d.get("name")]
     f = part.get("function") if isinstance(part.get("function"), dict) else {}
-    return str(part.get("name") or f.get("name") or part.get("type") or "")
+    name = str(part.get("name") or f.get("name") or part.get("type") or (next(iter(part)) if len(part) == 1 else ""))
+    return [name] if name else []
 
 
 def _held(line: dict) -> List[tuple]:
     """(field, hash) of each part a call's line names, in the request's order."""
-    out = []
-    for k, v in (line.get("sent") or {}).items():
-        if k in exchanges.PART_FIELDS and isinstance(v, dict):
-            if isinstance(v.get("parts"), list):
-                out += [(k, h) for h in v["parts"]]
-            elif isinstance(v.get("part"), str):
-                out.append((k, v["part"]))
-    return out
+    return [(k, h) for k, v in (line.get("sent") or {}).items() if k in exchanges.PART_FIELDS for h in exchanges.part_hashes(v) or []]
 
 
 class _Reader:
@@ -301,10 +421,9 @@ class _Reader:
         kind = _kind(field, part)
         texts, pictures = [], []
         if kind == "tools":
-            name = _tool_name(part)
             _walk(part, [], pictures, self.picture)
             text = exchanges._text_body(json.dumps(part, indent=1, ensure_ascii=False))
-            return {"kind": kind, "sha256": h, "names": [name] if name else [], "text": text, "pictures": pictures}
+            return {"kind": kind, "sha256": h, "names": _tool_names(part), "text": text, "pictures": pictures}
         _walk(part, texts, pictures, self.picture)
         out = {"kind": kind, "sha256": h, "text": "\n".join(t for t in texts if t), "pictures": pictures}
         ids = [part.get(k) for k in _IDS if isinstance(part, dict) and isinstance(part.get(k), str)]
@@ -329,15 +448,15 @@ class _Reader:
         items: List[dict] = []
         if before is None:                       # the first: the system text and the tools, folded, then all of it
             tools = [self.checked[k, h] for k, h in held if k == "tools"]
-            said = [self.checked[k, h] for k, h in held if k in ("messages", "input")]
-            items += [self.checked[k, h] for k, h in held if k in ("system", "instructions")] + [x for x in said if x["kind"] == "system"]
+            said = [self.checked[k, h] for k, h in held if k in _SAID]
+            items += [self.checked[k, h] for k, h in held if k in _SYSTEM] + [x for x in said if x["kind"] == "system"]
             if tools:
                 items.append({"kind": "tools", "names": [n for t in tools for n in t["names"]],
                               "text": "\n\n".join(t["text"] for t in tools), "pictures": [p for t in tools for p in t["pictures"]]})
             items += [x for x in said if x["kind"] != "system"]
             return {"recorded": True, "items": items, "rewritten": [], "dropped": 0}
         had = {h for _, h in _held(before)}
-        msgs = [(i, h) for i, (k, h) in enumerate(held) if k in ("messages", "input")]
+        msgs = [(i, h) for i, (k, h) in enumerate(held) if k in _SAID]
         last_kept = max((i for i, h in msgs if h in had), default=-1)
         rewritten, tools = [], []
         for i, (k, h) in enumerate(held):
@@ -346,7 +465,7 @@ class _Reader:
             got = self.checked[k, h]
             if k == "tools":
                 tools.append(got)
-            elif k in ("messages", "input") and i < last_kept:
+            elif k in _SAID and i < last_kept:
                 rewritten.append(got)            # a part among those the call before held, changed
             elif got["kind"] != "answer":        # the call before's answer, sent back: its own Answer
                 items.append(got)
@@ -371,7 +490,8 @@ def _answer_of_line(line: dict) -> Optional[dict]:
     return {"text": got.get("text") or "", "reasoning": got.get("reasoning") or "",
             "tool_calls": [{"name": str(c.get("name") or ""), "arguments": c.get("arguments") if isinstance(c.get("arguments"), str)
                             else json.dumps(c.get("arguments"))} for c in got.get("tool_calls") or [] if isinstance(c, dict)],
-            "end": facts.get("end"), "served_by": facts.get("served_by"), "error": facts.get("error"), "abridged": False}
+            "end": facts.get("end"), "served_by": facts.get("served_by"), "error": facts.get("error"), "abridged": False,
+            "id": facts.get("id"), "timing": _timing(facts.get("timing"))}
 
 
 def _answer_of_record(rec: dict) -> dict:
@@ -379,7 +499,8 @@ def _answer_of_record(rec: dict) -> dict:
     return {"text": reply.get("text") or "", "reasoning": "",
             "tool_calls": [{"name": str(c.get("name") or ""), "arguments": c.get("arguments") if isinstance(c.get("arguments"), str)
                             else json.dumps(c.get("arguments"))} for c in reply.get("tool_calls") or [] if isinstance(c, dict)],
-            "end": reply.get("end"), "served_by": reply.get("served_by"), "error": reply.get("error"), "abridged": True}
+            "end": reply.get("end"), "served_by": reply.get("served_by"), "error": reply.get("error"), "abridged": True,
+            "id": reply.get("id"), "timing": _timing(reply.get("timing"))}
 
 
 def _redacted(v):
@@ -430,6 +551,9 @@ def view(trial_dir: str, traj=None) -> dict:
                 "label": f"Call {counted}" if answered else "Refused" if rec.get("refused") else
                          "Failed" if rec.get("status") != 200 else "Not counted",
                 "t0": t0, "time": _iso(t0), "seconds": round(t1 - t0, 3) if t0 is not None and t1 is not None else None,
+                # as the relay timed it (``relay.latency``): None for a reply not streamed, absent from an older record
+                **{k: _measure(k, rec[k]) for k in relay.TIMED if k in rec},
+                "request_id": rec.get("request_id") if isinstance(rec.get("request_id"), str) else None,
                 "model": rec.get("model"), "side": bool(rec.get("side")), "path": path, "status": rec.get("status"),
                 "refused": rec.get("refused"), "error": rec.get("error"),
                 "tokens": {k: usage[k] for k in ("input", "output", "cached", "cache_write", "reasoning") if isinstance(usage.get(k), int)},
@@ -573,6 +697,11 @@ def page(v: dict, *, query="", page=1, position=None, step=None, section=None, c
     result["selected"] = {
         **{k: call[k] for k in ("position", "number", "label", "time", "seconds", "model", "side", "status", "refused",
                                 "tokens", "cost_usd", "cost_from")},
+        # how fast its reply came, in the Latency table's words and order, each with how deep it sits and as that
+        # table prints it (its duration is ``seconds``)
+        "latency": [[label, call[key], depth, parse.lasted(call[key])] for name, label, depth in parse.LATENCY
+                    if (key := dict(relay.SPREADS)[name]) and call.get(key) is not None],
+        "pieces": call.get("pieces"), "request_id": call.get("request_id"),
         "match_number": at + 1, "previous": matching[at - 1] if at else None,
         "next": matching[at + 1] if at + 1 < len(matching) else None,
         "sent": {"recorded": bool(sent.get("recorded")), "note": sent.get("note") or "", "unreadable": bool(sent.get("unreadable")),
@@ -583,6 +712,10 @@ def page(v: dict, *, query="", page=1, position=None, step=None, section=None, c
                             if sent.get("rewritten") or sent.get("dropped") else None)},
         "answer": {"recorded": a is not None, "end": (a or {}).get("end"), "served_by": (a or {}).get("served_by"),
                    "error": (a or {}).get("error"), "abridged": bool((a or {}).get("abridged")),
+                   "id": (a or {}).get("id") if isinstance((a or {}).get("id"), str) else None,
+                   # what its server says it took, each by that server's own word for it, and as the Latency table prints a time
+                   "timing": [["TTFT" if k == "ttft" else "ITL" if k == "itl" else k, x, parse.lasted(x)]
+                              for k, x in ((a or {}).get("timing") or {}).items()],
                    "items": [{"key": k, "label": label, "preview": conversation._preview(text, 100), "characters": len(text)}
                              for k, label, text, facts in sections if facts.get("part") == "answer"]},
         "steps": call["steps"][:STEPS_SHOWN], "more_steps": max(0, len(call["steps"]) - STEPS_SHOWN),

@@ -28,7 +28,7 @@ Then [read its results](results.md).
 | Agent (*Memory* on a memory benchmark) | The selected version's procedure is the first card, on by default; agents, memory Modules and checks run beside it, a job each, and it comes back when nothing is left. The procedure's own settings (LoCoMo's retrieval) are in its tab while it runs. A benchmark with [agents of its own](standard.md#a-benchmarks-own-agents) (OSWorld's) lists them first; several may be chosen, a job each. |
 | Model | **Like the paper** keeps what the paper fixed: the model picker shows only documented paper models when the benchmark lists them, and the user simulator and judge are their official models. A benchmark that lists no paper models but has an official simulator or judge leaves the model to you. **Like the leaderboard**, on a benchmark that declares its leaderboard's rules, leaves the model to you and fixes what the leaderboard does: its user simulator and judge, the options it sets and at least its attempts per unit. **Any of your choice** opens the provider's full list and lets the simulator and judge be changed. Nothing fixed by the paper: the paper choice is disabled. One line per role: the agent, the user simulator, the judge, each with its **Provider**; the simulator's and the judge's are **Same as agent** by default. **Served by**, on a line on OpenRouter, chooses the serving providers that may answer that model, tried in their order and no other ([Run a benchmark](cli/run.md#serving-providers)). Empty: any of them. **Reasoning**, beside each model, offers the levels that model offers; greyed when the agent or the benchmark sets its own ([Run a benchmark](cli/run.md#reasoning)). |
 | Limits | Task limit (empty is every task), a task-name glob, concurrency, attempts per unit (each one scored), retries after an error (never after a failed task), timeouts in minutes. On the Nullius runner, a [spending cap](cli/run.md#a-spending-cap) for the run and one per unit, turns per conversation for a benchmark that holds conversations, a [cap on model calls](cli/run.md#a-cap-on-model-calls) per unit, what each trial keeps of its model calls ([`--exchanges`](cli/run.md#the-exchange-record)), [time limits](cli/run.md#time-limits) per phase in minutes, forced on every participant (empty: the benchmark's or agent's own value, else Nullius's default), then the benchmark's own bounds; a [list of units](cli/run.md#a-list-of-units) is set only on the command line |
-| Where | **Hosts**: this machine or Settings hosts. **Sandboxes**: Boat VMs, within the account’s sizes and capacity. Choose isolation where available; VM benchmarks keep their own VM provider |
+| Where | **Hosts**: this machine or Settings hosts. **Sandboxes**: Boat VMs, within the account’s sizes and capacity. Choose isolation where available; VM benchmarks keep their own VM provider. In containers, **Network** narrows what the benchmark grants a unit and turns agents' web tools off ([a network tier](cli/run.md#a-network-tier)); not with an Original setup |
 | Review | One row per decision and the prerequisites. **Run** |
 
 Original setups run on local processes or in Docker; Docker changes isolation only.
@@ -52,7 +52,7 @@ If one of the recipe's providers failed its last [test in Settings](settings/mod
 
 ### Which providers
 
-A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
+A provider is *set* when Settings holds its key, or the base URL of a custom provider. Each custom provider is a choice of its own, listed by its name. The Model step offers a provider only where it serves what the recipe's agents speak ([protocols](settings/model-providers.md#protocols)): Anthropic for an agent of the standard that speaks `messages`, Google for one that speaks `gemini`, never for a Harbor recipe. One set that cannot serve the agent is shown greyed, with its name.
 
 | Set in Settings | Model stage | Run |
 | --- | --- | --- |
@@ -67,6 +67,7 @@ A recipe of controls alone needs no key unless the benchmark uses a judge or emb
 | OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1`, fixed |
 | OpenAI | `OPENAI_API_KEY` | `https://api.openai.com/v1`, fixed |
 | Anthropic | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1`, fixed |
+| Google | `GOOGLE_API_KEY` | `https://generativelanguage.googleapis.com/v1beta`, fixed |
 | Custom | The provider's key, optional (placeholder `local` without it) | The provider's base URL, required |
 
 Renaming a custom endpoint keeps its recipes. A recipe without an `endpoint` uses the one at
@@ -102,8 +103,9 @@ and Delete work only from a browser on the application host.
 | A host | Gets the running backend and effective catalogue, source edits and user entries included, no configuration stores |
 | Proofs | Local runs save to the user catalogue. A host's proofs come back beside `jobs/`; the user catalogue is unchanged |
 | Docker or Podman | Must answer `ps`, or the run stops before it starts |
-| Stop | Ends the current part (exit 130), records `stopped`; the next part never starts |
-| Delete launch | Once every run of the launch has ended. Deletes each run's `<RUNS_DIR>/<name>/` (a shard per machine included), every job of the launch, their judgements unless a copy of a job is found under another run or a workspace's root, or one of those roots cannot be read, and each run's copy on its host when ticked. A run still going is refused: stop it first. A launch with jobs from elsewhere has no Delete |
+| Stop | Ends the current part (exit 130), records `stopped`; the next part never starts. `stopping` until its host answers |
+| Copy back | A host run whose job three copies in a row could not fetch reads `failed`, with rsync's words. **Copy back**, on its job page, copies it again |
+| Delete launch | Once every run of the launch has ended. Deletes each run's `<RUNS_DIR>/<name>/` (a shard per machine included), every job of the launch, their judgements unless a copy of a job is found under another run or a workspace's root, or one of those roots cannot be read, and each run's copy on its host when ticked. A run still going, copying its job back, or with a job being rerun is refused: stop it first. Its files that cannot be removed wait in `<RUNS_DIR>/.deleting/` and go at the next start. One stopping on a host that has not answered the Stop goes from this machine only; its host copy stays. A launch with jobs from elsewhere has no Delete |
 | Restart of Nullius | Reattaches; the job goes back into the workspace it started in, under the name a rename gave it, while that workspace exists, without opening it. The workspace open before the restart opens again. One process follows a runs folder: a second `nullius serve` on it stops with a message |
 | Cannot run from the page | Generated tasks and custom agents are not supported by Run |
 | Refused | Reads *refused* on the runs page, with why; the job was never written |

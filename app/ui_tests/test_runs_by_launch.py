@@ -174,14 +174,14 @@ class RunsByLaunch(unittest.TestCase):
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
         first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
                                 job_state=lambda _: ("done", None), jobs=self.temp.name)
-        second = SimpleNamespace(state="paused", plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
+        second = SimpleNamespace(state="paused", unanswered=False, plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
         with patch("nullius.workspace_runs.control_planned", return_value=""):
             self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
     def test_a_run_record_groups_its_jobs_and_names_the_ones_not_written_yet(self):
         plan = SimpleNamespace(name="sweep-0919", recipe={"agents": ["my-agent", "opencode", "claude-code"]}, runner="harbor",
                                jobs=[{"name": "sweep-0919-strong"}, {"name": "sweep-0919-weak"}, {"name": "sweep-0919-claude-code"}])
-        ex = SimpleNamespace(id="r1", plan=plan, state="paused", started=1.0, finished=None, job_state=lambda job_id: None, live_state=lambda job_id: "paused",
+        ex = SimpleNamespace(id="r1", plan=plan, state="paused", unanswered=False, started=1.0, finished=None, job_state=lambda job_id: None, live_state=lambda job_id: "paused",
                              jobs=self.temp.name, summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": "paused"})
         with patch.dict(execution.EXECUTIONS, {"r1": ex}, clear=True):
             html = self.get("/runs")
@@ -352,7 +352,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         def standard(job, control=""):
             path = Path(job.dir) / "config.json"
             cfg = json.loads(path.read_text())
-            cfg.update(runner="standard", runner_label="Nullius",
+            cfg.update(runner="standard", runner_label="Nullius", runner_items=["problem", "problems"],
                        standard={"control": {"name": control, "source": "nullius"}} if control else {})
             path.write_text(json.dumps(cfg))
             return parse.parse_job(job.dir)
@@ -363,7 +363,9 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         cases = (  # record, controls written with their trials, the states drawn, the task-check line
             ({"state": "running", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0}},
              ["running", "queued"], "Not checked yet: a control has not finished."),
-            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": 0}},
+            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {"my-agent": done}}, {"nop": {"a": 0, "b": "CancelledError"}},
+             ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),           # Stop cut b short
+            ({"state": "stopped", "launched": "nop", "part": 1, "ends": {}}, {"nop": {"a": 0}},           # before the agent wrote its job
              ["stopped", "not run"], "Task checks incomplete: nop stopped, oracle not run."),
             ({"state": "failed", "launched": "oracle", "part": 2, "ends": {"my-agent": done, "nop": done, "oracle": dict(done, rc=1)}},
              {"nop": {t: 0 for t in "abcd"}, "oracle": {"a": 1}}, ["finished", "failed"], "Task checks incomplete: oracle failed."),
@@ -374,7 +376,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         )
         for record, written, states, line in cases:
             with self.subTest(record["state"], line=line), tempfile.TemporaryDirectory() as root:
-                self.jobs = [standard(write_job(root, "std-1113-my-agent", "my-agent", {t: 1 for t in "abcd"}, n_tasks=4))]
+                self.jobs = [standard(write_job(root, "std-1113-my-agent", "my-agent", {t: 1 for t in "abcd"}, n_tasks=4))] if "my-agent" in record["ends"] else []
                 for c, trials in written.items():
                     job = write_job(root, f"std-1113-{c}", c, trials, n_tasks=4)
                     if len(trials) < 4:
@@ -386,10 +388,12 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
                     html = self.get("/runs")
                 block = next(b for b in blocks(html) if 'data-launch="run:r5"' in b)
                 self.assertIn("· 1 run · 2 checks</span>", block)
+                self.assertIn("tb-small · 4 problems", text_of(block))                    # the benchmark's word, with or without an agent job
                 self.assertEqual(block.count("<tr class="), 3)                       # every run counted is drawn
                 self.assertEqual(re.findall(r'<tr class="la-control st-([^"]+)" data-control="(\w+)"', block),
                                  list(zip(states, ("nop", "oracle"))))
                 self.assertIn(line, text_of(block))
+                self.assertNotIn("setup failure", text_of(block))
                 if record["state"] != "running":
                     self.assertNotIn("· running", text_of(block))              # the run's record wins over a result left "running"
                 self.assertNotIn("std-1113-nop&", block); self.assertNotIn("Compare these", block)   # never offered to Compare
@@ -397,7 +401,7 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
     def test_a_run_record_from_another_workspace_is_not_a_launch_here(self):
         def ex_of(key, name, jobs_dir, state="running"):
             plan = SimpleNamespace(name=name, recipe={}, runner="harbor", jobs=[{"name": f"{name}-agent"}, {"name": f"{name}-nop"}])
-            return SimpleNamespace(id=key, plan=plan, state=state, started=1.0, finished=None, jobs=jobs_dir, job_state=lambda job_id: None, live_state=lambda job_id: state,
+            return SimpleNamespace(id=key, plan=plan, state=state, unanswered=False, started=1.0, finished=None, jobs=jobs_dir, job_state=lambda job_id: None, live_state=lambda job_id: state,
                                    summary=lambda: {"job_ids": [j["name"] for j in plan.jobs], "state": state})
         with tempfile.TemporaryDirectory() as elsewhere:
             records = {"away": ex_of("away", "elsewhere-0930", elsewhere),                 # launched into another workspace

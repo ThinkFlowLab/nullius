@@ -14,6 +14,7 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | List of units | The tasks a standard run takes by their ids, from a file ([`--units FILE`](cli/run.md#a-list-of-units)) |
 | Task set | A named, frozen list of a dataset's units that a run can take ([`--set NAME`](cli/task-sets.md)) |
 | Verifier | The benchmark's own scoring: tests, an exact answer, a judge model |
+| Suite | A fixed selection of tasks from several benchmarks, each at its pin |
 | Setup | Who answers: `original` (the published pipeline and models), `model` (that pipeline, your model), or your agent or Module |
 | Control | A run with no agent: `nop` does nothing, `oracle` applies the reference solution |
 
@@ -81,7 +82,11 @@ Several web UIs and commands may use one profile (`NULLIUS_HOME`) at once, withi
 
 - Each runs folder (`RUNS_DIR`) is followed by one web UI; a second on the same folder refuses to start. Stopping a run goes through the web UI that follows it.
 - A job folder has one writer at a time: `standard run`, `standard rerun` or the run itself.
+- Runs, workspaces and judgements change under one profile lock, held briefly by each web UI and `nullius migrate --apply`. Delete, Rerun and a workspace's create, rename or delete wait a second for it at most, then say to try again.
 - Settings, Leaderboard weights, access tokens, proofs, task flags and task sets change under their own lock. Files are replaced whole, never half written.
+- Delete is refused while what it covers is live: a run of this web UI going or copying its job back, or a rerun of one of its jobs holding that job's lock.
+- A deleted run or workspace leaves its name in one move into `.deleting/` in its own folder (`RUNS_DIR`, `WORKSPACES_DIR`). A move that fails deletes nothing. Its judgements, then its files, go after; what a kill or a refusal leaves there is finished at the next start, and named in the log when it cannot be.
+- A workspace's cache written for a workspace since renamed or deleted is dropped.
 
 Supported:
 
@@ -91,7 +96,7 @@ Supported:
 
 Not supported:
 
-- Two processes changing workspaces or judgements at once.
+- A web UI older than this one on the same profile: it does not take the profile lock. Stop every web UI on a profile before upgrading.
 - Permissions or ownership changed by someone else during an operation.
 - A sticky or foreign-owned runs folder.
 - Another program renaming, deleting or editing a workspace, run or judgement folder Nullius is writing to.

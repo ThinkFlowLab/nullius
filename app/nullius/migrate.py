@@ -15,7 +15,7 @@ from pathlib import Path
 import stat
 import sys
 
-from nullius import ondisk, paths, settings
+from nullius import identity, ondisk, paths, settings
 from nullius.catalogue import storage
 
 SKIP = {".git", "__pycache__", ".pytest_cache", ".venv"}
@@ -249,6 +249,7 @@ def apply(pending):
     check()                                           # a refusal makes nothing, lock included
     locks = sorted({d.with_name(d.name + ".lock") for d in pending.catalogue_entries if d.parent.name == "sets"})
     with contextlib.ExitStack() as held:
+        held.enter_context(identity.held(ondisk.deadline()))   # no web UI changes the profile meanwhile
         for lock in locks:
             _no_symlinks(lock)
             mkdir(lock.parent)

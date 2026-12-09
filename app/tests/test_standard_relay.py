@@ -8,11 +8,13 @@ import http.client
 import json
 import math
 import os
+import resource
 import shutil
 import signal
 import socket
 import ssl
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -21,9 +23,10 @@ from unittest import mock
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from nullius.runs import classify
+from nullius.runs import classify, parse
 from nullius.standard.calls import ledger, relay
 from nullius.standard.protocols import jsonl
 from nullius.standard.runner import job
@@ -47,6 +50,8 @@ RESP_FAILED_SSE = (b'event: response.failed\ndata: {"type":"response.failed","re
 RESP_INCOMPLETE = json.dumps({"object": "response", "status": "incomplete", "output": [],
                               "incomplete_details": {"reason": "max_output_tokens"},
                               "usage": {"input_tokens": 30, "output_tokens": 8}}).encode()
+
+PACE = 0.3                                   # the pause before each token of a paced stream
 
 HOLLOW = {"hollow": json.dumps({"id": "gen-1", "provider": "Minimax", "model": "m"}).encode(),
           "hollow-error": json.dumps({"id": "gen-1", "error": {"code": 502, "message": "the request said x"}}).encode(),
@@ -86,6 +91,26 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_header(*(("Transfer-Encoding", "chunked") if mode == "cut" else ("Content-Length", str(len(CHAT_SSE) + 9))))
             self.end_headers()
             self.wfile.write(b"%x\r\n%s\r\n" % (len(CHAT_SSE), CHAT_SSE) if mode == "cut" else CHAT_SSE)
+        elif mode == "stall":                    # a stream stalled midway, its connection closed after it (nginx's last reply on one)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            first = CHAT_SSE.split(b"\n\n")[0] + b"\n\n"
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(first), first))
+            self.wfile.flush()
+            time.sleep(10)
+        elif mode == "paced":                    # a role, then a pause before each of the two tokens
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("X-Request-Id", "req-7")
+            self.end_headers()
+            self.wfile.write(b'data: {"id":"chatcmpl-7","choices":[{"delta":{"role":"assistant","content":""}}]}\n\n')
+            for event in CHAT_SSE.split(b"\n\n")[:2]:
+                time.sleep(PACE)
+                self.wfile.write(event + b"\n\n")
+            self.wfile.write(b"\n\n".join(CHAT_SSE.split(b"\n\n")[2:]))
         elif mode in HOLLOW:
             self.reply(200, HOLLOW[mode], "application/json", *[("X-Generation-Id", "gen-1")] * (mode == "not-json"),
                        ("Retry-After", "30"))
@@ -169,6 +194,37 @@ class RelayTest(unittest.TestCase):
         self.assertIn("cap of 2 model calls", said)
         self.assertEqual(classify.from_verdict(kind, None), classify.AGENT_ERROR)
 
+    def test_calls_arriving_at_once_are_all_answered(self):
+        """Sixty-four callers connect in the same instant: each waits to be accepted, none is reset."""
+        class Wide(ThreadingHTTPServer):
+            request_queue_size = 128             # the endpoint is never the narrow place
+
+        up, tmp = Wide(("127.0.0.1", 0), Upstream), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        threading.Thread(target=up.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        r = relay.Relay(f"http://127.0.0.1:{up.server_address[1]}/v1", "sk-real", tmp).start()
+        self.addCleanup(r.stop)
+        go, got = threading.Event(), []
+
+        def call(i):
+            req = urllib.request.Request(r.url(f"u{i}") + "/chat/completions", headers={"Content-Type": "application/json"},
+                                         data=json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}]}).encode())
+            go.wait()
+            try:
+                with urllib.request.urlopen(req, timeout=30) as answer:
+                    got.append(answer.status)
+            except OSError as e:
+                got.append(str(e))
+        callers = [threading.Thread(target=call, args=(i,)) for i in range(64)]
+        for c in callers:
+            c.start()
+        go.set()
+        for c in callers:
+            c.join()
+        self.assertEqual(got, [200] * 64)
+
     def test_plain_reply_passes_through_and_the_real_key_goes_out(self):
         status, body = self.post("u1", "/chat/completions", {"model": "m", "messages": [{"role": "user", "content": "hi"}]})
         self.assertEqual((status, json.loads(body)), (200, CHAT))
@@ -215,6 +271,22 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(len(Upstream.seen), sent)
         self.assertEqual(self.relay.calls("ushape"), [])
 
+    def test_a_streamed_reply_is_timed_as_it_arrives_and_one_not_streamed_says_none(self):
+        self.post("ut", "/chat/completions", {"model": "m", "stream": True, "mode": "paced", "messages": []})
+        rec = self.relay.calls("ut")[-1]
+        self.assertGreaterEqual(rec["ttft"], PACE)                 # the role is no output: the first token came after the pause
+        self.assertLess(rec["ttft"], rec["t1"] - rec["t0"])
+        self.assertGreater(rec["tpot"], PACE / 3)                  # the second of its two tokens: a pause after the first
+        self.assertLess(rec["ttfb"], PACE)                         # its headers came before any token
+        self.assertEqual((rec["pieces"], rec["reasoning_time"]), (2, None))
+        self.assertGreater(rec["stall"], PACE / 3)                 # the pause between its two tokens
+        self.assertEqual((rec["request_id"], rec["reply"]["id"]), ("req-7", "chatcmpl-7"))     # the provider's names for it
+        self.post("ut", "/chat/completions", {"model": "m", "messages": []})
+        rec = self.relay.calls("ut")[-1]
+        self.assertEqual({k: rec[k] for k in relay.TIMED}, dict.fromkeys(relay.TIMED))   # arrived whole: said, and never 0
+        self.post("ut", "/chat/completions", {"model": "m", "mode": "429", "messages": []})
+        self.assertNotIn("ttft", self.relay.calls("ut")[-1])        # no reply at all
+
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):
             self.post("u" + mode, "/chat/completions", {"model": "m", "stream": True, "mode": mode, "messages": []})
@@ -223,6 +295,7 @@ class RelayTest(unittest.TestCase):
             self.assertIn("cut off", rec["error"])
             self.assertEqual(rec["reply"]["usage"]["input"], 7)
             self.assertEqual(job._usage_total([rec])["cost"], rec["cost_usd"])
+            self.assertNotIn("ttft", rec)        # no answer: nothing to time
 
     def test_a_refused_call_keeps_each_inline_image_by_its_type_wholeness_and_size_alone(self):
         png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 20 + b"IEND\xaeB`\x82\n").decode()
@@ -351,6 +424,162 @@ class RelayTest(unittest.TestCase):
             r.stop()
 
 
+def _past_descriptor_1023(test):
+    """Descriptors held until the next one is past 1023, which select.select refuses, as in a busy local
+    run whose units' relays share one process; given back at the test's end."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < 2048:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))
+        except (ValueError, OSError):
+            test.skipTest("no descriptor past 1023 here")
+        test.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+    held = []
+    test.addCleanup(lambda: [os.close(fd) for fd in held])
+    while not held or held[-1] < 1024:
+        held.append(os.open(os.devnull, os.O_RDONLY))
+
+
+class LatencyTest(unittest.TestCase):
+    """``relay.latency``: the request goes out at 0 and each event arrives alone, a second after the one before."""
+
+    def timed(self, events, usage, reads=None, at=None, headers=None):
+        """``reads``: the stream's reads; ``at``: when each event arrives alone, else a second after the one before."""
+        body = b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+        ends, end = [], 0
+        for e in events:
+            end += len(b"data: " + json.dumps(e).encode() + b"\n\n")
+            ends.append(end)
+        marks = list(zip(ends, at or [float(i) for i in range(1, len(ends) + 1)])) if reads is None else reads
+        return relay.latency(0.0, body, marks, usage, headers)
+
+    def test_the_first_token_is_the_first_output_and_the_rest_share_the_time_after_it(self):
+        chat = lambda **delta: {"choices": [{"delta": delta}]}
+        thought = [chat(role="assistant"), chat(reasoning_content="hm"), chat(reasoning="hm"), chat(content="a"),
+                   chat(tool_calls=[{"index": 0, "function": {"name": "ls"}}])]
+        cases = {
+            # a role and a usage are no output: tokens at 2, 3 and 4
+            "chat": ([chat(role="assistant", content=""), chat(content="a"), chat(content="b"), chat(content="c"),
+                      {"choices": [], "usage": {}}], {"output": 3}, (2.0, 1.0)),
+            # reasoning that is streamed and not counted apart is output: all ten tokens came from 2 to 5
+            "chat, reasoning streamed": (thought, {"output": 10}, (2.0, round(3 / 9, 6))),
+            # counted apart or not, reasoning that is streamed is timed with the rest
+            "chat, reasoning streamed and counted": (thought, {"output": 10, "reasoning": 7}, (2.0, round(3 / 9, 6))),
+            # reasoning counted that the stream gives no sign of came before the first token: the three others came from 2 to 4
+            "chat, reasoning counted and never shown": ([chat(role="assistant"), chat(content="a"), chat(content="b"), chat(content="c")],
+                                                        {"output": 10, "reasoning": 7}, (2.0, 1.0)),
+            # reasoning that is hidden began when the reply announced it: all ten tokens came from 2 to 6
+            "responses, reasoning hidden": ([{"type": "response.created"}, {"type": "response.output_item.added", "item": {"type": "reasoning"}},
+                                             {"type": "response.output_item.done", "item": {"type": "reasoning"}},
+                                             {"type": "response.output_text.delta", "delta": "a"}, {"type": "response.output_text.delta", "delta": "b"},
+                                             {"type": "response.output_item.done", "item": {"type": "message"}}, {"type": "response.completed"}],
+                                            {"output": 10, "reasoning": 7}, (4.0, round(4 / 9, 6))),
+            "messages": ([{"type": "message_start"}, {"type": "content_block_start", "content_block": {"type": "text", "text": ""}},
+                          {"type": "ping"}, {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "hm"}},
+                          {"type": "content_block_delta", "delta": {"type": "signature_delta", "signature": "x"}},
+                          {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "a"}},
+                          {"type": "content_block_stop"}, {"type": "message_delta", "usage": {}}], {"output": 5}, (4.0, 0.5)),
+            # hidden and not counted apart, the same: all forty tokens came from its announcement at 1 to 4
+            "messages, reasoning hidden": ([{"type": "content_block_start", "content_block": {"type": "thinking", "thinking": ""}},
+                                            {"type": "content_block_delta", "delta": {"type": "signature_delta", "signature": "x"}},
+                                            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "a"}},
+                                            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "b"}}],
+                                           {"output": 40}, (3.0, round(3 / 39, 6))),
+            # one piece, or no token count: a first token, and no time per token
+            "one piece": ([chat(content="all of it"), {"choices": [], "usage": {}}], {"output": 5}, (1.0, None)),
+            "no usage": ([chat(content="a"), chat(content="b")], None, (1.0, None)),
+            "no output": ([chat(role="assistant"), {"error": {"message": "x"}}], {"output": 0}, (None, None)),
+            # an event of the wrong shape is no piece, and the others are still timed: tokens at 1, 4 and 5
+            "an event of the wrong shape": ([chat(content="a"), {"type": "response.output_item.added", "item": "x"}, {"choices": 5},
+                                             chat(content="b"), chat(content="c")], {"output": 3}, (1.0, 2.0)),
+            # Gemini's own: a thought at 1, text at 2, a tool call at 3, and an end that says nothing: ten tokens from 1 to 3
+            "gemini": ([{"candidates": [{"content": {"parts": [{"text": "hm", "thought": True}]}}]},
+                        {"candidates": [{"content": {"parts": [{"text": "a"}]}}]},
+                        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "ls", "args": {}}}]}}]},
+                        {"candidates": [{"content": {"parts": [{"text": ""}]}, "finishReason": "STOP"}], "usageMetadata": {}}],
+                       {"output": 10, "reasoning": 3}, (1.0, round(2 / 9, 6))),
+        }
+        for name, (events, usage, want) in cases.items():
+            with self.subTest(name):
+                got = self.timed(events, usage)
+                self.assertEqual((got["ttft"], got["tpot"]), want)
+
+    def test_an_event_arrives_with_the_read_that_ends_its_line_and_a_reply_not_streamed_says_none(self):
+        events = [{"choices": [{"delta": {"content": "a"}}]}, {"choices": [{"delta": {"content": "b"}}]}]
+        whole = len(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+        # the first read stops inside the first event, the second inside the second
+        got = self.timed(events, {"output": 2}, reads=[(10, 1.0), (whole // 2 + 10, 2.0), (whole, 3.0)])
+        self.assertEqual((got["ttft"], got["tpot"]), (2.0, 1.0))
+        alone = b"".join(b"data: " + json.dumps(e).encode() + b"\r\r" for e in events)      # lines a CR alone ends, as the relay reads a stream's
+        got = relay.latency(0.0, alone, [(len(alone) // 2, 1.0), (len(alone), 2.0)], {"output": 2})
+        self.assertEqual((got["ttft"], got["tpot"]), (1.0, 1.0))
+        # two reads an instant apart: a time per token that rounds to nothing is none, never 0
+        self.assertEqual(self.timed(events, {"output": 2000}, reads=[(whole // 2, 1.0), (whole, 1.0000001)])["tpot"], None)
+        self.assertEqual(self.timed(events, {"output": 2}, reads=[]), dict.fromkeys(relay.TIMED))
+        self.assertEqual(relay.latency(0.0, b"data: 7\n\ndata: [1]\n\n", [(20, 1.0)], {"output": 2}), dict.fromkeys(relay.TIMED))
+        deep = b"data: " + b"[" * 100_000 + b"\n\n"            # an event no reader can read still says when its headers came
+        self.assertEqual(relay.latency(0.0, deep, [(len(deep), 1.0)], None, 0.25), dict(dict.fromkeys(relay.TIMED), ttfb=0.25))
+
+    def test_a_reply_says_when_its_headers_came_how_long_it_reasoned_its_longest_wait_and_its_pieces(self):
+        chat = lambda **delta: {"choices": [{"delta": delta}]}
+        events = [chat(role="assistant"), chat(reasoning_content="hm"), chat(reasoning_content="hm"), chat(content="a"), chat(content="b")]
+        got = self.timed(events, {"output": 4}, at=[1.0, 2.0, 2.5, 6.0, 6.5], headers=0.25)
+        # reasoning from 2 to the first output at 6, the longest wait between them, a role is no piece
+        self.assertEqual({k: got[k] for k in ("ttfb", "ttft", "reasoning_time", "stall", "pieces")},
+                         {"ttfb": 0.25, "ttft": 2.0, "reasoning_time": 4.0, "stall": 3.5, "pieces": 4})
+        # reasoning the reply announces at 1 and first shows at 3 began at 1: five seconds to the first output, ten tokens from 1 to 7
+        late = [{"type": "response.output_item.added", "item": {"type": "reasoning"}}, {"type": "response.reasoning_summary_text.delta", "delta": "hm"},
+                {"type": "response.output_text.delta", "delta": "a"}, {"type": "response.output_text.delta", "delta": "b"}]
+        got = self.timed(late, {"output": 11, "reasoning": 8}, at=[1.0, 3.0, 6.0, 7.0])
+        self.assertEqual((got["ttft"], got["reasoning_time"], got["tpot"], got["pieces"]), (3.0, 5.0, 0.6, 3))
+        # output first, or alone: no reasoning to time; one piece, or all at one instant: no wait, said and never 0
+        self.assertIsNone(self.timed(events[3:] + events[1:3], {"output": 4}, headers=0.25)["reasoning_time"])
+        self.assertEqual([self.timed(events[3:4], {"output": 1})[k] for k in ("stall", "pieces")], [None, 1])
+        self.assertIsNone(self.timed(events[3:], {"output": 2}, at=[1.0, 1.0])["stall"])
+        self.assertIsNone(self.timed(events, {"output": 4}, reads=[], headers=0.25)["ttfb"])       # not streamed
+
+    def test_a_reply_says_its_own_id_and_what_its_server_took(self):
+        vllm = {"id": "chatcmpl-9", "choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+                "metrics": {"time_to_first_token_ms": 35.2, "generation_time_ms": 410.0, "queue_time_ms": 0.4, "mean_itl_ms": 20.5,
+                            "tokens_per_second": 44.9}}
+        stream = b'data: {"id":"chatcmpl-9","choices":[{"delta":{"content":"a"}}]}\n\ndata: ' + json.dumps(vllm).encode() + b"\n\n"
+        want = {"queue": 0.0004, "ttft": 0.0352, "generation": 0.41, "itl": 0.0205}
+        self.assertEqual({k: relay.reply_facts("/chat/completions", stream, True).get(k) for k in ("id", "timing")},
+                         {"id": "chatcmpl-9", "timing": want})
+        groq = {"id": "chatcmpl-1", "choices": [{"message": {"content": "a"}, "finish_reason": "stop"}],
+                "usage": {"queue_time": 0.02, "prompt_time": 0.003, "completion_time": 0.25, "total_time": 0.253, "completion_tokens": "x"}}
+        self.assertEqual(relay.reply_facts("/chat/completions", json.dumps(groq).encode(), False)["timing"],
+                         {"queue": 0.02, "prompt": 0.003, "completion": 0.25, "total": 0.253})
+        # a Responses object's, a message's; an id that is no name and a time that is no number are left out
+        done = b'data: ' + json.dumps({"type": "response.completed", "response": {"id": "resp_1", "status": "completed",
+                                                                                 "metrics": {"queue_time_ms": True}}}).encode() + b"\n\n"
+        self.assertEqual(relay.reply_facts("/responses", done, True), {"end": "completed", "id": "resp_1"})
+        start = b'data: ' + json.dumps({"type": "message_start", "message": {"id": "msg 1"}}).encode() + b"\n\n"
+        self.assertEqual(relay.reply_facts("/messages", start, True), {})
+
+    def test_a_trial_says_its_calls_latency_over_those_that_measured_it(self):
+        calls = [{"t0": 0.0, "t1": 1.0 * i, "ttft": 0.1 * i, "tpot": 0.01 * i, "ttfb": 0.01, "stall": 0.2, "reasoning_time": None, "pieces": 9}
+                 for i in range(1, 11)] + [{"t0": 0.0, "t1": 3.0, "ttft": 2.0, "tpot": None, "reasoning_time": 1.5},
+                                           {"t0": 5.0, "t1": 9.0, "ttft": None, "tpot": None}, {"status": 429, "t0": 0.0, "t1": 60.0}]
+        even = lambda v: {"n": 10, "mean": v, "p50": v, "p99": v}
+        self.assertEqual(relay.latencies(calls), {
+            "ttfb": even(0.01), "ttft": {"n": 11, "mean": 0.681818, "p50": 0.6, "p99": 1.9}, "reasoning": {"n": 1, "mean": 1.5, "p50": 1.5, "p99": 1.5},
+            "tpot": {"n": 10, "mean": 0.055, "p50": 0.055, "p99": 0.0991}, "stall": even(0.2),
+            # the whole call: the one a reply not streamed has
+            "duration": {"n": 12, "mean": 5.166667, "p50": 4.5, "p99": 9.89}, "unmeasured": 1})
+        self.assertEqual(sorted(relay.latencies(calls))[:-1], sorted(name for name, *_ in parse.LATENCY))  # the ones pages and commands name
+        self.assertEqual(relay.latencies([{"t0": 1.0, "t1": 3.0, **dict.fromkeys(relay.TIMED)}]),
+                         {"duration": {"n": 1, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 1})
+        self.assertEqual(relay.latencies([{"status": 200, "reply": {}, "t0": 1.0, "t1": 3.0}]), {})   # an older relay's record: not timed
+        # a record is a file: a value in it that is no time is not one its call measured
+        odd = {"t0": 0.0, "t1": float("inf"), "ttft": float("nan"), "tpot": -0.5, "stall": float("inf"), "ttfb": True, "reasoning_time": "2"}
+        huge = {"t0": 0.0, "t1": 1e300, "ttft": 10 ** 400, "tpot": 1.7e308, "stall": 2 ** 53 + 2}     # nor one no page can print
+        inside = {"t0": 1.0, "t1": 1.1, "ttft": 0.05, "reply": {"error": {"code": 502}}}      # a 200 holding an error is no answer
+        back = {"t0": 9.0, "t1": 4.0, "ttft": None}                                           # nor a call ending before it began
+        self.assertEqual(relay.latencies([odd, huge, inside, back, {"t0": 1.0, "t1": 3.0, "ttft": 0.5, "reply": "unread"}]),
+                         {"ttft": {"n": 1, "mean": 0.5, "p50": 0.5, "p99": 0.5}, "duration": {"n": 1, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 1})
+
+
 class CapTest(unittest.TestCase):
     """A relay of a run with a spending cap: a call is booked before it goes
     out and is not sent when it does not fit - the one answer that is the
@@ -367,10 +596,10 @@ class CapTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.up.shutdown()
 
-    def capped(self, cap, prices=None):
+    def capped(self, cap, prices=None, base=None):
         tmp = tempfile.mkdtemp()
         led = ledger.Ledger.create(os.path.join(tmp, "ledger", "ledger.json"), cap)
-        r = relay.Relay(self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
+        r = relay.Relay(base or self.base, "sk-real", os.path.join(tmp, "relay"), prices=prices or self.PRICES, ledger=led.path).start()
         self.addCleanup(r.stop)
         return r, led
 
@@ -475,6 +704,47 @@ class CapTest(unittest.TestCase):
             else:                                # it may have been billed: its whole booking kept
                 self.assertEqual(call["status"], 502)
                 self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])
+
+    def test_stop_cuts_off_a_reply_that_closes_its_connection_and_a_connection_never_answered(self):
+        # http.client hands the socket of a reply that closes its connection to the reply, and has none while it
+        # connects: the cut reached neither, and stop() gave up on the call, unrecorded, its booking held
+        self.enterContext(mock.patch.object(Upstream, "protocol_version", "HTTP/1.1"))
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        cert, key = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], check=True, capture_output=True)
+        tls = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)                          # a provider's, over TLS as theirs are
+        served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(cert, key)
+        tls.socket = served.wrap_socket(tls.socket, server_side=True)
+        threading.Thread(target=tls.serve_forever, daemon=True).start()
+        self.addCleanup(tls.server_close)
+        self.addCleanup(tls.shutdown)
+        self.enterContext(mock.patch.object(ssl, "_create_default_https_context", lambda: ssl.create_default_context(cafile=cert)))
+        full = socket.create_server(("127.0.0.1", 0), backlog=0)
+        self.addCleanup(full.close)
+        self.addCleanup(socket.create_connection(full.getsockname(), timeout=5).close)    # its queue full: no connect is answered
+        for base, mode in ((self.base, "stall"), (f"https://127.0.0.1:{tls.server_address[1]}/v1", "stall"),
+                           (f"http://127.0.0.1:{full.getsockname()[1]}/v1", "")):
+            with self.subTest(base=base):
+                r, led = self.capped(1.0, base=base)
+                caller = http.client.HTTPConnection(*r.server.server_address[:2], timeout=30)
+                self.addCleanup(caller.close)
+                caller.request("POST", "/u1/v1/chat/completions", json.dumps({"model": "m", "mode": mode, "messages": []}),
+                               {"Content-Type": "application/json"})
+                if mode:
+                    caller.getresponse()         # its headers passed on: the relay reads the reply
+                deadline = time.time() + 10
+                while not r.flying and time.time() < deadline:
+                    time.sleep(0.02)
+                with mock.patch.object(relay, "STOP_WAIT", 0.2):
+                    t = time.time()
+                    r.stop()
+                self.assertLess(time.time() - t, 5)
+                (call,) = r.calls("u1")
+                got = led.state()
+                self.assertEqual((call["status"], call.get("stopped"), got["held_usd"]), (502, True, 0))
+                self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"] if mode else 0)   # may have been billed; never sent
 
     def test_a_unit_asked_to_stop_books_nothing_and_a_200_with_no_reply_keeps_its_whole_booking(self):
         r, led = self.capped(1.0)
@@ -595,6 +865,10 @@ class CapTest(unittest.TestCase):
         self.assertEqual((refused.exception.code, refused.exception.headers.get("X-Nullius-Refused")), (402, "cap"))
         refused.exception.read()
 
+    def test_a_call_waits_for_the_calls_in_flight_past_descriptor_1023(self):
+        _past_descriptor_1023(self)              # its caller's connection there: still waiting, not taken for hung up
+        self.test_a_call_waits_for_the_calls_in_flight_and_is_refused_only_when_they_do_not_settle()
+
     def test_a_call_that_names_a_model_is_booked_on_any_route_and_a_ledger_that_fails_is_no_cap_reached(self):
         r, led = self.capped(1.0)
         req = urllib.request.Request(r.url("u1") + "/images/generations", data=json.dumps({"model": "m", "prompt": "a cat"}).encode(),
@@ -658,11 +932,20 @@ class CapTest(unittest.TestCase):
                 setattr(conn, step, mock.Mock(side_effect=error))
             return conn, False
 
-        for failing in (TimeoutError("timed out"), OSError(113, "No route to host"), ssl.SSLCertVerificationError("certificate verify failed")):
-            with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(connect=failing)):
+        for step, failing in (("connect", TimeoutError("timed out")), ("connect", OSError(113, "No route to host")),
+                              ("connect", ssl.SSLCertVerificationError("certificate verify failed")),
+                              ("send", ConnectionResetError(104, "Connection reset by peer"))):     # reset as it was written
+            with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(**{step: failing})):
                 self.assertEqual(self.post(r, "u1", body)[0], 502)
             got = led.state()
             self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"]), (0, 0.0, 0.0), failing)   # never sent: nothing kept
+        kept, _ = a_connection()
+        kept.sock = socket.socket()
+        kept.sock.close()                                                          # a kept connection its check fails on
+        r.pool.idle.append(kept)
+        self.assertEqual(self.post(r, "u1", body)[0], 502)
+        got = led.state()
+        self.assertEqual((got["held_usd"], got["unsettled_usd"], got["spent_usd"], kept.sock), (0, 0.0, 0.0, None))   # never sent, and closed
         with mock.patch.object(r.pool, "take", side_effect=lambda fresh=False: a_connection(getresponse=TimeoutError("timed out"))):
             self.assertEqual(self.post(r, "u1", body)[0], 502)
         got = led.state()
@@ -794,6 +1077,34 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(relay._usage({"completion_tokens_details": {"reasoning_tokens": 3}})["reasoning"], 3)
         self.assertEqual(relay._usage({"output_tokens_details": {"reasoning_tokens": 5}})["reasoning"], 5)
         self.assertEqual(relay._usage({"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 7}})["reasoning"], 7)
+
+    def test_reasoning_counted_apart_from_the_completion_is_output_too(self):
+        # xAI's usage: a total of prompt, completion and reasoning says the completion leaves the reasoning out
+        apart = {"prompt_tokens": 32, "completion_tokens": 9, "total_tokens": 135, "completion_tokens_details": {"reasoning_tokens": 94}}
+        self.assertEqual({k: relay._usage(apart)[k] for k in ("input", "output", "reasoning")}, {"input": 32, "output": 103, "reasoning": 94})
+        self.assertEqual(relay._usage({"input_tokens": 32, "output_tokens": 9, "total_tokens": 135,
+                                       "output_tokens_details": {"reasoning_tokens": 94}})["output"], 103)
+        # inside the completion, as OpenAI counts it, or with no total to tell: the completion is the output
+        self.assertEqual(relay._usage(dict(apart, completion_tokens=103))["output"], 103)
+        self.assertEqual(relay._usage({k: v for k, v in apart.items() if k != "total_tokens"})["output"], 9)
+
+    def test_a_usage_gives_only_the_counts_and_the_cost_that_are_numbers(self):
+        """A provider's word is read, never trusted: Python's json reads NaN and Infinity, and a count may be anything."""
+        none = {"input": 0, "output": 0, "cached": 0, "reasoning": 0}
+        odd = json.loads('{"prompt_tokens": "7", "completion_tokens": -3, "cost": NaN, "prompt_tokens_details": [1],'
+                         ' "completion_tokens_details": {"reasoning_tokens": true}, "cache_creation": 5}')
+        self.assertEqual(relay._usage(odd), none)
+        self.assertEqual(relay._usage({"prompt_tokens": 10 ** 400, "completion_tokens": 5.5, "cost": float("inf")}), none)
+        self.assertEqual(relay._usage({"input_tokens": 7, "cache_creation_input_tokens": "x", "cache_read_input_tokens": 2, "cost": -1}),
+                         dict(none, input=9, cached=2))
+        self.assertEqual(relay._usage({"prompt_tokens": 7, "completion_tokens": 5, "cost": 0.25}), dict(none, input=7, output=5, cost=0.25))
+        # a total that is no number says nothing of where the reasoning is counted
+        self.assertEqual(relay._usage({"total_tokens": True, "completion_tokens_details": {"reasoning_tokens": 1}}), dict(none, reasoning=1))
+        gemini = json.loads('{"promptTokenCount": "7", "toolUsePromptTokenCount": NaN, "candidatesTokenCount": -3,'
+                            ' "thoughtsTokenCount": true, "cachedContentTokenCount": [1]}')
+        self.assertEqual(relay._gemini_usage(gemini), none)
+        self.assertEqual(relay._gemini_usage({"promptTokenCount": 7, "candidatesTokenCount": 2, "thoughtsTokenCount": 3}),
+                         dict(none, input=7, output=5, reasoning=3))
 
 
 class ServeTest(unittest.TestCase):
@@ -932,7 +1243,9 @@ class KeptAlive(BaseHTTPRequestHandler):
                               {"retry-after": "7", "x-ratelimit-remaining-requests": "0"})
         if body.get("mode") == "quote-key":      # a refused key's 401 quotes it; streamed, in two parts that split it
             key = self.headers["Authorization"].split()[-1].encode()
-            said = b'{"error":{"message":"Incorrect API key provided: %s"}}' % key
+            said = b'{"error":{"message":"%sIncorrect API key provided: %s"}}' % (b"x" * body.get("pad", 0), key)
+            if body.get("plain"):
+                return self.reply(401, said[21:-3], "text/plain")
             if not body.get("stream"):
                 return self.reply(401, said, "application/json")
             said = b"data: %s\n\n" % said
@@ -1002,6 +1315,14 @@ class PassThroughTest(unittest.TestCase):
             self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
         self.assertEqual(len(set(KeptAlive.peers)), 1)
         self.assertEqual(r.pool.opened, 1)
+        time.sleep(0.2)
+        with mock.patch.object(relay._Pool, "IDLE", 0.1):       # idle past it: a NAT may have forgotten the flow
+            self.assertEqual(self.post(r, "u", "/chat/completions", {"model": "m", "messages": []})[0], 200)
+        self.assertEqual((r.pool.opened, len(KeptAlive.seen)), (2, 5))
+
+    def test_one_connection_carries_many_calls_past_descriptor_1023(self):
+        _past_descriptor_1023(self)
+        self.test_one_connection_carries_many_calls()
 
     def test_a_connection_the_provider_closed_is_replaced_once(self):
         r = self.relay(model="m")
@@ -1259,6 +1580,21 @@ class PassThroughTest(unittest.TestCase):
                     with open(os.path.join(folder, name), "rb") as f:
                         self.assertNotIn(b"sk-real", f.read(), (mode, name))
 
+    def test_a_quoted_key_is_cut_out_before_the_error_is_cut_to_length(self):
+        """The record keeps an error's first 300 characters, a text reply's first 200: a key quoted across
+        that cut left its first part in calls.jsonl, where no key shape tells redact it is one."""
+        key = "0f1e2d3c4b5a6978" * 4                  # no shape redact knows, as Together's
+        r = relay.Relay(self.base, key, tempfile.mkdtemp()).start()
+        self.addCleanup(r.stop)
+        for pad, plain in ((250, False), (160, True)):
+            status, _, _ = self.post(r, "u", "/chat/completions", {"model": "m", "mode": "quote-key", "pad": pad, "plain": plain})
+            self.assertEqual(status, 401)
+            self.assertIn("provided: [RED", r.calls("u")[-1]["error"])
+        for folder, _, names in os.walk(r.dir):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as f:
+                    self.assertNotIn(key[:12].encode(), f.read(), name)
+
     def test_a_run_refuses_such_a_key_before_it_starts(self):
         from nullius.standard.runner import run
         for key in ("sk-abc\r", " sk-abc", "\ufeffsk-abc", "sk-ab\u200bc"):
@@ -1320,6 +1656,28 @@ class ProcTest(unittest.TestCase):
         with self.assertRaisesRegex(jsonl.Failed, "no reply in 1 s"):
             q.request("x", timeout=1)
         q.close()
+
+    def test_a_program_that_ends_while_its_child_holds_its_stdout_is_reported_at_once(self):
+        code = "import os, subprocess, sys\nsys.stdin.readline()\nsubprocess.Popen(['sleep', '60'])\nos._exit(3)\n"
+        q = jsonl.Proc([sys.executable, "-c", code], self.tmp, dict(os.environ), os.path.join(self.tmp, "log2")).start()
+        self.addCleanup(q.close)
+        with self.assertRaisesRegex(jsonl.Failed, "x: the program ended without replying"):
+            q.request("x", timeout=60)                  # not "no reply in 60 s"
+
+    def test_a_request_the_program_does_not_read_ends_in_time_and_at_a_stop(self):
+        """Larger than the pipe holds: the write itself waits for the program."""
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                stopped = threading.Event()
+                q = jsonl.Proc([sys.executable, "-c", "import time; time.sleep(30)"], self.tmp, dict(os.environ),
+                               os.path.join(self.tmp, "log2"), stopped=stopped).start()
+                self.addCleanup(q.close)
+                if stop:
+                    threading.Timer(1, stopped.set).start()
+                before = time.time()
+                with self.assertRaises(CancelledError if stop else jsonl.NoReply):
+                    q.request("x", timeout=60 if stop else 1, history="x" * (1 << 20))
+                self.assertLess(time.time() - before, 10)
 
     @unittest.skipUnless(os.path.isdir("/proc"), "finding what holds the pipe reads /proc")
     def test_closing_stops_a_child_in_a_session_of_its_own_that_holds_its_stdout(self):

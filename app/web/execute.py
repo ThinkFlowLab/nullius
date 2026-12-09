@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from flask import abort, jsonify, request, url_for
-from nullius import execution, hosts, prerequisites, prices, providers, settings, workspace
+from nullius import execution, hosts, ondisk, prerequisites, prices, providers, settings, workspace
 from nullius.harbor import source as harbor_source
 from nullius.standard.backends import boat
 from nullius.standard.calls import ledger
 from nullius.standard.pages import recipe as standard_recipe
+from nullius.standard.requirements import network_requirements
 from nullius.standard.runner import rerun
 
 from .core import app
@@ -82,7 +84,7 @@ def start(body: dict):
 
 def credentials_for(provider, endpoint=None) -> dict:
     """Where a run's key and endpoint come from, as ``Plan`` fields, from the
-    provider's record: a recipe on a preset run provider (OpenAI, OpenRouter, Anthropic) is
+    provider's record: a recipe on a preset run provider (OpenAI, OpenRouter, Anthropic, Google) is
     sent to its own base, fixed, with its own key; one on a custom provider -
     or a provider this does not know - with that provider's base and key
     (``endpoint``, its id: none, MODEL_API_URL and MODEL_API_KEY), which such a
@@ -163,7 +165,7 @@ def _start_standard(recipe: dict, into: str = ""):
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=boat_size_problem, unpriced=unpriced)
+                                  boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
@@ -191,6 +193,25 @@ def unpriced(models: list) -> list:
     if time.monotonic() - _PRICED["at"] > 5:     # the builder asks at every keystroke: the list is read at most every five seconds
         _PRICED.update(at=time.monotonic(), rows=prices.table())
     return [m for m in models if m not in _PRICED["rows"]]
+
+
+_OUTSIDE = {}
+
+
+def endpoint_outside(choice: str):
+    """Why an Offline run on this machine refuses a provider's endpoint (``network_requirements.outside``), or
+    None: what its recipe is told at the Where step. The builder asks at every change: an answer is kept a
+    minute, and a name not answered within two seconds is left to the run."""
+    base = providers.record(choice, os.environ)["base"]
+    at, why = _OUTSIDE.get(base, (None, None))
+    if base and (at is None or time.monotonic() - at > 60):
+        said = []
+        asked = threading.Thread(target=lambda: said.append(network_requirements.outside(base)), daemon=True)
+        asked.start()
+        asked.join(2)
+        why = said[0] if said else None
+        _OUTSIDE[base] = (time.monotonic(), why)
+    return why
 
 
 _BOAT = {"at": 0.0, "key": None, "account": {}}
@@ -233,12 +254,10 @@ def begin(plans: list, into: str = "") -> tuple:
     if into:
         dest = os.path.join(shared.WS_HOME, into)
         manifest = os.path.join(dest, "workspace.json")
-        lock = os.path.join(shared.WS_HOME, f".{into}.lock")
         home = os.path.realpath(shared.WS_HOME)
         if any(os.path.islink(path) or os.path.commonpath([home, os.path.realpath(path)]) != home for path in (dest, manifest)):
             return [], "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.", 400
-        if ((os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest))
-                or os.path.islink(lock) or (os.path.exists(lock) and not os.path.isfile(lock))):
+        if (os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest)):
             return [], "The launch workspace conflicts with an existing file or folder.", 400
     for plan in plans:
         problem = plan.check()
@@ -337,7 +356,7 @@ def again_offer(job, ex) -> dict | None:
         return {"why": "Merged from its shards' jobs: run a task again in its shard's job."}
     if ex is None or ex.plan.runner != standard_recipe.HARNESS:
         return {"why": "Not started from here: no record of where it ran."}
-    if ex.state in execution.ALIVE or job.is_running or job.is_preparing:
+    if ex.state in execution.ALIVE or job.is_running:     # ended with no result.json: killed (rerun.killed)
         return {"why": "Still running: more tasks can be started once it has ended."}
     if ex.plan.host is not None and ex.plan.host.entry not in {h.entry for h in _hosts()}:
         return {"why": f"Its host, {ex.plan.host.label}, is no longer in Settings."}
@@ -393,7 +412,7 @@ def job_rerun(job_id):
                  settle=settle)              # with the record that starts it, as the run holds the cap then
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
-    except execution.Unreadable as e:
+    except (execution.Unreadable, ondisk.Busy) as e:
         return jsonify(ok=False, error=f"{e}. Nothing was started."), 503
     except OSError as e:
         return jsonify(ok=False, error=f"The run's record could not be saved ({e.strerror or e}): nothing was started. "
@@ -409,10 +428,16 @@ def job_cap(job, ex) -> dict | None:
         return None
     set_here = (ex.caps or {}).get(job.job_id) if ex is not None else None
     try:
-        got = rerun.budget(job.dir, cap=set_here)
+        got = rerun.budget(job.dir, _killed(job, ex), cap=set_here)
     except (OSError, ValueError, TypeError, KeyError):
         return None
     return got
+
+
+def _killed(job, ex) -> dict | None:
+    """Of a job whose run ended with no ``result.json``, the result its next run reads (``rerun.killed``); None
+    otherwise, for its own."""
+    return rerun.killed(job.dir) if job.is_preparing and ex is not None and ex.state not in execution.ALIVE else None
 
 
 @app.route("/job/<job_id>/cap", methods=["POST"])
@@ -436,7 +461,7 @@ def job_cap_change(job_id):
         cap = -1.0
     if not 0 < cap < float("inf"):
         return jsonify(ok=False, error="The spending cap is an amount in USD above zero."), 400
-    now = rerun.budget(j.dir, cap=cap)
+    now = rerun.budget(j.dir, _killed(j, ex), cap=cap)
     # nothing left (float noise included), or a cap that reads as the spend the page shows; a spend that is unknown
     # is not checked: the job's next run is refused until it is known
     if not now.get("unknown") and (now["left_usd"] <= 0 or ledger.usd(cap) == ledger.usd(now["spent_usd"])):
@@ -485,6 +510,24 @@ def run_stop(run_id):
     if ex is None:
         abort(404)
     ex.stop()
+    return jsonify(ok=True, **ex.summary())
+
+
+@app.route("/run/<run_id>/copy-back", methods=["POST"])
+def run_copy_back(run_id):
+    """The job an ended run left on its host copied here again (``Execution.copy_back``); the page polls its end."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    ex = execution.EXECUTIONS.get(run_id)
+    if ex is None:
+        abort(404)
+    try:
+        ex.copy_back()
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 409
+    except ondisk.Busy as e:
+        return jsonify(ok=False, error=str(e)), 503
     return jsonify(ok=True, **ex.summary())
 
 

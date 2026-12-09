@@ -12,21 +12,22 @@ class StandardWhere(CompilerCase):
              {"key": "default", "label": "Default", "spec": "4 vCPU, 8 GB", "memory_gb": 8, "why": None},
              {"key": "large", "label": "Large", "spec": "", "memory_gb": None, "why": "not during the free trial"}]
 
-    def draw(self, docker, edit="", backends=("local", "docker"), boat=None, slots=2, host=None):
+    def draw(self, docker, edit="", backends=("local", "docker"), boat=None, slots=2, host=None, after="html"):
         """standardWhere and what it calls, cut from the page script, run against the core: {benchmark backend: html};
-        ``edit``, JavaScript changing the recipe ``r`` first; ``boat``, why Boat cannot run here."""
+        ``edit``, JavaScript changing the recipe ``r`` first; ``boat``, why Boat cannot run here; ``after``, what to
+        give of each draw in place of its ``html``."""
         page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
         schema = dict(self.schema, hosts=[], standardHere={"docker": docker, "licences": {}, "host": host or {}, "boat": boat,
                                                            "boatSizes": self.SIZES, "boatSlots": slots})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                   + line("esc") + line("button") + cut("  const unitsOf = ", "  // the first clause") + line("words")
+                   + line("esc") + line("button") + line("field") + cut("  const unitsOf = ", "  // the first clause") + line("words")
                    + cut("  const tile = t =>", "  // The grids drawn by the server")
                    + cut("  const consentBox = ", "  async function hostReq(") + cut("  function benchOptions(", "  // Only credentials")
                    + "const out={};for(const b of C.standard().benchmarks)for(const backend of " + json.dumps(list(backends)) + "){"
                    + "const r=C.createStandard(b.key);r.backend=backend;" + edit
-                   + "try{out[b.key+' '+backend]=standardWhere(r);}catch(e){out[b.key+' '+backend]=String(e);}}"
+                   + "try{const html=standardWhere(r);out[b.key+' '+backend]=" + after + ";}catch(e){out[b.key+' '+backend]=String(e);}}"
                    + "process.stdout.write(JSON.stringify(out));")
         return json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
 
@@ -131,6 +132,70 @@ class StandardWhere(CompilerCase):
         gpu = self.draw(None, "r.bench_options={retriever:'flat-contriever-session'};")["longmemeval local"]
         self.assertIn('disabled aria-disabled="true" title="NVIDIA GPU cannot be provided in a container: choose local processes."', tile(gpu))
         self.assertNotIn("disabled", tile(self.draw(None, "r.bench_options={retriever:'flat-contriever-session'};r.others=['nop'];")["longmemeval local"]))     # Review's rule names setups only
+
+    def test_a_container_run_offers_the_network_tiers_and_none_over_a_setup_s_own_scripts(self):
+        here = ("schema.standardHere.networkTiers=[{key:'',label:'As granted'},{key:'offline',label:'Offline'},{key:'model',label:'Model only'},"
+                "{key:'allowlist',label:'Allowlist'}];schema.standardHere.networkPresets=[{key:'registries',label:'Package registries'}];")
+        cards = lambda html, attr: re.findall(r'<button [^>]*data-std-%s="(\w*)" aria-pressed="(\w+)"( disabled)?' % attr, html)
+        agent = here + "r.others=[C.standard().agents[0].key];"
+        got = self.draw(None, agent + "r.network='allowlist';r.network_allow=['registries'];r.network_hosts='example.com';", backends=("local", "container"))
+        html = got["humaneval container"]
+        self.assertEqual(cards(html, "network"), [("", "false", ""), ("offline", "false", ""), ("model", "false", ""), ("allowlist", "true", "")])
+        self.assertEqual(cards(html, "allow"), [("registries", "true", "")])
+        self.assertLess(html.rindex("data-std-network"), html.index("<h3>Allowlist</h3>"))      # its presets under their own head: no more tiers
+        self.assertLess(html.index("<h3>Allowlist</h3>"), html.index("data-std-allow"))
+        self.assertIn('data-field="network_hosts" type="text" value="example.com"', html)
+        # the licence servers are offered where an environment declares one for the agent, and nowhere else
+        both = here.replace("];", ",{key:'licences',label:'Licence servers'}];") + "r.others=[C.standard().agents[0].key];r.network='allowlist';"
+        self.assertEqual(cards(self.draw(None, both, backends=("container",))["humaneval container"], "allow"), [("registries", "false", "")])
+        licensed = both + "C.standardBench(r).environments.lab={needs_secrets:[{name:'LAB',to:'agent',kind:'server'}]};"
+        self.assertEqual(cards(self.draw(None, licensed, backends=("container",))["humaneval container"], "allow"),
+                         [("registries", "false", ""), ("licences", "false", "")])
+        self.assertNotIn("data-std-network", got["humaneval local"])               # held by containers alone
+        plain = self.draw(None, agent, backends=("container",))["humaneval container"]
+        self.assertEqual(cards(plain, "network")[0], ("", "true", ""))             # as granted, by default
+        self.assertNotIn("data-std-allow", plain)
+        self.assertNotIn("network_hosts", plain)
+        # a benchmark whose units boot VMs has no container to hold a tier: one chosen before goes with it
+        vms = self.draw(None, "r.network='allowlist';r.network_allow=['registries'];r.network_hosts='example.com';", backends=("container",),
+                        after="[r.backend,r.network,r.network_allow,r.network_hosts]")["osworld1 container"]
+        self.assertEqual(vms, ["local", None, None, None])
+        own = self.draw(None, here + "r.network='model';", backends=("container",))["humaneval container"]     # its Original setup
+        self.assertEqual(cards(own, "network")[1:], [(t, "false", " disabled") for t in ("offline", "model", "allowlist")])
+        # a saved recipe keeps its tier
+        kept = self.js("const r=C.fromJSON(JSON.stringify({...C.createStandard('humaneval'),backend:'container',network:'allowlist',"
+                       "network_allow:['registries'],network_hosts:'example.com'}));process.stdout.write(JSON.stringify([r.network,r.network_allow,r.network_hosts]));")
+        self.assertEqual(kept, ["allowlist", ["registries"], "example.com"])
+        # a preset no card shows could never be taken off: it goes as the recipe is read, and the page says so
+        presets = [{"key": "registries", "label": "Package registries"}, {"key": "licences", "label": "Licence servers"}]
+        read = self.js("const notes=[],r=C.fromJSON(JSON.stringify({...C.createStandard('humaneval'),backend:'container',network:'allowlist',"
+                       "network_allow:['teleport','registries','licences','registries']}),notes);process.stdout.write(JSON.stringify([r.network_allow,notes]));",
+                       dict(self.schema, standardHere={"networkPresets": presets}))
+        self.assertEqual(read, [["registries"], ["Removed teleport, Licence servers: not an allowlist preset of HumanEval."]])
+
+    def test_under_a_network_tier_an_agent_s_web_tools_are_shown_fixed(self):
+        """The Agent step's own options, standardForm cut from the page script and its other helpers stubbed: what the
+        run sets under a tier (no proxy holds a provider's own search) is no choice there."""
+        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
+        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
+        line = lambda name: re.search(r"^  const %s = .*$" % name, page, re.M).group(0) + "\n"
+        schema = dict(self.schema, standardHere={"networkAgentOptions": {"web_tools": "off"}})
+        program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
+                   + "const S=C.STEP;let step=S.agent;const benchOptions=()=>'',controlChips=()=>'',icon=()=>'',note=()=>'',tile=()=>'',"
+                     "settingsTabs=tabs=>tabs.map(t=>t[2]).join('');\n"
+                   + line("esc") + line("words") + line("fixed") + cut("  const unitsOf = ", "  // the first clause")
+                   + cut("  function standardForm(", "  function benchLimits(")
+                   # the first agent that fits and has both settings, whichever the catalogue holds
+                   + "const o=C.standardOthers(C.createStandard('humaneval')).find(o=>!o.why.length&&(o.options||{}).web_tools&&(o.options||{}).reasoning_effort);"
+                     "const x=o.options.web_tools,out={said:[x.label,(x.names||{}).off||'off']};"
+                     "for(const network of ['','model']){const r=C.createStandard('humaneval');r.others=[o.key];"
+                     "r.backend='container';if(network)r.network=network;out[network]=standardForm(r);}process.stdout.write(JSON.stringify(out));")
+        got = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
+        label, off = got["said"]
+        self.assertIn('<select data-std-option="web_tools"', got[""])
+        self.assertNotIn('data-std-option="web_tools"', got["model"])
+        self.assertIn(f'<span class="ui-field-copy">{label}</span><span class="nb-fixed">{off} (Network)</span>', got["model"])
+        self.assertIn('data-std-option="reasoning_effort"', got["model"])                     # its other settings stay its own
 
     def test_docker_names_the_public_web_proxy_only_for_an_agent_whose_environment_declares_network(self):
         networked = {b["key"] for b in self.schema["standard"]["benchmarks"]

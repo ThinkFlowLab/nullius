@@ -96,6 +96,8 @@ def job_row(job: parse.Job) -> dict:
         "adjusted_solve_rate": job.adjusted_solve_rate,
         # the mean graded score, over the trials run: a benchmark scored, not solved, has it and no rate
         "mean_score": job.mean_score,
+        # the scored trials at the full score, between and at zero; None when one is off the 0 to 1 scale
+        "score_bands": job.score_bands,
         "started_at": _stamp(job.started_at),
         "finished_at": _stamp(job.finished_at),
     }
@@ -113,12 +115,16 @@ def job_detail(job: parse.Job) -> dict:
     data["mean_score_planned"] = job.mean_score_planned
     data["score_summary"] = job.score_summary
     data["complement"] = job.complement
+    data["latency"] = by_call.latency(t.dir for t in job.trials)      # over every call of its trials, as its page's Latency
+    data["by_role"] = job.by_role                                     # its trials' model usage by who called, as its page's By role
+    data["narrowed"] = parse.narrowed_in(job.trials)                  # by grant its network tier narrowed, in how many trials
     for trial, raw in zip(job.trials, data["trials"]):
         raw["outcome_label"] = trial.outcome_label
         raw["ended_label"] = trial.ended_label
         raw["is_infra"] = trial.is_infra
         raw["is_regression"] = trial.is_regression
         raw["has_trace"] = trial.has_trace
+        raw["by_role"] = trial.by_role
         raw["started_at"] = _stamp(trial.started_at)
         raw["finished_at"] = _stamp(trial.finished_at)
         raw["phases"] = {k: [_stamp(a), _stamp(b)] for k, (a, b) in trial.phases.items()}
@@ -134,6 +140,7 @@ def _trial_record(trial: parse.Trial) -> dict:
     raw["is_infra"] = trial.is_infra
     raw["is_regression"] = trial.is_regression
     raw["has_trace"] = trial.has_trace
+    raw["by_role"] = trial.by_role
     raw["started_at"] = _stamp(trial.started_at)
     raw["finished_at"] = _stamp(trial.finished_at)
     raw["phases"] = {k: [_stamp(a), _stamp(b)] for k, (a, b) in trial.phases.items()}
@@ -151,7 +158,7 @@ def trial_detail(job: parse.Job, trial: parse.Trial) -> dict:
     vocab = trial.vocab
     doc = {"job_id": job.job_id, "trial": _trial_record(trial),
            "vocab": {"gained": vocab.gained, "held": vocab.held, "has_patch": vocab.has_patch},
-           "trajectory": None, "steps": []}
+           "traffic": parse.traffic(job, trial), "trajectory": None, "steps": []}
     if not trial.has_trajectory:
         return doc
     traj = trajectory.load(trial.trajectory_path)
@@ -180,6 +187,42 @@ def _secs(value) -> str:
     return "—" if value is None else f"{value:.2f}s"
 
 
+def _latency_lines(latency: dict) -> list:
+    """A trial's or a job's latency as the pages' Latency table says it, under its name: a line a measure, indented
+    as its row is; none when no call was timed."""
+    rows = [f"    {'  ' * depth}{label}: {x['n']} call{'' if x['n'] == 1 else 's'} · mean {parse.lasted(x['mean'])} · "
+            f"p50 {parse.lasted(x['p50'])} · p99 {parse.lasted(x['p99'])}" for key, label, depth in parse.LATENCY if (x := latency.get(key))]
+    return ["  latency:", *rows] if rows else []
+
+
+def _role_lines(rows: list) -> list:
+    """A trial's or a job's model usage by role as the pages' By role table says it: a line a role, indented as its
+    row is; none when the agent alone called."""
+    out = ["  by role:"] if rows else []
+    for r in rows:
+        timed = "".join(f" · mean {name} {'—' if r[key] is None else parse.lasted(r[key])}"        # no call took it: its cell's dash
+                        for key, name in (("ttft", "TTFT"), ("duration", "duration")))
+        out.append(f"    {'  ' * r['depth']}{r['label']}: {r['calls']} call{'' if r['calls'] == 1 else 's'} · input {r['input']} · "
+                   f"output {r['output']} · cost {'—' if r['cost_usd'] is None else '$%.4f' % r['cost_usd']}{timed}")
+    return out
+
+
+def _wheel_lines(wheels: list) -> list:
+    """Each wheel of its definition's folder a job's agent or Module was installed with, as the page's Wheel rows
+    say it: the file's name, then the start of its sha256."""
+    return [f"  wheel: {w['path'].rpartition('/')[2]} {w['sha256'][:12]}" for w in wheels]
+
+
+def _network_lines(tier: str, narrowed: list, traffic: dict = None) -> list:
+    """A job's or a trial's network tier and what it narrowed, then what a trial's proxies let through and refused
+    (``parse.traffic``), as the pages' Network rows and table say them; none with nothing to say."""
+    said = " · ".join(filter(None, [tier, "narrowed: " + ", ".join(narrowed) if narrowed else ""]))
+    rows = [f"    {r['phase']} {r['host']}:{r['port']}: "
+            + " · ".join(f"{name} {r[name]}" for name in ("allowed", "refused", "unreachable") if r[name])
+            for r in (traffic or {}).get("rows", [])] + [f"    {note}" for note in (traffic or {}).get("notes", [])]
+    return ["  network:" + (f" {said}" if said else ""), *rows] if said or rows else []
+
+
 def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     doc = trial_detail(job, trial)
     t, vocab = trial, doc["vocab"]
@@ -198,11 +241,14 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     if checks:
         print("  checks: " + " · ".join(checks))
     cost = "—" if t.cost_usd is None else f"${t.cost_usd:.4f}"
+    thought = (doc["trajectory"] or {}).get("total_reasoning_tokens")
     print(f"  usage: input {t.n_input_tokens} · cached {t.n_cache_tokens} · "
-          f"output {t.n_output_tokens} · cost {cost} (estimated)")
+          f"output {t.n_output_tokens}{'' if thought is None else f' (reasoning {thought})'} · cost {cost} (estimated)")
     print(f"  time: total {_secs(t.dur_total)} · env {_secs(t.dur_env)} · "
           f"setup {_secs(t.dur_agent_setup)} · agent {_secs(t.dur_agent)} · "
           f"verifier {_secs(t.dur_verifier)}")
+    for line in _latency_lines(t.latency) + _role_lines(t.by_role) + _network_lines(t.network_tier, t.narrowed, doc["traffic"]):
+        print(line)
     print(f"  evidence: trajectory {'recorded' if t.has_trajectory else 'absent'} · "
           f"trace {'recorded' if t.has_trace else 'absent'} · "
           f"reward {'recorded' if t.reward is not None else 'absent'}")
@@ -262,13 +308,16 @@ def _emit(doc) -> None:
 
 
 def _load(roots, newest_first=True) -> list | None:
-    """The jobs under *roots*, or None (said on stderr) when a root is missing.
+    """The jobs under *roots*, or None (said on stderr) when a root is missing;
+    one that cannot be searched is said and passed over, as Runs does.
     ``newest_first``: ``parse.load_all``'s."""
     missing = [r for r in roots if not os.path.isdir(r)]
     if missing:
         for r in missing:
             print(f"no such directory: {r}", file=sys.stderr)
         return None
+    for r in parse.unsearched(roots):
+        print(f"cannot search {r}: its runs are not listed", file=sys.stderr)
     return parse.load_all(roots, newest_first)
 
 
@@ -354,6 +403,12 @@ def _show(args) -> int:
     mix = " · ".join(f"{k} {v}" for k, v in row["counts"].items() if v)
     if mix:
         print(f"  outcomes: {mix}")
+    bands = row["score_bands"]
+    if bands:
+        print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
+    for line in (_latency_lines(by_call.latency(t.dir for t in job.trials)) + _role_lines(job.by_role)
+                 + _wheel_lines(job.identity.get("wheels") or []) + _network_lines(job.network_tier, job.narrowed)):
+        print(line)
     summary = job.score_summary
     if summary:
         print(f"  score over {summary['units']} complete units: mean {summary['mean']:.4f}, best of {summary['attempts']} {summary['best']:.4f}"

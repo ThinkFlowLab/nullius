@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 
+from nullius import identity
 from nullius.runs import failure_analysis as fa
 from tests.test_comparison import job, trial
 
@@ -134,6 +135,21 @@ class File(unittest.TestCase):
         for t in threads:
             t.join()
         self.assertEqual(len(fa.load(self.dir).labels), 20)
+
+    def test_a_writer_waits_for_a_hold_of_the_profile_then_finds_its_job_gone(self):
+        said = []
+        def label():
+            try:
+                fa.update(self.dir, lambda x: x.set_label("t__1", "model", by="ann"))
+            except OSError as e:
+                said.append(type(e).__name__)
+        writer = threading.Thread(target=label)
+        with identity.held():                                 # a Delete, about to move the job
+            writer.start(); writer.join(0.3)
+            self.assertTrue(writer.is_alive(), "the writer did not wait for the profile's lock")
+            os.rmdir(self.dir)
+        writer.join(2)
+        self.assertEqual((said, os.path.exists(self.dir)), (["FileNotFoundError"], False))
 
     def test_a_file_of_another_kind_or_with_a_bad_value_is_refused(self):
         for body in ({"schema": "other"}, {"schema": fa.SCHEMA, "labels": {"t": {"label": "luck"}}},

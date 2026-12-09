@@ -104,6 +104,8 @@ def counts_of(wss) -> dict:
     recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
     out = {}
     for ws in filter(workspace.readable, wss):
+        if parse.unsearched(workspace.walked(ws)):
+            continue
         try:
             out[ws.name] = _counts(ws, recs, cat)
         except OSError:
@@ -189,15 +191,17 @@ def workspace_delete(name):
     except ValueError as e:
         flash(str(e), "error")
         return redirect(url_for("workspaces_page"))
+    kept = []
     try:
-        removed = workspace.delete(shared.WS_HOME, name)
-    except ValueError as e:                # a folder of it could not be read meanwhile: nothing removed, still open
-        flash(str(e), "error")
+        removed = workspace.delete(shared.WS_HOME, name, kept)
+    except (OSError, ValueError) as e:     # going, a folder of it could not be read or moved meanwhile: nothing removed, still open
+        flash(getattr(e, "strerror", None) or str(e), "error")
         return redirect(url_for("workspaces_page"))
     if removed and ws is not None and ws.name == name:
         shared.close_workspace(save=False)          # its folder is gone: nothing to save into
     if removed:
-        flash(Markup(f'Removed workspace <span class="mono">{escape(name)}</span>; its job roots are untouched.'), "")
+        flash(Markup('Removed workspace <span class="mono">{}</span>; its job roots are untouched').format(name)
+              + "".join(f"; {k}" for k in kept) + ".", "error" if kept else "")
     else:
         flash(Markup(f'No workspace called <span class="mono">{escape(name)}</span>.'), "error")
     return redirect(url_for("workspaces_page"))

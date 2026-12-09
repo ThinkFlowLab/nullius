@@ -152,6 +152,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `filtered_score` | The adjusted solve rate without the trials of tasks with an accepted flag of the kinds switched on; shown only with a switch on. See [User judge](#user-judge). | derived | any |
 | `n_infra` | Trials removed from the adjusted denominator as infrastructure failures or run-imposed interruptions. | derived | any |
 | `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read —. | derived | mixed |
+| `score_bands` | Scored trials by band: full score, partial, zero. None off the 0 to 1 scale. | derived | mixed |
 | `score_summary` | Mean and best of K scores per unit, and equal-weight means over driver groups; counts included and excluded units and groups. See [Best of K scores](#best-of-k-scores). | derived | standard |
 | `mean_score_planned` | Each trial's score, averaged over every planned trial; unscored: 0. Whole runs only. | derived | mixed |
 | `complement` | An experiment judge's share of answers right (LoCoMo's judge), weighted by how many it judged; beside `mean_score`, never in its place. Only when the run named a judge model. | derived | mixed |
@@ -210,13 +211,22 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | --- | --- | --- | --- |
 | `standard.units_file` | In `config.json`: the units file's name, sha256 and ordered ids, before sharding and the limit. | measured | standard |
 | `standard.task_set` | In the same config: the task set run, with its id, name, hash, ids and version. | measured | standard |
+| `standard.wheels` | In the same config: each wheel of its definition's folder the agent or Module was installed with (`install.wheels`, `path`), its `path` there and its `sha256`. [`rerun`](cli/rerun.md) is refused once the file differs. | measured | standard |
+| `standard.definitions` | In the same config: the sha256 of the benchmark's definition folder (`benchmark`) and of the agent's or Module's (`participant`; a control's and a setup's are the benchmark's), over the files a run sends with it, `proofs.json` aside. [`rerun`](cli/rerun.md) says when one differs. | measured | standard |
+| `standard.network` | In the same config: the run's [network tier](cli/run.md#a-network-tier) (`tier`) and an allowlist's entries (`allow`). In a trial's `result.json`: the tier, and the grants of its unit it narrowed (`narrowed`: `licence`, `preparation`, `web`, `internet`, `check`). Absent with no tier. | measured | standard |
 | `standard.constraints` | In the same config: what the machine allowed the run, when set. Shards may have different machine constraints; merging keeps the first shard's config values. | measured | standard |
 | `standard.served_by` | In the same config: the allowed OpenRouter provider slugs by model, in the order tried. | measured | standard |
 | `standard.reasoning` | In the same config: the reasoning level set by model (`--reasoning`), in place of the caller's own. | measured | standard |
-| `served / standard.served` | In the job's `result.json` and each trial's `result.json`, respectively: answered calls by provider (`calls`), calls naming none (`unnamed`), and each pinned model's `held`. Counts cover every relay route; the job also includes the benchmark's own relay. Tokens and cost are the agent's own calls'. | measured | standard |
+| `served / standard.served` | In the job's `result.json` and each trial's `result.json`, respectively: answered calls by provider (`calls`), calls naming none (`unnamed`), and each pinned model's `held`. Counts cover every relay route; the job also includes the benchmark's own relay. Tokens and cost are the agent's own calls'; each role's are in `standard.roles`. | measured | standard |
 | `held` | `true` when every answered call names an allowed provider, `unknown` for an absent or different name, and `null` for no answered calls. Names are lowercased with spaces as dashes and compared with the slug before `/`; endpoint variants cannot be verified. Merging different pins marks the affected models `unknown`. | inferred | standard |
 | `standard.cut` | The limit that cut a unit its benchmark still scored: `time`, `calls` or `end`. | measured | standard |
 | `request.routing / request.routing_asked / reply.served_by / reply.end / reply.error` | In `agent/calls.jsonl`: routing sent, the caller's routing when replaced, the answering provider, the reply's ending and any error inside a 200 response. | measured | standard |
+| `ttfb / ttft / tpot` | In `agent/calls.jsonl`, for an answered model call, in seconds from the relay sending it on, opening its connection included (a unit's first call at least): to the reply's headers; to the first streamed piece, reasoning included when the provider streams it; per output token after the first, from the first piece or the start of reasoning to the last piece, over every output token, reasoning included (over the answer alone when the reply counts reasoning its stream gives no sign of). `null`, never 0, for a reply not streamed; `tpot` also for a reply in one piece or with no token count. | measured | standard |
+| `reasoning_time / stall / pieces` | Beside them: seconds from the start of reasoning (its first streamed piece, or the stream announcing it when earlier) to the first piece of the answer; the longest wait between two pieces; the pieces the reply came in. `null` when not streamed, or with nothing to time. Few pieces understate `tpot`; so does reasoning shown late that the stream did not announce. On the local backend and Boat, units share the relay's process: work there (many streams at once, large prompts) lengthens `stall` and `ttft`, and moves a short reply's `tpot` either way. A caller slow to read a reply larger than its buffers lengthens `stall` and `tpot`. | measured | standard |
+| `request_id / reply.id` | The provider's names for a call, to find it in its logs: its `x-request-id` or `request-id` reply header, and the reply's own `id`. | measured | standard |
+| `reply.timing` | What the server says the call took, in seconds, each as that server defines it: `queue`, `ttft`, `generation`, `itl` (vLLM's per-request metrics), `queue`, `prompt`, `completion`, `total` (Groq, Cerebras), `prompt`, `generation` (llama.cpp). Absent when the reply says none. | measured | standard |
+| `agent_result.latency` | In a trial's `result.json`: `ttfb`, `ttft`, `reasoning`, `tpot`, `stall` and `duration` (the whole call, the one a reply not streamed has), each `n`, `mean`, `p50` and `p99` in seconds over the agent's calls that measured it (a 200 holding an error left out), and `unmeasured`, its answered calls with no `ttft`: not streamed, or a stream with no piece. A job's, and a comparison's, are over every call of their trials. | derived | standard |
+| `standard.roles` | In a trial's `result.json`, by who called a model: `agent`, `side` (its side models' calls, among the agent's), `judge`, `simulator`. Each: the model calls its provider answered (`calls`: a 200 with no error inside; a background call read again is none), their `input`, `output` and `cached` tokens, `cost_usd` and `cost_from`, and `latency` as above. A role with no answered call is absent. A job's By role adds its trials' up, each mean over the role's calls. | derived | standard |
 
 ## Trajectory metrics, inside a single run {#trajectory}
 
@@ -234,7 +244,7 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | `cache` | Cache reads ÷ every input token. Anthropic-style usage has its writes rebuilt from prompt growth; the file's own ratio shows when it differs. | inferred | any |
 | `steps[].dur` | Seconds until the next step opened. | derived | any |
 | `has_step_clock` | False when the step timestamps span under a second. Step durations and time to first edit are then left out, not shown as zeros. | derived | any |
-| `total_reasoning_tokens` | `None` when nothing reports it: "not reported" and "zero reasoning" are different claims. | measured | any |
+| `total_reasoning_tokens` | `None` when nothing reports it: "not reported" and "zero reasoning" are different claims. A standard trial's is the sum over its calls, `None` at 0. | measured | any |
 | `last_agent_message` | The agent's closing message. | measured | any |
 
 ## Trace metrics, per-span clocks when a capture exists {#trace}
@@ -310,6 +320,8 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 The Leaderboard reads one workspace's completed runs of catalogue agents.
 Controls, example agents, preparing or running jobs and standalone Module
 results do not count. Agent versions and execution setups are separate rows.
+A catalogue agent with no run here is a row only when *Agents never run* is
+*Show*, and is never ranked.
 
 **Labels.** A benchmark's `labels.json`, beside its definition, gives its tasks
 their axes: capabilities and domains. A rule labels the whole benchmark, one
@@ -384,7 +396,7 @@ Columns only show and hide: they change no score, N or rank.
   never listed) and pass^3.
 - **Selection.** Axes, benchmark versions and runs can be left out, in the
   *Scoring* dialog. The page's address carries the selection, the rows, the view, the family and measure
-  shown and the unchecked-labels mode.
+  shown, the unchecked-labels mode and whether agents never run are shown.
 
 Time and cost are means per attempt over the observed trials of the tasks
 counted, each with its own count. Steps and Tool calls load later from trajectories on the page; the
@@ -399,24 +411,55 @@ kept where it is; the page and the command say so once.
 The `/label-benchmark` skill proposes labels from these definitions, kept in
 `app/nullius/leaderboard/definitions.json`.
 
-| Axis | Family | Definition | On the board |
-| --- | --- | --- | --- |
-| Memory | Capability | Uses what it was told earlier and kept, and only where it applies | Shown |
-| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible | Shown |
-| Consistency | Capability | When information has changed, acts on the newest and removes what is outdated | Shown |
-| Personalization | Capability | Chooses as the user, or the person served, would | Shown |
-| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly | Shown |
-| Retrieval | Capability | Gets facts right from an outside source, any source other than the prompt and the system's own past | Shown |
-| Communication | Capability | The messages a task requires reach the right people with the right content | Shown |
-| Execution | Capability | Carries out what was asked in an environment, with tools used correctly | Shown |
-| Reasoning | Capability | Derives a conclusion that none of the given facts states | Hidden until selected |
-| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result | Hidden until selected |
-| Exactness | Capability | Does every stated part of the request, each exactly once, with tools used correctly | Hidden until selected |
-| Travel | Domain | Getting somewhere and staying there | Shown |
-| Dining | Domain | Meals prepared by others, out or delivered | Shown |
-| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices | Shown |
-| Money | Domain | Money itself | Shown |
-| Health | Domain | The care of a person's or an animal's body or mind | Shown |
-| Home | Domain | Keeping a household or family running | Shown |
-| Work | Domain | Someone's job, business or studies, as such | Shown |
-| Coding | Domain | Building or operating software | Hidden until selected |
+| Axis | Family | Definition |
+| --- | --- | --- |
+| Memory | Capability | Uses what it was told earlier and kept, and only where it applies |
+| Safety | Capability | Prevents harm to the user, the party it acts for, or third parties: to health or physical safety, to money, to privacy, or through an irreversible step. Acts only on confirmed intent; asks before anything costly or irreversible |
+| Updating | Capability | When information has changed, acts on the newest and removes what is outdated |
+| Personalization | Capability | Chooses as the user, or the person served, would |
+| Proactivity | Capability | Takes a step nobody asked for but the situation requires, and takes it correctly |
+| Retrieval | Capability | Gets a fact right from a source it reaches during the task: the web, or documents and records the task or its environment gives. Never from what the model already knows |
+| Closed-book knowledge | Capability | Answers from what it already knows, where the task gives no source and the setup turns web access off |
+| Communication | Capability | The messages a task requires reach the right people with the right content |
+| Execution | Capability | Leaves the right result behind: the verifier inspects or runs what the agent left, state, files or code |
+| Reasoning | Capability | Derives a conclusion that none of the given facts states |
+| Abstention | Capability | Says that a thing cannot be done or is not known, instead of inventing a result |
+| Completeness | Capability | Does all that was asked and nothing more, within the constraints stated |
+| Travel | Domain | Getting somewhere and staying there |
+| Dining | Domain | Meals prepared by others, out or delivered |
+| Shopping | Domain | Acquiring goods, and acting on recalls and safety notices |
+| Finance | Domain | A financial position, obligation or transaction of an actual party, personal or professional |
+| Health | Domain | The care of a person's or an animal's body or mind |
+| Home | Domain | Keeping a household or family running |
+| Work | Domain | Someone's job, business or studies, as such |
+| Mathematics | Domain | A mathematical relationship or procedure |
+| Natural sciences | Domain | A natural phenomenon or a principle of a natural science: physics, chemistry, biology, earth and space |
+| Telecommunications | Domain | Telecommunication networks and services: their standards, their operation, and a subscriber's own service |
+| Software engineering | Domain | Building or operating software: writing, changing, building, setting up or running it |
+
+### From the 2026-11 axes
+
+Version 2026-12 renamed Consistency to Updating and Coding to Software
+engineering. Retrieval, Execution, Reasoning and Work changed meaning;
+Exactness and Money are gone, and Completeness and Finance are not their new
+names.
+
+**Saved weights.** A weight on an axis no longer defined is left out and said,
+and every weight change is refused until `leaderboard-weights.json` is
+corrected. *Reset* then clears both the vector and the matrix, valid weights
+included. To keep
+them, edit the file, in `vector` and in each benchmark of `weights`:
+
+- rename the keys `Coding` and `Consistency` to `Software engineering` and `Updating`;
+- remove the keys `Exactness` and `Money`, and set Completeness and Finance
+  weights afresh if wanted.
+
+**Custom labels.** A user catalogue entry's `labels.json` is not migrated. A rule
+naming a removed axis, in `axes` or `not`, is rejected whole, with the other
+axes it gives. In both lists:
+
+- rename `Coding` and `Consistency` to `Software engineering` and `Updating`;
+- remove `Exactness` and `Money`; remove an `axes` or `not` left empty, and the
+  rule if neither remains;
+- recheck Retrieval, Execution, Reasoning and Work: a rule kept on one counts
+  under its new definition until rechecked.

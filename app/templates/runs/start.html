@@ -7,6 +7,7 @@
 {# Build a run or open an existing workspace. #}
 <div class="start">
   {{ page_head('Runs', sub='0 runs') }}
+  {% for root in unsearched %}<p class="alert warn">Cannot search <span class="mono">{{ root }}</span>: its runs are not listed.</p>{% endfor %}
 
   <div class="start-ways">
     <section class="start-card" aria-labelledby="start-build">

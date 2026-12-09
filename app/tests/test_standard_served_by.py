@@ -38,7 +38,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sta
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PIN = {"order": ["prov-a", "prov-b/fp8"], "allow_fallbacks": False}
 KEY = "or-test-relay-key-0123456789"
-NEW = ("served_by", "end", "error")
+NEW = ("served_by", "end", "error", "id", "timing")
 
 
 def sse(*events) -> bytes:
@@ -190,17 +190,18 @@ class TheRelay(WithUpstream):
         # OpenRouter's one field for both of its APIs; on and off where a model has no levels
         for path, level, want in (("/chat/completions", "high", {"effort": "high"}), ("/responses", "off", {"enabled": False}),
                                   ("/chat/completions", "on", {"enabled": True})):
-            req = {"model": "m", "reasoning_effort": "low", "reasoning": {"exclude": True, "max_tokens": 9}}
+            req = {"model": "m", "reasoning_effort": "low", "reasoning": {"exclude": True, "max_tokens": 9, "context": "all_turns"}}
             relay.think(req, path, level, routed=True)
-            self.assertEqual(req, {"model": "m", "reasoning": {"exclude": True, **want}})
+            self.assertEqual(req, {"model": "m", "reasoning": {"exclude": True, "context": "all_turns", **want}})
         req = {"model": "m", "thinking": {"type": "enabled", "budget_tokens": 2048}}
         relay.think(req, "/messages", "off", routed=False)
         self.assertEqual(req, {"model": "m", "thinking": {"type": "disabled"}})
         # elsewhere off sends no reasoning field, which a model with no levels refuses, "none" included; none sends "none"
         for path, level, want in (("/responses", "off", {}), ("/chat/completions", "off", {}),
-                                  ("/responses", "none", {"reasoning": {"summary": "auto", "effort": "none"}}),
+                                  # a level replaces the caller's alone: a client's API may refuse a call without the rest
+                                  ("/responses", "none", {"reasoning": {"summary": "auto", "context": "all_turns", "effort": "none"}}),
                                   ("/chat/completions", "none", {"reasoning_effort": "none"})):
-            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto"}}
+            req = {"model": "m", "reasoning": {"effort": "low", "summary": "auto", "context": "all_turns"}}
             relay.think(req, path, level, routed=False)
             self.assertEqual(req, {"model": "m", **want}, (path, level))
 
@@ -291,6 +292,25 @@ class TheRelay(WithUpstream):
         self.assertEqual(relay.reply_facts("/chat/completions", b"not json", False), {})
         self.assertEqual(relay.reply_facts("/chat/completions", b"data: [1]\n\ndata: {\"error\": 5}\n\n", True), {})
 
+    def test_a_reply_of_a_shape_no_api_gives_reaches_its_caller_and_is_recorded(self):
+        """An event that is no object is skipped and the rest of its stream read; a field of another type leaves the
+        reply unread. Either way the caller has the reply as it came, and the call its record."""
+        r = self.relay(model="m-run")
+        usage = relay._usage({"prompt_tokens": 3, "completion_tokens": 1})
+        odd = [(b"data: null\n\n" + CHAT_SSE, True, usage), (b'data: "x"\n\ndata: [1, 2]\n\ndata: 7\n\n' + CHAT_SSE, True, usage),
+               (b'data: {"choices": 5}\n\n' + CHAT_SSE, True, None),
+               (b'data: {"choices": [{"delta": {"tool_calls": [3]}}]}\n\n' + CHAT_SSE, True, None),
+               (b'data: {"type": "content_block_start", "content_block": "x"}\n\n' + CHAT_SSE, True, None),
+               (json.dumps({"choices": [5]}).encode(), False, None),
+               (json.dumps({"choices": [{"message": {"content": "ok", "tool_calls": "x"}}]}).encode(), False, None)]
+        for n, (body, streamed, said) in enumerate(odd, 1):
+            for asked in {streamed, True}:       # a reply that is no stream, to a caller that asked for one too
+                with self.subTest(body=body, asked=asked):
+                    Upstream.next = (200, "text/event-stream" if streamed else "application/json", body)
+                    self.assertEqual(post(r.url(f"u{n}{asked:d}") + "/chat/completions", body_for("/chat/completions", asked)), body)
+                    calls = r.calls(f"u{n}{asked:d}")
+                    self.assertEqual([(c["status"], c["reply"].get("usage")) for c in calls], [(200, said)])
+
     def test_a_failed_responses_stream_is_read_beside_its_facts(self):
         """The facts are read apart: a failed Responses stream's text, tool calls and usage are read from its
         ``response.failed`` event, its error beside them."""
@@ -302,6 +322,21 @@ class TheRelay(WithUpstream):
         self.assertEqual(relay.read_reply("/responses", body, True), {"text": "x", "tool_calls": [], "usage": relay._usage({"input_tokens": 5, "output_tokens": 2})})
         self.assertEqual(relay.reply_facts("/responses", body, True),
                          {"end": "failed", "error": {"code": "server_error", "message": "failed"}})
+
+    def test_a_stream_is_cut_into_events_at_its_line_ends_alone(self):
+        """A JSON string may hold U+2028, U+2029 or U+0085 unescaped: an event holding one is still one event."""
+        raw = lambda *events: b"".join(b"data: " + json.dumps(e, ensure_ascii=False).encode() + b"\r\n\r\n" for e in events)
+        text, usage = "a\u2028b\u2029c\u0085d", relay._usage({"input_tokens": 5, "output_tokens": 2})
+        chat = raw({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+        whole = {"object": "response", "status": "completed", "usage": {"input_tokens": 5, "output_tokens": 2},
+                 "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
+        messages = raw({"type": "message_start", "message": {"usage": {"input_tokens": 5, "output_tokens": 0}}},
+                       {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}},
+                       {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}})
+        for path, body, end in (("/chat/completions", chat, "stop"), ("/responses", raw({"type": "response.completed", "response": whole}), "completed"),
+                                ("/messages", messages, "end_turn")):
+            self.assertEqual(relay.read_reply(path, body, True), {"text": text, "tool_calls": [], "usage": usage}, path)
+            self.assertEqual(relay.reply_facts(path, body, True), {"end": end}, path)
 
     def test_an_error_inside_a_200_is_recorded_and_changes_nothing_else(self):
         """Recorded beside the reply as it was read; the call keeps its status, no ``error`` of the record's own
@@ -469,6 +504,9 @@ class TheRun(WithUpstream):
         with self.assertRaisesRegex(run.Refused, "names m-other, which this run does not call"):
             self.make(reasoning={"m-1": "high", "m-other": "low"})
         self.assertEqual(self.make(provider="openai", env={"OPENAI_API_KEY": "sk-x"}, reasoning={"m-1": "high"}).reasoning, {"m-1": "high"})
+        gemini = dict(self.a, model=dict(self.a.get("model") or {}, apis=["gemini"]))      # its calls in Gemini's own API: never set
+        with self.assertRaisesRegex(run.Refused, r"--reasoning m-1: called in Gemini's own API"):
+            self.make(other=gemini, provider="google", env={"GOOGLE_API_KEY": "g"}, reasoning={"m-1": "high"})
 
     def test_a_provider_that_routes_no_model_to_several_is_refused_before_any_unit(self):
         for provider, env in (("openai", {"OPENAI_API_KEY": "sk-x"}), ("anthropic", {"ANTHROPIC_API_KEY": "x"}),
@@ -583,9 +621,35 @@ class TheRun(WithUpstream):
         # the official judge as its own provider names it, not OpenRouter's openai/gpt-4o-mini
         self.assertEqual((r.judge_model, r.upstreams, r.role_providers), ("gpt-4o-mini", {"judge": (self.base, "sk-judge")}, {"judge": "custom"}))
         asked = []
-        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append((p, env.get("MODEL_API_KEY"))) or [{"id": "m-1"}, {"id": "gpt-4o-mini"}]):
+        with mock.patch.object(run.providers, "list_models", lambda p, env, **kw: asked.append((p, env.get("MODEL_API_KEY"), kw["check_key"])) or [{"id": "m-1"}, {"id": "gpt-4o-mini"}]):
             r.known_models()
-        self.assertEqual(asked, [("openrouter", None), ("custom", "sk-judge")])
+        self.assertEqual(asked, [("openrouter", None, True), ("custom", "sk-judge", True)])
+
+        def refuses(p, env, **kw):                # a provider refuses its key for the list
+            failed = ValueError("Model list unavailable. Enter a model ID manually.")
+            failed.key_refused = True
+            raise failed
+        warned = ["OpenRouter refused to list its models with its key: check OPENROUTER_API_KEY in Settings",
+                  "OpenAI-compatible refused to list its models with the judge's key: check MODEL_API_KEY in Settings"]
+        # said of each provider the run calls a model on, and no refusal; a control calls none on the agent's.
+        # The stage keeps one detail: each event holds every warning so far, and marks it one the page keeps
+        for model, expected in ((r.model, warned), (None, warned[1:])):
+            with self.subTest(model=model), mock.patch.object(r, "model", model), mock.patch.object(run.providers, "list_models", refuses), \
+                    mock.patch.object(r, "say") as said, mock.patch.object(r.progress, "emit") as line:
+                r.known_models()
+                self.assertEqual((said.call_args_list, line.call_args_list),
+                                 ([mock.call("warning: " + w) for w in expected],
+                                  [mock.call("models", detail="; ".join(expected[:n + 1]), warning=True) for n in range(len(expected))]))
+
+        def refuses_after_listing(p, env, **kw):  # as OpenRouter: its lists answer any key, its key endpoint refuses it
+            failed = ValueError("The provider refused the key.")
+            failed.key_refused, failed.listed = True, [{"id": "another"}]
+            raise failed
+        # a name is still checked against the list a refused key got: said, then refused
+        with mock.patch.object(run.providers, "list_models", refuses_after_listing), mock.patch.object(r, "say") as said, \
+                self.assertRaisesRegex(run.Refused, "OpenRouter lists no model m-1: check the name"):
+            r.known_models()
+        self.assertEqual(said.call_args_list, [mock.call("warning: OpenRouter refused its key: set OPENROUTER_API_KEY again in Settings")])
         rl = r.unit_relay("u0", os.path.join(self.tmp, "trial"), {})
         self.relays.append(rl)
         post(rl.url("u0-judge", model=r.judge_model) + "/chat/completions", {"model": "asked", "messages": []})
@@ -614,8 +678,10 @@ class TheRun(WithUpstream):
     def test_the_summary_counts_every_route_of_the_unit(self):
         """A judge on the pinned model, served by another provider than the agent's: the pin does not hold."""
         r = self.make(judge_model="m-1", served_by={"m-1": ["prov-a"]})
-        call = lambda who: {"model": "m-1", "status": 200, "reply": {"served_by": who}}
-        routes = {"u0000": [call("Prov A")], "u0000-judge": [call("Prov Z")], "u0000-simulator": [call("Prov A")]}
+        call = lambda who, model="m-1": {"model": model, "status": 200, "reply": {"served_by": who}}
+        r.judge_model, r.simulator_model = "m-1", "m-2"
+        # the judge's route also got a call before the run gave it its model: sent on as the agent's, it is no judge's call
+        routes = {"u0000": [call("Prov A")], "u0000-judge": [call("Prov A", "m-0"), call("Prov Z")], "u0000-simulator": [call("Prov A", "m-2")]}
         rr = mock.Mock(mcp_listeners=[], unit_image="", dir=self.tmp)
         rr.calls.side_effect = lambda tag: routes.get(tag, [])
         driver = mock.Mock()
@@ -629,8 +695,10 @@ class TheRun(WithUpstream):
             stack.enter_context(mock.patch.object(run.subprocess, "run"))
             stack.enter_context(mock.patch.object(run.progress, "ECHO", None))
             res = r.unit(0, "good")
-        self.assertEqual(res["standard"]["served"], {"calls": {"Prov A": 2, "Prov Z": 1}, "unnamed": 0, "held": {"m-1": "unknown"}})
+        self.assertEqual(res["standard"]["served"], {"calls": {"Prov A": 3, "Prov Z": 1}, "unnamed": 0, "held": {"m-1": "unknown"}})
         self.assertEqual(res["agent_result"]["n_model_calls"], 1)          # the tokens and cost: the agent's calls
+        self.assertEqual({role: said["calls"] for role, said in res["standard"]["roles"].items()},
+                         {"agent": 1, "judge": 1, "simulator": 1})         # and each role's, by its route
 
     def test_the_benchmarks_own_relay_counts_in_the_job(self):
         r = self.make(served_by={"m-1": ["prov-a"]})

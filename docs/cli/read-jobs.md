@@ -39,8 +39,8 @@ nullius standard traces <dir> [--dry-run]
 | Command | Gives |
 | --- | --- |
 | `nullius runs list <root>...` | The runs, as `/runs` lists them |
-| `nullius runs show <root> <id>` | A job: trials, outcomes, counts, solve rates, mean scores and [best of K scores](../field-guide.md#best-of-k-scores); a Harbor job folder of several agents: one run id per agent |
-| `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, exception, steps. Tool arguments and observations stay on the page |
+| `nullius runs show <root> <id>` | A job: trials, outcomes, counts, solve rates, mean scores, [best of K scores](../field-guide.md#best-of-k-scores), latency, usage by role, a folder's wheel and the network tier; a Harbor job folder of several agents: one run id per agent |
+| `nullius runs show <root> <job> <trial>` | A trial: outcome, checks, usage, latency, usage by role, the network tier and what it let through or refused, exception, steps. Tool arguments and observations stay on the page |
 | `nullius runs show <root> <job> <trial> --call N --request` | Call N's request as sent, rebuilt from the [exchange record](run.md#the-exchange-record); exit 4 when its hash differs |
 | `nullius runs show <root> <job> <trial> --calls` | The trial's Conversation by model call, as JSON, redacted |
 | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]...` | `/compare`'s cohort: whole, or matched on the tasks every job ran, without the trials a KIND flag (`flawed`, `ambiguous`) covers |
@@ -77,19 +77,20 @@ A trial that ended early kept no ACP events: its trace has the model calls, and 
 nullius leaderboard --help
 nullius leaderboard ./jobs
 nullius leaderboard ./jobs --row KEY --row KEY --json
-nullius leaderboard ./jobs --every-task --hide-axis Safety --show-axis Coding
+nullius leaderboard ./jobs --every-task --hide-axis Safety
 ```
 
 Supply the result roots of one workspace. This reads completed jobs; it never
-launches work. Without roots, catalogue rows have no recorded-run measurements. Exit 0 means
+launches work. Without roots, there is no row unless `--never-run show`. Exit 0 means
 the document was read; an invalid root exits 3, invalid arguments or an unknown row 2.
 
 | Option | Meaning |
 | --- | --- |
 | `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
 | `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
-| `--hide-axis AXIS`, `--show-axis AXIS` | Leave an axis out of the columns and Overall; show one hidden by default |
+| `--hide-axis AXIS` | Leave an axis out of the columns and Overall |
 | `--hide-version BENCHMARK@VERSION`, `--hide-run ID` | Leave a benchmark version or a run out |
+| `--never-run hide\|show` | A catalogue agent with no run here as a row, never ranked; hidden by default, as on the charts |
 | `--unchecked-labels omit\|include` | Count labels not checked at a run's version; the `LEADERBOARD_UNCHECKED_LABELS` setting by default |
 | `--function counts\|vector\|matrix` | The scoring function, saved in the profile; `counts` at first. `vector`: Overall weighs each axis. `matrix`: an axis weighs each benchmark, and Overall is the average of the axes |
 | `--weight BENCHMARK:AXIS=NUMBER` | Save one weight of the matrix, repeatable; no number is 1 again |

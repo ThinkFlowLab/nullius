@@ -76,7 +76,7 @@ class RecordedRuns(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         _label(self.folder / "profile", "gaia", [{"axes": ["Retrieval"]}])
-        _label(self.folder / "profile", "tau3-bench", [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Money"]}])
+        _label(self.folder / "profile", "tau3-bench", [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Finance"]}])
 
     def command(self, *words):
         env = dict(os.environ, NULLIUS_HOME=str(self.folder / "profile"), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
@@ -99,8 +99,8 @@ class RecordedRuns(unittest.TestCase):
         row, = self.rows(self.folder / "jobs")
         self.assertEqual((row["agent"], row["version"], row["version_label"], row["company"]),
                          ("codex", codex["_version"], definitions.version_label(codex), "OpenAI"))
-        self.assertEqual({a: (row["shared"]["axes"][a]["n"], row["shared"]["axes"][a]["resolved"]) for a in ("Retrieval", "Money")},
-                         {"Retrieval": (3, 2 / 3), "Money": (1, 1)})
+        self.assertEqual({a: (row["shared"]["axes"][a]["n"], row["shared"]["axes"][a]["resolved"]) for a in ("Retrieval", "Finance")},
+                         {"Retrieval": (3, 2 / 3), "Finance": (1, 1)})
 
     def test_runs_on_two_backends_are_two_rows_that_share_what_both_ran(self):
         _write_run(self.folder / "jobs", "a", "gaia", "gaia-validation", "goose", "local", ("pass", "pass"))
@@ -146,6 +146,13 @@ class RecordedRuns(unittest.TestCase):
             self.assertEqual(service.unchecked_default(), "include")
         with patch.dict(os.environ, LEADERBOARD_UNCHECKED_LABELS="sometimes"):
             self.assertEqual(service.unchecked_default(), "omit")
+
+    def test_agents_never_run_are_rows_only_when_the_command_says(self):
+        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation")
+        hidden, shown = self.document(self.folder / "jobs"), self.document(self.folder / "jobs", "--never-run", "show")
+        self.assertEqual((hidden["never_run"], [r["has_runs"] for r in hidden["rows"]]), ("hide", [True]))
+        self.assertEqual((shown["never_run"], any(not r["has_runs"] for r in shown["rows"])), ("show", True))
+        self.assertEqual(self.command(self.folder / "jobs", "--never-run", "all").returncode, 2)
 
     def test_a_merged_run_still_replaces_its_own_shards_when_names_repeat(self):
         from dataclasses import replace

@@ -41,7 +41,7 @@ class KeptRows(unittest.TestCase):
                            dataset="locomo10"), runner="upstream", harbor_command="harbor run")
         right = replace(job([scored("conv-1", {"1": (2.0, 4), "2": (3.0, 4)}, trial_name="b")], dataset="locomo10"),
                         runner="upstream", agent_name="agent:B")
-        jobs = {"active": [left], "foreign": [right]}
+        jobs = self.jobs = {"active": [left], "foreign": [right]}
         self.stack.enter_context(patch.dict(web.shared.STATE, workspace=ws["active"], roots=[], job_roots=[], label="Active"))
         self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
         self.stack.enter_context(patch.object(workspace, "list_all", return_value=list(ws.values())))
@@ -89,6 +89,13 @@ class KeptRows(unittest.TestCase):
         self.assertIn("Better of two", tasks)
         self.assertNotIn('id="judgement"', self.get(cohort="matched"))
         self.assertEqual(labels(self.get("/compare/detail/0", cohort="matched")), DETAIL)
+        # a run installed with a wheel of its agent's folder: a row names each column's build, none for a column without
+        self.jobs["active"][0].identity["wheels"] = [{"path": "dist/bot-1-py3-none-any.whl", "sha256": "ab" * 32}]
+        body = self.get()
+        self.assertEqual(labels(body), WHOLE[:7] + ["Wheel"] + WHOLE[7:])
+        built = re.search(r'<th class="rowhead[^"]*"[^>]*>Wheel</th>(.*?)</tr>', body, re.S).group(1)
+        self.assertEqual(re.sub(r"<[^>]+>", " ", built).split(), ["abababababab", "—"])
+        self.assertIn('title="dist/bot-1-py3-none-any.whl sha256 ' + "ab" * 32 + '"', built)
 
 if __name__ == "__main__":
     unittest.main()

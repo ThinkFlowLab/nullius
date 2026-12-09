@@ -35,7 +35,7 @@
                  dict(key='blocker', label='Blocker', card='alert')] %}
   {% set sort = ['title', 'tasks', 'datasets'] %}
   {% call cards('benchmarks', cols, items, search='Name, category, dataset', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') %}
-  {{ grid(cols, items, every=items, choices=choices, sort=sort) }}
+  {% include 'catalogue/_benchmark_groups.html' %}
   {% endcall %}
 </div>
 {% endblock %}

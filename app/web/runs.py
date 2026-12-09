@@ -21,6 +21,7 @@ from markupsafe import Markup, escape
 from nullius import execution, workspace_runs
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
+from nullius.traces import calls as by_call
 from nullius import workspace
 from nullius.standard.contract import definitions as standard_definitions
 from nullius.standard.runner import sets as task_sets
@@ -39,12 +40,13 @@ def home():
 def index():
     if shared.STATE["workspace"] is None:
         return _start()
+    unsearched = parse.unsearched(shared.STATE["job_roots"])
     jobs, have, mine, grouped, runs, twice = here = _grouped()
     # Runs started from the builder whose job Harbor has not written yet.
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return _start()
+        return _start(unsearched)
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
     # Each folder by itself: of two folders of one id, the first is its launch's (``workspace_runs.first``), the other
@@ -86,16 +88,17 @@ def index():
         n_agent_runs=counted["runs"], controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
-        n_checks=counted["checks"],
+        n_checks=counted["checks"], unsearched=unsearched,
     )
 
 
-def _start():
-    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them."""
+def _start(unsearched=()):
+    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them.
+    ``unsearched``: the open workspace's roots that cannot be searched."""
     from . import workspaces as workspaces_web
     wss = workspace.list_all(shared.WS_HOME)
     return render_template("runs/start.html", workspaces=wss, readable=workspace.readable, unreadable=workspace.UNREADABLE,
-                           counts=workspaces_web.counts_of(wss[:6]))
+                           counts=workspaces_web.counts_of(wss[:6]), unsearched=unsearched)
 
 
 def _grouped(ws=None):
@@ -444,7 +447,7 @@ def job(job_id):
                            filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
                            again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
                            waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
-                           names=_identity_names(j.identity))
+                           names=_identity_names(j.identity), latency=by_call.latency(t.dir for t in j.trials))
 
 
 def _analysis_of(j):
@@ -667,7 +670,7 @@ def _undeletable(runs) -> str:
     """Why Delete cannot take these runs, in a few words; '' when it can."""
     if not runs:
         return "no run record"
-    if any(e.state in execution.ALIVE for e in runs):
+    if any(e.state in execution.ALIVE and not e.unanswered for e in runs):
         return "not while it runs"
     try:
         execution.deletable([e.plan.name for e in runs], runs[0].root)
@@ -688,7 +691,7 @@ def _deletion(runs, held=None):
 
 def _deletable(job_id, ex):
     """The key of this job's launch when the Runs page offers its Delete, else None."""
-    if ex is None or ex.state in execution.ALIVE:
+    if ex is None or (ex.state in execution.ALIVE and not ex.unanswered):
         return None
     grouped, runs, twice = _grouped()[3:]
     g = next((g for g in grouped if job_id in g.job_ids + g.pending), None)
@@ -830,7 +833,8 @@ def launch_add(key):
 def launch_delete(key):
     """Delete a launch that has ended: every run of it (``execution.delete``),
     each shard's copy on its own host when ticked. A launch with a run still
-    going, or with a job from elsewhere, is refused. ``back=launches`` returns to the Launches page."""
+    going - not one stopping on a host that has not answered the Stop -
+    or with a job from elsewhere, is refused. ``back=launches`` returns to the Launches page."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403)

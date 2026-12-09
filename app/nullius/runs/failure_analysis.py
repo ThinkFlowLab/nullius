@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, Optional, Set, Tuple
 
-from nullius import ondisk
+from nullius import identity, ondisk
 from nullius.runs import parse
 
 FILE = "failure-analysis.json"
@@ -340,8 +340,9 @@ def _save(job_dir: str, analysis: Analysis) -> None:
 
 def update(job_dir: str, change: Callable[[Analysis], object]) -> object:
     """Read the job's analysis, apply *change*, write it back, all under one lock. Returns what *change* returns."""
-    # the lock is a file of its own: the analysis file is replaced on every write, so a lock on it would be lost
-    with ondisk.locked(path(job_dir) + ".lock"):
+    # the lock is a file of its own: the analysis file is replaced on every write, so a lock on it would be lost;
+    # under the profile lock, held briefly, as every change to what a Delete removes or keeps
+    with identity.held(), ondisk.locked(path(job_dir) + ".lock"):
         analysis = load(job_dir)
         result = change(analysis)
         _save(job_dir, analysis)

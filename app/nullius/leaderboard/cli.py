@@ -7,7 +7,7 @@ import os
 import sys
 
 from nullius.runs import parse
-from . import labels as labelling, service, weighting, weights
+from . import board, labels as labelling, service, weighting, weights
 
 
 def options(parser):
@@ -15,9 +15,9 @@ def options(parser):
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
     parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
-    parser.add_argument("--show-axis", dest="show_axes", action="append", default=[], metavar="AXIS", help=f"show an axis hidden by default: {', '.join(labelling.HIDDEN)}")
     parser.add_argument("--hide-version", dest="hide_versions", action="append", default=[], metavar="BENCHMARK@VERSION", help="leave a benchmark version's runs out")
     parser.add_argument("--hide-run", dest="hide_runs", action="append", default=[], metavar="ID", help="leave a run out, so another may count")
+    parser.add_argument("--never-run", dest="never_run", choices=board.NEVER_RUN, default="hide", help="a catalogue agent with no run here as a row; default: hide")
     parser.add_argument("--unchecked-labels", dest="unchecked", choices=labelling.UNCHECKED, help=f"task labels not checked at a run's benchmark version; default: LEADERBOARD_UNCHECKED_LABELS, else omit")
 
 
@@ -41,7 +41,7 @@ def axis_weight(text):
 
 
 def chosen(args) -> dict:
-    return {name: getattr(args, name) for name in (*service.QUERY.values(), "tasks", "unchecked")}
+    return {name: getattr(args, name) for name in (*service.QUERY.values(), "tasks", "unchecked", "never_run")}
 
 
 def _rates(cell):
@@ -84,7 +84,7 @@ def _lines(result, row):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="nullius leaderboard", description=__doc__,
         epilog="Exit 0: read; 2: usage, an unknown row or axis; 3: missing root. Rows are compared on the tasks they all evaluated; --json holds both views.")
-    parser.add_argument("roots", nargs="*", help="result roots in one workspace; omit for catalogue rows without recorded-run measurements")
+    parser.add_argument("roots", nargs="*", help="result roots in one workspace; omit for none, or catalogue rows alone with --never-run show")
     options(parser)
     parser.add_argument("--function", choices=tuple(weighting.FUNCTIONS), help="the scoring function, saved in the profile, counts at first. counts: each task once; "
                         "vector: Overall weighs each axis; matrix: an axis weighs each benchmark, and Overall is the average of the axes")

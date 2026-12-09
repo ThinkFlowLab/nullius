@@ -186,6 +186,17 @@
       if (t.input !== undefined) facts.push(`input ${number(t.input)}${t.cached ? ` (cached ${number(t.cached)})` : ''} · output ${number(t.output || 0)}${t.reasoning ? ` (reasoning ${number(t.reasoning)})` : ''}`);
       if (chosen.cost_usd !== null) facts.push(`$${chosen.cost_usd.toFixed(4)}${chosen.cost_from === 'estimate' ? ' estimated' : ''}`);
       info.append(el('p', '', facts.join(' · ')));
+      // how fast the reply came, in the Latency table's words and order: a measure inside the one before it goes in
+      // brackets after it, as cached input and reasoning output do above
+      const timed = [];
+      let at = null;                  // how deep the last measure written on its own sits
+      for (const [name, , depth, lasted] of chosen.latency) {
+        const said = `${name} ${lasted}`;
+        if (at !== null && depth > at) timed[timed.length - 1] += ` (${said})`;
+        else { timed.push(said); at = depth; }
+      }
+      if (chosen.pieces != null) timed.push(`${number(chosen.pieces)} piece${chosen.pieces === 1 ? '' : 's'}`);
+      if (timed.length) info.append(el('p', '', timed.join(' · ')));
       const actions = el('div', 'reader-step-actions');
       actions.append(keyed(button('Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
       header.append(info, actions); selectedHost.append(header);
@@ -202,8 +213,16 @@
       }
       selectedHost.append(part('Sent', sent));
       const a = chosen.answer;
-      const ended = [a.end ? `ended ${said(a.end)}` : '', a.served_by ? `served by ${a.served_by}` : '', a.abridged ? 'abridged in the call record' : ''].filter(Boolean);
-      if (ended.length) answer.push(el('p', 'call-facts', ended.join(' · ')));
+      const ended = [a.end ? `ended ${said(a.end)}` : '', a.served_by ? `served by ${a.served_by}` : '',
+        a.timing.length ? `server ${a.timing.map(([name, , lasted]) => `${name} ${lasted}`).join(', ')}` : '',
+        a.abridged ? 'abridged in the call record' : ''].filter(Boolean);
+      // the provider's names for the call, to find it in its logs
+      const ids = [['id', a.id], ['request id', chosen.request_id]].filter(([, id]) => id);
+      if (ended.length || ids.length) {
+        const facts = el('p', 'call-facts', ended.join(' · '));
+        ids.forEach(([name, id], i) => facts.append(`${ended.length || i ? ' · ' : ''}${name} `, el('span', 'mono', id)));
+        answer.push(facts);
+      }
       if (a.error) answer.push(el('p', 'small bad', `Error in the reply · ${a.error.message || said(a.error)}`));
       a.items.forEach(entry => answer.push(item(entry, selected)));
       if (!a.items.length) answer.push(el('p', 'muted', chosen.refused ? 'Refused: nothing was sent.' : 'No answer recorded.'));

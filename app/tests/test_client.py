@@ -95,9 +95,9 @@ class Calls(Case):
                 (lambda: self.nx.leaderboard(), "GET", "/leaderboard", "", None),
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
                 (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
-                (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], show_axes=["Coding"], hide_versions=["gaia@v1"],
-                                             hide_runs=["old"], unchecked_labels="include"), "GET", "/leaderboard",
-                 "row=k1&row=k2&tasks=every&hide_axis=Safety&show_axis=Coding&hide_version=gaia%40v1&hide_run=old&unchecked=include", None),
+                (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], hide_versions=["gaia@v1"],
+                                             hide_runs=["old"], unchecked_labels="include", never_run="show"), "GET", "/leaderboard",
+                 "row=k1&row=k2&tasks=every&hide_axis=Safety&hide_version=gaia%40v1&hide_run=old&unchecked=include&never_run=show", None),
                 (lambda: self.nx.judgements("j"), "GET", "/jobs/j/judgements", "lane=decision", None),
                 (lambda: self.nx.judgement("j", "t", lane="llm"), "GET", "/jobs/j/trials/t/judgement", "lane=llm", None),
                 (lambda: self.nx.judge("j", "t"), "POST", "/jobs/j/trials/t/judge", "", {"lane": "decision"}),
@@ -117,7 +117,8 @@ class Calls(Case):
                 (lambda: self.nx.run("r1", since=40), "GET", "/runs/r1", "since=40", None),
                 (lambda: self.nx.run("r1", job="r1-nop"), "GET", "/runs/r1", "job=r1-nop", None),
                 (lambda: self.nx.stop("r1"), "POST", "/runs/r1/stop", "", None),
-                (lambda: self.nx.continue_("r1"), "POST", "/runs/r1/continue", "", None)):
+                (lambda: self.nx.continue_("r1"), "POST", "/runs/r1/continue", "", None),
+                (lambda: self.nx.copy_back("r1"), "POST", "/runs/r1/copy-back", "", None)):
             self.answer(method, path, {"ok": path})
             self.assertEqual(call(), {"ok": path})
             self.assertEqual(self.last(), {"method": method, "path": "/api/v1" + path, "query": query,
@@ -270,8 +271,8 @@ class Remote(Case):
         self.assertEqual((json.loads(self.remote("leaderboard")[1]), self.last()["query"]), ({"rows": []}, ""))
         self.remote("leaderboard", "--workspace", "nightly")
         self.assertEqual(self.last()["query"], "workspace=nightly")
-        self.remote("leaderboard", "--row", "k1", "--every-task", "--hide-axis", "Safety", "--unchecked-labels", "include")
-        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_axis=Safety&unchecked=include")
+        self.remote("leaderboard", "--row", "k1", "--every-task", "--hide-axis", "Safety", "--unchecked-labels", "include", "--never-run", "show")
+        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_axis=Safety&unchecked=include&never_run=show")
 
     def test_the_flags_name_the_server_too(self):
         self.answer("GET", "", {"api": 1})
@@ -322,6 +323,14 @@ class Remote(Case):
             self.remote(*argv, "--workspace", "w")                              # a job read in another workspace is judged there
             self.assertEqual(self.last()["query"], query, argv)
 
+    def test_copy_back_waits_for_the_copy_and_exits_four_while_the_job_is_still_on_the_host(self):
+        for unsynced, code in ((None, 0), ("rsync: connection unexpectedly closed", 4)):
+            self.answer("POST", "/runs/r1/copy-back", {"id": "r1", "state": "failed", "copying": True, "unsynced": "before"})
+            self.answer("GET", "/runs/r1", {"id": "r1", "state": "failed" if unsynced else "done", "copying": False, "unsynced": unsynced, "log": []})
+            with mock.patch.object(client.time, "sleep"):
+                got, out, _ = self.remote("copy-back", "r1")
+            self.assertEqual((got, json.loads(out)["unsynced"], self.last()["path"]), (code, unsynced, "/api/v1/runs/r1"))
+
     def test_run_follow_prints_the_log_and_exits_by_how_the_run_ended(self):
         for state, code in (("done", 0), ("failed", 4)):
             self.answer("POST", "/runs", {"runs": [{"id": "r1", "state": "preparing"}]})
@@ -358,13 +367,13 @@ class McpTools(Case):
         self.answer("POST", "/runs/check", {"ready": True, "confirm": "Run all?"})
         self.call("check_run", {"recipe": "nightly", "where": "bench"})
         self.assertEqual(self.last()["body"], {"recipe": "nightly", "where": "bench"})
-        # the leaderboard: the agents that have a run here, not the whole catalogue
-        self.answer("GET", "/leaderboard", {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}, {"name": "Goose", "rank": None, "has_runs": False}]})
+        # the leaderboard as the server answers it: which agents are rows is the server's, as on the page
+        self.answer("GET", "/leaderboard", {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}]})
         got = self.call("get_leaderboard")["result"]
         self.assertEqual((got["isError"], json.loads(got["content"][0]["text"])), (False, {"empty": "", "rows": [{"name": "Codex", "rank": 1, "has_runs": True}]}))
         # the same cohort and selection as the page and the command, applied by the server before it scores
-        self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include"})
-        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include")
+        self.call("get_leaderboard", {"rows": ["k1"], "every_task": True, "hide_runs": ["old"], "unchecked_labels": "include", "never_run": "show"})
+        self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include&never_run=show")
         self.call("get_leaderboard", {"rows": []})
         self.assertEqual(self.last()["query"], "row=")
 
