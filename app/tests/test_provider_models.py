@@ -84,6 +84,21 @@ class Models(unittest.TestCase):
             with self.assertRaisesRegex(Refused, 'lists no model qwen/typo'):
                 Run.known_models(r)
 
+    def test_run_preflight_finds_side_models_among_openrouter_embeddings(self):
+        from nullius.standard.runner.run import Run, Refused
+        side = ['text-embedding-3-small', 'text-embedding-3-large']
+        r = SimpleNamespace(base='https://openrouter.ai/api/v1', provider='openrouter', provider_env={},
+                            other={'model': {'side_models': side}}, models_called=lambda: ['chat', *side])
+        def get(url, headers, opener=None):
+            ids = ['openai/' + m for m in side] if url.endswith('/embeddings/models') else ['chat']
+            return json.dumps({'data': [{'id': m} for m in ids]}).encode()
+        with mock.patch.object(providers, '_get', side_effect=get):
+            Run.known_models(r)
+            r.other = {'model': {'side_models': ['text-embedding-typo']}}
+            r.models_called = lambda: ['chat', 'text-embedding-typo']
+            with self.assertRaisesRegex(Refused, 'lists no model text-embedding-typo'):
+                Run.known_models(r)
+
     def test_endpoint_key_and_exact_ids(self):
         for provider, base, key_name in [('openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
                                         ('openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY'),

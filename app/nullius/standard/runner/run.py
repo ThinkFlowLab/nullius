@@ -2583,12 +2583,14 @@ class Run:
         for role, p in roles.items():
             if getattr(self, role + "_model", None):
                 asked.setdefault((p, role), []).append(getattr(self, role + "_model"))
+        # side models go as asked: OpenRouter lists text-embedding-3-small as openai/text-embedding-3-small, among its embeddings
+        side = set(((getattr(self, "other", None) or {}).get("model") or {}).get("side_models") or ())
         warned: List[str] = []
         for (provider, role), models in asked.items():
             env = self.role_env[role] if role else getattr(self, "provider_env", os.environ)
             try:
                 listed = {m["id"] for m in providers.list_models(
-                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)), check_key=True)}
+                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None) or side), check_key=True)}
             except ValueError as e:
                 listed = {m["id"] for m in getattr(e, "listed", ())}      # the list a refused key still got: names are checked
                 if models and getattr(e, "key_refused", False):
@@ -2601,7 +2603,8 @@ class Run:
                     self.progress.emit("models", detail="; ".join(warned), warning=True)      # a stage keeps one detail: every warning so far
             # Google lists gemini-x for models/gemini-x, and no tuned model
             unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed
-                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")]
+                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")
+                       and not (m in side and providers.served_as(m, provider) in listed)]
             if listed and unknown:
                 raise Refused(f"{providers.label(provider, env)} lists no model {', '.join(unknown)}: check the name")
 
