@@ -37,6 +37,14 @@ class MultimodalMessages(unittest.TestCase):
         self.assertEqual(t.last_agent_message, "A cat.")
 
 
+class StepCount(unittest.TestCase):
+    def test_only_the_agents_own_steps_count(self):
+        t = _load([{"step_id": 1, "source": "system", "message": "rules"}, {"step_id": 2, "source": "user", "message": "hi"},
+                   {"step_id": 3, "source": "agent", "message": "hello"}, {"step_id": 4, "source": "user", "message": "bye"},
+                   {"step_id": 5, "source": "agent", "message": "bye"}])
+        self.assertEqual((t.n_steps, len(t.steps)), (2, 5))
+
+
 class StepDurations(unittest.TestCase):
     def test_durations_from_real_timestamps(self):
         tr = _load(

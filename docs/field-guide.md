@@ -194,7 +194,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `n_input_tokens` | Prompt tokens for the trial; Usage falls back to trial totals when trajectory accounting is unavailable. | measured | any |
 | `n_cache_tokens` | Prompt tokens read from cache, excluding cache writes: a subset, never added to input tokens. | measured | any |
 | `cost_usd` | The cost `result.json` records: on Harbor, priced by the agent from its own table; on a standard run, the relay's record: the provider's own figure where its reply carried one, else an estimate from the user's price list (Settings, Model prices) for exactly that model name. A benchmark option's embeddings are the run's, never a trial's. None recorded reads —, never `$0.00`. | derived | any |
-| `n_steps / n_tool_calls` | Trajectory steps and tool calls; empty placeholder calls are not counted. | measured | any |
+| `n_steps / n_tool_calls` | The agent's own steps (not the user's or system's messages) and tool calls; empty placeholder calls are not counted. | measured | any |
 | `exception_type` | What ended the trial, if anything. It decides the infra / agent split. | measured | any |
 | `ended_by` | What ended the agent's work: `agent`, the benchmark's own end, or a limit (`time`, `calls`, `end`). | measured | standard |
 | `n_retries` | Retries a standard run's attempt took, runs again by hand included. | measured | any |

@@ -142,7 +142,7 @@ class TrialHead(unittest.TestCase):
         self.assertNotIn("Runner", said)
 
     def test_steps_are_the_benchmarks_own_count_of_its_limit_where_the_score_gives_them(self):
-        """The score's count of steps and its limit: Steps says them without a second session count. A trial whose score does not give both shows its trajectory's as Trace steps."""
+        """The score's count of steps and its limit: Steps says them without a second session count. A trial whose score does not give both shows its trajectory's agent steps as Steps."""
         root = os.path.join(self.tmp.name, "parts-arm")
         shutil.copytree(NATIVE / "parts-arm", root)
         items = trajectory.load(os.path.join(root, "t1", "agent", "trajectory.json")).n_steps
@@ -157,11 +157,11 @@ class TrialHead(unittest.TestCase):
                 if steps:
                     self.assertTrue(said.endswith(f"Steps {steps}"), said)
                 else:
-                    self.assertTrue(said.endswith(f"Trace steps {items}"), said)
+                    self.assertTrue(said.endswith(f"Steps {items}"), said)
                     self.assertNotIn("Session items", said)
         os.remove(score)
         said, _ = self.head(parse.parse_job(root), "t1")
-        self.assertTrue(said.endswith(f"Trace steps {items}"), said)
+        self.assertTrue(said.endswith(f"Steps {items}"), said)
 
     def test_stop_reasons_are_separate_from_outcomes_and_normal_completion_is_quiet(self):
         """Limits belong with metrics and under the outcome in the job's table; normal completion has no badge."""

@@ -69,7 +69,7 @@ class TrialDetail(unittest.TestCase):
 
     def test_plain_values_are_a_table_and_flags_a_list_under_the_drivers_names(self):
         html = self.panel(self.page({"variant": "the second", "result": 0.5, "by": "run.py, evaluate", "tool_calls": 21,
-                                     "steps": 2, "score": 0.5, "rank": 42, "cached": False,
+                                     "steps": 1, "score": 0.5, "rank": 42, "cached": False,
                                      "checks": {"saved": True, "closed": False}, "notes": {"cursor": "not taken"}}))
         said = text_of(html)
         self.assertIn("Variant the second Rank 42 Cached no", said)   # nothing the page says elsewhere
@@ -125,7 +125,7 @@ class TrialDetail(unittest.TestCase):
         self.assertIn('<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> held', self.panel(html))
 
     def test_a_score_without_a_detail_has_no_tab(self):
-        for detail in ({}, None, ["a"], {"result": 0.5, "by": "run.py, evaluate", "tool_calls": 3, "steps": 2}):
+        for detail in ({}, None, ["a"], {"result": 0.5, "by": "run.py, evaluate", "tool_calls": 3, "steps": 1}):
             with self.subTest(detail=detail):
                 self.assertNotIn('id="tab-evidence"', self.page(detail))
         os.remove(os.path.join(self.root, "t1", "verifier", "score.json"))

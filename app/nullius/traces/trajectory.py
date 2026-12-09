@@ -658,7 +658,8 @@ def _parse(data) -> Trajectory:
     cache = _cache_accounting(token_series, data.get("final_metrics") or {})
 
     return Trajectory(
-        n_steps=len(steps_out),
+        # The agent's own steps: the user's and the system's messages are not its work.
+        n_steps=sum(1 for s in steps_out if s.source not in ("user", "system")),
         steps=steps_out,
         category_freq=category_freq,
         n_tool_calls=n_tool_calls,
