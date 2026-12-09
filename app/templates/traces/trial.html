@@ -576,6 +576,13 @@
     }
     return base.href;
   }
+  // Collapsing, selecting or redrawing can shorten the page; were the browser to
+  // pull the scroll up to fit, what was just clicked would jump. The layout keeps
+  // at least its present bottom: the shell, not the page, so the menu stays put.
+  const holdPage = () => {
+    const shell = document.querySelector('.shell') || document.documentElement;
+    shell.style.minHeight = Math.max(parseFloat(shell.style.minHeight) || 0, scrollY + innerHeight) + 'px';
+  };
   async function showView(url, push = true) {
     const mine = ++latest;
     pending = url;
@@ -590,6 +597,7 @@
     panel.removeAttribute('aria-busy');
     if (!fresh) { location.href = url; return; }
     const y = scrollY;
+    holdPage();
     // A fold stays as the reader left it, whatever its labels now say.
     const folds = new Map([...panel.querySelectorAll('details[data-fold]')].map(d => [d.dataset.fold, d.open]));
     fresh.querySelectorAll('details[data-fold]').forEach(d => {
@@ -699,17 +707,12 @@
   };
 
   const detail = document.getElementById('wf-detail');
-  // Collapsing shortens the page; were the browser to pull the scroll up to fit,
-  // the row just clicked would jump. The page keeps at least its present bottom.
-  const holdPage = () => {
-    const root = document.documentElement;
-    root.style.minHeight = Math.max(parseFloat(root.style.minHeight) || 0, scrollY + innerHeight) + 'px';
-  };
 
 
   const select = (id, push) => {
     const row = byId.get(id);
     if (!row) return;
+    holdPage();
     // A deep link can point inside a collapsed subtree, which would otherwise
     // show nothing at all. Walk up and open every ancestor first.
     let parent = byId.get(row.dataset.parent);
