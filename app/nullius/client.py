@@ -138,13 +138,14 @@ class Client:
     def compare(self, *job_ids: str, matched: bool = False, workspace: Optional[str] = None) -> dict:
         return self.request("GET", "/compare", job=list(job_ids), matched=matched, workspace=workspace)
 
-    def leaderboard(self, workspace: Optional[str] = None, *, rows=None, every_task: bool = False, hide_axes=(),
+    def leaderboard(self, workspace: Optional[str] = None, *, suite: Optional[str] = None, rows=None, every_task: bool = False, hide_axes=(),
                     hide_versions=(), hide_runs=(), unchecked_labels: Optional[str] = None, never_run: Optional[str] = None) -> dict:
-        """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``rows``: the keys of the rows
+        """The workspace's Leaderboard: each row over its labelled tasks, by axis. ``suite``: ``KEY@VERSION``, the board of
+        one suite, over its tasks alone. ``rows``: the keys of the rows
         compared on shared tasks, every row by default, none when empty; ``every_task``: the view asked, never ranked; the rest
         leaves an axis, a ``benchmark@version`` or a run out; ``never_run`` ``show`` lists agents with no run too. ``steps``
         and ``calls`` stay uncounted."""
-        return self.request("GET", "/leaderboard", workspace=workspace, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
+        return self.request("GET", "/leaderboard", workspace=workspace, suite=suite, row=list(rows or ()) or (None if rows is None else [""]), tasks="every" if every_task else None,
                             hide_axis=list(hide_axes), hide_version=list(hide_versions),
                             hide_run=list(hide_runs), unchecked=unchecked_labels, never_run=never_run)
 
@@ -283,6 +284,7 @@ def main(argv=None) -> int:
     p.add_argument("--workspace")
     p = sub.add_parser("leaderboard", help="the workspace's agents over their labelled tasks, ranked on shared tasks")
     p.add_argument("--workspace")
+    p.add_argument("--suite", metavar="KEY@VERSION")
     p.add_argument("--row", dest="rows", action="append", metavar="KEY")
     p.add_argument("--every-task", action="store_true")
     for flag, dest, value in (("hide-axis", "hide_axes", "AXIS"), ("hide-version", "hide_versions", "BENCHMARK@VERSION"), ("hide-run", "hide_runs", "ID")):
@@ -342,7 +344,7 @@ def main(argv=None) -> int:
                    "jobs": lambda: nx.jobs(a.workspace),
                    "job": lambda: nx.trial(a.job_id, a.trial, a.workspace) if a.trial else nx.job(a.job_id, a.workspace),
                    "compare": lambda: nx.compare(*a.job_ids, matched=a.matched, workspace=a.workspace),
-                   "leaderboard": lambda: nx.leaderboard(a.workspace, rows=a.rows, every_task=a.every_task, hide_axes=a.hide_axes,
+                   "leaderboard": lambda: nx.leaderboard(a.workspace, suite=a.suite, rows=a.rows, every_task=a.every_task, hide_axes=a.hide_axes,
                                                          hide_versions=a.hide_versions, hide_runs=a.hide_runs,
                                                          unchecked_labels=a.unchecked_labels, never_run=a.never_run),
                    "judgements": lambda: nx.judgements(a.job_id, a.lane, a.workspace),

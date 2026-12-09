@@ -95,6 +95,7 @@ class Calls(Case):
                 (lambda: self.nx.leaderboard(), "GET", "/leaderboard", "", None),
                 (lambda: self.nx.leaderboard("nightly"), "GET", "/leaderboard", "workspace=nightly", None),
                 (lambda: self.nx.leaderboard(rows=[]), "GET", "/leaderboard", "row=", None),             # no row, not every row
+                (lambda: self.nx.leaderboard(suite="demo@2026-12"), "GET", "/leaderboard", "suite=demo%402026-12", None),
                 (lambda: self.nx.leaderboard(rows=["k1", "k2"], every_task=True, hide_axes=["Safety"], hide_versions=["gaia@v1"],
                                              hide_runs=["old"], unchecked_labels="include", never_run="show"), "GET", "/leaderboard",
                  "row=k1&row=k2&tasks=every&hide_axis=Safety&hide_version=gaia%40v1&hide_run=old&unchecked=include&never_run=show", None),
@@ -273,6 +274,8 @@ class Remote(Case):
         self.assertEqual(self.last()["query"], "workspace=nightly")
         self.remote("leaderboard", "--row", "k1", "--every-task", "--hide-axis", "Safety", "--unchecked-labels", "include", "--never-run", "show")
         self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_axis=Safety&unchecked=include&never_run=show")
+        self.remote("leaderboard", "--suite", "demo@2026-12")
+        self.assertEqual(self.last()["query"], "suite=demo%402026-12")
 
     def test_the_flags_name_the_server_too(self):
         self.answer("GET", "", {"api": 1})
@@ -376,6 +379,8 @@ class McpTools(Case):
         self.assertEqual(self.last()["query"], "row=k1&tasks=every&hide_run=old&unchecked=include&never_run=show")
         self.call("get_leaderboard", {"rows": []})
         self.assertEqual(self.last()["query"], "row=")
+        self.call("get_leaderboard", {"suite": "demo@2026-12"})
+        self.assertEqual(self.last()["query"], "suite=demo%402026-12")
 
     def test_an_argument_a_tool_does_not_take_is_refused_and_nothing_is_asked(self):
         self.answer("GET", "/leaderboard", {"rows": []})
