@@ -70,6 +70,7 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual([t["name"] for t in self.turns], ["turn 1", "turn 2"])
         self.assertEqual([c["kind"] for c in self.turns[0]["children"]], ["llm_request", "reasoning", "tool", "tool"])
         self.assertEqual([c["kind"] for c in self.turns[1]["children"]], ["output", "llm_request"])
+        self.assertEqual(self.turns[1]["children"][0]["name"], "agent reply")
 
     def test_a_tool_runs_from_when_it_began_not_when_it_was_announced(self):
         tool = self.turns[0]["children"][2]

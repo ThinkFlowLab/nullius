@@ -363,7 +363,9 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
         spans.append(_span(f"reasoning-{n}", "reasoning", "reasoning", source, at, None, moment=True, content={"reasoning": st["reasoning_content"]}))
     if st.get("message"):
         kind = "system" if st.get("source") == "system" else "output"
-        spans.append(_span(f"{kind}-{n}", kind, kind, source, at, None, moment=True, content={"output": st["message"]}))
+        # the agent's message out, not its model's: those are the calls before it
+        label = "agent reply" if kind == "output" else kind
+        spans.append(_span(f"{kind}-{n}", label, kind, source, at, None, moment=True, content={"output": st["message"]}))
     return spans
 
 
