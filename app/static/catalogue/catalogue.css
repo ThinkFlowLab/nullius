@@ -294,7 +294,11 @@ dialog.std-how::backdrop { background: rgba(0, 0, 0, .45); }
 .std-prooftable th small { display: block; font-weight: 400; color: var(--text-dim); font-size: 11.5px; margin-top: 2px; }
 .std-prooftable .std-ctls { margin-top: 0; }
 .std-joblink { display: inline-block; font-size: 11.5px; margin: 6px 10px 0 0; }
-@media (max-width: 760px) { .std-prooftable th, .std-prooftable td { display: block; width: auto; } .std-prooftable td { border-top: 0; padding-top: 0; } }
+/* The lists cut from a dataset, under its row: their own rows, indented, in the same columns. */
+.std-proofcuts > td { padding-right: 0; }
+.std-proofcuts .std-prooftable { margin-top: 0; }
+.std-proofcuts th { padding-left: 18px; }
+@media (max-width: 760px) { .std-prooftable th, .std-prooftable td { display: block; width: auto; } .std-prooftable td { border-top: 0; padding-top: 0; } .std-proofcuts .std-prooftable td { padding-left: 18px; } }
 /* The Add dialog on the Agents and Modules tabs. */
 .std-how-tabs { display: flex; gap: 4px; margin: 14px 0 4px; border-bottom: 1px solid var(--border); }
 .std-how-tabs [role=tab] { font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-dim); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 8px 12px; min-height: 40px; cursor: pointer; }

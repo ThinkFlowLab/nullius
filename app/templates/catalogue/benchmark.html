@@ -73,13 +73,8 @@
       {% macro check(name, says, rec, failed) -%}
         <span class="std-ctl std-checkchip"><b>{{ name }}</b>{% if rec %}<span class="std-proof std-proof-ok" title="{{ says }} · {{ rec.passed }}"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% else %}{{ proof(rec, failed) }}{% endif %}</span>
       {%- endmacro %}
-      {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
-      {% macro proofs(s) -%}
-        {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
-
-        <table class="std-prooftable">
-          <tbody>
-          {% for d in s.datasets %}
+      {#- One dataset's rows: its checks, then the selected units recorded under it. -#}
+      {% macro proofrows(s, d) -%}
             <tr>
               <th scope="row">{{ d.label }}{% if d.units %}<small>{{ d.units }} {{ s.units.nouns }}</small>{% endif %}</th>
               <td><div class="std-ctls">
@@ -97,6 +92,23 @@
               {% endfor %}
             </div></td></tr>
             {% endfor %}
+      {%- endmacro %}
+      {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
+      {% macro proofs(s) -%}
+        {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
+
+        {#- a list cut from another (subset_of) is checked over units the whole already holds, so it waits under its whole -#}
+        <table class="std-prooftable">
+          <tbody>
+          {% for d in s.datasets if not d.subset_of %}
+            {{ proofrows(s, d) }}
+            {% set cuts = s.datasets|selectattr('subset_of', 'equalto', d.id)|list %}
+            {% if cuts %}
+            <tr class="std-proofcuts"><td colspan="2"><details>
+              <summary>Detail ({{ cuts|length }} cut{{ '' if cuts|length == 1 else 's' }})</summary>
+              <table class="std-prooftable"><tbody>{% for c in cuts %}{{ proofrows(s, c) }}{% endfor %}</tbody></table>
+            </details></td></tr>
+            {% endif %}
           {% endfor %}
           </tbody>
         </table>
