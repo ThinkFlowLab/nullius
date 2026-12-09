@@ -141,6 +141,52 @@ class RunFromHere(CompilerCase):
         self.assertEqual(self.runnable('r.harbor={kind:"release",version:"",extras:[]}')['errors'],
                          ['Choose the Harbor that runs this recipe on the Runner step: a release, or a repository at a branch, tag or commit.'])
 
+    def test_run_waits_for_the_compile_and_shows_what_run_itself_refused(self):
+        """Run is the stages' (recipe/stages.js): held while the compile of the recipe shown is on its way, since its
+        question is the one Run asks; a machine /run finds short goes to Prerequisites; a question /run asks that the
+        page had not is asked, and the yes posted again."""
+        program = ('const C0=require(' + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ')(' + json.dumps(self.schema) + ');'
+                   'const NulliusStages=require(' + json.dumps(str(APP / "static/recipe/stages.js")) + ');\n') + r"""
+const timers = [], asked = [], posts = [], log = [];
+globalThis.setTimeout = f => { timers.push(f); return timers.length; }; globalThis.clearTimeout = () => {};
+globalThis.window = {NulliusServingProviders: Object.assign(() => null, {subscribe() {}}), confirm: q => { asked.push(q); return true; }};
+globalThis.document = {activeElement: null}; globalThis.location = {};
+const el = more => ({disabled: false, hidden: false, innerHTML: '', textContent: '', className: '', dataset: {}, hasAttribute: () => false, insertAdjacentHTML() {}, ...more});
+const els = {'#nb-run': el({id: 'nb-run'}), '#nb-runstate': el(), '#nb-prereq': el()};
+const root = {querySelector: s => els[s] || null, querySelectorAll: () => [], contains: () => false};
+const C = {...C0, providerBlocker: () => '', isStandard: () => true}, rec = {harness: 'standard', name: 'n', where: 'local', limit: 2};
+const compiles = [], runs = [];
+const request = async (url, o) => {
+  const a = url === '/new-run/prerequisites' ? {machines: [], ready: true} : url === '/run' ? runs.shift() : {errors: [], notes: [], review: [], confirm: compiles.shift()};
+  if (url === '/run') posts.push(JSON.parse(o.body).confirm === true);
+  return {ok: true, status: a.status || 200, json: async () => a.body || a};
+};
+const stages = NulliusStages({root, schema: {csrf: 't'}, C, r: () => rec, request, shown: i => i === C.STEP.review,
+  changed: what => { if (what === 'form') stages.drawPrereq(); }});
+const run = () => stages.on({type: 'click', target: {closest: () => els['#nb-run']}});
+const compile = async question => { compiles.push(question); stages.compileRunner(); log.push(['compiling', els['#nb-run'].disabled]); await timers.shift()(); };
+(async () => {
+  stages.compileRunner(); await stages.checkPrereq(); log.push(['machines ready, compiling', els['#nb-run'].disabled]);
+  compiles.push(''); await timers.shift()(); log.push(['compiled', els['#nb-run'].disabled]);
+  rec.limit = ''; stages.compileRunner(); await run(); log.push(['pressed while compiling', els['#nb-run'].disabled, posts.length]);
+  compiles.push('Run all?'); await timers.shift()(); log.push(['compiled with a question', els['#nb-run'].disabled]);
+  runs.push({status: 409, body: {ok: false, error: 'the API says', ready: false, confirm: 'Run all?', machines: [{where: 'local', label: 'this machine', rows: [{label: 'git', state: 'missing', detail: 'gone', install: []}]}]}});
+  await run();
+  log.push(['a machine short', [...asked], [...posts], els['#nb-runstate'].textContent, els['#nb-run'].disabled, /git.*gone/.test(els['#nb-prereq'].innerHTML), /Run waits/.test(els['#nb-prereq'].innerHTML)]);
+  await stages.checkPrereq(true); rec.limit = 2; await compile('');
+  asked.length = 0; posts.length = 0;
+  runs.push({status: 409, body: {ok: false, error: 'the API says', ready: true, confirm: 'Run all?', machines: []}}, {ok: true, open: '/job/x'});
+  await run();
+  log.push(['a question the page had not asked', [...asked], [...posts], location.href]);
+  process.stdout.write(JSON.stringify(log));
+})();
+"""
+        out = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
+        self.assertEqual(out, [["machines ready, compiling", True], ["compiled", False], ["pressed while compiling", True, 0],
+                               ["compiled with a question", False],
+                               ["a machine short", ["Run all?"], [True], "Not started: a machine lacks what this recipe needs.", True, True, True],
+                               ["compiling", True], ["a question the page had not asked", ["Run all?"], [False, True], "/job/x"]])
+
     def test_where_travels_with_the_recipe(self):
         out = self.js('const r=C.create("harbor");r.where="bench";const back=C.fromJSON(JSON.stringify(r));process.stdout.write(JSON.stringify([C.create("harbor").where, back.where]));')
         self.assertEqual(out, ['local', 'bench'])

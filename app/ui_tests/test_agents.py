@@ -620,6 +620,17 @@ class BuilderStandard(unittest.TestCase):
         self.assertRegex(self.started[0].name, r"^fake-0101-120000-\d{4}-\d{6}$")
 
 
+    def test_run_s_refusal_says_whether_the_machines_are_ready_and_its_question(self):
+        """What the page's Run reads of a 409 (recipe/stages.js, startRun): ``ready``, and the question to ask."""
+        body = {"name": "fake-0101-120000", "where": "local", "recipe": self.recipe(limit="")}
+        question = self.post("/new-run/runner", {"recipe": body["recipe"]}).get_json()["confirm"]
+        r = self.post("/run", body)
+        self.assertEqual((r.status_code, r.get_json()["ready"], r.get_json()["confirm"]), (409, True, question))
+        with patch.object(prerequisites, "check_here", lambda *a, **k: [prerequisites.row("git", "missing", "gone")]):
+            r = self.post("/run", body)
+        self.assertEqual((r.status_code, r.get_json()["ready"]), (409, False))
+        self.assertEqual(self.started, [])
+
 class StandardPieces(unittest.TestCase):
     """What the pages say of the standard beyond a pair: an agent's options,
     fidelity and proofs by kit and backend; the Where step's backend, refused

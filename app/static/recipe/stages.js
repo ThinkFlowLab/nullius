@@ -708,6 +708,7 @@
     const rec = r(), key = JSON.stringify(rec);
     if (key === runnerKey) return;
     runnerKey = key;
+    if (shown(REVIEW)) holdRun();
     if (Object.values(rec.start_with || {}).some(Array.isArray)) {
       runnerOut = {errors: [{step: S.dataset, message: 'Checking the tasks ticked.'}], notes: [], review: []};
       if (shown(REVIEW)) changed('form');
@@ -828,8 +829,12 @@
     }
     // a recipe with errors asks no machine (builder.py): nothing to list, so no heading either
     el.hidden=!prereq.busy&&!(out&&(out.machines.length||(out.errors||[]).length||(out.notes||[]).length));
-    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy)||!!memberEdits.pending();
+    holdRun();
   }
+  // Run waits for the prerequisites, for the compile of the recipe shown (its question is the one Run asks), and
+  // for a suite's members' eligibility list
+  const compiling=()=>C.isStandard(r())&&runnerKey!==runnerOutKey;
+  function holdRun(){const b=$('#nb-run');if(b&&!b.hasAttribute('data-held'))b.disabled=!(prereq.out&&prereq.out.ready&&!prereq.busy)||compiling()||!!memberEdits.pending();}
   const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};
   async function startRun(){
     // Each Run is a new job: the recipe's name plus the second, so a second press does not resume the first (Harbor refuses a job directory whose config differs and resumes one whose config matches).
@@ -837,15 +842,20 @@
     const rec={...r(),name:r().name+'-'+stamp};
     let body, ask;
     if(C.providerBlocker(rec))return;   // the button is disabled then; /run refuses the same
-    if(!(prereq.out&&prereq.out.ready))return;   // Run waits for the prerequisites
+    if(!(prereq.out&&prereq.out.ready)||compiling())return;   // Run waits for the prerequisites and the compile
     // A runner of its own sends its choices only: /run compiles them again from the definition file.
     if(C.isStandard(rec)){body={name:rec.name,where:rec.where,recipe:rec};ask=runnerOut&&runnerOut.confirm;}
     else{const plan=C.runnable(rec); if(plan.errors.length)return; body={name:rec.name,script:plan.script,where:rec.where,tasks:plan.tasks,model:plan.model,jobs:plan.jobs,parts:plan.parts,recipe:rec}; ask=plan.confirm;}   // the recipe travels with the run
     if(ask){if(!window.confirm(ask)){say('Not started.');return;}body.confirm=true;}   // the yes travels: /run asks the same question
     const b=$('#nb-run'); b.disabled=true; say('starting…');
+    const post=async()=>{const res=await request('/run',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':schema.csrf},body:JSON.stringify(body)});return [res.status,await res.json()];};
     try{
-      const res=await request('/run',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':schema.csrf},body:JSON.stringify(body)});
-      const j=await res.json(); if(!j.ok){say((j.error||('HTTP '+res.status)),'nb-error');b.disabled=false;return;}
+      let [status,j]=await post();
+      // /run asks the machines and the question again (execute.py, review_problem). A machine short: Prerequisites shows
+      // what it found, and Run waits for Check again. A question this page had not asked: asked, and the yes posted.
+      if(status===409&&j.ready===false){prereq={...prereq,busy:false,out:{machines:j.machines||[],ready:false,errors:[],notes:[]}};drawPrereq();say('Not started: a machine lacks what this recipe needs.','nb-error');return;}
+      if(status===409&&j.confirm&&body.confirm!==true){if(!window.confirm(j.confirm)){say('Not started.');b.disabled=false;return;}body.confirm=true;[status,j]=await post();}
+      if(!j.ok){say((j.error||('HTTP '+status)),'nb-error');b.disabled=false;return;}
       location.href=j.open||'/runs?view=launch';   // the Runs page, by launch: this launch's runs
     }catch(e){say(e,'nb-error');b.disabled=false;}
   }

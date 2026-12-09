@@ -29,7 +29,8 @@ def run_start():
     running is writing to a machine. A recipe of the standard is checked here
     as the API checks it (``checked``, ``review_problem``), ``confirm`` being the
     yes to its question: a page is not trusted to have asked. A Harbor recipe's
-    machine is asked again too; its question is the page's alone."""
+    machine is asked again too; its question is the page's alone. A 409 says
+    ``ready``, ``machines`` and, for the standard, the question (``confirm``)."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403, description="Runs are started from a browser on the application host only.")
@@ -202,7 +203,7 @@ def _start_standard(recipe: dict, into: str = "", review: bool = False, confirm=
         return jsonify(ok=False, error=problem), 400
     problem = review and review_problem(doc["ready"], doc["confirm"], confirm)
     if problem:
-        return jsonify(ok=False, error=problem, machines=doc["machines"]), 409
+        return jsonify(ok=False, error=problem, machines=doc["machines"], ready=doc["ready"], confirm=doc["confirm"]), 409
     if len(plans) == 1:
         return _start(plans[0], into)
     started, problem, status = begin(plans, into)
