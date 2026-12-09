@@ -15,7 +15,7 @@ class DatasetCards(CompilerCase):
         program = ("const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(" + json.dumps(self.schema) + ");\n"
                    + "const S=C.STEP;let step=S.dataset;const controlChip=()=>'',checkChip=()=>'',benchOptions=()=>'',credentialWarnings=()=>'';\n"
                    + "const {esc,tile,radioOf,icon,machineTile}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n"
-                   + cut("  const unitsOf = ", "  // the first clause")
+                   + "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({C});\n"
                    + cut("  function standardForm(", "  function benchLimits(")
                    + "const r=C.createStandard(" + json.dumps(benchmark) + ");r.others=" + json.dumps(others) + ";"
                    + "process.stdout.write(JSON.stringify({html:standardForm(r),limits:unitsOf(r).nouns}));")

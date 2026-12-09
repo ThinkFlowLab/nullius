@@ -45,7 +45,7 @@ class MeetingPoints(unittest.TestCase):
     def test_the_builder_shows_one_steps_field_for_scripts_agents_and_both(self):
         source = (Path(__file__).resolve().parents[1] / "static/builder/command-builder.js").read_text()
         functions = []
-        for name in ("benchOptions", "benchLimits"):
+        for name in ("benchLimits",):
             start = source.index("  function " + name + "(")
             end = source.index("\n  function ", start + 1)
             functions.append(source[start:end])
@@ -54,7 +54,8 @@ class MeetingPoints(unittest.TestCase):
         program = ("const own = [{key: 'osworld1:prompt', agent: 'prompt'}], C = {chosenOf: r => r.others, datasetsOf: () => ['test_small'],"
                    "ownAgentsOf: () => own, ownChosen: r => own.filter(a => r.others.includes(a.key)),"
                    "runsOf: r => r.others.map(k => own.some(a => a.key === k) ? 'original' : k)};"
-                   "const schema = {standardHere: {}}, esc = x => x, tile = x => x.title;"
+                   "const schema = {standardHere: {}}, esc = x => x;"
+                   "const {benchOptions} = require(" + json.dumps(str(Path(__file__).resolve().parents[1] / "static/recipe/stages.js")) + ")({schema, C});"
                    + "\n".join(functions) + "\nconst b = " + json.dumps(bench) + ";"
                    "process.stdout.write(JSON.stringify([['osworld1:prompt'], ['fake'], ['osworld1:prompt', 'fake']].map(others => {"
                    "const r = {others, bench_options: {}};"

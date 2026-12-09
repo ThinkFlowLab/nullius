@@ -922,7 +922,7 @@ class TheBenchmarksOwnSets(Case):
         page = (folder / "command-builder.js").read_text(encoding="utf-8")
         cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         program = (f"const schema={json.dumps(schema)};const C=require({json.dumps(str(folder / 'command-builder-core.js'))})(schema);\n"
-                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  const SOURCE_SAYS =", "  // The yes to an agent")
+                   + f"const {{esc,tile,radioOf,icon,machineTile}}=require({json.dumps(str(folder.parent / 'recipe/parts.js'))});\n" + cut("  const SOURCE_SAYS =", "  // Only credentials")
                    + cut("  // a dataset's proofs as its card shows them", "  function benchLimits(") + body)
         return json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True, timeout=10).stdout)
 

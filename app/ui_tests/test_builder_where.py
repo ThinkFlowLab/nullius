@@ -14,17 +14,13 @@ class StandardWhere(CompilerCase):
              {"key": "large", "label": "Large", "spec": "", "memory_gb": None, "why": "not during the free trial"}]
 
     def draw(self, docker, edit="", backends=("local", "docker"), boat=None, slots=2, host=None, after="html"):
-        """standardWhere and what it calls, cut from the page script, run against the core: {benchmark backend: html};
+        """Where as the builder draws it (recipe/stages.js: its recipe kept, then drawn), run against the core: {benchmark backend: html};
         ``edit``, JavaScript changing the recipe ``r`` first; ``boat``, why Boat cannot run here; ``after``, what to
         give of each draw in place of its ``html``."""
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         schema = dict(self.schema, hosts=[], standardHere={"docker": docker, "licences": {}, "host": host or {}, "boat": boat,
                                                            "boatSizes": self.SIZES, "boatSlots": slots})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                   + "const {esc,button,field,words,tile,radioOf,icon,machineTile}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n"
-                   + cut("  const unitsOf = ", "  // the first clause")
-                   + cut("  const consentBox = ", "  async function hostReq(") + cut("  function benchOptions(", "  // Only credentials")
+                   + "const stages=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C}),standardWhere=r=>{stages.keepWhere(r);return stages.where(r);};\n"
                    + "const out={};for(const b of C.standard().benchmarks)for(const backend of " + json.dumps(list(backends)) + "){"
                    + "const r=C.createStandard(b.key);r.backend=backend;" + edit
                    + "try{const html=standardWhere(r);out[b.key+' '+backend]=" + after + ";}catch(e){out[b.key+' '+backend]=String(e);}}"
@@ -199,7 +195,7 @@ class StandardWhere(CompilerCase):
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
                    + "const S=C.STEP;let step=S.agent;const benchOptions=()=>'',controlChips=()=>'',icon=()=>'',note=()=>'',tile=()=>'',"
                      "participantWays=(rec,o)=>o.ways,settingsTabs=tabs=>tabs.map(t=>t[2]).join('');\n"
-                   + "const {esc,words,fixed}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  const unitsOf = ", "  // the first clause")
+                   + "const {esc,words,fixed}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                    + cut("  function standardForm(", "  function benchLimits(")
                    # the first agent that fits and has both settings, whichever the catalogue holds
                    + "const o=C.standardOthers(C.createStandard('humaneval')).find(o=>!o.why.length&&(o.options||{}).web_tools&&(o.options||{}).reasoning_effort);"
@@ -241,11 +237,9 @@ class StandardWhere(CompilerCase):
         self.assertIn('sudo apt-get install', html)
 
     def test_an_option_shows_its_example_and_a_setup_its_label(self):
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {"osworld2": {"docker": ["missing"]}}})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                   + "const {esc,button,tile,radioOf,icon,machineTile}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  function benchOptions(", "  // Only credentials")
+                   + "const {benchOptions}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                    + "const out={};for(const k of ['osworld2','gsm8k']){const r=C.createStandard(k);out[k]=benchOptions(r,C.standardBench(r),'shared')+benchOptions(r,C.standardBench(r),'setup')+benchOptions(r,C.standardBench(r));}"
                    + "const r=C.createStandard('osworld2'),b=C.standardBench(r);r.datasets=['offline36'];out.offline=benchOptions(r,b,'dataset');r.datasets=['test_v2'];out.all=benchOptions(r,b,'dataset');"
                    + "process.stdout.write(JSON.stringify(out));")
@@ -255,11 +249,9 @@ class StandardWhere(CompilerCase):
         self.assertEqual(("Website host suffix" in html["offline"], "Website host suffix" in html["all"]), (False, True))
 
     def test_an_own_agents_settings_are_in_its_tab_and_the_agent_is_no_option(self):
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {}})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                   + "const {esc,button,tile,radioOf,icon,machineTile}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  function benchOptions(", "  // Only credentials")
+                   + "const {benchOptions}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                    + "const r=C.createStandard('osworld1'),b=C.standardBench(r);r.others=['osworld1:m3','osworld1:claude'];"
                    + "const own=k=>benchOptions(r,b,'own',C.ownAgentsOf(b).find(a=>a.key===k));"
                    + "process.stdout.write(JSON.stringify({m3:own('osworld1:m3'),claude:own('osworld1:claude'),"
@@ -274,11 +266,9 @@ class StandardWhere(CompilerCase):
         """None given, each participant's own default is checked (LoCoMo's Retrieval: none for its own reader, dialog for
         a memory) and the first is the group's one tab stop, where the arrows start; one no longer offered checks none,
         and the first is the tab stop. Small cards and large alike."""
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
-        cut = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
         schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {"locomo": {"cuda_gpu": ["no GPU"]}}})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
-                   + "const {esc,button,tile,radioOf,icon,machineTile}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  function benchOptions(", "  // Only credentials")
+                   + "const {benchOptions}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                    + "const r=C.createStandard('locomo'),b=C.standardBench(r),memory=C.standardOthers(r).find(o=>!o.setup&&!o.control&&!o.why.length).key;"
                    + "const drawn=(others,given,scope='shared')=>{r.others=others;r.bench_options=given;return benchOptions(r,b,scope);};"
                    + "process.stdout.write(JSON.stringify([drawn(['original',memory],{}),drawn(['original',memory],{retrieval:'summary'}),"

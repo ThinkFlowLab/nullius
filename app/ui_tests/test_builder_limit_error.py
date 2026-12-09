@@ -30,8 +30,7 @@ class LimitError(CompilerCase):
 
     def test_the_message_names_the_fields_noun(self):
         """For every standard benchmark, run by Original alone or by a check, the error starts with the field's own label."""
-        page = PAGE.read_text(encoding="utf-8")
-        unitsof = page[page.index("  const unitsOf = "):page.index("  // the first clause", page.index("  const unitsOf = "))]
+        unitsof = "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({C});\n"
         program = ("const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(" + json.dumps(self.schema) + ");\n" + unitsof
                    + "const out=[];for(const b of C.standard().benchmarks)for(const runs of [b.setups.length?['original']:[],(b.controls||[]).slice(0,1).map(c=>c.key)]){"
                    + "if(!runs.length)continue;const r=C.createStandard(b.key);r.others=runs;r.limit=-3;out.push([b.key,runs,'Number of '+unitsOf(r).nouns,r]);}"

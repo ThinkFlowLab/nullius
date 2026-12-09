@@ -157,11 +157,10 @@ class AgentOptions(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "Node is required for builder options")
     def test_the_builder_places_the_option_with_selected_agents(self):
-        source = (Path(__file__).resolve().parents[1] / "static/builder/command-builder.js").read_text()
-        function = source[source.index("  function benchOptions("):source.index("\n  function ", source.index("  function benchOptions(") + 1)]
+        stages = json.dumps(str(Path(__file__).resolve().parents[1] / "static/recipe/stages.js"))
         program = """const C = {chosenOf: r => r.others, runsOf: r => r.others, ownAgentsOf: () => [], dsIds: () => ['all']};
-const schema = {standardHere: {}}, esc = x => x, tile = x => x.title, radioOf = () => () => '';
-""" + function + """
+const schema = {standardHere: {}};
+const {benchOptions} = require(""" + stages + """)({schema, C});
 const b = {options: {steps: {label: 'Steps', summary: 'Steps', values: ['10'], default: '10', datasets: [], setups: ['agent'], step: ''}}};
 const r = {others: ['fake', 'original']};
 process.stdout.write(JSON.stringify(['yours', 'setup', 'shared'].map(s => benchOptions(r, b, s))));

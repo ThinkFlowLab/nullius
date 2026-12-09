@@ -15,7 +15,7 @@ class LimitsStep(CompilerCase):
         schema = dict(self.schema, hosts=[], standardHere={"docker": None, "licences": {}, "host": {}})
         return ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
                 + "const S=C.STEP,REVIEW=S.review;let step=S.limits;\n"
-                + "const {esc,button,words,field,fixed,note,radioOf}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + cut("  const unitsOf = ", "  // the first clause")
+                + "const {esc,button,words,field,fixed,note,radioOf}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");\n" + "const {unitsOf}=require(" + json.dumps(str(APP / "static/recipe/stages.js")) + ")({schema,C});\n"
                 + cut("  function standardForm(", "  function compileRunner(")
                 + "const r=C.createStandard(" + json.dumps(key) + ");" + edit)
 
