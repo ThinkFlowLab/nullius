@@ -243,8 +243,8 @@
     {#- the trials the rate is over; infra and those their benchmark did not check are drawn hollow and apart #}
     {% set ran = job.n_rated %}
     {% set apart = ([job.n_infra|count ~ ' infra'] if job.n_infra else []) + ([job.n_not_checked|count ~ ' not checked'] if job.n_not_checked else []) %}
-    <div class="meter" role="img" aria-label="{{ ran|count }} trials ran, {{ job.n_resolved|count }} solved, {{ job.n_infra|count }} infra{% if job.n_not_checked %}, {{ job.n_not_checked|count }} not checked{% endif %}"
-         data-tip="Solved {{ job.n_resolved|count }} of the {{ ran|count }} trial{{ '' if ran == 1 else 's' }} that ran{% if apart %}; {{ apart|join(', ') }}, hollow and apart, left out of the adjusted rate{% endif %}.">
+    <div class="meter" role="img" aria-label="{{ ran|count }} trials with a verdict, {{ job.n_resolved|count }} solved, {{ job.n_infra|count }} infra{% if job.n_not_checked %}, {{ job.n_not_checked|count }} not checked{% endif %}"
+         data-tip="Solved {{ job.n_resolved|count }} of the {{ ran|count }} trial{{ '' if ran == 1 else 's' }} with a verdict{% if apart %}; {{ apart|join(', ') }}, hollow and apart, left out of the adjusted rate{% endif %}.">
       {% if job.trials|length <= 12 %}
       <span class="mu" style="--n:{{ job.trials|length }}">
         {%- for t in job.trials if t.outcome == 'resolved' %}<i class="s hl" data-t="{{ t.trial_name }}"></i>{% endfor -%}
@@ -568,7 +568,7 @@
         {% if show_fa %}<td class="fa">{% if not group or marks.covered(group.trials) != group.n and marks.covered([t]) %}{{ task_flag(t) }}{% endif %}{{ trial_label(t) }}</td>{% endif %}
         {% if show_tries %}<td class="num run-retries">{% if t.n_retries %}{{ t.n_retries }}{% if job.retries %}<span class="faint">/{{ job.retries }}</span>{% endif %}{% else %}<span class="faint">0{{ '/' ~ job.retries if job.retries }}</span>{% endif %}</td>{% endif %}
         {% if show_cause %}<td>
-          {%- if t.outcome == 'resolved' %}<span class="rc" data-tip="A resolved trial is never asked a failure cause"><span class="na">not asked</span></span>
+          {%- if t.outcome in ('resolved', 'not_checked') %}<span class="rc" data-tip="A {{ 'resolved' if t.outcome == 'resolved' else 'Not checked' }} trial is never asked a failure cause"><span class="na">not asked</span></span>
           {%- elif jr and jr.cause %}<span class="rc" data-tip="Recorded {{ t.outcome_label }}; the judge reads {{ judgement.cause_labels[jr.cause] }}{% if status in GLYPH %} · {{ {'agree': 'Agree', 'disagree': 'Disagree', 'other': 'Cause outside the list', 'gated': 'Below threshold', 'suggestion': 'Suggested', 'not_comparable': 'Not comparable'}[status] }}{% endif %}"><svg class="kg" viewBox="0 0 22 14" aria-hidden="true">{{ (GLYPH.get(status) or GLYPH['agree'])|safe }}</svg><span class="ctag small">{{ judgement.cause_labels[jr.cause] }}</span></span>
           {%- else %}<span class="rc"><span class="na">not judged</span></span>{% endif %}
           {%- if show_flags and jr %}{{ slots(jr, ' nf') }}{% endif %}</td>{% endif %}
