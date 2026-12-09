@@ -298,8 +298,8 @@ def trial(job_id, trial_name):
         if whole(counted.get("steps"), 0) and whole(counted.get("steps_limit"), 1):
             steps_of = {"steps": counted["steps"], "limit": counted["steps_limit"]}
     # What the benchmark recorded of a trial that fell short: the rows its entry names, else its whole detail,
-    # excluding execution metadata and numbers already shown above.
-    short = bool(j.runner) and t.outcome != "resolved" and not (t.score is not None and t.score >= 1)
+    # excluding execution metadata and numbers already shown above. One its benchmark did not check fell short of nothing.
+    short = bool(j.runner) and t.outcome not in ("resolved", "not_checked") and not (t.score is not None and t.score >= 1)
     named = evidence.declared(t.source)
     # its end is left out where the page says it already
     said_end = (parse.read_detail(t.dir) or {}).get("ended") in ("done", "fail", "steps", "turn", t.ended_by) if j.runner else False

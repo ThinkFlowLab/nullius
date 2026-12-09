@@ -86,7 +86,7 @@ def select(jobs) -> tuple[list, list]:
 
 
 def _value(trial, verified):
-    """An attempt that ran, as (fully passed, score); None when nothing measured it."""
+    """An attempt that ran, as (fully passed, score); None when nothing measured it, or its benchmark did not check it."""
     if trial.outcome == classify.RESOLVED:
         return 1, 1
     if trial.outcome == classify.AGENT_ERROR:
@@ -96,7 +96,7 @@ def _value(trial, verified):
         if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 1:    # neither is NaN
             raise ValueError("Unsupported score scale")
         return int(s >= 1), s
-    return (0, 0) if verified else None
+    return (0, 0) if verified and trial.outcome != classify.NOT_CHECKED else None
 
 
 def _tasks(jobs, task_of, axes_of) -> tuple[dict, list, list]:

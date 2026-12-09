@@ -833,10 +833,10 @@ def cmd_run(a):
         if spill:
             shutil.rmtree(spill, ignore_errors=True)
     print(job)
-    # no unit reached a verdict (a refusing endpoint, every unit an error) or the spending cap's ledger could not be
+    # every unit ended in an error (a refusing endpoint) or the spending cap's ledger could not be
     # read: the run failed, and says so
     # by its exit status, so a launch of several agents pauses rather than running the next into the same error.
-    # A run its spending cap stopped did what was asked of it: no failure
+    # A run its spending cap stopped did what was asked of it, and so did one whose benchmark checked no unit: no failure
     return 3 if failed else 0
 
 

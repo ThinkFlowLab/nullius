@@ -225,7 +225,8 @@ def fold(events: Iterable[dict]) -> dict:
       and is left out. Environments first built during units belong to
       ``units.environments``, not to later steps in the strip.
     - ``units``: ``n`` to run, the ``noun``, how many ended and how: passed,
-      failed, scored, errors; ``running`` the ones started and not ended. A
+      failed, scored, not checked by their benchmark, errors; ``running`` the
+      ones started and not ended. A
       run of several parts counts every part's: ``n`` grows as each begins.
       A retry's end (``unit retried``, then its ``unit done``) takes the place
       of the try before it: ``n`` counts attempts, not tries. A later run
@@ -260,14 +261,13 @@ def fold(events: Iterable[dict]) -> dict:
                     stages[name] = {"key": name, "stage": name, "label": LABELS.get(name, name), "state": "waiting"}
             continue
         if st == "unit":
-            units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "errors": 0, "running": 0}
+            units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "not_checked": 0, "errors": 0, "running": 0}
             if state == "start":
                 started_units += 1
             elif state == "done":
                 units["done"] += 1
                 outcome = ev.get("outcome")
-                bucket = {"passed": "passed", "failed": "failed", "scored": "scored"}.get(outcome, "errors")
-                units[bucket] += 1
+                units[outcome if outcome in ("passed", "failed", "scored", "not_checked") else "errors"] += 1
             elif state == "retried" and units["done"] and units["errors"]:
                 # a retry ended: it takes the place of its try before, an error, in the count
                 units["done"] -= 1
@@ -312,9 +312,10 @@ def fold(events: Iterable[dict]) -> dict:
                 row.update(state="running", t=ev.get("t"))
             row["bytes"], row["total"] = ev.get("bytes"), ev.get("total")
         if st == "units":
-            units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "errors": 0, "running": 0}
+            units = units or {"n": None, "noun": "units", "done": 0, "passed": 0, "failed": 0, "scored": 0, "not_checked": 0, "errors": 0, "running": 0}
             if ev.get("snapshot"):
                 units.update({k: ev[k] for k in ("n", "done", "passed", "failed", "scored", "errors")})
+                units["not_checked"] = ev.get("not_checked", 0)     # a snapshot said before the count existed has none
                 units["running"], started_units = 0, units["done"]
             elif ev.get("n") is not None and state == "start":
                 units["n"] = (units["n"] or 0) + ev["n"]     # each part's units: the run's are all of them
@@ -334,5 +335,5 @@ def fold(events: Iterable[dict]) -> dict:
     if parts:
         parts[part] = units
         units = dict(units, **{k: sum(u[k] or 0 for u in parts.values())
-                              for k in ("n", "done", "passed", "failed", "scored", "errors", "running")})
+                              for k in ("n", "done", "passed", "failed", "scored", "not_checked", "errors", "running")})
     return {"stages": rows, "units": units, "current": current["key"] if current else None, "ended": ended, "detail": detail}

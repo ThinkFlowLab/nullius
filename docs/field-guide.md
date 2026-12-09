@@ -147,14 +147,15 @@ How the agent worked, not whether it won. Computed over layer 3.
 
 | Field | What it is | Source | Works on |
 | --- | --- | --- | --- |
-| `raw_solve_rate` | Resolved ÷ all trials: Harbor's headline, which counts infra failures as misses. | derived | any |
-| `adjusted_solve_rate` | Resolved ÷ non-infrastructure trials. Only rate limits, API errors, setup errors, spending caps and stopped runs leave the denominator; unknowns remain. Read alongside the raw rate and infrastructure count. | derived | any |
+| `raw_solve_rate` | Resolved ÷ all trials: Harbor's headline, which counts infra failures as misses. Not checked trials are left out. | derived | any |
+| `adjusted_solve_rate` | Resolved ÷ non-infrastructure trials. Only rate limits, API errors, setup errors, spending caps, stopped runs and not checked trials leave the denominator; unknowns remain. Read alongside the raw rate and infrastructure count. | derived | any |
 | `filtered_score` | The adjusted solve rate without the trials of tasks with an accepted flag of the kinds switched on; shown only with a switch on. See [User judge](#user-judge). | derived | any |
 | `n_infra` | Trials removed from the adjusted denominator as infrastructure failures or run-imposed interruptions. | derived | any |
+| `n_not_checked` | Trials the benchmark did not check: in neither rate. | derived | standard |
 | `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read –. | derived | mixed |
 | `score_bands` | Scored trials by band: full score, partial, zero. None off the 0 to 1 scale. | derived | mixed |
 | `score_summary` | Mean and best of K scores per unit, and equal-weight means over driver groups; counts included and excluded units and groups. See [Best of K scores](#best-of-k-scores). | derived | standard |
-| `mean_score_planned` | Each trial's score, averaged over every planned trial; unscored: 0. Whole runs only. | derived | mixed |
+| `mean_score_planned` | Each trial's score, averaged over every planned trial; unscored: 0, not checked: left out. Whole runs only. | derived | mixed |
 | `complement` | An experiment judge's share of answers right (LoCoMo's judge), weighted by how many it judged; beside `mean_score`, never in its place. Only when the run named a judge model. | derived | mixed |
 | `score_by_group · parts_by` | The mean score per value of the field the benchmark breaks it down by (a question's category), from `verifier/parts.json`. | derived | mixed |
 | `n_regressions` | Trials whose patch broke a previously passing test. | derived | swe-bench |
@@ -181,7 +182,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 
 | Field | What it is | Source | Works on |
 | --- | --- | --- | --- |
-| `outcome` | One of thirteen classes: from the exception if there was one, else from the verifier's verdict. Full vocabulary below. | inferred | mixed |
+| `outcome` | One of fourteen classes: from the exception if there was one, else from the verifier's verdict. Full vocabulary below. | inferred | mixed |
 | `score · n_parts` | A graded score the benchmark gave, and how many parts it averages. With no reward and no exception, the outcome is *Scored*. | measured | mixed |
 | `reward` | The verifier's raw reward. Where no report says more, 1.0 or above is a solve. | measured | any |
 | `f2p_pass / f2p_fail` | Checks that had to start passing: SWE-bench's FAIL_TO_PASS, or every test of a Terminal-Bench task. | measured | mixed |
@@ -280,7 +281,7 @@ Computed here over the trajectory's tool calls, when present. They describe cond
 
 ## Outcome vocabulary {#outcomes}
 
-Thirteen classes. The five marked **yes** under Infrastructure leave the adjusted solve rate's denominator.
+Fourteen classes. The five marked **yes** under Infrastructure leave the adjusted solve rate's denominator; `not_checked` is in neither rate.
 
 | Outcome | Label | Infrastructure | Meaning |
 | --- | --- | --- | --- |
@@ -297,6 +298,7 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 | `cancelled` | Run stopped | yes | The run stopped while this trial was in progress; its interrupted attempt is excluded. |
 | `spending_cap` | Spending cap | yes | The run reached its spending cap and its relay refused a call the unit needed. No attempt was had. |
 | `unknown` | Unknown | no | No verdict, or an exception on neither list. Counted, charged to nobody. |
+| `not_checked` | Not checked | no | The benchmark did not check the trial: the agent ran, nothing judged it. Neither solved nor failed, no infra failure. |
 
 ## Caveats {#caveats}
 

@@ -1552,7 +1552,8 @@ class Run:
         p.emit("units", "done", seconds=round(time.time() - u0, 1),
                **({"detail": f"stopped at the spending cap of {ledgers.usd(budget['max_usd'])} USD: "
                              f"{len(budget['cut_off'])} cut off, {len(budget['not_run'])} not run"} if budget and budget["stopped"] else {}))
-        self.n_verdicts, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
+        # answered: a verdict, or its benchmark's word that it does not check the unit
+        self.n_answered, self.n_ended = sum(1 for x in results if x.get("verifier_result")), len(results)
         if budget and budget["stopped"]:
             spent = "" if budget["spent_usd"] is None else f" ({ledgers.usd(budget['spent_usd'])} spent)"
             self.say(f"stopped: a call did not fit the spending cap of {ledgers.usd(budget['max_usd'])} USD"
@@ -1575,17 +1576,19 @@ class Run:
         elif self.halted:
             self.say(self.halt_said(len(first) - len(results)))
         rewards = [(r.get("verifier_result") or {}).get("rewards", {}) for r in results]
+        unchecked = sum(1 for r in results if (r.get("verifier_result") or {}).get("checked") is False)
+        apart = f", {unchecked} not checked" if unchecked else ""
         if self.bench["score"]["kind"] == "pass":
             ok = sum(1 for w in rewards if w.get("reward") == 1.0)
-            p.emit("done", n=len(results), passed=ok, seconds=round(time.time() - t0, 1))
-            self.say(f"done: {self.counted(results)}, {ok} passed")
+            p.emit("done", n=len(results), passed=ok, not_checked=unchecked or None, seconds=round(time.time() - t0, 1))
+            self.say(f"done: {self.counted(results)}, {ok} passed" + apart)
         else:
             scores = [w["score"] for w in rewards if "score" in w]
             mean = job.mean_score(results)
             p.emit("done", n=len(results), scored=len(scores), mean=round(mean, 3) if mean is not None else None,
-                   seconds=round(time.time() - t0, 1))
+                   not_checked=unchecked or None, seconds=round(time.time() - t0, 1))
             self.say(f"done: {self.counted(results)}, {len(scores)} scored"
-                     + (f", mean {mean:.3f}" if mean is not None else ""))
+                     + (f", mean {mean:.3f}" if mean is not None else "") + apart)
         if start is not None:
             words, ran = self.bench["units"], len({(x.get("standard") or {}).get("unit") for x in results})
             self.say(f"{ran} of {len(units)} planned {words['noun'] if len(units) == 1 else words['nouns']} run"
@@ -1870,8 +1873,9 @@ class Run:
             return
         ei = res.get("exception_info") or {}
         exc = (str(ei["exception_type"]), str(ei.get("exception_message") or "")) if ei.get("exception_type") else None
+        said = res.get("verifier_result") or {}  # its rewards, or its benchmark's word that it did not check it
         self.feed.emit("trial.end", name, task=unit, agent=self.other["key"], back=True,
-                       **job.feed_outcome(self.bench["score"]["kind"], (res.get("verifier_result") or {}).get("rewards") or {}, exc),
+                       **job.feed_outcome(self.bench["score"]["kind"], said.get("rewards") or said, exc),
                        **{k: v for k, v in (res.get("agent_result") or {}).items() if k in FEED_TOTALS},
                        durations=job.feed_durations(res))
 
@@ -2198,7 +2202,8 @@ class Run:
             except jsonl.Failed as e:
                 raise _Ended(_kind(e, "VerifierError"), str(e), retryable=not isinstance(e, jsonl.NoReply))
             try:
-                job.reward(score)
+                if job.checked(score):           # a unit its benchmark did not check has no reward to record
+                    job.reward(score)
             except Exception:                    # noqa: BLE001 - a reward its trial cannot record is the driver's error, never the run's
                 said, score = score.get("reward"), None
                 raise _Ended("VerifierError", f"score: the reward is not a number: {json.dumps(said)[:200]}")
@@ -2295,7 +2300,7 @@ class Run:
                               role_models={role: getattr(self, role + "_model") for role in relay.ROLES},
                               image=(box.image if box is not None else getattr(rl, "unit_image", "")) or "")
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
-        verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"
+        verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}" if job.checked(score) else "not checked"
         self.say(f"  {unit}: {verdict}")
         self.said_unit(unit, score, exc, again)
         if self.feed is not None:
@@ -2395,7 +2400,8 @@ class Run:
 
     def said_unit(self, unit: str, score: Optional[dict], exc: Optional[tuple], retry: int = 0) -> None:
         """A unit's end, as a progress line: the i-th to end of the run's n,
-        and how - passed or failed (a pass benchmark), scored, or the error.
+        and how - passed or failed (a pass benchmark), scored, not checked by
+        its benchmark, or the error.
         A retry's end takes the place of its try before, an error, which
         leaves the count (``unit retried``): the run's n counts attempts."""
         with self._said:
@@ -2407,6 +2413,8 @@ class Run:
         score = score or {}
         if exc:
             how = {"outcome": "error", "error": exc[0]}
+        elif not job.checked(score):
+            how = {"outcome": "not_checked"}
         elif self.bench["score"]["kind"] == "pass":
             how = {"outcome": "passed" if score.get("reward") == 1.0 else "failed", "reward": score.get("reward")}
         else:
@@ -3488,10 +3496,10 @@ def run(bench: dict, other: dict, **kw) -> str:
 
 def run_and_report(bench: dict, other: dict, **kw) -> tuple:
     """(job directory, whether it failed): it stopped on a refusing endpoint or
-    a spending cap's ledger it could not read, or units ran and none reached a
-    verdict - what the CLI's exit status says.
+    a spending cap's ledger it could not read, or units ran and every one
+    ended in an error - what the CLI's exit status says.
     A run its spending cap stopped ended as it was asked to: no failure,
-    whatever it reached."""
+    whatever it reached. Nor is a unit its benchmark did not check one."""
     r = Run(bench, other, **kw)
     job_dir = r.start()
-    return job_dir, bool(r.halted or r.permanent_failure) or (r.n_ended > 0 and r.n_verdicts == 0 and not r.capped)
+    return job_dir, bool(r.halted or r.permanent_failure) or (r.n_ended > 0 and r.n_answered == 0 and not r.capped)

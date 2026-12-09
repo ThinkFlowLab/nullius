@@ -1528,8 +1528,8 @@ class Execution:
                         d = ev.get("durations") or {}
                         secs = sum(v for v in d.values() if isinstance(v, (int, float)))
                         reward, score = ev.get("reward"), ev.get("score")
-                        # a trial its benchmark scored without a pass or fail is neither mark: its score is said
-                        mark = "✓" if ev.get("outcome") == "resolved" else "·" if ev.get("outcome") == "scored" else "✕"
+                        # a trial its benchmark scored without a pass or fail, or did not check, is neither mark: its score is said
+                        mark = "✓" if ev.get("outcome") == "resolved" else "·" if ev.get("outcome") in ("scored", "not_checked") else "✕"
                         lines.append((f"  {mark} {name} · {ev.get('task') or ev.get('trial')} · {ev.get('outcome')}"
                                       + (f" · reward {reward}" if reward is not None else f" · score {score:.3g}" if isinstance(score, (int, float)) else "")
                                       + (f" · {parse.took(secs)}" if secs else ""), at))

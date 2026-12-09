@@ -73,6 +73,7 @@ TOTALS = (
     ("raw_solve_rate", "Raw rate"),
     ("adjusted_solve_rate", "Adjusted rate"),
     ("n_infra", "Infra errors"),
+    ("n_not_checked", "Not checked"),
     ("n_regressions", "Broke tests"),
     ("total_input_tokens", "Prompt size"),
     ("fresh_input_tokens", "Fresh prompt"),
@@ -108,6 +109,7 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         "n_infra": job.n_infra,
+        "n_not_checked": job.n_not_checked,       # in neither rate; a row only where a column has one
         # None, not 0, where the benchmark reads no held tests
         "n_regressions": job.n_regressions if job.reports_regressions else None,
         "total_input_tokens": job.total_input_tokens,
@@ -209,7 +211,8 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
         rows.append(("Wheel", [", ".join(w["sha256"][:12] for w in c["wheels"]) or NO_VALUE for c in columns]))
     for key, label in TOTALS:
         if key not in columns[0]["totals"] or (any(key == name for name, _, _ in LATENCY)
-                                               and all(c["totals"][key] is None for c in columns)):
+                                               and all(c["totals"][key] is None for c in columns)) \
+                or (key == "n_not_checked" and not any(c["totals"][key] for c in columns)):
             continue
         if key == "mean_score":
             if all(c["totals"]["mean_score"] is None for c in columns):

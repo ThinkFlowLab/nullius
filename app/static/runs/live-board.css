@@ -28,6 +28,7 @@
 .lb :is(.lb-tile.done.sb-partial i, .lb-legend .sb-partial i, .lb-outcome.sb-partial i, .lb-mixbar .sb-partial, .lb-cap.sb-partial) { background: var(--halves); }
 .lb .lbo-agent_error { --c: var(--agent_error); } .lb .lbo-infra_error { --c: var(--rate_limited); }
 .lb .lbo-timeout { --c: var(--patch_failed_tests); } .lb .lbo-budget { --c: var(--spending_cap); } .lb .lbo-cancelled { --c: var(--unknown); }
+.lb .lbo-not_checked { --c: var(--not_checked); }
 .lb .lbp-env_setup { --c: var(--rate_limited); } .lb .lbp-agent_setup { --c: var(--patch_failed_tests); }
 .lb .lbp-agent_run { --c: var(--accent); } .lb .lbp-verify { --c: var(--ph-verify); }
 

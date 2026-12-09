@@ -57,7 +57,7 @@ def board(job, records: dict, threshold: float = R.THRESHOLD) -> dict | None:
         groups: dict[tuple, dict] = {}
         for t in trials:
             r = rows[t.trial_name]
-            s = NOT_ASKED if label in (classify.RESOLVED, classify.SCORED) else r["status"]
+            s = NOT_ASKED if label in R.NOT_FAILURES else r["status"]
             status[t.trial_name] = s
             # the gutter's statuses group by status alone, except a suggestion, which names what it suggests
             cause = r["choice"] if s in LANE_OF or s == R.GATED else None
@@ -78,7 +78,7 @@ def board(job, records: dict, threshold: float = R.THRESHOLD) -> dict | None:
             tally.append({"shape": shape, "items": items})
     lanes = {g["lane"] for r in out for g in r["lines"]}
     of = sum(1 for t in job.trials if rows[t.trial_name]["compatible"] and rows[t.trial_name]["choice"] is not None
-             and t.outcome not in (classify.RESOLVED, classify.SCORED))
+             and t.outcome not in R.NOT_FAILURES)
     return {"rows": out, "tally": tally, "of": of, "status": status, "threshold": threshold,
             "has_agree": AGREE_LANE in lanes, "has_disagree": DISAGREE_LANE in lanes}
 

@@ -189,7 +189,7 @@ def summary_rows(jobs, baseline=True):
         *group("Outcomes", [row("trials", "Trials", [len(j.trials) for j in jobs], unit=COUNT, values=[len(j.trials) for j in jobs])]),
         *group("Score", scored),
         *group("Outcomes", [
-            row("solved", "Solved", [NO_VALUE if j.scored_only else f"{j.n_resolved}/{len(j.trials)}" for j in jobs],
+            row("solved", "Solved", [NO_VALUE if j.scored_only else f"{j.n_resolved}/{len(j.trials) - j.n_not_checked}" for j in jobs],
                 [None if j.scored_only else j.n_resolved for j in jobs], "higher", unit=COUNT),
             row("raw_rate", "Raw rate", [filters._pct(j.raw_solve_rate) for j in jobs],
                 [j.raw_solve_rate for j in jobs], "higher", "Solved ÷ all trials", unit=POINTS),
@@ -199,6 +199,9 @@ def summary_rows(jobs, baseline=True):
             row("infra_errors", "Infra errors", [j.n_infra for j in jobs],
                 [j.n_infra for j in jobs], "lower",
                 "Trials that never got a fair attempt", unit=COUNT),
+            # a count only where a benchmark left a trial unchecked: neither better nor worse, so never ranked
+            *([row("not_checked", "Not checked", [j.n_not_checked for j in jobs], hint="Trials the benchmark did not check: in neither rate",
+                   unit=COUNT, values=[j.n_not_checked for j in jobs])] if any(j.n_not_checked for j in jobs) else []),
             row("broke_tests", "Broke tests", [NO_VALUE if n is None else n for n in broke],
                 broke, "lower",
                 "Patches that broke previously-passing tests", unit=COUNT),
@@ -281,8 +284,9 @@ def compare_detail(row, jobs):
         return None if t is None else (t.dur_env or 0) + (t.dur_verifier or 0)
 
     def order_rank(t):
-        """Position in classify.ORDER — lower is a better outcome."""
-        return None if t is None else classify.ORDER.index(t.outcome)
+        """Position in classify.ORDER — lower is a better outcome. None for a trial its benchmark did not check:
+        neither better nor worse than another."""
+        return None if t is None or t.outcome == classify.NOT_CHECKED else classify.ORDER.index(t.outcome)
 
     # One task, so one dataset: the first present trial's vocabulary names the
     # check rows, and a category the dataset doesn't have emits no row at all.

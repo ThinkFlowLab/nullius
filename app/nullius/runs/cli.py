@@ -93,6 +93,7 @@ def job_row(job: parse.Job) -> dict:
         "counts": job.counts,
         "n_resolved": job.n_resolved,
         "n_infra": job.n_infra,
+        "n_not_checked": job.n_not_checked,       # trials their benchmark did not check: in neither rate
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         # the mean graded score, over the trials run: a benchmark scored, not solved, has it and no rate
@@ -393,7 +394,8 @@ def _show(args) -> int:
           f"setup {names.agent(row['setup']) or NO_VALUE} · {row['state']}")
     print(f"  {parse.count(row['n_trials'])} trial(s) of {parse.count(row['n_planned'])} planned: "
           f"resolved {parse.count(row['n_resolved'])} · infra {parse.count(row['n_infra'])} · "
-          f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")
+          + (f"not checked {parse.count(row['n_not_checked'])} · " if row["n_not_checked"] else "")
+          + f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")
     if job.start_with:
         words = (job.runner_items or ["task", "tasks"])[1]
         print(f"  started on some of its plan: {parse.count(row['n_tasks_run'])} of {parse.count(row['n_tasks'])} planned {words} run; "
@@ -419,7 +421,8 @@ def _show(args) -> int:
     if job.mean_score is not None:
         planned = job.mean_score_planned
         print(f"  mean score {job.mean_score:.2f} over the trials scored"
-              + ("" if planned is None else f" · {planned:.2f} over the {max(job.n_planned, len(job.trials))} planned"))
+              + ("" if planned is None else f" · {planned:.2f} over the {job.n_planned_counted} planned"
+                 + (f", {job.n_not_checked} not checked left out" if job.n_not_checked else "")))
     if job.complement:
         print(f"  {job.complement['label']} {job.complement['score']:.2f} over {job.complement['n']} answers (experiment, not the benchmark's score)")
         if job.complement.get("why"):

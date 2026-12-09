@@ -99,6 +99,11 @@ SWALLOWING_DRIVER = (UNEVEN_DRIVER.replace('"model " + ("x" * 3000', '("swallow 
                      .replace("from nullius.standard.protocols.jsonl import serve", "import os\nfrom nullius.standard.protocols.jsonl import serve")
                      .replace('"score": lambda unit, dir, transcript, answer: {',
                               '"score": lambda unit, dir, transcript, answer: open(os.path.join(dir, "scored"), "w").close() or {'))
+# the benchmark checks m0 to m3, m0 alone passing, and not m4 to m7
+UNCHECKED_DRIVER = CALLING_DRIVER.replace(
+    '"score": lambda unit, dir, transcript, answer: {"reward": 1.0, "passed": True, "detail": {}}',
+    '"score": lambda unit, dir, transcript, answer: {"checked": False, "detail": {}} if unit >= "m4"'
+    ' else {"reward": float(unit == "m0"), "passed": unit == "m0", "detail": {}}')
 # one unit whose agent takes a refused call in its stride and ends its turn, and whose answer fails
 GAVE_UP_DRIVER = '''from nullius.standard.protocols.jsonl import serve
 serve({"units": lambda dataset: {"units": ["s"]}, "setup": lambda unit, dir: {"prompt": "swallow hi"},
@@ -496,6 +501,34 @@ class RunTest(unittest.TestCase):
         self.assertEqual((result["budget"]["stopped"], result["budget"]["cut_off"], len(result["budget"]["not_run"])), (True, ["m0"], 7))
         self.assertEqual(result["budget"]["spent_usd"], 0.0)
         self.assertFalse(failed)
+
+    def test_a_unit_its_benchmark_did_not_check_is_in_neither_rate_and_fails_no_run(self):
+        """Never a reward of 0: Not checked, out of both rates, on the job and on the live board as it runs. A run of
+        only such units did what was asked: no failure, so the command exits 0 and a launch of several agents goes on."""
+        job_dir, failed, result, said = self.calling(UNCHECKED_DRIVER)
+        self.assertFalse(failed)
+        got, j = self.outcomes(job_dir)
+        self.assertEqual({u: t.outcome for u, t in got.items() if u >= "m4"}, dict.fromkeys(("m4", "m5", "m6", "m7"), classify.NOT_CHECKED))
+        with open(os.path.join(got["m4"].dir, "result.json")) as f:
+            self.assertEqual(json.load(f)["verifier_result"], {"checked": False})
+        self.assertFalse(os.path.exists(os.path.join(got["m4"].dir, "verifier", "reward.txt")))
+        self.assertEqual((j.n_not_checked, j.n_resolved, j.raw_solve_rate, j.adjusted_solve_rate), (4, 1, 0.25, 0.25))
+        self.assertIn("done: 8 tasks, 1 passed, 4 not checked", said)
+        with open(os.path.join(job_dir, "progress.jsonl")) as f:
+            units = progress.fold([json.loads(line) for line in f])["units"]
+        self.assertEqual((units["passed"], units["failed"], units["not_checked"], units["errors"]), (1, 3, 4, 0))
+        with open(os.path.join(job_dir, "events.jsonl")) as f:
+            events = [live.parse_line(line) for line in f if line.strip()]
+        first = next(i for i, e in enumerate(events) if e.event == "trial.end" and e.data.get("outcome") == "not_checked")
+        board = live.fold(events[:first + 1])                # while it runs: m4 has just ended
+        self.assertEqual((board.counts()["completed"], board.counts()["resolved"], board.counts()["unresolved"],
+                          board.counts()["not_checked"], board.counts()["errored"]), (5, 1, 3, 1, 0))
+        self.assertIsNone(board.finished_at)
+        job_dir, failed, result, said = self.calling(UNCHECKED_DRIVER.replace('unit >= "m4"', 'True'), name="unchecked")
+        self.assertFalse(failed)
+        got, j = self.outcomes(job_dir)
+        self.assertEqual({t.outcome for t in got.values()}, {classify.NOT_CHECKED})
+        self.assertEqual((j.has_verdict, j.raw_solve_rate, j.adjusted_solve_rate, j.n_not_checked), (False, None, None, 8))
 
     def test_background_responses_stop_the_run_and_reach_trial_call_records(self):
         import urllib.request

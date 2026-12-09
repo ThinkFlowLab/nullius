@@ -135,7 +135,7 @@ class TaskRow:
         against 3/4 reads 67% against 67%): ``rate_moved`` says which."""
         if not self.rate_moved:
             return 0.0
-        values = [(a.n_passed + 1) / (a.n_ran + 2) if a.has_verdicts else a.mean_score for a in self._compared()]
+        values = [(a.n_passed + 1) / (a.n_rated + 2) if a.has_verdicts else a.mean_score for a in self._compared()]
         return max(values) - min(values)
 
     @property

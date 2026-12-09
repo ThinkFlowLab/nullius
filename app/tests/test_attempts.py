@@ -111,6 +111,13 @@ class Attempts(unittest.TestCase):
         mixed = job([at("a", "a__1", "scored"), at("a", "a__2", "patch_failed_tests")])
         self.assertTrue(attempts.of(mixed, mixed.trials[0]).has_verdicts)
 
+    def test_an_attempt_its_benchmark_did_not_check_is_out_of_the_pass_count(self):
+        group = attempts.Attempts(tuple(tries("a", "resolved", "failed_verification", "not_checked")))
+        self.assertEqual((group.n_passed, group.n_rated, group.n_not_checked, group.rate), (1, 2, 1, .5))
+        self.assertFalse(attempts.Attempts(tuple(tries("a", "not_checked", "not_checked"))).has_verdicts)
+        self.assertEqual(attempts.readable([tries("a", "resolved", "not_checked"), tries("b", "resolved", "failed_verification")]),
+                         [tries("b", "resolved", "failed_verification")])
+
     def test_naive_and_aware_starts_order_together(self):
         naive = trial("a", trial_name="n", task_name="t", started_at=datetime(2026, 9, 1, 0, 2))
         aware = trial("a", trial_name="w", task_name="t", started_at=T0 + timedelta(minutes=1))

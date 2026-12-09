@@ -39,7 +39,7 @@
 .rp .oc-failed_verification { --oc: var(--failed_verification); } .rp .oc-patch_not_applied { --oc: var(--patch_not_applied); }
 .rp .oc-no_patch { --oc: var(--no_patch); } .rp .oc-agent_error { --oc: var(--agent_error); }
 .rp .oc-rate_limited { --oc: var(--rate_limited); } .rp .oc-api_error { --oc: var(--api_error); }
-.rp .oc-setup_error { --oc: var(--setup_error); } .rp .oc-unknown { --oc: var(--unknown-mark); }
+.rp .oc-setup_error { --oc: var(--setup_error); } .rp :is(.oc-unknown, .oc-not_checked) { --oc: var(--unknown-mark); }
 .rp .oc-spending_cap { --oc: var(--spending_cap); } .rp .oc-scored { --oc: var(--scored); } .rp .oc-cancelled { --oc: var(--cancelled); }
 .rp .oc-scored.sb-full { --oc: var(--resolved); } .rp .oc-scored.sb-zero { --oc: var(--failed_verification); }
 .rp .sw.sb-banded { background: linear-gradient(to top, var(--resolved) 50%, var(--failed_verification) 50%); }

@@ -28,7 +28,8 @@ feasible only when both sides ran and said the right thing:
                          verifier is unstable; whatever oracle said, the
                          task is not feasible
     missing              a side is absent (never ran, or not in this
-                         workspace), was stopped, or recorded no outcome
+                         workspace), was stopped, recorded no outcome, or
+                         its benchmark did not check the task
     setup_failure        a side failed before the verifier ran — an
                          environment, image, API or agent error — so the
                          task was not exercised
@@ -80,7 +81,7 @@ DESCRIPTIONS = {
     TASK_BROKEN: "The empty solution failed previously passing tests. Because nop changes nothing, the task is broken or its verifier is unstable. The failures are named. Not feasible, whatever the oracle did.",
     REFERENCE_REJECTED: "Both controls reached the verifier, and it rejected the reference solution. The task cannot be passed as shipped.",
     SETUP_FAILURE: "A control failed before verification because of an environment build, image, API or agent error. The task was not exercised on that side.",
-    MISSING: "A control has no recorded outcome for this task: it did not run, was stopped, ran elsewhere, or recorded nothing. Not validated.",
+    MISSING: "A control has no recorded outcome for this task: it did not run, was stopped, ran elsewhere, recorded nothing, or the benchmark did not check it. Not validated.",
 }
 
 # Outcomes that mean a control reached the verifier and was rejected.
@@ -130,7 +131,7 @@ class Side:
 
     @property
     def unscored(self) -> bool:
-        return not self.present or self.outcome in (classify.UNKNOWN, classify.CANCELLED)
+        return not self.present or self.outcome in (classify.UNKNOWN, classify.CANCELLED, classify.NOT_CHECKED)
 
     @property
     def broke_tests(self) -> bool:

@@ -65,7 +65,12 @@ COMPATIBLE = {
     classify.SPENDING_CAP: (),
     classify.CANCELLED: (),       # the run recorded its stop; never inferred from a transcript
     classify.UNKNOWN: (),
+    classify.NOT_CHECKED: (),     # the benchmark's own word that it did not check: no failure, never suggested
 }
+
+# Outcomes with no failure to reconcile a cause with: a pass, a score with no pass or fail, a trial its
+# benchmark did not check. Out of the asked and comparable counts, and of the lanes.
+NOT_FAILURES = (classify.RESOLVED, classify.SCORED, classify.NOT_CHECKED)
 
 # failure_cause option -> the classifier labels it is compatible with: the
 # table above turned round, which is what a suggestion for an `unknown`
@@ -155,8 +160,8 @@ def reconcile(job, records: dict, threshold: float = THRESHOLD) -> dict:
     rows = [row_of(t, records.get(t.trial_name), threshold) for t in job.trials]
     by_status = {s: sorted((r for r in rows if r["status"] == s), key=_rank) for s in STATUSES}
     judged = sum(1 for r in rows if r["choice"] is not None)
-    asked = sum(1 for t in job.trials if t.outcome not in (classify.RESOLVED, classify.SCORED))
-    comparable = sum(1 for r in rows if r["compatible"] and r["choice"] is not None and r["outcome"] not in (classify.RESOLVED, classify.SCORED))
+    asked = sum(1 for t in job.trials if t.outcome not in NOT_FAILURES)
+    comparable = sum(1 for r in rows if r["compatible"] and r["choice"] is not None and r["outcome"] not in NOT_FAILURES)
     return {
         "threshold": threshold, "applies": applies(job), "rows": by_status,
         "counts": {

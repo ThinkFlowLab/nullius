@@ -18,8 +18,9 @@ from . import judge, shared, traces
 CATEGORIES = ("unreachable", "contradicts a document", "several valid answers", "unseen fact", "exact name",
               "two readings", "depends on simulator")
 LABEL_NAMES = {"agent": "Agent", "model": "Model", "environment": "Environment", "evaluator": "Evaluator"}
-# outcomes that are not a failure to explain: a pass, a score with no verdict, nothing recorded, a run cancelled
-NOT_FAILED = {classify.RESOLVED, classify.SCORED, classify.UNKNOWN, classify.CANCELLED}
+# outcomes that are not a failure to explain: a pass, a score with no verdict, nothing recorded, a run cancelled,
+# a trial its benchmark did not check
+NOT_FAILED = {classify.RESOLVED, classify.SCORED, classify.UNKNOWN, classify.CANCELLED, classify.NOT_CHECKED}
 
 
 def failed(trial) -> bool:

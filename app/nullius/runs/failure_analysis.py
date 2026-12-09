@@ -358,7 +358,7 @@ class Filtered:
     set_aside: Dict[str, int]     # tasks left out, by kind
     filtered_score: Optional[float] = None  # the adjusted rate without those tasks; None if no switch is on or none left
     solved: int = 0
-    ran: int = 0                  # trials left that ran (infra left out, as in the adjusted rate)
+    ran: int = 0                  # trials left that ran and were checked (infra and not checked left out, as in the adjusted rate)
 
 
 def filtered(job, analysis: Analysis, kinds: Iterable[str], versions: Optional[Dict[str, str]] = None) -> Filtered:
@@ -377,8 +377,7 @@ def filtered(job, analysis: Analysis, kinds: Iterable[str], versions: Optional[D
     by_kind = {k: sum(1 for t in out if analysis.flags[t].kind == k) for k in on}
     rest = replace(job, trials=[t for t in job.trials if task_of(t) not in out
                                 or not (versions is None or applies(analysis.flags[task_of(t)], t))])
-    return Filtered(flagged, stale, on, by_kind, rest.adjusted_solve_rate, rest.n_resolved,
-                    len(rest.trials) - rest.n_infra)
+    return Filtered(flagged, stale, on, by_kind, rest.adjusted_solve_rate, rest.n_resolved, rest.n_rated)
 
 
 def version_of(trial) -> Optional[str]:

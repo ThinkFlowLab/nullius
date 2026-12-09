@@ -30,6 +30,10 @@ SETUP_ERROR = "setup_error"
 SPENDING_CAP = "spending_cap"
 CANCELLED = "cancelled"
 AGENT_ERROR = "agent_error"
+# The benchmark said it did not check this trial (``verifier_result.checked``
+# false): the agent ran and nothing judged what it did. No verdict, so it is in
+# neither rate, and no failure of the run's either: not infrastructure.
+NOT_CHECKED = "not_checked"
 UNKNOWN = "unknown"
 
 # Outcomes excluded from the adjusted rate: infrastructure failures or
@@ -50,6 +54,7 @@ ORDER = [
     CANCELLED,
     SPENDING_CAP,
     UNKNOWN,
+    NOT_CHECKED,
 ]
 
 # Harbor names its provider failures Api*, all descending from ApiError, so the
@@ -105,6 +110,7 @@ LABELS = {
     SPENDING_CAP: "Spending cap",
     CANCELLED: "Run stopped",
     UNKNOWN: "Unknown",
+    NOT_CHECKED: "Not checked",
 }
 
 # A scored trial's band, for drawing it: its score at the full mark, between, or at zero, on the 0 to 1 scale the
@@ -184,6 +190,10 @@ DESCRIPTIONS = {
         "recognise — a crash in the harness, the verifier or the reader itself. The "
         "outcome could not be determined; it stays in the denominator, charged to "
         "nobody, and the recorded type is shown so the classifier can be extended."
+    ),
+    NOT_CHECKED: (
+        "The benchmark did not check this trial: the agent ran and nothing judged "
+        "what it did. Neither solved nor failed, so it is in neither rate, raw or adjusted."
     ),
 }
 

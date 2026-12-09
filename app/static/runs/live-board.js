@@ -29,8 +29,8 @@
   const NONE = '–';   // no value, as pages print it (NO_VALUE)
   const PHASES = ['env_setup', 'agent_setup', 'agent_run', 'verify'];
   const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'preparation', agent_run: 'execution', verify: 'verify'};
-  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'budget', 'cancelled'];
-  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Failed verification', scored: 'Scored', agent_error: 'Execution error', infra_error: 'Infra error', cancelled: 'Run stopped', timeout: 'Execution error', budget: 'Spending cap'};
+  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'budget', 'cancelled', 'not_checked'];
+  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Failed verification', scored: 'Scored', agent_error: 'Execution error', infra_error: 'Infra error', cancelled: 'Run stopped', timeout: 'Execution error', budget: 'Spending cap', not_checked: 'Not checked'};
   // A scored trial the snapshot gives a band is drawn by it (scored-full, scored-partial, scored-zero); any other trial by its outcome.
   const BANDS = ['full', 'partial', 'zero'];
   const BAND_LABEL = {full: 'Full score', partial: 'Partial score', zero: 'Zero score'};
@@ -149,7 +149,8 @@
     const queued = Array.isArray(s.this_run) ? (s.trials || []).filter(t => t.state === 'queued' && s.this_run.includes(t.trial)).length
       : C.total != null ? Math.max(0, C.total - C.completed - C.running - later) : null;
     const rate = s.elapsed_sec > 60 && C.completed ? C.completed / (s.elapsed_sec / 60) : null;
-    const ran = C.completed - (oc.infra_error || 0) - (oc.budget || 0);
+    const checked = C.completed - (oc.not_checked || 0);       // a trial its benchmark did not check is in neither rate
+    const ran = checked - (oc.infra_error || 0) - (oc.budget || 0);
     const when = state === 'finished' ? 'on the feed' : 'so far';   // the feed's outcomes, not the classifier's: Results has those
     // A benchmark that gives a score and no pass or fail has no solve rate: the mean score, over every part scored, stands there.
     const scored = (s.trials || []).filter(t => t.state === 'done' && t.outcome === 'scored' && t.score != null);
@@ -158,7 +159,7 @@
     const rates = scored.length && !oc.resolved && !oc.unresolved
       ? stat(`Mean score <small>${when}</small>`, (scored.reduce((x, t) => x + t.score * (t.parts || 1), 0) / weight).toFixed(2), 'rate')
         + (banded ? stat(`Full score <small>${when}</small>`, `${oc['scored-full']}<small>/${oc.scored}</small>`, 'rate') : '')
-      : stat(`Raw solve rate <small>${when}</small>`, C.completed ? pct(oc.resolved / C.completed) : NONE, 'rate', !C.completed)
+      : stat(`Raw solve rate <small>${when}</small>`, checked > 0 ? pct(oc.resolved / checked) : NONE, 'rate', !(checked > 0))
         + stat(`Adjusted <small>${when}</small>`, ran > 0 ? pct(oc.resolved / ran) : NONE, 'rate', !(ran > 0));
     return stat('Done', `${C.completed}<small>/${C.total == null ? '?' : C.total}</small>`)
       + stat('Running', String(C.running))
@@ -231,7 +232,7 @@
     }
     if (state === 'finished') {
       const how = s.ended_by ? s.ended_by : 'finished';
-      return `<div class="lb-settle"><div><p><b>${esc(how[0].toUpperCase() + how.slice(1))} at ${hms(s.finished_at)}</b>${s.elapsed_sec != null ? ' after ' + clock(s.elapsed_sec) : ''}. The feed saw ${C.completed} of ${C.total == null ? '?' : C.total} trials end, ${oc.scored && !oc.resolved && !oc.unresolved ? oc.scored + ' scored' : oc.resolved + ' resolved'}.</p>
+      return `<div class="lb-settle"><div><p><b>${esc(how[0].toUpperCase() + how.slice(1))} at ${hms(s.finished_at)}</b>${s.elapsed_sec != null ? ' after ' + clock(s.elapsed_sec) : ''}. The feed saw ${C.completed} of ${C.total == null ? '?' : C.total} trials end, ${oc.scored && !oc.resolved && !oc.unresolved ? oc.scored + ' scored' : oc.resolved + ' resolved'}${oc.not_checked ? ', ' + oc.not_checked + ' not checked' : ''}.</p>
         <small>The feed's outcomes are provisional. Results reads the job's own files and the judge, and it is where the score lives.</small></div>
         <a class="btn sm" href="${esc(opts.results)}" data-open-results>Open Results</a></div>`;
     }

@@ -19,6 +19,8 @@ an infra attempt (a rate limit, a provider or setup error, the spending cap, a
 cancellation) never got a fair try, so it is left out of the pass count, the
 rate and the means and counted apart; an unknown outcome stays in once anything
 at the task was passed or failed. ``has_verdict`` is that rule, for every page.
+An attempt its benchmark did not check ran, so it stays in the means, and is in
+neither the pass count nor the rate.
 """
 from __future__ import annotations
 
@@ -60,9 +62,9 @@ def ordered(trials) -> list:
     return sorted(trials, key=lambda t: (_start(t), t.trial_name))
 
 
-# Outcomes that are neither a pass nor a fail: nothing scored the attempt, or
-# the benchmark gives a score and no pass or fail.
-NO_VERDICT = frozenset({classify.UNKNOWN, classify.SCORED})
+# Outcomes that are neither a pass nor a fail: nothing scored the attempt, the
+# benchmark gives a score and no pass or fail, or it did not check the attempt.
+NO_VERDICT = frozenset({classify.UNKNOWN, classify.SCORED, classify.NOT_CHECKED})
 
 # Outcomes the benchmark's own check gave.
 VERIFIED = frozenset({classify.RESOLVED, classify.FAILED_VERIFICATION, classify.PATCH_FAILED_TESTS, classify.PATCH_NOT_APPLIED,
@@ -108,13 +110,22 @@ class Attempts:
         return self.n - self.n_ran
 
     @property
+    def n_not_checked(self) -> int:
+        return sum(1 for t in self.trials if t.outcome == classify.NOT_CHECKED)
+
+    @property
+    def n_rated(self) -> int:
+        """The attempts the pass count is over: those that ran and that their benchmark checked."""
+        return self.n_ran - self.n_not_checked
+
+    @property
     def n_passed(self) -> int:
         return sum(1 for t in self.trials if t.outcome == classify.RESOLVED)
 
     @property
     def has_verdicts(self) -> bool:
         """False when no attempt that ran was passed or failed (all unknown,
-        scored or infra)."""
+        scored, not checked or infra)."""
         return not self.scored_only and has_verdict(self.trials)
 
     @property
@@ -131,11 +142,11 @@ class Attempts:
 
     @property
     def rate(self) -> float | None:
-        """The share of the attempts that ran which passed, when one was passed
-        or failed; else their mean score; else None (nothing ran, or nothing
-        scored it)."""
+        """The share of the attempts that ran and were checked which passed,
+        when one was passed or failed; else their mean score; else None
+        (nothing ran, or nothing scored it)."""
         if self.has_verdicts:
-            return self.n_passed / self.n_ran
+            return self.n_passed / self.n_rated
         return self.mean_score
 
     @property
@@ -239,17 +250,17 @@ def for_tasks(tasks: Iterable[Sequence]) -> dict | None:
     attempt that ran counts: a pass when resolved, else a fail - an agent's
     timeout or crash is its own result, and an unknown outcome stays in, as in
     the adjusted rate. A task with an infra attempt is left out, as τ-bench
-    leaves out an infrastructure error, and so is one with a scored attempt,
-    which has no pass or fail. None when nothing left was passed or failed, or
-    below two attempts."""
+    leaves out an infrastructure error, and so is one with a scored attempt or
+    one its benchmark did not check, which has no pass or fail. None when
+    nothing left was passed or failed, or below two attempts."""
     return estimate([t.outcome == classify.RESOLVED for t in ts] for ts in readable(tasks))
 
 
 def readable(tasks: Iterable[Sequence]) -> list:
-    """The tasks ``for_tasks`` reads, ordered: none with an infra or scored attempt. Empty when nothing left was
-    passed or failed, whatever the attempt count."""
+    """The tasks ``for_tasks`` reads, ordered: none with an infra, scored or unchecked attempt. Empty when nothing
+    left was passed or failed, whatever the attempt count."""
     whole = [ordered(ts) for ts in tasks
-             if not any(t.outcome in classify.INFRA_OUTCOMES or t.outcome == classify.SCORED for t in ts)]
+             if not any(t.outcome in classify.INFRA_OUTCOMES or t.outcome in (classify.SCORED, classify.NOT_CHECKED) for t in ts)]
     return whole if any(t.outcome != classify.UNKNOWN for ts in whole for t in ts) else []
 
 

@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "44"
+SCHEMA = "45"
 
 # What a rate-limit record in a Harbor agent's `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -1004,12 +1004,17 @@ class Job:
     def mean_score_planned(self):
         """The mean score over every trial the run planned (``n_planned``), a
         trial with no score - one that ended on an error, one never run -
-        counting 0; each trial contributes its own score regardless of part
-        counts. ``mean_score`` keeps its part weighting. None when no trial
-        was scored."""
+        counting 0, one its benchmark did not check left out; each trial
+        contributes its own score regardless of part counts. ``mean_score``
+        keeps its part weighting. None when no trial was scored."""
         if self.mean_score is None:
             return None
-        return sum(t.score for t in self.trials if t.score is not None) / max(self.n_planned, len(self.trials))
+        return sum(t.score for t in self.trials if t.score is not None) / self.n_planned_counted
+
+    @property
+    def n_planned_counted(self) -> int:
+        """The trials ``mean_score_planned`` is over: every one planned, less those their benchmark did not check."""
+        return max(self.n_planned, len(self.trials)) - self.n_not_checked
 
     @property
     def score_by_group(self) -> list:
@@ -1076,25 +1081,25 @@ class Job:
         is a different claim from "everything scored missed": the rates
         below are `None` here, and the pages show absence rather than 0%.
         One verified trial is enough — from then on the unknowns stay in the
-        denominator.
+        denominator. A trial its benchmark did not check is no verdict either,
+        and never in a denominator.
         """
-        return any(t.outcome != classify.UNKNOWN for t in self.trials)
+        return any(t.outcome not in (classify.UNKNOWN, classify.NOT_CHECKED) for t in self.trials)
 
     @property
     def raw_solve_rate(self) -> float | None:
-        """Resolved ÷ all trials; `None` when no trial carries a verdict."""
+        """Resolved ÷ all trials their benchmark checked; `None` when no trial carries a verdict."""
         if not self.trials or not self.has_verdict or self.scored_only:
             return None
-        return self.n_resolved / len(self.trials)
+        return self.n_resolved / (len(self.trials) - self.n_not_checked)
 
     @property
     def adjusted_solve_rate(self) -> float | None:
-        """Solve rate over trials that actually ran (excludes infra failures);
-        `None` when no trial carries a verdict."""
+        """Solve rate over trials that actually ran (excludes infra failures)
+        and that their benchmark checked; `None` when no trial carries a verdict."""
         if not self.has_verdict or self.scored_only:
             return None
-        eligible = [t for t in self.trials if not t.is_infra]
-        return (self.n_resolved / len(eligible)) if eligible else None
+        return (self.n_resolved / self.n_rated) if self.n_rated else None
 
     def task_id(self, trial) -> tuple | None:
         """A task wherever it ran: the benchmark and version the trial records, the job's dataset and the trial's raw unit.
@@ -1108,6 +1113,16 @@ class Job:
     @property
     def n_infra(self) -> int:
         return sum(1 for t in self.trials if t.is_infra)
+
+    @property
+    def n_not_checked(self) -> int:
+        """Trials their benchmark did not check: in neither rate, numerator or denominator."""
+        return sum(1 for t in self.trials if t.outcome == classify.NOT_CHECKED)
+
+    @property
+    def n_rated(self) -> int:
+        """The adjusted rate's denominator: trials that ran and that their benchmark checked."""
+        return len(self.trials) - self.n_infra - self.n_not_checked
 
 
 class TaskRef(NamedTuple):
@@ -1333,6 +1348,9 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
     # a score and no pass or fail, no exception: the benchmark measured it and gave no verdict to classify
     if outcome == classify.UNKNOWN and score is not None and reward is None and not exc_type:
         outcome = classify.SCORED
+    # its benchmark's own word that it did not check the unit; an exception keeps its own outcome
+    if outcome == classify.UNKNOWN and not exc_type and isinstance(ver_res, dict) and ver_res.get("checked") is False:
+        outcome = classify.NOT_CHECKED
 
     traj_path = os.path.join(trial_dir, "agent", "trajectory.json")
     trace_path = os.path.join(trial_dir, "agent", "trace.json")

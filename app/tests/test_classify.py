@@ -257,7 +257,7 @@ class Presentation(unittest.TestCase):
         """ORDER drives sorting; an outcome missing from it raises on compare."""
         produced = {C.RESOLVED, C.SCORED, C.PATCH_FAILED_TESTS, C.FAILED_VERIFICATION,
                     C.PATCH_NOT_APPLIED, C.NO_PATCH, C.AGENT_ERROR,
-                    C.RATE_LIMITED, C.API_ERROR, C.SETUP_ERROR, C.SPENDING_CAP, C.CANCELLED, C.UNKNOWN}
+                    C.RATE_LIMITED, C.API_ERROR, C.SETUP_ERROR, C.SPENDING_CAP, C.CANCELLED, C.UNKNOWN, C.NOT_CHECKED}
         self.assertEqual(produced, set(C.ORDER))
 
     def test_a_score_from_0_to_1_is_drawn_in_its_band_and_any_other_in_none(self):

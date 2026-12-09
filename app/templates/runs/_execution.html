@@ -37,7 +37,7 @@
         {%- if st.state == 'cached' %}<span class="xs-time">cached</span>{% elif st.get('seconds') is not none and st.state in ('done', 'failed') %}<span class="xs-time">{{ st.seconds|secs }}</span>{% endif %}
         {%- if (st.state in ('running', 'failed') or st.warning) and st.detail and st.detail != sp.detail %}<span class="xs-detail">{{ st.detail }}</span>{% endif %}</li>{% endfor %}
     </ol>
-    <div class="xs-units" id="execution-units"{% if not sp.units %} hidden{% endif %}>{% if sp.units %}{% set u = sp.units %}<progress{% if u.n is not none %} max="{{ u.n or 1 }}" value="{{ u.done }}"{% endif %}></progress><span class="small"><b>{{ u.done }} / {{ u.n if u.n is not none else '?' }}</b> {{ u.noun }}{% for k in ('passed', 'failed', 'scored', 'errors') if u[k] %} · {{ u[k] }} {{ 'error' + ('' if u[k] == 1 else 's') if k == 'errors' else k }}{% endfor %}{% if u.running %} · {{ u.running }} running{% endif %}</span>{% endif %}</div>
+    <div class="xs-units" id="execution-units"{% if not sp.units %} hidden{% endif %}>{% if sp.units %}{% set u = sp.units %}<progress{% if u.n is not none %} max="{{ u.n or 1 }}" value="{{ u.done }}"{% endif %}></progress><span class="small"><b>{{ u.done }} / {{ u.n if u.n is not none else '?' }}</b> {{ u.noun }}{% for k in ('passed', 'failed', 'scored', 'not_checked', 'errors') if u[k] %} · {{ u[k] }} {{ 'error' + ('' if u[k] == 1 else 's') if k == 'errors' else k|replace('_', ' ') }}{% endfor %}{% if u.running %} · {{ u.running }} running{% endif %}</span>{% endif %}</div>
     <details id="execution-environments"{% if not sp.units or not sp.units.environments %} hidden{% endif %}>
       <summary class="small">Environments within Units</summary>
       <ul>{% if sp.units %}{% for st in sp.units.environments %}<li title="{{ st.full or st.label }}">{{ st.label }} · {{ st.state }}{% if st.get('seconds') is not none %} · {{ st.seconds|secs }}{% endif %}{% if st.detail %} · {{ st.detail }}{% endif %}</li>{% endfor %}{% endif %}</ul>
@@ -92,7 +92,7 @@
     if (u) {
       const bar = el('progress'); if (u.n != null) { bar.max = u.n || 1; bar.value = u.done; }
       const txt = el('span', 'small'); txt.append(el('b', '', u.done + ' / ' + (u.n != null ? u.n : '?')), ' ' + u.noun);
-      for (const k of ['passed', 'failed', 'scored', 'errors']) if (u[k]) txt.append(' · ' + u[k] + ' ' + (k === 'errors' ? (u[k] === 1 ? 'error' : 'errors') : k));
+      for (const k of ['passed', 'failed', 'scored', 'not_checked', 'errors']) if (u[k]) txt.append(' · ' + u[k] + ' ' + (k === 'errors' ? (u[k] === 1 ? 'error' : 'errors') : k.replace('_', ' ')));
       if (u.running) txt.append(' · ' + u.running + ' running');
       units.replaceChildren(bar, txt);
     }

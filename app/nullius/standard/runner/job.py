@@ -5,7 +5,8 @@ Module, the model), ``result.json`` (the counts), and one folder per unit -
 a trial - holding:
 
 - ``result.json``: the unit, the agent, the timings, the verdict
-  (``verifier_result.rewards``) or the exception that ended it, the tokens and
+  (``verifier_result.rewards``, or ``verifier_result.checked`` false for a unit
+  its benchmark did not check) or the exception that ended it, the tokens and
   the cost the relay recorded;
 - ``agent/trajectory.json``: ATIF, built from what Nullius saw - the session's
   events over ACP (the prompt, the agent's messages and thoughts, each tool
@@ -21,7 +22,7 @@ a trial - holding:
 - ``agent/simulator-calls.jsonl``: the same record of the calls of the model
   that played the benchmark's user, when one did;
 - ``verifier/reward.txt`` and ``verifier/score.json``: the driver's verdict
-  and its detail.
+  and its detail; no ``reward.txt`` for a unit it did not check.
 """
 from __future__ import annotations
 
@@ -576,6 +577,11 @@ def reward(score: dict) -> float:
     return float(score.get("reward") or 0.0)
 
 
+def checked(score: dict) -> bool:
+    """Whether its benchmark checked the unit: False only for a score reply that says ``checked`` false."""
+    return score.get("checked") is not False
+
+
 def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: str, unit: str, t0: float, t1: float,
                 produce: tuple, score: Optional[dict], exception: Optional[tuple], calls: List[dict],
                 trajectory: Optional[dict], extra_logs: Optional[dict] = None, environment: str = "",
@@ -638,30 +644,34 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                         **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {}),
                         **({"network": network} if network else {})}}
     if score is not None:
-        value = reward(score)
-        # a pass benchmark leaves a reward, as a verifier does; a score
-        # benchmark a score and no pass or fail - the trial reads as Scored
-        rewards = {"reward": value} if bench["score"]["kind"] == "pass" else {"score": value}
-        res["verifier_result"] = {"rewards": rewards}
-        if isinstance(score.get("group"), str) and score["group"]:
-            res["verifier_result"]["group"] = score["group"]
+        if not checked(score):
+            # its benchmark did not check the unit: no reward, never a 0 - the trial reads as Not checked
+            res["verifier_result"] = {"checked": False}
+        else:
+            value = reward(score)
+            # a pass benchmark leaves a reward, as a verifier does; a score
+            # benchmark a score and no pass or fail - the trial reads as Scored
+            rewards = {"reward": value} if bench["score"]["kind"] == "pass" else {"score": value}
+            res["verifier_result"] = {"rewards": rewards}
+            if isinstance(score.get("group"), str) and score["group"]:
+                res["verifier_result"]["group"] = score["group"]
+            also = score.get("complement")
+            if (isinstance(also, dict) and isinstance(also.get("label"), str) and type(also.get("score")) in (int, float)
+                    and type(also.get("n")) is int and also["n"] > 0):
+                # a second score beside the reward, never in its place (an experiment judge's): the job weighs it by its n
+                res["verifier_result"]["complement"] = {"label": also["label"], "score": float(also["score"]), "n": also["n"],
+                                                       **({"why": also["why"]} if isinstance(also.get("why"), str) else {})}
+            parts = score.get("parts")
+            if isinstance(parts, dict) and isinstance(parts.get("n"), int) and not isinstance(parts["n"], bool) and parts["n"] > 0:
+                # a score over several parts (a conversation's questions): the job's mean weighs it by them
+                res["verifier_result"]["parts"] = {"n": parts["n"]}
+                if parts.get("by") and isinstance(parts.get("parts"), list):
+                    _write(os.path.join(trial_dir, "verifier", "parts.json"),
+                           json.dumps({"by": parts["by"], "parts": parts["parts"]}, indent=1))
+            if "reward" in rewards:
+                _write(os.path.join(trial_dir, "verifier", "reward.txt"), str(value) + "\n")
         if score.get("stopped"):
             res["verifier_result"]["stopped"] = str(score["stopped"])
-        also = score.get("complement")
-        if (isinstance(also, dict) and isinstance(also.get("label"), str) and type(also.get("score")) in (int, float)
-                and type(also.get("n")) is int and also["n"] > 0):
-            # a second score beside the reward, never in its place (an experiment judge's): the job weighs it by its n
-            res["verifier_result"]["complement"] = {"label": also["label"], "score": float(also["score"]), "n": also["n"],
-                                                   **({"why": also["why"]} if isinstance(also.get("why"), str) else {})}
-        parts = score.get("parts")
-        if isinstance(parts, dict) and isinstance(parts.get("n"), int) and not isinstance(parts["n"], bool) and parts["n"] > 0:
-            # a score over several parts (a conversation's questions): the job's mean weighs it by them
-            res["verifier_result"]["parts"] = {"n": parts["n"]}
-            if parts.get("by") and isinstance(parts.get("parts"), list):
-                _write(os.path.join(trial_dir, "verifier", "parts.json"),
-                       json.dumps({"by": parts["by"], "parts": parts["parts"]}, indent=1))
-        if "reward" in rewards:
-            _write(os.path.join(trial_dir, "verifier", "reward.txt"), str(value) + "\n")
         _write(os.path.join(trial_dir, "verifier", "score.json"),
                json.dumps(dict({k: v for k, v in score.items() if k != "parts"}, says=bench["score"]["says"]), indent=1))
     if exception:
@@ -829,12 +839,15 @@ def feed_outcome(kind: str, score: Optional[dict], exception: Optional[tuple]) -
     """A unit's end in the live feed's words (``nullius.runs.live``): its
     outcome, with the reward (a pass benchmark) or the score, and the error's
     kind as evidence. A unit the run's spending cap cut off (``ledger.ERROR``)
-    is the feed's ``budget``."""
+    is the feed's ``budget``; one its benchmark did not check (``checked``
+    false in ``score``), ``not_checked``."""
     score = score or {}
     if exception:
         k = exception[0]
         return {"outcome": "cancelled" if k == "CancelledError" else "budget" if k == ledger.ERROR else "timeout" if "Timeout" in k else "infra_error" if any(w in k for w in _INFRA) else "agent_error",
                 "exc": k, "evidence": (exception[1] or k)[:200]}
+    if not checked(score):
+        return {"outcome": "not_checked", "evidence": "not checked"}
     if kind == "pass":
         reward = score.get("reward")
         return {"outcome": "resolved" if reward == 1.0 else "unresolved", "reward": reward, "evidence": f"reward {reward}"}

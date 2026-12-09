@@ -104,11 +104,13 @@ def _number(v) -> bool:
 
 
 def said(res: dict) -> dict:
-    """What a try ended with, as a re-run's record keeps it: its error's kind, or its reward or score."""
+    """What a try ended with, as a re-run's record keeps it: its error's kind, its reward or score, or
+    ``checked`` false for one its benchmark did not check."""
     exc = res.get("exception_info") or {}
     if exc.get("exception_type"):
         return {"error": exc["exception_type"]}
-    return dict((res.get("verifier_result") or {}).get("rewards") or {})
+    verdict = res.get("verifier_result") or {}
+    return {"checked": False} if verdict.get("checked") is False else dict(verdict.get("rewards") or {})
 
 
 def _cost(res: dict) -> Optional[float]:
@@ -771,10 +773,11 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     ondisk.write_whole(checkpoint, json.dumps({"trials": sorted(counted)}))
 
     def snapshot(results):
-        counts = dict.fromkeys(("done", "passed", "failed", "scored", "errors"), 0)
+        counts = dict.fromkeys(("done", "passed", "failed", "scored", "not_checked", "errors"), 0)
         for res in results.values():
             was = said(res)
-            outcome = ("errors" if "error" in was else "scored" if r.bench["score"]["kind"] != "pass"
+            outcome = ("errors" if "error" in was else "not_checked" if was.get("checked") is False
+                       else "scored" if r.bench["score"]["kind"] != "pass"
                        else "passed" if was.get("reward") == 1.0 else "failed")
             counts["done"] += 1
             counts[outcome] += 1
@@ -904,7 +907,9 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
 
 
 def _word(result: dict) -> str:
-    """A try's result in a line: ``error KIND``, ``reward 1.0``, ``score 0.5``."""
+    """A try's result in a line: ``error KIND``, ``reward 1.0``, ``score 0.5``, ``not checked``."""
     if "error" in result:
         return f"error {result['error']}"
+    if result.get("checked") is False:
+        return "not checked"
     return " ".join(f"{k} {v}" for k, v in result.items()) or "no verdict"

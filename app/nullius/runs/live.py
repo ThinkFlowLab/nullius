@@ -80,8 +80,10 @@ PHASES = ("env_setup", "agent_setup", "agent_run", "verify")
 #: A feed without one folds to a snapshot with none of those keys.
 #: ``budget`` is a run's spending cap: a unit its relay cut off there (the
 #: standard's ``--max-usd``), outside the rates as ``infra_error`` is.
+#: ``not_checked`` is a unit its benchmark did not check: no reward, outside
+#: both rates, and no error. The snapshot counts it only where there is one.
 OUTCOMES = ("resolved", "unresolved", "scored", "agent_error", "infra_error",
-            "cancelled", "timeout", "budget")
+            "cancelled", "timeout", "budget", "not_checked")
 ERROR_OUTCOMES = {"agent_error", "infra_error", "timeout", "budget"}
 COUNTERS = ("step", "n_input_tokens", "n_cache_tokens", "n_output_tokens", "cost_usd")
 PROGRESS = ("step_limit", "calls", "calls_limit", "failed_requests")
@@ -535,6 +537,7 @@ def _counts(trials: list, n_total: int | None) -> dict:
         "resolved": sum(t.outcome == "resolved" for t in done),
         "unresolved": sum(t.outcome == "unresolved" for t in done),
         **({"scored": sum(t.outcome == "scored" for t in done)} if any(t.outcome == "scored" for t in done) else {}),
+        **({"not_checked": sum(t.outcome == "not_checked" for t in done)} if any(t.outcome == "not_checked" for t in done) else {}),
         "errored": sum(t.outcome in ERROR_OUTCOMES for t in done),
         "cancelled": sum(t.outcome == "cancelled" for t in done),
     }
