@@ -115,6 +115,7 @@
       <div class="nav-group" id="nav-run">
         <div class="nav-label">Run</div>
         <a class="nav-item {{ 'on' if ep.startswith('new_run') }}" href="{{ url_for('new_run') }}" data-label="Run builder" aria-label="Run builder"><svg class="ic"><use href="#i-newrun"/></svg><span class="lbl">Run builder</span></a>
+        <a class="nav-item {{ 'on' if ep.startswith('playground') }}" href="{{ url_for('playground') }}" data-label="Playground" aria-label="Playground"><svg class="ic"><use href="#i-playground"/></svg><span class="lbl">Playground</span></a>
       </div>
       <div class="nav-group" id="nav-catalogue">
         <div class="nav-label">Catalogue</div>

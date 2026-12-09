@@ -13,7 +13,8 @@ files changed under its saved id is not run (the driver), and a ``tasks.json`` t
 ``standard.json`` names stops the run (its sha256). The first task makes the entry; the last one removed removes
 it, a dataset holding one unit at least.
 
-The page and ``nullius standard task`` call :func:`save`, :func:`delete`, :func:`read` and :func:`form`; the run
+The page and ``nullius standard task`` call :func:`save`, :func:`delete`, :func:`read` and :func:`form`, the page
+:func:`benchmarks` too; the run
 builder's compile and ``nullius standard run`` ask :func:`refused` what a choice of machine cannot run."""
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ TAKEN_NAMES = (definitions.BASE_ENV, driver.OWN)          # the base image's and
 VERIFIERS = {"none": "None", "answer": "An expected answer", "command": "A command"}
 ENVIRONMENTS = {"base": "The base image", "dockerfile": "A layer on the base image", "build": "Its own Dockerfile",
                 "pull": "Its own image"}
+SOFTWARE = {"base": ENVIRONMENTS["base"], "dockerfile": "A Dockerfile", "image": ENVIRONMENTS["pull"]}   # as a task is given
 
 
 class Refused(ValueError):
@@ -61,6 +63,22 @@ def owns(bench: dict) -> bool:
 
 def _root() -> str:
     return os.path.join(storage.writable_root(catalog.ROOT), catalog.BENCHMARKS)
+
+
+def title(key: str) -> str:
+    """A benchmark's title, from its key: my-tasks is My tasks."""
+    return key.replace("-", " ").capitalize()
+
+
+def benchmarks() -> List[dict]:
+    """The benchmarks this store writes, by key: ``[{key, title, tasks: the count}]``."""
+    out = []
+    for key in sorted(os.listdir(_root()) if os.path.isdir(_root()) else []):
+        try:
+            out.append({"key": key, "title": title(key), "tasks": len(read(key)["tasks"])})
+        except (Refused, OSError, ValueError, KeyError):
+            continue                                  # another entry, a staged one (its dot), or not readable
+    return out
 
 
 def _own(key: str) -> Optional[str]:
@@ -165,6 +183,13 @@ def _doc(folder: Optional[str]) -> dict:
     return doc
 
 
+def own_image(env: Optional[dict]) -> bool:
+    """Whether a task's environment as :func:`save` takes it is its own image: an image, or a Dockerfile with its
+    own ``FROM``. Only then does it take a working directory."""
+    return env is not None and ("image" in env or any(line.split(" ", 1)[0].upper() == "FROM"
+                                                      for line in definitions.dockerfile_lines(env.get("dockerfile") or "")))
+
+
 def _record(task: dict, data: dict) -> tuple:
     """(the record of ``task``, what is wrong with it). An image by tag is asked of its registry for its digest."""
     bad = []
@@ -193,8 +218,7 @@ def _record(task: dict, data: dict) -> tuple:
                                 and isinstance(next(iter(env.values())), str) and next(iter(env.values())).strip()):
         bad.append("environment: a Dockerfile's text or an image's reference")
         env = None
-    own = env is not None and ("image" in env or any(line.split(" ", 1)[0].upper() == "FROM"
-                                                     for line in definitions.dockerfile_lines(env["dockerfile"])))
+    own = own_image(env)
     workdir = task.get("workdir") or None
     if own and not (isinstance(workdir, str) and _WORKDIR.fullmatch(workdir)):
         bad.append("workdir: with its own image, the absolute folder the agent starts in, where its data lands")
@@ -322,7 +346,7 @@ def _definition(key: str, tasks: List[dict], sha: str) -> dict:
             for t in tasks if "dockerfile" in (t["environment"] or {})}
     if any(set(t["environment"] or {}) & {"build", "pull"} for t in tasks):
         envs[driver.OWN] = {"summary": "The task's own image.", "image": definitions.OWN_IMAGE}
-    label = key.replace("-", " ").capitalize()
+    label = title(key)
     return {"schema": "nullius.benchmark/v1", "key": key, "label": label, "summary": "A person's own tasks.",
             "family": "agent", "needs": ["agent.task/v1"] + (["agent.workspace/v1"] if workspace else []),
             **({"needs_for": {"agent.workspace/v1": _named(workspace)}} if workspace else {}),
@@ -339,10 +363,9 @@ def _definition(key: str, tasks: List[dict], sha: str) -> dict:
 
 def _card(key: str, n: int) -> dict:
     """``benchmark.json``: the catalogue's card, which says nothing it does not know."""
-    title = key.replace("-", " ").capitalize()
-    return {"key": key, "title": title, "category": "Custom", "domain": "A person's own tasks.",
+    return {"key": key, "title": title(key), "category": "Custom", "domain": "A person's own tasks.",
             "scoring": "Each task's verifier", "harness": ["standard"], "origin": "custom",
-            "datasets": [{"key": key, "title": title, "tasks": n, "source": "your own tasks"}], "task_count": n}
+            "datasets": [{"key": key, "title": title(key), "tasks": n, "source": "your own tasks"}], "task_count": n}
 
 
 def _check(key: str, folder: Optional[str], stage: str) -> None:
