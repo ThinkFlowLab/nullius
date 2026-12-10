@@ -414,7 +414,7 @@
 {{ ui.charts_panel(charts, chart_filter, filt, view_url) }}
 {% endif %}
 
-<div class="panel">
+<div class="panel wf-panel">
   {% if trace.has_spans %}
   <h3 style="margin-top:0">Waterfall</h3>
   <style>
@@ -468,12 +468,13 @@
     <button class="btn sm" id="wf-perfetto" type="button" data-src="{{ pf }}" data-title="{{ trial.trial_name }}">Open in Perfetto</button>
   </div>
   <div class="wf-head">
-    <div class="wf-name-head">Span<span class="wf-resize" role="separator" aria-orientation="vertical" aria-label="Span name width" tabindex="0"></span></div>
+    <div>Span</div>
     <div class="wf-axis">
       {% for t in trace.ticks %}<span class="wf-tick" style="left:{{ t.pct }}%">{{ t.ns|nsoff }}</span>{% endfor %}
     </div>
     <div class="wf-dur">Duration</div>
   </div>
+  <span class="wf-resize" role="separator" aria-orientation="vertical" aria-label="Span name width" tabindex="0"></span>
   {% set turns = trace.rows|selectattr('span.kind', 'equalto', 'user_message')|list %}
   {% if turns|length > 1 %}
   <div class="wf-row wf-turns">
@@ -686,23 +687,36 @@
   const wf = document.getElementById('wf');
   if (!wf) return;
 
-  // The name column's width: dragged or arrowed, kept for the next trace.
+  // The name column's width: its edge is a line down every row, dragged or
+  // arrowed, and kept for the next trace.
   const sizer = document.querySelector('.wf-resize');
   const area = wf.parentElement;
+  const head = area.querySelector('.wf-head');
+  const nameWidth = () => head.firstElementChild.getBoundingClientRect().width;
+  const place = () => {
+    if (!sizer) return;
+    const gap = parseFloat(getComputedStyle(head).columnGap) || 0;
+    sizer.style.top = head.offsetTop + 'px';
+    sizer.style.height = (wf.offsetTop + wf.offsetHeight - head.offsetTop) + 'px';
+    sizer.style.left = (head.offsetLeft + nameWidth() + gap / 2) + 'px';
+  };
   const fitName = px => Math.round(Math.max(120, Math.min(px, area.clientWidth * .6)));
   const setName = px => {
     const w = fitName(px);
     area.style.setProperty('--wf-name', w + 'px');
     try { localStorage.setItem('wf-name', w); } catch {}
+    place();
   };
   try { const w = +localStorage.getItem('wf-name'); if (w) area.style.setProperty('--wf-name', fitName(w) + 'px'); } catch {}
+  place();
+  new ResizeObserver(place).observe(wf);
   if (sizer && !sizer.dataset.bound) {
     sizer.dataset.bound = '1';
     sizer.addEventListener('pointerdown', e => {
       e.preventDefault();
       sizer.setPointerCapture(e.pointerId);
       sizer.classList.add('dragging');
-      const left = sizer.parentElement.getBoundingClientRect().left;
+      const left = head.getBoundingClientRect().left;
       const move = m => setName(m.clientX - left);
       sizer.addEventListener('pointermove', move);
       sizer.addEventListener('pointerup', () => { sizer.removeEventListener('pointermove', move); sizer.classList.remove('dragging'); }, { once: true });
@@ -711,7 +725,7 @@
       const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
       if (!step) return;
       e.preventDefault();
-      setName(sizer.parentElement.getBoundingClientRect().width + step);
+      setName(nameWidth() + step);
     });
   }
 

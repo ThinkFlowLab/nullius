@@ -852,26 +852,16 @@ button.seg:hover { filter: brightness(1.25); }
   color: var(--text); font: inherit; text-align: left;
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* The name column's edge: drag it, or arrow it from the keyboard. */
-.wf-name-head { position: relative; height: 100%; }
+/* The name column's edge, a line from the header to the last row: drag it, or arrow it. */
+.wf-panel { position: relative; }
 .wf-resize {
-  position: absolute; top: -6px; bottom: -2px; right: calc(-.25rem - 4px); width: 9px;
-  cursor: col-resize; touch-action: none;
+  position: absolute; width: 9px; margin-left: -4px;
+  cursor: col-resize; touch-action: none; z-index: 1;
 }
 .wf-resize::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--text-faint);
+  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--border);
 }
-.wf-resize::before {
-  content: ""; position: absolute; top: 50%; left: 2px; width: 5px; height: 14px; transform: translateY(-50%);
-  border-radius: 3px; background: var(--text-faint);
-}
-.wf-resize:is(:hover, :focus-visible, .dragging)::before,
 .wf-resize:is(:hover, :focus-visible, .dragging)::after { background: var(--accent); }
-/* While the edge is held, its line runs down every row. */
-.panel:has(.wf-resize:is(:hover, :focus-visible, .dragging)) .wf-row::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--wf-name, 300px) + .25rem);
-  width: 1px; background: var(--accent); pointer-events: none;
-}
 .wf-row.selected .wf-label { font-weight: 500; }
 
 .wf-track {
