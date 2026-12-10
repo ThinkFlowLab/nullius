@@ -1006,8 +1006,8 @@
     if (event.type === 'input') return d.stdUnsandboxed !== undefined;   // a box's value is no tick: its change sets the recipe
     if (event.type !== 'change') return false;
     if(d.stdUnsandboxed!==undefined){r().unsandboxed=el.checked;changed('plan');}
-    // the one chosen in Who runs it's select, the others let go, as their cards would be (agentPick); a machine and
-    // how it runs on it, or Boat's sandboxes, in Where's (wherePick)
+    // the one chosen in the agents' select (agentPick), the others let go, as their cards would be; a machine and how
+    // it runs on it, or Boat's sandboxes, in Where's (wherePick)
     else if(d.stdAgent!==undefined){const rec=r(),key=el.value;if(!key)return true;if(!C.chosenOf(rec).includes(key))C.toggleParticipant(rec,key);for(const k of C.chosenOf(rec))if(k!==key)C.toggleParticipant(rec,k);changed('page');}
     else if(d.stdPlace!==undefined){const rec=r(),v=el.value,i=v.indexOf(':');if(!v)return true;toBackend(rec,v.slice(0,i));if(v.slice(0,i)!=='boat')rec.where=v.slice(i+1);changed('page');}
     // an option at its default is left out: the recipe names only what was changed. A select's value can show or hide
