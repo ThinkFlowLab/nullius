@@ -120,13 +120,17 @@ class SuiteRoutes(unittest.TestCase):
         out = self.post("/new-run/runner", {"recipe": dict(AGENT, limit="", start_with={}, task_sets={}, bench_options={}, datasets=every)}).get_json()
         self.assertEqual(out["errors"], [])
 
-    def test_the_model_is_sent_as_the_provider_serves_it_and_one_it_cannot_list_is_refused_at_review(self):
+    def test_each_model_is_sent_as_the_provider_serves_it_and_one_it_cannot_list_is_refused_at_review(self):
         recipe = dict(AGENT, provider="openrouter", model="gpt-5-mini")
         out = recipe_.compile(recipe)
         self.assertEqual(out["errors"], [])
         self.assertIn("run smoke@2026-12 opencode --model openai/gpt-5-mini --provider openrouter ", out["shards"][0]["command"])
         self.assertEqual(self.review(recipe)["Model"], "OpenRouter · openai/gpt-5-mini")
         errors = self.post("/new-run/runner", {"recipe": dict(recipe, model="mystery-1")}).get_json()["errors"]
+        self.assertIn("OpenRouter lists no model mystery-1: enter it as OpenRouter lists it, maker/model.", [e["message"] for e in errors])
+        # the judge's model likewise
+        self.assertIn(" --judge-model openai/gpt-4.1-mini ", recipe_.compile(dict(recipe, judge_model="gpt-4.1-mini"))["shards"][0]["command"])
+        errors = self.post("/new-run/runner", {"recipe": dict(recipe, judge_model="mystery-1")}).get_json()["errors"]
         self.assertIn("OpenRouter lists no model mystery-1: enter it as OpenRouter lists it, maker/model.", [e["message"] for e in errors])
 
     def test_a_task_limit_is_each_member_s(self):

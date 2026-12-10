@@ -70,6 +70,15 @@ SERVED_LABEL = {"model": "model", "simulator": "user simulator", "judge": "judge
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 
 
+def as_served(typed: str, provider: str) -> Tuple[str, str]:
+    """``typed`` as ``provider`` serves it (``providers.served_as``: gpt-4.1-mini is openai/gpt-4.1-mini on OpenRouter),
+    and why the run refuses it: a name OpenRouter cannot list."""
+    sent = providers.served_as(typed, provider)
+    if provider == "openrouter" and typed and "/" not in sent:
+        return sent, f"OpenRouter lists no model {typed}: enter it as OpenRouter lists it, maker/model."
+    return sent, ""
+
+
 def _script(command: str) -> str:
     """Run an installed standard or an explicit source/payload, without
     changing where relative job paths resolve or reading saved credentials."""
@@ -744,8 +753,13 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model", "Choose a model.", unset=True)
                 continue
             method = "model" if recipe.get("model_choice", "any") != "paper" and "model" in (b.get("setups") or {}) else "original"
-            if method == "original":
+            if method == "original" and (orig.get("models") or own):        # the paper's own name
                 picked = definitions.upstream_name(orig, picked, provider_)
+            else:
+                picked, why = as_served(picked, provider_)
+                if why:
+                    add("model", why)
+                    continue
             if own and method == "original" and picked not in own["models"]:
                 add("model", f"{own['label']} is published with {', '.join(own['models'])}: choose one of them"
                     + (", or Any of your choice for another." if "model" in (b.get("setups") or {}) else "."))
@@ -885,6 +899,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("model", "Choose a model or enter its ID.", unset=not model)
     if model_choice == "paper" and model in orig.get("models", []) and provider_ in orig.get("providers", {}):
         model = definitions.setup_model(orig, model, provider_)
+    else:
+        model, why = as_served(model, provider_)
+        if why and any(not p["control"] and not p.get("setup") for p in picks):
+            add("model", why)
     # each unit tried K times (the upstream's --num-trials: pass^k); the user simulator's and the judge's models
     repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1)
     if repeat is None:
@@ -911,6 +929,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             add("model", f"{like} uses {what} model {fixed[role]}: choose Any of your choice for {m}.")
     if ((b.get("score") or {}).get("judge") or {}).get("retired") and not judge_model and not like:
         add("model", f"{b['label']}'s official judge, {official['judge']}, is retired: enter a model for the judge.")
+    # the models typed, as each role's provider serves them
+    (sim_model, sim_why), (judge_model, judge_why) = as_served(sim_model, prov("simulator")), as_served(judge_model, prov("judge"))
+    for why in filter(None, (sim_why, judge_why)):
+        add("model", why)
     # the leaderboard's own models, as the run's provider spells them; the official ones stay the run's default
     sim_model = providers.served_as(lb["simulator"], prov("simulator")) if lb.get("simulator") else sim_model
     judge_model = providers.served_as(lb["judge"], prov("judge")) if lb.get("judge") else judge_model
@@ -1461,12 +1483,10 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
         add("agent", f"Choose who runs {s['label']}: an agent, a Module or a check.")
     several = len(refs) > 1
     provider = str(recipe.get("provider") or "")
-    # the model as the provider serves it (gpt-4.1-mini is openai/gpt-4.1-mini on OpenRouter); one it cannot list, refused
-    typed = str(recipe.get("model") or "").strip()
-    model = providers.served_as(typed, providers.split(provider)[0])
-    if providers.split(provider)[0] == "openrouter" and typed and "/" not in model:
-        add("model", f"OpenRouter lists no model {typed}: enter it as OpenRouter lists it, maker/model.")
-    judge, sim = str(recipe.get("judge_model") or "").strip(), str(recipe.get("simulator_model") or "").strip()
+    # each model as its provider serves it; one it cannot list, each member's compile refuses where it is called
+    on = lambda role: providers.split(str(role and recipe.get(role + "_provider") or provider))[0]
+    model, judge, sim = (as_served(str(recipe.get(f) or "").strip(), on(r))[0]
+                         for f, r in (("model", ""), ("judge_model", "judge"), ("simulator_model", "simulator")))
     asked = definitions.names.backend(recipe.get("backend") or "local")
     targets, why_not = where_of(recipe.get("where", "local"))
     of = len(targets)
