@@ -85,8 +85,9 @@ def _lines(result, row):
             name = next(v["name"] for v in result["versions"] if v["id"] == f"{part['benchmark']}@{part['version']}")
             yield f"    {name}: {_rates(part)} · {part['n']} tasks · runs {', '.join(part['runs'])}"
     for family in labelling.FAMILIES:
-        for metric, data in view["metrics"][family].items():
-            yield f"  {family.capitalize()} {metric} per attempt: {data['value'] if data['value'] is not None else 'unavailable'} ({data['count']} observed)"
+        measures = view["metrics"][family]
+        yield f"  {family.capitalize()} per attempt: " + " · ".join(
+            f"{label} {weights.amount(field, measures[field]['value'])} ({measures[field]['count']} observed)" for field, label in weights.MEASURES)
 
 
 def main(argv=None):
@@ -129,13 +130,13 @@ def main(argv=None):
     if result["function"] == "vector":
         for family in labelling.FAMILIES:
             if result[family]:
-                print(f"  {family.capitalize()}: " + " · ".join(f"{axis} {matrix['vector'][axis]:g}" for axis in result[family]))
+                print(f"  {family.capitalize()}: " + " · ".join(f"{axis} {weights.weight(matrix['vector'][axis])}" for axis in result[family]))
     if result["function"] == "matrix":
         for axis in result["axes"]:
-            column = [f"{b['name']} {b['cells'][axis]['weight']:g}" for b in matrix["benchmarks"] if axis in b["cells"]]
+            column = [f"{b['name']} {weights.weight(b['cells'][axis]['weight'])}" for b in matrix["benchmarks"] if axis in b["cells"]]
             if column:
                 print(f"  {axis}: {' · '.join(column)}")
-        unused = " · ".join(f"{u['name']} {u['axis']} {u['weight']:g}" for u in matrix["unused"])
+        unused = " · ".join(f"{u['name']} {u['axis']} {weights.weight(u['weight'])}" for u in matrix["unused"])
         if unused:
             print(f"  Not applied: {unused}. No compared task of the benchmark has the label.")
     if matrix["zero"]:
@@ -146,7 +147,7 @@ def main(argv=None):
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
         lead = row["suite"]["resolved"] if row["suite"] else None if result["suite"] else overall
-        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
+        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0
