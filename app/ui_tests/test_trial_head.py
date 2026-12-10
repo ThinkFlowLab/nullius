@@ -53,7 +53,7 @@ class TrialHead(unittest.TestCase):
     def test_a_trial_keeps_its_metrics_and_leaves_run_metadata_on_the_overview(self):
         job = write_job(self.tmp.name, "tb-agent", "my-agent", {"good": 1})
         said, html = self.head(job, "good__x")
-        self.assertEqual(said, "Reward 1")
+        self.assertEqual(said, "Outcome Resolved Reward 1")
         self.assertNotIn('th-card', html)
         with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
             response = self.client.get(f"/job/{job.job_id}")
@@ -92,7 +92,7 @@ class TrialHead(unittest.TestCase):
             grown = panel(trial, None, [dict(step_id=i, sent=s, cached=c, new=s - c, completion=0)
                                         for i, (s, c) in enumerate(((1000, 0), (1120, 1110), (1120, 1120)))])
             self.assertEqual([re.findall(r'class="(sp-\w+)" style="height:([\d.]+)px"', col) for col in grown.split('class="spark-col"')[1:]],
-                             [[("sp-fresh", "50.0")], [("sp-fresh", "3"), ("sp-cached", "53.0")], [("sp-cached", "56.0")]])
+                             [[("sp-fresh", "78.6")], [("sp-fresh", "3"), ("sp-cached", "85.0")], [("sp-cached", "88.0")]])
             empty = SimpleNamespace(n_input_tokens=0, n_cache_tokens=0, n_output_tokens=0)
             self.assertEqual(str(panel(empty, None)).strip(), "")                # nor a panel: a control calls no model
             empty.n_output_tokens = 12
@@ -169,11 +169,10 @@ class TrialHead(unittest.TestCase):
 
     def test_a_value_the_trial_has_not_has_no_cell_and_no_dash(self):
         """No verifier record: no Reward. No trajectory: no Steps. No agent
-        window: no Agent time. With nothing to say, the strip is not drawn."""
+        window: no Agent time. The outcome is its only cell."""
         job = write_job(self.tmp.name, "tb-none", "my-agent", {"lost": None})
         said, html = self.head(job, "lost__x")
-        self.assertEqual(said, "")
-        self.assertNotIn("th-strip", html)
+        self.assertEqual(said, "Outcome Unknown")
         self.assertNotIn("—", said)
 
     def test_a_swe_bench_trial_shows_the_checks_it_ran_and_none_it_did_not(self):
@@ -197,7 +196,7 @@ class TrialHead(unittest.TestCase):
         with open(at, "w") as f:
             json.dump(dict(cfg, harness="atif"), f)
         said, _ = self.head(parse.parse_job(os.path.join(self.tmp.name, "imported-run")), "session__x")
-        self.assertEqual(said, "")
+        self.assertEqual(said, "Outcome Unknown")
         for word in ("Harbor", "Benchmark", "Runner", "Reward"):
             self.assertNotIn(word, said)
 
@@ -212,7 +211,7 @@ class TrialHead(unittest.TestCase):
         self.assertNotIn("Runner", said)
 
     def test_steps_are_the_benchmarks_own_count_of_its_limit_where_the_score_gives_them(self):
-        """The score's count of steps and its limit: Steps says them without a second session count. A trial whose score does not give both shows its trajectory's as Trace steps."""
+        """The score's count of steps and its limit: Steps says them without a second session count. A trial whose score does not give both shows its trajectory's agent steps as Steps."""
         root = os.path.join(self.tmp.name, "parts-arm")
         shutil.copytree(NATIVE / "parts-arm", root)
         items = trajectory.load(os.path.join(root, "t1", "agent", "trajectory.json")).n_steps
@@ -227,11 +226,11 @@ class TrialHead(unittest.TestCase):
                 if steps:
                     self.assertTrue(said.endswith(f"Steps {steps}"), said)
                 else:
-                    self.assertTrue(said.endswith(f"Trace steps {items}"), said)
+                    self.assertTrue(said.endswith(f"Steps {items}"), said)
                     self.assertNotIn("Session items", said)
         os.remove(score)
         said, _ = self.head(parse.parse_job(root), "t1")
-        self.assertTrue(said.endswith(f"Trace steps {items}"), said)
+        self.assertTrue(said.endswith(f"Steps {items}"), said)
 
     def test_stop_reasons_are_separate_from_outcomes_and_normal_completion_is_quiet(self):
         """Limits belong with metrics and under the outcome in the job's table; normal completion has no badge."""
@@ -258,7 +257,7 @@ class TrialHead(unittest.TestCase):
                 self.addCleanup(trial.close)
                 self.addCleanup(table.close)
                 pages = trial.get_data(as_text=True), table.get_data(as_text=True)
-                subtitle = pages[0].split('<div class="page-head-sub">', 1)[1].split("</div>", 1)[0]
+                subtitle = pages[0].partition('<div class="page-head-sub">')[2].split("</div>", 1)[0]
                 self.assertNotIn('ended-by', subtitle)
                 head = pages[0].split('<nav class="trial-tabs"', 1)[0].partition('<div class="trial-head">')[2]
                 row = pages[1].split('data-trial="t1"', 1)[1].split("</tr>", 1)[0]

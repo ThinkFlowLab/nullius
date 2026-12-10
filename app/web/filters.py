@@ -13,6 +13,7 @@ from nullius.judge import client as judge_client
 from nullius.runs import classify, parse
 from nullius import workspace
 from nullius.standard.calls import ledger
+from nullius.traces import breakdown, trace
 from nullius.standard.contract import ports, definitions
 
 from .core import app
@@ -45,6 +46,16 @@ def kit_icon(key: str) -> str:
 def module_mark_url(key: str) -> str:
     """A Module's bundled upstream logo, when available."""
     return url_for("static", filename="catalogue/modules/mem0.png") if key.split("@")[0] == "mem0" else ""
+
+
+@app.template_filter("kind_name")
+def kind_name(kind):
+    return trace.kind_name(kind)
+
+
+@app.template_filter("category_name")
+def category_name(key):
+    return breakdown.category_name(key)
 
 
 @app.template_filter("pct")
@@ -128,18 +139,6 @@ def _share(value):
     if value < 1:
         return "<1%"
     return f"{value:.1f}%" if value < 10 else f"{value:.0f}%"
-
-
-@app.template_filter("nsdelta")
-def _nsdelta(value):
-    """A signed change in nanoseconds — "" when nothing moved.
-
-    A true minus sign, not a hyphen: these sit next to durations in a legend and
-    a hyphen there reads as part of the number.
-    """
-    if not value:
-        return ""
-    return ("−" if value < 0 else "+") + _nsdur(abs(value))
 
 
 @app.template_filter("tokens")

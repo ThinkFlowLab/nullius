@@ -102,7 +102,7 @@ class TrialCalls(unittest.TestCase):
         kept, _ = self.tab("kept__u0001")
         self.assertIn('data-default-kind="calls"', kept)
         self.assertIn('<button type="button" data-kind="calls" aria-pressed="true">Calls</button>', kept)
-        self.assertIn("4 calls · 3 steps", kept)
+        self.assertIn("4 calls · 2 steps", kept)
         data = self.get("/trial/calls-run/kept__u0001/conversation", query_string={"kind": "calls", "position": 1}).get_json()
         self.assertEqual((data["view"], data["record"], data["total"]), ("calls", "exchanges", 4))
         (result,) = data["selected"]["sent"]["items"]
@@ -122,7 +122,7 @@ class TrialCalls(unittest.TestCase):
         plain, _ = self.tab("plain__u0003")
         for mark in ("data-default-kind", 'data-kind="calls"', " calls"):
             self.assertNotIn(mark, plain)
-        self.assertIn('<span class="reader-total mono">3 steps</span>', plain)
+        self.assertIn('<span class="reader-total mono">2 steps</span>', plain)
         self.assertIn('<button type="button" data-kind="all" aria-pressed="true">All steps</button>', plain)
         steps = self.get("/trial/calls-run/plain__u0003/conversation", query_string={"kind": "calls"}).get_json()
         self.assertNotIn("view", steps)                   # no call is inferred: the steps, as today
@@ -283,7 +283,7 @@ const load = async (on, next, before = () => {}) => { document.activeElement = o
         first = self.get("/trial/calls-run/retry__u0005.try-1/conversation", query_string={"kind": "calls"}).get_json()
         self.assertEqual((last["total"], first["total"]), (4, 1))
         tab, _ = self.tab("retry__u0005.try-1")
-        self.assertIn("1 call · 3 steps", tab)
+        self.assertIn("1 call · 2 steps", tab)
         self.get(f"/trial/calls-run/retry__u0005.try-1/picture/{sha(P1)}")
         self.get(f"/trial/calls-run/retry__u0005.try-1/picture/{sha(P2)}", status=404)
 
@@ -301,7 +301,7 @@ const load = async (on, next, before = () => {}) => { document.activeElement = o
 
     def test_a_store_in_a_later_format_is_refused_naming_both_versions(self):
         tab, _ = self.tab("later__u0006")
-        self.assertIn("4 calls · 3 steps", tab)
+        self.assertIn("4 calls · 2 steps", tab)
         data = self.get("/trial/calls-run/later__u0006/conversation", query_string={"kind": "calls"}).get_json()
         self.assertEqual((data["record"], data["total"], data["selected"]["sent"]["unreadable"]), ("calls", 4, True))
         self.assertEqual(data["selected"]["sent"]["note"], "Unreadable: parts.jsonl is in version 2 of the exchange store's "

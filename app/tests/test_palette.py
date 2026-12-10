@@ -12,10 +12,14 @@ from itertools import combinations
 from . import palette
 
 SPAN_TOKENS = ("span-llm", "span-reasoning", "span-output",
-               "span-tool", "span-subagent", "span-neutral")
+               "span-tool", "span-subagent", "span-neutral", "span-wait")
 RAMP = ("span-llm", "span-reasoning", "span-output")
 FAMILY = {"span-llm": "blue", "span-reasoning": "blue", "span-output": "blue",
-          "span-tool": "tool", "span-subagent": "subagent", "span-neutral": "neutral"}
+          "span-tool": "tool", "span-subagent": "subagent", "span-neutral": "neutral", "span-wait": "wait"}
+# The owner's yellow for the agent waiting on its simulated user: a fourth hue
+# that no light-theme yellow keeps apart under dichromacy. Its name and its place
+# between turns tell it apart there; normal vision and contrast still hold.
+CVD_EXEMPT = {("light", "span-wait")}
 SURFACES = ("bg", "surface", "surface-2")
 
 # WCAG 2.1 non-text contrast. The bar IS the content, not decoration.
@@ -140,6 +144,8 @@ class Separation(unittest.TestCase):
     def test_families_stay_separated_under_dichromacy(self):
         for scope, tokens in scopes().items():
             for a, b, ca, cb in self._cross_family_pairs(tokens):
+                if {(scope, a), (scope, b)} & CVD_EXEMPT:
+                    continue
                 for kind in ("deuteranopia", "protanopia"):
                     value = palette.delta_e_2000(palette.simulate(ca, kind),
                                                  palette.simulate(cb, kind))

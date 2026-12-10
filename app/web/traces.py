@@ -1,7 +1,6 @@
-"""A trial: its trace, trajectory, conversation, artifacts and saved views."""
+"""A trial: its trace, trajectory, conversation and artifacts."""
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
@@ -10,32 +9,12 @@ import unicodedata
 from collections import OrderedDict
 from urllib.parse import quote
 from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
-from markupsafe import Markup, escape
 from werkzeug.http import quote_header_value
-from nullius.traces import behavior, calls, charts, conversation, trace, trajectory
+from nullius.traces import behavior, calls, charts, conversation, perfetto, trace, trajectory
 from nullius.runs import artifacts, attempts as task_attempts, evidence, parse
 
 from .core import app
 from . import shared
-
-
-# What a saved trace view may be called. Defined in the data layer, because two
-# things depend on agreeing about it: this route writes one, and ?trace= reads one.
-SAVED_TRACE_RE = parse.TRACE_NAME_RE
-SAVED_TRACE_DEFAULT = "trace-filtered.json"
-
-
-def trace_file_path(trial, name: str) -> str | None:
-    """Absolute path to a trace file inside *trial*'s ``agent/`` directory.
-
-    *name* arrives from a query string or a form field, so it is validated as a
-    filename rather than trusted as a path: the regex admits no separator and
-    `shared._safe_dest` refuses anything that still manages to leave the directory.
-    Returns None when the name is not one this app will read or write.
-    """
-    if not SAVED_TRACE_RE.match((name or "").strip()):
-        return None
-    return shared._safe_dest(os.path.join(trial.dir, "agent"), name.strip())
 
 
 def _dataset_dirs(job):
@@ -130,7 +109,7 @@ def _trial_evidence(job_id, trial_name, tries=False, views=False):
     return job, trial
 
 
-def _requested_trace(trial, *, notify=False):
+def _requested_trace(trial):
     """One trace/filter resolution for the page and its read-only detail API.
 
     `zoom` is parsed beside `hide`/`hide_span` because it is part of the same
@@ -138,19 +117,8 @@ def _requested_trace(trial, *, notify=False):
     hides nothing (`trace.Filter`).
     """
     filt = trace.Filter.of(request.args.getlist("hide"), request.args.getlist("hide_span"),
-                           request.args.get("zoom"))
-    wanted = (request.args.get("trace") or "").strip()
-    path, viewing = (trial.trace_path if trial.has_trace else None), ""
-    if wanted:
-        alt = trace_file_path(trial, wanted)
-        if alt and os.path.isfile(alt):
-            path, viewing = alt, os.path.basename(alt)
-        elif notify:
-            flash(Markup(f"No saved trace called <span class=\"mono\">{escape(wanted)}</span> "
-                         "in this trial; showing the producer's own."), "error")
-        else:
-            abort(404)
-    return (_parsed_trace(path, filt) if path else None), viewing
+                           request.args.get("zoom"), request.args.get("window"))
+    return _parsed_trace(trial.trace_path, filt) if trial.has_trace else None
 
 # Traces parsed for a view: the fold, prune, redaction and breakdowns take about a second at 6k spans. Kept by file (path, size, mtime) and view, a few at a time; a Trace
 # is not changed once parsed.
@@ -287,7 +255,7 @@ def conversation_data(job_id, trial_name):
 @app.route("/trial/<job_id>/<trial_name>/trace-span")
 def trace_span_data(job_id, trial_name):
     _, t = _trial_evidence(job_id, trial_name, tries=True)
-    tr, _ = _requested_trace(t)
+    tr = _requested_trace(t)
     try:
         payload = conversation.span_detail(
             tr, request.args.get("span", ""), section=request.args.get("section"),
@@ -341,11 +309,9 @@ def trial(job_id, trial_name):
     rows = evidence.rows(t.dir, named, reply) if short and named else []
     loc = _gold_localization(j, t, traj) if ok else None
 
-    # `trace` opens a
-    # view saved earlier instead of the producer's own file.
-    # A second, narrower query key: which kinds each chart is drawing. Chart selections affect only chart drawing and are excluded from saved traces.
+    # A second, narrower query key: which kinds each chart is drawing. It changes no span in the view.
     cfilt = charts.ChartFilter.of(request.args.getlist("chart_off"))
-    tr, viewing = _requested_trace(t, notify=True)
+    tr = _requested_trace(t)
     # Over `tr.roots`, which `parse` has already pruned — the charts describe the
     # filtered view by construction, so there is one definition of "which spans
     # are in this view" and it is still the query string.
@@ -367,8 +333,7 @@ def trial(job_id, trial_name):
         "traces/trial.html", job=j, trial=t, traj=traj, traffic=parse.traffic(j, t),
         prompt_series=traj.token_series if ok and traj.token_series else calls.prompt_series(t.dir), loc=loc, bench_parts=bench_parts, detail=detail, evidence=rows, steps_of=steps_of,
         stop_reason=t.stop_reason if short else "",
-        trace=tr, charts=ch, viewing=viewing,
-        chart_filter=cfilt, default_save_name=SAVED_TRACE_DEFAULT,
+        trace=tr, charts=ch, chart_filter=cfilt,
         artifacts=records, pictures=pictures, attempt=attempt, attempts=task_attempts.of(j, attempt), tries=_tries(attempt),
         n_calls=n_calls,
         # an earlier try is evidence only: the job counts its last, and only that is judged
@@ -401,79 +366,16 @@ def _judgement_panel(job, trial, lane="decision"):
     return judge.panel(job, trial, lane)
 
 
-@app.route("/trial/<job_id>/<trial_name>/save-trace", methods=["POST"])
-def save_trace(job_id, trial_name):
-    """Write the filtered view to a new trace file beside the trial's own.
-
-    One of two routes that write into a job directory (the other is the Failure
-    analysis tab's, `failure.failure_route`, which writes only its own file). Three refusals
-    keep that safe: the name must be a plain `*.json` filename, the destination
-    must not exist, and it must not be the file being read — a producer's capture
-    is not reproducible, so nothing here may overwrite one.
-    """
-    shared._require_csrf()
+@app.route("/trial/<job_id>/<trial_name>/trace.perfetto")
+def trace_perfetto(job_id, trial_name):
+    """The trace this view shows, filter and zoom applied, in Perfetto's own format."""
     _, t = _trial_evidence(job_id, trial_name, tries=True)
-
-    # The zoom rides along only so the page comes back as it was; the file written
-    # is the filtered tree whole.
-    filt = trace.Filter.of(request.form.getlist("hide"), request.form.getlist("hide_span"),
-                           request.form.get("zoom"))
-    # Filtering a saved view again is allowed, so the source is whichever file the
-    # page was rendering — falling back to the producer's if that one has gone.
-    source_name = (request.form.get("trace") or "").strip()
-    source = trace_file_path(t, source_name) if source_name else t.trace_path
-    if not source or not os.path.isfile(source):
-        source, source_name = t.trace_path, ""
-    back = url_for(
-        "trial", job_id=job_id, trial_name=trial_name,
-        trace=source_name or None, **filt.query,
-    )
-
-    if not os.path.isfile(source):
-        flash("The trace this view was filtered from is no longer there.", "error")
-        return redirect(back)
-    if not filt.active:
-        flash("Nothing is filtered out; a saved view would just copy the original.", "error")
-        return redirect(back)
-
-    name = (request.form.get("filename") or "").strip() or SAVED_TRACE_DEFAULT
-    if not name.lower().endswith(".json"):
-        name += ".json"
-    dest = trace_file_path(t, name)
-    if not dest:
-        flash("Name it as a plain file ending in .json: letters, digits, dot, dash "
-              "and underscore, no directories.", "error")
-        return redirect(back)
-    shown = Markup(f'<span class="mono">{escape(os.path.basename(dest))}</span>')
-    if os.path.realpath(dest) == os.path.realpath(source) or os.path.basename(dest) == "trace.json":
-        flash(Markup(f"{shown} is the trace being read; save the view under another name."), "error")
-        return redirect(back)
-    created = False
-    try:
-        with open(source, encoding="utf-8") as fh:
-            data = json.load(fh)
-        # Written from the raw document, so the saved file keeps every field the
-        # producer wrote — including the content this app redacts at render. It is
-        # exactly as sensitive as its source.
-        out = trace.filtered_document(data, filt)
-        text = json.dumps(out, ensure_ascii=False, indent=1)
-        # Exclusive create: a file that appeared since the name was chosen is refused, never replaced.
-        with open(dest, "x", encoding="utf-8") as fh:
-            created = True
-            fh.write(text)
-    except FileExistsError:
-        flash(Markup(f"{shown} already exists; nothing was overwritten."), "error")
-        return redirect(back)
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        if created:
-            with contextlib.suppress(OSError):
-                os.remove(dest)
-        flash(Markup(f"Could not write {shown}: {escape(str(exc))}"), "error")
-        return redirect(back)
-
-    view = url_for("trial", job_id=job_id, trial_name=trial_name, trace=os.path.basename(dest))
-    flash(Markup(
-        f"Saved {shown} beside the trial's own trace: {out['filtered']['spans_removed']} "
-        f'span(s) removed, totals recomputed. <a href="{view}">Open it</a>.'
-    ), "")
-    return redirect(back)
+    tr = _requested_trace(t)
+    if tr is None or tr.error or not tr.rows:
+        abort(404)
+    response = app.response_class(perfetto.trace_bytes(tr), mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "no-store"
+    if request.args.get("download"):
+        name = f"{trial_name}.perfetto-trace"
+        response.headers["Content-Disposition"] = f"attachment; filename={quote_header_value(name)}"
+    return response
