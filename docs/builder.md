@@ -22,7 +22,7 @@ Then [read its results](results.md).
 
 | Stage | Decides |
 | --- | --- |
-| Benchmark | A catalogue entry of either runner, and a version when it has several (`key@version`), labelled Official or Experiment. |
+| Benchmark | A catalogue entry of either runner, and a version when it has several (`key@version`), labelled Official or Experiment. A [suite](#a-suite) is one too. |
 | Runner | **Nullius**, [the standard](standard.md#from-the-app), or **Harbor** with its pin ([Which Harbor](#which-harbor)). Only when both are supported. Default: Nullius |
 | Dataset | One or more; each dataset with each agent is a job of its own. Each runs all its tasks or one [task set](cli/task-sets.md), its benchmark's own lists (`subset_of`) included. **Start with**: all of it, or the tasks ticked, the rest left for the job's page ([`--start-with`](cli/run.md#plan-the-whole-start-with-some-of-it)). A benchmark option its datasets need is asked here, for the datasets it applies to. |
 | Agent (*Memory* on a memory benchmark) | The selected version's procedure is the first card, on by default; agents, memory Modules and checks run beside it, a job each, and it comes back when nothing is left. The procedure's own settings (LoCoMo's retrieval) are in its tab while it runs. A benchmark with [agents of its own](standard.md#a-benchmarks-own-agents) (OSWorld's) lists them first; several may be chosen, a job each. |
@@ -105,11 +105,23 @@ and Delete work only from a browser on the application host.
 | Docker or Podman | Must answer `ps`, or the run stops before it starts |
 | Stop | Ends the current part (exit 130), records `stopped`; the next part never starts. `stopping` until its host answers |
 | Copy back | A host run whose job three copies in a row could not fetch reads `failed`, with rsync's words. **Copy back**, on its job page, copies it again |
+| Run again | On a suite's launch once its runs have ended, while a member has no job: the suite's command again in each run, where it ran, with the same names. A member whose job's `config.json` is there is skipped; finish one from its job page |
 | Delete launch | Once every run of the launch has ended. Deletes each run's `<RUNS_DIR>/<name>/` (a shard per machine included), every job of the launch, their judgements unless a copy of a job is found under another run or a workspace's root, or one of those roots cannot be read, and each run's copy on its host when ticked. A run still going, copying its job back, or with a job being rerun is refused: stop it first. Its files that cannot be removed wait in `<RUNS_DIR>/.deleting/` and go at the next start. One stopping on a host that has not answered the Stop goes from this machine only; its host copy stays. A launch with jobs from elsewhere has no Delete |
 | Restart of Nullius | Reattaches; the job goes back into the workspace it started in, under the name a rename gave it, while that workspace exists, without opening it. The workspace open before the restart opens again. One process follows a runs folder: a second `nullius serve` on it stops with a message |
 | Cannot run from the page | Generated tasks and custom agents are not supported by Run |
 | Refused | Reads *refused* on the runs page, with why; the job was never written |
 | Files | `<RUNS_DIR>/<name>/`: scripts, log, `plan.json`, `run.json`, `jobs/`; default `runs/` under the user data directory (`nullius paths`) |
+
+## A suite
+
+One Run of [`nullius standard run SUITE@VERSION PARTICIPANT`](cli/run.md#a-suite) for each participant chosen, one after the other: one run, followed, stopped and deleted as any other.
+
+| Stage | For a suite |
+| --- | --- |
+| Agent | Each agent, Module or check chosen runs every member it fits. Its card says the members it cannot run; Review says each `unsupported` member with why |
+| Model | One model for every member, sent as its provider serves it (`openai/gpt-4.1-mini` on OpenRouter). A judge when a member is judged, as a judged benchmark offers it: it reaches only the judged members; empty, each its own official one |
+| Limits | The spending cap is each member's, for each participant: a suite spends up to participants x members x cap. The task limit is each member's. No task set, start or benchmark option: a saved recipe that holds one is refused |
+| Where | Review lists every member's prerequisites. One that only some members need does not hold Run: Review says it on their rows, each fails as it starts, and the others run |
 
 ## Harbor
 

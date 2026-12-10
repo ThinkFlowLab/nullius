@@ -13,7 +13,7 @@ def _document(deferred=False, context=None, check=False):
         return service.document(service.qualified(shared._load_jobs()), workspace=workspace.name if workspace else "",
                                 workspace_open=workspace is not None or bool(shared.STATE["roots"]), deferred=deferred,
                                 context=context, check=check, **service.selection(request.args))
-    except ValueError as error:                                        # an unknown row or axis, another view or mode
+    except ValueError as error:                                        # an unknown suite, row or axis, another view or mode
         abort(400, str(error))
 
 

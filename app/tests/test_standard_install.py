@@ -72,6 +72,28 @@ class PipPins(unittest.TestCase):
             other = dict(d, install={"pip": ["agent==1.0", pin[:-40] + "b" * 40]})
             self.assertNotEqual(install.packages_dir(other, home), where)
 
+    def test_an_install_whose_venv_python_is_gone_is_installed_again(self):
+        d = {"key": "a", "_kind": "agent", "install": {"pip": ["agent==1.0"]}}
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(install, "_run") as run:
+            python = os.path.join(home, "python3")          # the interpreter uv links the venv to
+
+            def step(cmd, where, *a, **k):
+                if cmd[:2] == ["uv", "venv"]:
+                    open(python, "w").close()
+                    os.makedirs(os.path.join(where, ".venv", "bin"))
+                    os.symlink(python, os.path.join(where, ".venv", "bin", "python"))
+            run.side_effect = step
+            where = install.packages(d, home)
+            self.assertTrue(install.ready(where))
+            calls = run.call_count
+            self.assertEqual(install.packages(d, home), where)
+            self.assertEqual(run.call_count, calls)          # a healthy one is reused
+            os.remove(python)                                # a recreated container: the venv's Python is gone
+            self.assertFalse(install.ready(where))
+            self.assertEqual(install.packages(d, home), where)
+            self.assertGreater(run.call_count, calls)
+            self.assertTrue(install.ready(where))
+
 
 class InstallEnv(unittest.TestCase):
     def test_a_process_gets_its_own_variables_and_the_prefetched_models(self):

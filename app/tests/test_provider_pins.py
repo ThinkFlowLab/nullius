@@ -39,10 +39,10 @@ class RegistryPins(unittest.TestCase):
         self.assertEqual((started.base, started.key_header, started.serving),
                          (providers.PRESETS["openrouter"]["base"], "authorization", {"m": ["prov-a"]}))
         with patch.dict(os.environ, env):
-            compiled = recipe.compile(recipes.a_recipe(model="m", served_by={"model": ["prov-a"]}), self.defs)
+            compiled = recipe.compile(recipes.a_recipe(model="vendor/m", served_by={"model": ["prov-a"]}), self.defs)
         self.assertEqual(compiled["errors"], [])
-        self.assertEqual(compiled["served_models"]["model"], "m")
-        self.assertIn("--served-by m=prov-a", compiled["script"])
+        self.assertEqual(compiled["served_models"]["model"], "vendor/m")
+        self.assertIn("--served-by vendor/m=prov-a", compiled["script"])
 
     def test_a_named_custom_protocol_provider_still_cannot_take_a_pin(self):
         for base in ("https://gateway.example/v1", "https://openrouter.ai/api/v1"):

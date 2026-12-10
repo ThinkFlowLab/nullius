@@ -1,4 +1,4 @@
-"""Suites: a fixed selection of tasks from several benchmarks.
+"""Suites: a fixed selection of tasks from several benchmarks, run as ordinary runs, one after the other.
 
 An entry is ``suites/<key>/suite.json`` in the catalogue, the user's folder
 over the bundled one of the same name (``catalogue.storage``). It is a
@@ -11,7 +11,11 @@ The task file holds ``{"tasks": [{benchmark, version, dataset, task}, ...]}``;
 any other field is ignored. ``version`` is the member benchmark's pin: its
 catalogue version, or the commit its definition was tested at.
 
-A member is one dataset of one benchmark at its pin, with its unit ids.
+A member is one dataset of one benchmark at its pin, with its unit ids. What
+runs is the member benchmark's own definition and driver: ``plan`` says, for
+one participant, an agent, a Module or a check, what runs each member: the
+members it fits; the others are unsupported for it, with why, as is a member
+whose pin or dataset is gone (``groups``). One that runs none is refused.
 
 A suite's key is no benchmark's: one that is, is left out and said (``load``).
 
@@ -27,13 +31,17 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from nullius.catalogue import storage
-from nullius.standard.contract import definitions
+from nullius.standard.contract import definitions, match
 
 SCHEMA = "nullius.suite/v1"
 GROUP = "suites"
 FILE = "suite.json"
 SETTINGS = ("setup", "bench_options")
 _FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.json$")
+
+
+class Refused(Exception):
+    """The suite cannot be run as asked; the message says why."""
 
 
 def _members(path: str) -> List[dict]:
@@ -70,7 +78,7 @@ def _read(folder: str, key: str) -> List[dict]:
         if not isinstance(d.get(k), str) or not d[k]:
             raise ValueError(f"no {k}")
     versions = d.get("versions")
-    if not isinstance(versions, dict) or not versions or d.get("default") not in versions:
+    if not isinstance(versions, dict) or not versions or not isinstance(d.get("default"), str) or d["default"] not in versions:
         raise ValueError("versions, and the default among them")
     out = []
     for v, block in versions.items():
@@ -140,3 +148,78 @@ def groups(s: dict, benches: List[dict]) -> List[dict]:
         elif m["dataset"] not in {d["id"] for d in b["datasets"]}:
             g["gone"][m["id"]] = "dataset gone"
     return list(out.values())
+
+
+def roles(b: dict, dataset: str, who: str, judge_model: str = "") -> List[str]:
+    """The roles besides the participant's that a run of ``b``'s ``dataset`` by ``who`` calls a model for, as ``run``
+    reads them: ``judge`` (its dataset's judge, a retired one only when named, an experiment judge only when named) and
+    ``simulator`` (a model playing its user, never asked by a check). A suite passes ``--judge-*`` and
+    ``--simulator-*`` to these members alone: ``run`` refuses a role's provider of a benchmark without that role."""
+    j = definitions.judge_of(b, next((d for d in b["datasets"] if d["id"] == dataset), None))
+    judged = bool(j) and (judge_model or not j.get("retired") or who not in definitions.CONTROLS) \
+        or bool(judge_model and (b.get("score") or {}).get("experiment_judge"))
+    return [r for r, on in (("judge", judged), ("simulator", bool(b.get("simulator")) and who not in definitions.CONTROLS)) if on]
+
+
+# the command's options a suite refuses
+FIXED = ("--dataset", "--set", "--units", "--bench-option")
+
+
+def fixed(given: Dict[str, object]) -> List[str]:
+    """What a suite refuses of ``given``, options by flag (``FIXED``): one line for each given, as the command and the
+    builder say it."""
+    return [f"{flag}: a suite fixes each member's tasks and options" for flag, v in given.items() if v not in (None, "", [], {})]
+
+
+def job_name(launch: str, member: str, shard: Optional[Tuple[int, int]] = None) -> str:
+    """A member's job in a suite run: ``LAUNCH__MEMBER``, and ``__shard-IofN`` on shard I of N."""
+    return f"{launch}__{member}" + (f"__shard-{shard[0]}of{shard[1]}" if shard else "")
+
+
+def plan(s: dict, defs: Dict[str, List[dict]], who: str, *, model: str = "", provider: str = "", backend: str = "local",
+         judge_model: str = "") -> dict:
+    """What a run of the suite by one participant ``who`` (an agent's or a Module's ref, ``nop`` or ``oracle``) does:
+    {word, participant, runs, unsupported}. ``runs``, in the suite's order: {member, benchmark (its ref at the
+    member's pin), dataset, units, who, bench_options, roles, model?}, ``who`` the participant or, for a member the suite
+    gives its own procedure (its ``setup``), that procedure whoever the agent or Module, run with ``model`` (``model``:
+    as the original asks it, its paper's name for the one ``provider`` serves); a check
+    (``nop``, ``oracle``) runs its control there too. ``roles`` (``roles``) the judge and simulator it calls, with
+    ``judge_model``. ``unsupported``: [{member, why}],
+    the members it does not run: one whose pin or dataset is gone (``groups``), those it does not fit, one whose own
+    procedure cannot run with ``model`` (none yet: it runs, the model is asked later), and on the boat ``backend`` one
+    whose tasks each boot a VM, where a run takes a whole dataset. ``participant``: its ref, as a job's config names
+    it. ``word``: the participant in a job's name. Refused: an unknown participant, a procedure named as one, and a participant that runs no member."""
+    if who in definitions.SETUPS:
+        raise Refused(f"{who}: a member runs its own procedure when the suite gives it one: name an agent, a Module or a check")
+    o = None if who in definitions.CONTROLS else definitions.find(defs["agent"], who) or definitions.find(defs["module"], who)
+    if o is None and who not in definitions.CONTROLS:
+        raise Refused(f"no agent or Module {who!r}")
+    runs, unsupported = [], []
+    for g in groups(s, defs["benchmark"]):
+        b, settings = g["bench"], g["settings"]
+        setup, ran, why = settings.get("setup") or "", who, []
+        if b is None:                            # every member of it is gone
+            pass
+        elif o is None:                          # a check: the members that declare it
+            why = [] if definitions.control(b, who) else [f"{b['label']} declares no {who} control"]
+        elif setup:
+            # the original asks a paper model by its own name, given as the provider serves it too (a benchmark's run in the builder)
+            asked = definitions.upstream_name((b.get("setups") or {}).get("original") or {}, model, provider) if setup == "original" else model
+            got, said = definitions.setup(b, setup, asked, provider, (settings.get("bench_options") or {}).get("agent", "")) if model else (True, "")
+            why, ran = [] if got else [f"{b['label']} cannot run its own procedure: {said}"], setup
+        else:
+            why = match.fit(b, o)
+        if b and backend == "boat" and definitions.boots_vms(b):
+            why = why + [f"{b['label']} boots a VM for each task: on the boat backend it runs a whole dataset, never a suite's tasks alone"]
+        for m in g["members"]:
+            gone = g["gone"].get(m["id"]) or "; ".join(why)
+            if gone:
+                unsupported.append({"member": m["id"], "why": gone})
+            else:
+                runs.append({"member": m["id"], "benchmark": definitions.ref_of(b), "dataset": m["dataset"], "units": m["units"], "who": ran,
+                             "bench_options": dict(settings.get("bench_options") or {}), "roles": roles(b, m["dataset"], ran, judge_model),
+                             **({"model": asked} if ran == setup and model else {})})
+    if not runs:
+        raise Refused(f"{who} runs no member: " + "; ".join(f"{x['member']}: {x['why']}" for x in unsupported))
+    return {"word": who if o is None else definitions.job_word(o), "participant": who if o is None else o.get("_ref") or o["key"],
+            "runs": runs, "unsupported": unsupported}

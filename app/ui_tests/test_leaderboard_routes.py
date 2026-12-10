@@ -348,5 +348,66 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual((saved.read_text(), saved.stat().st_mtime_ns), ("{", before))
 
 
+class SuiteBoardRoutes(unittest.TestCase):
+    """A suite's board: the suite of the fixture catalogue, over the open workspace's runs."""
+
+    def setUp(self):
+        from tests.test_leaderboard_service import suite_runs
+        from nullius import workspace
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.folder = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_HOME": str(self.folder / "profile"), "NULLIUS_CATALOGUE": str(self.folder / "catalogue")}))
+        self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.folder / "workspaces")))
+        self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
+        self.client = web.app.test_client()
+        suite_runs(self.folder)
+        ws = workspace.create(str(self.folder / "workspaces"), [str(self.folder / "jobs")], "runs", opened=False, exact=True)
+        self.stack.enter_context(patch.dict(web.shared.STATE, workspace=ws, roots=ws.roots, job_roots=workspace.walked(ws), label=""))
+
+    def test_the_suite_s_page_links_to_its_board_and_page_and_command_agree_on_it(self):
+        page = self.client.get("/suites/demo").get_data(as_text=True)
+        self.assertIn('<a class="btn ghost sm" href="/leaderboard?suite=demo@2026-12">Leaderboard</a>', page)
+        self.assertLess(page.index("data-build-run"), page.index('href="/leaderboard?suite=demo@2026-12"'))      # Build a run first
+        query = {"suite": "demo@2026-12"}
+        html = self.client.get("/leaderboard", query_string=query).get_data(as_text=True)
+        self.assertIn('<span class="cat-tag">Suite</span> <a href="/suites/demo?v=2026-12">Demo 2026-12</a>', html)
+        self.assertIn('<select data-suite aria-label="Suite"><option value="">None</option><option value="demo@2026-12" selected>Demo 2026-12</option></select>', html)
+        self.assertIn('data-set="never_run"', html)                     # Scoring keeps both controls
+        rows = html.count("<tr data-key=")
+        self.assertEqual(rows, 3)                                        # the agents with a run of its tasks
+        # never-run agents are rows only when asked, as on any board
+        shown = self.client.get("/leaderboard", query_string=dict(query, never_run="show")).get_data(as_text=True)
+        self.assertEqual(shown.count("<tr data-key="), self.client.get("/leaderboard?never_run=show").get_data(as_text=True).count("<tr data-key="))
+        self.assertGreater(shown.count("<tr data-key="), rows)
+        self.assertEqual(html.count('<td data-col="suite"'), rows)       # the Suite score its rank is of, a column after the agent
+        self.assertEqual(html.count('<td data-col="adjusted"'), rows)    # and beside it the same over the tasks each row fits
+        self.assertIn('Suite adjusted', html.split('<tbody>')[0])
+        self.assertIn('aria-label="Suite against time or cost per attempt"', html)      # the chart plots the Suite line too
+        board = self.client.get("/leaderboard").get_data(as_text=True)
+        self.assertNotIn('data-col="suite"', board)
+        self.assertNotIn('data-col="adjusted"', board)
+        for more, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"never_run": "show"}, ["--never-run", "show"]),
+                            ({"hide_run": "run-second"}, ["--hide-run", "run-second"])):
+            page = self.client.get("/api/leaderboard", query_string=dict(query, **more)).get_json()
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli.main(["leaderboard", str(self.folder / "jobs"), "--suite", "demo@2026-12", "--json", *words]), 0)
+            command = json.loads(output.getvalue())
+            for row in command["rows"] + page["rows"]:                   # the command alone reads the trajectories, for Steps and Tool calls
+                for view in ("shared", "every"):
+                    (row[view] or {}).pop("metrics", None)
+            self.assertEqual(sorted(command["cohort"]), sorted(page["cohort"]), more)       # in the order the jobs were read
+            for part in ("suite", "suites", "rows", "tasks", "never_run", "axes", "n", "n_overall", "warnings", "versions", "selected", "empty"):
+                self.assertEqual(command[part], page[part], (more, part))
+        self.assertEqual([(r["agent"], r["shared"]["overall"]["capabilities"]["n"]) for r in page["rows"] if r["shared"]], [("fake", 2), ("third", 2)])
+        # the second agent's Ghost, unsupported: a miss of its Suite line, left out of its adjusted one, on both sides alike
+        page = self.client.get("/api/leaderboard", query_string=query).get_json()
+        self.assertEqual([(r["agent"], r["suite"]["unsupported"], r["suite"]["resolved"], r["suite"]["adjusted"]["resolved"]) for r in page["rows"] if r["suite"]],
+                         [("fake", 0, 1 / 3, 1 / 3), ("second", 1, 1 / 3, .5), ("third", 0, 1 / 3, 1 / 3)])
+        for url in ("/leaderboard", "/api/leaderboard"):
+            self.assertEqual(self.client.get(url, query_string={"suite": "nothing@2026-12"}).status_code, 400, url)
+
+
 if __name__ == "__main__":
     unittest.main()

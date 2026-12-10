@@ -461,13 +461,13 @@ class Recipe(unittest.TestCase):
 
     def test_locomos_experiment_judge_runs_only_when_its_model_is_named(self):
         rows = lambda out: {r[1]: r[2] for r in out["review"]}
-        plain = self.compiled(others=["mem0", "nop"], model="m")
-        judged = self.compiled(others=["mem0", "nop"], model="m", judge_model="gpt-4o-mini")
+        plain = self.compiled(others=["mem0", "nop"], model="vendor/m")
+        judged = self.compiled(others=["mem0", "nop"], model="vendor/m", judge_model="gpt-4o-mini")
         self.assertEqual((plain["errors"], judged["errors"]), ([], []))
         self.assertNotIn("--judge-model", plain["script"])
         self.assertNotIn("judge", rows(plain)["Model"])
-        self.assertIn("--judge-model gpt-4o-mini", judged["script"])
-        self.assertTrue(rows(judged)["Model"].endswith(" · Judge gpt-4o-mini (experiment)"))
+        self.assertIn("--judge-model openai/gpt-4o-mini", judged["script"])         # as OpenRouter serves it
+        self.assertTrue(rows(judged)["Model"].endswith(" · Judge openai/gpt-4o-mini (experiment)"))
         self.assertEqual((self.compiled(others=["nop"])["keyless"], self.compiled(others=["nop"], judge_model="gpt-4o-mini")["keyless"]),
                          (True, False))                          # a control judged needs the key its judge asks with
         self.assertEqual(recipe.page_of("locomo")["experiment_judge"], {"label": "Judge", "model": "gpt-4o-mini"})
@@ -521,7 +521,7 @@ class Recipe(unittest.TestCase):
         for words in ("--model their-model", "--simulator-model gpt-5.2", "--bench-option user_reasoning_effort=low", "--attempts 4"):
             self.assertIn(words, out["script"])
         self.assertNotIn("--judge-model", out["script"])
-        self.assertIn("--simulator-model openai/gpt-5.2", self.compiled(**{**tau, "provider": "openrouter"})["script"])
+        self.assertIn("--simulator-model openai/gpt-5.2", self.compiled(**{**tau, "provider": "openrouter", "model": "vendor/their-model"})["script"])
         for bad, step in (({"repeat": 2}, "Limits"), ({"bench_options": {"user_reasoning_effort": "high"}}, "Dataset"),
                           ({"simulator_model": "gpt-4.1-2025-04-14"}, "Model"), ({"judge_model": "other-model"}, "Model")):
             errors = self.compiled(**tau, **bad)["errors"]

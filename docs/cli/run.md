@@ -260,6 +260,28 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |
 | The builder | *Model* step, a select on each model field's line, with the levels that model offers: OpenRouter's public model list, asked with no key. Greyed when the agent or the benchmark sets it, or the model has none (No reasoning). The recipe's `reasoning`, by field |
 
+## A suite
+
+A [suite](../concepts.md) runs as an ordinary run of each member, one after the other, in one process: `nullius standard list` names the suites.
+
+```bash title="Run a suite"
+nullius standard run <suite>[@version] <other> [--model M] [--max-usd USD] [--launch ID] [--shard I/N] ...
+```
+
+| Rule | Detail |
+| --- | --- |
+| Who runs | The agent or Module named, or `nop` or `oracle`, on each member it fits. A member the suite gives its own procedure (`setup`) runs it with `--model`, whoever the agent or Module, an original's paper model named as the paper or the provider does; a check runs its control there |
+| Unsupported | A member whose pin or dataset its benchmark no longer has, one the participant does not fit, one whose own procedure cannot run with `--model`, and on `--backend boat` one whose tasks each boot a VM. Each is said first with why, and recorded in each job's config (`standard.suite`), as is a member run by its own procedure, which still runs |
+| A task its benchmark no longer has | Said, recorded in the job's config (`standard.suite.missing`), and shown on its job page and by `nullius runs show`. The member's other tasks run |
+| Refused before any member | `--dataset`, `--set`, `--units`, `--bench-option`; `original` or `model`; a participant that runs no member |
+| Every other option | Each member's, as typed: `--limit` and `--start-with` count within each member's tasks. A value a run refuses (`--max-usd 0`) is refused by each member's run |
+| The launch | One id for every member: `--launch`, else `--name`, else the day, the suite and its version, the participant and the model. Jobs are `<launch>__<member>` |
+| Spending cap | `--max-usd` is each member's cap, and each shard's: a suite spends up to members x `--max-usd`, on each machine |
+| Judge and simulator | `--judge-*` and `--simulator-*`, and the `--reasoning` and `--served-by` of their models, reach only the members that call that model |
+| A member that fails | The next still starts. Exit 3, the failed jobs named last; 2 when refused before any member; else 0 |
+| Running it again | With the same `--launch` or `--name`: a member whose job's `config.json` is there is skipped and said, the rest start. One whose job folder has none (its start failed before writing one) starts again into that folder, as a plain run does. Finish one with [`nullius standard rerun JOB --unfinished`](rerun.md). A folder that holds another run, or this suite by another participant or model, fails its member |
+| Several machines | Each runs the same command with `--shard I/N`, every member's benchmark on every machine. Merge each member's shards ([Shard and merge](shard-and-merge.md)) |
+
 <div class="grid cards" markdown>
 
 - [The standard](../standard.md#a-run)

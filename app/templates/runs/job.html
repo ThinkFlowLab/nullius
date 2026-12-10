@@ -66,6 +66,8 @@
     {% endcall %}
   </div>{% endset %}
 {% set actions %}
+    {#- a running run's Stop, whichever tab is open; the Logs strip's script drives it -#}
+    {% if execution and execution.state in ('preparing', 'running', 'paused') %}<button type="button" class="btn sm ghost" id="execution-stop">Stop</button>{% endif %}
     {#- of a job folder of several agents, the runs of its agents (parse.views_of) beside its unassigned trials -#}
     {% for v, opens in views or [] if opens %}<a class="btn sm ghost" href="{{ url_for('job', job_id=v.job_id) }}" title="{{ v.job_id }}">{{ v.agent_label or v.job_id }}</a>{% endfor %}
     {% if execution and execution.plan.recipe %}<a class="btn sm ghost" href="{{ url_for('new_run', run=job.job_id, workspace=request.args.get('workspace') or none) }}"
@@ -111,6 +113,8 @@
 </div>
 {% endif %}
 
+{# a suite's member: the tasks its suite lists that its benchmark no longer has, as the command said them; the others ran #}
+{% if job.suite_missing %}<div class="alert" id="suite-missing">{{ job.suite_missing }}</div>{% endif %}
 {%- set shard_stop = job.budget and job.budget.stopped and job.budget.shards and not job.reruns %}
 {% if (job_cap and ((job_cap.closed and not job_cap.unknown) or (shard_stop and not job_cap.changed))) or (not job_cap and job.budget and job.budget.stopped and job.budget.max_usd) %}
 {# The run's own spending cap ended it (a Nullius standard run's --max-usd), or some of its shards at their share:
@@ -134,7 +138,7 @@
 </div>
 {% if execution %}
 <div role="tabpanel" id="view-logs" aria-labelledby="tab-logs"{% if view != 'logs' %} hidden{% endif %}>
-{{ execution_strip(execution, csrf, job_id=job.job_id, own=own if execution.plan.steps()|length > 1 else none, deletable=deletable) }}
+{{ execution_strip(execution, csrf, job_id=job.job_id, own=own if execution.plan.steps()|length > 1 else none, deletable=deletable, stop=false) }}
 </div>
 {% endif %}
 <div role="tabpanel" id="view-live" aria-labelledby="tab-live"{% if view != 'live' %} hidden{% endif %}>

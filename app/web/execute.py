@@ -154,7 +154,7 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
         plans.append(execution.Plan(name=sh["name"], script=sh["script"], host=host, runner=standard_recipe.HARNESS,
                                     **credentials_for(*run_provider(recipe, out)), roles=roles_for(out), model=out["model"], jobs=sh["jobs"],
                                     parts=sh["parts"], recipe=recipe, docker=bool(out.get("docker")), keyless=bool(out.get("keyless")),
-                                    licences=dict(out.get("licences") or {}) if host else {}))
+                                    licences=(out.get("licences") or {}) if host else {}))
     return plans, ""
 
 
@@ -485,7 +485,7 @@ def run_status(run_id):
     job_id = request.args.get("job")
     if job_id is not None and job_id not in {str(j.get("name")) for j in ex.plan.jobs}:
         abort(404)
-    return jsonify(**ex.summary(job_id), log=ex.tail(since))
+    return jsonify(**ex.summary(job_id), log=ex.tail(since, job_id))
 
 
 @app.route("/run/<run_id>/continue", methods=["POST"])

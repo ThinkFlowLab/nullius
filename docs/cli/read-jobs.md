@@ -82,12 +82,13 @@ nullius leaderboard ./jobs --every-task --hide-axis Safety
 
 Supply the result roots of one workspace. This reads completed jobs; it never
 launches work. Without roots, there is no row unless `--never-run show`. Exit 0 means
-the document was read; an invalid root exits 3, invalid arguments or an unknown row 2.
+the document was read; an invalid root exits 3, invalid arguments or an unknown suite or row 2.
 
 | Option | Meaning |
 | --- | --- |
+| `--suite KEY@VERSION` | The board of one [suite](../concepts.md), over the tasks of its list alone. Each row's `Suite` line counts every task of the suite, a member Unsupported for its agent and a task it did not measure as misses, with `Suite adjusted` over the tasks it fits; it ranks the rows. `KEY` is its default version ([Leaderboard](../field-guide.md#leaderboard)) |
 | `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
-| `--every-task` | Each row over its own tasks, never ranked; shared tasks by default |
+| `--every-task` | Each row over its own tasks, never ranked (under `--suite`, the Suite line still ranks the rows); shared tasks by default |
 | `--hide-axis AXIS` | Leave an axis out of the columns and Overall |
 | `--hide-version BENCHMARK@VERSION`, `--hide-run ID` | Leave a benchmark version or a run out |
 | `--never-run hide\|show` | A catalogue agent with no run here as a row, never ranked; hidden by default, as on the charts |

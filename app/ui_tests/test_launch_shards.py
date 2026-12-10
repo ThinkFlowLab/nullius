@@ -21,8 +21,8 @@ from unittest.mock import patch
 
 from nullius import execution, hosts, workspace
 from nullius.runs import parse
-from nullius.standard.runner import merge
-from tests.test_standard_shard import write_shard
+from nullius.standard.runner import merge, suites
+from tests.test_standard_shard import BENCH, write_shard
 from .test_controls_apart import text_of
 from .test_routes import web
 
@@ -116,6 +116,7 @@ class LaunchShards(unittest.TestCase):
         self.assertEqual(len(re.findall(r'<tbody class="la-shards" id="[^"]+" hidden inert>', block)), 4)
         self.assertEqual(block.count('Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>'), 8)
         self.assertNotIn("Open", self.fold_row(block, "terminus-2"))
+        self.assertIn('<small class="mono">fold-terminus-2</small>', self.fold_row(block, "terminus-2"))   # its job, less the shard
         self.assertIn('title="fold-terminus-2-shard-2of2">shard 2 · host-2</a>', block)
         self.assertIn('title="fold-terminus-2-shard-1of2">shard 1 · this machine</a>', block)
 
@@ -208,6 +209,44 @@ class LaunchShards(unittest.TestCase):
         runs = self.client.get("/compare/runs", query_string={"workspace": "s"}).get_json()["runs"]
         self.assertEqual(sorted((r["id"], r["shards"]) for r in runs), sorted((j.job_id, 1) for j in self.jobs))
 
+    def test_a_suite_s_members_share_one_launch_and_each_member_s_shards_fold_apart_a_participant_each(self):
+        # one suite launch on two machines: two participants, two members each, each a shard on each; a participant's jobs share its launch id
+        self.jobs, ids = [], {1: [], 2: []}
+        for launch, agent in (("s", "terminus-2"), ("s-b", "other")):
+            for member in ("alpha", "beta"):
+                bench = dict(BENCH, key=member, _ref=member)
+                for i in (1, 2):
+                    name = f"{launch}__{member}.all__shard-{i}of2"
+                    d = write_shard(self.root, name, SPLIT[i], i, 2, total=len(UNITS), launch=launch, bench=bench, planned=SPLIT[i],
+                                    other={"key": agent, "_kind": "agent", "_ref": agent},
+                                    suite={"key": "smoke", "version": "2026-12", "member": f"{member}.all", "unsupported": []})
+                    self.jobs.append(parse.parse_job(d)); ids[i].append((name, agent, launch))
+        for i, host in ((1, None), (2, "host-2")):
+            plan = execution.Plan(name=f"s-shard-{i}of2", script="", runner="standard", host=hosts.parse(host) if host else None,
+                                  jobs=[{"name": n, "agent": a, "launch": l} for n, a, l in ids[i]],
+                                  parts=[{"id": a, "label": a, "script": "true"} for a in ("terminus-2", "other")])
+            ex = execution.Execution(plan, root=self.runs, record={"id": f"s{i}", "state": "done", "launched": "other", "part": 1,
+                                                                   "ends": {"terminus-2": DONE, "other": DONE},
+                                                                   "started": 1_760_000_000.0 + i, "finished": 1_760_010_000.0})
+            ex.jobs = self.root
+            execution.EXECUTIONS[ex.id] = ex
+        with patch.object(suites, "find", side_effect=lambda ref: {"label": "Smoke suite"} if ref == "smoke@2026-12" else None):
+            response = self.client.get("/runs")
+        self.addCleanup(response.close)
+        [block] = re.findall(r'<section class="launch".*?</section>', response.get_data(as_text=True), re.S)
+        # headed by the suite, its two members' 8 tasks each counted once over both participants
+        self.assertEqual(text_of(re.search(r'<h2>(.*?)</h2>', block, re.S).group(1)), "Smoke suite 2026-12 · 16 tasks")
+        classes = rows_of(block)
+        self.assertEqual((sum("la-fold" in c for c in classes), sum("la-shard" in c for c in classes)), (4, 8))
+        folds = re.findall(r'<tbody class="la-shards" id="([^"]+)"', block)
+        names = [f"{launch}__{member}.all" for launch in ("s", "s-b") for member in ("alpha", "beta")]
+        self.assertEqual(sorted(folds), sorted(f"fold-run:s1--{n}" for n in names))
+        for name in names:                                   # each fold holds its participant's two shards of its member, and no other's
+            fold = re.search(r'<tbody class="la-shards" id="[^"]*--' + re.escape(name) + r'".*?</tbody>', block, re.S).group(0)
+            self.assertEqual(sorted(set(re.findall(r'title="([\w.-]+)__shard-(\d)of2"', fold))), [(name, "1"), (name, "2")])
+        # folded, each row still says which member it is
+        rows = re.findall(r'<tbody class="la-fold">.*?</tbody>', block, re.S)
+        self.assertEqual(sorted(re.search(r'<small class="mono">([^<]+)</small>', r).group(1) for r in rows), sorted(names))
 
 if __name__ == "__main__":
 

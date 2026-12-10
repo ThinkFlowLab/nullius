@@ -33,7 +33,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "39"
+SCHEMA = "41"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -678,6 +678,9 @@ class Job:
     n_pending_trials: int = 0
     n_retries: int = 0
     preparing: bool = False    # launched, no result.json yet — see is_preparing_job_dir
+    # The agent version a try kept in ``retried/`` records, read when no trial records one: a re-run under way has
+    # set every trial it runs again aside there (``agent_version``). "" otherwise.
+    kept_agent_version: str = ""
     # The dataset path exactly as the config recorded it (may be relative to
     # wherever harbor ran, and empty for registry fetches). Kept because it's
     # the only lead for finding the checkout — and its gold patches — locally.
@@ -711,6 +714,13 @@ class Job:
     # The launch a Nullius standard job was one shard of (config
     # ``standard.launch``): grouped by launches.group. "" for every other job.
     launch_id: str = ""
+    # What a suite's member said of the listed tasks its benchmark no longer has
+    # (config ``standard.suite.missing_line``), as the command printed it. "" for every other job.
+    suite_missing: str = ""
+    # The suite run the job was one member of (config ``standard.suite``): its
+    # key, version, member and participant, and the members unsupported for
+    # that participant (``unsupported``). Empty for every other job.
+    suite: dict = field(default_factory=dict)
     # Source job names explicitly recorded by standard merge.
     merged_from: list[str] = field(default_factory=list)
     # The job's identity wherever its folder is (nullius.runs.uid), and whether it was
@@ -834,8 +844,8 @@ class Job:
 
     @property
     def agent_version(self) -> str:
-        """The resolved agent version, taken from the first trial that has one."""
-        return next((t.agent_version for t in self.trials if t.agent_version), "")
+        """The resolved agent version, taken from the first trial that has one, else from a try kept in ``retried/``."""
+        return next((t.agent_version for t in self.trials if t.agent_version), "") or self.kept_agent_version
 
     @property
     def vocab(self):
@@ -1665,6 +1675,14 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
                 t = (reuse(sub) if reuse else None) or parse_trial(job.job_id, sub)
                 if t:
                     job.trials.append(t)
+    kept = os.path.join(job_dir, "retried")
+    if trials and not job.agent_version and os.path.isdir(kept):
+        # a re-run moves each trial it runs again here before its new try has a result: the job's agent is the same
+        for name in sorted(os.listdir(kept)):
+            info = (verifier._read_json(os.path.join(kept, name, "result.json")) or {}).get("agent_info") or {}
+            if info.get("version"):
+                job.kept_agent_version = str(info["version"])
+                break
     if not job.agent_name:
         # a config written with defaults left out names no agent for Harbor's default one; the trials do
         job.agent_name = next((t.agent_info_name for t in job.trials if t.agent_info_name), "")
@@ -1678,6 +1696,8 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
     ctl = std.get("control") if isinstance(std.get("control"), dict) else {}
     job.control_source = str(ctl.get("source") or "control") if ctl.get("name") == job.agent_label.lower() else ""
     job.launch_id = str(std.get("launch") or "")
+    job.suite = std["suite"] if isinstance(std.get("suite"), dict) else {}
+    job.suite_missing = str(job.suite["missing_line"]) if isinstance(job.suite.get("missing_line"), str) else ""
     merged = std.get("merged_from")
     job.merged_from = [s["job"] for s in merged if isinstance(s, dict) and isinstance(s.get("job"), str) and s["job"]] if isinstance(merged, list) else []
     ts = std.get("task_set") if isinstance(std.get("task_set"), dict) else {}

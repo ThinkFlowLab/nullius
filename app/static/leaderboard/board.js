@@ -23,7 +23,8 @@
   const cell = (r, axis) => axis === 'Overall' ? view(r)?.overall[family] : view(r)?.axes[axis];
   const value = (r, axis) => cell(r, axis)?.[measure] ?? null;
   const overall = r => value(r, 'Overall');
-  const rankOf = r => shared ? r.rank[family] : null;
+  /* a suite's board ranks by its Suite line in either view: the server's rank is then that one */
+  const rankOf = r => shared || r.suite ? r.rank[family] : null;
   const measures = r => view(r)?.metrics[family] || {};
   const counted = c => shared ? `${c.n} shared` : `${c.n} tasks`;
   /* pass^3 over the tasks, or each benchmark version that recorded three attempts, by name */
@@ -38,6 +39,8 @@
   /* the best is the highest of the same cohort, axis by axis */
   const fieldBest = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?Math.max(...v):null; };
   const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
+  /* the score a row is ranked by: on a suite's board its Suite line, in the shown measure */
+  const headline = r => data.suite ? r.suite?.[measure] ?? null : overall(r);
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
   /* what tells a row from the others of its agent and version: the parts of its setup that differ among them */
   const part = v => v == null ? '' : typeof v === 'object' ? Object.entries(v).map(([k,x])=>`${k} ${typeof x === 'object' ? JSON.stringify(x) : x}`).join(' ') : String(v);
@@ -215,12 +218,17 @@
     const span=element('span',whole(v),{class:`lb-chip${ink}`,tabindex:'0','data-axis':axis});
     span.style.setProperty('--lb-t',t.toFixed(3));span.style.setProperty('--lb-t2',Math.max(0,(v-.6)/.4).toFixed(3));td.append(span);own(td,c);
   }
-  /* Overall is always Resolved, the rank's key; Mean score has its own column */
+  /* Overall is always Resolved, the rank's key; Mean score has its own column. A suite's board ranks by its Suite
+     line: that cell has the bar, and Overall reads as a plain score */
+  const fixed1 = v => v==null?'–':`${(v*100).toFixed(1)}%`;
+  const lead = (td, v, attrs) => { td.replaceChildren(element('span',fixed1(v),{class:'lb-overall',...attrs}));
+    const bar=element('span',null,{class:'lb-bar'}),fill=element('i');fill.style.width=`${(v||0)*100}%`;bar.append(fill);td.append(bar); };
   function drawOverall(td, r) {
     const c = cell(r, 'Overall');
     if (!c?.n) { none(td, c); return; }
-    td.replaceChildren(element('span',c.resolved==null?'–':`${(c.resolved*100).toFixed(1)}%`,{class:'lb-overall',tabindex:'0','data-axis':'Overall'}));
-    const bar=element('span',null,{class:'lb-bar'}),fill=element('i');fill.style.width=`${(c.resolved||0)*100}%`;bar.append(fill);td.append(bar);own(td,c);
+    if (data.suite) td.replaceChildren(element('span',fixed1(c.resolved),{class:'lb-m',tabindex:'0','data-axis':'Overall'}));
+    else lead(td, c.resolved, {tabindex:'0','data-axis':'Overall'});
+    own(td,c);
   }
   /* shared tasks: each score column says how many under its name */
   function counts() {
@@ -259,6 +267,9 @@
       tr.querySelector('[data-name]').textContent = [r.name,setup(r)].filter(Boolean).join(' · ');
       tr.dataset.search = [r.name,setup(r),r.company,r.version_label].filter(Boolean).join(' ');
       const total=cell(r,'Overall'), o=tr.querySelector('[data-col="overall"]');drawOverall(o,r);o.dataset.sort=level(total?.resolved);
+      /* a suite's board: the Suite score its rank is of, and beside it the same over the tasks the row fits */
+      const led=tr.querySelector('[data-col="suite"]');if(led){if(r.suite)lead(led,r.suite.resolved,{});else none(led,null);led.dataset.sort=level(r.suite?.resolved);}
+      const fit=tr.querySelector('[data-col="adjusted"]');if(fit){fit.replaceChildren(element('span',r.suite?.supported?fixed1(r.suite.adjusted.resolved):'–',{class:'lb-m'}));fit.dataset.sort=level(r.suite?.adjusted.resolved);}
       const mean=tr.querySelector('[data-col="mean"]');mean.replaceChildren(element('span',total?.mean_score==null?'–':percent(total.mean_score),{class:'lb-m'}));mean.dataset.sort=level(total?.mean_score);
       const again=tr.querySelector('[data-col="pass3"]');again.replaceChildren(element('span',view(r)?pass3(view(r).pass3):'–',{class:'lb-m'}));again.dataset.sort=level(view(r)?.pass3[0]?.value);
       data.axes.forEach(name=>{const td=tr.querySelector(`[data-col="${name}"]`);chip(td,r,name);td.dataset.sort=level(value(r,name));});
@@ -299,7 +310,7 @@
     /* on a phone #, Agent and Overall fill the card's width exactly: Agent takes what the two leave, tighter on a narrow
        one, so Overall is whole at any width */
     const phone=innerWidth<=700, room=wrap?.clientWidth||296, tight=phone&&room<290, rank=phone?(tight?36:44):48, overall=phone?(tight?78:84):104;
-    const fixed={rank,agent:phone?Math.max(112,Math.min(168,room-rank-overall)):238,overall,mean:104,pass3:132,steps:66,time:84,calls:92,cost:88};
+    const fixed={rank,agent:phone?Math.max(112,Math.min(168,room-rank-overall)):238,suite:overall,adjusted:overall,overall,mean:104,pass3:132,steps:66,time:84,calls:92,cost:88};
     if(fixed[th.dataset.col])return fixed[th.dataset.col];
     /* a score column is as wide as its name, measured in the header's own font */
     const style=getComputedStyle(th);ruler.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -370,7 +381,7 @@
     const live=document.getElementById('lb-scatter'),plot=svg('svg'),W=plotWidth();
     PL.r=W-22;live.setAttribute('viewBox',`0 0 ${W} 426`);
     const time=metric==='time', spent=r=>measures(r)[metric]?.value, x=r=>time?spent(r)/60:spent(r);
-    const points=scored().filter(r=>spent(r)!=null);
+    const points=data.rows.filter(r=>headline(r)!=null&&shown(r)&&spent(r)!=null);
     const defs=svg('defs');
     const better=svg('linearGradient',{id:'lb-better',x1:0,y1:0,x2:1,y2:1}),worse=svg('linearGradient',{id:'lb-worse',x1:1,y1:1,x2:0,y2:0});
     better.append(svg('stop',{offset:0,'stop-color':'var(--lb-good)','stop-opacity':.26}),svg('stop',{offset:.5,'stop-color':'var(--lb-good)','stop-opacity':0}));
@@ -381,7 +392,7 @@
     /* better and worse are a comparison: each row over its own tasks has none */
     if(shared)plot.append(svg('rect',{...frame,fill:'url(#lb-better)','data-node':'tint-a'}),svg('rect',{...frame,fill:'url(#lb-worse)','data-node':'tint-b'}));
     if(!points.length){plot.append(svg('text',{x:(PL.l+PL.r)/2,y:(PL.t+PL.b)/2,'text-anchor':'middle'},`No ${time?'time':'cost'} recorded yet`));motion.morph(live,plot);return;}
-    const fx=fit(points.map(x),time?[.1,.2,.5,1,2,5,10,20,30,60]:[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5],7,0), fy=fit(points.map(r=>overall(r)*100),[1,2,5,10,20],6,0);
+    const fx=fit(points.map(x),time?[.1,.2,.5,1,2,5,10,20,30,60]:[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5],7,0), fy=fit(points.map(r=>headline(r)*100),[1,2,5,10,20],6,0);
     fy.hi=Math.min(100,fy.hi);
     /* the axes end a logo's half short of the frame, so a point at 0% or 100%, or at no time, stays whole inside it */
     const IN=17, X=v=>PL.l+IN+(v-fx.lo)/((fx.hi-fx.lo)||1)*(PL.r-PL.l-2*IN), Y=v=>PL.b-IN-(v*100-fy.lo)/((fy.hi-fy.lo)||1)*(PL.b-PL.t-2*IN);
@@ -389,10 +400,10 @@
     for(let i=0,v;(v=fy.lo+i*fy.step)<=fy.hi+1e-6;i++)plot.append(svg('line',{x1:PL.l,x2:PL.r,y1:Y(v/100),y2:Y(v/100),class:'lb-grid','data-node':'gy'+i}),svg('text',{x:PL.l-8,y:Y(v/100)+4,'text-anchor':'end','data-node':'ty'+i},`${v}%`));
     for(let i=0,v;(v=fx.lo+i*fx.step)<=fx.hi+1e-6;i++)plot.append(svg('line',{x1:X(v),x2:X(v),y1:PL.t,y2:PL.b,class:'lb-grid','data-node':'gx'+i}),svg('text',{x:X(v),y:PL.b+18,'text-anchor':'middle','data-node':'tx'+i},time?v.toFixed(places(fx.step)):'$'+v.toFixed(Math.max(1,places(fx.step)))));
     if(shared)plot.append(svg('text',{x:PL.l+10,y:PL.t+20,class:'lb-better','data-node':'better'},'BETTER'));
-    plot.append(svg('text',{x:PL.l-34,y:PL.t-14,'data-node':'ylabel'},`Overall, ${measureName()}`),svg('text',{x:(PL.l+PL.r)/2,y:PL.b+36,'text-anchor':'middle','data-node':'xlabel'},`${time?'Minutes':'Cost'} per attempt`));
+    plot.append(svg('text',{x:PL.l-34,y:PL.t-14,'data-node':'ylabel'},`${data.suite?'Suite':'Overall'}, ${measureName()}`),svg('text',{x:(PL.l+PL.r)/2,y:PL.b+36,'text-anchor':'middle','data-node':'xlabel'},`${time?'Minutes':'Cost'} per attempt`));
     /* each name sits beside its own logo, on whichever side is free of other logos and names */
     const under=r=>[r.version_label,setup(r)].filter(Boolean).join(' · ');
-    const R=13, H=27, spots=points.map(r=>({r,x:X(x(r)),y:Y(overall(r))})), taken=spots.map(s=>({x:s.x-R,y:s.y-R,w:2*R,h:2*R}));
+    const R=13, H=27, spots=points.map(r=>({r,x:X(x(r)),y:Y(headline(r))})), taken=spots.map(s=>({x:s.x-R,y:s.y-R,w:2*R,h:2*R}));
     const clash=(a,b)=>a.x<b.x+b.w+4&&b.x<a.x+a.w+4&&a.y<b.y+b.h+2&&b.y<a.y+a.h+2;
     const ordered=[...spots].sort((a,b)=>(a.r.key===selected)-(b.r.key===selected));
     const placed=new Map();
@@ -407,7 +418,7 @@
     for(const s of ordered){
       const r=s.r,me=r.key===selected,box=placed.get(r.key),tx=box.anchor==='start'?box.x:box.anchor==='end'?box.x+box.w:box.x+box.w/2;
       const group=selectable(svg('g',{'data-node':'point:'+r.key,class:`lb-dot${me?' lb-current':''}`}),r.key,s.x,s.y);
-      group.append(svg('title',{},`${label(r)} · ${percent(overall(r))} · ${amount(metric,spent(r))} per attempt`));
+      group.append(svg('title',{},`${label(r)} · ${percent(headline(r))} · ${amount(metric,spent(r))} per attempt`));
       const logo=svg('g',{class:'lb-logo','data-node':'logo'});
       logo.append(svg('rect',{class:'lb-tile',x:s.x-R,y:s.y-R,width:2*R,height:2*R,rx:7,'data-node':'tile'}));
       const mark=marks[r.key];
@@ -505,11 +516,12 @@
     if(url&&!url.includes('#'))mark.append(element('img',null,{src:url,alt:''}));
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
     name.append(element('h2',current.name),element('small',[current.company,current.version_label,setup(current)].filter(Boolean).join(' · ')));who.append(mark,name);
-    /* the server's rank, of the ranked rows of the cohort it scored */
-    const rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
+    /* the server's rank, of the ranked rows of the cohort it scored; a suite's board leads with the Suite line, which its rank is of */
+    const suiteOf=current.suite, rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});
-    figure.append(element('span',total?.resolved==null?'–':`${(total.resolved*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
-    const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(total?.resolved||0)*100}%`;bar.append(fill);
+    const lead=suiteOf?suiteOf.resolved:total?.resolved;
+    figure.append(element('span',lead==null?'–':`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared&&!data.suite?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
+    const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(lead||0)*100}%`;bar.append(fill);
     const against=comparedName()||'the field';
     const differences=data[family].map(name=>({name,d:value(current,name)!=null&&compared(name)!=null?value(current,name)-compared(name):null})).filter(v=>v.d!=null).sort((a,b)=>b.d-a.d);
     const baseline=row(versus)?overall(row(versus)):null;
@@ -517,6 +529,10 @@
     /* a difference reads green above the reference and red below it */
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
     const named=v=>v?[`${v.name} `,change(v.d)]:['–'];
+    /* a suite's board: every task of the suite, the unsupported and unmeasured ones as misses, whatever the view or the axes */
+    if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${suiteOf.n} tasks · ${suiteOf.supported} supported · ${suiteOf.unsupported} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${suiteOf.unmeasured} unmeasured`]]);
+    if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
+    if(suiteOf)lines.push(['Overall',[percent(total?.resolved)]]);
     if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
     if(baseline!=null&&overall(current)!=null)lines.push([`Overall against ${against}`,[change(overall(current)-baseline)]]);
     if(shared)lines.push([`Best against ${against}`,named(differences[0])],[`Weakest against ${against}`,named(differences.at(-1))]);
@@ -590,7 +606,7 @@
     const says=document.getElementById('lb-weights-on');says.hidden=!data.weights.note;says.textContent=data.weights.note;if(!scoring.open){draft=fresh();weights();}deferred(turn).catch(()=>{});}
   /* Scoring, a dialog, is a draft: nothing is saved or read until Apply, which saves its weights in one request, in
      the order changed, and opens the board its view and selection name. Cancel, Escape and the backdrop drop it */
-  const weightsBox=document.getElementById('lb-weights'), applyButton=document.getElementById('lb-scoring-apply'), boxes=()=>[...scoring.querySelectorAll('[data-choose]')];
+  const weightsBox=document.getElementById('lb-weights'), applyButton=document.getElementById('lb-scoring-apply'), boxes=()=>[...scoring.querySelectorAll('[data-choose]')], suite=scoring.querySelector('[data-suite]');
   const fresh=()=>{const w=data.weights;return {function:data.function,changes:[],vector:{...w.vector},unused:w.unused.map(u=>({...u})),
     cells:Object.fromEntries(w.benchmarks.map(b=>[b.key,Object.fromEntries(Object.entries(b.cells).map(([a,c])=>[a,c.weight]))]))};};
   const state=d=>JSON.stringify([d.function,d.cells,d.vector,d.unused.map(u=>u.weight)]);
@@ -607,6 +623,8 @@
       if(name==='row'){if(on.length<all.length)(on.length?on.map(b=>b.value):['']).forEach(k=>q.append('row',k));}
       else all.filter(b=>!b.checked).forEach(b=>q.append(name,b.value));
     });
+    /* another suite is other rows: the agents named are left */
+    if(suite&&suite.value!==data.suite){q.delete('row');if(suite.value)q.set('suite',suite.value);else q.delete('suite');}
     return q;
   }
   /* each tab counts its ticked boxes; Apply waits for a draft that differs from the board, and for every weight to be a number */
@@ -646,8 +664,10 @@
   scoring.addEventListener('close',()=>{
     boxes().forEach(b=>{b.checked=b.defaultChecked;});scoring.querySelectorAll('[data-selection] table').forEach(t=>t.dispatchEvent(new Event('table:update')));
     scoring.querySelectorAll('[data-set]').forEach(b=>b.setAttribute('aria-pressed',String(b.value===data[b.dataset.set])));
+    if(suite)setSelect(suite,data.suite);
     chosen=measure;press('lb-measure','data-measure',measure);draft=fresh();weights();
   });
+  if(suite)suite.onchange=refresh;
   /* the header's box changes every row shown (tables.js `checks`, before this) */
   scoring.addEventListener('change',e=>{if(e.target.matches('[data-selection] :is([data-choose], [data-check-all])'))refresh();});
   scoring.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{scoring.querySelectorAll(`[data-set="${b.dataset.set}"]`).forEach(x=>x.setAttribute('aria-pressed',String(x===b)));refresh();});

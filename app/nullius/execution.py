@@ -50,8 +50,10 @@ not replace the local user's active definitions.
 
 A run that has ended can take one more part in its own folder, where it
 ran (``Execution.again``): the standard's ``rerun`` of chosen tasks of one
-of its jobs, started from the job's page. It is prepared, launched,
-followed and mirrored as a part is; each job's end stays its first part's.
+of its jobs, started from the job's page, or a suite's command once more,
+which starts the members not begun (``Execution.rest``), from its launch.
+It is prepared, launched, followed and mirrored as a part is; each job's
+end stays its first part's.
 
 An agent's run that fails with more to come pauses the run and the page
 asks: continue or stop. Every state change lands in ``runs/<name>/run.json``,
@@ -98,7 +100,7 @@ process's environment less every secret in Settings, whichever provider it
 belongs to (``withheld``); a host gets nothing of it but stdin.
 
 A standard run on a host is also sent its benchmark's licences
-(``Plan.licences``: the benchmark and the names its environments declare,
+(``Plan.licences``: the benchmark and the names its environments declare, for a suite one of each member's,
 read from its store, ``nullius.secrets``, or a data provider's token from that
 provider's, when each part is launched) as one
 more stdin line, ``NULLIUS_LICENCES``: in the launcher's environment, never
@@ -288,7 +290,7 @@ class Plan:
     harbor_pin: dict = field(default_factory=dict)   # the Harbor the recipe pins (harbor/source.py pin_of); {}: the harbor on PATH
     docker: bool = False                      # a runner that needs docker on its target though it is not Harbor (the standard's container backend)
     keyless: bool = False                     # nothing in it calls a model (the standard's controls): handed no key and no endpoint at all
-    licences: dict = field(default_factory=dict)     # the standard's on a host: {"benchmark", "names", "providers"} - what it is sent of that benchmark's licences
+    licences: dict = field(default_factory=dict)     # the standard's on a host: {"benchmark", "names", "providers"} - what it is sent of that benchmark's licences; a suite's: a list, one per member
     roles: dict = field(default_factory=dict)        # by role, its own provider's {key_var, url_var, base_url}: the standard's judge or user simulator
 
     def steps(self) -> List[dict]:
@@ -694,12 +696,35 @@ class Execution:
         self.progress = None
         self.log(line)
 
-    def tail(self, since: int = 0) -> List[str]:
+    def tail(self, since: int = 0, job_id: Optional[str] = None) -> List[str]:
+        return self.lines_of(job_id)[since:]
+
+    def lines_of(self, job_id: Optional[str] = None) -> List[str]:
+        """The log a job's page shows. In a run of several parts: what was said before the first part began, then
+        the lines of the parts that write the job (the one that writes it, and any part running it again), each
+        from the line that begins it (``_launch``, followed again, run again) to the next part's. Otherwise, or
+        without a job, the whole log."""
         with self._lock:
-            return self.lines[since:]
+            lines = list(self.lines)
+        steps = self.plan.steps()
+        own = self.part_for(job_id) if job_id is not None and len(steps) > 1 else None
+        if own is None:
+            return lines
+        where = self.plan.host.label if self.on_host else "this machine"
+        begins = {}
+        for p in steps:
+            for said in (f"— running {p['label']} on {where}", f"— following {p['label']} again on {where}", f"— {p['label']}, on {where}"):
+                begins.setdefault(said, p["id"])
+        mine = {own} | {p["id"] for p in steps if p.get("again") == job_id}
+        out, part = [], None
+        for line in lines:
+            part = begins.get(line, part)
+            if part is None or part in mine:
+                out.append(line)
+        return out
 
     def part_for(self, job_id: str) -> Optional[str]:
-        """The part that writes a job: the agent it names (an arm of a run of several), or
+        """The part that writes a job: the part it names (a suite's member), the agent it names (an arm of a run of several), or
         the part its name ends with (a Harbor agent in a run of several); the
         only part of a run of one."""
         steps = self.plan.steps()
@@ -708,7 +733,7 @@ class Execution:
             return None
         steps = [p for p in steps if not p.get("again")]          # a part run again later writes no job of its own
         for p in steps:
-            if job.get("agent") == p["id"] or job_id == f"{self.plan.name}-{p['id']}":
+            if job.get("part", job.get("agent")) == p["id"] or job_id == f"{self.plan.name}-{p['id']}":
                 return p["id"]
         return steps[0]["id"] if len(steps) == 1 else None
 
@@ -717,7 +742,22 @@ class Execution:
         steps = self.plan.steps()
         if self.state not in ALIVE or self.part >= len(steps):
             return None
-        return steps[self.part] if steps[self.part].get("again") == job_id else None
+        now = steps[self.part]
+        return now if now.get("again") == job_id or job_id in (now.get("jobs") or ()) else None
+
+    def rest(self, names) -> Optional[dict]:
+        """What Run again on a suite's launch starts in this run (``again``): the suite's part that writes the jobs
+        ``names`` names, its own command once more, which skips each member whose job's config.json is there and
+        starts the rest (``standard/cli.py``, ``_run_suite``); ``jobs``, the members it starts, whose end is then
+        its own (``job_state``). None when every one is written, or no suite's part writes them."""
+        jobs = [j for j in self.plan.jobs if str(j.get("name")) in set(names) and j.get("part")]     # a suite's member names its part
+        part = next((p for p in self.plan.steps() if not p.get("again") and jobs and p["id"] == jobs[0]["part"]), None)
+        rest = [str(j["name"]) for j in jobs if part and j["part"] == part["id"]
+                and not os.path.isfile(os.path.join(self.jobs, str(j["name"]), "config.json"))]
+        if not rest:
+            return None
+        n = 1 + sum(1 for p in self.plan.parts if p.get("again"))
+        return {"id": f"again-{n}", "label": f"{part['label']} again", "again": part["id"], "jobs": rest, "script": part["script"]}
 
     def job_state(self, job_id: str) -> Optional[tuple]:
         """``(state, finished_at)`` for one job of this run once it has ended:
@@ -734,8 +774,7 @@ class Execution:
         # to the whole step, not to each kit that already finished cleanly.
         # Read only the small result record, including on a restored run or a
         # host's mirrored jobs. Interrupted/errored jobs still use the runner.
-        if self.plan.runner == "standard" and part is not None and sum(
-                self.part_for(str(j.get("name"))) == part for j in self.plan.jobs) > 1:
+        if self._shared(part):
             try:
                 with open(os.path.join(self.jobs, job_id, "result.json"), encoding="utf-8") as f:
                     result = json.load(f)
@@ -748,6 +787,9 @@ class Execution:
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 pass                            # absent or being written/synced: the runner still owns the state
         end = self.ends.get(part or "")
+        for p in self.plan.steps():              # a member a suite's Run again started (``rest``): that part's end
+            if job_id in (p.get("jobs") or ()) and p["id"] in self.ends:
+                end = self.ends[p["id"]]
         if end is not None:
             return ("done" if end["rc"] == 0 else "failed"), datetime.fromtimestamp(end["at"], tz=timezone.utc)
         if self.state in ENDED and self.finished:
@@ -778,21 +820,45 @@ class Execution:
         once the run ended."""
         if self.state not in ALIVE:
             return None
-        part = self.part_for(job_id)
-        if self.state in ("preparing", "stopping") or part is None or part == self.launched or self.again_of(job_id) is not None:
+        part, again = self.part_for(job_id), self.again_of(job_id)
+        if self.state == "running" and self._shared(part) and (part == self.launched and again is None or again and "jobs" in again):
+            return self._own_state(job_id)
+        if self.state in ("preparing", "stopping") or part is None or part == self.launched or again is not None:
             return self.state
         return NOT_RUN if self.state == "paused" else "queued"
 
+    def _shared(self, part: Optional[str]) -> bool:
+        """Whether a standard part writes several jobs, one after the other (a suite's members, conformance's kits)."""
+        return self.plan.runner == "standard" and part is not None and sum(
+            self.part_for(str(j.get("name"))) == part for j in self.plan.jobs) > 1
+
+    def _own_state(self, job_id: str) -> str:
+        """One of the jobs of the part under way (``_shared``), by its own folder: finished once its result says it
+        ended, refused when its start was, running once it is written, else queued, still to come."""
+        folder = os.path.join(self.jobs, job_id)
+        try:
+            with open(os.path.join(folder, "result.json"), encoding="utf-8") as f:
+                if json.load(f).get("finished_at"):
+                    return "finished"
+        except (OSError, ValueError, AttributeError):
+            pass
+        if progress.refusal(progress.read(folder)) is not None:
+            return "refused"
+        return "running" if os.path.isfile(os.path.join(folder, "config.json")) else "queued"
+
     def never_ran(self, job_id: str) -> bool:
-        """The run ended before this job's part began: nothing of it was launched."""
+        """The run ended before this job's part began: nothing of it was launched; or, for a part of several jobs, before
+        this one's folder was."""
         ids = [p["id"] for p in self.plan.steps()]
         part = self.part_for(job_id)
+        if self.state in ENDED and self._shared(part) and not os.path.isdir(os.path.join(self.jobs, job_id)):
+            return True                          # a job of a part that ran others before it: never begun
         return self.state in ENDED and part in ids and part != self.launched and part not in self.ends and ids.index(part) >= self.part
 
     def summary(self, job_id: Optional[str] = None) -> dict:
         return {"id": self.id, "name": self.plan.name, "state": self.state, "step": self.step, "host": self.plan.host.label if self.plan.host else "this machine",
                 "exit_code": self.exit_code, "error": self.error, "started": self.started, "finished": self.finished, "jobs": self.jobs,
-                "job_ids": [str(j.get("name")) for j in self.plan.jobs], "lines": len(self.lines), "question": self.question,
+                "job_ids": [str(j.get("name")) for j in self.plan.jobs], "lines": len(self.lines_of(job_id)), "question": self.question,
                 "progress": self.progress, "stages": self.stages(job_id), "unsynced": self.unsynced, "copying": self.copying}
 
     def stages(self, job_id: Optional[str] = None) -> dict:
@@ -1021,9 +1087,10 @@ class Execution:
     def again(self, part: dict, env=os.environ, settle: Optional[tuple] = None) -> "Execution":
         """One more part, in this ended run's folder where it ran - here, or on
         its host: a standard ``rerun`` of chosen tasks of one of its jobs
-        (``part["again"]``, the job; ``standard/pages/recipe.py`` ``again``). The run
-        is taken up as it was started: the target made ready again (its folder
-        is its own, so its name is not asked), the running backend and
+        (``part["again"]``, the job; ``standard/pages/recipe.py`` ``again``),
+        or a suite's part once more (``rest``). The run is taken up as it
+        was started: the target made ready again (its folder is its own, so
+        its name is not asked), the running backend and
         catalogue sent again, the key and the endpoint read now from ``env``
         and sent over stdin, the part launched detached and followed, the job
         mirrored back as it goes. The part's files are its own
@@ -1916,7 +1983,11 @@ class Execution:
 
     def _licence_dir(self) -> str:
         """Where a standard run on a host writes a licence file: in memory, the run's own folder."""
-        return f"/dev/shm/nullius-{self.plan.name}" if self.on_host and (self.plan.licences or {}).get("names") else ""
+        return f"/dev/shm/nullius-{self.plan.name}" if self.on_host and any(lic.get("names") for lic in self._licences()) else ""
+
+    def _licences(self) -> List[dict]:
+        lic = self.plan.licences or {}
+        return lic if isinstance(lic, list) else [lic]
 
     def _licence_trap(self) -> str:
         """The detached shell's first words when it may hold a licence file:
@@ -1929,19 +2000,20 @@ class Execution:
         (base64 of {name: base64 bytes}): only the names its environments declare, only
         those set - a data provider's token from that provider's store - and nothing
         at all for a run on this machine, which reads the store itself."""
-        lic = self.plan.licences or {}
         if not self._licence_dir():
             return ""
-        names = [n for n in lic.get("names") or [] if isinstance(n, str)]
-        providers = lic.get("providers") if isinstance(lic.get("providers"), dict) else {}
-        if self._licences_given is not None:
-            got = {n: v for n, v in self._licences_given.items() if n in names and v}
-        else:
+        got = {}
+        for lic in reversed(self._licences()):   # a name two members declare: the first one's
+            names = [n for n in lic.get("names") or [] if isinstance(n, str)]
+            providers = lic.get("providers") if isinstance(lic.get("providers"), dict) else {}
+            if self._licences_given is not None:
+                got.update({n: v for n, v in self._licences_given.items() if n in names and v})
+                continue
             try:
-                got = {n: secrets.value(*secrets.store_of(lic.get("benchmark") or "", n, providers.get(n) or "")) for n in names}
+                held = {n: secrets.value(*secrets.store_of(lic.get("benchmark") or "", n, providers.get(n) or "")) for n in names}
             except ValueError:
-                got = {}
-            got = {n: v for n, v in got.items() if v}
+                held = {}
+            got.update({n: v for n, v in held.items() if v})
         for v in got.values():
             try:
                 text = v.decode().strip()

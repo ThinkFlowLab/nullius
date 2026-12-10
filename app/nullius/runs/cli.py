@@ -400,6 +400,8 @@ def _show(args) -> int:
         words = (job.runner_items or ["task", "tasks"])[1]
         print(f"  started on some of its plan: {row['n_tasks_run']} of {row['n_tasks']} planned {words} run; "
               f"the rates are over those run")
+    if job.suite_missing:
+        print(f"  {job.suite_missing}")
     mix = " · ".join(f"{k} {v}" for k, v in row["counts"].items() if v)
     if mix:
         print(f"  outcomes: {mix}")

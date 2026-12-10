@@ -335,6 +335,24 @@ the versions the map was checked at. A variant, another context size or
 language, is never mapped and counts apart. Each axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
 the page, and the command's text, give its definition.
 
+**Suite.** Scoped to one version of a suite (*Suite* in the page's *Scoring*
+dialog, `--suite KEY@VERSION` on the command, *Leaderboard* on the suite's
+page), the board counts the tasks of its list alone, whichever run of the
+workspace evaluated them: a run of the same tasks outside the suite counts.
+
+- The *Suite* line counts every task of the suite, whatever is hidden, the
+  view, the axes or the other rows. A member a suite run records as Unsupported
+  for its agent, and a task it did not measure, are misses: every row has one
+  denominator. It ranks the rows, in either view; Overall is not ranked there.
+- It says how many tasks are supported (every task but the Unsupported ones),
+  Unsupported, and unmeasured (supported, no verdict: a setup error, a hidden
+  run, for example).
+- *Suite adjusted*: the rates over the supported tasks, an unmeasured one a miss.
+- A member the suite gives its own procedure is Unsupported for every agent:
+  its run is in no agent's row.
+- A judge or user simulator on a provider of its own is no other row there.
+- Outside a suite's scope nothing is Unsupported.
+
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved
 weights. Every weight is 1 until changed, and an emptied one is 1 again.
@@ -376,7 +394,7 @@ Columns only show and hide: they change no score, N or rank.
 | View | Reads | Ranked |
 | --- | --- | --- |
 | Shared tasks (default) | The tasks every compared row evaluated | Yes |
-| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference |
+| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference; on a suite's board the Suite line still ranks the rows |
 
 - **N** under a column head is the number of shared tasks on that axis. At
   N = 0 the cell says "0 shared" and has no rate. One row with a disjoint set of

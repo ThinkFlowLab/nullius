@@ -8,6 +8,14 @@ leaves Overall. ``unchecked``: ``labels.UNCHECKED``. ``never_run``: ``NEVER_RUN`
 here is a row; hidden by default, as the charts draw only agents with runs.
 ``about``: each shown axis's definition.
 
+``suite``: one version of a suite (``runner.suites``). The board is then that suite's: the tasks of its list alone,
+whichever run evaluated them; every other rule is the board's own. There alone, a judge or a simulator on a provider
+of its own is no other row (a suite run names one for the members that call it alone). Each row with a run holds
+``suite``: its rates over the suite's every task, the members its runs record as unsupported for it (``unsupported``,
+those run by their own procedure among them) and the tasks it did not measure counted as misses, beside its
+``adjusted`` rates over the tasks it fits (``projection``). Its Suite Resolved ranks the rows in either view (``rank``) and
+orders them; the axes and Overall compare as anywhere, unranked.
+
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
 version.
@@ -16,13 +24,70 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from math import isfinite
 from nullius.standard.contract import definitions
+from nullius.standard.runner import suites
 
 from . import labels as labelling, projection, weighting, weights
 
 TASKS = ("shared", "every")
 NEVER_RUN = ("hide", "show")
+
+
+def _tasks(suite, benchmarks) -> dict:
+    """The suite version's task list by member id: (benchmark, version, dataset), the member's pin read as the version
+    identity its definition in ``benchmarks`` records, and its units."""
+    def at(m):
+        b = suites.bench_of(benchmarks, m)
+        return (m["benchmark"], definitions.version_identity(b) if b else m["version"], m["dataset"])
+    return {m["id"]: (at(m), m["units"]) for m in suite["members"]}
+
+
+def _of(job, suite) -> bool:
+    """Whether the run records itself a member of this version of the suite (``standard.suite``)."""
+    return (job.suite.get("key"), job.suite.get("version")) == (suite["key"], suite["version"])
+
+
+def _ran(job, tasks) -> list:
+    """The members whose benchmark, version and dataset are the run's."""
+    at = (job.identity.get("benchmark"), job.identity.get("benchmark_version"), job.dataset)
+    return [m for m, (where, _) in tasks.items() if where == at]
+
+
+def scoped(jobs, suite, benchmarks=()) -> list:
+    """The runs of a member's benchmark, version and dataset, each with its trials on the version's task list alone,
+    whether or not a suite run made them: another task of it counts for nothing here."""
+    tasks, out = _tasks(suite, benchmarks), []
+    for j in jobs:
+        units = {u for m in _ran(j, tasks) for u in tasks[m][1]}
+        if units:
+            out.append(replace(j, trials=[t for t in j.trials if t.unit in units]))
+    return out
+
+
+def unsupported(suite, benchmarks, rows) -> dict:
+    """By row, the tasks (benchmark, version, dataset, unit) of the members its runs of this suite record as
+    unsupported for its participant (``Job.suite``); a member one of its runs has (``_ran``) is not, whatever a
+    record says."""
+    tasks = _tasks(suite, benchmarks)
+    out = {}
+    for key, runs in rows.items():
+        ran = {m for j in runs for m in _ran(j, tasks)}
+        said = [x["member"] for j in runs if _of(j, suite) and isinstance(j.suite.get("unsupported"), list) for x in j.suite["unsupported"]
+                if isinstance(x, dict) and isinstance(x.get("member"), str)]
+        ids = {(*tasks[x][0], u) for x in dict.fromkeys(said) if x in tasks and x not in ran for u in tasks[x][1]}
+        if ids:
+            out[key] = ids
+    return out
+
+
+def _why(suite, benchmarks, runs, bench) -> str:
+    """Why the row's suite runs record this unsupported benchmark version, as the record says it."""
+    tasks = _tasks(suite, benchmarks)
+    return next((x["why"] for j in runs if _of(j, suite) and isinstance(j.suite.get("unsupported"), list) for x in j.suite["unsupported"]
+                 if isinstance(x, dict) and isinstance(x.get("why"), str) and x.get("member") in tasks
+                 and tasks[x["member"]][0][:2] == (bench["benchmark"], bench["version"])), "")
 
 
 def row_identity(job):
@@ -65,14 +130,14 @@ def _pass3(estimate, name):
             for b in estimate["benchmarks"] if reads(b["pass_k"])]
 
 
-def _rows(jobs, agents, never_run="hide"):
+def _rows(jobs, agents, suite=None, never_run="hide"):
     """The agents ranked, and each row's runs and identity by its key: a catalogue agent never run is a row too when
-    ``never_run`` is ``show``."""
+    ``never_run`` is ``show``. ``suite``: its board's rows (the module's docstring)."""
     agents = [a for a in agents if not a.get("example") and a["key"] not in ("nop", "oracle")]
     agents_by = {a["key"]: a for a in agents}
     grouped, identities = {}, {}
     for job in jobs:
-        identity = row_identity(job)
+        identity = {k: v for k, v in row_identity(job).items() if not suite or k != "role_providers"}
         if not projection.eligible(job) or identity["agent"] not in agents_by:
             continue
         key = key_for(identity)
@@ -107,33 +172,40 @@ def _refuse(grouped, *, rows, tasks, hide_axes, unchecked, function, never_run):
         raise ValueError(f"unknown row {unknown[0]}")
 
 
-def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), unchecked="omit", function="counts", never_run="hide", **_):
+def check(jobs, agents, *, rows=None, tasks="shared", hide_axes=(), unchecked="omit", function="counts", never_run="hide", suite=None, benchmarks=(), **_):
     """What ``build`` refuses, scoring nothing: an unknown function, view, axis, mode or row."""
-    _refuse(_rows(jobs, agents, never_run)[1] if rows else {}, rows=rows, tasks=tasks, hide_axes=hide_axes,
-            unchecked=unchecked, function=function, never_run=never_run)
+    _refuse(_rows(scoped(jobs, suite, benchmarks) if suite else jobs, agents, suite, never_run)[1] if rows else {}, rows=rows, tasks=tasks,
+            hide_axes=hide_axes, unchecked=unchecked, function=function, never_run=never_run)
 
 
 def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_axes=(), hide_versions=(),
-          hide_runs=(), unchecked="omit", never_run="hide", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None):
+          hide_runs=(), unchecked="omit", never_run="hide", listings=None, workspace_open=True, metric_sources=None, function="counts", saved=None, vector=None,
+          suite=None):
     """Pure board projection. Inputs belong to a single workspace and profile. ``function``: the scoring function
     (``weighting.FUNCTIONS``), over ``saved``, the matrix, or ``vector``:
     Overall, and so the ranks, follow it."""
-    agents, grouped, identities = _rows(jobs, agents, never_run)
+    jobs = scoped(jobs, suite, benchmarks) if suite else jobs
+    agents, grouped, identities = _rows(jobs, agents, suite, never_run)
     _refuse(grouped, rows=rows, tasks=tasks, hide_axes=hide_axes, unchecked=unchecked, function=function, never_run=never_run)
     shown = [a for a in labelling.AXES if a not in hide_axes]
     agents_by = {a["key"]: a for a in agents}
     at = lambda j: (j.identity.get("benchmark") or "", j.identity.get("benchmark_version") or "")
     kept = lambda j: j.job_id not in hide_runs and "@".join(at(j)) not in hide_versions
     trials = {}
-    got = projection.project({key: [j for j in runs if kept(j)] for key, runs in grouped.items()}, benchmarks, labels,
+    shown_runs = {key: [j for j in runs if kept(j)] for key, runs in grouped.items()}
+    # the Suite line is over the suite's every task, whatever is hidden: a hidden run's tasks read unmeasured
+    every = [(*at, u) for at, units in _tasks(suite, benchmarks).values() for u in units] if suite else None
+    got = projection.project(shown_runs, benchmarks, labels, suite=every,
+                             unsupported=unsupported(suite, benchmarks, shown_runs) if suite else None,
                              cohort=rows, axes=shown, unchecked=unchecked, listings=listings, trials=trials,
                              weights=(saved or {}) if function == "matrix" else None,
                              vector=(vector or {}) if function == "vector" else None)
     names = {(b["key"], definitions.version_identity(b)): (b["label"], definitions.version_label(b)) for b in benchmarks}
+    titles = {b["key"]: b["label"] for b in benchmarks}
 
     def name(benchmark, version):
-        # a reader names a version by its release or short commit, never the whole pin
-        label, said = names.get((benchmark, version), (benchmark, ""))
+        # a reader names a version by its release or short commit, never the whole pin; a gone pin by its benchmark's name
+        label, said = names.get((benchmark, version), (titles.get(benchmark, benchmark), ""))
         return " ".join(filter(None, (label, said or version[:7])))
 
     # the matrix: a cell only where the view's tasks give the benchmark the axis; the vector: a weight per shown axis
@@ -159,7 +231,11 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
                "identity": identity, "has_runs": bool(runs), "runs": projected["runs"], "evaluated": projected["evaluated"], "rank": {},
                # a run set aside is said once for its benchmark version, below
                "warnings": [w for w in projected["warnings"] if ": set aside, " not in w],
-               "coverage": projected["coverage"], "shared": projected["shared"], "every": projected["every"]}
+               "coverage": projected["coverage"], "shared": projected["shared"], "every": projected["every"],
+               # a row with no run has no Suite line: a catalogue agent never run, as on any board
+               "suite": dict(projected["suite"], benchmarks=[dict(b, name=name(b["benchmark"], b["version"]), why=_why(suite, benchmarks, runs, b))
+                                                             for b in projected["suite"]["benchmarks"]])
+                        if projected["suite"] and runs else None}
         for view in TASKS:
             if row[view]:
                 row[view]["metrics"] = {family: _metrics(ts) for family, ts in trials[key][view].items()}
@@ -177,11 +253,17 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         ranks = weights.competition([r for r in out if r["shared"]], lambda r: r["shared"]["overall"][family]["resolved"]) if tasks == "shared" else {}
         for row in out:
             row["rank"][family] = ranks.get(row["key"])
+    # a suite's board has one rank, the Suite line's: every row over one denominator, so ranked in either view
+    if suite:
+        ranks = weights.competition([r for r in out if r["suite"]], lambda r: r["suite"]["resolved"])
+        for row in out:
+            row["rank"] = dict.fromkeys(labelling.FAMILIES, ranks.get(row["key"]))
     out.sort(key=lambda r: (r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
     compared = next((r["shared"] for r in out if r["shared"]), None)
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
     counted = {id for r in out for id in r["runs"]}
-    return {"rows": out, "tasks": tasks, "never_run": never_run, "unchecked": got["unchecked"], "cohort": got["cohort"],
+    ref = f"{suite['key']}@{suite['version']}" if suite else ""
+    return {"rows": out, "tasks": tasks, "suite": ref, "never_run": never_run, "unchecked": got["unchecked"], "cohort": got["cohort"],
             "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
             "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
             **shown_by,
@@ -194,5 +276,5 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
             "runs": [{"id": id, "row": key, "benchmark": name(*version), "version": "@".join(version), "dataset": dataset,
                       "hidden": id in hide_runs, "counts": id in counted} for version, id, key, dataset in recorded],
             "selected": out[0]["key"] if out else None,
-            "empty": "No workspace open" if not workspace_open else "No scored runs in this workspace" if not any(r["has_runs"] for r in out)
+            "empty": "No workspace open" if not workspace_open else f"No scored runs{' of ' + ref if ref else ''} in this workspace" if not any(r["has_runs"] for r in out)
                      else "" if any(r["every"]["overall"][family]["n"] for r in out for family in labelling.FAMILIES) else "No labelled task in the runs shown"}

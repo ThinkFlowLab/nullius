@@ -1264,6 +1264,7 @@ tr.control-row td { color: var(--text-dim); }
 
 table.grid { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .95rem; }
 .grid th, .grid td { text-align: left; padding: 1rem .9rem; border-bottom: 1px solid var(--border-soft); }
+.grid tr[data-group-row] h3 { margin: 0; }   /* a group's heading row (_tables.html) */
 .grid thead th {
   color: var(--text-dim); font-weight: 500; font-size: .78rem;
   letter-spacing: .01em; border-bottom-color: var(--border);

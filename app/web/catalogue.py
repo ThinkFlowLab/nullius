@@ -28,7 +28,7 @@ from . import shared
 @app.route("/benchmarks")
 def benchmarks_page():
     cat = shared._catalog_cached()
-    return render_template("catalogue/benchmarks.html", cat=cat, items=suite_cards() + benchmark_cards(cat), choices=benchmark_choices(cat),
+    return render_template("catalogue/benchmarks.html", cat=cat, items=suite_cards(cat) + benchmark_cards(cat), choices=benchmark_choices(cat),
                            prompts=howto.prompts(), catalogue_dir=paths.catalogue_dir())
 
 
@@ -48,11 +48,16 @@ def benchmark_cards(cat) -> list:
             for row in standard_recipe.benchmarks(cat)]
 
 
-def suite_cards() -> list:
-    """The suites as cards beside the benchmarks', a group of their own (``suite``): each suite's default version."""
-    return [{"key": s["key"], "suite": True, "href": url_for("suite_page", key=s["key"]), "keys": s["key"],
-             "search": " ".join([s["label"], s["key"], "suite", *{m["benchmark"] for m in s["members"]}]),
-             "category": "Suite", "origin": [], "icon": None, "title": s["label"], "domain": s["summary"],
+def suite_cards(cat) -> list:
+    """The suites as cards beside the benchmarks', a group of their own: each suite's default version, its category
+    its members' (``cat``'s listed benchmarks)."""
+    of = {b.key: b.category for b in cat.listed_benchmarks}
+    def categories(s):
+        used = {of.get(m["benchmark"]) for m in s["members"]}
+        return [c for c in cat.categories if c in used]
+    return [{"key": s["key"], "group": "Suites", "href": url_for("suite_page", key=s["key"]), "keys": s["key"],
+             "search": " ".join([s["label"], s["key"], "suite", *categories(s), *{m["benchmark"] for m in s["members"]}]),
+             "category": categories(s), "origin": [], "icon": None, "title": s["label"], "domain": s["summary"],
              "runs": [{"text": RUNS_WITH["standard"][0], "class": "rt-standard", "title": "Runs with " + RUNS_WITH["standard"][1], "value": "standard"}],
              "needs": [], "tasks": {"text": f"{suites.tasks(s):,}", "label": "Tasks", "value": suites.tasks(s)}, "versions": {},
              "datasets": {"text": len({m["benchmark"] for m in s["members"]}), "label": "Benchmarks"},
@@ -75,7 +80,7 @@ def suite_page(key):
               "datasets": ", ".join(said(d) for d in m["datasets"]), "tasks": {"text": m["tasks"], "value": m["tasks"]},
               "runs": "Unsupported" if all(d["gone"] for d in m["datasets"]) else "Its own procedure" if m["setup"] else "The participant"}
              for m in page["members"]]
-    return render_template("catalogue/suite.html", s=s, items=items)
+    return render_template("catalogue/suite.html", s=s, items=items, board=url_for("leaderboard", suite=f"{s['key']}@{s['version']}"))
 
 
 NEEDS_NOTHING = ("none", "Nothing")   # the Needs filter's value for a benchmark that needs nothing of a machine
@@ -97,7 +102,7 @@ def _card(row, sheet) -> dict:
     """A benchmark's card on the list (templates/_cards.html), from a row of ``recipe.benchmarks``: ``sheet`` the
     sprite holding its own mark, none when it has none."""
     b, ds, tasks, unit, needs = row["b"], row["datasets"], row["tasks"], row["unit"], row["host"]
-    return {"key": b.key, "href": url_for("benchmark_page", key=b.key), "keys": " ".join([b.key, *b.datasets]),
+    return {"key": b.key, "group": "Benchmarks", "href": url_for("benchmark_page", key=b.key), "keys": " ".join([b.key, *b.datasets]),
             "search": " ".join([b.title, b.category, b.key, *(d.title for d in ds), *b.datasets]),
             "category": b.category, "origin": [{"text": o.capitalize(), "class": o, "value": o} for o in row["origins"]],
             "icon": sheet and f"{sheet}#bm-{b.key}", "title": b.title, "domain": b.domain,

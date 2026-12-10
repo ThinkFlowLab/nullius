@@ -9,7 +9,8 @@
 {#- A suite's page (web/catalogue.py, suite_page): its members by benchmark, each at its pin. -#}
 <article class="bench-page">
   {% set tags %}<span class="cat-tag">Suite</span> {{ s.members|map(attribute='benchmark')|unique|list|length }} benchmarks · {{ s.members|map(attribute='units')|map('length')|sum }} tasks{% endset %}
-  {{ page_head(s.label, sub=tags) }}
+  {% set actions %}<a class="btn sm" data-build-run href="{{ url_for('new_run', standard=s.ref) }}">Build a run <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a> <a class="btn ghost sm" href="{{ board }}">Leaderboard</a>{% endset %}
+  {{ page_head(s.label, sub=tags, actions=actions) }}
   <p class="bench-domain">{{ s.summary }}</p>
   {% if s.versions|length > 1 %}
   <nav class="std-versions" aria-label="Versions"><span>Versions</span>

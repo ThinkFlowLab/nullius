@@ -19,6 +19,7 @@ from nullius.standard.backends import boat
 from nullius.standard.contract import definitions
 from nullius.standard.requirements import hostreq, network_requirements
 from nullius.standard.pages import recipe as standard_recipe
+from nullius.standard.runner import suites
 
 from .core import app
 from .filters import agent_mark_url, module_mark_url
@@ -82,7 +83,7 @@ def new_run_benchmarks():
     # a benchmark with versions carries each one's Tasks (the default's under ""), for the builder to show the chosen one's
     items = [dict(i, pick={"value": i["key"], "one": True}, id="pick-bench-" + i["key"], title={"text": i["title"], "title": i["domain"]},
                   data={"tasks": json.dumps({"": i["tasks"], **i["versions"]})} if i["versions"] else None)
-             for i in catalogue.benchmark_cards(cat)]
+             for i in catalogue.suite_cards(cat) + catalogue.benchmark_cards(cat)]
     every = catalogue.benchmark_choices(cat)
     choices = {k: [(v, t) for v, t in every[k] if any(v in _values(i[k]) for i in items)] for k in ("category", "evaluates", "runs", "origin")}
     return render_template("builder/benchmarks.html", items=items, choices={k: v for k, v in choices.items() if len(v) > 1},
@@ -100,6 +101,9 @@ def new_run_agents():
     builder puts in its page: its agents or Modules as pick cards (templates/builder/agents.html), or rows with
     ?view=table, from the entries the Agents page lists (``recipe.entries``), each greyed with the reasons it does not fit."""
     benches = definitions.load("benchmark", every=True)[0]
+    suite = suites.find(request.args.get("benchmark", ""))
+    if suite:
+        return _suite_agents(suite, benches)
     b = definitions.find(benches, request.args.get("benchmark", ""))
     if b is None:
         abort(404)
@@ -120,6 +124,34 @@ def new_run_agents():
                "proves": [(p, s.get("label") or p) for p, s in ports.PORTS.items() if any(x["value"] == p for i in items for x in i["proves"])]}
     # a filter only where its cards differ
     return render_template("builder/agents.html", items=items, kind=kind, choices={k: v for k, v in choices.items() if len(v) > 1},
+                           layout="table" if request.args.get("view") == "table" else "cards")
+
+
+def _suite_agents(s: dict, benches: list):
+    """The Agent step's grid for a suite: each agent and Module with what ``suites.plan`` makes of it: greyed when it
+    runs no member, else every member it cannot run, with Review's why, a gone one's included. A member run by its own
+    procedure runs whoever it is, its model a later step's."""
+    defs = standard_recipe._all()
+    rows = suites.groups(s, benches)
+    label = {x["id"]: x["label"] for x in standard_recipe.suite_page(s, benches)["datasets"]}
+    items = []
+    for kind in ("agent", "module"):
+        own = [g["bench"] for g in rows if g["bench"] and g["bench"]["family"] == kind]
+        b = {"key": s["key"], "label": s["label"], "family": kind, "needs": sorted({p for m in own for p in m.get("needs") or []})}
+        for e in standard_recipe.entries(kind, benches=own, every=True)["entries"]:
+            if e["d"].get("example"):
+                continue
+            try:
+                unfit, why = suites.plan(s, defs, e["d"]["_ref"])["unsupported"], []
+            except suites.Refused as refused:
+                unfit, why = [], [str(refused)]
+            card = _pick_card(b, dict(e, fits=[{"why": why}]))
+            if unfit and not why:
+                card["alert"] = {"text": "Cannot run " + ", ".join(label[x["member"]] for x in unfit),
+                                 "title": "; ".join(f"{label[x['member']]}: {x['why']}" for x in unfit)}
+            items.append(card)
+    choices = {"fit": [(v, t) for v, t in (("fit", "Can run it"), ("unfit", "Cannot")) if any(i["fit"]["value"] == v for i in items)]}
+    return render_template("builder/agents.html", items=items, kind="agent", choices={k: v for k, v in choices.items() if len(v) > 1},
                            layout="table" if request.args.get("view") == "table" else "cards")
 
 
@@ -265,7 +297,7 @@ def prerequisites_of(body: dict):
     recipe = body.get("recipe") if isinstance(body.get("recipe"), dict) else {}
     if len(json.dumps(recipe)) > 200_000:
         abort(413)
-    setups = {}
+    setups, members = {}, {}
     standard = recipe.get("harness") == standard_recipe.HARNESS
     if standard:
         out = standard_recipe.compile(recipe)
@@ -273,10 +305,15 @@ def prerequisites_of(body: dict):
             return jsonify(machines=[], ready=False, errors=[])
         wheres = [sh["where"] for sh in out["shards"]]
         needs = (["engine"] if out["docker"] else []) + (list(boat.PROGRAMS) if recipe.get("backend") == "boat" else [])
-        h = out.get("host") or {}
-        b = definitions.get("benchmark", h.get("benchmark", "")) if h.get("needs") else None
-        setups = {n["name"]: {**n, "install": hostreq.install_lines(b, [n["name"]])}
-                  for n in h.get("needs") or []} if b else {}
+        # a suite: what each member's benchmark needs, of every machine; one some members alone need fails them as they
+        # start, said on their Review rows, and Run goes on for the others
+        for h in out["hosts"] if "suite" in out else [out.get("host") or {}]:
+            b = definitions.get("benchmark", h.get("benchmark", "")) if h.get("needs") else None
+            setups.update({n["name"]: {**n, "install": hostreq.install_lines(b, [n["name"]])} for n in h.get("needs") or []} if b else {})
+            for n in h.get("needs") or [] if "member" in h else []:
+                members.setdefault("setup:" + n["name"], []).append(h["member"])
+        every = {h["member"] for h in out["hosts"]} if "suite" in out else set()
+        members = {k: list(dict.fromkeys(v)) for k, v in members.items() if set(v) != every}
         host_needs = needs + ["python3", "git"]
     elif recipe.get("harness", "harbor") != "harbor":
         return jsonify(machines=[], ready=False, errors=[providers.GONE])
@@ -302,6 +339,8 @@ def prerequisites_of(body: dict):
     # one ssh probe per host, all at once: an unreachable host can hold a probe for 8–12 s
     with ThreadPoolExecutor(max(1, min(8, len(wheres)))) as pool:
         machines = list(pool.map(machine, wheres))
+    for row in (row for m in machines for row in m["rows"] if row["state"] == "missing" and row["name"] in members):
+        row["members"] = members[row["name"]]
     # a notice, not a refusal: a provider's last test in Settings failed (providers.test), the agent's and each role's own
     tests, notes = providers.tests(), []
     for choice in dict.fromkeys([str(body.get("provider") or ""), *(out["roles"].values() if runner == "standard" else ())]):

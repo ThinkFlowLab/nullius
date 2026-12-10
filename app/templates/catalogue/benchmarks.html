@@ -4,7 +4,7 @@
 {% block crumb %}/ benchmarks{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">
 <script src="{{ url_for('static', filename='tables.js') }}"></script>{% endblock %}
-{% from '_cards.html' import cards, grid %}
+{% from '_cards.html' import cards %}
 {% block body %}
 {% set listed = cat.listed_benchmarks %}
 {% set count = namespace(datasets=0) %}{% for b in listed %}{% set count.datasets = count.datasets + b.datasets|length %}{% endfor %}
@@ -28,15 +28,13 @@
 
   {#- A card's fields (web/catalogue.py `_card`); category, origin, what runs it and what it needs use dropdowns and columns, never on the card. #}
   {% set cols = [dict(key='icon', label='Mark', card='icon', table=false, class='bench-mark'), dict(key='title', label='Name', card='title'),
-                 dict(key='category', label='Category', card='badge', class='cat-tag', filter='dropdown'), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
+                 dict(key='category', label='Category', card='badge', class='cat-tag', filter='dropdown', width='expand'), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
                  dict(key='domain', label='Domain', card='text', class='std-clamp', off=true), dict(key='runs', label='Runs with', class='run-tag', filter='dropdown', filter_icon='runner'),
                  dict(key='tasks', label='Tasks', card='stat', type='num'), dict(key='datasets', label='Datasets', card='stat', type='num'),
                  dict(key='scoring', label='Scored by', card='stat', class='word scorer'), dict(key='needs', label='Needs', filter='dropdown', filter_icon='wrench', off=true),
                  dict(key='blocker', label='Blocker', card='alert')] %}
   {% set sort = ['title', 'tasks', 'datasets'] %}
-  {% call cards('benchmarks', cols, items, search='Name, category, dataset', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') %}
-  {% include 'catalogue/_benchmark_groups.html' %}
-  {% endcall %}
+  {{ cards('benchmarks', cols, items, search='Name, category, dataset', choices=choices, sort=sort, empty='No benchmark matches.', noun='benchmarks', layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='catalogue/catalogue.js') }}"></script><script src="{{ url_for('static', filename='catalogue/add.js') }}"></script>
