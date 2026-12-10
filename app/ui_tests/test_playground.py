@@ -205,6 +205,30 @@ class Playground(unittest.TestCase):
         self.assertEqual(out["forms"], [None, None, None, {"was": "a", "fields": [["n", "v"]]}])
         self.assertEqual(out["others"], [])                       # one's own tasks: nobody runs them until chosen
 
+    def test_the_agent_and_where_selects_change_the_recipe_as_the_cards_do(self):
+        """recipe/stages.js under Node, with the page's data: an agent picked leaves it alone chosen; a place sets the
+        machine and how it runs there, a network tier a container's alone; Local processes asks its yes beside it."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required for the page's script")
+        self.assertEqual(self.save().status_code, 302)
+        _, data = self.schema(f"/playground?benchmark={KEY}")
+        static = Path(__file__).resolve().parents[1] / "static"
+        program = (f"const schema={json.dumps(data)},C=require({json.dumps(str(static / 'builder/command-builder-core.js'))})(schema),"
+                   f"r=C.createStandard({json.dumps(KEY)}),stages=require({json.dumps(str(static / 'recipe/stages.js'))})({{schema,C,r:()=>r,changed:()=>{{}}}});"
+                   "const pick=(attr,value)=>stages.on({type:'change',target:{dataset:{[attr]:''},value}}),out={};"
+                   "const agents=[...stages.agentPick(r).matchAll(/<option value=\"([^\"]+)\">/g)].map(m=>m[1]).slice(0,2);"
+                   "pick('stdAgent',agents[0]);pick('stdAgent',agents[1]);out.chosen=[agents[1],C.chosenOf(r)];"
+                   "pick('stdPlace','container:local');r.network='offline';out.container=[r.backend,r.where,r.network,stages.wherePick(r).includes('data-std-unsandboxed')];"
+                   "pick('stdPlace','local:local');out.local=[r.backend,r.where,'network' in r,stages.wherePick(r).includes('data-std-unsandboxed')];"
+                   "pick('stdPlace','boat:local');out.boat=[r.backend,r.where];"
+                   "process.stdout.write(JSON.stringify(out));")
+        out = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out["chosen"][1], [out["chosen"][0]])
+        self.assertEqual(out["container"], ["container", "local", "offline", False])
+        self.assertEqual(out["local"], ["local", "local", False, True])
+        self.assertEqual(out["boat"], ["boat", "local"])
+
     def test_run_saves_by_the_same_address_and_reads_its_json_answer(self):
         r = self.save(headers={"Accept": "application/json"})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
