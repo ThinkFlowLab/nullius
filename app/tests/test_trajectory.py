@@ -368,6 +368,11 @@ class McpTools(unittest.TestCase):
         self.assertEqual(trajectory.categorize("mcp.fs.read_file"), "read")
         self.assertEqual(trajectory.categorize("mcp.sh.run_shell"), "execute")
 
+    def test_a_shell_command_title_is_categorised_by_its_program(self):
+        for title, category in (("head -20 solution.py", "read"), ("sed -n 1,9p a.py", "read"), ("sed -i 's/a/b/' a.py", "edit"),
+                                ("grep -n x a.py", "search"), ("head", "other"), ("python3 -m pytest", "execute")):
+            self.assertEqual(trajectory.categorize(title), category, title)
+
     def test_tools_folds_each_tool_once_with_its_failures_and_time(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", dir=os.environ.get("TMPDIR"), delete=False) as f:
             self.addCleanup(os.unlink, f.name)

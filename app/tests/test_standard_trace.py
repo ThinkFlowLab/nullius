@@ -12,6 +12,7 @@ from unittest import mock
 
 from nullius.runs import parse
 from nullius.standard.runner import job
+from nullius.traces import trajectory as traj
 from nullius.traces import trace, trajectory
 from nullius.traces.spans import raw_spans_of
 
@@ -105,6 +106,8 @@ class AgentTrace(unittest.TestCase):
         tools = [job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "tool_calls": [{"function_name": name}]}, "acp", ["airline"])[0]
                  for name in ("airline_get_user_details", "mcp.airline.get_user_details", "bash")]
         self.assertEqual([t["attributes"]["tool_name"] for t in tools], ["airline: get user details"] * 2 + ["bash"])
+        warned = job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "source": "system", "message": "warning: no metadata\nmore"}, "acp")
+        self.assertEqual((warned[0]["name"], warned[0]["kind"]), ("warning: no metadata", "system"))
 
     def test_the_reader_draws_it_and_the_totals_add_up(self):
         parsed = trace.parse(self.doc)
@@ -439,8 +442,9 @@ class ShortTitle(unittest.TestCase):
     def test_a_path_reads_as_its_last_part_and_the_whole_title_is_kept(self):
         for title, short in (("Fetching file:///var/tmp/run/x__u1/workspace/calc.py", "Fetching calc.py"),
                              ("Reading x__u1/workspace/test_calc.py", "Reading test_calc.py"),
-                             ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call")):
-            self.assertEqual(job._short_title(title), short)
+                             ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call"),
+                             ("sed -i '/def f/a x' a.py", "sed -i '/def f/a x' a.py")):
+            self.assertEqual(traj.short_title(title), short)
         doc = timeline([ev(0, "tool_call", toolCallId="a", title="Reading /a/b/c.py", status="completed")])
         tool = doc["spans"][0]["children"][0]
         self.assertEqual(tool["attributes"]["tool_name"], "Reading c.py")

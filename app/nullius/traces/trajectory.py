@@ -74,6 +74,18 @@ def mcp_tool(function_name: str, servers=()) -> tuple | None:
     return None
 
 
+# A shell command an agent titles its call with (Codex's ``head -20 solution.py``): what its program does.
+_COMMANDS = {**dict.fromkeys(("head", "tail", "cat", "less", "more", "wc", "nl"), "read"),
+             **dict.fromkeys(("grep", "rg", "find", "ls", "tree"), "search")}
+
+
+def short_title(title: str) -> str:
+    """A tool's title for its row and its filter chip: each path as its last part
+    (``Fetching file:///var/tmp/run/calc.py``: ``Fetching calc.py``); a word with one slash, a
+    ``sed`` address say, is no path. The whole title stays as it was given."""
+    return re.sub(r"[^\s'\"]+", lambda word: (word.group().count("/") > 1 and word.group().rsplit("/", 1)[-1]) or word.group(), title)
+
+
 def categorize(function_name: str, servers=()) -> str:
     """The coarse category of a tool call - the one key comparable across agents.
 
@@ -84,6 +96,11 @@ def categorize(function_name: str, servers=()) -> str:
         words = tool[1].lower().split("_")
         if not _CODE_WORDS.intersection(words):
             return "lookup" if words[0] in _LOOKUP_WORDS else "change" if words[0] in _CHANGE_WORDS else "other"
+    words = (function_name or "").split()
+    if len(words) > 1 and words[0] in _COMMANDS:
+        return _COMMANDS[words[0]]
+    if len(words) > 1 and words[0] == "sed":
+        return "edit" if any(w.startswith("-i") for w in words[1:3]) else "read"
     for name, pat in _CATEGORY_RULES:
         if pat.search(tool[1] if tool else function_name or ""):
             return name
@@ -366,7 +383,8 @@ class Trajectory:
         by server, the most called first. ``ns`` is ``None`` when no call has a clock."""
         rows: dict = {}
         for c in self.calls:
-            row = rows.setdefault((c["server"], c["tool"]), {"server": c["server"], "name": c["tool"], "category": c["category"],
+            name = c["tool"] if c["server"] else short_title(c["tool"])
+            row = rows.setdefault((c["server"], name), {"server": c["server"], "name": name, "category": c["category"],
                                                               "calls": 0, "failed": 0, "ns": None, "spellings": []})
             row["calls"] += 1
             row["failed"] += 1 if c["failure"] else 0

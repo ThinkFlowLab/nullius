@@ -314,12 +314,6 @@ def _span(span_id: str, name: str, kind: str, source: str, start: int, end: Opti
     return span
 
 
-def _short_title(title: str) -> str:
-    """A tool's title for its row and its filter chip: each path as its last part
-    (``Fetching file:///var/tmp/run/calc.py``: ``Fetching calc.py``). The whole title stays in the span's attributes."""
-    return re.sub(r"[^\s'\"]+", lambda word: word.group().rsplit("/", 1)[-1] or word.group(), title)
-
-
 def _call_span(n: int, c: dict) -> Optional[dict]:
     """A model call, as the relay timed it."""
     start, end = _ns(c.get("t0")), _ns(c.get("t1"))
@@ -380,14 +374,15 @@ def _step_spans(n: int, st: dict, source: str, servers=()) -> List[dict]:
         server, tool = _tool_words(name, servers) if traj.mcp_tool(name, servers) else ("", "")
         return [_span(f"tool-{n}", name, "tool", source, _ns(extra.get("running_at")) or at, _ns(extra.get("ended_at")),
                       content={"arguments": call.get("arguments"), "result": said},
-                      attributes={"tool_name": f"{server}: {tool}" if server else _short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
+                      attributes={"tool_name": f"{server}: {tool}" if server else traj.short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
     spans = []
     if st.get("reasoning_content"):
         spans.append(_span(f"reasoning-{n}", "reasoning", "reasoning", source, at, None, moment=True, content={"reasoning": st["reasoning_content"]}))
     if st.get("message"):
         kind = "system" if st.get("source") == "system" else "output"
-        # the agent's message out, not its model's: those are the calls before it
-        label = "agent reply" if kind == "output" else kind
+        # the agent's message out, not its model's: those are the calls before it; a system
+        # message (Codex's warnings) by its first line
+        label = "agent reply" if kind == "output" else (_text(st["message"]).strip().splitlines() or [kind])[0][:120]
         spans.append(_span(f"{kind}-{n}", label, kind, source, at, None, moment=True, content={"output": st["message"]}))
     return spans
 
