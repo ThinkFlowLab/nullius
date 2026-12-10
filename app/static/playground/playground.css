@@ -27,9 +27,10 @@
 .pg-tabs a { color: inherit; }
 .pg-editor:focus-visible { outline-offset: -2px; }   /* inside the frame */
 /* the model's cells on the first row: its field takes what the others leave */
-[data-pg-of="model"] { flex: 1 1 22rem; }
-[data-pg-of="model"] > [data-pg-slot] { flex: 1 1 auto; }
-[data-pg-slot="model"] > :nth-child(2) { flex: 1 1 9rem; min-width: 7rem; }
+[data-pg-of="model"] { flex: 1 1 22rem; flex-wrap: nowrap; }   /* its word beside its cells, as Agent and Where */
+[data-pg-of="model"] > [data-pg-slot] { flex: 1 1 0; min-width: 0; }
+@media (min-width: 700px) { [data-pg-slot="model"] { flex-wrap: nowrap; } [data-pg-slot="model"] > :not(:nth-child(2)) { flex: none; } }   /* its cells on one line, names whole; Where wraps below when the row is short */
+[data-pg-slot="model"] > :nth-child(2) { flex: 1 1 9rem; min-width: 6rem; }
 #pg-more [data-pg-slot]:not(:empty), .pg-review { margin-top: 20px; }
 @media (max-width: 640px) {
   .pg-data-row { grid-template-columns: minmax(0, 1fr) auto auto; }
