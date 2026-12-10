@@ -33,8 +33,8 @@
     : {url: option && 'live' in option.dataset ? '/settings/decision/models' : '/new-run/models',
        provider: (option?.value || '').replace(/^local(?=$|:)/, 'custom'), listed: (option?.dataset.models || '').split('|').filter(Boolean)};
   if (typeof module === 'object' && module.exports) { module.exports = {matching, entered, servingProviders, sourceOf}; return; }
-  // the page that draws the run's stages (recipe/stages.js): the builder, or the Playground where it mounts them
-  const root = document.querySelector('#nullius-builder, [data-pg-stages]'), schema = document.getElementById('nb-schema');
+  // the page that draws the run's stages (recipe/stages.js): the builder, or the Playground, which mounts them in one
+  const root = document.getElementById('nullius-builder'), schema = document.getElementById('nb-schema');
   const csrf = schema ? JSON.parse(schema.textContent).csrf : document.querySelector('[name=csrf]')?.value;
   const providers = root && (window.NulliusServingProviders = servingProviders(nulliusFetch, csrf));
   const cache = new Map(); let active = null, serial = 0, choosing = false;
