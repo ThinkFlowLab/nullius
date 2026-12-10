@@ -59,12 +59,13 @@
 {# The items of a cards collection as a table (the table toolkit's, with its Columns menu): a column per field the
    table takes that some item fills (a filtered or 'num' one always), in the order of `cols`; the title pinned, its
    icon before it and a link to `href`, the others as on the card; picks put a checkbox (a radio for `one`) in a leftmost
-   column of no name (its header no tick-all: a pick is one at a time), the name then plain. A field `off` starts hidden.
+   column of no name (its header no tick-all: a pick is one at a time), the name then plain. A `check` field is a pinned
+   column of its boxes, its header ticking every row shown (tables.js checks). A field `off` starts hidden.
    Groups come one after the other, each after its heading row, and keep their rows as they sort. #}
 {% macro rows(id, cols, items, search, choices, only, empty, noun, sort, default) %}
 {%- set icon = (cols|selectattr('card', 'equalto', 'icon')|list + [none])[0] %}
 {%- set icons = icon and items|selectattr(icon.key)|list|length > 0 %}
-{%- set shown = [dict(key='_pick', label='Chosen', blank=true, pick=true, sticky=true)] if items|selectattr('pick')|list else [] %}{% for c in cols if c.table is not sameas false and (c.key in choices or c.type == 'num' or items|selectattr(c.key)|list) %}{% set _ = shown.append(dict(c, sticky=c.card == 'title')) %}{% endfor %}
+{%- set shown = [dict(key='_pick', label='Chosen', blank=true, pick=true, sticky=true)] if items|selectattr('pick')|list else [] %}{% for c in cols if c.table is not sameas false and (c.key in choices or c.type == 'num' or items|selectattr(c.key)|list) %}{% set _ = shown.append(dict(c, sticky=c.card in ('title', 'check'), check=c.card == 'check')) %}{% endfor %}
 {%- set gs = items|map(attribute='group')|select|unique|list %}{% set gs = gs if gs|length > 1 else [] %}
 {%- set rs = [] %}{% for g in gs or [none] %}{% set n = loop.index0 %}{% for item in items if not gs or item.group == g %}{% set a %}{% if item.get('id') %} id="{{ item.id }}"{% endif %} data-search="{{ item.get('search', '') }}"{% if gs %} data-sort-group="{{ n }}"{% endif %}{% for k, v in (item.get('data') or {}).items() %} data-{{ k }}="{{ v }}"{% endfor %}
   {%- for f in cols if f.key in choices %} data-f-{{ f.key }}="{% call(f, v) each(item, [f]) %}{{ v.get('value', v.text) }}&#10;{% endcall %}"{% endfor %}{% for k, by in (item.get('unless') or {}).items() %} data-unless-{{ k }}="{{ by }}"{% endfor %}{% endset %}
@@ -73,6 +74,7 @@
   {%- set v = r.item.get(c.key) %}{% set by %}{% call(f, x) each(r.item, [c]) %}{{ x.get('value', x.text) }} {% endcall %}{% endset %}
   {%- set pick = r.item.get('pick') %}{% set t = r.item.get((cols|selectattr('card', 'equalto', 'title')|first).key) %}{% set t = t if t is mapping else {'text': t} %}
   {%- if c.key == '_pick' %}{% call cell(c, class='pick-col') %}<input type="{{ 'radio' if pick.one else 'checkbox' }}"{% if pick.one %} name="{{ id }}-pick"{% endif %} data-pick="{{ pick.value }}" aria-label="{{ t.text }}"{% if pick.on %} checked{% endif %}{% if pick.disabled %} disabled{% endif %}>{% endcall %}
+  {%- elif c.check %}{% call cell(c, class='pick-col') %}{% call(f, x) each(r.item, [c]) %}<input type="checkbox" data-check value="{{ x.value }}" aria-label="{{ x.text }}">{% endcall %}{% endcall %}
   {%- else %}{% call cell(c, sort=by|trim) %}{% if c.card == 'title' %}{% set name = t.text %}<span class="row-name"{% if pick and t.title %} title="{{ t.title }}"{% endif %}>{% if icons %}{{ mark(icon, r.item.get(icon.key), name) }}{% endif %}
       {%- if pick or not r.item.href %}{{ name }}{% else %}<a href="{{ r.item.href }}"{% if t.current %} aria-current="page"{% endif %}>{{ name }}</a>{% endif %}</span>
     {%- elif c.style == 'code' %}<code>{{ v }}</code>

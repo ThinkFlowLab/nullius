@@ -1,15 +1,18 @@
-"""The Playground: a person writes the tasks they will run, a Custom benchmark of the user catalogue. Every write
-goes through the tasks store (``standard/tasks/store.py``), as ``nullius standard task`` does, and only from a browser
-on the application host with the form's token; from another, the page shows the tasks to read and nothing that writes."""
+"""The Playground: a person writes the tasks they will run, a Custom benchmark of the user catalogue, and runs the
+tasks ticked through the run builder's stages (static/recipe/stages.js, given the builder's data for that benchmark).
+Every write goes through the tasks store (``standard/tasks/store.py``), as ``nullius standard task`` does, and only
+from a browser on the application host with the form's token; from another, the page shows the tasks to read and
+nothing that writes or runs."""
 from __future__ import annotations
 
 import re
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, url_for
 from nullius import prerequisites
 from nullius.standard.contract import definitions
 from nullius.standard.tasks import store
 
+from .builder import _builder_data
 from .core import app
 from . import shared
 
@@ -38,15 +41,18 @@ def _blocked(key: str, tasks: list) -> dict:
 
 def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = None, status: int = 200):
     """The page with the benchmark ``key`` chosen and ``task`` in the form, ``was`` the name of the task it edits,
-    ``rows`` the data folders' rows as typed ((name, path) each; by default the task's, no path)."""
+    ``rows`` the data folders' rows as typed ((name, path) each; by default the task's, no path). A benchmark there
+    is gets the run stages: the builder's data for it, and its tasks' names and ids, which the ticks run."""
     mine = store.benchmarks()
-    doc = {"tasks": [], "data": {}}
+    doc, stages = {"tasks": [], "data": {}}, None
     if key in {b["key"] for b in mine}:
         doc = store.read(key)
+        stages = _builder_data(benchmarks={key})
+        stages["playground"] = {"key": key, "tasks": [{"name": t["name"], "id": t["id"]} for t in doc["tasks"]]}
     local = shared._local_client()
     if not local:
         flash("Open this page on the application host to save tasks.", "ok")
-    return render_template("playground/playground.html", benchmarks=mine, key=key, new=new, tasks=doc["tasks"],
+    return render_template("playground/playground.html", benchmarks=mine, key=key, new=new, tasks=doc["tasks"], stages=stages,
                            sizes=doc["data"], blocked=_blocked(key, doc["tasks"]), task=task, was=was,
                            rows=rows if rows is not None else [(d, "") for d in task.get("data") or []],
                            own=store.own_image(task.get("environment")), verifiers=store.VERIFIERS, software=store.SOFTWARE,
@@ -126,20 +132,26 @@ def _said(line: str) -> str:
 @app.post("/playground")
 def playground_save():
     """Add a task, or replace the task ``was`` names; the first makes the benchmark. Then the task in the form. A
-    refusal answers here, the address the page's own, each problem a toast in the form's words."""
+    refusal answers here, the address the page's own, each problem a toast in the form's words. Asked for JSON (the
+    page's Run saving first): {ok, task: {name, id}, changed: {name: id}}, or {ok: false, lines} and the same status."""
     _guard()
     key, was = request.form.get("benchmark", "").strip(), request.form.get("was", "")
     task, take, rows, bad = _form()
+    as_json = request.accept_mimetypes.best == "application/json"
     try:
         if bad:
             raise store.Refused(*bad)
         got = store.save(key, task, take, was=was or None)
     except store.Refused as e:
+        status = 404 if isinstance(e, store.NotFound) else 400
+        if as_json:
+            return jsonify(ok=False, lines=[_said(line) for line in e.lines]), status
         for line in e.lines:
             flash(_said(line), "error")
-        return _page(key, task, was=was, new="new" in request.form, rows=rows,
-                     status=404 if isinstance(e, store.NotFound) else 400)
+        return _page(key, task, was=was, new="new" in request.form, rows=rows, status=status)
     t = got["task"]
+    if as_json:
+        return jsonify(ok=True, task={"name": t["name"], "id": t["id"]}, changed=got["changed"])
     flash(f"Saved the task {t['name']} of {key}: {t['id']}.", "ok")
     for name, unit in got["changed"].items():
         flash(f"The task {name} shares a data folder it changed: now {unit}.", "ok")

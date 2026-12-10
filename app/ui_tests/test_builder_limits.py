@@ -79,8 +79,8 @@ class LimitsStep(CompilerCase):
         self.assertIn("<small>Empty: all of each dataset. Else the first ones, in order.</small>", two)
 
     def test_a_number_past_the_most_is_taken_as_the_most(self):
-        page = (APP / "static/builder/command-builder.js").read_text(encoding="utf-8")
+        page = (APP / "static/recipe/stages.js").read_text(encoding="utf-8")
         program = "const {atMost}=require(" + json.dumps(str(APP / "static/recipe/parts.js")) + ");" + "\nconst f=m=>({max:m});process.stdout.write(JSON.stringify([atMost(f('39'),40),atMost(f('39'),39),atMost(f('39'),''),atMost(f(''),400)]));"
         got = json.loads(subprocess.run([self.node, "-"], input=program, check=True, capture_output=True, text=True).stdout)
         self.assertEqual(got, [39, 39, "", 400])
-        self.assertIn("value=d.field==='limit'?atMost(el,typed):typed", page)           # what is typed in the field
+        self.assertIn("rec[d.field]=d.field==='limit'?atMost(el,typed):typed", page)           # what is typed in the field

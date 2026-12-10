@@ -160,11 +160,11 @@
   // what a unit is: the benchmark's, or a setup's own when only setups run (a conversation, where the paper batches its questions)
   const unitsOf = rec => { const b = C.standardBench(rec) || {}, runs = C.runsOf(rec), own = (b.setups || []).filter(x => runs.includes(x.key));
     return own.length && own.length === runs.length ? own[0].units : b.units || {noun: 'unit', nouns: 'units'}; };
-  // settings as sub-tabs: [key, label, html]; the open one kept while it is there
+  // settings as sub-tabs: [key, label, html]; the open one kept while it is there; `head` false: a page that heads them itself
   let setTab = '';
-  const settingsTabs = panes => { panes = panes.filter(([, , h]) => h); if (!panes.length) return '';
+  const settingsTabs = (panes, head = true) => { panes = panes.filter(([, , h]) => h); if (!panes.length) return '';
     const open = panes.some(([k]) => k === setTab) ? setTab : panes[0][0];
-    return `<div class="nb-sectionhead std-controlshead std-sethead"><h3>Settings</h3></div><nav class="nb-subtabs" aria-label="Settings">${panes.map(([k, l]) => button(esc(l), `data-set-tab="${esc(k)}" aria-pressed="${k === open}"`, 'nb-subtab')).join('')}</nav>`
+    return (head ? '<div class="nb-sectionhead std-controlshead std-sethead"><h3>Settings</h3></div>' : '') + `<nav class="nb-subtabs" aria-label="Settings">${panes.map(([k, l]) => button(esc(l), `data-set-tab="${esc(k)}" aria-pressed="${k === open}"`, 'nb-subtab')).join('')}</nav>`
       + panes.map(([k, , html]) => `<div data-settings-pane="${esc(k)}"${k === open ? '' : ' hidden'}>${html}</div>`).join(''); };
   // A control's proof on a dataset: ✓ with what passed (when, in its title), ✕ with the value the last try
   // reached against its bound, or not run. Its source (nullius/standard/contract/definitions.py, SOURCES) is in its title.
@@ -268,8 +268,9 @@
     placeGrid(g);
   }
   // The standard's Agent step: who runs it - the agents or Modules on their grid, the chosen ones' settings as sub-tabs,
-  // the checks with their proofs.
-  function standardAgent(rec) {
+  // the checks with their proofs. `part`, for a page that shows the settings apart: 'grid', all but them; 'settings',
+  // them alone, unheaded.
+  function standardAgent(rec, part = '') {
     const b = C.standardBench(rec);
     const agent = b.family === 'agent', all = C.standardOthers(rec), others = all.filter(o => !o.control && (!o.setup || o.own));
     const setups = all.filter(o => o.setup && !o.own), controls = all.filter(o => o.control);
@@ -294,14 +295,16 @@
     const controlTile = o => tile({attr: 'std-other', key: o.key, on: C.chosenOf(rec).includes(o.key), mark: o.key === 'nop' ? '<span class="brand-mark" aria-hidden="true"></span>' : icon('oracle'), title: o.label,
       tip: o.summary + (b.judged ? ' The judge still runs.' : ''), foot: controlChips(o, b, C.datasetsOf(rec))});
     const onSetups = setups.filter(o => C.chosenOf(rec).includes(o.key)).concat(chosen.some(o => o.own) ? [{label: b.procedure}] : []);
-    return `<div class="nb-sectionhead"><h2>How should it answer?</h2></div>`
-      + '<div id="nb-agent-grid"></div>'
-      + (others.length || setups.length ? '' : note('None yet', 'Bring one in with the /import-standard skill, or by hand: docs/standard.md.'))
-      + settingsTabs([
+    const settings = settingsTabs([
           ...(chosen.length || onSetups.length ? [['shared', 'Every setup', benchOptions(rec, b, 'shared')]] : []),
           ...(C.runsOf(rec).includes('original') ? [['setup', b.procedure, benchOptions(rec, b, 'setup')]] : []),
           ...(mine.length ? [['yours', agent ? 'Selected agents' : 'Selected Modules', benchOptions(rec, b)]] : []),
-          ...chosen.map(o => [o.key, o.label, o.own ? benchOptions(rec, b, 'own', o) : optionsOf(o)])])
+          ...chosen.map(o => [o.key, o.label, o.own ? benchOptions(rec, b, 'own', o) : optionsOf(o)])], part !== 'settings');
+    if (part === 'settings') return settings;
+    return `<div class="nb-sectionhead"><h2>How should it answer?</h2></div>`
+      + '<div id="nb-agent-grid"></div>'
+      + (others.length || setups.length ? '' : note('None yet', 'Bring one in with the /import-standard skill, or by hand: docs/standard.md.'))
+      + (part === 'grid' ? '' : settings)
       + (controls.length ? `<div class="nb-sectionhead std-controlshead std-sethead"><h3>Checks</h3></div><div class="nb-pick-grid">${controls.map(controlTile).join('')}</div>` : '')
       ;
   }
@@ -732,20 +735,25 @@
     }, 120);
   }
   // The Review step: a row per step with its errors under it, the notes, the prerequisites' place and the run panel. Harbor's
-  // rows are the core's.
-  function review(rec) {
+  // rows are the core's. `part`, for a page that shows every stage at once and their errors once (localErrors): 'rows',
+  // the rows alone; 'run', the notes, the prerequisites and the run panel.
+  function review(rec, part = '') {
     const own=C.isStandard(rec);
     // the standard's review names Where itself (recipe.py): its machines and its backend
     const rows=own?[...((runnerOut&&runnerOut.review)||[]),...(C.isStandard(rec)?[]:[[S.where,'Where',C.whereLabel(rec)]])]:C.review(rec);
+    const run='<div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
     // a step's errors under its last row (refreshPlan); those of a step with no row, after them all
-    return '<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(([i,t,v],k)=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong></div>${button('Edit',`data-step="${i}"`)}</div>`+(rows.slice(k+1).some(([j])=>j===i)?'':`<div class="nb-errorlist" data-errors-of="${i}" hidden></div>`)).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div><div id="nb-reviewnotes"></div>'+(schema.local?'<section id="nb-prereq" class="nb-prereq" aria-live="polite"></section>':'')+runPanel();
+    const lists=part!=='rows', row=([i,t,v],k)=>`<div class="nb-reviewrow"><div><small>${t}</small><strong>${esc(v)}</strong></div>${button('Edit',`data-step="${i}"`)}</div>`+(!lists||rows.slice(k+1).some(([j])=>j===i)?'':`<div class="nb-errorlist" data-errors-of="${i}" hidden></div>`);
+    if(part==='rows')return rows.map(row).join('');
+    if(part==='run')return run;
+    return '<div class="nb-sectionhead"><h2>Review the experiment.</h2></div>'+rows.map(row).join('')+'<div id="nb-errors" class="nb-errorlist" hidden></div>'+run;
   }
   // The errors of the steps shown. The Model step says none over a model being typed, nor before one is chosen or its
-  // field left (or Review shown without it, the person gone past it).
+  // field left (or Review shown, the person gone past it or shown it beside the rest).
   let modelActed=false;
   function localErrors() {
     const rec=r(),el=document.activeElement,typing=root.contains(el)&&el.dataset.typing;
-    if(shown(REVIEW)&&!shown(S.model))modelActed=true;
+    if(shown(REVIEW))modelActed=true;
     // nor the last check's while the next is on its way
     const quiet=shown(S.model)&&(typing||C.isStandard(rec)&&runnerKey!==runnerOutKey);
     $('#nb-localerrors').textContent=fieldErrors($('#nb-form'),compiled.errors.filter(e=>shown(e.step)&&!(quiet&&e.step===S.model)&&!e.shown&&!(e.unset&&!modelActed)),esc).map(e=>e.message).join(' ');
@@ -862,6 +870,7 @@
   // The page's events on what these stages draw: true when one is taken (a click's, once its work is done).
   async function click(event) {
     const b=event.target.closest('button');if(!b)return false;const d=b.dataset;
+    if(d.href){if(!window.nulliusOpenSettings?.(d.href,b))location.href=d.href;return true;}   // Settings, over the page when it can
     if(d.stdExchanges!==undefined){const rec=r();if(d.stdExchanges==='whole')delete rec.exchanges;else rec.exchanges=d.stdExchanges;changed('form');changed('plan');return true;}
     if(d.benchOpt!==undefined){const rec=r(),o=((C.standardBench(rec)||{}).options||{})[d.benchOpt]||{};rec.bench_options={...(rec.bench_options||{})};if(d.benchVal===o.default)delete rec.bench_options[d.benchOpt];else rec.bench_options[d.benchOpt]=d.benchVal;changed('form');changed('plan');return true;}
     if(d.hostreqCheck!==undefined){hostReq(d.hostreqCheck,'check',d.hostreqName);return true;}
@@ -911,6 +920,15 @@
       return true;
     }
     if(event.type==='input'&&d.stdMinutes){const rec=r(),t=Object.assign({},rec.timeouts);if(el.value===''||!(Number(el.value)>0))delete t[d.stdMinutes];else t[d.stdMinutes]=Number(el.value);if(Object.keys(t).length)rec.timeouts=t;else delete rec.timeouts;changed('plan');return true;}
+    // a field drawn here (field(), a provider's select, a provider's for Harbor too): the recipe takes it as typed, a number as
+    // one and the limit at most all of them; a provider draws the stages again, its models, levels and Served by following it
+    if(event.type==='input'&&d.field&&d.stdUnsandboxed===undefined&&(d.field==='provider'||C.isStandard(r())&&d.field!=='model')){
+      const rec=r(),typed=el.type==='number'?(el.value===''?'':Number(el.value)):el.value;
+      if(d.field==='provider')C.setChoice(rec,typed);
+      else if(d.field==='judge_provider'||d.field==='simulator_provider')C.setRoleChoice(rec,d.field.split('_')[0],typed);
+      else{rec[d.field]=d.field==='limit'?atMost(el,typed):typed;changed('plan');return true;}
+      changed('form');changed('plan');return true;
+    }
     if (event.type === 'input') return d.stdUnsandboxed !== undefined;   // a box's value is no tick: its change sets the recipe
     if (event.type !== 'change') return false;
     if(d.stdUnsandboxed!==undefined){r().unsandboxed=el.checked;changed('plan');}
@@ -931,6 +949,6 @@
     for (const k of Object.keys(hostState)) delete hostState[k]; setTab = ''; };
   return {agent: standardAgent, model: standardModel, limits: standardLimits, where: standardWhere, review, keepWhere, unitsOf, benchOptions, benchLimits,
     controlChip, controlChips, checkChip, modelChoiceCards, keyLine, grid, placeGrids, refresh: refreshPlan, compileRunner,
-    runnerOut: () => runnerOut, compiled: () => compiled, checkPrereq, drawPrereq, membersChanged, membersPending: () => !!memberEdits.pending(), on, reset};
+    runnerOut: () => runnerOut, compiled: () => compiled, compiling, checkPrereq, drawPrereq, membersChanged, membersPending: () => !!memberEdits.pending(), on, reset};
   }, {servedRows, reasoningSelects, memberChoices});
 });

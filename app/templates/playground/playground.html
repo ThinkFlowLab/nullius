@@ -4,6 +4,7 @@
 {% block title %}Playground · Nullius{% endblock %}
 {% block crumb %}/ playground{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='playground/playground.css') }}">
+{% if stages %}<link rel="stylesheet" href="{{ url_for('static', filename='builder/command-builder.css') }}">{% endif %}
 <script src="{{ url_for('static', filename='tables.js') }}"></script>{% endblock %}
 
 {#- One value of a few, as the catalogue's pick cards (one choice): the field `name` the form sends, `options` its
@@ -60,14 +61,16 @@
 {% if tasks and not new %}
 <section class="pg-section" aria-labelledby="pg-tasks-h">
   <h2 id="pg-tasks-h">Tasks</h2>
-  {% set cols = [dict(key='title', label='Task', card='title'), dict(key='verifier', label='Verifier', card='tag', class='cat-tag'),
+  {#- a tick runs the task (playground.js keeps the ticks); without the run stages, none #}
+  {% set cols = ([dict(key='run', label='Run every task shown', card='check')] if stages else [])
+              + [dict(key='title', label='Task', card='title'), dict(key='verifier', label='Verifier', card='tag', class='cat-tag'),
                  dict(key='environment', label='Environment', card='tag', class='cat-tag'), dict(key='files', label='Files', card='stat', type='num'),
                  dict(key='id', label='Id', card='text', style='code'), dict(key='blocked', label='Warning', card='alert')] %}
   {% set items = [] %}
   {#- what a task has beyond the defaults: a verifier, an environment of its own, data; nothing for none #}
   {% for t in tasks %}{% set v = (t.verifier or {'none': ''}).keys()|first %}{% set e = (t.environment or {'base': ''}).keys()|first %}
     {% set n = namespace(files=0) %}{% for d in t.data %}{% set n.files = n.files + (sizes.get(d) or {}).get('files', 0) %}{% endfor %}
-    {% set _ = items.append({'title': {'text': t.title or t.name, 'current': t.name == was}, 'href': url_for('playground', benchmark=key, task=t.name, _anchor=form),
+    {% set _ = items.append({'run': {'text': 'Run ' ~ (t.title or t.name), 'value': t.name}, 'title': {'text': t.title or t.name, 'current': t.name == was}, 'href': url_for('playground', benchmark=key, task=t.name, _anchor=form),
         'verifier': '' if v == 'none' else verifiers[v], 'environment': '' if e == 'base' else environments[e],
         'files': n.files if t.data else '', 'hide': [] if t.data else ['files'],
         'id': t.id, 'blocked': blocked.get(t.id, ''), 'search': t.name ~ ' ' ~ t.title ~ ' ' ~ t.id}) %}
@@ -76,7 +79,8 @@
 </section>
 {% endif %}
 
-<form method="post" action="{{ url_for('playground_save', benchmark=key or none, task=was or none, new='' if new else none, _anchor=form) }}" id="{{ form }}" class="pg-section" aria-labelledby="pg-task-h"{{ ' data-pg-readonly' if not local }}>
+{#- data-pg-unsaved: a refused save's page, its form holding what was typed #}
+<form method="post" action="{{ url_for('playground_save', benchmark=key or none, task=was or none, new='' if new else none, _anchor=form) }}" id="{{ form }}" class="pg-section" aria-labelledby="pg-task-h"{{ ' data-pg-readonly' if not local }}{{ ' data-pg-unsaved' if request.method == 'POST' }}>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if was %}<input type="hidden" name="was" value="{{ was }}">{% endif %}
   <h2 id="pg-task-h">{% if was %}Task <span class="mono">{{ was }}</span>{% else %}New task{% endif %}</h2>
@@ -126,10 +130,31 @@
   {% if local %}<div class="pg-save"><button type="submit" class="btn">Save</button></div>{% endif %}
 </form>
 
-{#- The run stages (Agent, Model, Limits, Where, Review, Run) are mounted here by a later step. #}
-<div id="pg-stages" data-pg-stages></div>
+{#- The run builder's stages for the tasks ticked (playground.js draws them in their slots): who runs them and the model
+    open, the rest each under its own disclosure, the errors, the prerequisites and Run always shown. #}
+{% if stages %}
+<div id="nullius-builder" class="pg-section">
+  <div id="pg-stages" data-pg-stages>
+    <div id="nb-form">
+      <section data-pg-slot="agent"></section>
+      <details data-pg-of="settings" hidden><summary>Settings</summary><div data-pg-slot="settings"></div></details>
+      <section data-pg-slot="model"></section>
+      <details><summary>Limits</summary><div data-pg-slot="limits"></div></details>
+      <details><summary>Where</summary><div data-pg-slot="where"></div></details>
+      <details><summary>Review</summary><div data-pg-slot="review"></div></details>
+      <p id="nb-localerrors" class="nb-error" role="status"></p>
+      <div data-pg-slot="run"></div>
+    </div>
+  </div>
+</div>
+<script id="pg-schema" type="application/json">{{ stages|tojson }}</script>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='directories.js') }}"></script>
+<script src="{{ url_for('static', filename='builder/command-builder-core.js') }}"></script>
+<script src="{{ url_for('static', filename='model-picker.js') }}"></script>
+<script src="{{ url_for('static', filename='recipe/parts.js') }}"></script>
+<script src="{{ url_for('static', filename='recipe/stages.js') }}"></script>
 <script src="{{ url_for('static', filename='playground/playground.js') }}"></script>
 {% endblock %}

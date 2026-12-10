@@ -6,7 +6,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
@@ -47,11 +49,11 @@ class Playground(unittest.TestCase):
         r = self.client.post(url, data=data, **kw); self.addCleanup(r.close)
         return r
 
-    def save(self, url="/playground", **over):
+    def save(self, url="/playground", headers=None, **over):
         form = dict({"benchmark": KEY, "name": "notes", "title": "Read notes", "instruction": "Read the notes.\r\nSay done.",
                      "verifier": "command", "command": "test -f notes/a.txt", "data_name": ["notes"], "data_path": [str(self.notes)],
                      "software": "dockerfile", "dockerfile": "RUN true\r\n"}, **over)
-        return self.post(url, form)
+        return self.post(url, form, headers=headers or {})
 
     def show(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -141,6 +143,75 @@ class Playground(unittest.TestCase):
         self.assertEqual(html.count(">Custom</span>"), 1)                      # its origin, not its category again
         for said in ("fetches the repository", "Run control checks", ">Proofs<"):
             self.assertNotIn(said, html)
+
+    def schema(self, url):
+        """The page and the run stages' data it carries (None without them)."""
+        page = self.get(url).get_data(as_text=True)
+        found = re.search(r'<script id="pg-schema" type="application/json">(.*?)</script>', page, re.S)
+        return page, json.loads(found.group(1)) if found else None
+
+    def test_the_run_stages_get_the_builders_data_for_the_benchmark_and_its_tasks_by_name(self):
+        page, data = self.schema("/playground")
+        self.assertIsNone(data)                                        # no benchmark yet: its first save makes it
+        self.assertNotIn("data-check", page)
+        self.assertEqual(self.save().status_code, 302)
+        self.assertEqual(self.save(name="two", instruction="Two.", data_name=[], data_path=[]).status_code, 302)
+        page, data = self.schema(f"/playground?benchmark={KEY}")
+        tasks = [{"name": t["name"], "id": t["id"]} for t in store.read(KEY)["tasks"]]
+        self.assertEqual(data.pop("playground"), {"key": KEY, "tasks": tasks})
+        with web.app.test_request_context(environ_base={"REMOTE_ADDR": "127.0.0.1"}):
+            builder = web.builder._builder_data(benchmarks={KEY})
+        self.assertEqual(sorted(data), sorted(builder))
+        self.assertEqual(data["standard"], builder["standard"])
+        self.assertIn(KEY, [b["key"] for b in data["standard"]["benchmarks"]])
+        for t in tasks:                                                # a tick each, by name: the table's too
+            self.assertIn(f'data-check value="{t["name"]}"', page)
+            self.assertIn(f'data-check value="{t["name"]}"', self.get(f"/playground?benchmark={KEY}&view=table").get_data(as_text=True))
+
+    def test_the_ticks_run_by_name_after_ids_change_and_the_draft_keeps_them_with_the_choices(self):
+        """playground.js under Node, with the core and the page's own data: ticks to units, the draft packed and read."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required for the page's script")
+        self.assertEqual(self.save().status_code, 302)
+        self.assertEqual(self.save(name="two", instruction="Two.", data_name=[], data_path=[]).status_code, 302)
+        _, data = self.schema(f"/playground?benchmark={KEY}")
+        tasks, static = data["playground"]["tasks"], Path(__file__).resolve().parents[1] / "static"
+        program = (f"const C=require({json.dumps(str(static / 'builder/command-builder-core.js'))})({json.dumps(data)}),"
+                   f"P=require({json.dumps(str(static / 'playground/playground.js'))}),tasks={json.dumps(tasks)},KEY={json.dumps(KEY)};"
+                   "const kept=P.ticksOf(tasks,{two:false,gone:true}),before=P.idsOf(tasks,kept);"
+                   # a save gives notes a new id and two another (a folder they share), and a new task comes ticked
+                   "const now=P.afterSave(P.afterSave(tasks,{task:{name:'notes',id:'notes-new'},changed:{two:'two-new'}}),{task:{name:'three',id:'three-1'},changed:{}});"
+                   "const ticks=P.ticksOf(now,kept),r=Object.assign(C.createStandard(KEY),{model:'echo-1',concurrency:2,units:{[KEY]:P.idsOf(now,ticks)}});"
+                   "const back=P.unpack(C,P.pack(C,r,{ticks,form:{was:'notes',fields:[['instruction','typed']]}}));"
+                   "const builder=JSON.parse(C.packDraft({recipe:r,step:8,tab:'select',saved:''}));"
+                   "process.stdout.write(JSON.stringify({before,now,ticks,page:back.page,back:[back.recipe.units,back.recipe.model,back.recipe.concurrency,back.recipe.others],"
+                   "others:r.others,bare:P.unpack(C,P.pack(C,null,{form:{was:'',fields:[]}})),none:P.unpack(C,null),builder:'page' in builder}));")
+        out = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out["before"], [tasks[0]["id"]])                               # two unticked, a name gone dropped
+        self.assertEqual(out["now"], [{"name": "notes", "id": "notes-new"}, {"name": "two", "id": "two-new"}, {"name": "three", "id": "three-1"}])
+        self.assertEqual(out["ticks"], {"notes": True, "two": False, "three": True})
+        self.assertEqual(out["back"], [{KEY: ["notes-new", "three-1"]}, "echo-1", 2, out["others"]])
+        self.assertEqual(out["page"], {"ticks": out["ticks"], "form": {"was": "notes", "fields": [["instruction", "typed"]]}})
+        self.assertEqual(out["bare"], {"recipe": None, "page": {"form": {"was": "", "fields": []}}})   # no stages yet: the form alone
+        self.assertEqual(out["none"], {"recipe": None, "page": {}})
+        self.assertFalse(out["builder"])                                                  # the builder's draft is as it was
+
+    def test_run_saves_by_the_same_address_and_reads_its_json_answer(self):
+        r = self.save(headers={"Accept": "application/json"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        notes = store.read(KEY)["tasks"][0]["id"]
+        self.assertEqual(r.get_json(), {"ok": True, "task": {"name": "notes", "id": notes}, "changed": {}})
+        self.assertEqual(self.save(name="other", data_path=[""], headers={"Accept": "application/json"}).status_code, 200)
+        (self.notes / "a.txt").write_text("changed\n")                  # the folder the two share, taken in again
+        r = self.save(was="notes", headers={"Accept": "application/json"})
+        ids = {t["name"]: t["id"] for t in store.read(KEY)["tasks"]}
+        self.assertEqual(r.get_json(), {"ok": True, "task": {"name": "notes", "id": ids["notes"]}, "changed": {"other": ids["other"]}})
+        r = self.save(was="notes", data_path=["relative/notes"], headers={"Accept": "application/json"})
+        self.assertEqual((r.status_code, r.get_json()), (400, {"ok": False, "lines": [
+            "Data folder notes: give the folder's whole path on the application host, from / or ~"]}))
+        self.assertEqual({t["name"]: t["id"] for t in store.read(KEY)["tasks"]}, ids)
+        self.assertNotIn("Saved the task", self.get(f"/playground?benchmark={KEY}").get_data(as_text=True))   # nothing flashed for later
 
     def test_a_write_from_another_host_or_without_the_token_is_refused(self):
         token = self.token()

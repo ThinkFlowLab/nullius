@@ -54,7 +54,7 @@
   if (!root) return;
   const schema = JSON.parse(document.getElementById('nb-schema').textContent);
   const C = window.NulliusRecipe(schema), $ = s => root.querySelector(s);
-  const {esc, button, tile, radioOf, machineTile, atMost, field, select, note, keepFocus} = window.NulliusParts;
+  const {esc, button, tile, radioOf, machineTile, field, select, note, keepFocus} = window.NulliusParts;
   const steps = C.STEPS, S = C.STEP, REVIEW = S.review;
   const query = Object.fromEntries(new URLSearchParams(location.search));
   let recipe = C.prefill(query);
@@ -667,7 +667,6 @@
   root.addEventListener('click',async event=>{
     const b=event.target.closest('button');if(!b)return;const d=b.dataset;
     if(d.agent){const on=r().agents.includes(d.agent);r().agents=on?r().agents.filter(id=>id!==d.agent):[...r().agents,d.agent];renderForm();refreshPlan();return;}
-    else if(d.href){if(!window.nulliusOpenSettings?.(d.href,b))location.href=d.href;return;}
     else if(b.id==='nb-add-custom-agent'){r().customAgents.push('');r().agents.push('custom-'+(r().customAgents.length-1));renderForm();refreshPlan();root.querySelector('[data-custom-agent="'+(r().customAgents.length-1)+'"]')?.focus();return;}
     else if(d.removeCustomAgent!==undefined){const i=Number(d.removeCustomAgent),rec=r(),kept=rec.agents.filter(id=>id.startsWith('custom-')&&id!=='custom-'+i).map(id=>Number(id.slice(7)));rec.customAgents.splice(i,1);rec.agents=rec.agents.filter(id=>!id.startsWith('custom-')).concat(kept.map(k=>'custom-'+(k>i?k-1:k)));renderForm();refreshPlan();$('#nb-add-custom-agent').focus();return;}   // the next one takes its number: not to its Remove
     // The Harbor panel (Runner step): a release or a repository, a ref of it, installed and asked for its agents.
@@ -719,15 +718,13 @@
     if(el.id==='nb-recipe-title'){updateSavePreview();return;}
     if(stages.on(event))return;
     if(d.field){const p=d.field.startsWith('param:')?C.parameters().find(p=>p.key===d.field.slice(6)):null;
-      const typed=el.type==='number'?(el.value===''?'':Number(el.value)):el.value,value=d.field==='limit'?atMost(el,typed):typed;
+      const value=el.type==='number'?(el.value===''?'':Number(el.value)):el.value;
       if(p)rec.params[p.key]=p.type==='optional-boolean'?(value==='__default__'?null:value==='true'):value;
       else if(d.field==='timeoutMultiplier'){rec.timeoutMultiplier=value;rec.agentMinutes='';}
       else if(d.field.startsWith('adapterPath:')){const id=d.field.slice(12);if(String(value).trim())rec.adapterPaths[id]=String(value).trim();else delete rec.adapterPaths[id];}
       else if(!d.providerModel&&['model','userModel','evalModel'].includes(d.field)&&/^(openrouter|openai)\//.test(String(value))){C.setChoice(rec,C.providerOf(rec,value));rec[d.field]=C.bareModel(value);
         renderForm();refreshPlan();const f=root.querySelector(`[data-field="${d.field}"]`);if(f){f.focus();f.setSelectionRange(f.value.length,f.value.length);}return;}   // the provider the prefix named, and whether it is set
-      else if(d.field==='provider'){C.setChoice(rec,value);renderForm();refreshPlan();return;}
-      else if(d.field==='judge_provider'||d.field==='simulator_provider'){C.setRoleChoice(rec,d.field.split('_')[0],value);renderForm();refreshPlan();return;}   // its models, levels and Served by follow it   // whether it is set in Settings, and the names a runner's models are sent as, follow the provider
-      else rec[d.field]=value;
+      else rec[d.field]=value;   // a provider, and the standard's fields: stages.on
       if(el.list?.id==='nb-paths')nulliusDirectories(el);
     }else if(d.minutes){C.setPhaseMinutes(rec,d.minutes,el.value===''?'':Number(el.value));const row=el.closest('tr');if(row){const m=row.querySelector('.nb-mono');const t=C.effectiveTimeouts(rec);const p=t&&t.phases.find(x=>x.key===d.minutes);if(m&&p)m.textContent='×'+p.multiplier;}refreshPlan();return;}
     else if(d.customAgent!==undefined){rec.customAgents[Number(d.customAgent)]=el.value;refreshPlan();return;}

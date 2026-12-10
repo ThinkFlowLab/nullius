@@ -1098,10 +1098,11 @@
   const benchKey = r => isStandard(r) ? (standardBench(r) || {}).key || r.benchmark : r.benchmark;
   // The page keeps what is on screen as a draft in the browser. Pure halves:
   // the page owns the storage. A draft does not come back when the page was
-  // opened for something else - a prefill from a run, or a run's own recipe.
+  // opened for something else - a prefill from a run, or a run's own recipe. `page`: what a page keeps beside its
+  // recipe (the Playground's ticks and unsaved task), and a page with no recipe yet keeps that alone.
   const OPENED_FOR = ['run','like','saved','dataset','model','agent','n_tasks','standard','other','others','limit'];
   function packDraft(state) {
-    return JSON.stringify({version: 1, at: new Date().toISOString(), recipe: state.recipe, step: state.step, steps: STEPS.length, first: 'benchmark', tab: state.tab, saved: state.saved || ''});
+    return JSON.stringify({version: 1, at: new Date().toISOString(), recipe: state.recipe, step: state.step, steps: STEPS.length, first: 'benchmark', tab: state.tab, saved: state.saved || '', page: state.page});
   }
   function unpackDraft(text, query, notes) {
     if (!text || Object.keys(query || {}).some(k => OPENED_FOR.includes(k))) return null;
@@ -1113,8 +1114,8 @@
       let step = Number.isInteger(d.step) ? d.step + (had < STEPS.length - 1 ? 1 : 0) : 0;
       if (Number.isInteger(d.step) && had < STEPS.length && step >= STEP.setup) step += 1;
       if (d.first !== 'benchmark' && (step === 0 || step === 1)) step = 1 - step;   // a draft from when the runner came first
-      return {recipe: fromJSON(d.recipe, notes), step: Math.min(step, STEP.review), tab: typeof d.tab === 'string' ? d.tab : 'select',
-        at: String(d.at || ''), saved: typeof d.saved === 'string' ? d.saved : ''};
+      return {recipe: d.recipe ? fromJSON(d.recipe, notes) : null, step: Math.min(step, STEP.review), tab: typeof d.tab === 'string' ? d.tab : 'select',
+        at: String(d.at || ''), saved: typeof d.saved === 'string' ? d.saved : '', page: d.page && typeof d.page === 'object' ? d.page : {}};
     } catch (e) { return e && e.message === RUNNER_GONE ? {recipe: null, gone: RUNNER_GONE} : null; }
   }
   // What a recipe's Delete asks before anything goes, on the Recipes page and in the builder's Saved recipes; `h` names its dialog.
