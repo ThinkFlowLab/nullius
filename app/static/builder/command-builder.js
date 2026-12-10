@@ -442,14 +442,14 @@
     const head = C.datasetsOf(rec).length > 1 ? esc(x.label) + ': which tasks?' : 'Which tasks?';
     return `<div class="nb-sectionhead std-sethead"><h3>${head}</h3><a class="btn ghost sm" href="${page}${picked ? '?set=' + encodeURIComponent(picked.name) : ''}">${picked ? 'Open ' + esc(picked.name) : 'Choose its tasks'} <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></div>` + choice;
   }
-  // A chosen dataset's own list of its tasks (units, the Playground's ticks), when no task set takes its place: how many
-  // it lists, 0 for none; shown chosen beside all of them, as Review counts it
-  const listedOf = (rec, id) => !(rec.task_sets || {})[id] && Array.isArray((rec.units || {})[id]) ? new Set(rec.units[id]).size : 0;
-  const listedTile = (x, n, u) => tile({attr: 'std-units', key: x.id, on: true, title: 'Listed', meta: n + ' ' + (n === 1 ? u.noun : u.nouns)});
   // a dataset's proofs as its card shows them: its controls, then whether its ids are stable and nothing leaks; none
   // for a person's own tasks (origin custom), which have nothing to prove
   const datasetChecks = (b, x) => b.origin === 'custom' ? '' : (x.controls || []).map(c => controlChip(c)).join('') + checkChip('stable', (x.proofs || {}).units, (x.failed || {}).units, 'the same ids twice, each unique')
     + ((b.controls || []).some(c => c.key === 'oracle') ? checkChip('no leak', (x.proofs || {}).leak, (x.failed || {}).leak, 'nothing of the reference shows before the run') : '');
+  // A chosen dataset's own list of its tasks (units, the Playground's ticks), when no task set takes its place: how many
+  // it lists, 0 for none; shown chosen beside all of them, as Review counts it
+  const listedOf = (rec, id) => !(rec.task_sets || {})[id] && Array.isArray((rec.units || {})[id]) ? new Set(rec.units[id]).size : 0;
+  const listedTile = (x, n, u) => tile({attr: 'std-units', key: x.id, on: true, title: 'Listed', meta: n + ' ' + (n === 1 ? u.noun : u.nouns)});
   // Which tasks? of a benchmark whose lists are cut from one (subset_of): all of it, the benchmark's own sets (its
   // lists cut from it), then the user's sets of any of them. A choice names the list the run runs (data-was: the
   // one chosen before) and, for a user's set, the set
