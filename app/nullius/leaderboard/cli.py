@@ -65,7 +65,7 @@ def _lines(result, row):
     own = row["suite"]
     if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
         yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{own['n']} tasks · {own['supported']} supported"
-               f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] for b in own['benchmarks'])}" if own["benchmarks"] else "")
+               f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] + (f" ({b['why']})" if b.get('why') else '') for b in own['benchmarks'])}" if own["benchmarks"] else "")
                + f" · {own['unmeasured']} unmeasured")
         if own["supported"] < own["n"]:
             yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{own['supported']} supported"

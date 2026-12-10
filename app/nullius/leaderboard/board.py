@@ -10,11 +10,10 @@ here is a row; hidden by default, as the charts draw only agents with runs.
 
 ``suite``: one version of a suite (``runner.suites``). The board is then that suite's: the tasks of its list alone,
 whichever run evaluated them; every other rule is the board's own. There alone, a judge or a simulator on a provider
-of its own is no other row (a suite run names one for the members that call it alone), and a member run by its own
-procedure counts in the row of the suite run that launched it (``standard.suite``: its participant, under the same
-launch). Each row with a run holds ``suite``: its rates over the suite's every task, the members its runs record as
-unsupported for it (``unsupported``) and the tasks it did not measure counted as misses, beside its ``adjusted``
-rates over the tasks it fits (``projection``). Its Suite Resolved ranks the rows in either view (``rank``) and
+of its own is no other row (a suite run names one for the members that call it alone). Each row with a run holds
+``suite``: its rates over the suite's every task, the members its runs record as unsupported for it (``unsupported``,
+those run by their own procedure among them) and the tasks it did not measure counted as misses, beside its
+``adjusted`` rates over the tasks it fits (``projection``). Its Suite Resolved ranks the rows in either view (``rank``) and
 orders them; the axes and Overall compare as anywhere, unranked.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
@@ -83,6 +82,14 @@ def unsupported(suite, benchmarks, rows) -> dict:
     return out
 
 
+def _why(suite, benchmarks, runs, bench) -> str:
+    """Why the row's suite runs record this unsupported benchmark version, as the record says it."""
+    tasks = _tasks(suite, benchmarks)
+    return next((x["why"] for j in runs if _of(j, suite) and isinstance(j.suite.get("unsupported"), list) for x in j.suite["unsupported"]
+                 if isinstance(x, dict) and isinstance(x.get("why"), str) and x.get("member") in tasks
+                 and tasks[x["member"]][0][:2] == (bench["benchmark"], bench["version"])), "")
+
+
 def row_identity(job):
     identity = job.identity
     # a run names its agent as the user chose it: "codex", or "codex@2.2.2" for a version of it
@@ -128,29 +135,14 @@ def _rows(jobs, agents, suite=None, never_run="hide"):
     ``never_run`` is ``show``. ``suite``: its board's rows (the module's docstring)."""
     agents = [a for a in agents if not a.get("example") and a["key"] not in ("nop", "oracle")]
     agents_by = {a["key"]: a for a in agents}
-    grouped, identities, launched, own = {}, {}, {}, []
+    grouped, identities = {}, {}
     for job in jobs:
         identity = {k: v for k, v in row_identity(job).items() if not suite or k != "role_providers"}
-        if not projection.eligible(job):
-            continue
-        who = str(job.suite.get("participant") or "") if suite and _of(job, suite) else ""
-        if identity["agent"] not in agents_by:
-            if definitions.split(who)[0] in agents_by:      # a member run by its own procedure: its suite run's row
-                own.append((job, identity, who))
+        if not projection.eligible(job) or identity["agent"] not in agents_by:
             continue
         key = key_for(identity)
         grouped.setdefault(key, []).append(job)
         identities[key] = identity
-        if who:
-            launched.setdefault((job.launch_id, who), key)
-    for job, identity, who in own:
-        key = launched.get((job.launch_id, who))
-        if key is None:                          # no other member of its suite run is here: a row of its participant
-            agent, version = definitions.split(who)
-            identity = dict(identity, agent=agent, version=version or agents_by[agent].get("_version", ""))
-            key = key_for(identity)
-            identities[key] = identity
-        grouped.setdefault(key, []).append(job)
     measured_agents = {identity["agent"] for identity in identities.values()}
     for agent in agents if never_run == "show" else ():
         if agent.get("_version", "") != agent.get("_default", agent.get("_version", "")):
@@ -241,7 +233,8 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
                "warnings": [w for w in projected["warnings"] if ": set aside, " not in w],
                "coverage": projected["coverage"], "shared": projected["shared"], "every": projected["every"],
                # a row with no run has no Suite line: a catalogue agent never run, as on any board
-               "suite": dict(projected["suite"], benchmarks=[dict(b, name=name(b["benchmark"], b["version"])) for b in projected["suite"]["benchmarks"]])
+               "suite": dict(projected["suite"], benchmarks=[dict(b, name=name(b["benchmark"], b["version"]), why=_why(suite, benchmarks, runs, b))
+                                                             for b in projected["suite"]["benchmarks"]])
                         if projected["suite"] and runs else None}
         for view in TASKS:
             if row[view]:

@@ -225,7 +225,7 @@ class Unsupported(unittest.TestCase):
         return got, {r["agent"]: r for r in got["rows"] if r["has_runs"]}
 
     GOOSE = {"n": 5, "resolved": .6, "mean_score": .6, "supported": 3, "unsupported": 2, "unmeasured": 0,
-             "adjusted": {"n": 3, "resolved": 1, "mean_score": 1}, "benchmarks": [{"benchmark": "desk", "version": "d1", "name": "Desk d1"}]}
+             "adjusted": {"n": 3, "resolved": 1, "mean_score": 1}, "benchmarks": [{"benchmark": "desk", "version": "d1", "name": "Desk d1", "why": "needs a desktop"}]}
 
     def test_the_suite_line_counts_every_task_with_the_unsupported_ones_apart_and_the_adjusted_rates(self):
         got, rows = self.build(suite=self.SUITE)
@@ -235,14 +235,14 @@ class Unsupported(unittest.TestCase):
         # the axes compare the measured tasks, as anywhere: Goose's own three, never ranked on the record
         self.assertEqual((rows["goose"]["every"]["overall"]["capabilities"]["n"], rows["goose"]["evaluated"]), (3, 3))
         lines = list(cli._lines(got, rows["goose"]))
-        self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 · 0 unmeasured", lines)
+        self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 (needs a desktop) · 0 unmeasured", lines)
         self.assertIn("  Suite adjusted: 100% · mean score 100% · 3 supported", lines)
         self.assertFalse(any("Suite adjusted" in line for line in cli._lines(got, rows["codex"])))
 
     def test_an_unsupported_member_whose_pin_is_gone_is_named_by_its_benchmark(self):
         gone = dict(self.SUITE, members=[self.SUITE["members"][0], dict(self.SUITE["members"][1], version="d9")])
         _, rows = self.build(suite=gone)
-        self.assertEqual(rows["goose"]["suite"]["benchmarks"], [{"benchmark": "desk", "version": "d9", "name": "Desk d9"}])
+        self.assertEqual(rows["goose"]["suite"]["benchmarks"], [{"benchmark": "desk", "version": "d9", "name": "Desk d9", "why": "needs a desktop"}])
 
     def test_hiding_a_version_or_a_run_never_shrinks_the_suite_its_tasks_read_unmeasured(self):
         for hidden in ({"hide_versions": ["desk@d1"]}, {"hide_runs": ["desk"]}):
@@ -312,20 +312,19 @@ class Unsupported(unittest.TestCase):
         self.assertEqual(self.build(suite=self.SUITE)[1]["goose"]["suite"], self.GOOSE)
         self.assertNotIn("three", [r["id"] for r in self.build(suite=self.SUITE)[0]["runs"]])
 
-    def test_a_member_run_by_its_own_procedure_counts_in_the_row_of_the_suite_run_that_launched_it(self):
-        # Goose's suite run: Shop by Goose, Desk by Desk's own procedure, both under one launch
+    def test_a_member_run_by_its_own_procedure_is_unsupported_for_the_agent_and_its_run_in_no_row(self):
+        # Goose's suite run: Shop by Goose, Desk by Desk's own procedure, recorded unsupported for Goose
         own = self.desk({"x": "resolved", "y": "agent_error"}, agent="original", name="own")
-        own = replace(own, launch_id="L", suite=self.mark("desk.all", participant="goose"))
-        self.jobs[2] = replace(self.jobs[2], launch_id="L", suite=self.mark("shop.retail", participant="goose"))
-        self.jobs.append(own)
+        record = self.mark("desk.all", participant="goose", unsupported=[{"member": "desk.all", "why": "run by its own procedure"}])
+        self.jobs[2] = replace(self.jobs[2], launch_id="L", suite=dict(record, member="shop.retail"))
+        self.jobs.append(replace(own, launch_id="L", suite=record))
         got, rows = self.build(suite=self.SUITE)
         self.assertEqual(sorted(r["agent"] for r in got["rows"] if r["has_runs"]), ["codex", "goose"])
-        self.assertEqual((sorted(rows["goose"]["runs"]), {k: rows["goose"]["suite"][k] for k in ("resolved", "supported", "unmeasured")}),
-                         (["own", "two"], {"resolved": .8, "supported": 5, "unmeasured": 0}))
-        # alone in the workspace, it is still a row of its participant; outside a suite's board, of nobody
-        self.jobs = [own]
-        got, rows = self.build(suite=self.SUITE)
-        self.assertEqual((rows["goose"]["runs"], rows["goose"]["suite"]["resolved"]), (["own"], .2))
+        said = dict(self.GOOSE, benchmarks=[dict(self.GOOSE["benchmarks"][0], why="run by its own procedure")])
+        self.assertEqual((rows["goose"]["runs"], rows["goose"]["suite"]), (["two"], said))
+        # alone in the workspace, it is nobody's row, on a suite's board or any
+        self.jobs = [self.jobs[-1]]
+        self.assertEqual(self.build(suite=self.SUITE)[1], {})
         self.assertEqual(self.build()[1], {})
 
     def test_under_a_suite_a_judge_on_its_own_provider_is_no_other_row_a_backend_still_is(self):

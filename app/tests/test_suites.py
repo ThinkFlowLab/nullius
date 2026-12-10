@@ -376,6 +376,18 @@ class TheSuiteRun(Scratch):
                          [{"key": "demo", "version": "2026-12", "member": m, "participant": "fake", "model": "gpt-5-mini",
                            "unsupported": [{"member": "fakememo.all", "why": why}]} for m in ("fakebench.all", "fakebench.more")])
 
+    def test_a_member_run_by_its_own_procedure_runs_and_is_recorded_unsupported_for_the_participant(self):
+        self.suite(MEMBERS, settings={"fakejudged": {"setup": "model"}})
+        self.defs["benchmark"][2] = dict(self.defs["benchmark"][2], setups={"model": {}})
+        seen = self.faked(False, False, False)
+        with mock.patch.object(definitions, "setup", lambda b, which, *a: ({"key": which}, "")):
+            code, said = self.go("fake", "--model", "m", "--unsandboxed")
+        self.assertEqual(code, 0, said)
+        self.assertIn("run 3 of 3: nightly__fakejudged.all", said)
+        self.assertNotIn("unsupported", "\n".join(said))                # said as run, not as unsupported
+        self.assertEqual([(x["other"], x["suite"]["unsupported"]) for x in seen],
+                         [(o, [{"member": "fakejudged.all", "why": "run by its own procedure"}]) for o in ("fake", "fake", "model")])
+
     def test_a_module_runs_the_members_it_fits_and_the_others_are_unsupported_for_it(self):
         self.defs["module"] = [definitions.get("module", "fakemem", ROOT)]
         self.suite(TASKS)

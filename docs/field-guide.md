@@ -348,8 +348,8 @@ workspace evaluated them: a run of the same tasks outside the suite counts.
   Unsupported, and unmeasured (supported, no verdict: a setup error, a hidden
   run, for example).
 - *Suite adjusted*: the rates over the supported tasks, an unmeasured one a miss.
-- A member run by its own procedure counts in the row of the agent whose suite
-  run launched it.
+- A member the suite gives its own procedure is Unsupported for every agent:
+  its run is in no agent's row.
 - A judge or user simulator on a provider of its own is no other row there.
 - Outside a suite's scope nothing is Unsupported.
 
