@@ -418,7 +418,7 @@ class Choices(unittest.TestCase):
         d = defs()
         d["agent"][0]["options"] = {"feature_flag": {"label": "Readable option name", "default": "off", "values": ["off", "on"], "names": {"off": "Disabled", "on": "Enabled"}},
                                     "plain_option": {"default": "default", "values": ["default"]}}
-        with patch.object(recipe, "_all", lambda: d):
+        with patch.object(recipe, "_all", lambda: d), patch.object(recipe.suites, "load", return_value=([], [])):   # a bundled suite is no benchmark of these
             c = recipe.choices()
         self.assertEqual([b["key"] for b in c["benchmarks"]], ["fakebench", "fakememo"])
         self.assertEqual(c["fits"], {"fakebench": {"fake": []}, "fakememo": {"fakemem": []}})

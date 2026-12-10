@@ -172,8 +172,9 @@ class EveryRoute(unittest.TestCase):
                 # `/benchmarks/<key>` shares it with the artifact route but means a benchmark
                 if raw == "/benchmarks/<key>":
                     local["key"] = catalog.load().listed_benchmarks[0].key
-                if raw == "/suites/<key>":             # none is bundled: the fixture's, a user entry (test_suite_routes covers its page)
-                    self.skipTest("no suite is bundled")
+                if raw == "/suites/<key>":
+                    from nullius.standard.runner import suites
+                    local["key"] = suites.load()[0][0]["key"]
                 # an agent's or a Module's page is the standard's definition of that key
                 if raw in ("/agents/<key>", "/modules/<key>", "/features/<key>"):
                     from nullius.standard.contract import definitions

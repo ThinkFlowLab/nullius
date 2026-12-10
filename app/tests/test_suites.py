@@ -54,6 +54,11 @@ class Scratch(unittest.TestCase):
             "versions": {"2026-12": {"tasks": "2026-12.json", **({"settings": settings} if settings else {})}}}))
         return suites.find(key)
 
+    def mine(self):
+        """``suites.load()`` with the bundled suites left out: this test's own, whatever the catalogue bundles."""
+        found, bad = suites.load()
+        return [s for s in found if s["_here"].startswith(str(self.tmp))], bad
+
     def recipe(self, **kw):
         s = suites.find(kw.get("benchmark", "demo"))                # every member, said: a launch names what it takes
         return dict({"version": 1, "harness": "standard", "name": "demo-run", "benchmark": "demo", "others": ["fake"], "provider": "openai",
@@ -96,23 +101,23 @@ class TheEntry(Scratch):
         for key, bad in (("v2-rc.1", []), ("a@b", ["suite demo: version a@b: a version's key, as a benchmark's"])):
             d = json.loads(entry.read_text())
             entry.write_text(json.dumps(dict(d, default=key, versions={key: next(iter(d["versions"].values()))})))
-            self.assertEqual(([x["version"] for x in suites.load()[0]], suites.load()[1]), ([] if bad else [key], bad))
+            self.assertEqual(([x["version"] for x in self.mine()[0]], self.mine()[1]), ([] if bad else [key], bad))
 
     def test_a_suite_named_as_a_benchmark_is_left_out_and_said(self):
         (self.tmp / "catalogue" / "benchmarks" / "demo").mkdir(parents=True)
         self.assertIsNone(self.suite())
-        self.assertEqual(suites.load(), ([], ["suite demo: a benchmark has this key: give the suite another"]))
+        self.assertEqual(self.mine(), ([], ["suite demo: a benchmark has this key: give the suite another"]))
         self.suite(key="gsm8k")                                           # a bundled benchmark's key
         self.assertIn("suite gsm8k: a benchmark has this key: give the suite another", suites.load()[1])
         self.assertIsNone(suites.find("gsm8k"))
 
     def test_the_fixture_suite_finds_every_member_at_its_pin(self):
         shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "suites"), self.tmp / "catalogue" / "suites")
-        found, bad = suites.load()
+        found, bad = self.mine()
         self.assertEqual(([s["ref"] for s in found], bad), (["smoke"], []))
         self.assertFalse([g["gone"] for g in suites.groups(found[0], definitions.load("benchmark", every=True)[0]) if g["gone"]])
         with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": str(self.tmp / "none")}):
-            self.assertEqual(suites.load(), ([], []))                     # none is bundled
+            self.assertNotIn("smoke", [s["key"] for s in suites.load()[0]])   # the fixture is not bundled
 
 
 MEMBERS = TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}]

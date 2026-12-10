@@ -1,6 +1,6 @@
 """A suite on its pages and from the builder: a group of the Benchmarks page, its own page, Review of its members, and a
 Run that starts one run of the suite command for each participant, a shard of it on each machine.
-The suite is the fixture's (tests/fixtures/suites), a user entry here: none is bundled."""
+The suite is the fixture's (tests/fixtures/suites), a user entry here."""
 from __future__ import annotations
 
 import argparse

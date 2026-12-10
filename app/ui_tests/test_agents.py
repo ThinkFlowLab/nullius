@@ -17,6 +17,7 @@ from unittest.mock import ANY, patch
 
 from nullius import execution
 from nullius.standard.contract import definitions
+from nullius.standard.runner import suites
 from .test_routes import web
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "standard", "catalogue")
@@ -439,6 +440,7 @@ class BuilderStandard(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"HOSTS": "me@bench", "RUNS_DIR": str(self.tmp / "runs"), "OPENAI_API_KEY": "sk-test-0123456789",
                                                          "OPENROUTER_API_KEY": "", "MODEL_API_URL": ""}))
         self.stack.enter_context(patch.object(definitions, "load", fixture_load))
+        self.stack.enter_context(patch.object(suites, "load", return_value=([], [])))          # a bundled suite's members are none of the fixture's
         self.stack.enter_context(patch.object(web.execute, "docker_problem", lambda: None))     # this machine's docker, said usable
         self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
         self.started = []
