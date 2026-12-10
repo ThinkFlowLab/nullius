@@ -214,6 +214,13 @@ class Records(unittest.TestCase):
         self.assertEqual((cfg["agents"][0]["name"], cfg["standard"]["setup"]["agent"], cfg["standard"]["plugged"]), ("openai-cua", "openai-cua", "original"))
         self.assertEqual(parse.parse_job(d).agent_name, "openai-cua")
 
+    def test_named_pipeline_choices_keep_the_declared_kind(self):
+        b = copy.deepcopy(bench())
+        b["setups"]["original"]["answerer"] = "pipeline"
+        other, why = definitions.setup(b, "model", "any-model", "custom", "openai_cua")
+        self.assertEqual(why, "")
+        self.assertEqual((other["agent"], other["answerer"]), ("openai-cua", "pipeline"))
+
     def test_a_job_from_before_is_named_by_its_agent_option(self):
         other, _ = definitions.setup(bench(), "original", "computer-use-preview", "openrouter", "openai_cua")
         other.pop("agent")                                   # as a job written before its agent was recorded

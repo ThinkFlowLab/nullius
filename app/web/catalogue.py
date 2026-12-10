@@ -112,7 +112,7 @@ def _card(row, sheet) -> dict:
             "tasks": {"text": tasks, "label": "Tasks", "title": "Tasks per dataset" if unit == "tasks each" else "Tasks", "value": tasks.replace(",", "").split("–")[-1]},
             "versions": {v: {"text": n, "label": "Tasks", "title": "Tasks per dataset" if u == "tasks each" else "Tasks"} for v, (n, u) in row["versions"].items()},
             "datasets": {"text": len(ds), "label": "Datasets" if len(ds) != 1 else "Dataset"},
-            "evaluates": {"text": EVALUATES[row["evaluates"]], "value": standard_definitions.names.wire(row["evaluates"]), "title": f"{row['kind'].capitalize()} Modules" if row["kind"] else ""},
+            "evaluates": [{"text": EVALUATES[k], "value": standard_definitions.names.wire(k), "title": f"{row['kind'].capitalize()} Modules" if row["kind"] else ""} for k in row["evaluates"]],
             "scoring": b.scoring, "blocker": b.blocker[:1].upper() + b.blocker[1:]}
 
 

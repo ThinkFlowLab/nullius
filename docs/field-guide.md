@@ -319,9 +319,9 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 ## Leaderboard
 
 The Leaderboard reads one workspace's completed runs of catalogue agents and
-benchmark setups. Model-only runs appear as **Model only**; other procedures keep
-their recorded name and benchmark version. Named reference agents are separate
-rows per benchmark, version and agent choice. Procedure options distinguish rows.
+benchmark setups. Model-only runs appear as **Model only** with their model; other procedures name
+their benchmark, recorded setup and version. Named reference agents are separate
+rows per benchmark, version and agent choice. Recorded procedure options distinguish rows and are scoped to their benchmark.
 Older setup records without an `answerer` stay outside the board; their type is
 not inferred from today's catalogue.
 Controls, example agents, preparing or running jobs and standalone Module

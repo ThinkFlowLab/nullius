@@ -26,7 +26,7 @@ class Vocabulary(unittest.TestCase):
     V1_IDS = ["better_of_two", "failure_cause", "task_completed", "transcript_quality", "user_facing_answer"]
 
     def test_the_ids_and_the_api_shape(self):
-        self.assertEqual(questions.VERSION, "judgement.questions.v3"); self.assertEqual(questions.EARLIER, ("judgement.questions.v2", "judgement.questions.v1"))
+        self.assertEqual(questions.VERSION, "judgement.questions.v2"); self.assertEqual(questions.EARLIER, ("judgement.questions.v1",))
         self.assertTrue(set(self.V1_IDS) <= set(questions.QUESTIONS))                                   # v2 keeps every v1 id a record can carry
         self.assertEqual(questions.for_trial(resolved=True)[:3], ["task_completed", "transcript_quality", "user_facing_answer"])
         self.assertEqual(questions.for_trial(resolved=False)[:4], ["task_completed", "failure_cause", "transcript_quality", "user_facing_answer"])
@@ -71,11 +71,8 @@ class Vocabulary(unittest.TestCase):
 
     def test_the_measured_floors_are_read_from_the_file_the_harness_writes(self):
         from unittest.mock import patch
-        with patch.object(questions, "_FLOORS", {"vocabulary": questions.VERSION, "floors": {"repeated_failed_action": {"spread": 0.09, "k": 3, "groups": 29}}}):
+        with patch.object(questions, "_FLOORS", {"floors": {"repeated_failed_action": {"spread": 0.09, "k": 3, "groups": 29}}}):
             self.assertEqual(questions.floor_of("repeated_failed_action"), 0.09); self.assertIsNone(questions.floor_of("task_completed"))
-        with patch.object(questions, "_FLOORS", {"vocabulary": "judgement.questions.v2", "floors": {"repeated_failed_action": {"spread": 0.09}}}):
-            self.assertIsNone(questions.floor_of("repeated_failed_action"))
-            self.assertEqual(questions.floor_of("repeated_failed_action", "judgement.questions.v2"), 0.09)
         with patch.object(questions, "_FLOORS", None), patch("os.path.dirname", return_value="/nowhere"):
             self.assertEqual(questions.floors(), {"floors": {}}); self.assertIsNone(questions.floor_of("repeated_failed_action"))   # no file: nothing measured, nothing undecided
         questions._FLOORS = None
@@ -119,7 +116,7 @@ class Client(unittest.TestCase):
             "not_a_question": {"type": "noul", "noul": 1.0}}}
         seen, post = self.answer(200, payload)
         rec = client.ask("the state", ["task_completed", "failure_cause", "transcript_quality"], KEY, truncated=False, post=post)
-        self.assertEqual(rec["questions"], "judgement.questions.v3"); self.assertEqual(rec["judge"], {"provider": "typesafe.ai", "model": "jev-latest"})
+        self.assertEqual(rec["questions"], "judgement.questions.v2"); self.assertEqual(rec["judge"], {"provider": "typesafe.ai", "model": "jev-latest"})
         self.assertRegex(rec["asked_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"); self.assertEqual((rec["state_chars"], rec["truncated"]), (9, False))
         self.assertEqual(rec["answers"]["task_completed"], {"noul": 0.93})
         self.assertEqual(rec["answers"]["failure_cause"]["choice"], "rate_limit_or_timeout"); self.assertEqual(rec["answers"]["failure_cause"]["probabilities"]["rate_limit_or_timeout"], 0.81)
@@ -216,7 +213,7 @@ class Versions(unittest.TestCase):
         return {"questions": version, "judge": {"provider": "typesafe.ai", "model": "jev-latest"}, "asked_at": "2026-09-17T09:00:00Z",
                 "state_chars": 10, "truncated": False, "answers": answers, "usage": {"input_tokens": 1, "output_tokens": 1}}
 
-    def test_v1_and_current_coexist_and_the_read_prefers_the_current(self):
+    def test_v1_and_v2_coexist_and_the_read_prefers_the_current(self):
         d = str(self.tmp)
         store.save(d, "job", "t", self.record("judgement.questions.v1", task_completed={"noul": 0.2}))
         got = store.load(d, "job", "t")
@@ -224,23 +221,13 @@ class Versions(unittest.TestCase):
         self.assertEqual(store.for_job(d, "job", {"t": None})["t"]["questions"], "judgement.questions.v1")
         store.save(d, "job", "t", self.record(questions.VERSION, task_completed={"noul": 0.9}))
         data = json.loads((self.tmp / "judgements" / "job" / "t.json").read_text())
-        self.assertEqual(sorted(data), ["judgement.questions.v1", "judgement.questions.v3"])                        # both kept in one file
+        self.assertEqual(sorted(data), ["judgement.questions.v1", "judgement.questions.v2"])                        # both kept in one file
         self.assertEqual(data["judgement.questions.v1"]["answers"]["task_completed"]["noul"], 0.2)
         got = store.load(d, "job", "t")
-        self.assertEqual((got["questions"], got["answers"]["task_completed"]["noul"]), ("judgement.questions.v3", 0.9)); self.assertTrue(store.is_current(got))
+        self.assertEqual((got["questions"], got["answers"]["task_completed"]["noul"]), ("judgement.questions.v2", 0.9)); self.assertTrue(store.is_current(got))
         self.assertEqual(store.load(d, "job", "t", version="judgement.questions.v1")["answers"]["task_completed"]["noul"], 0.2)
-        self.assertEqual(store.for_job(d, "job", {"t": None})["t"]["questions"], "judgement.questions.v3")
+        self.assertEqual(store.for_job(d, "job", {"t": None})["t"]["questions"], "judgement.questions.v2")
         self.assertFalse(store.is_current(None))
-
-    def test_v2_stays_readable_beside_the_generalized_questions(self):
-        d = str(self.tmp)
-        store.save(d, "job", "t", self.record("judgement.questions.v2", task_completed={"noul": 0.4}))
-        earlier = store.load(d, "job", "t")
-        self.assertEqual(earlier["questions"], "judgement.questions.v2")
-        self.assertFalse(store.is_current(earlier))
-        store.save(d, "job", "t", self.record(questions.VERSION, task_completed={"noul": 0.8}))
-        self.assertEqual(store.load(d, "job", "t")["questions"], questions.VERSION)
-        self.assertEqual(store.load(d, "job", "t", version="judgement.questions.v2")["answers"]["task_completed"]["noul"], 0.4)
 
     def test_a_record_is_the_try_it_judged_and_no_retry_under_its_name(self):
         """A retry runs an attempt again under its trial's name: what was asked

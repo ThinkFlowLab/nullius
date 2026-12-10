@@ -105,16 +105,19 @@ def row_identity(job):
     procedure = setup.get("answerer") in ("model", "agent", "pipeline") and agent in ("original", "model")
     if procedure:
         agent = "setup:model" if setup["answerer"] == "model" else "setup:" + setup["answerer"] + ":" + identity.get("benchmark", "unknown")
-        if setup["answerer"] == "agent" and setup.get("agent"):
+        if setup["answerer"] != "model" and setup.get("agent"):
             agent += ":" + setup["agent"]
         version = "" if setup.get("answerer") == "model" else identity.get("benchmark_version", "")
     # which tasks, how many at a time, the whole run's spending cap and retries after an infrastructure
     # failure change coverage, never how a task is done
     limits = {k: v for k, v in identity.get("limits", {}).items()
               if k not in ("repeat", "n_tasks", "task_names", "sample", "seed", "concurrency", "max_usd", "retries")}
+    options = identity.get("benchmark_options") if procedure else identity.get("agent_options")
+    if procedure:
+        options = {identity.get("benchmark", "unknown"): options} if options else None
     return {"agent": agent, "version": version if procedure else version or identity.get("agent_version", job.agent_version),
             "model": identity.get("model", job.model_name), "effort": job.reasoning_effort,
-            "provider": identity.get("provider"), "options": identity.get("benchmark_options") if procedure else identity.get("agent_options"),
+            "provider": identity.get("provider"), "options": options,
             "backend": identity.get("backend") or job.launch.get("environment"), "limits": limits,
             # a judge or user simulator on a provider of its own is another row; a run without one keeps its key
             **({"role_providers": identity["role_providers"]} if identity.get("role_providers") else {})}
@@ -290,8 +293,17 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         identity, projected = identities[key], got["rows"][key]
         agent = agents_by.get(identity["agent"]) or {"label": runs[0].agent_label}
         matching = next((a for a in agents if a["key"] == identity["agent"] and a.get("_version", "") == identity["version"]), None)
-        row = {"key": key, "agent": identity["agent"], "name": agent["label"], "company": agent.get("company", ""),
-               "version": identity["version"], "version_label": definitions.version_label(matching) if matching else identity["version"],
+        title = agent["label"]
+        version_label = definitions.version_label(matching) if matching else identity["version"]
+        if identity["agent"].startswith("setup:"):
+            if identity["agent"] == "setup:model":
+                title = " · ".join(filter(None, (title, identity.get("model"))))
+            else:
+                benchmark = runs[0].identity.get("benchmark", "unknown")
+                title = f"{titles.get(benchmark, benchmark)} · {title}"
+                version_label = names.get((benchmark, identity["version"]), ("", ""))[1] or identity["version"][:7]
+        row = {"key": key, "agent": identity["agent"], "name": title, "company": agent.get("company", ""),
+               "version": identity["version"], "version_label": version_label,
                "identity": identity, "has_runs": bool(runs), "runs": projected["runs"], "evaluated": projected["evaluated"], "rank": {},
                # a run set aside is said once for its benchmark version, below
                "warnings": [w for w in projected["warnings"] if ": set aside, " not in w],

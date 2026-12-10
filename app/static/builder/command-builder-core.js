@@ -604,7 +604,7 @@
   // selected tasks declare. The catalogue records those declarations where a
   // real run has shown them (phase timeout_sec on the feed ÷ the run's
   // multiplier); a benchmark without a recording gets no numbers, only the rule.
-  const PHASES = [['env_setup', 'Environment setup'], ['agent_setup', 'Agent setup'], ['agent_run', 'Agent'], ['verify', 'Verifier']];
+  const PHASES = [['env_setup', 'Environment setup'], ['agent_setup', 'Agent setup'], ['agent_run', 'Execution'], ['verify', 'Verifier']];
   function declaredTimeouts(r) {
     const t = schema.benchmarks.find(b => b.key === r.benchmark)?.timeouts;
     return t && PHASES.every(([k]) => Number.isFinite(Number(t[k])) && Number(t[k]) > 0) ? t : null;

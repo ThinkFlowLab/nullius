@@ -1,6 +1,6 @@
 # Judgement
 
-A judge model answers fixed questions about a trial, beside the evidence and never in its place. Model-only answers, agents and pipelines use the same questions; a direct answer needs no account of actions unless the task asks for one. Recorded setup metadata accompanies the evidence when available; the transcript role `agent` alone does not establish an agent loop.
+A judge model answers fixed questions about a trial, beside the evidence and never in its place. Model-only answers, agents and pipelines use the existing v2 questions and measured noise floors. Recorded setup metadata accompanies the evidence when available; the transcript role `agent` alone does not establish an agent loop.
 
 Two judgements per trial, a tab each, records in `judgements/` and `judgements-llm/`.
 
@@ -72,9 +72,9 @@ Follow the evidence: a recorded rate limit is a provider's failure whatever the 
 | Where | `judgements/<job identity>/<trial>.json` below the user data directory, never in the job tree; task-instruction scores in `judgements-tasks/<dataset>/`. One record per trial and per try of a retried trial (a try that recorded no start is not judged), in every workspace that holds the job; a renamed Harbor or imported job folder is a new job |
 | Before | Records under `workspaces/<name>/judgements/` are still shown; of two for one trial, the newer. *Move judgements* (first page, or Settings › Judges) copies them into the user data directory; the old files stay. A workspace is left for later while a root, a folder or a file cannot be read, or a record belongs to no job found, to two jobs, to one still starting or to one whose files cannot be read; such a record is still shown, never copied, even by a save. It also copies records an earlier version kept for a job opened from a root ending in `/`, `.` or `..`, when exactly one job of the readable registered workspaces derives them (register the folder holding a job to bring it in); one several jobs derive is listed with them, never copied; one this version saved is never copied |
 | Deleted | With the launch they judge (*Delete launch* in Runs, [Run](builder.md#run)), unless a copy of the job is found, or a root or workspace cannot be read: the result then says which. Still lost when another run's folder cannot be searched. Refused while a workspace holding it lists roots that are not all paths: repair its `workspace.json`. Deleting a workspace keeps them, its old records and its imports' failure analyses in `judgements-of-deleted-workspaces/`; one with old records or failure analyses is refused while one of its roots, or a folder of its imports, cannot be read |
-| Version | `judgement.questions.v3`; v2 and v1 records marked *earlier* |
+| Version | `judgement.questions.v2`; v1 records marked *earlier* |
 | Cost | A batch button names its calls; each is checked against the token budget |
-| Noise floors | Each yes/no's run-to-run spread, only for the question version measured; v3 has no measured floors yet |
+| Noise floors | Each yes/no's run-to-run spread |
 
 <div class="grid cards" markdown>
 

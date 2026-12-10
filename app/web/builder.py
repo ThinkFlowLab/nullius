@@ -160,10 +160,10 @@ def _setup_card(b: dict, key: str, procedure: str) -> dict:
     """The selected version's own procedure, run by its own code: a pick card above the agents or Modules, named
     as its settings tab is."""
     x = b["setups"][key]
-    return {"pick": {"value": key}, "id": "pick-" + key, "icon": "", "title": {"text": procedure, "title": x.get("summary", "")},
+    return {"pick": {"value": key}, "id": "pick-" + key, "icon": "#i-origin", "title": {"text": procedure, "title": x.get("summary", "")},
             "search": " ".join([procedure, b["label"], "its own procedure"]), "origin": origin_tag("benchmark"), "protocol": "",
             "fit": {"text": "Can run it", "value": "fit"}, "from": {"text": b["label"], "value": "benchmark"},
-            "proves": [], "ticks": [{"text": "Default"}], "alert": None}
+            "proves": [], "default": "Default", "ticks": [], "alert": None}
 
 
 def _pick_card(b: dict, e: dict) -> dict:

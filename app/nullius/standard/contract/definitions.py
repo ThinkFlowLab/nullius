@@ -205,6 +205,13 @@ def evaluation_kind(bench):
     return "model" if family == "agent" and setup_kind(bench) == "model" else family
 
 
+def evaluation_kinds(bench):
+    """The default subject and the participants its ports accept, for catalogue filters and the CLI."""
+    kind = evaluation_kind(bench)
+    family = bench.get("family") or "agent"
+    return list(dict.fromkeys([kind, *([family] if bench.get("needs") else [])]))
+
+
 # The bound a control is held to unless it says otherwise: the null run reaches nothing, the reference everything.
 EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # How an agent is told where its model is - the relay - in its definition's
@@ -1589,7 +1596,7 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
         return None, f"{mine['label']}'s code sends what {family} models refuse: {model} is one"
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
     return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": apis_of(bench, mine)}, "key": which,
-            "label": mine["label"] if mine else setup_label(bench, which), "answerer": "agent" if mine else setup_kind(bench),
+            "label": mine["label"] if mine else setup_label(bench, which), "answerer": orig.get("answerer") or ("agent" if mine else setup_kind(bench)),
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
             "turn_seconds": orig.get("turn_seconds"), "upstream": {}, "_kind": "upstream", "_ref": which,
             "_here": bench.get("_here", "")}, ""

@@ -90,7 +90,7 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         document = response.get_json()
         setup = next(r for r in document["rows"] if r["agent"] == "setup:agent:gaia:reference")
-        self.assertEqual((setup["name"], setup["runs"], setup["evaluated"]), ("GAIA reference", ["reference"], 2))
+        self.assertEqual((setup["name"], setup["runs"], setup["evaluated"]), ("GAIA · GAIA reference", ["reference"], 2))
         self.assertEqual(json.loads(self.text("--json"))["rows"], document["rows"])
         self.assertIn("GAIA reference", self.text())
         self.assertIn("GAIA reference", self.client.get("/leaderboard").get_data(as_text=True))
