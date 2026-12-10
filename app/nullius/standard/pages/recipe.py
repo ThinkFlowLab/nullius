@@ -190,9 +190,12 @@ def _bench_page(b: dict) -> dict:
     each with its ``proven`` record on that dataset (None: not proven), and
     ``proofs``, the units and leak checks the same way (``prove.status``).
     ``beyond_whole``: a cut whose checks hold what its whole does not
-    (``prove.beyond_whole``)."""
+    (``prove.beyond_whole``). ``carried``: per check, the cut that failed it
+    where this list has no record of its own (``prove.carried``), never a
+    record of a run on this list."""
     status = prove.status(b)
     beyond = prove.beyond_whole(b, status)
+    carried = prove.carried(b, status)
     controls = [{**{k: c[k] for k in ("key", "label", "source", "from", "expect")}, "must": prove.must_score(c["expect"])}
                 for c in (definitions.control(b, w) for w in definitions.CONTROLS) if c]
     versioned = definitions.version_of(b) is not None
@@ -256,7 +259,10 @@ def _bench_page(b: dict) -> dict:
                           "subset_of": d.get("subset_of") or "",
                           # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
                           "beyond_whole": beyond[d["id"]],
-                          "controls": [dict(c, **{k: status[d["id"]][c["key"]][k] for k in ("proven", "short", "failed")})
+                          # a check a cut of it failed, where it has no record of its own: shown as not proven, never as a run
+                          "carried": carried[d["id"]],
+                          "controls": [dict(c, carried=carried[d["id"]].get(c["key"]),
+                                            **{k: status[d["id"]][c["key"]][k] for k in ("proven", "short", "failed")})
                                        for c in controls],
                           "selections": prove.selections_of(b, d["id"]),
                           "proofs": {k: status[d["id"]][k]["proven"] for k in ("units", "leak")},

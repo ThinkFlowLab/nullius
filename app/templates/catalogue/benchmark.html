@@ -61,17 +61,19 @@
 
       {% if std %}
       {#- The standard's proofs of it, per dataset (standard/proofs/prove.py): its controls as chips, their source in the title, then its units and leak checks; and Prove it, cli prove as a run. -#}
-      {% macro proof(rec, failed, expect, short='') -%}
+      {% macro proof(rec, failed, expect, short='', carried=None) -%}
         {%- if rec %}{% set notes = [short, ('over the first ' ~ rec.limit) if rec.limit, ('shard ' ~ rec.shard) if rec.shard, ('selected from ' ~ (rec.selection.name or 'units file') ~ ' · sha256 ' ~ rec.selection.sha256) if rec.selection]|select|list %}<span class="std-proof std-proof-{{ 'part' if short else 'ok' }}"{% if notes %} title="{{ notes|join(' · ') }}"{% else %} title="✓ {{ rec.passed }}"{% endif %}><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> {{ rec.passed }}{% if rec.limit %} · first {{ rec.limit }}{% endif %}</span>
         {%- elif failed and failed.value is defined %}{% set e = (failed.expect or expect or {'at_least': 1}) %}{% set k = e|list|first %}<span class="std-proof std-proof-no" title="not proven: {{ ([failed.passed] + (failed.problems or []))|select|join(' · ') }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> {{ failed.value }} {{ '>' if k == 'at_most' else '<' }} {{ e[k] }}</span>
         {%- elif failed %}<span class="std-proof std-proof-no" title="{{ (failed.problems or [])|join(' · ') or '✕ not proven' }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> not proven</span>
+        {#- no record of its own, and a list cut from it failed the check over units it holds too: it cannot come back clean either -#}
+        {%- elif carried %}<span class="std-proof std-proof-no" title="not proven on {{ carried.cut }}, a list cut from this one: {{ carried.says }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> not proven</span>
         {%- else %}<span class="std-proof std-proof-none" title="not run">not run</span>{% endif -%}
       {%- endmacro %}
       {% macro chip(c) -%}
-        <span class="std-ctl" title="{{ {'nop': 'no answer at all', 'oracle': 'the reference answers'}.get(c.key, '') }}: must score {{ c.must }} - {{ {'official': 'from the authors', 'adapter': 'from Harbor\'s adapter', 'nullius': 'made by Nullius'}.get(c.source, c.source) }}: {{ c.from }}"><b>{{ c.key }}</b>{{ proof(c.proven, c.failed, c.expect, c.short) }}</span>
+        <span class="std-ctl" title="{{ {'nop': 'no answer at all', 'oracle': 'the reference answers'}.get(c.key, '') }}: must score {{ c.must }} - {{ {'official': 'from the authors', 'adapter': 'from Harbor\'s adapter', 'nullius': 'made by Nullius'}.get(c.source, c.source) }}: {{ c.from }}"><b>{{ c.key }}</b>{{ proof(c.proven, c.failed, c.expect, c.short, c.carried) }}</span>
       {%- endmacro %}
-      {% macro check(name, says, rec, failed) -%}
-        <span class="std-ctl std-checkchip"><b>{{ name }}</b>{% if rec %}<span class="std-proof std-proof-ok" title="{{ says }} · {{ rec.passed }}"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% else %}{{ proof(rec, failed) }}{% endif %}</span>
+      {% macro check(name, says, rec, failed, carried=None) -%}
+        <span class="std-ctl std-checkchip"><b>{{ name }}</b>{% if rec %}<span class="std-proof std-proof-ok" title="{{ says }} · {{ rec.passed }}"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% else %}{{ proof(rec, failed, carried=carried) }}{% endif %}</span>
       {%- endmacro %}
       {#- One dataset's rows: its checks, then the selected units recorded under it. -#}
       {% macro proofrows(s, d) -%}
@@ -79,7 +81,7 @@
               <th scope="row">{{ d.label }}{% if d.units %}<small>{{ d.units }} {{ s.units.nouns }}</small>{% endif %}</th>
               <td><div class="std-ctls">
                 {{ check('stable', 'the same ids twice, each unique', d.proofs.units, (d.failed or {}).units) }}
-                {% if s.controls|selectattr('key', 'equalto', 'oracle')|list %}{{ check('no leak', 'nothing of the reference shows before the run', d.proofs.leak, (d.failed or {}).leak) }}{% endif %}
+                {% if s.controls|selectattr('key', 'equalto', 'oracle')|list %}{{ check('no leak', 'nothing of the reference shows before the run', d.proofs.leak, (d.failed or {}).leak, (d.carried or {}).leak) }}{% endif %}
                 {% for c in d.controls %}{{ chip(c) }}{% endfor %}
               </div>
               {%- for c in d.controls if c.proven and c.proven.job in std_jobs %}<a class="std-joblink" href="{{ url_for('job', job_id=c.proven.job) }}">{{ c.key }}'s job</a>{% endfor %}</td>

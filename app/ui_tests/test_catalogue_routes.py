@@ -250,6 +250,17 @@ class BenchmarkPage(PageCase):
         self.assertIn('class="std-proof std-proof-no"', osw)
         self.assertNotIn("std-proofcuts", self.page_html("simpleqa"))                      # no cuts: the table as it was
 
+    def test_a_check_a_cut_failed_reads_not_proven_on_the_list_it_is_cut_from(self):
+        # OSWorld1: All tasks never ran the nop, and its cut Small failed it over 39 of its 368 tasks
+        html = self.page_html("osworld1")
+        row = lambda label: re.search(r'<th scope="row">%s<.*?</tr>' % re.escape(label), html, re.S).group(0)
+        self.assertIn('<b>nop</b><span class="std-proof std-proof-no" title="not proven on Small, a list cut from this one: '
+                      '0/39 · 5 unit(s) ended in an error before the score">', row("All tasks"))
+        self.assertIn('<b>stable</b><span class="std-proof std-proof-ok"', row("All tasks"))   # its own checks stand
+        self.assertIn('<b>nop</b><span class="std-proof std-proof-ok" title="✓ 0/360">', row("Without Google Drive"))
+        # a cut that passed carries nothing up: GAIA's levels leave All levels its own records
+        self.assertIn("✓ 165/165", re.search(r'<th scope="row">Validation · All levels<.*?</tr>', self.page_html("gaia"), re.S).group(0))
+
     def test_a_benchmark_on_both_runners_opens_the_builder(self):
         self.assertEqual(self.route_case("swe-bench-verified"), "multi-route")
         html, text = self.page_html("swe-bench-verified"), self.page("swe-bench-verified")

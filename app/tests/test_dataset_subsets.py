@@ -9,6 +9,7 @@ import unittest
 
 from nullius.standard.contract import definitions
 from nullius.standard.pages import recipe
+from nullius.standard.proofs import prove
 
 
 def clean(d: dict) -> dict:
@@ -64,6 +65,19 @@ class Declared(unittest.TestCase):
         self.assertEqual(sum(x["units"] for x in b["datasets"] if x.get("subset_of")),
                          next(x["units"] for x in b["datasets"] if x["id"] == "gaia-validation"))
         self.assertEqual([p for p in definitions.problems(clean(b), "benchmark") if "subset_of" in p], [])
+
+    def test_a_cuts_failed_check_carries_up_to_the_list_it_is_cut_from(self):
+        b = definitions.get("benchmark", "osworld1")
+        every = prove.status(b)
+        self.assertIsNone(every["test_all"]["nop"]["proven"])            # All tasks never ran the nop
+        self.assertIsNone(every["test_all"]["nop"]["failed"])
+        got = prove.carried(b, every)
+        self.assertEqual(got["test_all"]["nop"]["cut"], "Small")         # Small's 39 tasks are its own
+        self.assertIn("5 unit(s) ended in an error", got["test_all"]["nop"]["says"])
+        self.assertEqual(list(got["test_all"]), ["nop"])                 # the cuts that passed carry nothing
+        self.assertEqual(got["test_small"], {})                          # and a cut carries nothing at all
+        older = definitions.get("benchmark", "osworld1@044bc33")         # there every cut passed its nop
+        self.assertEqual(prove.carried(older, prove.status(older))["test_all"], {})
 
     def test_a_run_still_names_the_list_it_runs(self):
         b = definitions.get("benchmark", "osworld1@044bc33")
