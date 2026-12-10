@@ -77,6 +77,7 @@
       title="Open the run builder with the recipe this run was started from, every setting as it was; Run gives it a new name">New run like this</a>
     {% else %}<a class="btn sm ghost" href="{{ url_for('new_run', like=job.job_id, workspace=request.args.get('workspace') or none) }}"
       title="Open the run builder with what this run recorded: its agents and their parameters, model, dataset and task filter, limits, timeouts and Harbor; anything a recipe cannot say is named there">New run like this</a>{% endif %}
+    {% if playground %}<a class="btn sm ghost" href="{{ url_for('playground', benchmark=playground) }}">Playground</a>{% endif %}
     {% set controls = feasibility_controls(job) %}{% if controls %}<a class="btn sm ghost" href="{{ url_for('feasibility_page', job_id=job.job_id) }}" title="What the {{ controls|join(' and ') }} control{{ 's' if controls|length > 1 else '' }} said about each task: can an empty solution fail and a reference solution pass">Feasibility · {{ controls|join(' + ') }}</a>{% endif %}
     {% if job.harbor_command %}<button class="btn sm ghost" type="button" data-copy="{{ job.harbor_command }}"
       title="{{ job.harbor_command }}">Copy command</button>{% endif %}

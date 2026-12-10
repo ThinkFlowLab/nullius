@@ -471,7 +471,8 @@ def job(job_id):
                            filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
                            again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
                            waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
-                           names=dict(_identity_names(j.identity), dataset=shared.names().parts(j.dataset, j.identity.get("benchmark", ""))), latency=by_call.latency(t.dir for t in j.trials))
+                           names=dict(_identity_names(j.identity), dataset=shared.names().parts(j.dataset, j.identity.get("benchmark", ""))), latency=by_call.latency(t.dir for t in j.trials),
+                           playground=_playground_of(j.identity))
 
 
 def _analysis_of(j):
@@ -542,6 +543,14 @@ def _identity_names(identity: dict) -> dict:
     return {"benchmark": standard_definitions.title(bench) if bench else " ".join(w for w in (shared.names().benchmark(key), version) if w),
             "benchmark_options": labels(bench, identity.get("benchmark_options") or {}),
             "agent_options": labels(other, identity.get("agent_options") or {})}
+
+
+def _playground_of(identity: dict) -> str:
+    """The key of the job's benchmark when the catalogue holds it now as a person's own tasks (origin custom), for the
+    link back to the Playground at it; else ""."""
+    key = (identity or {}).get("benchmark", "")
+    bench = standard_definitions.get("benchmark", key) if key else None
+    return key if bench and standard_definitions.origin_of(bench) == "custom" else ""
 
 
 def waiting_of(j, running=()) -> list:

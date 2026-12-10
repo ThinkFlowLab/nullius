@@ -16,7 +16,9 @@
       {% set wholes = std.datasets|rejectattr('subset_of')|list if std else [] %}
       {% if local and wholes %}<a class="btn ghost sm" href="{{ url_for('benchmark_tasks', key=b.key, dataset=wholes[0].id) }}">New task set</a>{% endif %}
       {% if b.citation %}<a class="btn ghost sm" href="#citation">Cite</a>{% endif %}
-      {% if editable %}<a class="btn ghost sm" href="{{ url_for('benchmark_edit', key=b.key) }}">Edit</a>{% endif %}
+      {#- a person's own tasks are edited where they are written #}
+      {% if b.origin == 'custom' %}<a class="btn ghost sm" href="{{ url_for('playground', benchmark=b.key) }}">Playground</a>
+      {% elif editable %}<a class="btn ghost sm" href="{{ url_for('benchmark_edit', key=b.key) }}">Edit</a>{% endif %}
       {#- deleting asks first, in place: the button opens the question, never a dialog #}
       {% if restore_bundle %}{% if local %}{{ use_bundle('benchmarks', b.key, csrf) }}{% endif %}
       {% elif editable and deletable %}<details class="bench-delete">

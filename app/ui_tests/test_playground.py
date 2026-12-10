@@ -213,6 +213,19 @@ class Playground(unittest.TestCase):
         self.assertEqual({t["name"]: t["id"] for t in store.read(KEY)["tasks"]}, ids)
         self.assertNotIn("Saved the task", self.get(f"/playground?benchmark={KEY}").get_data(as_text=True))   # nothing flashed for later
 
+    def test_a_job_and_the_page_of_ones_own_benchmark_link_back_to_the_playground(self):
+        from nullius.runs import parse
+        from tests.test_parse import BENCH, standard_job
+        self.assertEqual(self.save().status_code, 302)
+        jobs = [parse.parse_job(standard_job(self.tmp, "mine", [1.0], bench=dict(BENCH, key=KEY, _ref=KEY, _version=""))),
+                parse.parse_job(standard_job(self.tmp, "theirs", [1.0]))]
+        link = f'href="/playground?benchmark={KEY}">Playground</a>'
+        with patch.object(web.shared, "_jobs_for_request", return_value=jobs):
+            self.assertIn(link, self.get("/job/mine").get_data(as_text=True))
+            self.assertNotIn(">Playground</a>", self.get("/job/theirs").get_data(as_text=True))
+        self.assertIn(link, self.get(f"/benchmarks/{KEY}").get_data(as_text=True))
+        self.assertNotIn(">Playground</a>", self.get("/benchmarks/gaia").get_data(as_text=True))
+
     def test_a_write_from_another_host_or_without_the_token_is_refused(self):
         token = self.token()
         form = {"benchmark": KEY, "name": "hello", "instruction": "Say hello", "verifier": "none", "software": "base", "csrf": token}
