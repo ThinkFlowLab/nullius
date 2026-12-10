@@ -29,16 +29,16 @@
 
 {% from 'runs/_ending.html' import ending %}
 {% set sub %}
-  {# The recorded exception type, beside the label that came from it. For an
+  {# The recorded exception type the Outcome card's label came from. For an
      Unknown it says which class the classifier has no side for, named for triage. #}
   {% if trial.exception_type %}<span class="mono faint exception-type"
     title="{% if trial.outcome == 'unknown' %}Harbor recorded this exception on the trial and the classifier has no side for it, so the trial counts and is charged to nobody. To place it, add the name to _AGENT_EXCEPTIONS or _INFRA_EXCEPTIONS in app/nullius/runs/classify.py.{% else %}Harbor recorded this exception on the trial; the outcome label follows from it.{% endif %}">{{ trial.exception_type }}</span>{% endif %}{% endset %}
 {{ page_head(trial.task_base, sub=sub, mono=true) }}
 {# an earlier try of an attempt: evidence only, never judged #}
 {% set replaced = trial.trial_name != attempt.trial_name %}
-{# How this trial went: the dataset's own
+{# How this trial went: its outcome, always, then the dataset's own
    checks, the reward or the score, the agent's time and its steps. A value the trial does not
-   have has no cell, and a block with no cell is not drawn. #}
+   have has no cell. #}
 {% set vocab = trial.vocab %}
 {% set cells %}
   <div class="th-outcome"><span class="k">Outcome</span><span class="n oc-{{ trial.outcome }}">{{ trial.outcome_label }}</span></div>
@@ -52,7 +52,6 @@
   {%- if traj and not traj.error and not steps_of %}<div><span class="k">Steps</span><span class="n">{{ traj.n_steps }}</span></div>{% endif -%}
   {%- if trial.ended_tag and not (trial.ended_by == 'time' and trial.dur_agent is not none) and not (trial.ended_by == 'steps' and steps_of) %}<div><span class="k">Stopped by</span><span class="n stop">{{ ending(trial) }}</span></div>{% endif -%}
 {% endset %}
-{% if attempts or tries %}
 {% if attempts %}
 <div class="attempt-head">
   <span class="attempt-count">{{ attempt_count(attempts) }}</span>
@@ -60,10 +59,7 @@
 </div>
 {% endif %}
 {% if tries %}{{ try_tabs(job, tries, trial, request.args.get('workspace')) }}{% endif %}
-{% if cells|trim %}<div class="trial-head"><div class="th-strip">{{ cells }}</div></div>{% endif %}
-{% elif cells|trim %}
 <div class="trial-head"><div class="th-strip">{{ cells }}</div></div>
-{% endif %}
 
 {% set fell_short = stop_reason or evidence or detail or trial.is_regression or trial.f2p_failures %}
 <nav class="trial-tabs" role="tablist" aria-label="Trial evidence">
@@ -682,6 +678,7 @@
   tip.hidden = true;
   document.body.appendChild(tip);
 
+  let nameWatch;
   function bindWaterfall() {
   tip.hidden = true;
   const wf = document.getElementById('wf');
@@ -693,23 +690,28 @@
   const area = wf.parentElement;
   const head = area.querySelector('.wf-head');
   const nameWidth = () => head.firstElementChild.getBoundingClientRect().width;
+  // A hidden tab has no width: the kept width waits for one, and a narrower
+  // window takes it back to 60% without forgetting it.
+  const fitName = px => Math.round(Math.max(120, area.clientWidth ? Math.min(px, area.clientWidth * .6) : px));
+  let wanted = 0;
+  try { wanted = +localStorage.getItem('wf-name') || 0; } catch {}
   const place = () => {
+    if (wanted) area.style.setProperty('--wf-name', fitName(wanted) + 'px');
     if (!sizer) return;
     const gap = parseFloat(getComputedStyle(head).columnGap) || 0;
     sizer.style.top = head.offsetTop + 'px';
     sizer.style.height = (wf.offsetTop + wf.offsetHeight - head.offsetTop) + 'px';
     sizer.style.left = (head.offsetLeft + nameWidth() + gap / 2) + 'px';
   };
-  const fitName = px => Math.round(Math.max(120, Math.min(px, area.clientWidth * .6)));
   const setName = px => {
-    const w = fitName(px);
-    area.style.setProperty('--wf-name', w + 'px');
-    try { localStorage.setItem('wf-name', w); } catch {}
+    wanted = fitName(px);
+    try { localStorage.setItem('wf-name', wanted); } catch {}
     place();
   };
-  try { const w = +localStorage.getItem('wf-name'); if (w) area.style.setProperty('--wf-name', fitName(w) + 'px'); } catch {}
   place();
-  new ResizeObserver(place).observe(wf);
+  nameWatch?.disconnect();
+  nameWatch = new ResizeObserver(place);
+  nameWatch.observe(wf);
   if (sizer && !sizer.dataset.bound) {
     sizer.dataset.bound = '1';
     sizer.addEventListener('pointerdown', e => {
@@ -719,7 +721,7 @@
       const left = head.getBoundingClientRect().left;
       const move = m => setName(m.clientX - left);
       sizer.addEventListener('pointermove', move);
-      sizer.addEventListener('pointerup', () => { sizer.removeEventListener('pointermove', move); sizer.classList.remove('dragging'); }, { once: true });
+      sizer.addEventListener('lostpointercapture', () => { sizer.removeEventListener('pointermove', move); sizer.classList.remove('dragging'); }, { once: true });
     });
     sizer.addEventListener('keydown', e => {
       const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];

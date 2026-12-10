@@ -488,7 +488,7 @@ class Routes(unittest.TestCase):
             self.assertIn('<span class="oc-word">Unknown</span></span><details class="exd"><summary><span class="tw"></span>SomethingNobodyHasWrittenYetError</summary><code>the reader fell over</code>', page)
             trial_page = self.get_ok("/trial/crash-run/task-crash").get_data(as_text=True)
         head = trial_page.split("<div class=\"trial-head\">", 1)[0]
-        self.assertIn('<span class="n oc-unknown">Unknown</span>', trial_page)
+        self.assertIn('<span class="n oc-unknown">Unknown</span>', trial_page.split('<div class="trial-head">', 1)[1].split('<nav class="trial-tabs"', 1)[0])
         self.assertIn('class="mono faint exception-type"', head)
         self.assertIn('classify.py.">SomethingNobodyHasWrittenYetError</span>', head)
         self.assertNotIn("Agent error", trial_page)

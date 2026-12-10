@@ -740,7 +740,7 @@ button.seg:hover { filter: brightness(1.25); }
 .spark-zero { align-self: end; }
 .spark-x { grid-column: 2; display: flex; justify-content: space-between; margin-top: .3rem; font-variant-numeric: tabular-nums; }
 .spark {
-  display: flex; height: 88px; padding-top: 1px;
+  display: flex; height: 88px; padding-top: 1px; box-sizing: content-box;
   border-top: 1px dashed var(--border-soft); border-bottom: 1px solid var(--border);
 }
 .spark-col {
@@ -755,7 +755,8 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.sp-fresh-chip::before { background: var(--accent); }
 .chip.sp-cached-chip::before { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 /* one call's tokens, when there is no growth to chart: from cache, new, written */
-.mix-bar { display: flex; height: 14px; margin: .5rem 0 .6rem; border-radius: 3px; overflow: hidden; background: var(--surface-2, transparent); }
+/* the same bar as Where the time went beside it */
+.mix-bar { display: flex; width: 100%; height: 12px; gap: 1px; margin: .5rem 0 .85rem; border-radius: 99px; overflow: hidden; background: var(--surface-2, transparent); }
 .mix-bar > span { min-width: 3px; }
 .mix-cached { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 .mix-new { background: var(--accent); }
@@ -806,7 +807,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-head .wf-dur { text-align: right; }
 /* a phone: the name column gives way, and the axis keeps its first and last ticks */
 @media (max-width: 640px) {
-  .wf-head, .wf-row { grid-template-columns: var(--wf-name, minmax(0, 3fr)) minmax(0, 2fr) 5.5rem; }
+  .wf-head, .wf-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 5.5rem; }
   .wf-tick:not(:first-child):not(:last-child) { display: none; }
   .wf-resize { display: none; }
 }

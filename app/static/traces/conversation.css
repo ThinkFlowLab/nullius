@@ -70,10 +70,9 @@
 .th-strip .n{display:block;font-size:1.1rem;font-weight:500;font-variant-numeric:tabular-nums}
 .th-outcome .n{display:flex;align-items:center;gap:.45rem}
 .th-outcome .n::before{content:"";width:8px;height:8px;border-radius:50%}
+.th-outcome .oc-unknown::before{background:var(--unknown)}
 
 /* A shared model-usage card, with compact token and growth charts. */
-/* the same bar as Where the time went beside it */
-#task-usage .mix-bar{height:12px;width:100%;border-radius:99px;gap:1px;margin-bottom:.85rem}
 .usage-section-title{font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);margin:16px 0 10px}
 .usage-growth-title{margin-top:1.75rem;padding-top:1.25rem;border-top:1px solid var(--border-soft)}
 
