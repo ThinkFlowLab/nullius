@@ -733,22 +733,31 @@ button.seg:hover { filter: brightness(1.25); }
    legend, not a palette. A column answers the pointer over the strip's whole
    height and its gap, so moving along the calls never drops out; columns
    narrow and then touch, so a run of any length fits its panel. */
-.spark { display: flex; height: 64px; margin-top: .4rem; }
+/* The strip's frame: its largest prompt at the top line, 0 at the baseline, the first and last call under it. */
+.spark-chart { display: grid; grid-template-columns: auto 1fr; column-gap: .6rem; margin-top: .4rem; }
+.spark-chart .spark { grid-row: 1 / 3; grid-column: 2; }
+.spark-y { grid-column: 1; text-align: right; font-variant-numeric: tabular-nums; line-height: 1; }
+.spark-zero { align-self: end; }
+.spark-x { grid-column: 2; display: flex; justify-content: space-between; margin-top: .3rem; font-variant-numeric: tabular-nums; }
+.spark {
+  display: flex; height: 88px; padding-top: 1px;
+  border-top: 1px dashed var(--border-soft); border-bottom: 1px solid var(--border);
+}
 .spark-col {
   display: flex; flex-direction: column; justify-content: flex-end;
-  flex: 0 1 12px; min-width: 0; cursor: help; transition: opacity .12s;
+  flex: 1 1 0; min-width: 0; cursor: help; transition: opacity .12s;
 }
 .spark:has(.spark-col:hover) .spark-col:not(:hover) { opacity: .35; }
-.spark-col > span { margin-right: clamp(0px, (100% - 5px) * 999, 2px); }   /* a gap while the column can afford one */
+.spark-col > span { margin-right: clamp(0px, (100% - 9px) * 999, 4px); }   /* a gap while the column can afford one */
 .spark-col > :first-child { border-radius: 2px 2px 0 0; }
 .sp-fresh { background: var(--accent); }
-.sp-cached { background: var(--text-faint); opacity: .5; }
+.sp-cached { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 .chip.sp-fresh-chip::before { background: var(--accent); }
-.chip.sp-cached-chip::before { background: var(--text-faint); }
+.chip.sp-cached-chip::before { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 /* one call's tokens, when there is no growth to chart: from cache, new, written */
 .mix-bar { display: flex; height: 14px; margin: .5rem 0 .6rem; border-radius: 3px; overflow: hidden; background: var(--surface-2, transparent); }
 .mix-bar > span { min-width: 3px; }
-.mix-cached { background: var(--text-faint); opacity: .5; }
+.mix-cached { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 .mix-new { background: var(--accent); }
 .mix-out { background: var(--accent-strong); }
 .chip.mix-out-chip::before { background: var(--accent-strong); }

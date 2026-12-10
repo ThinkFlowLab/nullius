@@ -92,7 +92,7 @@ class TrialHead(unittest.TestCase):
             grown = panel(trial, None, [dict(step_id=i, sent=s, cached=c, new=s - c, completion=0)
                                         for i, (s, c) in enumerate(((1000, 0), (1120, 1110), (1120, 1120)))])
             self.assertEqual([re.findall(r'class="(sp-\w+)" style="height:([\d.]+)px"', col) for col in grown.split('class="spark-col"')[1:]],
-                             [[("sp-fresh", "50.0")], [("sp-fresh", "3"), ("sp-cached", "53.0")], [("sp-cached", "56.0")]])
+                             [[("sp-fresh", "78.6")], [("sp-fresh", "3"), ("sp-cached", "85.0")], [("sp-cached", "88.0")]])
             empty = SimpleNamespace(n_input_tokens=0, n_cache_tokens=0, n_output_tokens=0)
             self.assertEqual(str(panel(empty, None)).strip(), "")                # nor a panel: a control calls no model
             empty.n_output_tokens = 12
