@@ -320,7 +320,10 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 
 The Leaderboard reads one workspace's completed runs of catalogue agents and
 benchmark setups. Model-only runs appear as **Model only**; other procedures keep
-their recorded name and benchmark version. Procedure options distinguish rows.
+their recorded name and benchmark version. Named reference agents are separate
+rows per benchmark, version and agent choice. Procedure options distinguish rows.
+Older setup records without an `answerer` stay outside the board; their type is
+not inferred from today's catalogue.
 Controls, example agents, preparing or running jobs and standalone Module
 results do not count. Agent versions and execution setups are separate rows.
 A catalogue agent with no run here is a row only when *Agents never run* is
@@ -352,7 +355,9 @@ workspace evaluated them: a run of the same tasks outside the suite counts.
   run, for example).
 - *Suite adjusted*: the rates over the supported tasks, an unmeasured one a miss.
 - A member the suite gives its own procedure is Unsupported for every agent:
-  its run is in no agent's row.
+  its result never counts toward that agent's row. A declared model, pipeline or
+  reference-agent setup has its own row showing its evaluated tasks, without a
+  Suite line or suite rank: its record does not say which other members it supports.
 - A judge or user simulator on a provider of its own is no other row there.
 - Outside a suite's scope nothing is Unsupported.
 

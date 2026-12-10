@@ -776,6 +776,8 @@ class Job:
     def agent_label(self) -> str:
         """Recorded setup name, otherwise the readable half of the agent id."""
         setup = self.identity.get("setup", {})
+        if setup.get("label") and self.agent_name == setup.get("agent"):
+            return setup["label"]
         if setup and self.agent_name == setup.get("name"):
             return setup.get("label") or "Benchmark pipeline"
         return self.agent_name.split(":")[-1] if self.agent_name else ""

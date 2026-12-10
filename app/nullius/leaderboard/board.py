@@ -15,6 +15,8 @@ of its own is no other row (a suite run names one for the members that call it a
 those run by their own procedure among them) and the tasks it did not measure counted as misses, beside its
 ``adjusted`` rates over the tasks it fits (``projection``). Its Suite Resolved ranks the rows in either view (``rank``) and
 orders them; the axes and Overall compare as anywhere, unranked.
+Benchmark-owned setup rows show their evaluated tasks but have no Suite line or suite rank: they do not record
+which other members their procedure supports.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
 Runs set aside are said once per benchmark
@@ -95,9 +97,12 @@ def row_identity(job):
     # a run names its agent as the user chose it: "codex", or "codex@2.2.2" for a version of it
     agent, version = definitions.split(identity.get("agent", job.agent_name))
     setup = identity.get("setup") or {}
-    procedure = setup and not setup.get("agent") and agent in ("original", "model")
+    # Older records do not say what answered; they stay outside the board rather than becoming pipelines on upgrade.
+    procedure = setup.get("answerer") in ("model", "agent", "pipeline") and agent in ("original", "model")
     if procedure:
-        agent = "setup:model" if setup.get("answerer") == "model" else "setup:" + setup.get("answerer", "pipeline") + ":" + identity.get("benchmark", "unknown")
+        agent = "setup:model" if setup["answerer"] == "model" else "setup:" + setup["answerer"] + ":" + identity.get("benchmark", "unknown")
+        if setup["answerer"] == "agent" and setup.get("agent"):
+            agent += ":" + setup["agent"]
         version = "" if setup.get("answerer") == "model" else identity.get("benchmark_version", "")
     # which tasks, how many at a time, the whole run's spending cap and retries after an infrastructure
     # failure change coverage, never how a task is done
@@ -237,10 +242,13 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
                # a run set aside is said once for its benchmark version, below
                "warnings": [w for w in projected["warnings"] if ": set aside, " not in w],
                "coverage": projected["coverage"], "shared": projected["shared"], "every": projected["every"],
-               # a row with no run has no Suite line: a catalogue agent never run, as on any board
+               # A procedure has no suite-wide support record; only its evaluated tasks are scored.
+               # A catalogue agent never run has no Suite line either.
                "suite": dict(projected["suite"], benchmarks=[dict(b, name=name(b["benchmark"], b["version"]), why=_why(suite, benchmarks, runs, b))
                                                              for b in projected["suite"]["benchmarks"]])
-                        if projected["suite"] and runs else None}
+                        if projected["suite"] and runs and not identity["agent"].startswith("setup:") else None}
+        if suite and identity["agent"].startswith("setup:"):
+            row["warnings"].append("This setup is shown on its evaluated tasks and is not ranked over the suite.")
         for view in TASKS:
             if row[view]:
                 row[view]["metrics"] = {family: _metrics(ts) for family, ts in trials[key][view].items()}
