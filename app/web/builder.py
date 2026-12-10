@@ -83,7 +83,7 @@ def new_run_benchmarks():
     # a benchmark with versions carries each one's Tasks (the default's under ""), for the builder to show the chosen one's
     items = [dict(i, pick={"value": i["key"], "one": True}, id="pick-bench-" + i["key"], title={"text": i["title"], "title": i["domain"]},
                   data={"tasks": json.dumps({"": i["tasks"], **i["versions"]})} if i["versions"] else None)
-             for i in catalogue.suite_cards() + catalogue.benchmark_cards(cat)]
+             for i in catalogue.suite_cards(cat) + catalogue.benchmark_cards(cat)]
     every = catalogue.benchmark_choices(cat)
     choices = {k: [(v, t) for v, t in every[k] if any(v in _values(i[k]) for i in items)] for k in ("category", "evaluates", "runs", "origin")}
     return render_template("builder/benchmarks.html", items=items, choices={k: v for k, v in choices.items() if len(v) > 1},

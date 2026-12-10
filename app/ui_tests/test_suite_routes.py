@@ -246,6 +246,14 @@ class SuiteRoutes(unittest.TestCase):
         page = self.get("/benchmarks").get_data(as_text=True)
         self.assertLess(page.index("<h3>Suites</h3>"), page.index('href="/suites/smoke"'))
         self.assertLess(page.index('href="/suites/smoke"'), page.index("<h3>Benchmarks</h3>"))
+        for url in ("/benchmarks?view=table", "/new-run/benchmarks?view=table"):    # a table too, by heading rows
+            table = self.get(url).get_data(as_text=True)
+            self.assertLess(table.index('data-sort-group="0"><td'), table.index("smoke"))
+            self.assertLess(table.index("smoke"), table.index('data-sort-group="1"><td'))
+            # its category is its members', which the Category filter matches; no category "Suite"
+            self.assertRegex(table, r'<tr[^>]*smoke[^>]*data-f-category="Coding&#10;Computer use&#10;Customer service&#10;Factuality&#10;Math&#10;Memory&#10;"')
+            self.assertNotIn('"Suite"', table)
+            self.assertNotIn(">Suite<", table)
         own = self.get("/suites/smoke")
         self.assertEqual(own.status_code, 200)
         self.assertIn('href="/benchmarks/longmemeval"', own.get_data(as_text=True))

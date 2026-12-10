@@ -230,6 +230,25 @@ process.stdout.write(JSON.stringify(out));
 ''')
         self.assertEqual(got, {"third": ["21–30 of 30", True], "same": "21–30 of 30", "filtered": "1–10 of 15", "among": ["11–15 of 15", True]})
 
+    def test_rows_keep_their_group_and_a_heading_shows_with_one_of_its_rows(self):
+        got = node(r'''
+const head = (g, name) => ({'group-row': '', 'sort-group': g, cells: [name]});
+const row = (g, name, cat) => ({search: name, 'sort-group': g, 'f-cat': cat, cells: [name]});
+const t = build({id: 'g', cols: [['name', 'text']], filter: ['cat', ['x', 'y']],
+  rows: [head(0, 'Suites'), row(0, 'S2', 'x'), row(0, 'S1', 'y'), head(1, 'Benchmarks'), ...[9, 0, 8, 1, 7, 2, 6, 3, 5, 4].map(n => row(1, 'B' + n, 'x'))]});
+const out = {start: [t.note(), t.shown().slice(0, 5)]};
+t.tools.querySelector('[data-sort-col][value="name"]').click(); out.sorted = t.shown().slice(0, 5);
+t.per.value = '10'; t.per.dispatch('change'); out.first = [t.note(), t.shown()];
+t.pager.querySelector('[data-next]').click(); out.next = t.shown();                       // its heading again
+t.type('B4'); out.found = t.shown();                                                      // an emptied group's heading hides
+t.type(''); t.tools.querySelector('[data-value="x"]').click(); out.filtered = t.shown();       // y alone: no benchmark
+process.stdout.write(JSON.stringify(out));
+''')
+        self.assertEqual(got, {"start": ["1–12 of 12", ["Suites", "S2", "S1", "Benchmarks", "B9"]],
+                               "sorted": ["Suites", "S1", "S2", "Benchmarks", "B0"],
+                               "first": ["1–10 of 12", ["Suites", "S1", "S2", "Benchmarks", "B0", "B1", "B2", "B3", "B4", "B5", "B6", "B7"]],
+                               "next": ["Benchmarks", "B8", "B9"], "found": ["Benchmarks", "B4"], "filtered": ["Suites", "S1"]})
+
     def test_a_screen_reader_hears_a_change_once_typing_pauses(self):
         got = node(LAUNCHES + r'''
 const out = [];
