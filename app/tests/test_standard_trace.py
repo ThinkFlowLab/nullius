@@ -12,7 +12,6 @@ from unittest import mock
 
 from nullius.runs import parse
 from nullius.standard.runner import job
-from nullius.traces import trajectory as traj
 from nullius.traces import trace, trajectory
 from nullius.traces.spans import raw_spans_of
 
@@ -443,8 +442,9 @@ class ShortTitle(unittest.TestCase):
         for title, short in (("Fetching file:///var/tmp/run/x__u1/workspace/calc.py", "Fetching calc.py"),
                              ("Reading x__u1/workspace/test_calc.py", "Reading test_calc.py"),
                              ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call"),
-                             ("sed -i '/def f/a x' a.py", "sed -i '/def f/a x' a.py")):
-            self.assertEqual(traj.short_title(title), short)
+                             ("sed -i '/def f/a x' a.py", "sed -i '/def f/a x' a.py"), ("sed 's/foo/bar/g' x", "sed 's/foo/bar/g' x"),
+                             ("cat src/app.py", "cat app.py"), ("ls /start/,/end/p", "ls /start/,/end/p")):
+            self.assertEqual(trajectory.short_title(title), short)
         doc = timeline([ev(0, "tool_call", toolCallId="a", title="Reading /a/b/c.py", status="completed")])
         tool = doc["spans"][0]["children"][0]
         self.assertEqual(tool["attributes"]["tool_name"], "Reading c.py")

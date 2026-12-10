@@ -487,8 +487,12 @@ def backfill_trace(trial_dir: str, write: bool = False) -> str:
     else:
         trajectory = {"session_id": session}
     if full and os.path.isfile(kept_at):         # the servers the run gave the agent, kept beside its events
-        with open(kept_at) as f:
-            servers = ((json.load(f).get("extra") or {}).get("mcp_servers"))
+        try:
+            with open(kept_at) as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = None
+        servers = ((kept.get("extra") or {}).get("mcp_servers")) if isinstance(kept, dict) and isinstance(kept.get("extra"), dict) else None
         if servers:
             trajectory["extra"] = dict(trajectory.get("extra") or {}, mcp_servers=servers)
     window = res.get("agent_execution") or {}

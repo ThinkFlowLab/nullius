@@ -79,11 +79,19 @@ _COMMANDS = {**dict.fromkeys(("head", "tail", "cat", "less", "more", "wc", "nl")
              **dict.fromkeys(("grep", "rg", "find", "ls", "tree"), "search")}
 
 
+# A word shaped like a path: a root, a URL or ``./``, or a file's name with its extension at the end.
+_PATH = re.compile(r"(?:file://)?(?:/|\./|~/)?(?:[\w.@+-]+/)+[\w.@+-]+")
+
+
 def short_title(title: str) -> str:
     """A tool's title for its row and its filter chip: each path as its last part
-    (``Fetching file:///var/tmp/run/calc.py``: ``Fetching calc.py``); a word with one slash, a
-    ``sed`` address say, is no path. The whole title stays as it was given."""
-    return re.sub(r"[^\s'\"]+", lambda word: (word.group().count("/") > 1 and word.group().rsplit("/", 1)[-1]) or word.group(), title)
+    (``Fetching file:///var/tmp/run/calc.py``: ``Fetching calc.py``). A word only slashes make, a
+    ``sed`` script (``s/a/b/g``, ``/def/a``) say, is no path. The whole title stays as it was given."""
+    def last(word):
+        w = word.group()
+        rooted = w.startswith(("/", "file://", "./", "~/"))
+        return w.rsplit("/", 1)[-1] if _PATH.fullmatch(w) and (rooted or "." in w.rsplit("/", 1)[-1]) else w
+    return re.sub(r"[^\s'\"]+", last, title)
 
 
 def categorize(function_name: str, servers=()) -> str:
@@ -97,10 +105,12 @@ def categorize(function_name: str, servers=()) -> str:
         if not _CODE_WORDS.intersection(words):
             return "lookup" if words[0] in _LOOKUP_WORDS else "change" if words[0] in _CHANGE_WORDS else "other"
     words = (function_name or "").split()
+    writes = ">" in (function_name or "")                      # a redirect writes a file: ``cat > a.py << EOF``
     if len(words) > 1 and words[0] in _COMMANDS:
-        return _COMMANDS[words[0]]
+        return "edit" if writes else _COMMANDS[words[0]]
     if len(words) > 1 and words[0] == "sed":
-        return "edit" if any(w.startswith("-i") for w in words[1:3]) else "read"
+        in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w[1:]) for w in words[1:])
+        return "edit" if in_place or writes else "read"
     for name, pat in _CATEGORY_RULES:
         if pat.search(tool[1] if tool else function_name or ""):
             return name
@@ -383,8 +393,9 @@ class Trajectory:
         by server, the most called first. ``ns`` is ``None`` when no call has a clock."""
         rows: dict = {}
         for c in self.calls:
-            name = c["tool"] if c["server"] else short_title(c["tool"])
-            row = rows.setdefault((c["server"], name), {"server": c["server"], "name": name, "category": c["category"],
+            # a benchmark's tool in words, as the trace names it; another by its title, its paths short
+            name = c["tool"].replace("_", " ") if c["server"] else short_title(c["tool"])
+            row = rows.setdefault((c["server"], c["tool"]), {"server": c["server"], "name": name, "category": c["category"],
                                                               "calls": 0, "failed": 0, "ns": None, "spellings": []})
             row["calls"] += 1
             row["failed"] += 1 if c["failure"] else 0
