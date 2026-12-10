@@ -120,7 +120,7 @@ class AListOfTasks(Scratch):
         for kw, said in (({"units": {"all": ["good"]}, "task_sets": {"all": "dev"}}, "all: a list of tasks, or a task set, not both."),
                          ({"units": {"all": ["good"]}, "start_with": {"all": "1"}}, "all: a list of tasks, or a start on some of them, not both."),
                          ({"units": {"more": ["good"]}}, "The tasks listed for more are of a dataset not chosen."),
-                         ({"units": {"all": []}}, "List at least one of all's tasks, or run all of them."),
+                         ({"units": {"all": []}}, "Choose at least one task of all."),
                          ({"units": {"all": ["a,b"]}}, "An id holding a comma"),
                          ({"units": {"all": [" good"]}}, "An id holding a comma"),
                          ({"units": {"all": "good"}}, "Units are a dataset with its tasks' ids each.")):

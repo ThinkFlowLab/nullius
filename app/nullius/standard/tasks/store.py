@@ -224,6 +224,12 @@ def own_image(env: Optional[dict]) -> bool:
                                                       for line in definitions.dockerfile_lines(env.get("dockerfile") or "")))
 
 
+def size(s: Optional[dict]) -> str:
+    """A data folder's size as ``tasks.json`` records it (``{files, bytes}``), as the page and ``task show`` say it."""
+    files, n = (s or {}).get("files", 0), (s or {}).get("bytes", 0)
+    return f"{files} file{'' if files == 1 else 's'}, {n} byte{'' if n == 1 else 's'}"
+
+
 def _record(task: dict, data: dict) -> tuple:
     """(the record of ``task``, what is wrong with it). An image by tag is asked of its registry for its digest."""
     bad = []
@@ -478,7 +484,7 @@ def refused(bench: dict, backend: str, elsewhere: bool = False, ids=None, limit:
     out = []
     if boxed:
         one = len(boxed) == 1
-        out.append(_first(f"{_named(boxed)} run{'s' if one else ''} in a container only: choose the container backend, "
+        out.append(_first(f"{_named(boxed)} run{'s' if one else ''} in a container only: choose the Container backend, "
                           f"or leave {'it' if one else 'them'} out."))
     if here:
         one = len(here) == 1

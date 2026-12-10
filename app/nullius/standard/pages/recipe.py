@@ -798,7 +798,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         elif ds_id in set_of or ds_id in start_of:
             add("dataset", f"{ds_id}: a list of tasks, or {'a task set' if ds_id in set_of else 'a start on some of them'}, not both.")
         elif not ids:
-            add("dataset", f"List at least one of {ds_id}'s tasks, or run all of them.")
+            add("dataset", f"Choose at least one task of {next(x.get('label') or x['id'] for x in dss if x['id'] == ds_id)}.")
         elif any(not i or "," in i or i != i.strip() or i.startswith("#") for i in ids):
             add("dataset", "An id holding a comma, starting with # or with a space around it cannot be listed in a recipe: give the "
                            "tasks in a file (nullius standard run --units FILE).")
@@ -815,7 +815,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     what = "an agent" if side == "agent" else f"a {_bench_page(b)['kind'] or 'Module'}"
     refs = chosen_of(recipe)
     if not refs:
-        add("agent", f"Choose how {b['label']} runs: " + ("as published, " if b.get("setups") else "") + f"with {what}, or a check.")
+        checks = any(definitions.control(b, w) for w in definitions.CONTROLS)          # a check only where one is offered
+        add("agent", f"Choose how {b['label']} runs: " + ("as published, " if b.get("setups") else "") + f"with {what}"
+            + (", or a check." if checks else "."))
     several = len(refs) > 1
     picks = []                         # [{o, control, given, opts}]
     listed = []                        # the picks as Review lists them, with a procedure whose model is not yet one it runs
@@ -942,7 +944,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("where", f"Every {(b.get('units') or {}).get('noun', 'unit')} of {b['label']} needs a container: choose Container.")
     elif agents_local and recipe.get("unsandboxed") is not True:
         add("where", f"{', '.join(agents_local)} would run as you, not sandboxed: tick Run it as me"
-            + ("; a container cannot start its VMs." if definitions.boots_vms(b) else ", or choose Docker."), field="unsandboxed")
+            + ("; a container cannot start its VMs." if definitions.boots_vms(b) else ", or choose Container."), field="unsandboxed")
     only_controls = bool(picks) and all(p["control"] for p in picks)
     needs_model = any(not p["control"] for p in picks)
     model_choice = recipe.get("model_choice", "any")
@@ -1312,8 +1314,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     out["roles"] = {r: c for r, c in role_choice.items()
                     if (judges if r == "judge" else simulated)}
     nouns = bench_nouns = (b.get("units") or {}).get("nouns", "units")   # a dataset's count is always the benchmark's
+    one = (b.get("units") or {}).get("noun", "unit")
     if picks and all(p.get("setup") for p in picks):          # only setups: a unit is theirs (a conversation)
-        nouns = picks[0]["o"]["units"]["nouns"]
+        nouns, one = picks[0]["o"]["units"]["nouns"], picks[0]["o"]["units"].get("noun", "unit")
     each = [None if picks and all(p.get("setup") for p in picks) else (set_of[x["id"]]["units"] if x["id"] in set_of else
                                                                        len(units_of[x["id"]]) if x["id"] in units_of else x.get("units"))
             for x in dss]   # a setup's count is not the dataset's; a task set's or a list's is its own
@@ -1470,7 +1473,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                                 for r_ in roles if r_ in levels or r_ in out["own_reasoning"])],
                      [STEP["limits"], "Scope", (f"{begin} first, {planned - begin if planned else 'the rest'} later" if start_of and begin
                       else f"{planned or 'all'} planned, {begin or 'all'} to begin" if set_of or start_of
-                      else f"{'first ' + str(n) if isinstance(limit, int) else 'all ' + str(total or '')} {nouns}")
+                      else f"{'first ' + str(n) if isinstance(limit, int) else 'all ' + str(total or '')} "
+                           f"{one if (n if isinstance(limit, int) else total) == 1 else nouns}")
                       + (" of each shard" if of > 1 and isinstance(limit, int) else "")
                       + (" · as many at a time as Boat allows" if backend == "boat" and not recipe.get("concurrency") else f" · {conc} at a time" if conc else "")
                       + (" of each dataset" if many and isinstance(limit, int) and not (set_of or start_of) else "")

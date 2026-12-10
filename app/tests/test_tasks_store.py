@@ -215,13 +215,13 @@ class Store(Scratch):
         store.save(KEY, task("checked", verifier={"command": "true"}))
         b = self.bench()
         self.assertEqual(store.refused(b, "container"), [])
-        self.assertEqual(store.refused(b, "local"), ["The tasks layered and checked run in a container only: choose the container "
+        self.assertEqual(store.refused(b, "local"), ["The tasks layered and checked run in a container only: choose the Container "
                                                      "backend, or leave them out."])
         self.assertEqual(store.refused(b, "container", elsewhere=True), [
             "The task look keeps its data folders or own image on this machine: run it here, or leave it out."])
         self.assertEqual(len(store.refused(b, "boat")), 2)                         # a layer needs a container, data stays here
         self.assertEqual(store.refused(b, "local", ids={layered}), [
-            "The task layered runs in a container only: choose the container backend, or leave it out."])
+            "The task layered runs in a container only: choose the Container backend, or leave it out."])
         bundled = {k: definitions.load(k)[0] for k in ("benchmark", "agent", "module")}
         given = {"version": 1, "harness": "standard", "name": "mine-0101-120000", "benchmark": KEY, "dataset": KEY, "other": "goose",
                  "provider": "openai", "model": "gpt-5-mini", "unsandboxed": True}

@@ -1356,7 +1356,7 @@ def _task_form(a, was: dict) -> tuple:
 def _task_line(t: dict, sizes: dict) -> str:
     _lower = lambda label: label[:1].lower() + label[1:]
     v, e = next(iter(t["verifier"] or {}), "none"), next(iter(t["environment"] or {}), "base")
-    data = ", ".join(f"{n} ({sizes.get(n, {}).get('files', 0)} files, {sizes.get(n, {}).get('bytes', 0)} bytes)" for n in t["data"])
+    data = ", ".join(f"{n} ({task_store.size(sizes.get(n))})" for n in t["data"])
     return (f"  {t['id']}  {t['title'] or t['name']}\n    verifier: {_lower(task_store.VERIFIERS[v])}"
             + (f"; data: {data}" if data else "") + f"; environment: {_lower(task_store.ENVIRONMENTS[e])}"
             + (f" ({t['environment']['pull']})" if e == "pull" else "") + (f", from {t['workdir']}" if t["workdir"] else ""))
@@ -2071,7 +2071,7 @@ def main(argv=None):
                             "NAME alone is one the benchmark has")
         te = tp.add_mutually_exclusive_group()
         te.add_argument("--dockerfile", metavar="FILE",
-                       help="its software: with no FROM, a layer on the base image; with its own FROM, its own image")
+                       help="its environment: with no FROM, a layer on the base image; with its own FROM, its own image")
         te.add_argument("--image", metavar="REF", help="its own image: name@sha256:..., or name:tag, read as its digest now")
         tp.add_argument("--workdir", metavar="DIR", help="with its own image: where the agent starts, and its data lands")
         if verb == "edit":
