@@ -1,6 +1,7 @@
 /* The run builder's stages that another page can draw too, each the HTML of a recipe: Agent, with its grid, its
    settings and its checks; Model, with its Served by and reasoning; Limits; Where, with what its machines are asked;
-   Review with the prerequisites and Run; and the compile they all read (refresh(), compiled()). One factory,
+   Review with the prerequisites and Run; Agent and Where again as a select each, for a compact page (agentPick,
+   wherePick); and the compile they all read (refresh(), compiled()). One factory,
    NulliusStages({root, schema, C, r, changed, shown, request}): the page's root, its schema, the recipe core and the
    recipe it holds (r()); `changed(what)` asks the page for what a change needs ('form': the shown stages drawn again,
    'plan': the recipe checked again, 'page': both and the page's own parts, 'place': as 'page', where the reader is,
@@ -419,23 +420,41 @@
         + (presets.length ? `<div class="nb-pick-grid std-backends std-boat-sizes">${presets.map(p => tile({attr: 'std-allow', key: p.key, on: allow.includes(p.key), title: p.label})).join('')}</div>` : '')
         + field('Hosts', 'network_hosts', rec.network_hosts || '', {placeholder: 'example.com:443 *.example.org'}) : '');
   }
+  // Why a container cannot hold the recipe's units on `machines`: this machine's Docker, or what a setup needs of its
+  // machine. Review's rule (nullius/standard/pages/recipe.py): a setup's image installs what has an install; nothing
+  // else reaches its container
+  function containerWhy(rec, machines) {
+    const here = schema.standardHere || {}, b = C.standardBench(rec);
+    const selected = C.standardOthers(rec).filter(o => C.chosenOf(rec).includes(o.key));
+    const cannot = selected.some(o => o.setup) ? optionNeeds(rec).host.filter(n => (b.host || {})[n] && !b.host[n].install.length) : [];
+    return (machines.includes('local') && here.docker ? 'Not on this machine: ' + here.docker : '')
+      || (cannot.length ? cannot.map(n => b.host[n].label).join(', ') + ' cannot be provided in a container: choose local processes.' : '');
+  }
+  // an agent of the chosen runs as you on local processes (Review's rule, recipe.py): the yes to it is asked
+  const agentRuns = rec => !!C.standardBench(rec) && C.standardOthers(rec).some(o => C.chosenOf(rec).includes(o.key) && !o.control && !o.setup && o.kind === 'agent');
+  // How the units run, as a card or a select chooses it: Boat's sandboxes start from this machine alone; a network
+  // tier is a container's
+  const toBackend = (rec, backend) => {
+    rec.backend = backend;
+    if (backend === 'boat') rec.where = 'local';
+    if (backend !== 'container') { delete rec.network; delete rec.network_allow; delete rec.network_hosts; }
+  };
   // The standard's Where step. Machines: hosts (this machine, Settings hosts; one shard each) or Boat sandboxes (a VM
   // per unit, as many at once as the account runs), never both. How it runs: on hosts, local processes or a container;
   // in a sandbox, or for a benchmark whose units boot VMs of their own (which a container cannot start), fixed.
-  // `part` 'body', for a page that titles the stage itself: all but its title.
+  // `part` 'body', for a page that titles the stage itself: all but its title; 'more', for a page that chooses the
+  // machine and how it runs with one select (wherePick): what it leaves, a container's network, Boat's VM size, a
+  // host's test, the benchmark's own Where options and what they need of the machines.
   function standardWhere(rec, part = '') {
     const here = schema.standardHere || {}, list = C.whereList(rec), H = schema.hosts || [], b = C.standardBench(rec);
     const sandboxes = rec.backend === 'boat', vms = bootsVms(b), noun = unitsOf(rec).noun;
     const backend = rec.backend || 'local';
     const selected = C.standardOthers(rec).filter(o => C.chosenOf(rec).includes(o.key));
-    const dockerWhy = list.includes('local') && here.docker ? 'Not on this machine: ' + here.docker : '';
-    // Review's rule (nullius/standard/pages/recipe.py): a setup's image installs what has an install; nothing else reaches its container
-    const cannot = selected.some(o => o.setup) ? optionNeeds(rec).host.filter(n => (b.host || {})[n] && !b.host[n].install.length) : [];
-    const containerWhy = dockerWhy || (cannot.length ? cannot.map(n => b.host[n].label).join(', ') + ' cannot be provided in a container: choose local processes.' : '');
-    const agentRun = b && selected.some(o => !o.control && !o.setup && o.kind === 'agent');      // Review's rule (recipe.py): an agent runs as you
+    const agentRun = agentRuns(rec);
     const kind = (v, label, why = '') => `<button type="button" data-std-machines="${v}" aria-pressed="${(v === 'boat') === sandboxes}"${why ? ` disabled aria-disabled="true" title="${esc(why)}"` : ''}>${label}</button>`;
     const machine = (v, t, sub) => machineTile('std-where', v, t, sub, list.includes(v));
     const how = (v, t, sub, why) => tile({attr: 'std-backend', key: v, on: backend === v && !why, disabled: !!why, why, note: why ? (v === 'local' ? why : 'Not usable here') : v === 'local' ? 'Not sandboxed' : `Each ${noun} in a container`, mark: v === 'local' ? icon('terminal') : icon('container'), title: t, tip: sub});
+    const hostTest = () => list.some(w => w !== 'local') ? button('Test connection', 'id="nb-test-host"') + ' <span id="nb-hosttest" class="nb-note"></span>' : '';
     // a person's tasks (origin custom) are refused by the compile instead, as recipe.py's note leaves them
     const dockerOnly = (b || {}).origin === 'custom' ? [] : Object.entries((b || {}).environments || {}).filter(([, e]) => !e.local_ok).map(([n]) => n);
     const web = agentRun && Object.values((b || {}).environments || {}).some(e => e.network);   // an agent's public web proxy
@@ -449,11 +468,14 @@
         + `<div class="nb-pick-grid std-backends std-boat-sizes">${offered.map(z => tile({attr: 'std-boat-size', key: z.key, on: size === z.key && !z.why,
           disabled: !!z.why, why: z.why, note: z.note || z.spec, title: z.label})).join('')}</div>`;
     }
+    const dockerNote = dockerOnly.length && backend !== 'container' && agentRun ? `<p class="nb-note nb-error">${esc(dockerOnly.join(', '))}: ${dockerOnly.length > 1 ? 'these environments need' : 'this environment needs'} a container - ${sandboxes ? 'in a Boat VM' : 'on local processes'} their units are recorded as not run.</p>` : '';
+    if (part === 'more') return (sandboxes ? sizes : (backend === 'container' && !vms ? networkTier(rec, selected.find(o => o.setup)) : '') + hostTest())
+      + (b ? benchOptions(rec, b, 'where') : '') + dockerNote + (sandboxes ? '' : hostSetup(rec));
     return (part === 'body' ? '' : '<div class="nb-sectionhead"><h2>Where does it run?</h2></div>')
       + `<div class="std-machines" role="group" aria-label="Machines">${kind('hosts', 'Hosts')}${kind('boat', 'Sandboxes', here.boatKey ? here.boat || '' : '')}</div>`
       + (sandboxes ? `<div class="std-boat-card${here.boat ? ' off' : ''}"><strong><img class="std-boat-logo on-light-bg" src="/static/brand/boat.svg" alt="" aria-hidden="true"><img class="std-boat-logo on-dark-bg" src="/static/brand/boat-dark.svg" alt="" aria-hidden="true">Boat</strong>${here.boat ? (here.boatKey ? `<span class="nb-error">${esc(here.boat)}</span>` : button('Add API Key', 'data-href="/settings#sandbox-boat-key"', 'nb-inlinebutton std-boat-key')) : ''}</div>` + sizes
         : `<div class="nb-pick-grid nb-where std-hosts">${machine('local', 'This machine', 'Runs here')}${H.map(h => machine(h.entry, h.label, 'Over SSH')).join('')}</div>`
-        + (list.some(w => w !== 'local') ? button('Test connection', 'id="nb-test-host"') + ' <span id="nb-hosttest" class="nb-note"></span>' : ''))
+        + hostTest())
       + '<div class="nb-sectionhead std-wherehead"><h3>Isolation</h3></div>'
       + (sandboxes || vms
         ? (vms && !sandboxes ? `<div class="nb-fixed std-isolation"><span>As you, on the machine</span><small>A container that Nullius starts cannot start the ${esc(noun)}s' VMs</small></div>` : '')
@@ -461,12 +483,41 @@
           + `<small>${vms ? (provider ? (sandboxes ? `${esc((provider.names || {})[provider.values[0]] || words(provider.values[0]))}, inside the ${esc(noun)}'s Boat VM` : `${esc(provider.label)}: ${esc((provider.names || {})[provider.values[0]] || words(provider.values[0]))}, used by ${esc(b.label)} itself`) : '') : 'Answers and keys stay on this machine'}</small></div>`
         : `<div class="nb-pick-grid std-backends">${how('local', 'Local processes', 'Its commands run as you, on the machine, not sandboxed.', C.containerOnly(rec) ? `Every ${noun} needs a container` : '')}`
           + how('container', 'Container', web ? 'Sandboxed: Nullius starts a container for each unit, whose only ways out are its relay and a public web proxy.'
-            : 'Sandboxed: Nullius starts a container for each unit, whose only way out is its relay.', containerWhy) + '</div>'
+            : 'Sandboxed: Nullius starts a container for each unit, whose only way out is its relay.', containerWhy(rec, list)) + '</div>'
           + (backend === 'container' ? networkTier(rec, selected.find(o => o.setup)) : ''))
       + (b ? benchOptions(rec, b, 'where') : '')
       + (agentRun && backend === 'local' ? consentBox(rec) : '')
-      + (dockerOnly.length && backend !== 'container' && agentRun ? `<p class="nb-note nb-error">${esc(dockerOnly.join(', '))}: ${dockerOnly.length > 1 ? 'these environments need' : 'this environment needs'} a container - ${sandboxes ? 'in a Boat VM' : 'on local processes'} their units are recorded as not run.</p>` : '')
-      + (sandboxes ? '' : hostSetup(rec));
+      + dockerNote + (sandboxes ? '' : hostSetup(rec));
+  }
+  // Who runs it and Where, each one select, for a page that holds the run on one row (the Playground): the recipe the
+  // cards would leave, by the same changes (on: data-std-agent, data-std-place). A recipe of several, or of what no
+  // option is, reads as its own hidden option until another is chosen.
+  const held = (value, options, now, placeholder = '') => options.some(([v, , why]) => v === value && !why) ? ''
+    : `<option value="" selected hidden${placeholder}>${esc(now)}</option>`;
+  const optionsOf = (value, options) => options.map(([v, t, why]) => `<option value="${esc(v)}"${v === value && !why ? ' selected' : ''}${why ? ` disabled title="${esc(why)}"` : ''}>${esc(t)}</option>`).join('');
+  // the agents or Modules that fit, a benchmark's own and its setups among them; the checks are no one to choose here
+  function agentPick(rec) {
+    const b = C.standardBench(rec), chosen = C.chosenOf(rec), agent = b.family === 'agent';
+    const all = C.standardOthers(rec).filter(o => !o.control && (!o.why.length || chosen.includes(o.key)));
+    const on = all.filter(o => chosen.includes(o.key)), value = on.length === 1 ? on[0].key : '';
+    const options = all.map(o => [o.key, o.label, o.why.join(' ')]);
+    return `<select data-std-agent aria-label="${agent ? 'Agent' : esc(words(b.kind || 'Module'))}">`
+      + held(value, options, on.length ? on.map(o => o.label).join(' + ') : 'Choose ' + (agent ? 'an agent' : 'a ' + (b.kind || 'Module')), on.length ? '' : ' data-placeholder')
+      + optionsOf(value, options) + '</select>';
+  }
+  // each machine with each way to run on it (one way, for units that boot VMs of their own), and Boat's sandboxes; the
+  // yes to running unsandboxed beside it while Local processes is chosen
+  function wherePick(rec) {
+    const here = schema.standardHere || {}, list = C.whereList(rec), vms = bootsVms(C.standardBench(rec));
+    const backend = rec.backend || 'local', HOW = {local: 'Local processes', container: 'Container'};
+    const boxed = C.containerOnly(rec) ? `Every ${unitsOf(rec).noun} needs a container` : '';     // as Local processes' card
+    const options = [...[['local', 'This machine'], ...(schema.hosts || []).map(h => [h.entry, h.label])].flatMap(([m, t]) => vms ? [['local:' + m, t]]
+      : [['local:' + m, t + ' · ' + HOW.local, boxed], ['container:' + m, t + ' · ' + HOW.container, containerWhy(rec, [m])]]),
+      ['boat:local', 'Boat sandboxes', here.boatKey ? here.boat || '' : '']];
+    const value = backend === 'boat' ? 'boat:local' : list.length === 1 ? (vms ? 'local' : backend) + ':' + list[0] : '';
+    const now = backend === 'boat' ? 'Boat sandboxes' : C.whereLabel(rec) + (vms ? '' : ' · ' + (HOW[backend] || backend));
+    return `<span><select data-std-place aria-label="Where">${held(value, options, now)}${optionsOf(value, options)}</select></span>`
+      + (agentRuns(rec) && backend === 'local' ? consentBox(rec) : '');
   }
   // What the chosen options of the benchmark need: an embedding model, requirements of the machine (standard.json host).
   function optionNeeds(rec) {
@@ -649,10 +700,12 @@
   const fixedModel = (value, whose) => `<span class="nb-fixed">${esc(value)} (${whose})</span>`;
   // One line of the Model step: the role, what it does on hover, its provider, model, reasoning and Served by. Each
   // cell's own word shows where the lines stack (a phone), the heads above them elsewhere.
+  // `line`, a role's cells alone on a line of the page's own: no empty Served by
   const cell = (word, html) => `<span class="nb-field std-role-cell"><small class="std-role-word">${word}</small>${html}</span>`;
+  const roleCells = (rec, role, model, who, line = false) => cell('Provider', roleProvider(rec, role, who)) + cell('Model', model) + cell('Reasoning', reasoningLine(rec, role))
+    + (line && !C.servedRoles(rec).includes(role) ? '' : cell(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role)));
   const roleLine = (rec, role, name, tip, model, who) => `<div class="std-role" data-role-line="${role}"><span class="ui-field-copy std-role-name"${tip ? ` title="${esc(tip)}"` : ''}>${esc(name)}</span>`
-    + cell('Provider', roleProvider(rec, role, who)) + cell('Model', model) + cell('Reasoning', reasoningLine(rec, role))
-    + cell(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role)) + '</div>';
+    + roleCells(rec, role, model, who) + '</div>';
   // What Run waits for, said once here: a key not set, headed so, with its Settings link; a provider that cannot serve
   // the recipe as an error, left to a standard recipe's compile (localErrors, recipe.py). A set key says nothing.
   const keyLine = rec => {
@@ -672,16 +725,19 @@
       + `${tile({attr:'model-choice',key:'any',title:'Any of your choice',on:on==='any'})}</div>`;
   }
   // The standard's Model step: a line per role, each its provider, its model, its reasoning and its Served by; like the
-  // paper or the leaderboard, their models.
-  function standardModel(rec) {
+  // paper or the leaderboard, their models. `part` 'line', for a page that holds the run on one row: the agent's
+  // cells alone, none for a run that calls no model.
+  function standardModel(rec, part = '') {
     const b = C.standardBench(rec);
     if (C.standardKeyless(rec))
-      return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + note('No model needed', 'A control calls no model, and its run is handed no key at all.');
+      return part === 'line' ? '' : `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + note('No model needed', 'A control calls no model, and its run is handed no key at all.');
     const lb = rec.model_choice === 'leaderboard' ? C.leaderboard(rec) : null, paper = rec.model_choice === 'paper' || !!lb;
     // a line per role: the agent's model, the user simulator its conversations need, the judge that grades - each its
     // official one unless named; like the paper, the official one; like the leaderboard, its own and the options it fixes
     const who = 'Main model';
-    const lines = [roleLine(rec, 'model', who, '', modelInput(rec, 'model', 'model', rec.model, paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', who), who)];
+    const model = modelInput(rec, 'model', 'model', rec.model, paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', who);
+    if (part === 'line') return roleCells(rec, 'model', model, who, true);
+    const lines = [roleLine(rec, 'model', who, '', model, who)];
     if (b.simulator) lines.push(roleLine(rec, 'simulator', 'User simulator', (b.needs.includes('agent.conversation/v1') ? 'Plays the user in every conversation.' : 'Plays the desktop’s chat contacts.') + ' Empty: ' + b.label + "'s official one; another compares only with runs that used it.",
       paper ? fixedModel(lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : modelInput(rec, 'simulator', 'simulator_model', rec.simulator_model || '', b.simulator + ' (official)', 'User simulator'), who));
     if (b.judge) lines.push(roleLine(rec, 'judge', 'Judge', b.judge_retired ? 'Grades the answers.' : 'Grades the answers. Empty: ' + b.label + "'s official judge; another compares only with runs that used it.",
@@ -826,7 +882,19 @@
   }
   function drawPrereq(){
     const el=$('#nb-prereq'); if(!el)return;
-    const out=prereq.out, mark={ok:'<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>',missing:'<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>',install:'<svg class="ic" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg>'};
+    const out=prereq.out;
+    // a page with room for a line (data-one-line, the Playground): what the answer says is missing, nothing once
+    // ready; the last answer stays while the next is asked, and Run's title says it is on its way (waitsFor)
+    if(el.hasAttribute('data-one-line')){
+      if(!prereq.busy){
+        const lacks=out?out.machines.flatMap(m=>m.rows.filter(x=>x.state==='missing').map(x=>(out.machines.length>1?m.label+': ':'')+x.label+(x.detail?' ('+x.detail+')':''))):[];
+        const said=out?[...(out.errors||[]),...(out.notes||[]),...(lacks.length?['Missing: '+lacks.join(', ')]:[])]:[];
+        el.innerHTML=said.length?esc(said.join(' '))+' '+button('Check again','id="nb-prereq-again"','linkish'):'';
+        el.hidden=!said.length;
+      }
+      holdRun();return;
+    }
+    const mark={ok:'<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>',missing:'<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>',install:'<svg class="ic" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg>'};
     const rows=m=>m.rows.map(x=>`<li class="nb-prereq-${x.state}"><span class="nb-prereq-mark" aria-hidden="true">${mark[x.state]}</span><span><strong>${esc(x.label)}</strong>${x.detail?` <small>${esc(x.detail)}</small>`:''}${x.state==='missing'&&x.install.length?`<code class="nb-prereq-fix">${x.install.map(esc).join('<br>')}</code>`:''}</span></li>`).join('');
     const head=prereqHead(out,prereq.busy,$('#nb-run'));
     el.innerHTML=`<div class="nb-prereq-head"><h3>Prerequisites</h3>${head}${button('Check again','id="nb-prereq-again"'+(prereq.busy?' disabled':''),'nb-inlinebutton')}</div>`
@@ -845,7 +913,10 @@
   // Run waits for the prerequisites, for the compile of the recipe shown (its question is the one Run asks), and
   // for a suite's members' eligibility list
   const compiling=()=>C.isStandard(r())&&runnerKey!==runnerOutKey;
-  function holdRun(){const b=$('#nb-run');if(b&&!b.hasAttribute('data-held'))b.disabled=!(prereq.out&&prereq.out.ready&&!prereq.busy)||compiling()||!!memberEdits.pending();}
+  // what Run waits for, in a line ('' once nothing): the compile of the recipe shown, then the machines (checkPrereq).
+  // A held Run (data-held) is the page's to say.
+  const waitsFor=()=>compiling()?'Checking the recipe…':prereq.busy?'Checking the machines…':prereq.out&&prereq.out.ready?'':prereq.out?'A machine lacks what this recipe needs.':'The machines are not checked yet.';
+  function holdRun(){const b=$('#nb-run');if(b&&!b.hasAttribute('data-held'))b.disabled=!!waitsFor()||!!memberEdits.pending();}
   const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};
   async function startRun(){
     // Each Run is a new job: the recipe's name plus the second, so a second press does not resume the first (Harbor refuses a job directory whose config differs and resumes one whose config matches).
@@ -888,8 +959,8 @@
     // the standard's machines: each a toggle, one at least; several split the run into shards
     if(d.stdWhere){const rec=r(),list=C.whereList(rec),on=list.includes(d.stdWhere),next=on?list.filter(w=>w!==d.stdWhere):[...list,d.stdWhere];if(!next.length)return true;rec.where=next.length>1?next:next[0];}
     // hosts or Boat sandboxes: a sandbox run starts from this machine alone
-    else if(d.stdMachines){const rec=r();if(d.stdMachines==='boat'){rec.backend='boat';rec.where='local';delete rec.network;delete rec.network_allow;delete rec.network_hosts;}else if(rec.backend==='boat')rec.backend='local';}
-    else if(d.stdBackend){const rec=r();rec.backend=d.stdBackend;if(d.stdBackend!=='container'){delete rec.network;delete rec.network_allow;delete rec.network_hosts;}}   // a tier is a container's
+    else if(d.stdMachines){const rec=r();if(d.stdMachines==='boat')toBackend(rec,'boat');else if(rec.backend==='boat')toBackend(rec,'local');}
+    else if(d.stdBackend){toBackend(r(),d.stdBackend);}
     else if(d.stdNetwork!==undefined){const rec=r();if(d.stdNetwork)rec.network=d.stdNetwork;else delete rec.network;}   // an allowlist's entries stay for when it is chosen again: another tier takes none (recipe.py)
     else if(d.stdAllow){const rec=r(),on=rec.network_allow||[];rec.network_allow=on.includes(d.stdAllow)?on.filter(k=>k!==d.stdAllow):[...on,d.stdAllow];}
     else if(d.stdBoatSize){r().boat_size=d.stdBoatSize;}
@@ -935,6 +1006,10 @@
     if (event.type === 'input') return d.stdUnsandboxed !== undefined;   // a box's value is no tick: its change sets the recipe
     if (event.type !== 'change') return false;
     if(d.stdUnsandboxed!==undefined){r().unsandboxed=el.checked;changed('plan');}
+    // the one chosen in Who runs it's select, the others let go, as their cards would be (agentPick); a machine and
+    // how it runs on it, or Boat's sandboxes, in Where's (wherePick)
+    else if(d.stdAgent!==undefined){const rec=r(),key=el.value;if(!key)return true;if(!C.chosenOf(rec).includes(key))C.toggleParticipant(rec,key);for(const k of C.chosenOf(rec))if(k!==key)C.toggleParticipant(rec,k);changed('page');}
+    else if(d.stdPlace!==undefined){const rec=r(),v=el.value,i=v.indexOf(':');if(!v)return true;toBackend(rec,v.slice(0,i));if(v.slice(0,i)!=='boat')rec.where=v.slice(i+1);changed('page');}
     // an option at its default is left out: the recipe names only what was changed. A select's value can show or hide
     // the options that apply under it (`when`): the step is drawn again; a typed value is left as it is
     else if(d.benchOptSelect!==undefined){const rec=r(),n=d.benchOptSelect,o=((C.standardBench(rec)||{}).options||{})[n]||{};rec.bench_options={...(rec.bench_options||{})};const v=el.value.trim();if(!v||v===o.default)delete rec.bench_options[n];else rec.bench_options[n]=v;
@@ -951,7 +1026,7 @@
   const reset = what => { runnerOut = null; runnerKey = ''; if (what === 'compile') return; modelActed = false; if (what === 'start') return;
     for (const k of Object.keys(hostState)) delete hostState[k]; setTab = ''; };
   return {agent: standardAgent, model: standardModel, limits: standardLimits, where: standardWhere, review, keepWhere, unitsOf, benchOptions, benchLimits,
-    controlChip, controlChips, checkChip, modelChoiceCards, keyLine, grid, placeGrids, refresh: refreshPlan, compileRunner,
-    runnerOut: () => runnerOut, compiled: () => compiled, compiling, checkPrereq, drawPrereq, membersChanged, membersPending: () => !!memberEdits.pending(), on, reset};
+    agentPick, wherePick, controlChip, controlChips, checkChip, modelChoiceCards, keyLine, grid, placeGrids, refresh: refreshPlan, compileRunner,
+    runnerOut: () => runnerOut, compiled: () => compiled, compiling, waitsFor, checkPrereq, drawPrereq, membersChanged, membersPending: () => !!memberEdits.pending(), on, reset};
   }, {servedRows, reasoningSelects, memberChoices});
 });
