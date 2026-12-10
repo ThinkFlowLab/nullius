@@ -57,6 +57,21 @@ class Board(unittest.TestCase):
                          [(agent, {"capabilities": None, "domains": None}) for agent in ("codex", "goose", "idle")])
         self.assertEqual(every["rows"][1]["shared"]["overall"]["capabilities"]["resolved"], 1)      # the shared view is still held
 
+    def test_twin_rows_are_told_apart_by_what_differs_on_the_page_and_in_the_command(self):
+        one, two = (of("codex", name, {"a": "resolved", "c": "agent_error"}) for name in ("one", "two"))
+        one.identity, two.identity = dict(one.identity, provider="openrouter"), dict(two.identity, provider="openai", limits={"timeout": 2.0, "strict": True})
+        got = board.build([one, two, *self.jobs[1:]], AGENTS, BENCHMARKS, {"shop": GOOD})
+        # the model is the same, so it says nothing; a row alone says nothing at all
+        self.assertEqual(sorted(r["differs"] for r in got["rows"]), ["", "openai timeout 2 strict true", "openrouter"])
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
+                patch.object(cli.service, "document", return_value=dict(got, notice="")), redirect_stdout(out):
+            self.assertEqual(cli.main([root]), 0)
+        self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line),
+                         ["Codex · openai timeout 2 strict true", "Codex · openrouter", "Goose"])
+        # Overall's benchmarks, as each axis's
+        self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
+
     def test_the_cohort_is_applied_before_anything_is_scored(self):
         alone, rows = build(self.jobs, rows=[next(r["key"] for r in build(self.jobs)[0]["rows"] if r["agent"] == "codex")])
         self.assertEqual((alone["n"]["Safety"], rows["codex"]["shared"]["axes"]["Safety"]["n"], rows["goose"]["shared"]), (2, 2, None))

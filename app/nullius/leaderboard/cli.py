@@ -53,6 +53,12 @@ def _pass3(parts):
     return " · ".join(f"{p['name'] + ' ' if p['name'] else ''}{weights.percent(p['value'])} of {p['n']} tasks" for p in parts) or "too few attempts"
 
 
+def _benchmarks(result, cell):
+    for part in cell["benchmarks"]:
+        name = next(v["name"] for v in result["versions"] if v["id"] == f"{part['benchmark']}@{part['version']}")
+        yield f"    {name}: {_rates(part)} · {part['n']} tasks · runs {', '.join(part['runs'])}"
+
+
 def _lines(result, row):
     view, shared = row[result["tasks"]], result["tasks"] == "shared"
     yield f"  key {row['key']}"
@@ -75,15 +81,14 @@ def _lines(result, row):
     for family in labelling.FAMILIES:
         cell, rank = view["overall"][family], None if result["suite"] else row["rank"][family]       # a suite's board ranks by its Suite line
         yield f"  {family.capitalize()} overall: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · rank {rank}" if rank else "")
+        yield from _benchmarks(result, cell)
     yield f"  pass^3: {_pass3(view['pass3'])}"
     for axis in result["axes"]:
         cell, coverage = view["axes"][axis], row["coverage"][axis]
         labelled = "?" if coverage["labelled"] is None else coverage["labelled"]
         yield (f"  {axis}: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)} · coverage {coverage['evaluated']} of {labelled}"
                f" · pass^3 {_pass3(view['evidence']['pass3'][axis])}")
-        for part in cell["benchmarks"]:
-            name = next(v["name"] for v in result["versions"] if v["id"] == f"{part['benchmark']}@{part['version']}")
-            yield f"    {name}: {_rates(part)} · {part['n']} tasks · runs {', '.join(part['runs'])}"
+        yield from _benchmarks(result, cell)
     for family in labelling.FAMILIES:
         measures = view["metrics"][family]
         yield f"  {family.capitalize()} per attempt: " + " · ".join(
@@ -147,7 +152,8 @@ def main(argv=None):
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
         lead = row["suite"]["resolved"] if row["suite"] else None if result["suite"] else overall
-        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
+        # the page's Agent cell: the name, then what tells the row from its twins
+        print(f"{row['rank']['capabilities'] or ''}\t{' · '.join(filter(None, (row['name'], row['differs'])))}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0

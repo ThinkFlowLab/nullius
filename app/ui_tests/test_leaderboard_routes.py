@@ -174,7 +174,8 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual({axis: row["shared"]["axes"][axis]["benchmarks"][0]["runs"] for axis in ("Finance", "Retrieval", "Shopping")},
                          {"Finance": ["bank"], "Retrieval": ["bank"], "Shopping": ["shop"]})
         text = self.text()
-        self.assertEqual((text.count("1 tasks · runs bank\n"), text.count("1 tasks · runs shop\n"), text.count("runs bank, shop")), (2, 1, 0))
+        # each axis its own run; Overall, over both, names each run its tasks come from
+        self.assertEqual((text.count("1 tasks · runs bank\n"), text.count("1 tasks · runs shop\n"), text.count("2 tasks · runs bank, shop\n")), (3, 1, 1))
 
     def test_an_axis_says_what_it_is_on_the_page_as_in_the_command(self):
         self.run_of("codex", "one", {"a": "resolved"})
