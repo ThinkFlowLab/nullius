@@ -136,6 +136,12 @@ class SuiteRoutes(unittest.TestCase):
     def test_a_task_limit_is_each_member_s(self):
         self.assertEqual(self.review(dict(AGENT, limit=1))["Scope"], "5 tasks, the first 1 of each member · 5 runs, one after the other · 1 at a time")
         self.assertIn(" --provider openai --limit 1 -j 1 ", recipe_.compile(dict(AGENT, limit=1))["shards"][0]["command"])
+        # a bad one is said once, at its field, in the suite's noun, never once per member in each member's
+        for bad in (-3, 0, "x", 2.5):
+            with self.subTest(bad=bad):
+                errors = recipe_.compile(dict(AGENT, limit=bad))["errors"]
+                self.assertEqual([(e["message"], e.get("field")) for e in errors if "whole number" in e["message"]],
+                                 [("Number of tasks: a whole number of at least 1, or empty for all.", "limit")])
 
     def test_a_reasoning_level_on_the_judge_s_model_is_in_the_command_which_keeps_it_from_the_members_without_a_judge(self):
         recipe = dict(AGENT, judge_model="gpt-4.1-mini", reasoning={"judge": "high"})

@@ -1472,6 +1472,9 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     name = str(recipe.get("name") or "")
     if not _NAME.match(name):
         add("limits", "The recipe's name may hold letters, digits, dots, dashes and underscores.")
+    if recipe.get("limit") not in ("", None) and _int(recipe.get("limit"), 1) is None:
+        # in the suite's noun, at its field (command-builder.js, unitsOf): each member's own says it in its own
+        add("limits", "Number of tasks: a whole number of at least 1, or empty for all.", field="limit")
     title = f"{s['label']} {s['version']}"
     rows = suites.groups(s, d["benchmark"])
     label = {x["id"]: x["label"] for x in suite_page(s, d["benchmark"])["datasets"]}       # as the Dataset step names them
@@ -1519,7 +1522,7 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
                        **{f"{role}_{k}": "" for role in ("judge", "simulator") if role not in r["roles"] for k in ("model", "provider")})
             subs.append((who, compile(sub, d, **asks)))
             member_of.append(label[r["member"]])
-            for e in subs[-1][1]["errors"]:
+            for e in (e for e in subs[-1][1]["errors"] if e.get("field") != "limit"):
                 add(next(k for k, v in STEP.items() if v == e["step"]), e["message"])
     if unpriced:
         add("limits", f"A spending cap needs a price for {', '.join(unpriced)}: update the price list in Settings, or set a price there.")
