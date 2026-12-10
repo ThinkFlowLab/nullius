@@ -1,14 +1,17 @@
-// The Playground's form (templates/playground/playground.html) and its Run. Another benchmark chosen opens its tasks. A
-// pick card chooses the verifier or the environment: the fields that go with it are shown and sent, the others hidden
-// and not sent; the working directory goes with an own image, an image or a Dockerfile with its own FROM
-// (store.own_image). A data folder's row is added or removed, its path completed on the application host
-// (directories.js). Away from the application host (data-pg-readonly) every field stays disabled. Landing on the form
-// (#pg-form, after a save, a refusal or a card's click), its first field has the focus.
-// Run: the run builder's stages (recipe/stages.js), drawn in their slots, on a recipe the core makes (command-builder-core.js)
-// whose units are the ticked tasks, and a new task being written, by its name until it is saved. Its press saves the
-// task being edited first when it changed (the save's JSON answer), else asks the benchmark's tasks now; when the page
-// no longer shows them, the page is loaded again and Run goes on there, so what runs is what the page shows. Then it
-// waits for the compile and the machines, and the stages' own Run goes on.
+// The Playground's frame (templates/playground/playground.html): a task's form, and the Run of the ticked tasks.
+// Another benchmark chosen in the head opens its tasks, New benchmark a key of its own. The Verifier's and the
+// Environment's selects show the fields that go with them, sent, the others hidden and not sent; the working directory
+// goes with an own image, an image or a Dockerfile with its own FROM (store.own_image). A data folder's row is added
+// or removed, its path completed on the application host (directories.js). Away from the application host
+// (data-pg-readonly) every field stays disabled. Landing on the form (#pg-form, after a save, a refusal or a tab's
+// click), the instruction has the focus.
+// Run: the run builder's stages (recipe/stages.js) in the frame's slots, Agent, Model and Where on its first row as
+// selects, the rest in a dialog; on a recipe the core makes (command-builder-core.js) whose units are the ticked
+// tasks, and a new task being written, by its name until it is saved. Run's button counts them and, while it cannot
+// run, says why in its title. Its press saves the task being edited first when it changed (the save's JSON answer),
+// else asks the benchmark's tasks now; when the page no longer shows them, the page is loaded again and Run goes on
+// there, so what runs is what the page shows. Then it waits for the compile and the machines, and the stages' own Run
+// goes on.
 // A draft per benchmark, the core's (packDraft), keeps the choices, the ticks by task name and the form's unsaved text;
 // never the builder's. One window global under Node only: the parts with logic, for the tests.
 (function (global, glue) {
@@ -47,22 +50,20 @@
     // the benchmark's own page, at the task its draft was editing
     const bench = $('#pg-benchmark');
     bench?.addEventListener('change', () => {
+      if (!bench.value) { location.href = '/playground?new='; return; }
       const other = formOf(unpack(C, read(bench.value)).page.form);
       location.href = '/playground?benchmark=' + encodeURIComponent(bench.value) + (other && other.was ? '&task=' + encodeURIComponent(other.was) : '') + (other ? '#pg-form' : '');
     });
-    const value = name => document.querySelector(`[data-pg-choice="${name}"] > input`).value;
+    const value = name => field(name).value;
     const dockerfile = document.getElementById('pg-dockerfile');
     const own = () => value('software') === 'image' || (value('software') === 'dockerfile' && /^\s*FROM\s/im.test(dockerfile.value));
     const sync = () => form.querySelectorAll('[data-pg-when]').forEach(el => {
       const [name, wanted] = el.dataset.pgWhen.split(' ');
       const on = name === 'own' ? own() : value(name) === wanted;
       el.hidden = !on;
-      el.querySelectorAll('input, textarea').forEach(field => { field.disabled = !on || readonly; });
+      [el, ...el.querySelectorAll('input, textarea')].filter(f => f.matches('input, textarea')).forEach(f => { f.disabled = !on || readonly; });
     });
-    document.querySelectorAll('[data-pg-choice]').forEach(group => {
-      NulliusTable.picks(group);
-      group.addEventListener('nullius-pick', e => { group.querySelector('input').value = e.detail.value; sync(); keepForm(); });
-    });
+    for (const name of ['verifier', 'software']) field(name).addEventListener('change', sync);
     dockerfile.addEventListener('input', sync);
     const rows = document.getElementById('pg-data');
     const add = document.getElementById('pg-data-add');
@@ -79,8 +80,7 @@
     });
     rows.addEventListener('input', e => { if (e.target.list) nulliusDirectories(e.target); });
     // after the browser's own move to the fragment, which leaves the focus on the body
-    if (location.hash === '#' + form.id && !readonly) addEventListener('load', () => setTimeout(() =>
-      form.querySelector('textarea:not(:disabled), input:not([type=hidden]):not(:disabled)')?.focus({preventScroll: true})));
+    if (location.hash === '#' + form.id && !readonly) addEventListener('load', () => setTimeout(() => $('#pg-instruction').focus({preventScroll: true})));
 
     // The form's text as typed, kept in the draft while it differs from what the page was loaded with (or a refusal
     // left it unsaved), and put back on a page of the same task; forgotten once saved or typed back. One form a
@@ -97,8 +97,8 @@
         rows.querySelectorAll('[data-pg-row]').forEach(row => row.remove());
         names.forEach((n, i) => { const row = newRow(); row.querySelector('[name=data_name]').value = n; row.querySelector('[name=data_path]').value = paths[i] || ''; });
       }
-      for (const name of ['verifier', 'software']) { const v = of(name)[0]; if (v !== undefined && v !== value(name)) document.querySelector(`[data-pg-choice="${name}"] [data-pick="${CSS.escape(v)}"]`)?.click(); }
-      for (const [n, v] of saved) if (!['benchmark', 'new', 'was', 'verifier', 'software', 'data_name', 'data_path'].includes(n) && field(n) && 'value' in field(n)) field(n).value = v;
+      for (const [n, v] of saved) if (!['benchmark', 'new', 'was', 'data_name', 'data_path'].includes(n) && field(n) && 'value' in field(n)) field(n).value = v;
+      for (const name of ['verifier', 'software']) field(name).dispatchEvent(new Event('change'));      // its menu (controls.js) shows it
       sync();
     }
     if (!readonly && !unsaved && mine()) restore(formDraft.fields);
@@ -109,9 +109,10 @@
 
     if (!schema) return;
     // The stages: the recipe of the draft, else a new one of this benchmark, named after it; its units the ticked tasks
-    const S = C.STEP, mount = $('#pg-stages'), slot = name => mount.querySelector(`[data-pg-slot="${name}"]`);
+    const S = C.STEP, mount = $('#pg-stages'), slot = name => mount.querySelector(`[data-pg-slot="${name}"]`), more = $('#pg-more');
+    const {esc, button} = window.NulliusParts;
     recipe = recipe && C.benchKey(recipe) === key ? recipe : Object.assign(C.createStandard(key), {name: key});
-    const boxes = () => [...document.querySelectorAll('#pg-tasks [data-check]')];
+    const boxes = () => [...document.querySelectorAll('#pg-tabs [data-check]')];
     boxes().forEach(b => { b.checked = ticks[b.value] !== false; });
     // a new task being written is ticked, as every task starts: its name stands for its id until Run saves it
     const standIn = () => { const n = field('name'); return !was() && dirty() && n && /^[a-z][a-z0-9-]*$/.test(n.value) ? n.value : ''; };
@@ -125,45 +126,69 @@
     // and a compile coming in while it is typed would take the keyboard's place
     function draw() {
       stages.keepWhere(recipe);
-      const settings = stages.agent(recipe, 'settings'), on = document.activeElement;
-      const typing = mount.contains(on) && on.matches('input:not([type=checkbox]):not([type=radio]), textarea');
+      const on = document.activeElement, model = stages.model(recipe, 'line');
+      const typing = mount.contains(on) && !form.contains(on) && on.matches('input:not([type=checkbox]):not([type=radio]), textarea');
       const fill = (name, html) => { const s = slot(name); if (!(typing && s.contains(on))) s.innerHTML = html; };
       window.NulliusParts.keepFocus(mount, () => {
-        fill('agent', stages.agent(recipe, 'grid'));
-        fill('settings', settings);
-        fill('model', stages.model(recipe));
+        fill('agent', stages.agentPick(recipe));
+        fill('model', model);
+        fill('where', stages.wherePick(recipe));
+        fill('settings', stages.agent(recipe, 'settings'));
         fill('limits', stages.limits(recipe));
-        fill('where', stages.where(recipe, 'body'));
+        fill('more', stages.where(recipe, 'more'));
         fill('review', stages.review(recipe, 'rows'));
         // no Review row for what this page does not choose (the runner), no Edit where there is nothing to edit
         slot('review').querySelectorAll(`[data-step="${S.runner}"]`).forEach(b => b.closest('.nb-reviewrow').remove());
         if (!bench) slot('review').querySelectorAll(`[data-step="${S.benchmark}"]`).forEach(b => b.remove());
-        fill('run', stages.review(recipe, 'run'));
-        stages.placeGrids();
+        fill('key', stages.keyLine(recipe));
       });
-      mount.querySelector('[data-pg-of="settings"]').hidden = !settings;
+      mount.querySelector('[data-pg-of="model"]').hidden = !model;
       if (schema.local) stages.drawPrereq();
+      hold();
     }
     // The recipe checked again; once its compile is in, what waited for it goes on, and the prerequisites are asked, as
     // the builder's Review asks them: a recipe with an error asks no machine, and its answer empties the last one's rows
-    // (Run asks them itself). A field's error is said in its disclosure, opened.
+    // (Run asks them itself). An error said under a field of the dialog is named on the line above the tasks too.
     function plan() {
       stages.refresh();
       write();
-      mount.querySelectorAll('[data-field-error]').forEach(m => { const d = m.closest('details'); if (d) d.open = true; });
-      if (stages.compiling()) return;
-      waiting.splice(0).forEach(go => go());
-      if (schema.local && !running) stages.checkPrereq();
+      $('#pg-inside').innerHTML = [...more.querySelectorAll('[data-field-error]')].map(m => button(esc(m.textContent),
+        `data-step="${S.limits}" data-error-field="${esc(m.id.replace(/^nb-error-/, ''))}"`, 'linkish')).join(' ');
+      if (!stages.compiling()) {
+        waiting.splice(0).forEach(go => go());
+        if (schema.local && !running) stages.checkPrereq().then(hold);
+      }
+      hold();
     }
     const compiled = () => new Promise(go => { waiting.push(go); plan(); });
-    // a step a Review row or an error names: its stage, its disclosure opened; the tasks or the benchmark above
-    const AT = {[S.agent]: 'agent', [S.model]: 'model', [S.limits]: 'limits', [S.where]: 'where', [S.review]: 'review'};
+    // Why Run cannot start now, '' when it can: away from the host, no task ticked, a provider not set, the compile on
+    // its way or its errors, the machines (stages.waitsFor)
+    function why() {
+      const out = stages.runnerOut(), errors = ((stages.compiled() || {}).errors || []).map(e => e.message);
+      return !schema.local ? 'Runs start from a browser on the machine Nullius runs on.' : !(recipe.units[key] || []).length ? 'Tick a task to run.'
+        : C.unsaidBlocker(recipe, out && out.errors) || (stages.compiling() ? stages.waitsFor() : errors.join(' ') || stages.waitsFor());
+    }
+    // Run's button: the tasks it takes counted, and why it cannot start as its title while it cannot (data-held: the
+    // page's to say); left as the run's start leaves it while it starts
+    function hold() {
+      const b = $('#nb-run'), n = (recipe.units[key] || []).length, u = stages.unitsOf(recipe);
+      if (!b || running) return;
+      b.lastElementChild.textContent = ` Run ${n} ${n === 1 ? u.noun : u.nouns}`;
+      b.title = why();
+      b.disabled = !!b.title;
+    }
+    // a step a Review row or an error names: its control on the frame's first row, or in the dialog, opened; the tasks
+    // or the benchmark
+    const AT = {[S.agent]: 'agent', [S.model]: 'model', [S.where]: 'where', [S.limits]: 'limits', [S.review]: 'review'};
     function reveal(step, name) {
       const named = name && mount.querySelector(`[data-field="${CSS.escape(name)}"]`);
-      const at = named || (AT[step] ? slot(AT[step]) : step === S.dataset ? $('#pg-tasks-h') || $('#pg-task-h') : $('#pg-bench-h'));
-      const d = at.closest('details');
-      if (d) d.open = true;
-      at.scrollIntoView({block: named ? 'center' : 'start'});       // a stage from its start
+      const at = named || (AT[step] ? slot(AT[step]) : step === S.dataset ? $('#pg-tabs') : $('#pg-benchmark'));
+      if (more.contains(at)) { if (!more.open) more.showModal(); at.scrollIntoView({block: named ? 'center' : 'start'}); return; }
+      if (more.open) more.close();
+      const control = at.matches('select') ? at.nextElementSibling : at.matches('input, textarea, button, a') ? at
+        : at.querySelector('.ui-select-trigger, input:not([type=hidden]), textarea, button, a');
+      (control || at).scrollIntoView({block: 'center'});
+      control?.focus({preventScroll: true});
     }
     // The task being edited, saved by the form's own address answering JSON: the task saved ({name, id}), else null
     // and the refusal said, each line a toast
@@ -200,21 +225,27 @@
         await compiled();
         if (schema.local) await stages.checkPrereq();
         const b = mount.querySelector('#nb-run');
-        if (b && !b.disabled) await stages.on(event || {type: 'click', target: b});   // else the page says why: an error, or a machine short
-      } finally { if (!leaving) running = false; }
+        if (b && !why()) await stages.on(event || {type: 'click', target: b});   // else its title says why: an error, or a machine short
+      } finally { if (!leaving) { running = false; hold(); } }
     }
     document.addEventListener('change', e => {
-      if (!e.target.closest('#pg-tasks') || !e.target.matches('[data-check], [data-check-all]')) return;
+      if (!e.target.closest('#pg-tabs') || !e.target.matches('[data-check]')) return;
       ticks = {...ticks, ...Object.fromEntries(boxes().map(b => [b.value, b.checked]))};
       setUnits(); plan();
     });
+    // the stages take the events of what they draw; the task's form and its tabs are the page's own
+    const theirs = event => !form.contains(event.target) && !event.target.closest('#pg-tabs');
     mount.addEventListener('click', event => {
       const b = event.target.closest('button');
-      if (b && b.dataset.step !== undefined) reveal(Number(b.dataset.step), b.dataset.errorField);
-      else if (b && b.id === 'nb-run') run(event);
+      if (!b || !theirs(event)) return;
+      if (b.id === 'pg-more-open') more.showModal();
+      else if (b.id === 'pg-more-close') more.close();
+      else if (b.dataset.step !== undefined) reveal(Number(b.dataset.step), b.dataset.errorField);
+      else if (b.id === 'nb-run') run(event);
+      else if (b.id === 'nb-prereq-again') stages.checkPrereq(true).then(hold);
       else stages.on(event);
     });
-    for (const type of ['input', 'change', 'focusout', 'nullius-pick', 'nb-pick']) mount.addEventListener(type, event => stages.on(event));
+    for (const type of ['input', 'change', 'focusout', 'nb-pick']) mount.addEventListener(type, event => { if (theirs(event)) stages.on(event); });
     // Settings closed: the page again, to read what changed
     document.addEventListener('close', e => { if (e.target.id === 'settings-modal') { write(); location.replace(location.pathname + location.search); } }, true);
     let going = false;
@@ -222,7 +253,7 @@
     setUnits();
     draw();
     plan();
-    if (going) { slot('run').scrollIntoView({block: 'center'}); run(null, true); }
+    if (going) { $('#nb-run').scrollIntoView({block: 'center'}); run(null, true); }
   }
   return {DRAFT, ticksOf, idsOf, formOf, pack, unpack, page};
 });

@@ -1,12 +1,46 @@
-/* The Playground (templates/playground/playground.html): placement only, its parts are the shared ones. */
-.pg-section { margin: 0 0 28px; }
+/* The Playground (templates/playground/playground.html): placement only, its parts are the shared ones. One frame under
+   the page head, its rows apart by a line, the instruction filling what the rows leave. */
+.pg-frame { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-height) - 190px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.pg-frame > #nb-form, #pg-form { display: flex; flex-direction: column; flex: 1 1 auto; }
 #pg-form { scroll-margin-top: calc(var(--topbar-height) + 24px); }   /* landed on, below the top bar */
-.pg-fields { margin: 8px 0 16px; }
-.pg-data-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto; gap: 8px; align-items: center; margin: 0 0 8px; }
-.pg-save { display: flex; justify-content: flex-end; gap: 10px; margin: 16px 0 0; }
-/* the run's stages: an open disclosure's stage apart from its title, the agents' settings apart from the model below,
-   and a stage Review's Edit goes to from its start, below the top bar */
-#pg-stages details[open] > summary { margin: 0 0 16px; }
-#pg-stages details[data-pg-of="settings"] { margin-bottom: 24px; }
-#pg-stages [data-pg-slot] { scroll-margin-top: calc(var(--topbar-height) + 24px); }
-@media (max-width: 640px) { .pg-data-row { grid-template-columns: minmax(0, 1fr) auto auto; } .pg-data-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }
+.pg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }
+.pg-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.pg-frame .pg-grow { flex: 1 1 12rem; }
+.pg-end { margin-left: auto; }
+.pg-bench { display: inline-flex; min-width: 10rem; }
+.pg-frame input[type=text] { height: 34px; padding-block: 0; }   /* as high as the selects beside it */
+.pg-frame .pg-short { flex: 0 1 12rem; width: 12rem; }
+.pg-pick > input[type=text] { min-width: 8rem; }
+/* the instruction, and a Dockerfile under it, written in the frame itself */
+.pg-editor { display: block; width: 100%; flex: 1 1 auto; min-height: 220px; margin: 0; padding: 12px; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; resize: none; background: transparent; color: var(--text); }
+.pg-dockerfile { min-height: 140px; resize: vertical; }
+.pg-data { display: grid; gap: 8px; justify-items: start; }
+#pg-data { display: grid; gap: 8px; width: 100%; }
+#pg-data:empty { display: none; }
+.pg-data-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto; gap: 8px; align-items: center; }
+/* what holds Run: a line each, none while there is nothing to say */
+.pg-said { display: grid; gap: 4px; padding: 0 12px; }
+.pg-said > :first-child:not(:empty) { margin-top: 8px; }
+.pg-said > :empty { display: none; }
+.pg-said .nb-note { padding: 0; }
+.pg-bar { border-bottom: 0; }
+.pg-tabs { flex-wrap: wrap; }
+.pg-tabs > * { gap: 6px; }
+.pg-tabs a { color: inherit; }
+.pg-editor:focus-visible { outline-offset: -2px; }   /* inside the frame */
+/* the model's cells on the first row: its field takes what the others leave; a model with no reasoning to choose
+   shows none (the run builder's line says so in its column) */
+[data-pg-of="model"] { flex: 1 1 22rem; }
+[data-pg-of="model"] > [data-pg-slot] { flex: 1 1 auto; }
+[data-pg-slot="model"] > :nth-child(2) { flex: 1 1 9rem; min-width: 7rem; }
+#pg-stages [data-pg-slot="model"] > :has(> .nb-reasoning):not(:has(> .nb-reasoning > select:is(:enabled, [title]))),
+#pg-stages [data-pg-slot="model"] .std-role-word { display: none; }
+/* the yes to running unsandboxed, beside Where rather than a card under it */
+#pg-stages label.nb-consent { margin: 0; padding: 0; border: 0; background: none; }
+#pg-stages label.nb-consent input { min-height: 0; }
+#pg-more [data-pg-slot]:not(:empty), .pg-review { margin-top: 20px; }
+@media (max-width: 640px) {
+  .pg-data-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .pg-data-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .pg-frame .pg-short { flex: 1 1 8rem; width: auto; }
+}

@@ -77,7 +77,7 @@ class Playground(unittest.TestCase):
         self.assertIn(shown["id"], page)
         self.assertIn("2 files, 8 bytes", page)
         self.assertIn('action="/playground?benchmark=my-tasks&amp;task=notes#pg-form"', page)
-        self.assertIn('aria-current="page">Read notes</a>', page)                   # the card of the task in the form
+        self.assertIn('aria-current="page">notes</a>', page)                        # the tab of the task in the form
         self.assertIn('action="/playground?new=#pg-form"', self.get("/playground?new=").get_data(as_text=True))
         layer = Path(self.tmp, "layer.Dockerfile"); layer.write_text("RUN true\n")
         out = io.StringIO()
@@ -118,8 +118,7 @@ class Playground(unittest.TestCase):
         # the refused page's own links are the Playground's, not the save's
         self.assertEqual(self.save().status_code, 302)
         r = self.save("/playground?benchmark=my-tasks", name="notes", data_path=[""])        # the form's action
-        self.assertIn('href="/playground?benchmark=my-tasks&amp;view=table"', r.get_data(as_text=True))
-        self.assertEqual(self.get("/playground?benchmark=my-tasks&view=table").status_code, 200)
+        self.assertIn('href="/playground?benchmark=my-tasks&amp;task=notes#pg-form"', r.get_data(as_text=True))
 
     def test_a_benchmark_or_a_task_not_there_opens_the_playground_and_says_so(self):
         self.assertEqual(self.save().status_code, 302)
@@ -167,9 +166,8 @@ class Playground(unittest.TestCase):
         self.assertEqual(sorted(data), sorted(builder))
         self.assertEqual(data["standard"], builder["standard"])
         self.assertIn(KEY, [b["key"] for b in data["standard"]["benchmarks"]])
-        for t in tasks:                                                # a tick each, by name: the table's too
+        for t in tasks:                                                # a tick each, on its tab, by name
             self.assertIn(f'data-check value="{t["name"]}"', page)
-            self.assertIn(f'data-check value="{t["name"]}"', self.get(f"/playground?benchmark={KEY}&view=table").get_data(as_text=True))
 
     def test_the_ticks_run_by_name_after_ids_change_and_the_draft_keeps_them_with_the_choices(self):
         """playground.js under Node, with the core and the page's own data: ticks to units, the draft packed and read."""
@@ -254,7 +252,7 @@ class Playground(unittest.TestCase):
         self.assertIn("Open this page on the application host to save tasks.", html)
         for writes in ("New benchmark", "New task", "Add a data folder", ">Save<", "Yes, delete"):     # to read, nothing that writes
             self.assertNotIn(writes, html)
-        self.assertIn('name="instruction" rows="12" required disabled', html)
+        self.assertIn('name="instruction" aria-label="Task instruction" placeholder="Task instruction" spellcheck="false" required disabled', html)
 
 
 if __name__ == "__main__":
