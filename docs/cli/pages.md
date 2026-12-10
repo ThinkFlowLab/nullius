@@ -50,7 +50,6 @@ Each page's command, or why there is none.
 
 | Page | What it would be |
 | --- | --- |
-| `/trial/…/save-trace` | a `harbor-trace-v1` writer |
 | `/judge/…` | `judge.cli job <root> <id> --confirm`; today `nullius remote judge` against a served Nullius |
 | Rename or delete a workspace | `nullius workspace rename`, `nullius workspace delete --yes` |
 | Unlink a workspace's root, delete its folder | `workspace.forget`, `execution.delete`; today `POST /workspaces/<name>/roots/unlink` and `/roots/delete` |

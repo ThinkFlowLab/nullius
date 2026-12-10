@@ -130,8 +130,9 @@ score    driver's verdict: {reward, detail}
 a job in Harbor's shape: one trial per unit; result.json; agent/trajectory.json
 (ATIF, from the ACP events or the Module's exchanges); agent/trace.json (the
 timeline: model calls as the relay timed them, tool calls as Nullius saw them start
-and end, not the agent's own steps); agent/calls.jsonl and gateway.log (the relay's
-record); verifier/reward.txt and score.json
+and end, the simulated user's calls between turns, not the agent's own steps);
+agent/calls.jsonl and gateway.log (the relay's record); agent/simulator-calls.jsonl
+(the simulated user's); verifier/reward.txt and score.json
 ```
 
 | Rule | Detail |

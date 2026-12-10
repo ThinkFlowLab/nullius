@@ -13,10 +13,13 @@ a trial - holding:
   reply - with the model calls' tokens and cost from the relay;
 - ``agent/trace.json``: the same run as a timeline, ``harbor-trace-v1``: each
   model call as the relay timed it, each tool call as Nullius saw it start and
-  end, under the agent's turns. What the agent does inside is not seen;
+  end, under the agent's turns, and the simulated user's calls beside them.
+  What the agent does inside is not seen;
 - ``agent/calls.jsonl``: the relay's record of each model call, and
   ``agent/gateway.log``: one line per call with its status, where the runs
   pages count rate limits;
+- ``agent/simulator-calls.jsonl``: the same record of the calls of the model
+  that played the benchmark's user, when one did;
 - ``verifier/reward.txt`` and ``verifier/score.json``: the driver's verdict
   and its detail.
 """
@@ -33,7 +36,7 @@ from typing import Dict, List, Optional
 from nullius import ondisk
 from nullius.standard.calls import ledger, relay
 from nullius.standard.contract import definitions
-from nullius.traces import otel
+from nullius.traces import otel, trajectory as traj
 from nullius.traces.breakdown import breakdown
 
 
@@ -311,12 +314,6 @@ def _span(span_id: str, name: str, kind: str, source: str, start: int, end: Opti
     return span
 
 
-def _short_title(title: str) -> str:
-    """A tool's title for its row and its filter chip: each path as its last part
-    (``Fetching file:///var/tmp/run/calc.py``: ``Fetching calc.py``). The whole title stays in the span's attributes."""
-    return re.sub(r"[^\s'\"]+", lambda word: word.group().rsplit("/", 1)[-1] or word.group(), title)
-
-
 def _call_span(n: int, c: dict) -> Optional[dict]:
     """A model call, as the relay timed it."""
     start, end = _ns(c.get("t0")), _ns(c.get("t1"))
@@ -335,11 +332,36 @@ def _call_span(n: int, c: dict) -> Optional[dict]:
         attributes["tool_calls"] = ", ".join(named)
     last = ((c.get("request") or {}).get("last") or [{}])[-1]
     content = {"input": _text(last.get("content")) if isinstance(last, dict) else "", "output": _text(reply.get("text"))}
-    # named for its model: under the name ``llm_request`` the reader would call it by what it produced, as an agent's message reads
-    return _span(f"llm-{n}", str(c.get("model") or "model call"), "llm_request", "relay", start, end, tokens=tokens, content=content, attributes=attributes)
+    if str(c.get("path") or "").split("?", 1)[0].rstrip("/").endswith("models"):
+        # the agent asking which models there are: no model answers it, and it is not LLM time
+        return _span(f"llm-{n}", "list models", "model_list", "relay", start, end, attributes=attributes)
+    return _span(f"llm-{n}", "Model call", "llm_request", "relay", start, end, tokens=tokens, content=content, attributes=attributes)
 
 
-def _step_spans(n: int, st: dict, source: str) -> List[dict]:
+def _tool_words(name: str, servers=()) -> tuple:
+    """``(server, tool)`` of a tool call, the tool in words: an MCP tool in any agent's spelling
+    (``mcp.airline.get_details``, ``airline_get_details``) reads the same, its server apart."""
+    server, tool = traj.mcp_tool(name, servers) or ("", name.rsplit("__", 1)[-1])
+    return server, tool.replace("_", " ")
+
+
+def _name_calls(spans: List[dict], steps: List[dict], servers=()) -> None:
+    """Each model call by what it produced: the tools it asked for, each once with how many times,
+    the agent's reply (its text is a message the agent sent), or other (an answer the agent kept
+    to itself, a session's title say). Its model too, when the run asked more than one."""
+    said = [_text(st.get("message")) for st in steps if st.get("source") == "agent" and st.get("message")]
+    calls = [s for s in spans if s["kind"] == "llm_request"]
+    several = len({s["attributes"].get("model") for s in calls}) > 1
+    for s in calls:
+        tools = [_tool_words(t, servers)[1] for t in (s["attributes"].get("tool_calls") or "").split(", ") if t]
+        text = (s.get("content") or {}).get("output") or ""
+        what = (", ".join(t + (f" ×{tools.count(t)}" if tools.count(t) > 1 else "") for t in dict.fromkeys(tools)) or
+                ("reply" if text.strip() and any(text.strip()[:80] in m for m in said) else "other"))
+        model = s["attributes"].get("model")
+        s["name"] = f"Model call: {what}" + (f" · {model}" if several and model else "")
+
+
+def _step_spans(n: int, st: dict, source: str, servers=()) -> List[dict]:
     """What a trajectory step adds to the relay's calls: its tool call, or what the agent said at that moment."""
     at = _ns(st.get("timestamp"))
     if at is None:
@@ -349,27 +371,35 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
         call = st["tool_calls"][0]
         said = ((st.get("observation") or {}).get("results") or [{}])[0].get("content")
         name = str(call.get("function_name") or "tool")
+        server, tool = _tool_words(name, servers) if traj.mcp_tool(name, servers) else ("", "")
         return [_span(f"tool-{n}", name, "tool", source, _ns(extra.get("running_at")) or at, _ns(extra.get("ended_at")),
                       content={"arguments": call.get("arguments"), "result": said},
-                      attributes={"tool_name": _short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
+                      attributes={"tool_name": f"{server}: {tool}" if server else traj.short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
     spans = []
     if st.get("reasoning_content"):
         spans.append(_span(f"reasoning-{n}", "reasoning", "reasoning", source, at, None, moment=True, content={"reasoning": st["reasoning_content"]}))
     if st.get("message"):
         kind = "system" if st.get("source") == "system" else "output"
-        spans.append(_span(f"{kind}-{n}", kind, kind, source, at, None, moment=True, content={"output": st["message"]}))
+        # the agent's message out, not its model's: those are the calls before it; a system
+        # message (Codex's warnings) by its first line
+        label = "agent reply" if kind == "output" else (_text(st["message"]).strip().splitlines() or [kind])[0][:120]
+        spans.append(_span(f"{kind}-{n}", label, kind, source, at, None, moment=True, content={"output": st["message"]}))
     return spans
 
 
-def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tuple) -> Optional[dict]:
+def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tuple,
+                   simulator_calls: List[dict] = ()) -> Optional[dict]:
     """``agent/trace.json``: the agent's window as one session, its turns in it
     (an agent's only: a Module's and a setup's user steps are the benchmark's
     own model calls), each holding the model calls and tool calls that began in
-    it. Nothing recorded, no trace: a control has none to show."""
+    it, and between them the simulated user's calls: the time the agent waited
+    for its next message. Nothing recorded, no trace: a control has none to show."""
     agent = other.get("_kind") == "agent"
     source = "acp" if agent else "driver"
     steps = trajectory.get("steps") or []
     spans = [s for s in (_call_span(i + 1, c) for i, c in enumerate(calls)) if s is not None]
+    servers = (trajectory.get("extra") or {}).get("mcp_servers") or ()
+    _name_calls(spans, steps, servers)
     turns = []
     for i, st in enumerate(steps):
         if agent and st.get("source") == "user":
@@ -378,14 +408,18 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
                 turns.append(_span(f"turn-{len(turns) + 1}", f"turn {len(turns) + 1}", "user_message", source, at, None, moment=True,
                                    content={"input": st.get("message")}))
         elif agent or (st.get("tool_calls") and not st.get("model_name")):
-            spans.extend(_step_spans(i + 1, st, source))
+            spans.extend(_step_spans(i + 1, st, source, servers))
     if not spans and not turns:
         return None
+    # its tokens are the benchmark's, not the agent's: the breakdown would add them to the agent's
+    waits = [_span(f"user-{i + 1}", "simulated user", "simulated_user", "relay", start, _ns(c.get("t1")),
+                   attributes={k: c[k] for k in ("model", "status", "error") if c.get(k) not in (None, "")})
+             for i, c in enumerate(simulator_calls) if (start := _ns(c.get("t0"))) is not None]
     ends = lambda rows: [s["end_ns"] if "end_ns" in s else s["start_ns"] for s in rows]
-    first = min(s["start_ns"] for s in spans + turns)
+    first = min(s["start_ns"] for s in spans + turns + waits)
     begin, finish = produce if produce else (None, None)
     begin = min(_ns(begin) or first, first)
-    finish = max([_ns(finish) or 0] + ends(spans + turns))
+    finish = max([_ns(finish) or 0] + ends(spans + turns + waits))
     session = _span("session", str(other.get("key") or "agent"), "session", "nullius", begin, finish)
     for span in sorted(spans, key=lambda s: s["start_ns"]):
         holder = next((t for t in reversed(turns) if t["start_ns"] <= span["start_ns"]), session)
@@ -396,7 +430,9 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
         if turn["children"]:
             end = max(ends(turn["children"]))
             turn.update(end_ns=end, duration_ns=end - turn["start_ns"])
-    session["children"] = sorted(session["children"] + turns, key=lambda s: s["start_ns"])
+    for wait in waits:
+        wait["parent_span_id"] = "session"
+    session["children"] = sorted(session["children"] + turns + waits, key=lambda s: s["start_ns"])
     return {"schema_version": otel.SCHEMA, "producer": "app/nullius/standard/runner/job.py", "trial_name": trajectory.get("session_id") or "",
             "session_id": trajectory.get("session_id") or "", "agent": trajectory.get("agent") or {},
             "clock": {"source": "this machine's clock, as the relay and the ACP client saw each call",
@@ -438,6 +474,8 @@ def backfill_trace(trial_dir: str, write: bool = False) -> str:
     other = {"key": info.get("name"), "_kind": kind, "upstream": {"version": info.get("version")}}
     calls_at = os.path.join(agent_dir, "calls.jsonl")
     calls = _jsonl(calls_at) if os.path.isfile(calls_at) else []
+    simulated_at = os.path.join(agent_dir, "simulator-calls.jsonl")
+    simulated = _jsonl(simulated_at) if os.path.isfile(simulated_at) else []
     session = f"{res['standard'].get('job') or ''}/{res['standard'].get('unit') or ''}"
     events_at, kept_at = os.path.join(agent_dir, "acp.jsonl"), os.path.join(agent_dir, "trajectory.json")
     full = kind == "agent" and os.path.isfile(events_at)
@@ -448,9 +486,18 @@ def backfill_trace(trial_dir: str, write: bool = False) -> str:
             trajectory = json.load(f)
     else:
         trajectory = {"session_id": session}
+    if full and os.path.isfile(kept_at):         # the servers the run gave the agent, kept beside its events
+        try:
+            with open(kept_at) as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = None
+        servers = ((kept.get("extra") or {}).get("mcp_servers")) if isinstance(kept, dict) and isinstance(kept.get("extra"), dict) else None
+        if servers:
+            trajectory["extra"] = dict(trajectory.get("extra") or {}, mcp_servers=servers)
     window = res.get("agent_execution") or {}
     clock = lambda name: datetime.fromisoformat(window[name]).timestamp() if window.get(name) else None
-    timeline = trace_from_run(trajectory, calls, other, (clock("started_at"), clock("finished_at")))
+    timeline = trace_from_run(trajectory, calls, other, (clock("started_at"), clock("finished_at")), simulated)
     if timeline is None:
         return "empty"
     if write:
@@ -614,12 +661,15 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
         res["exception_info"] = {"exception_type": exception[0], "exception_message": exception[1][:2000],
                                  **({} if retryable else {"retryable": False})}
     _write(os.path.join(trial_dir, "agent", "calls.jsonl"), "".join(json.dumps(c) + "\n" for c in calls))
+    simulator_calls = (role_calls or {}).get("simulator") or []
+    if simulator_calls:
+        _write(os.path.join(trial_dir, "agent", "simulator-calls.jsonl"), "".join(json.dumps(c) + "\n" for c in simulator_calls))
     _write(os.path.join(trial_dir, "agent", "gateway.log"),
            "".join(f"{iso(c.get('t0'))} {c.get('model')} status {c.get('status')} {c.get('error') or ''}\n" for c in calls))
     if trajectory is not None:
         _write(os.path.join(trial_dir, "agent", "trajectory.json"), json.dumps(trajectory, indent=1))
         try:
-            timeline = trace_from_run(trajectory, calls, other, produce)
+            timeline = trace_from_run(trajectory, calls, other, produce, simulator_calls)
             if timeline is not None:
                 _write(os.path.join(trial_dir, "agent", "trace.json"), json.dumps(timeline, indent=1))
         except Exception as e:

@@ -222,7 +222,6 @@
    "bars",
    "columns",
    "form",
-   "head",
    "hidden_kinds",
    "key",
    "key_kinds",
@@ -248,12 +247,10 @@
    "excluded",
    "has_spans",
    "items",
-   "note",
    "plotted",
    "summed_ns",
    "total",
-   "viewbox",
-   "wrapped"
+   "viewbox"
   ],
   "Column": [
    "count",
@@ -264,13 +261,6 @@
    "share",
    "w",
    "x"
-  ],
-  "Headline": [
-   "hi_ns",
-   "lo_ns",
-   "ns",
-   "text",
-   "unit"
   ],
   "KindFacet": [
    "kind",
@@ -550,8 +540,26 @@
  },
  "trace": {
   "Facet": [
+   "categories",
    "count",
    "hidden",
+   "kind",
+   "name"
+  ],
+  "FacetFold": [
+   "count",
+   "facets",
+   "hidden",
+   "mixed",
+   "names",
+   "word"
+  ],
+  "FacetGroup": [
+   "category",
+   "count",
+   "facets",
+   "hidden",
+   "items",
    "kind",
    "name"
   ],
@@ -560,21 +568,31 @@
    "names",
    "query",
    "span_ids",
+   "window",
+   "window_ns",
    "zoom"
   ],
+  "LeftOut": [
+   "extra",
+   "kind",
+   "name",
+   "names"
+  ],
   "Trace": [
+   "activity",
    "axis",
    "baseline",
    "coverage_pct",
    "error",
    "extent",
+   "facet_groups",
    "facets",
    "filter",
    "has_spans",
    "hidden_count",
    "hidden_spans",
    "instrumented_ns",
-   "kinds_present",
+   "left_out",
    "qualities_present",
    "roots",
    "rows",
@@ -585,6 +603,7 @@
    "truncated",
    "view",
    "visible",
+   "windowed",
    "zero_measured",
    "zoom_lost",
    "zoom_offset_ns",
@@ -631,6 +650,11 @@
   ]
  },
  "waterfall": {
+  "Activity": [
+   "categories",
+   "peak",
+   "steps"
+  ],
   "Extent": [
    "end_ns",
    "span_ns",
@@ -643,6 +667,12 @@
    "left_pct",
    "offset_ns",
    "span",
+   "width_pct"
+  ],
+  "Step": [
+   "at_ns",
+   "counts",
+   "left_pct",
    "width_pct"
   ],
   "Tick": [
