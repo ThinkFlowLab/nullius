@@ -78,7 +78,7 @@
       <label class="pg-pick pg-grow"><span class="small">Working directory</span><input type="text" id="pg-workdir" class="sm" name="workdir" value="{{ task.workdir or '' }}" placeholder="/work" spellcheck="false" autocomplete="off"{% if not own or not local %} disabled{% endif %}></label>
     </div>
 
-    <div class="pg-row pg-data">
+    <div class="pg-row pg-data"{% if not (local or rows) %} hidden{% endif %}>
       <div id="pg-data">
         {%- for d, path in rows %}{% set s = sizes.get(d) %}
         <div class="pg-data-row" data-pg-row>
