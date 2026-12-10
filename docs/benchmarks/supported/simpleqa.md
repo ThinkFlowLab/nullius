@@ -32,7 +32,7 @@ Short fact-seeking questions, each with a single answer, collected to be hard fo
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `simpleqa` | Original · No agent · Like the paper or Any of your choice | `asked_as` |
+| `simpleqa` | Model only · Like the paper or Any of your choice | `asked_as` |
 
 ## Options
 

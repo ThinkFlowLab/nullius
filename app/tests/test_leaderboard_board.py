@@ -33,6 +33,20 @@ class Board(unittest.TestCase):
         self.jobs = [of("codex", "one", {"a": "resolved", "b": "resolved", "c": "agent_error"}),
                      of("goose", "two", {"a": "agent_error", "c": "resolved"})]
 
+    def test_model_only_and_pipeline_runs_are_named_and_kept_apart_from_agents(self):
+        jobs = []
+        for kind, label in (("model", "Model only"), ("pipeline", "Benchmark pipeline"), ("agent", "Reference agent")):
+            job = of("original", kind, {"a": "resolved"})
+            job.agent_name = "original"
+            job.identity["setup"] = {"name": "original", "answerer": kind, "label": label}
+            jobs.append(job)
+        # A reference agent and a pipeline at different versions remain distinct rows.
+        jobs[-1].identity["benchmark_version"] = "v2"
+        got, _ = build(jobs + self.jobs, unchecked="include")
+        self.assertEqual({r["name"] for r in got["rows"]},
+                         {"Model only", "Benchmark pipeline", "Reference agent", "Codex", "Goose"})
+        self.assertTrue(all(r["has_runs"] for r in got["rows"]))
+
     def test_rows_rank_on_the_tasks_they_share_and_never_on_their_own(self):
         got, rows = build(self.jobs)
         self.assertEqual((got["tasks"], got["n"]["Safety"], got["n_overall"], len(got["cohort"])), ("shared", 1, {"capabilities": 2, "domains": 2}, 2))

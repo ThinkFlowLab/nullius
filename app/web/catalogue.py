@@ -33,9 +33,9 @@ def benchmarks_page():
 
 
 RUNS_WITH = {"standard": ("Nullius", "the Nullius standard"), "harbor": ("Harbor", "Harbor")}
-# what a benchmark evaluates (``recipe.benchmarks``' family): its agents or its Modules, as a card and its filter say it;
+# What a benchmark evaluates: models, agents or Modules, shared with the command;
 # the filters keep the value saved filters hold (``names.wire``)
-FAMILIES = {"agent": "Agents", "module": "Modules"}
+EVALUATES = standard_definitions.EVALUATES
 
 
 def benchmark_cards(cat) -> list:
@@ -61,7 +61,7 @@ def suite_cards(cat) -> list:
              "runs": [{"text": RUNS_WITH["standard"][0], "class": "rt-standard", "title": "Runs with " + RUNS_WITH["standard"][1], "value": "standard"}],
              "needs": [], "tasks": {"text": f"{suites.tasks(s):,}", "label": "Tasks", "value": suites.tasks(s)}, "versions": {},
              "datasets": {"text": len({m["benchmark"] for m in s["members"]}), "label": "Benchmarks"},
-             "evaluates": {"text": FAMILIES["agent"], "value": standard_definitions.names.wire("agent")}, "scoring": "", "blocker": ""}
+             "evaluates": {"text": EVALUATES["agent"], "value": standard_definitions.names.wire("agent")}, "scoring": "", "blocker": ""}
             for s in suites.load()[0] if s["version"] == s["default"]]
 
 
@@ -94,7 +94,7 @@ def benchmark_choices(cat) -> dict:
         for n, label in (row["host"] or {}).items():
             needs[n] = min(needs.get(n, label), label, key=len)
     return {"category": [(c, c) for c in cat.categories], "runs": [(way, label) for way, (label, _) in RUNS_WITH.items()],
-            "origin": [(o, o.capitalize()) for o in catalog.ORIGINS], "evaluates": [(standard_definitions.names.wire(k), v) for k, v in FAMILIES.items()],
+            "origin": [(o, o.capitalize()) for o in catalog.ORIGINS], "evaluates": [(standard_definitions.names.wire(k), v) for k, v in EVALUATES.items()],
             "needs": [NEEDS_NOTHING, *sorted(needs.items(), key=lambda x: x[1])]}
 
 
@@ -112,7 +112,7 @@ def _card(row, sheet) -> dict:
             "tasks": {"text": tasks, "label": "Tasks", "title": "Tasks per dataset" if unit == "tasks each" else "Tasks", "value": tasks.replace(",", "").split("–")[-1]},
             "versions": {v: {"text": n, "label": "Tasks", "title": "Tasks per dataset" if u == "tasks each" else "Tasks"} for v, (n, u) in row["versions"].items()},
             "datasets": {"text": len(ds), "label": "Datasets" if len(ds) != 1 else "Dataset"},
-            "evaluates": {"text": FAMILIES[row["family"]], "value": standard_definitions.names.wire(row["family"]), "title": f"{row['kind'].capitalize()} Modules" if row["kind"] else ""},
+            "evaluates": {"text": EVALUATES[row["evaluates"]], "value": standard_definitions.names.wire(row["evaluates"]), "title": f"{row['kind'].capitalize()} Modules" if row["kind"] else ""},
             "scoring": b.scoring, "blocker": b.blocker[:1].upper() + b.blocker[1:]}
 
 

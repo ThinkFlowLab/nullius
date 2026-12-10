@@ -18,9 +18,9 @@
   const kwargValue = value => typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_./-]*$/.test(value) && !/^(?:true|false|null|none|yes|no|on|off)$/i.test(value) ? value : JSON.stringify(value);
   const parameters = () => schema.parameters;
   // Error step numbers match nullius/providers.py.
-  // Setup is a reserved position in saved drafts; the Agent step selects setups, agents and checks.
+  // The old Setup position stays reserved in saved drafts; the visible Setup step selects participants.
   // The benchmark first, then what runs it: a runner is only a choice when the benchmark has both.
-  const STEPS = ['Benchmark', 'Runner', 'Dataset', 'Setup', 'Agent', 'Model', 'Limits', 'Where', 'Review'];
+  const STEPS = ['Benchmark', 'Runner', 'Dataset', 'Setup', 'Setup', 'Model', 'Limits', 'Where', 'Review'];
   const STEP = {benchmark: 0, runner: 1, dataset: 2, setup: 3, agent: 4, model: 5, limits: 6, where: 7, review: 8};
   const runners = () => schema.runners || [{key: 'harbor', label: 'Harbor', builtin: true}];
   // Unsupported runners use the server's rejection message.
@@ -117,7 +117,7 @@
     return r;
   }
   // the phases of a unit whose time limit a standard recipe may force (run.py TIMEOUT_PHASES)
-  const STANDARD_PHASES = [['setup', 'Environment setup'], ['image', 'Image pull or build'], ['agent', 'Agent'], ['verify', 'Verifier'], ['score', 'Score']];
+  const STANDARD_PHASES = [['setup', 'Environment setup'], ['image', 'Image pull or build'], ['agent', 'Execution'], ['verify', 'Verifier'], ['score', 'Score']];
   // Served by (recipe.py, served_by): on OpenRouter, the serving providers each model field pins, in the order they are
   // tried; a field per model the run calls - the model, the user simulator's and the judge's when the benchmark has them.
   const SERVED_ROLES = ['model', 'simulator', 'judge'];
@@ -451,7 +451,7 @@
   }
   // What each part of a run that calls the model speaks: a Harbor run chats, a benchmark's own scripts their setup's
   // apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part. A judge
-  // speaks chat too, on its own provider or, Same as agent, on the agent's (blockedRole).
+  // speaks chat too, on its own provider or, Same as main model, on the agent's (blockedRole).
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
     const b = standardBench(r), all = standard().agents.concat(standard().modules);
@@ -882,7 +882,7 @@
       [STEP.runner, 'Runner', 'Harbor'],
       [exe.kind === 'development' ? STEP.limits : STEP.runner, 'Harbor', exe.kind === 'path' ? 'not chosen' : exe.label],
       [STEP.dataset, 'Dataset', r.source + ' · ' + (r.source === 'generate' ? r.path : r.source === 'local' ? r.path : r.dataset)],
-      [STEP.agent, 'Agents', r.agents.map(label).join(', ')],
+      [STEP.agent, 'Setup', r.agents.map(label).join(', ')],
       [STEP.model, 'Model', needsCredentials(r) ? (r.benchmark === 'tau3-bench' && r.userModel && r.userModel !== r.model ? (r.model ? agentModel(r) + ' · customer ' : 'customer ') + bareModel(r.userModel) : agentModel(r, r.model || r.userModel)) : 'No model required'],
       [STEP.limits, 'Scope', scopeText(r) + ' · ' + r.concurrency + ' concurrent'],
       [STEP.where, 'Where', whereLabel(r)]];

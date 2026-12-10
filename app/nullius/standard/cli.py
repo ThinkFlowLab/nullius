@@ -243,6 +243,8 @@ def cmd_list(a):
             side = d.get("needs") if kind == "benchmark" else d.get("offers")
             print(f"  {d.get('_ref') or d['key']:<18} {'Original only' if kind == 'benchmark' and not side else ('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'nothing proven yet'}"
                   + (f" · {definitions.origin_of(d).capitalize()}" if kind != "module" else ""))
+            if kind == "benchmark" and (d.get("setups") or {}).get("original"):
+                print(f"  {'':<18}   evaluates {definitions.EVALUATES[definitions.evaluation_kind(d)]} · setup {definitions.setup_label(d, 'original')}")
             up = d.get("upstream") or {}
             if up.get("repository"):
                 print(f"  {'':<18}   upstream {up['repository'].removeprefix('https://')} @ "
@@ -1893,7 +1895,7 @@ def main(argv=None):
     named.add_argument("--units", metavar="FILE", help="the ids a file lists, one a line (# starts a comment)")
     named.add_argument("--unfinished", action="store_true",
                        help="every planned trial with no result (never begun or killed), cut off by the run's spending cap, "
-                            "or ended by a Stop; excludes scores and agent errors")
+                            "or ended by a Stop; excludes scores and execution errors")
     named.add_argument("--next", type=int, metavar="N",
                        help="the next N planned tasks with no result, in the plan's order, each with all its attempts")
     named.add_argument("--set", dest="task_set", metavar="NAME",

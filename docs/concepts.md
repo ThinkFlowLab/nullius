@@ -26,7 +26,7 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | Term | Definition |
 | --- | --- |
 | Agent | The program that attempts a task; on the standard, driven over ACP or a command |
-| Model | The model the agent calls, chosen separately |
+| Model | The model a setup calls, directly or through an agent or pipeline, chosen separately |
 | Module | A component a benchmark calls through a port, such as a memory |
 | Port | A versioned contract such as `agent.workspace/v1`; a benchmark needs ports, an agent or Module proves them |
 | Proof | A conformance kit's record; only a proven port counts |
@@ -50,9 +50,9 @@ Importing results needs no runner.
 
 | Object | Holds | Where |
 | --- | --- | --- |
-| Recipe | Runner, benchmark, dataset, agents, models, limits, machines | The builder; saved in the user data directory or exported as JSON |
+| Recipe | Runner, benchmark, dataset, setups, models, limits, machines | The builder; saved in the user data directory or exported as JSON |
 | Launch | The runs one press of **Run** starts | Runs, *By launch*; **Launches** |
-| Run | One agent, or one check (`nop`, `oracle`), on the launch's tasks. Harbor calls it a job | Runs, one row |
+| Run | One setup, or one check (`nop`, `oracle`), on the launch's tasks. Harbor calls it a job | Runs, one row |
 | Trial | One task attempted by one run | A run's page |
 | Task | One item of the dataset | A trial's page |
 
@@ -64,7 +64,7 @@ A count of runs leaves out the checks. The checks have a count of their own.
 | --- | --- |
 | Outcome | The classifier's word: solved, failed, rate limited, timed out, broken task, and the rest (the [metric field guide](field-guide.md)) |
 | Verifier report | What the benchmark accepted or rejected |
-| Conversation | The agent's messages, tool calls and model calls |
+| Conversation | The setup's messages, tool calls and model calls |
 | Trace | Call timing and failures, where recorded |
 | Artifacts | Files the attempt produced |
 | Judgement | A judge model's answers about the evidence, kept beside it |

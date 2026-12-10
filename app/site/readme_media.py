@@ -155,7 +155,7 @@ SCENES = {'bring': ('Bring anything',
              '<path d="M251 119H456M505 119H710" class="blue flowline"/>\n'
              '<text x="85" y="170" class="muted">Outcome</text><g><circle cx="259" cy="165" r="4" '
              'fill="GREEN"/><text x="275" y="171">Resolved</text><circle cx="514" cy="165" r="4" '
-             'fill="AMBER"/><text x="530" y="171">Agent error</text></g>\n'
+             'fill="AMBER"/><text x="530" y="171">Execution error</text></g>\n'
              '<text x="85" y="214" class="muted">Total time</text><text x="253" y="215">3.1m</text><text '
              'x="508" y="215">4.7m</text>\n'
              '<text x="85" y="256" class="muted">Tokens</text><text x="253" y="256">178.9k</text><text '

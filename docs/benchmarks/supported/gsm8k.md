@@ -33,7 +33,7 @@ Grade-school math word problems that take two to eight steps of basic arithmetic
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `gsm8k` | Original · No agent · Any of your choice | `temperature` |
+| `gsm8k` | Model only · Any of your choice | `temperature` |
 
 ## Options
 

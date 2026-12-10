@@ -142,7 +142,7 @@ def benchmarks(cat) -> List[dict]:
     and their ``unit`` (``Catalog.tasks_of``), what it needs of a machine (``host``, each name's label, None for nothing: what its options need, and Docker when
     its tasks run in images or Harbor runs it),
     what it is run with: ``family`` agent or Module (a benchmark only Harbor runs runs agents) and, for a
-    Module, its ``kind``; ``versions``, another version's tasks and unit by version; and ``origins``, its versions'
+    Module, its ``kind``; ``evaluates``, model, agent or Module; ``versions``, another version's tasks and unit by version; and ``origins``, its versions'
     origins, each once, the default version's first."""
     defs = {d["key"]: d for d in definitions.load("benchmark")[0]}
     out = []
@@ -151,7 +151,7 @@ def benchmarks(cat) -> List[dict]:
         tasks, unit = cat.tasks_of(b)
         out.append({"b": b, "datasets": cat.datasets_of(b), "tasks": tasks, "unit": unit,
                     "host": _machine_needs(b, d),
-                    "family": d.get("family") or "agent", "kind": _module_kind(d),
+                    "family": d.get("family") or "agent", "kind": _module_kind(d), "evaluates": definitions.evaluation_kind(d),
                     "origins": origins(d) if d else [b.origin],
                     # another version's tasks, when its datasets count differently (``Catalog.in_version``)
                     "versions": {v: cat.tasks_of(b, cat.in_version(b, v)[1]) for v in b.versions}})
@@ -179,8 +179,8 @@ def _short(label: str) -> str:
 
 
 def procedure_label(b: dict) -> str:
-    """The selected benchmark version whose own procedure runs by default."""
-    return " · ".join(filter(None, (b["label"], _short(definitions.version_label(b) or ""))))
+    """The default setup's name, shared with the command and recorded runs."""
+    return definitions.setup_label(b, "original")
 
 
 def _bench_page(b: dict) -> dict:
@@ -218,7 +218,7 @@ def _bench_page(b: dict) -> dict:
             "upstream": {k: str((b.get("upstream") or {}).get(k) or "") for k in ("repository", "tag", "branch", "tested")},
             "controls": controls,
             # One Original procedure, with separate reference-participant and paper-model metadata.
-            "setups": [{"key": k, "label": definitions.setup_label(b, k), "summary": x["summary"],
+            "setups": [{"key": k, "label": definitions.setup_label(b, k), "answerer": definitions.setup_kind(b), "summary": x["summary"],
                         "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": definitions.apis_of(b), "gone": x.get("comparable") == [],
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) not in (False, []), "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
@@ -308,7 +308,7 @@ def suite_pages(d: Dict[str, List[dict]]) -> Tuple[List[dict], Dict[str, dict]]:
     pages, fits = [], {}
     for s in found:
         page = suite_page(s, d["benchmark"])
-        # an agent or a Module runs the suite when it fits a member: the Agent step's grid and Review say which
+        # an agent or a Module runs the suite when it fits a member: the Setup step's grid and Review say which
         fits[s["ref"]] = {o["_ref"]: [] for o in d["agent"] + d["module"]}
         fits[s["ref"]].update({c["key"]: [] for c in page["controls"]})
         if s["version"] == s["default"]:
@@ -391,7 +391,7 @@ def _install_words(o: dict) -> list:
 
 @definitions.reading()
 def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False, own: bool = False) -> dict:
-    """The agents (or Modules) as the Agents page and the builder's Agent step list them, each with its ports
+    """The agents (or Modules) as the Agents page and the builder's Setup step list them, each with its ports
     and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family, default versions), and
     the definitions with problems. ``own``: and the benchmarks' own agents (``definitions.benchmark_agents``)."""
     from nullius.standard.proofs import conform
@@ -878,7 +878,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             if providers.split(c_)[0] in PROVIDERS:
                 role_choice[role_] = c_
             else:
-                add("model", f"Choose the {SERVED_LABEL[role_]}'s provider: Same as agent, or one of the providers.")
+                add("model", f"Choose the {SERVED_LABEL[role_]}'s provider: Same as main model, or one of the providers.")
     judge_model = str(recipe.get("judge_model") or "").strip()
     # the judge the run asks: the official one, or an experiment judge whose model the recipe names
     judges = bool((b.get("score") or {}).get("judge") or (judge_model and (b.get("score") or {}).get("experiment_judge")))
@@ -1292,11 +1292,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if p["control"]:
             return [STEP["agent"], "Check", f"{o['label']} ({o['key']}) · {o['source']} · {o['from']}"]
         if p.get("agent"):
-            return [STEP["agent"], "Participant", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
+            return [STEP["agent"], "Setup", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
         if p.get("setup"):                                                          # the version's own procedure
-            return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
+            return [STEP["agent"], "Setup", procedure_label(b)]
         proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
-        return [STEP["agent"], "Agent" if side == "agent" else "Module", f"{o['label']} · {protocol(o)} · proven {proven}"]
+        return [STEP["agent"], "Setup", f"{o['label']} · {protocol(o)} · proven {proven}"]
     # an option's values by dataset and participant (per_scope), for a Review row per value
     scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
     holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])
@@ -1541,7 +1541,7 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
             said.append(("its own procedure" if r["who"] in definitions.SETUPS else p["label"]) if r
                         else f"{p['label'] + ' ' if several else ''}unsupported: {why}")
         review.append([STEP["dataset"], label[m["id"]], " · ".join(dict.fromkeys(said))])
-    review += [[STEP["agent"], {"control": "Check", "module": "Module"}.get(p["kind"], "Agent"), p["label"]] for p in plans]
+    review += [[STEP["agent"], "Check" if p["kind"] == "control" else "Setup", p["label"]] for p in plans]
     choice = providers.choice(provider, str(recipe.get("endpoint") or "")) if provider in PROVIDERS else ""
     if any(p["kind"] != "control" for p in plans):
         review.append([STEP["model"], "Model", " · ".join(filter(None, [providers.label(choice) if choice else "", model or "not chosen",

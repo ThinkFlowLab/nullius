@@ -47,7 +47,7 @@
   {%- if vocab.has_patch and trial.patch_exists is not none %}<div><span class="k">Patch applied</span><span class="n">{{ 'Yes' if trial.patch_applied else 'No' }}</span></div>{% endif -%}
   {%- if trial.reward is not none %}<div title="{{ "The benchmark's verdict on this trial: 1 when it counts as right" if job.runner else "The verifier's reward for this trial, what Harbor's headline mean averages" }}"><span class="k">Reward</span><span class="n">{{ trial.reward }}</span></div>{% endif -%}
   {%- if trial.score is not none %}<div title="{% if trial.n_parts %}The mean score of its {{ trial.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it"><span class="k">Score</span><span class="n">{{ '%.2f'|format(trial.score) }}</span></div>{% endif -%}
-  {%- if trial.dur_agent is not none %}<div><span class="k">Agent time</span><span class="n">{{ trial.dur_agent|secs }}{% if trial.ended_by == 'time' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
+  {%- if trial.dur_agent is not none %}<div><span class="k">Execution time</span><span class="n">{{ trial.dur_agent|secs }}{% if trial.ended_by == 'time' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
   {%- if steps_of %}<div title="The benchmark's own count of this trial's steps, of its limit"><span class="k">Steps</span><span class="n">{{ steps_of.steps }}<small> of {{ steps_of.limit }}</small>{% if trial.ended_by == 'steps' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
   {%- if traj and not traj.error and not steps_of %}<div><span class="k">Steps</span><span class="n">{{ traj.n_steps }}</span></div>{% endif -%}
   {%- if trial.ended_tag and not (trial.ended_by == 'time' and trial.dur_agent is not none) and not (trial.ended_by == 'steps' and steps_of) %}<div><span class="k">Stopped by</span><span class="n stop">{{ ending(trial) }}</span></div>{% endif -%}
@@ -95,7 +95,7 @@
   {%- else %}
   {%- set says = {'env': 'Environment build', 'setup': 'Installing the agent', 'verify': 'Verifier', 'other': 'Time Harbor does not attribute to a phase: image pull, container start and teardown, artifact collection'} %}
   {%- endif %}
-  {%- set phases = [('env', 'Env', trial.dur_env, says.env), ('setup', 'Setup', trial.dur_agent_setup, says.setup), ('agent', 'Agent', trial.dur_agent, 'The agent working'), ('verify', 'Verify', trial.dur_verifier, says.verify), ('other', 'Other', trial.dur_other, says.other)] %}
+  {%- set phases = [('env', 'Env', trial.dur_env, says.env), ('setup', 'Setup', trial.dur_agent_setup, says.setup), ('agent', 'Execution', trial.dur_agent, 'The selected setup answering the task'), ('verify', 'Verify', trial.dur_verifier, says.verify), ('other', 'Other', trial.dur_other, says.other)] %}
   <div class="bar phases">
     {% for key, label, dur, title in phases if dur|phase %}<span class="seg ph-{{ key }}" style="flex:{{ ((dur|phase) * 1000)|round|int }}" title="{{ label }}: {{ dur|secs }}. {{ title }}"></span>{% endfor %}
   </div>
@@ -193,7 +193,7 @@
 
   {% if traj.files_touched %}
   <div class="panel">
-    <h3 style="margin-top:0">Files the agent edited</h3>
+    <h3 style="margin-top:0">Files changed</h3>
     <ul class="files">
       {% for f in traj.files_touched %}<li class="mono">{{ f }}</li>{% endfor %}
     </ul>
@@ -281,7 +281,7 @@
     </div>
   </div>
   {% if job.is_control %}
-  <p class="small faint">Score this instruction from an agent run of the same dataset.</p>
+  <p class="small faint">Score this instruction from a run of the same dataset.</p>
   {% endif %}
   <div class="jcards">
     <div class="jcard tone-{{ 'bad' if tq and tq.level == 0 else ('warn' if tq and tq.level == 1 else 'none') }}" data-question="instruction_quality">
@@ -300,7 +300,7 @@
   <ol class="rubric" start="0">
     {% for level in tt.rubric %}<li class="rubric-level{{ ' current' if tq and tq.level == loop.index0 }}"><span class="mono small">{{ loop.index0 }}</span> {{ level }}</li>{% endfor %}
   </ol>
-  <h3>The instruction, as the agent received it</h3>
+  <h3>The recorded instruction</h3>
   {% if tt.instruction %}<pre class="instruction" id="task-instruction-text">{{ tt.instruction }}</pre>
   {% else %}<p class="small faint" id="task-instruction-text">No instruction can be read from this trial's trajectory.</p>{% endif %}
 </div>

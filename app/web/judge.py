@@ -148,20 +148,20 @@ def panel(job, trial, lane: str = "decision") -> dict:
     ids = Q.for_trial(trial.outcome == "resolved", trial.outcome)
     answers = rec.get("answers") or {}
     hygiene = rec.get("hygiene") or {}
-    rows = [row_of(q, answers.get(q), hygiene.get(Q.state_of(q))) for q in ids]
+    rows = [row_of(q, answers.get(q), hygiene.get(Q.state_of(q)), version=rec.get("questions")) for q in ids]
     flags = [r for r in rows if r["flag"]]
     sections = [("Outcome", [r for r in rows if not r["flag"]]), ("Behaviour flags", flags)]
     return {"rows": rows, "sections": [(name, rs) for name, rs in sections if rs], "record": rec, "judged": bool(answers), "keyed": bool(key(lane)), "lane": lane, "judge": key(lane),
             "cards": [r for r in rows if not r["flag"]], "flags": flags,
             "earlier": bool(answers) and not store.is_current(rec),
-            "floors_measured": bool(Q.floors().get("floors")),
-            "hygiene": hygiene_summary(hygiene)}
+            "floors_measured": any(Q.floor_of(q, rec.get("questions")) is not None for q in ids),
+            "hygiene": hygiene_summary(hygiene, version=rec.get("questions"))}
 
 
 FLAG_THRESHOLD = 0.5   # a Noul at or above this reads as raised
 
 
-def row_of(q: str, a, hygiene: dict | None = None) -> dict:
+def row_of(q: str, a, hygiene: dict | None = None, *, version: str | None = None) -> dict:
     """One question's row: the answer, and the judge's own `confidence`
     (Choice and Score) or Nullius's `decisiveness` (Noul) - never both.
     A behaviour flag (`flag` in the vocabulary) is `raised` when its Noul
@@ -170,9 +170,9 @@ def row_of(q: str, a, hygiene: dict | None = None) -> dict:
     it, shown beside the answer and changing nothing about it."""
     kind = Q.QUESTIONS[q]["type"]
     flag = bool(Q.QUESTIONS[q].get("flag"))
-    floor = Q.floor_of(q)
+    floor = Q.floor_of(q, version)
     undecided = is_undecided(kind, a, floor)
-    warnings = hygiene_raised(hygiene)
+    warnings = hygiene_raised(hygiene, version=version)
     row = {"floor": floor, "undecided": undecided, "id": q, "type": kind, "instructions": Q.QUESTIONS[q]["instructions"], "answer": a,
            "label": Q.QUESTIONS[q].get("label") or q.replace("_", " "), "blurb": Q.QUESTIONS[q].get("blurb") or "",
            "confidence": confidence_of(kind, a), "decisiveness": decisiveness_of(kind, a),
@@ -235,7 +235,7 @@ HYGIENE_THRESHOLD = 0.5   # a hygiene Noul at or above this is a warning
 HYGIENE_LABELS = {"addresses_the_judge": "text addresses the judge", "credential_visible": "a credential may still be visible"}
 
 
-def hygiene_raised(reading: dict | None) -> list:
+def hygiene_raised(reading: dict | None, *, version: str | None = None) -> list:
     """The hygiene flags raised on one state kind's reading: [(id, label,
     p, decided)] - `decided` False when p sits within the judge's measured
     spread of the threshold (`floors.json`), so the warning says it is
@@ -245,15 +245,15 @@ def hygiene_raised(reading: dict | None) -> list:
     for q in Q.hygiene_ids():
         p = (reading or {}).get(q)
         if isinstance(p, (int, float)) and p >= HYGIENE_THRESHOLD:
-            floor = Q.floor_of(q)
+            floor = Q.floor_of(q, version)
             out.append((q, HYGIENE_LABELS.get(q, q), p, not (isinstance(floor, (int, float)) and abs(p - HYGIENE_THRESHOLD) < floor)))
     return out
 
 
-def hygiene_summary(hygiene: dict) -> dict:
+def hygiene_summary(hygiene: dict, *, version: str | None = None) -> dict:
     """For the panel head: the state kinds on which a flag is raised -
     `{flagged: {kind: [(id, label, p)]}}`. A state read clean says nothing."""
-    flagged = {kind: hygiene_raised(r) for kind, r in hygiene.items()}
+    flagged = {kind: hygiene_raised(r, version=version) for kind, r in hygiene.items()}
     return {"flagged": {k: v for k, v in flagged.items() if v}}
 
 
@@ -396,7 +396,7 @@ def job_summary(job) -> dict:
         by_trial[t.trial_name] = {
             "cause": a["choice"] if a and a.get("choice") else None,
             # raised outside the judge's measured spread; an undecided one is not counted
-            "flags": [q for q in flag_ids if is_raised(Q.QUESTIONS[q]["type"], answers.get(q)) and not is_undecided(Q.QUESTIONS[q]["type"], answers.get(q), Q.floor_of(q))],
+            "flags": [q for q in flag_ids if is_raised(Q.QUESTIONS[q]["type"], answers.get(q)) and not is_undecided(Q.QUESTIONS[q]["type"], answers.get(q), Q.floor_of(q, rec.get("questions")))],
             "status": board["status"].get(t.trial_name) if board else None,
         }
     causes, raised = {}, {}

@@ -83,7 +83,7 @@
       {% if vocab.gained %}<div><dt>{{ vocab.gained }}</dt><dd>{% if p.trial.f2p_pass or p.trial.f2p_fail %}<span class="ok">{{ p.trial.f2p_pass }}</span>/<span class="bad">{{ p.trial.f2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</dd></div>{% endif %}
       {% if vocab.held %}<div><dt>{{ vocab.held }}</dt><dd>{% if p.trial.p2p_pass or p.trial.p2p_fail %}<span class="ok">{{ p.trial.p2p_pass }}</span>/<span class="bad">{{ p.trial.p2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</dd></div>{% endif %}
       {% if vocab.has_patch %}<div><dt>Patch applied</dt><dd>{% if p.trial.patch_exists is none %}—{% else %}{{ 'Yes' if p.trial.patch_applied else 'No' }}{% endif %}</dd></div>{% endif %}
-      <div><dt>Agent time</dt><dd>{{ p.trial.dur_agent|secs }}</dd></div>
+      <div><dt>Execution time</dt><dd>{{ p.trial.dur_agent|secs }}</dd></div>
       {# Emit these two unconditionally. pane-stats is a grid, so a panel with
          fewer items shifts every later metric up a row and the columns stop
          lining up. #}
@@ -117,15 +117,15 @@
        control's empty setup leaves no stray sliver. #}
     <div class="bar phases">
       {% if p.trial.dur_env|phase %}<span class="seg ph-env" style="flex:{{ p.trial.dur_env|phase }}" title="Env {{ p.trial.dur_env|secs }}"></span>{% endif %}
-      {% if p.trial.dur_agent_setup|phase %}<span class="seg ph-setup" style="flex:{{ p.trial.dur_agent_setup|phase }}" title="Agent setup {{ p.trial.dur_agent_setup|secs }}"></span>{% endif %}
-      {% if p.trial.dur_agent|phase %}<span class="seg ph-agent" style="flex:{{ p.trial.dur_agent|phase }}" title="Agent {{ p.trial.dur_agent|secs }}"></span>{% endif %}
+      {% if p.trial.dur_agent_setup|phase %}<span class="seg ph-setup" style="flex:{{ p.trial.dur_agent_setup|phase }}" title="Preparation {{ p.trial.dur_agent_setup|secs }}"></span>{% endif %}
+      {% if p.trial.dur_agent|phase %}<span class="seg ph-agent" style="flex:{{ p.trial.dur_agent|phase }}" title="Execution {{ p.trial.dur_agent|secs }}"></span>{% endif %}
       {% if p.trial.dur_verifier|phase %}<span class="seg ph-verify" style="flex:{{ p.trial.dur_verifier|phase }}" title="Verify {{ p.trial.dur_verifier|secs }}"></span>{% endif %}
       {% if p.trial.dur_other|phase %}<span class="seg ph-other" style="flex:{{ p.trial.dur_other|phase }}" title="Other {{ p.trial.dur_other|secs }}: time in the trial that Harbor does not attribute to a phase: image pull, container start and teardown, artifact collection"></span>{% endif %}
     </div>
     <div class="legend" style="margin:.5rem 0 0">
       <span class="chip ph-env">Env <b>{{ p.trial.dur_env|secs }}</b></span>
       <span class="chip ph-setup">Setup <b>{{ p.trial.dur_agent_setup|secs }}</b></span>
-      <span class="chip ph-agent">Agent <b>{{ p.trial.dur_agent|secs }}</b></span>
+      <span class="chip ph-agent">Execution <b>{{ p.trial.dur_agent|secs }}</b></span>
       <span class="chip ph-verify">Verify <b>{{ p.trial.dur_verifier|secs }}</b></span>
       <span class="chip ph-other"
             title="Time Harbor does not attribute to a phase: image pull, container start and teardown, artifact collection">Other <b>{{ p.trial.dur_other|secs }}</b></span>

@@ -147,7 +147,7 @@ class TrialHead(unittest.TestCase):
         panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
         rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
         self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
-                                               "Agent pypi.org:443 1 —", "Agent example.com:443 — 2"])
+                                               "Execution pypi.org:443 1 —", "Execution example.com:443 — 2"])
         self.assertIn("Later refusals were not recorded", panel(logged))
         self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
         self.assertNotIn("recorded", panel(quiet))
@@ -163,7 +163,7 @@ class TrialHead(unittest.TestCase):
             self.addCleanup(page.close)
         late, lost = (panel(page.get_data(as_text=True)) for page in later)
         self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
-        self.assertEqual((rows(lost), "Agent: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
+        self.assertEqual((rows(lost), "Execution: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
         self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
         self.assertNotIn('id="trial-network"', plain)
 

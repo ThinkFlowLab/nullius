@@ -97,7 +97,7 @@ def _values(v) -> list:
 
 @app.route("/new-run/agents")
 def new_run_agents():
-    """The Agent step's grid for one benchmark of the standard (?benchmark=key or key@version), as a fragment the
+    """The Setup step's grid for one benchmark of the standard (?benchmark=key or key@version), as a fragment the
     builder puts in its page: its agents or Modules as pick cards (templates/builder/agents.html), or rows with
     ?view=table, from the entries the Agents page lists (``recipe.entries``), each greyed with the reasons it does not fit."""
     benches = definitions.load("benchmark", every=True)[0]
@@ -114,7 +114,8 @@ def new_run_agents():
     found.sort(key=lambda e: 0 if e["d"].get("benchmark") == b["key"] else 2 if e["d"].get("benchmark") else 1)   # its own, the catalogue's, others' own
     # a benchmark with agents of its own runs them as its procedure; another offers its procedure as one more card
     setups = [] if any(e["d"].get("benchmark") == b["key"] for e in found) else [k for k in (b.get("setups") or {}) if k == "original"]
-    items = [_setup_card(b, k, procedure) for k in setups] + [_pick_card(b, e) for e in found]
+    setup_items = [_setup_card(b, k, procedure) for k in setups]
+    items = [_pick_card(b, e) for e in found]
     names = dict(definitions.FROM, benchmark=f"{name}'s own", elsewhere="Other benchmarks' agents")
     choices = {"protocol": [(p, p) for p in ("ACP", "A command", "Its own script", "JSON lines")
                             if any(i["protocol"] and i["protocol"]["value"] == p for i in items)],
@@ -123,12 +124,12 @@ def new_run_agents():
                "origin": [(o, t) for o, t in ORIGINS.items() if any(i["origin"]["value"] == o for i in items)],
                "proves": [(p, s.get("label") or p) for p, s in ports.PORTS.items() if any(x["value"] == p for i in items for x in i["proves"])]}
     # a filter only where its cards differ
-    return render_template("builder/agents.html", items=items, kind=kind, choices={k: v for k, v in choices.items() if len(v) > 1},
+    return render_template("builder/agents.html", items=items, setups=setup_items, kind=kind, choices={k: v for k, v in choices.items() if len(v) > 1},
                            layout="table" if request.args.get("view") == "table" else "cards")
 
 
 def _suite_agents(s: dict, benches: list):
-    """The Agent step's grid for a suite: each agent and Module with what ``suites.plan`` makes of it: greyed when it
+    """The Setup step's grid for a suite: each agent and Module with what ``suites.plan`` makes of it: greyed when it
     runs no member, else every member it cannot run, with Review's why, a gone one's included. A member run by its own
     procedure runs whoever it is, its model a later step's."""
     defs = standard_recipe._all()
@@ -156,13 +157,13 @@ def _suite_agents(s: dict, benches: list):
 
 
 def _setup_card(b: dict, key: str, procedure: str) -> dict:
-    """The selected version's own procedure, run by its own code: a pick card beside the agents or Modules, named
+    """The selected version's own procedure, run by its own code: a pick card above the agents or Modules, named
     as its settings tab is."""
     x = b["setups"][key]
-    return {"pick": {"value": key}, "id": "pick-" + key, "icon": "#i-origin", "title": {"text": procedure, "title": x.get("summary", "")},
+    return {"pick": {"value": key}, "id": "pick-" + key, "icon": "", "title": {"text": procedure, "title": x.get("summary", "")},
             "search": " ".join([procedure, b["label"], "its own procedure"]), "origin": origin_tag("benchmark"), "protocol": "",
             "fit": {"text": "Can run it", "value": "fit"}, "from": {"text": b["label"], "value": "benchmark"},
-            "proves": [], "ticks": [], "alert": None}
+            "proves": [], "ticks": [{"text": "Default"}], "alert": None}
 
 
 def _pick_card(b: dict, e: dict) -> dict:

@@ -275,8 +275,8 @@ class UpstreamBranch(unittest.TestCase):
         self.assertEqual(current["_labels"], {"current": "Current (aaaaaaa)", "paper": "Paper release (bbbbbbb)"})
         self.assertEqual(paper["_ref"], "bench@paper")
         self.assertEqual(paper["upstream"]["branch"], "main")
-        self.assertEqual(recipe.procedure_label(dict(current, label="Bench")), "Bench · Current")
-        self.assertEqual(recipe.procedure_label(dict(paper, label="Bench")), "Bench · Paper release")
+        self.assertEqual(recipe.procedure_label(dict(current, label="Bench")), "Benchmark pipeline")
+        self.assertEqual(recipe.procedure_label(dict(paper, label="Bench")), "Benchmark pipeline")
         self.assertEqual(definitions._upstream(paper["upstream"]), [])
         for label in ("", "  ", 3):
             self.assertIn("upstream.label: a non-empty display label",
