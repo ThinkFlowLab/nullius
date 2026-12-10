@@ -62,7 +62,7 @@ class Board(unittest.TestCase):
         one.identity, two.identity = dict(one.identity, provider="openrouter"), dict(two.identity, provider="openai", limits={"timeout": 2.0, "strict": True})
         got = board.build([one, two, *self.jobs[1:]], AGENTS, BENCHMARKS, {"shop": GOOD})
         # the model is the same, so it says nothing; a row alone says nothing at all
-        self.assertEqual(sorted(r["setup"] for r in got["rows"]), ["", "openai timeout 2 strict true", "openrouter"])
+        self.assertEqual(sorted(r["differs"] for r in got["rows"]), ["", "openai timeout 2 strict true", "openrouter"])
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
                 patch.object(cli.service, "document", return_value=dict(got, notice="")), redirect_stdout(out):

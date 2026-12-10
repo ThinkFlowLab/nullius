@@ -43,8 +43,8 @@
   const headline = r => data.suite ? r.suite?.[measure] ?? null : overall(r);
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
   /* what tells a row from the others of its agent and version, as the server says it */
-  const setup = r => r.setup;
-  const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', setup(r)].filter(Boolean).join(' ');
+  const differs = r => r.differs;
+  const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', differs(r)].filter(Boolean).join(' ');
   const compared = axis => versus === 'average' ? fieldAverage(axis) : versus === 'best' ? fieldBest(axis) : value(row(versus), axis);
   const comparedName = () => row(versus) ? label(row(versus)) : versus === 'best' ? 'Best' : null;
   /* who holds the best of an axis, ties joined */
@@ -262,8 +262,8 @@
       tr.classList.toggle('lb-sel', r.key === selected);
       tr.querySelector('[data-col="rank"]').replaceChildren(medal(rankOf(r)));
       tr.querySelector('[data-col="rank"]').dataset.sort=rankOf(r) || '';
-      tr.querySelector('[data-name]').textContent = [r.name,setup(r)].filter(Boolean).join(' · ');
-      tr.dataset.search = [r.name,setup(r),r.company,r.version_label].filter(Boolean).join(' ');
+      tr.querySelector('[data-name]').textContent = [r.name,differs(r)].filter(Boolean).join(' · ');
+      tr.dataset.search = [r.name,differs(r),r.company,r.version_label].filter(Boolean).join(' ');
       const total=cell(r,'Overall'), o=tr.querySelector('[data-col="overall"]');drawOverall(o,r);o.dataset.sort=level(total?.resolved);
       /* a suite's board: the Suite score its rank is of, and beside it the same over the tasks the row fits */
       const led=tr.querySelector('[data-col="suite"]');if(led){if(r.suite)lead(led,r.suite.resolved,{});else none(led,null);led.dataset.sort=level(r.suite?.resolved);}
@@ -400,7 +400,7 @@
     if(shared)plot.append(svg('text',{x:PL.l+10,y:PL.t+20,class:'lb-better','data-node':'better'},'BETTER'));
     plot.append(svg('text',{x:PL.l-34,y:PL.t-14,'data-node':'ylabel'},`${data.suite?'Suite':'Overall'}, ${measureName()}`),svg('text',{x:(PL.l+PL.r)/2,y:PL.b+36,'text-anchor':'middle','data-node':'xlabel'},`${time?'Minutes':'Cost'} per attempt`));
     /* each name sits beside its own logo, on whichever side is free of other logos and names */
-    const under=r=>[r.version_label,setup(r)].filter(Boolean).join(' · ');
+    const under=r=>[r.version_label,differs(r)].filter(Boolean).join(' · ');
     const R=13, H=27, spots=points.map(r=>({r,x:X(x(r)),y:Y(headline(r))})), taken=spots.map(s=>({x:s.x-R,y:s.y-R,w:2*R,h:2*R}));
     const clash=(a,b)=>a.x<b.x+b.w+4&&b.x<a.x+a.w+4&&a.y<b.y+b.h+2&&b.y<a.y+a.h+2;
     const ordered=[...spots].sort((a,b)=>(a.r.key===selected)-(b.r.key===selected));
@@ -513,7 +513,7 @@
     const url=marks[current.key];
     if(url&&!url.includes('#'))mark.append(element('img',null,{src:url,alt:''}));
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
-    name.append(element('h2',current.name),element('small',[current.company,current.version_label,setup(current)].filter(Boolean).join(' · ')));who.append(mark,name);
+    name.append(element('h2',current.name),element('small',[current.company,current.version_label,differs(current)].filter(Boolean).join(' · ')));who.append(mark,name);
     /* the server's rank, of the ranked rows of the cohort it scored; a suite's board leads with the Suite line, which its rank is of */
     const suiteOf=current.suite, rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});

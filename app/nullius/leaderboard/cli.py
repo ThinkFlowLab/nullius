@@ -152,7 +152,7 @@ def main(argv=None):
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
         lead = row["suite"]["resolved"] if row["suite"] else None if result["suite"] else overall
         # the page's Agent cell: the name, then what tells the row from its twins
-        print(f"{row['rank']['capabilities'] or ''}\t{' · '.join(filter(None, (row['name'], row['setup'])))}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
+        print(f"{row['rank']['capabilities'] or ''}\t{' · '.join(filter(None, (row['name'], row['differs'])))}\t{row['company']}\t{row['version_label']}\t{weights.percent(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0
