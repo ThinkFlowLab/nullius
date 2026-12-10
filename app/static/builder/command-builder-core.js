@@ -239,10 +239,11 @@
     const fitting = standardOthers(r).filter(o => !o.why.length);
     const keys = fitting.map(o => o.key), first = fitting.find(o => o.own) || fitting.find(o => o.setup && o.key === 'original')
       || fitting.find(o => !o.control && !o.setup);
-    // Keep explicit choices that still fit; otherwise prefer the benchmark's reference.
+    // Keep explicit choices that still fit; otherwise prefer the benchmark's reference. A person's own tasks (origin
+    // custom) have none: who runs them is chosen.
     r.others = other && keys.includes(other) ? [other] : chosenOf(r).filter(k => keys.includes(k));
     delete r.other;
-    if (!r.others.length && first) r.others = [first.key];
+    if (!r.others.length && first && b.origin !== 'custom') r.others = [first.key];
     r.options = Object.fromEntries(Object.entries(r.options || {}).filter(([k, v]) => r.others.includes(k) && v && typeof v === 'object'));   // options are each agent's own
     for (const o of fitting.filter(o => r.others.includes(o.key))) {
       const preferred = (o.ways || [])[0];
