@@ -10,8 +10,9 @@ window.NulliusTable = {
 
   /* A header with data-type sorts its column on a click or Enter; num sorts
      descending first. A cell's data-sort wins over its text. A header that
-     carries data-sorted at load is the sort the rows came in. The sorted
-     header carries aria-sort. `after` runs after each sort. Returns resort(),
+     carries data-sorted at load is the sort the rows came in. Rows sort
+     within their data-sort-group, a group's heading row (data-group-row)
+     first. The sorted header carries aria-sort. `after` runs after each sort. Returns resort(),
      to sort rows put in since; resort.set(index, dir) sorts by that header
      (dir 1 up, -1 down), set(null) puts the rows back in the order they came
      in; resort.state() is {col, dir}. */
@@ -30,6 +31,8 @@ window.NulliusTable = {
       [...body.rows].sort((a, b) => {
         const group = Number(a.dataset.sortGroup || 0) - Number(b.dataset.sortGroup || 0);
         if (group) return group;
+        const head = Number(b.hasAttribute('data-group-row')) - Number(a.hasAttribute('data-group-row'));
+        if (head) return head;
         const x = key(a, type), y = key(b, type);
         return (x < y ? -1 : x > y ? 1 : 0) * dir || (a.dataset.sortTie || "").localeCompare(b.dataset.sortTie || "");
       }).forEach(r => body.appendChild(r));
@@ -448,7 +451,8 @@ window.NulliusTable = {
      lets through, a page of them at a time, the page's size remembered per
      viewer under `key`; its empty note shows when none passes. After a
      change, not at load, a screen reader hears what shows once the changes
-     pause, counted in the live region's data-noun. `drawn` runs after each
+     pause, counted in the live region's data-noun. A group's heading row
+     (data-group-row) is no row of a page: it shows with a row of its group. `drawn` runs after each
      page. Returns first(), to run after a filter or a sort: it
      shows the first page. A `table:show` event on the table, its detail.row a
      row that passes, turns to the page that holds it. */
@@ -458,11 +462,13 @@ window.NulliusTable = {
     let page = 0;
     const say = this.voice(live);
     try { const n = localStorage.getItem(key); if (n !== null && [...per.options].some(o => o.value === n)) per.value = n; } catch {}
+    const body = () => [...table.tBodies[0].rows].filter(r => !r.hasAttribute('data-group-row'));
     const draw = () => {
-      const rows = [...table.tBodies[0].rows], hit = rows.filter(passes), n = +per.value || hit.length || 1;
+      const rows = body(), hit = rows.filter(passes), n = +per.value || hit.length || 1;
       page = Math.min(page, Math.max(0, Math.ceil(hit.length / n) - 1));
       rows.forEach(r => { r.hidden = true; });
       hit.slice(page * n, page * n + n).forEach(r => { r.hidden = false; });
+      table.querySelectorAll('tr[data-group-row]').forEach(h => { h.hidden = !rows.some(r => !r.hidden && r.dataset.sortGroup === h.dataset.sortGroup); });
       note.textContent = hit.length ? `${page * n + 1}–${Math.min(hit.length, page * n + n)} of ${hit.length}` : '';
       prev.disabled = page === 0;
       next.disabled = (page + 1) * n >= hit.length;
@@ -479,7 +485,7 @@ window.NulliusTable = {
     prev.addEventListener('click', () => { page--; draw(); });
     next.addEventListener('click', () => { page++; draw(); });
     table.addEventListener('table:show', e => {
-      const at = [...table.tBodies[0].rows].filter(passes).indexOf(e.detail.row), n = +per.value || 1;
+      const at = body().filter(passes).indexOf(e.detail.row), n = +per.value || 1;
       if (at >= 0 && +per.value && Math.floor(at / n) !== page) { page = Math.floor(at / n); draw(); }
     });
     draw();

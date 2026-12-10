@@ -11,8 +11,9 @@
     button[data-pick][aria-pressed] that tables.js flips, sending `nullius-pick` {value, pressed} (a disabled one's
     reason goes in its `alert`), and an enabled one's corner holds the check that marks it chosen; `one`, a single
     choice: choosing it lets the others go, choosing it again keeps it (a radio in a table); a title's `title` is the tooltip of its link or button;
-    `id`, `search` (what the search reads), `keys`, `data` {name: value} (data-<name> attributes, on its row too), and `unless` {field: other}: the item passes the field's filter
-    whenever the other field's filter narrows and passes it. A title's `after` is markup in the flow of its name, after its
+    `id`, `search` (what the search reads), `keys`, `data` {name: value} (data-<name> attributes, on its row too), `unless` {field: other}: the item passes the field's filter
+    whenever the other field's filter narrows and passes it, and `group`, the name of its group: when the items hold
+    two or more, each group, in the order they come, is a section headed by its name (a heading row in a table). A title's `after` is markup in the flow of its name, after its
     last word (a control of its own), and its `class` goes on the title row.
     A field's `class` goes on each of its values; `card_label` names a stat when its column header does not, and a
     value's `label` names it for that item; `style` 'code' sets the text as code; `icon` puts #i-<icon> before a
@@ -29,13 +30,14 @@
 {# A collection of cards (NulliusTable.cards): its controls row, its cards, the note when none passes. `id` names it;
    `search`, `choices`, `only`, `layout` and each field's `filter` as the table's controls; `sort` the Sort by menu, over
    the fields that are not blank, or a list of their keys; `noun` what the live region counts.
-   The call block, when given, writes the cards instead (grid for each group); a
-   section in it marked data-group hides when none of its cards shows, and its data-group-n counts them.
+   A group's section hides when none of its cards shows.
    `layout` 'table' shows the same items as a table instead (rows), `default` the page's view without ?view=. #}
 {% macro cards(id, cols, items, search='', choices={}, only={}, empty='No items match.', noun='items', sort=false, layout=none, default='table') %}
 {%- if layout == 'table' %}{{ rows(id, cols, items, search, choices, only, empty, noun, sort, default) }}{% else %}
 {{ controls(id, cols, search, choices=choices, only=only, sort=sort, layout=layout, default=default) }}
-<div id="{{ id }}" data-cards>{% if caller is defined %}{{ caller() }}{% else %}{{ grid(cols, items, choices=choices, sort=sort) }}{% endif %}</div>
+<div id="{{ id }}" data-cards>{% set gs = items|map(attribute='group')|select|unique|list %}{% if gs|length > 1 %}{% for g in gs %}
+<section data-group><h3>{{ g }}</h3>{{ grid(cols, items|selectattr('group', 'equalto', g)|list, every=items, choices=choices, sort=sort) }}</section>{% endfor %}
+{%- else %}{{ grid(cols, items, choices=choices, sort=sort) }}{% endif %}</div>
 {{ empty_note(id, empty) }}
 <span class="sr" data-live="{{ id }}" data-noun="{{ noun }}" aria-live="polite"></span>
 {%- endif %}
@@ -53,14 +55,16 @@
 {# The items of a cards collection as a table (the table toolkit's, with its Columns menu): a column per field the
    table takes that some item fills (a filtered or 'num' one always), in the order of `cols`; the title pinned, its
    icon before it and a link to `href`, the others as on the card; picks put a checkbox (a radio for `one`) in a leftmost
-   column of no name (its header no tick-all: a pick is one at a time), the name then plain. A field `off` starts hidden. #}
+   column of no name (its header no tick-all: a pick is one at a time), the name then plain. A field `off` starts hidden.
+   Groups come one after the other, each after its heading row, and keep their rows as they sort. #}
 {% macro rows(id, cols, items, search, choices, only, empty, noun, sort, default) %}
 {%- set icon = (cols|selectattr('card', 'equalto', 'icon')|list + [none])[0] %}
 {%- set icons = icon and items|selectattr(icon.key)|list|length > 0 %}
 {%- set shown = [dict(key='_pick', label='Chosen', blank=true, pick=true, sticky=true)] if items|selectattr('pick')|list else [] %}{% for c in cols if c.table is not sameas false and (c.key in choices or c.type == 'num' or items|selectattr(c.key)|list) %}{% set _ = shown.append(dict(c, sticky=c.card == 'title')) %}{% endfor %}
-{%- set rs = [] %}{% for item in items %}{% set a %}{% if item.get('id') %} id="{{ item.id }}"{% endif %} data-search="{{ item.get('search', '') }}"{% for k, v in (item.get('data') or {}).items() %} data-{{ k }}="{{ v }}"{% endfor %}
+{%- set gs = items|map(attribute='group')|select|unique|list %}{% set gs = gs if gs|length > 1 else [] %}
+{%- set rs = [] %}{% for g in gs or [none] %}{% set n = loop.index0 %}{% for item in items if not gs or item.group == g %}{% set a %}{% if item.get('id') %} id="{{ item.id }}"{% endif %} data-search="{{ item.get('search', '') }}"{% if gs %} data-sort-group="{{ n }}"{% endif %}{% for k, v in (item.get('data') or {}).items() %} data-{{ k }}="{{ v }}"{% endfor %}
   {%- for f in cols if f.key in choices %} data-f-{{ f.key }}="{% call(f, v) each(item, [f]) %}{{ v.get('value', v.text) }}&#10;{% endcall %}"{% endfor %}{% for k, by in (item.get('unless') or {}).items() %} data-unless-{{ k }}="{{ by }}"{% endfor %}{% endset %}
-  {%- set _ = rs.append({'item': item, 'attrs': a}) %}{% endfor %}
+  {%- set _ = rs.append({'item': item, 'attrs': a, 'group_head': g if loop.first else none, 'group': n}) %}{% endfor %}{% endfor %}
 {% call(r, c) table(id, shown, rs, attrs, search=search, columns=true, choices=choices, only=only, empty=empty, noun=noun, sort=sort, layout='table', default=default) %}
   {%- set v = r.item.get(c.key) %}{% set by %}{% call(f, x) each(r.item, [c]) %}{{ x.get('value', x.text) }} {% endcall %}{% endset %}
   {%- set pick = r.item.get('pick') %}{% set t = r.item.get((cols|selectattr('card', 'equalto', 'title')|first).key) %}{% set t = t if t is mapping else {'text': t} %}
