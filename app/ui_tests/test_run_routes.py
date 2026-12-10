@@ -1706,6 +1706,67 @@ class RunDelete(unittest.TestCase):
         self.assertEqual(runs.status_code, 200); self.assertNotIn("r1-a", runs.get_data(as_text=True))
 
 
+class LaunchAgain(unittest.TestCase):
+    """Run again on a suite's launch that ended with members not begun: its command once more, in its run, which
+    starts the members without a job (``Execution.rest``); asked in a dialog that lists them; a form token needed."""
+    def setUp(self):
+        from tests.test_workspace import _job_dir, _write_json
+        self.stack = ExitStack(); self.addCleanup(self.stack.close)
+        self.tmp = Path(tempfile.mkdtemp(prefix="nullius-again-")); self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.stack.enter_context(patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / "runs")}))
+        self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
+        self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
+        self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "ws")))
+        self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
+        jobs = [{"name": f"s__{m}", "agent": "fake", "part": "fake", "launch": "s"} for m in ("a.all", "b.all")]
+        plan = execution.Plan(name="s", script="", runner="standard", keyless=True, jobs=jobs,
+                              parts=[{"id": "fake", "label": "Demo 2026-12", "script": "nullius standard run demo fake --name s"}])
+        _write_json(str(self.tmp / "runs" / "s" / "run.json"), {"plan": plan.to_dict(), "state": "stopped", "step": "run",
+                                                                 "launched": "fake", "ends": {"fake": {"rc": 130, "at": 1}}})
+        _job_dir(str(self.tmp / "runs" / "s" / "jobs"), "s__a.all")
+        execution.restore()
+        self.ex = next(iter(execution.EXECUTIONS.values()))
+        web.shared.open_workspace(workspace.create(str(self.tmp / "ws"), [str(self.tmp / "runs" / "s" / "jobs")], label="calm otter"))
+        self.client = web.app.test_client()
+        r = self.client.get("/workspaces"); self.addCleanup(r.close)
+        with self.client.session_transaction() as s:
+            self.csrf = s["csrf"]
+
+    def page(self):
+        r = self.client.get("/runs?view=launch"); self.addCleanup(r.close)
+        return r.get_data(as_text=True)
+
+    def again(self, csrf=None):
+        r = self.client.post(f"/launch/run:{self.ex.id}/again", data={"csrf": self.csrf if csrf is None else csrf}, headers={"Origin": "http://localhost"})
+        self.addCleanup(r.close)
+        return r
+
+    def test_the_launch_asks_and_its_run_runs_its_command_again_for_the_members_not_begun(self):
+        html = self.page()
+        self.assertIn('<button type="button" class="btn ghost sm launch-again-btn" aria-haspopup="dialog">Run again</button>', html)
+        asked = re.search(r'<template class="launch-again">(.*?)</template>', html, re.S).group(1)
+        self.assertIn(f'action="/launch/run:{self.ex.id}/again"', asked)
+        self.assertEqual(re.findall(r'<li class="mono">([^<]+)</li>', asked), ["s__b.all"])          # s__a.all has its job: skipped
+        with patch.object(execution.Execution, "again") as again:
+            self.assertEqual(self.again(csrf="").status_code, 403)
+            again.assert_not_called()
+            self.assertEqual(self.again().status_code, 302)
+        again.assert_called_once_with({"id": "again-1", "label": "Demo 2026-12 again", "again": "fake", "jobs": ["s__b.all"],
+                                       "script": "nullius standard run demo fake --name s"})
+
+    def test_no_run_again_while_its_run_goes_or_once_every_member_has_its_job(self):
+        self.ex.state = "running"
+        self.assertNotIn("<template class=\"launch-again\">", self.page())
+        with patch.object(execution.Execution, "again") as again:
+            self.assertEqual(self.again().status_code, 302)
+        again.assert_not_called()
+        self.ex.state = "stopped"
+        os.makedirs(os.path.join(self.ex.jobs, "s__b.all"))
+        with open(os.path.join(self.ex.jobs, "s__b.all", "config.json"), "w") as f:
+            f.write("{}")
+        self.assertNotIn("<template class=\"launch-again\">", self.page())
+
+
 class LaunchesPage(unittest.TestCase):
     """The Launches page: every launch Nullius made, one row each, in a
     workspace or not; added to a workspace, or deleted, from its row."""

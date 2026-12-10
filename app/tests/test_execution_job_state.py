@@ -96,3 +96,21 @@ class SuiteParts(unittest.TestCase):
         self.assertEqual(self.ex.job_state("s-goose-1.53.0__done")[0], "done")
         self.assertEqual([self.ex.never_ran(f"s-{w}__{m}") for w in ("goose-1.53.0", "opencode") for m in ("done", "now", "next")],
                          [False, False, True, True, True, True])
+
+    def test_run_again_is_the_part_s_own_command_for_its_members_not_begun_and_their_end_is_its(self):
+        self.ex.state, self.ex.finished, self.ex.part = "stopped", 3, 1
+        self.ex.ends = {"goose-1.53.0": {"rc": 130, "at": 3}}
+        goose = [f"s-goose-1.53.0__{m}" for m in ("done", "now", "next")]
+        (Path(self.ex.jobs) / goose[0] / "config.json").write_text("{}")         # skipped as the command skips it: its config is there
+        self.assertIsNone(self.ex.rest(["s-goose-1.53.0__done"]))                 # every one named is written
+        part = self.ex.rest(goose)
+        self.assertEqual(part, {"id": "again-1", "label": "goose-1.53.0 again", "again": "goose-1.53.0", "jobs": ["s-goose-1.53.0__next"], "script": "true"})
+        self.ex.plan.parts.append(part)
+        self.ex.state, self.ex.part, self.ex.launched = "running", 2, "again-1"
+        self.assertEqual([self.ex.again_of(n) is not None for n in goose], [False, False, True])
+        self.assertEqual(self.ex.live_state("s-goose-1.53.0__next"), "queued")      # its folder not made yet
+        self.assertEqual(self.ex.job_state("s-goose-1.53.0__now")[0], "failed")   # skipped: its own part's end
+        self.ex.state, self.ex.finished, self.ex.ends["again-1"] = "done", 4, {"rc": 0, "at": 4}
+        self.assertEqual(self.ex.job_state("s-goose-1.53.0__next")[0], "done")
+        self.assertEqual(self.ex.job_state("s-goose-1.53.0__now")[0], "failed")
+        self.assertEqual(self.ex.rest(goose)["id"], "again-2")

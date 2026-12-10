@@ -50,8 +50,10 @@ not replace the local user's active definitions.
 
 A run that has ended can take one more part in its own folder, where it
 ran (``Execution.again``): the standard's ``rerun`` of chosen tasks of one
-of its jobs, started from the job's page. It is prepared, launched,
-followed and mirrored as a part is; each job's end stays its first part's.
+of its jobs, started from the job's page, or a suite's command once more,
+which starts the members not begun (``Execution.rest``), from its launch.
+It is prepared, launched, followed and mirrored as a part is; each job's
+end stays its first part's.
 
 An agent's run that fails with more to come pauses the run and the page
 asks: continue or stop. Every state change lands in ``runs/<name>/run.json``,
@@ -740,7 +742,22 @@ class Execution:
         steps = self.plan.steps()
         if self.state not in ALIVE or self.part >= len(steps):
             return None
-        return steps[self.part] if steps[self.part].get("again") == job_id else None
+        now = steps[self.part]
+        return now if now.get("again") == job_id or job_id in (now.get("jobs") or ()) else None
+
+    def rest(self, names) -> Optional[dict]:
+        """What Run again on a suite's launch starts in this run (``again``): the suite's part that writes the jobs
+        ``names`` names, its own command once more, which skips each member whose job's config.json is there and
+        starts the rest (``standard/cli.py``, ``_run_suite``); ``jobs``, the members it starts, whose end is then
+        its own (``job_state``). None when every one is written, or no suite's part writes them."""
+        jobs = [j for j in self.plan.jobs if str(j.get("name")) in set(names) and j.get("part")]     # a suite's member names its part
+        part = next((p for p in self.plan.steps() if not p.get("again") and jobs and p["id"] == jobs[0]["part"]), None)
+        rest = [str(j["name"]) for j in jobs if part and j["part"] == part["id"]
+                and not os.path.isfile(os.path.join(self.jobs, str(j["name"]), "config.json"))]
+        if not rest:
+            return None
+        n = 1 + sum(1 for p in self.plan.parts if p.get("again"))
+        return {"id": f"again-{n}", "label": f"{part['label']} again", "again": part["id"], "jobs": rest, "script": part["script"]}
 
     def job_state(self, job_id: str) -> Optional[tuple]:
         """``(state, finished_at)`` for one job of this run once it has ended:
@@ -770,6 +787,9 @@ class Execution:
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 pass                            # absent or being written/synced: the runner still owns the state
         end = self.ends.get(part or "")
+        for p in self.plan.steps():              # a member a suite's Run again started (``rest``): that part's end
+            if job_id in (p.get("jobs") or ()) and p["id"] in self.ends:
+                end = self.ends[p["id"]]
         if end is not None:
             return ("done" if end["rc"] == 0 else "failed"), datetime.fromtimestamp(end["at"], tz=timezone.utc)
         if self.state in ENDED and self.finished:
@@ -800,10 +820,10 @@ class Execution:
         once the run ended."""
         if self.state not in ALIVE:
             return None
-        part = self.part_for(job_id)
-        if self.state == "running" and part == self.launched and self._shared(part) and self.again_of(job_id) is None:
+        part, again = self.part_for(job_id), self.again_of(job_id)
+        if self.state == "running" and self._shared(part) and (part == self.launched and again is None or again and "jobs" in again):
             return self._own_state(job_id)
-        if self.state in ("preparing", "stopping") or part is None or part == self.launched or self.again_of(job_id) is not None:
+        if self.state in ("preparing", "stopping") or part is None or part == self.launched or again is not None:
             return self.state
         return NOT_RUN if self.state == "paused" else "queued"
 
@@ -1067,9 +1087,10 @@ class Execution:
     def again(self, part: dict, env=os.environ, settle: Optional[tuple] = None) -> "Execution":
         """One more part, in this ended run's folder where it ran - here, or on
         its host: a standard ``rerun`` of chosen tasks of one of its jobs
-        (``part["again"]``, the job; ``standard/pages/recipe.py`` ``again``). The run
-        is taken up as it was started: the target made ready again (its folder
-        is its own, so its name is not asked), the running backend and
+        (``part["again"]``, the job; ``standard/pages/recipe.py`` ``again``),
+        or a suite's part once more (``rest``). The run is taken up as it
+        was started: the target made ready again (its folder is its own, so
+        its name is not asked), the running backend and
         catalogue sent again, the key and the endpoint read now from ``env``
         and sent over stdin, the part launched detached and followed, the job
         mirrored back as it goes. The part's files are its own
