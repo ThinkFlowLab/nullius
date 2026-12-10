@@ -313,8 +313,10 @@
     const b = C.standardBench(rec), u = unitsOf(rec);
     const sets = b.datasets.filter(x => C.datasetsOf(rec).includes(x.id)), per = sets.length > 1 ? ' of each dataset' : '';
     // empty is the default, shown as the placeholder: every unit, one at a time, one attempt
+    // of one dataset: its task set's, or its own list's (units), else all of it
     const ds = sets.length === 1 ? sets[0] : null, mine = ds && (ds.sets || []).find(s => s.name === ((rec.task_sets || {})[ds.id] || '').split('@')[0]);
-    const all = mine ? String(mine.units) : ds && ds.units ? String(ds.units) : 'all', most = /^\d+$/.test(all) ? all : '';
+    const listed = ds && Array.isArray((rec.units || {})[ds.id]) ? new Set(rec.units[ds.id]).size : 0;
+    const all = mine ? String(mine.units) : listed ? String(listed) : ds && ds.units ? String(ds.units) : 'all', most = /^\d+$/.test(all) ? all : '';
     // the field takes that many at most: more would be all of them
     return '<div class="nb-sectionhead"><h2>Scope</h2></div><div class="nb-two">'
       + field('Number of ' + u.nouns, 'limit', rec.limit, {type: 'number', min: 1, max: most, placeholder: all,

@@ -420,7 +420,7 @@
   // select past five; and the page of its tasks, where a set is made. A recipe from before sets were frozen may name
   // one NAME@N: it is that set.
   function taskSetChoice(rec, b, x, u) {
-    const on = (rec.task_sets || {})[x.id] || '', sets = x.sets || [], ref = s => s.name;
+    const on = (rec.task_sets || {})[x.id] || '', sets = x.sets || [], ref = s => s.name, listed = listedOf(rec, x.id);
     const all = 'All ' + (x.units ? x.units + ' ' : '') + u.nouns;
     const page = `/benchmarks/${encodeURIComponent(b.key)}/tasks/${encodeURIComponent(x.id)}`;
     const picked = sets.find(s => on === s.name || on.split('@')[0] === s.name);
@@ -430,9 +430,11 @@
       + ((s.datasets || []).length > 1 ? ` · ${s.whole} in ${s.datasets.length} datasets` : '');
     const choice = sets.length + 1 > 5
       ? `<label class="nb-field">Tasks of ${esc(x.label)}<select data-std-taskset-select="${esc(x.id)}"><option value="">${esc(all)}</option>`
+        + (listed ? `<option selected disabled>Listed · ${listed} ${esc(listed === 1 ? u.noun : u.nouns)}</option>` : '')
         + sets.map(s => `<option value="${esc(ref(s))}" ${s === picked ? 'selected' : ''}>${esc(s.label)} · ${s.units} ${esc(u.nouns)}${esc(made(s))}</option>`).join('')
         + (on && !picked ? `<option value="${esc(on)}" selected>${esc(on)}</option>` : '') + '</select></label>'
-      : `<div class="nb-pick-grid std-optgrid">` + [tile({attr: 'std-taskset', key: '', data: ` data-of="${esc(x.id)}"`, on: !on, title: all}),
+      : `<div class="nb-pick-grid std-optgrid">` + [tile({attr: 'std-taskset', key: '', data: ` data-of="${esc(x.id)}"`, on: !on && !listed, title: all}),
+          ...(listed ? [listedTile(x, listed, u)] : []),
           ...sets.map(s => tile({attr: 'std-taskset', key: ref(s), data: ` data-of="${esc(x.id)}"`, on: s === picked, title: s.label, tip: s.description || '',
             meta: `${s.units} ${s.units === 1 ? u.noun : u.nouns}${made(s)}`})),
           ...(on && !picked ? [tile({attr: 'std-taskset', key: on, data: ` data-of="${esc(x.id)}"`, on: true, title: on})] : [])].join('') + '</div>';
@@ -440,6 +442,10 @@
     const head = C.datasetsOf(rec).length > 1 ? esc(x.label) + ': which tasks?' : 'Which tasks?';
     return `<div class="nb-sectionhead std-sethead"><h3>${head}</h3><a class="btn ghost sm" href="${page}${picked ? '?set=' + encodeURIComponent(picked.name) : ''}">${picked ? 'Open ' + esc(picked.name) : 'Choose its tasks'} <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></div>` + choice;
   }
+  // A chosen dataset's own list of its tasks (units, the Playground's ticks), when no task set takes its place: how many
+  // it lists, 0 for none; shown chosen beside all of them, as Review counts it
+  const listedOf = (rec, id) => !(rec.task_sets || {})[id] && Array.isArray((rec.units || {})[id]) ? new Set(rec.units[id]).size : 0;
+  const listedTile = (x, n, u) => tile({attr: 'std-units', key: x.id, on: true, title: 'Listed', meta: n + ' ' + (n === 1 ? u.noun : u.nouns)});
   // a dataset's proofs as its card shows them: its controls, then whether its ids are stable and nothing leaks; none
   // for a person's own tasks (origin custom), which have nothing to prove
   const datasetChecks = (b, x) => b.origin === 'custom' ? '' : (x.controls || []).map(c => controlChip(c)).join('') + checkChip('stable', (x.proofs || {}).units, (x.failed || {}).units, 'the same ids twice, each unique')
@@ -453,8 +459,10 @@
     const mine = [whole, ...cuts].flatMap(d => (d.sets || []).map(s => ({...s, of: d})));
     const picked = mine.find(s => s.of.id === x.id && s.name === on.split('@')[0]);
     const made = s => s.version && b.version && s.version !== b.version ? ' · made at ' + s.version_label : '';
-    const own = [tile({attr: 'std-family', key: whole.id, data: was, on: x.id === whole.id && !on, title: 'All of it', meta: whole.units ? many(whole.units) : ''}),
-      ...cuts.map(d => tile({attr: 'std-family', key: d.id, data: was, on: x.id === d.id && !on, title: d.label, tip: d.summary || '',
+    const listed = listedOf(rec, x.id);
+    const own = [tile({attr: 'std-family', key: whole.id, data: was, on: x.id === whole.id && !on && !listed, title: 'All of it', meta: whole.units ? many(whole.units) : ''}),
+      ...(listed ? [listedTile(x, listed, u)] : []),
+      ...cuts.map(d => tile({attr: 'std-family', key: d.id, data: was, on: x.id === d.id && !on && !listed, title: d.label, tip: d.summary || '',
         meta: d.units ? many(d.units) : '', foot: datasetChecks(b, d)}))];
     const yours = [...mine.map(s => tile({attr: 'std-family-set', key: s.name, data: was + ` data-in="${esc(s.of.id)}"`, on: s === picked, title: s.label,
         tip: s.description || '', meta: many(s.units) + made(s)})),
