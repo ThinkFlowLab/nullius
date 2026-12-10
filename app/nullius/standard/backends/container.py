@@ -215,6 +215,10 @@ class Unavailable(Exception):
     """The engine is missing, not usable by this user, or failed at something."""
 
 
+class NoShell(Unavailable):
+    """The task's image has no ``sh`` to keep its box running: no further try can start it."""
+
+
 def podman() -> bool:
     return DOCKER == "podman"
 
@@ -1898,8 +1902,13 @@ class Box:
                 return pids[0]
             if time.time() > end:
                 state = _docker(["inspect", "-f", "{{.State.Running}} {{.State.ExitCode}}", self.name], check=False).stdout.split()
-                if state == ["false", "127"] and not self.keep_entrypoint:      # its init found no sh to start
-                    raise Unavailable("this task's image has no shell (sh), which keeps it running and starts the agent")
+                # its init found no sh to start: docker's exits 127; podman's (catatonit) exits 1, its log saying so
+                shell = not (state[:1] == ["false"] and not self.keep_entrypoint)
+                if not shell and state[1:] != ["127"]:
+                    logs = _docker(["logs", self.name], check=False)
+                    shell = "No such file or directory" not in (logs.stdout or "") + (logs.stderr or "")
+                if not shell:
+                    raise NoShell("this task's image has no shell (sh), which keeps it running and starts the agent")
                 raise Unavailable("the container's keep-alive was not found: " + r["output"].strip()[-200:])
             time.sleep(0.2)
 

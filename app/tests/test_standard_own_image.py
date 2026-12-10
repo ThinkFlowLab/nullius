@@ -261,11 +261,19 @@ class Runtime(unittest.TestCase):
                 self.assertEqual(calls[1:], [(chown, "0")] if chown else [])
 
     def test_an_image_with_no_shell_says_so(self):
-        b = container.Box("job", "u0001", "img", workdir="/app")
-        with mock.patch.object(b, "run", return_value={"exit": 1, "output": "is not running", "timed_out": False}), \
-                mock.patch.object(container, "_docker", return_value=mock.Mock(stdout="false 127\n")):
-            with self.assertRaisesRegex(container.Unavailable, r"^this task's image has no shell \(sh\)"):
-                b.keeper(timeout=0)
+        # docker's init exits 127; podman's exits 1 and logs it; a box that stopped for another reason is not that
+        for state, logs, raised in (("false 127", "", container.NoShell),
+                                    ("false 1", "ERROR (catatonit:7): failed to exec pid1: No such file or directory", container.NoShell),
+                                    ("false 1", "out of memory", container.Unavailable)):
+            b = container.Box("job", "u0001", "img", workdir="/app")
+            said = lambda args, **kw: mock.Mock(stdout=state + "\n" if args[0] == "inspect" else "", stderr=logs if args[0] == "logs" else "")
+            with self.subTest(state=state, logs=logs), \
+                    mock.patch.object(b, "run", return_value={"exit": 1, "output": "is not running", "timed_out": False}), \
+                    mock.patch.object(container, "_docker", side_effect=said):
+                with self.assertRaises(container.Unavailable) as got:
+                    b.keeper(timeout=0)
+                self.assertIs(type(got.exception), raised)
+                self.assertEqual(str(got.exception).startswith("this task's image has no shell (sh)"), raised is container.NoShell)
 
     def test_on_podman_the_agent_in_its_own_image_gets_its_home_by_value(self):
         self.enterContext(mock.patch.object(container, "DOCKER", "podman"))

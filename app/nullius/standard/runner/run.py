@@ -2962,7 +2962,7 @@ class Run:
         except (container.Unavailable, ValueError, OSError) as e:
             if box is not None:
                 box.stop()
-            ended = _Ended("EnvironmentSetupError", f"the unit's own image: {e}")
+            ended = _Ended("EnvironmentSetupError", f"the unit's own image: {e}", retryable=not isinstance(e, container.NoShell))
             ended.image = counted                # no box: its unit holds or releases the image by this
             raise ended
         except _Ended as e:
