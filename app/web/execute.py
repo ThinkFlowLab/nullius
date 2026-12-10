@@ -485,7 +485,7 @@ def run_status(run_id):
     job_id = request.args.get("job")
     if job_id is not None and job_id not in {str(j.get("name")) for j in ex.plan.jobs}:
         abort(404)
-    return jsonify(**ex.summary(job_id), log=ex.tail(since))
+    return jsonify(**ex.summary(job_id), log=ex.tail(since, job_id))
 
 
 @app.route("/run/<run_id>/continue", methods=["POST"])

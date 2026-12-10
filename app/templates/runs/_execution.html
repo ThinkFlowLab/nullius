@@ -8,6 +8,7 @@
    `own` still decides whether the launch's state is said beside it. #}
 {# `deletable`: the key of this job's launch when the Runs page offers its Delete (web/runs._deletable). #}
 {# `stop`: false when the page draws `#execution-stop` itself (the job page, in its head, seen from every tab); this script still drives it. #}
+{# The log: of a launch of several parts, a job's own part's lines after the launch's preparation (Execution.lines_of). #}
 {% macro execution_strip(ex, csrf, waiting=false, own=none, deletable=false, job_id=none, refused=none, stop=true) %}
 {% set shown = own[0] if own else ex.state %}
 <section class="execution" id="execution" data-run="{{ url_for('run_status', run_id=ex.id) }}" data-job="{{ job_id or '' }}" data-stop="{{ url_for('run_stop', run_id=ex.id) }}" data-continue="{{ url_for('run_continue', run_id=ex.id) }}" data-copy-back="{{ url_for('run_copy_back', run_id=ex.id) }}"
@@ -45,7 +46,7 @@
   </div>
   {# a part downloading: its file, how much of it, as a bar #}
   <div class="execution-progress" id="execution-progress" hidden><progress id="execution-bar" max="1" value="0"></progress><span class="small mono" id="execution-progress-text"></span></div>
-  <details class="execution-log" open><summary class="small">Launch log</summary><pre id="execution-lines"></pre></details>
+  <details class="execution-log" open><summary class="small">{{ 'Log' if job_id and ex.plan.steps()|length > 1 else 'Launch log' }}</summary><pre id="execution-lines"></pre></details>
 </section>
 <script>
 (() => {

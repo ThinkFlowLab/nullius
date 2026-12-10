@@ -85,7 +85,7 @@ job["adjusted_solve_rate"], job["counts"]
 
 Jobs are the open workspace's; `workspace="NAME"` on a call that reads or judges jobs names another.
 
-`run(id, job=JOB)` selects that job’s stages and unit counts; the log and run state remain launch-wide.
+`run(id, job=JOB)` selects that job’s stages, unit counts and log: the launch’s preparation, then the lines of the part that writes the job. The run state remains launch-wide.
 
 A refusal raises `ApiError`: the server's sentence, `status`, `document`. A redirect is refused: give the final address.
 
